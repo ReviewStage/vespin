@@ -41,13 +41,13 @@ node "$APP_REPO_ROOT/scripts/tsconfig-references.mjs" --check
 
 node "$APP_REPO_ROOT/packages/brand/scripts/generate-surface-shared.mjs" --check
 
-pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-provider-marks.ts --check
+pnpm --dir "$APP_REPO_ROOT/packages/panel" exec tsx --tsconfig ../../tsconfig.base.json scripts/native-provider-marks.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loop-frames.ts --check
 
 (cd "$APP_REPO_ROOT" && node --import tsx tools/polish/tip-clips-check.ts)
 
-pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-manager-faces.ts --check
+pnpm --dir "$APP_REPO_ROOT/packages/panel" exec tsx --tsconfig ../../tsconfig.base.json scripts/native-manager-faces.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/emoji-data.ts --check
 
@@ -148,7 +148,7 @@ if ((contract_shape_status != 0)); then
     fi
 fi
 
-pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
+pnpm --dir "$APP_REPO_ROOT/packages/panel" exec tsx --tsconfig ../../tsconfig.base.json scripts/loopback-page.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/boot-frame.ts --check
 

@@ -12,6 +12,7 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   createAgent,
@@ -20,17 +21,12 @@ import {
 } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { recordHostVersion } from "@repo/database/models/host-store";
-import {
-  type KeyRing,
-  parseKeyRing,
-  sealProviderKey,
-} from "@repo/database/models/provider-key-seal";
+import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { storeWriter } from "@repo/database/models/writer";
-import { user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, deviceDb, getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB, openAccount, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import {
@@ -44,19 +40,18 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { DateTime, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import {
   CHATGPT_OAUTH,
   CODEX_DEVICE_OAUTH,
   sealCodexDeviceCredentials,
 } from "../../accounts/chatgpt-credentials.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { HostedEnvironment } from "../../environment.js";
 import { homeWorkspaceIdOf } from "../../testing/agent-credentials.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
-import { noHostedEnvironment } from "../../testing/hosted-environment.js";
-import { instructionsHolding } from "../../testing/runner-rig.js";
+import { instructionsHolding, RIG_ENVIRONMENT, rigKeyRing } from "../../testing/runner-rig.js";
 import {
   launchBearer,
   launchConfig,
@@ -68,12 +63,11 @@ import {
 import { saveWorkspaceVariables } from "../../workspace-environment/workspace-environment.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { KEY_REFUSAL, RUNTIME_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
-import { codexSessions } from "./codex-sessions.js";
-import type { RunnerSessionsOptions } from "./runner-sessions.js";
+import { codexAdapter } from "./codex-sessions.js";
+import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -86,21 +80,12 @@ const MCP_URL = "https://app.test/api/agents/mcp";
 
 const LINEAR_SERVER = { name: "linear", url: `${MCP_URL}/integrations/linear` };
 const INSTRUCTIONS = "You are a Vespin coding agent.";
-const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const TOKEN_URL = "https://app.test/api/agents/runner-token";
 
 const FIRST_LAUNCH = "?runnerLaunch=1";
 const MINUTE = 60 * 1000;
 
 const WORKSPACE = "chatgpt-workspace-fixture";
-
-function ring(): KeyRing {
-  const parsed = parseKeyRing(Redacted.make(KEK));
-
-  if (Result.isFailure(parsed)) return assert.fail("not a ring");
-
-  return parsed.success;
-}
 
 function openAi() {
   const state = { renewals: 0 };
@@ -123,13 +108,8 @@ function openAi() {
   return { state, respond };
 }
 
-const NO_KEYS: HostedEnvironmentValues = {
-  ...noHostedEnvironment,
-  providerKeyEncryptionKeys: Redacted.make(KEK),
-};
-
 function machineOver<E, R>(http: Layer.Layer<HttpClient.HttpClient | Sandbox, E, R>) {
-  return sandboxMachineLayer({
+  return agentMachinesLayer({
     run: (effect) => Effect.runPromise(effect),
   }).pipe(Layer.provide(http));
 }
@@ -151,7 +131,7 @@ function services(
     http,
     machineOver(http),
     GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
-    Layer.succeed(HostedEnvironment, NO_KEYS),
+    Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
     Layer.succeed(AgentImage, {
       ...fixtureAgentImage(),
     }),
@@ -159,10 +139,7 @@ function services(
 }
 
 const openAgent = Effect.gen(function* () {
-  const userId = `user-${randomUUID()}`;
-  yield* Effect.flatMap(Database, (db) =>
-    db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-  );
+  const userId = yield* openAccount;
   const task = yield* startTask(userId, { name: "Teammate invitations" });
 
   const started = yield* createAgent(userId, {
@@ -186,7 +163,7 @@ const signIn = (userId: string, minutesLeft: number) =>
     const now = yield* DateTime.nowAsDate;
     const accessExpiresAt = new Date(now.getTime() + minutesLeft * MINUTE);
 
-    const { sealed, hint } = sealCodexDeviceCredentials(ring(), userId, {
+    const { sealed, hint } = sealCodexDeviceCredentials(rigKeyRing(), userId, {
       accessToken: "access-0",
       refreshToken: "refresh-0",
       idToken: "id-token-0",
@@ -224,7 +201,7 @@ function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
     tokenUrl: TOKEN_URL,
   };
 
-  return codexSessions(options);
+  return runnerSessions(codexAdapter(options), options);
 }
 
 const developerContent = (line: InputLine | undefined) =>
@@ -232,7 +209,6 @@ const developerContent = (line: InputLine | undefined) =>
 
 const message = (agent: Agent, text: string, lineId?: string) => ({
   conversationId: agent.conversationId,
-  turn: "typed" as const,
   message: text,
   ...(lineId === undefined ? undefined : { lineId }),
 });
@@ -269,10 +245,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
     "a local agent's launch on its machine runs the Codex the machine checked in its folder, on the machine's own login: no credential of the account's, none saved needed, and its payer recorded as that login",
     () =>
       Effect.gen(function* () {
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const deviceId = randomUUID();
         const codexExecutable = "/Users/fixture/Library/Application Support/Vespin/codex/bin/codex";
         yield* registerDevice(userId, {
@@ -335,7 +308,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
 
             const claimed = Option.getOrThrow(
               yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), row.id).pipe(
-                Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
+                Effect.provide(Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT)),
               ),
             );
 
@@ -371,7 +344,11 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
         assert.equal(plan.stored.includes(bearer), false, "a secret in the row in the clear");
         const asking = yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION);
-        yield* updateAgentPermissionModeCommitted(userId, asking.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          asking.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
 
         const unasked = yield* Effect.gen(function* () {
           const sessions = yield* sessionsFor(userId).pipe(
@@ -406,7 +383,11 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           capabilities: [DEVICE_CAPABILITY.PERMISSION_MODES],
         });
         const onKept = yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION);
-        yield* updateAgentPermissionModeCommitted(userId, onKept.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          onKept.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
         const kept = yield* launched(onKept);
         assert.equal(kept.config.permissionMode, PERMISSION_MODE.ASK);
 
@@ -450,7 +431,11 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         const openai = openAi();
         const { userId, agent } = yield* openAgent;
         yield* signIn(userId, 60);
-        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.AUTO);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          agent.id,
+          AGENT_PERMISSION_MODE.AUTO,
+        );
         const sessions = yield* sessionsFor(userId).pipe(Effect.provide(services(api, openai)));
         const line = yield* writtenLine(agent, "Fix the invitations.");
         const { lineId } = line;
@@ -523,10 +508,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
     () =>
       Effect.gen(function* () {
         const apiKey = "sk-proj-fixture-account-key";
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
 
         const started = yield* createAgent(userId, {
@@ -555,7 +537,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           workspaceId: agent.organizationId,
           provider: owner.provider,
           kind: owner.kind,
-          sealed: sealProviderKey(ring(), owner, Redacted.make(apiKey)),
+          sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(apiKey)),
           hint: "sk-proj…-key",
           fastAccess: null,
           now: new Date(0),
@@ -586,7 +568,12 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         );
         assert.equal(openai.state.renewals, 0);
 
-        yield* removeProviderKey(userId, agent.organizationId, owner.provider, owner.kind);
+        yield* removeProviderKey(
+          yield* memberDb(userId),
+          agent.organizationId,
+          owner.provider,
+          owner.kind,
+        );
         const gone = runnerSandboxApi();
         const without = yield* sessionsFor(userId).pipe(Effect.provide(services(gone)));
         assert.equal(
@@ -602,13 +589,10 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
       Effect.gen(function* () {
         const token = "gateway-token-fixture";
         const gateway = { host: "gateway.example.test", url: "https://gateway.example.test/v1" };
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
 
-        yield* saveWorkspaceVariables(ring(), userId, {
+        yield* saveWorkspaceVariables(rigKeyRing(), yield* memberDb(userId), {
           workspaceId: task.workspaceId,
           secret: false,
           variables: [
@@ -644,7 +628,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
             workspaceId: task.workspaceId,
             provider: owner.provider,
             kind: owner.kind,
-            sealed: sealProviderKey(ring(), owner, Redacted.make(key)),
+            sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(key)),
             hint: "…ture",
             fastAccess: null,
             now: new Date(0),
@@ -676,7 +660,13 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(command.env[GATEWAY_ENV.ANTHROPIC_BASE_URL], undefined);
         assert.equal(JSON.stringify([command, api.sandboxes]).includes("host-only-token"), false);
 
-        yield* removeProviderKey(userId, task.workspaceId, owner.provider, owner.kind, publicKey);
+        yield* removeProviderKey(
+          yield* memberDb(userId),
+          task.workspaceId,
+          owner.provider,
+          owner.kind,
+          publicKey,
+        );
         const unreached = runnerSandboxApi();
         const without = yield* sessionsFor(userId).pipe(Effect.provide(services(unreached)));
         const refused = yield* deliveredOpen(without, yield* writtenLine(agent, "Go."));

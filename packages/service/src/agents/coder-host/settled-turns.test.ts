@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
 import {
@@ -44,8 +45,8 @@ const failedTurnOfAwayMember = Effect.gen(function* () {
     environment: PUSH_ENVIRONMENT.SANDBOX,
   };
 
-  yield* registerPushDevice(member, { ...phone, bundleId: "dev.vespin.ios" });
-  yield* setPushDeviceNotify(member, phone, PUSH_NOTIFY.AWAY);
+  yield* registerPushDevice(yield* memberDb(member), { ...phone, bundleId: "dev.vespin.ios" });
+  yield* setPushDeviceNotify(yield* memberDb(member), phone, PUSH_NOTIFY.AWAY);
   const organizationId = yield* openWorkspace(member);
   yield* connectAgentApiKeys(member);
   const task = yield* createTask(member, { organizationId });

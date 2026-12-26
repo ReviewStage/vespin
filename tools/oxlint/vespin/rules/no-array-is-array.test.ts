@@ -1,18 +1,10 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
+import { REPOSITORY_ROOT } from "../shared/repository-path.ts";
 import { noArrayIsArrayRule } from "./no-array-is-array.ts";
-
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-);
 
 const TS_FILE = path.join(REPOSITORY_ROOT, "packages/features/src/example.ts");
 const MJS_FILE = path.join(REPOSITORY_ROOT, "scripts/example.mjs");

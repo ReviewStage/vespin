@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
+import type { StoreFailure } from "@repo/database/core/query";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { findUserName } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -117,7 +117,6 @@ import {
   workspacePhotoSetRequestSchema,
   workspaceRenameRequestSchema,
 } from "@repo/features/workspace-wire";
-import { isExperiment, isWorkspaceExperiment, type WorkspaceExperiment } from "@repo/settings";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";
@@ -435,7 +434,7 @@ const LIST_WORKSPACES_TOOL = memberMcpTool({
       const found = yield* findUserName(member.userId);
       const name = Option.match(found, { onNone: () => "", onSome: (row) => row.name });
       const first = workspaces[0];
-      const timeZone = yield* readAccountTimeZone(member.userId);
+      const timeZone = yield* readAccountTimeZone(yield* memberDb(member.userId));
       const personal = yield* personalWorkspaceOf(member.userId);
 
       return {
@@ -663,7 +662,7 @@ const UPDATE_PREFERENCES_TOOL = memberMcpTool({
 
       if (windowRefusal !== undefined) return agentToolRejected(windowRefusal);
 
-      return yield* writeOwnPreferences(accountProcedureSeams(), member.userId, {
+      return yield* writeOwnPreferences(accountProcedureSeams(), yield* memberDb(member.userId), {
         workspaceId,
         agent,
       }).pipe(
@@ -955,12 +954,12 @@ const workspaceAsMember = <A extends WireRecord, R>(
   slug: string,
   refusalWords: WorkspaceRefusalWords,
   operation: (
-    member: AdmittedMemberValues,
+    member: AdmittedMemberValues & { readonly db: MemberDatabase },
     workspaceId: string,
   ) => Effect.Effect<A, HostedRefusal, R>,
 ) =>
   inListedWorkspace(slug, (member, workspaceId) =>
-    operation(member, workspaceId).pipe(
+    Effect.flatMap(memberDb(member.userId), (db) => operation({ ...member, db }, workspaceId)).pipe(
       Effect.map(
         (answered): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answered }),
       ),
@@ -997,8 +996,8 @@ const LIST_WORKSPACE_MEMBERS_TOOL = memberMcpTool({
   input: ListWorkspaceMembersInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace }) =>
-    workspaceAsMember(workspace, {}, ({ userId }, workspaceId) =>
-      Effect.map(workspaceMembersRead(userId, workspaceId), ({ members, former }) => ({
+    workspaceAsMember(workspace, {}, ({ db }, workspaceId) =>
+      Effect.map(workspaceMembersRead(db, workspaceId), ({ members, former }) => ({
         members: membersAnswered(members),
         ...(former !== undefined && {
           former: former.map(({ userId: id, name }) => ({ userId: id, name })),
@@ -1025,8 +1024,8 @@ const SET_WORKSPACE_SLUG_TOOL = memberMcpTool({
   input: SetWorkspaceSlugInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace, slug }) =>
-    workspaceAsMember(workspace, SLUG_REFUSAL_WORDS, ({ userId }, workspaceId) =>
-      Effect.map(workspaceSlugSet(userId, workspaceId, slug), ({ workspace: changed }) => ({
+    workspaceAsMember(workspace, SLUG_REFUSAL_WORDS, ({ db }, workspaceId) =>
+      Effect.map(workspaceSlugSet(db, workspaceId, slug), ({ workspace: changed }) => ({
         workspace: { id: changed.id, slug: changed.slug ?? slug, name: changed.name },
       })),
     ),
@@ -1049,8 +1048,8 @@ const RENAME_WORKSPACE_TOOL = memberMcpTool({
   input: RenameWorkspaceInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace, name }) =>
-    workspaceAsMember(workspace, RENAME_REFUSAL_WORDS, ({ userId }, workspaceId) =>
-      Effect.map(workspaceRename(userId, workspaceId, name), ({ workspace: renamed }) => ({
+    workspaceAsMember(workspace, RENAME_REFUSAL_WORDS, ({ db }, workspaceId) =>
+      Effect.map(workspaceRename(db, workspaceId, name), ({ workspace: renamed }) => ({
         workspace: {
           id: renamed.id,
           name: renamed.name,
@@ -1081,8 +1080,8 @@ const REMOVE_WORKSPACE_MEMBER_TOOL = memberMcpTool({
   input: RemoveWorkspaceMemberInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ workspace, userId: removed }) =>
-    workspaceAsMember(workspace, REMOVE_MEMBER_REFUSAL_WORDS, ({ userId }, workspaceId) =>
-      Effect.map(workspaceMemberRemove(userId, workspaceId, removed), ({ members }) => ({
+    workspaceAsMember(workspace, REMOVE_MEMBER_REFUSAL_WORDS, ({ db }, workspaceId) =>
+      Effect.map(workspaceMemberRemove(db, workspaceId, removed), ({ members }) => ({
         members: membersAnswered(members),
       })),
     ),
@@ -1107,8 +1106,8 @@ const CHANGE_WORKSPACE_MEMBER_ROLE_TOOL = memberMcpTool({
   input: ChangeWorkspaceMemberRoleInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace, userId: changed, role }) =>
-    workspaceAsMember(workspace, MEMBER_ROLE_REFUSAL_WORDS, ({ userId }, workspaceId) =>
-      Effect.map(workspaceMemberRoleChange(userId, workspaceId, changed, role), ({ members }) => ({
+    workspaceAsMember(workspace, MEMBER_ROLE_REFUSAL_WORDS, ({ db }, workspaceId) =>
+      Effect.map(workspaceMemberRoleChange(db, workspaceId, changed, role), ({ members }) => ({
         members: membersAnswered(members),
       })),
     ),
@@ -1129,7 +1128,7 @@ const LIST_WORKSPACE_INVITATIONS_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: ({ workspace }) =>
     workspaceAsMember(workspace, INVITATIONS_REFUSAL_WORDS, (member, workspaceId) =>
-      workspaceInvitationsRead(member.userId, workspaceId, invitationOrigin(member)),
+      workspaceInvitationsRead(member.db, workspaceId, invitationOrigin(member)),
     ),
 });
 
@@ -1156,7 +1155,7 @@ const INVITE_TO_WORKSPACE_TOOL = memberMcpTool({
   annotations: ADDITIVE,
   run: ({ workspace, email, role }) =>
     workspaceAsMember(workspace, INVITE_REFUSAL_WORDS, (member, workspaceId) =>
-      workspaceInvite(member.userId, { workspaceId, email, role }, invitationOrigin(member)),
+      workspaceInvite(member.db, { workspaceId, email, role }, invitationOrigin(member)),
     ),
 });
 
@@ -1177,7 +1176,7 @@ const CANCEL_WORKSPACE_INVITATION_TOOL = memberMcpTool({
   annotations: DESTRUCTIVE,
   run: ({ workspace, invitationId }) =>
     workspaceAsMember(workspace, CANCEL_INVITATION_REFUSAL_WORDS, (member, workspaceId) =>
-      workspaceInvitationCancel(member.userId, workspaceId, invitationId, invitationOrigin(member)),
+      workspaceInvitationCancel(member.db, workspaceId, invitationId, invitationOrigin(member)),
     ),
 });
 
@@ -1200,8 +1199,8 @@ const SET_WORKSPACE_PHOTO_TOOL = memberMcpTool({
   input: SetWorkspacePhotoInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace, photo }) =>
-    workspaceAsMember(workspace, PHOTO_REFUSAL_WORDS, ({ userId }, workspaceId) =>
-      Effect.map(workspacePhotoSet(userId, workspaceId, photo), ({ workspace: changed }) => ({
+    workspaceAsMember(workspace, PHOTO_REFUSAL_WORDS, ({ db }, workspaceId) =>
+      Effect.map(workspacePhotoSet(db, workspaceId, photo), ({ workspace: changed }) => ({
         workspace: {
           id: changed.id,
           slug: changed.slug ?? null,
@@ -2404,7 +2403,7 @@ const ForgetMemoryInputSchema = Schema.Struct({
 const memberForget = (memory: MemoryCall, memoryId: string) =>
   Effect.gen(function* () {
     const { userId, workspaceId } = memory;
-    const answer = yield* forgetWorkspaceMemory(userId, workspaceId, memoryId);
+    const answer = yield* forgetWorkspaceMemory(yield* memberDb(userId), workspaceId, memoryId);
 
     switch (answer.kind) {
       case WORKSPACE_MEMORY.NOT_MEMBER:
@@ -2921,7 +2920,9 @@ const READ_SANDBOX_SETUP_TOOL = memberMcpTool({
   run: ({ workspace }) =>
     listAsMember(workspace, ({ caller }) =>
       sandboxSetupAnswer(
-        readSandboxSetup(callerUserId(caller), callerWorkspaceId(caller)),
+        Effect.flatMap(memberDb(callerUserId(caller)), (db) =>
+          readSandboxSetup(db, callerWorkspaceId(caller)),
+        ),
         (setup) => setup,
       ),
     ),
@@ -2941,14 +2942,11 @@ const EDIT_SANDBOX_SETUP_TOOL = memberMcpTool({
   run: ({ workspace, target, script }) =>
     listAsMember(workspace, ({ caller }) =>
       sandboxSetupAnswer(
-        target.kind === SANDBOX_SETUP_TARGET_KIND.WORKSPACE
-          ? saveInstallScript(callerUserId(caller), callerWorkspaceId(caller), script)
-          : saveRepositorySetup(
-              callerUserId(caller),
-              callerWorkspaceId(caller),
-              target.repository,
-              script,
-            ),
+        Effect.flatMap(memberDb(callerUserId(caller)), (db) =>
+          target.kind === SANDBOX_SETUP_TARGET_KIND.WORKSPACE
+            ? saveInstallScript(db, callerWorkspaceId(caller), script)
+            : saveRepositorySetup(db, callerWorkspaceId(caller), target.repository, script),
+        ),
         (setup) => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...setup }),
       ),
     ),
@@ -2996,11 +2994,13 @@ const EDIT_RUN_ACTION_TOOL = memberMcpTool({
   annotations: { readOnlyHint: false, destructiveHint: true },
   run: ({ workspace, repository, edit }) =>
     listAsMember(workspace, ({ caller }) =>
-      editRunAction(callerUserId(caller), callerWorkspaceId(caller), {
-        ...runActionEdit(edit),
-        repository,
-        workspaceId: callerWorkspaceId(caller),
-      }).pipe(
+      Effect.flatMap(memberDb(callerUserId(caller)), (db) =>
+        editRunAction(db, callerWorkspaceId(caller), {
+          ...runActionEdit(edit),
+          repository,
+          workspaceId: callerWorkspaceId(caller),
+        }),
+      ).pipe(
         Effect.map((setup): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...setup })),
         Effect.catch((refusal) =>
           Effect.succeed(agentToolRejected(runActionEditRefusalWords(refusal))),
@@ -3037,12 +3037,12 @@ const RUN_ACTION_REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
 ]);
 
 const runActionAnswer = <A extends object, R>(
-  operation: (userId: string) => Effect.Effect<A, HostedRefusal, R>,
+  operation: (db: MemberDatabase) => Effect.Effect<A, HostedRefusal, R>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
 
-    return yield* operation(member.userId).pipe(
+    return yield* operation(yield* memberDb(member.userId)).pipe(
       Effect.map((answer): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answer })),
       Effect.catch((refusal) =>
         Effect.succeed(
@@ -3077,8 +3077,7 @@ const RUN_ACTION_TOOL = memberMcpTool({
     `${MEMBER_MCP_TOOL.LIST_AGENT_PORTS} then names a server it started.`,
   input: AgentRunActionInputSchema,
   annotations: ADDITIVE,
-  run: ({ agentId, actionId }) =>
-    runActionAnswer((userId) => ranRunAction(userId, agentId, actionId)),
+  run: ({ agentId, actionId }) => runActionAnswer((db) => ranRunAction(db, agentId, actionId)),
 });
 
 const STOP_RUN_ACTION_TOOL = memberMcpTool({
@@ -3089,8 +3088,7 @@ const STOP_RUN_ACTION_TOOL = memberMcpTool({
     "from its repository's list since it started; its Terminal tab stays open. Only the member who started an agent stops one on their own GitHub token.",
   input: AgentRunActionInputSchema,
   annotations: DESTRUCTIVE,
-  run: ({ agentId, actionId }) =>
-    runActionAnswer((userId) => stoppedRunAction(userId, agentId, actionId)),
+  run: ({ agentId, actionId }) => runActionAnswer((db) => stoppedRunAction(db, agentId, actionId)),
 });
 
 const SKILL_TOOL_REFUSAL = {
@@ -3267,7 +3265,10 @@ const LIST_INSTALLED_SKILLS_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: ({ workspace }) =>
     asMemberInWorkspace(workspace, (userId, workspaceId) =>
-      skillAnswer(listSkills(userId, workspaceId), ABOUT_WORKSPACE),
+      skillAnswer(
+        Effect.flatMap(memberDb(userId), (db) => listSkills(db, workspaceId)),
+        ABOUT_WORKSPACE,
+      ),
     ),
 });
 
@@ -3279,7 +3280,12 @@ const READ_INSTALLED_SKILL_TOOL = memberMcpTool({
   input: SkillIdInputSchema,
   annotations: READ_ONLY,
   run: ({ skillId }) =>
-    skillAsMember((userId) => skillAnswer(readSkill(userId, skillId), ABOUT_SKILL)),
+    skillAsMember((userId) =>
+      skillAnswer(
+        Effect.flatMap(memberDb(userId), (db) => readSkill(db, skillId)),
+        ABOUT_SKILL,
+      ),
+    ),
 });
 
 const PREVIEW_SKILL_INSTALL_TOOL = memberMcpTool({
@@ -3297,7 +3303,12 @@ const PREVIEW_SKILL_INSTALL_TOOL = memberMcpTool({
   run: ({ workspace, source }) =>
     asMemberInWorkspace(workspace, (userId, workspaceId) =>
       Effect.map(
-        skillAnswer(previewSkillPaste(userId, { text: source, workspaceId }), ABOUT_WORKSPACE),
+        skillAnswer(
+          Effect.flatMap(memberDb(userId), (db) =>
+            previewSkillPaste(db, { text: source, workspaceId }),
+          ),
+          ABOUT_WORKSPACE,
+        ),
         (answer) =>
           answer.kind === SKILL_PASTE_KIND.UNSUPPORTED
             ? agentToolRejected(SKILL_TOOL_REFUSAL.UNSUPPORTED)
@@ -3329,7 +3340,9 @@ const INSTALL_SKILL_TOOL = memberMcpTool({
       : asMemberInWorkspace(workspace, (userId, workspaceId) =>
           skillAnswer(
             Effect.map(
-              installSkills(userId, { ...installAsked(install), scope, text: source, workspaceId }),
+              Effect.flatMap(memberDb(userId), (db) =>
+                installSkills(db, { ...installAsked(install), scope, text: source, workspaceId }),
+              ),
               (installed) => ({ skills: installed.skills }),
             ),
             ABOUT_WORKSPACE,
@@ -3352,7 +3365,10 @@ const REMOVE_INSTALLED_SKILL_TOOL = memberMcpTool({
   run: ({ skillId }) =>
     skillAsMember((userId) =>
       skillAnswer(
-        Effect.map(removeSkill(userId, skillId), (removed) => ({ removed: removed.id })),
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => removeSkill(db, skillId)),
+          (removed) => ({ removed: removed.id }),
+        ),
         ABOUT_SKILL,
       ),
     ),
@@ -3368,10 +3384,6 @@ const SETTINGS_REFUSAL = {
   NOT_PERMITTED:
     "Not made: only an owner or admin of the workspace may set its Slack bot's repository, " +
     "or disconnect it.",
-  NOT_REACHABLE:
-    "Not made: the GitHub installation connected to the workspace reaches no repository of " +
-    "that name.",
-  GITHUB_UNANSWERED: "Not made: GitHub could not be reached just now. The call may be made again.",
   TOO_MANY_PINS: `Not made: the member already holds ${REPOSITORY_PIN_BOUNDS.MAX_PINS} pins, the most there may be; unpin one first.`,
   UNAVAILABLE:
     "Not made: Slack, or this deployment's Slack bot, could not be reached just now. The call " +
@@ -3384,10 +3396,6 @@ function settingsRefusalWords(refusal: HostedRefusal): string {
       return SETTINGS_REFUSAL.NO_BOT;
     case HOSTED_API_ERROR.NOT_PERMITTED:
       return SETTINGS_REFUSAL.NOT_PERMITTED;
-    case HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE:
-      return SETTINGS_REFUSAL.NOT_REACHABLE;
-    case HOSTED_API_ERROR.GITHUB_UNANSWERED:
-      return SETTINGS_REFUSAL.GITHUB_UNANSWERED;
     case HOSTED_API_ERROR.INVALID_REQUEST:
       return SETTINGS_REFUSAL.TOO_MANY_PINS;
     default:
@@ -3412,7 +3420,7 @@ const READ_SLACK_BOT_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: ({ workspace }) =>
     asMemberInWorkspace(workspace, (userId, workspaceId) =>
-      readSlackBot(userId, workspaceId).pipe(
+      Effect.flatMap(memberDb(userId), (db) => readSlackBot(db, workspaceId)).pipe(
         Effect.map(slackBotRecord),
         Effect.catch((refusal) => Effect.succeed(agentToolRejected(settingsRefusalWords(refusal)))),
       ),
@@ -3442,7 +3450,7 @@ const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
   annotations: DESTRUCTIVE,
   run: ({ workspace, ...update }) =>
     asMemberInWorkspace(workspace, (userId, workspaceId) =>
-      updateSlackBot(userId, workspaceId, update).pipe(
+      Effect.flatMap(memberDb(userId), (db) => updateSlackBot(db, workspaceId, update)).pipe(
         Effect.map((slackBot) => ({
           status: ACTION_RESULT_STATUS.ACCEPTED,
           slackBot: slackBotRecord(slackBot),
@@ -3473,7 +3481,7 @@ const DISCONNECT_SLACK_BOT_TOOL = memberMcpTool({
   annotations: DESTRUCTIVE,
   run: ({ workspace }) =>
     asMemberInWorkspace(workspace, (userId, workspaceId) =>
-      disconnectSlackBot(userId, workspaceId).pipe(
+      Effect.flatMap(memberDb(userId), (db) => disconnectSlackBot(db, workspaceId)).pipe(
         Effect.map((slackBot) => ({
           status: ACTION_RESULT_STATUS.ACCEPTED,
           slackBot: slackBotRecord(slackBot),
@@ -3564,14 +3572,14 @@ const environmentAsMember = <R>(
   slug: string,
   verb: string,
   run: (
-    userId: string,
+    db: MemberDatabase,
     workspaceId: string,
   ) => Effect.Effect<WorkspaceEnvironmentAnswer, HostedRefusal, R>,
 ) =>
   listAsMember(slug, ({ caller }) => {
     const workspaceId = callerWorkspaceId(caller);
 
-    return run(callerUserId(caller), workspaceId).pipe(
+    return Effect.flatMap(memberDb(callerUserId(caller)), (db) => run(db, workspaceId)).pipe(
       Effect.map(
         (answer): WireRecord => ({
           workspaceId,
@@ -3604,8 +3612,8 @@ const LIST_ENVIRONMENT_VARIABLES_TOOL = memberMcpTool({
   input: ListEnvironmentVariablesInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace }) =>
-    environmentAsMember(workspace, "run", (userId, workspaceId) =>
-      listWorkspaceEnvironment(undefined, userId, workspaceId),
+    environmentAsMember(workspace, "run", (db, workspaceId) =>
+      listWorkspaceEnvironment(undefined, db, workspaceId),
     ),
 });
 
@@ -3633,8 +3641,8 @@ const SET_ENVIRONMENT_VARIABLE_TOOL = memberMcpTool({
     Effect.flatMap(Effect.result(hostedKeyRing), (ring) =>
       Result.isFailure(ring)
         ? Effect.succeed(agentToolRejected(ENVIRONMENT_REFUSAL.NO_KEY_RING))
-        : environmentAsMember(workspace, "set", (userId, workspaceId) =>
-            putWorkspaceVariable(ring.success, userId, { workspaceId, name }, Redacted.make(value)),
+        : environmentAsMember(workspace, "set", (db, workspaceId) =>
+            putWorkspaceVariable(ring.success, db, { workspaceId, name }, Redacted.make(value)),
           ),
     ),
 });
@@ -3654,8 +3662,8 @@ const DELETE_ENVIRONMENT_VARIABLE_TOOL = memberMcpTool({
   input: DeleteEnvironmentVariableInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ workspace, name }) =>
-    environmentAsMember(workspace, "deleted", (userId, workspaceId) =>
-      deleteWorkspaceVariable(undefined, userId, { workspaceId, name }),
+    environmentAsMember(workspace, "deleted", (db, workspaceId) =>
+      deleteWorkspaceVariable(undefined, db, { workspaceId, name }),
     ),
 });
 
@@ -3754,21 +3762,6 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
       }
     }),
 });
-
-export const memberExperimentsOn = (
-  userId: string,
-): Effect.Effect<ReadonlySet<WorkspaceExperiment>, StoreFailure, DatabaseServices> =>
-  Effect.map(
-    listWorkspaces(userId),
-    (workspaces) =>
-      new Set(
-        workspaces.flatMap((workspace) =>
-          (workspace.experiments ?? []).flatMap(({ experiment, on }) =>
-            on && isExperiment(experiment) && isWorkspaceExperiment(experiment) ? [experiment] : [],
-          ),
-        ),
-      ),
-  );
 
 export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   LIST_WORKSPACES_TOOL,

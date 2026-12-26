@@ -1,6 +1,6 @@
-import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { identityLetter } from "@repo/brand/identity";
+import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
-import { identityLetter } from "@repo/features/workspace-tile";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, Text, useColorScheme, View } from "react-native";
@@ -26,7 +26,7 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import { TILE_ROUNDING } from "./mark-look.js";
-import { useFacesShowWork, WorkingMark } from "./marks.js";
+import { MachineMark, useFacesShowWork, WorkingMark } from "./marks.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { type BrandColors, toneColor } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
@@ -146,14 +146,14 @@ function PictureOverLetters({
 
 const LETTER_SCALE = 0.5;
 
-function ProviderMarkImage({
+function MarkImage({
   asset,
-  template,
+  template = false,
   size,
   colors,
 }: {
   readonly asset: string;
-  readonly template: boolean;
+  readonly template?: boolean;
   readonly size: number;
   readonly colors: BrandColors;
 }) {
@@ -192,41 +192,6 @@ function AppIconMark({
   );
 }
 
-const STATUS_DOT_SCALE = 6 / 16;
-
-function MachineChipMark({
-  glyph,
-  dot,
-  size,
-  colors,
-}: {
-  readonly glyph: Glyph;
-  readonly dot: string;
-  readonly size: number;
-  readonly colors: BrandColors;
-}) {
-  const side = size * STATUS_DOT_SCALE;
-
-  return (
-    <View style={{ width: size, height: size }} accessibilityElementsHidden>
-      <ChipSymbol glyph={glyph} size={size} color={colors.TEXT_MUTED} />
-      <View
-        style={{
-          position: "absolute",
-          right: 0,
-          bottom: 0,
-          width: side,
-          height: side,
-          borderRadius: side / 2,
-          borderWidth: side / 4,
-          borderColor: colors.FILL_STRONG,
-          backgroundColor: dot,
-        }}
-      />
-    </View>
-  );
-}
-
 export function ChipMarkView({
   mark,
   size,
@@ -248,7 +213,7 @@ export function ChipMarkView({
     case CHIP_MARK.FACE:
       return (
         <PictureOverLetters
-          address={scaled(pinnedPictureUrl(mark.picture))}
+          address={scaled(pinnedPictureUrl(mark.picture) ?? slackAvatarUrl(mark.picture))}
           size={size}
           corner={size / 2}
           ground={colors.AVATAR_TILE}
@@ -286,18 +251,17 @@ export function ChipMarkView({
         );
 
       return (
-        <Photo
-          source={{ uri: managerFaceAsset(mark.face, mark.working && showsWork) }}
-          style={{ width: size, height: size }}
-          resizeMode="contain"
-          accessibilityElementsHidden
+        <MarkImage
+          asset={managerFaceAsset(mark.face, mark.working && showsWork)}
+          size={size}
+          colors={colors}
         />
       );
     }
 
     case CHIP_MARK.PROVIDER:
       return (
-        <ProviderMarkImage
+        <MarkImage
           asset={INTEGRATION_MARK_ASSET[mark.provider]}
           template={INTEGRATION_MARK_TEMPLATE.has(mark.provider)}
           size={size}
@@ -306,7 +270,7 @@ export function ChipMarkView({
       );
     case CHIP_MARK.SITE:
       return (
-        <ProviderMarkImage
+        <MarkImage
           asset={LINK_SITE_MARK_ASSET[mark.site]}
           template={INTEGRATION_MARK_TEMPLATE.has(mark.site)}
           size={size}
@@ -323,7 +287,7 @@ export function ChipMarkView({
       }
 
       return mark.firing.kind === FIRING_MARK.PROVIDER ? (
-        <ProviderMarkImage
+        <MarkImage
           asset={INTEGRATION_MARK_ASSET[mark.firing.provider]}
           template={INTEGRATION_MARK_TEMPLATE.has(mark.firing.provider)}
           size={size}
@@ -333,32 +297,15 @@ export function ChipMarkView({
         <ChipSymbol glyph={firingLook(mark.firing).symbol} size={size} color={colors.TEXT_MUTED} />
       );
     case CHIP_MARK.FILE:
-      return (
-        <Photo
-          source={{ uri: mark.asset }}
-          style={{ width: size, height: size }}
-          resizeMode="contain"
-          accessibilityElementsHidden
-        />
-      );
+      return <MarkImage asset={mark.asset} size={size} colors={colors} />;
     case CHIP_MARK.MACHINE:
       return (
-        <MachineChipMark
-          glyph={mark.glyph}
-          dot={toneColor(colors, mark.tone)}
-          size={size}
-          colors={colors}
-        />
+        <InlineHost style={{ width: size, height: size }}>
+          <MachineMark glyph={mark.glyph} tone={mark.tone} size={size} />
+        </InlineHost>
       );
     case CHIP_MARK.BRAND:
-      return (
-        <Photo
-          source={{ uri: BRAND_MARK_ASSET }}
-          style={{ width: size, height: size }}
-          resizeMode="contain"
-          accessibilityElementsHidden
-        />
-      );
+      return <MarkImage asset={BRAND_MARK_ASSET} size={size} colors={colors} />;
     case CHIP_MARK.APP_ICON:
       return <AppIconMark app={mark.app} icon={mark.icon} size={size} colors={colors} />;
     case CHIP_MARK.TILE:

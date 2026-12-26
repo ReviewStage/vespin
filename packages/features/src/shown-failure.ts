@@ -38,6 +38,7 @@ export const FAILURE_SURFACE = {
   AGENT_REPLY_BUTTON_PRESS: "agent_reply_button.press",
   AGENT_REWIND: "agent.rewind",
   AGENT_CLEAR: "agent.clear",
+  AGENT_SANDBOX_RESET: "agent_sandbox.reset",
   AGENT_SEND: "agent.send",
   AGENT_SERVERS: "agent.servers",
   AGENT_START: "agent.start",

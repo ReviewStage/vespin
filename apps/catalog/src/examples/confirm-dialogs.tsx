@@ -57,7 +57,7 @@ function Asking({
 }: {
   label: string;
   question: DialogQuestion;
-  gate?: string;
+  gate?: string | undefined;
   other?: DialogOther;
   answer?: () => ActionResult;
   children?: React.ReactNode;
@@ -274,33 +274,26 @@ function ConfirmDialogs(): React.JSX.Element {
             ]}
           />
         </Asking>
-        <Asking
-          label="Finish setup…"
-          other={{ verb: "Keep it and finish", onPress: () => undefined }}
-          question={{
-            title: "Delete Acme?",
-            body: "You chose Just me. Others joined Acme, so deleting it deletes it for them too. This cannot be undone.",
-            verb: "Delete and finish",
-            running: "Deleting",
-            loss: CONFIRM_LOSS.IRREVERSIBLE,
-          }}
-        >
-          <ConfirmConsequences lines={["Grace Hopper and Alan Turing joined it."]} />
-        </Asking>
-        <Asking
-          label="Finish setup, name typed…"
-          gate="Acme"
-          other={{ verb: "Keep it and finish", onPress: () => undefined }}
-          question={{
-            title: "Delete Acme?",
-            body: "You chose Just me. Others joined Acme, so deleting it deletes it for them too. This cannot be undone.",
-            verb: "Delete and finish",
-            running: "Deleting",
-            loss: CONFIRM_LOSS.IRREVERSIBLE,
-          }}
-        >
-          <ConfirmConsequences lines={["Grace Hopper and Alan Turing joined it."]} />
-        </Asking>
+        {[
+          { label: "Finish setup…", gate: undefined },
+          { label: "Finish setup, name typed…", gate: "Acme" },
+        ].map(({ label, gate }) => (
+          <Asking
+            key={label}
+            label={label}
+            gate={gate}
+            other={{ verb: "Keep it and finish", onPress: () => undefined }}
+            question={{
+              title: "Delete Acme?",
+              body: "You chose Just me. Others joined Acme, so deleting it deletes it for them too. This cannot be undone.",
+              verb: "Delete and finish",
+              running: "Deleting",
+              loss: CONFIRM_LOSS.IRREVERSIBLE,
+            }}
+          >
+            <ConfirmConsequences lines={["Grace Hopper and Alan Turing joined it."]} />
+          </Asking>
+        ))}
         <KeyInADialog />
         <Asking
           label="Mark done…"

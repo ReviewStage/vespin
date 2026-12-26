@@ -87,7 +87,6 @@
   "packages/ui/src/components/conversation/conversation.tsx": 1,
   "packages/ui/src/components/dialog/dialog.tsx": 1,
   "packages/ui/src/components/failure-copy/failure-copy.tsx": 1,
-  "packages/ui/src/components/landing/landing-story.ts": 3,
   "packages/ui/src/components/menu/menu.tsx": 1,
   "packages/ui/src/components/new-above/new-above.tsx": 1,
   "packages/ui/src/components/over-pane/over-pane.tsx": 1,

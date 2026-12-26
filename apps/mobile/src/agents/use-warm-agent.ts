@@ -5,28 +5,18 @@ import { everyForeground } from "@repo/runtime/effect";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
 import { useHostActs } from "../host/host-provider.js";
 import { foregroundClock } from "../launch-state.js";
 import { useAgentRow } from "../tasks/task-windows.js";
+import { appActive, hearAppState } from "../use-on-screen.js";
 
 const HOLDER = randomUUID();
 
 const say = agentWarmSayer();
 
-function onAppStateChanged(listener: () => void): () => void {
-  const subscription = AppState.addEventListener("change", listener);
-
-  return () => subscription.remove();
-}
-
-function appActive(): boolean {
-  return AppState.currentState === "active";
-}
-
 export function useWarmAgent(agentId: string | undefined): void {
   const acts = useHostActs();
-  const active = useSyncExternalStore(onAppStateChanged, appActive);
+  const active = useSyncExternalStore(hearAppState, appActive);
   const agent = useAgentRow(agentId);
 
   const warmId =

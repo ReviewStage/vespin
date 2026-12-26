@@ -1,5 +1,7 @@
 import type { SocialProvider } from "@repo/features/sign-in-provider";
+import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/panel/auth-page/social-sign-in";
 import { readLastSignIn } from "@repo/panel/last-sign-in";
+import { UNREPORTED } from "@repo/ui/reported-failure";
 import { useMutation } from "@tanstack/react-query";
 import type { createAuthClient } from "better-auth/react";
 import { useEffect, useState } from "react";
@@ -52,4 +54,27 @@ export function useSocialSignIn(
     lastUsed,
     begin,
   };
+}
+
+export function SignInCard({
+  client,
+  title,
+  body,
+}: {
+  client: SocialSignIn;
+  title: string;
+  body: string;
+}): React.JSX.Element {
+  const { pending, failed, lastUsed, begin } = useSocialSignIn(client);
+
+  return (
+    <SocialSignInCard
+      title={title}
+      description={body}
+      lastUsed={lastUsed}
+      pending={pending}
+      error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
+      onPress={begin}
+    />
+  );
 }

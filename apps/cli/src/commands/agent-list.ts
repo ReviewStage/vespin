@@ -5,15 +5,15 @@ import {
   AGENT_LIST_KIND,
   type AgentListKind,
   type AgentSummary,
+  closedToSome,
 } from "@repo/features/agent-wire";
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import { cliPullRequestRefOf } from "@repo/features/cli-pull-request-ref";
 import { TASK_STATUS_ORDER, type TaskStatus } from "@repo/features/task-wire";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { taskArgument } from "../flags.js";
 import { memberNamed } from "../members.js";
-import { answer, CommandFailed, columns } from "../output.js";
+import { answer, columns, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId, signedInMemberId } from "../tasks.js";
 import { resolveWorkspace } from "../workspace.js";
@@ -77,10 +77,9 @@ const pullRequestOf = Effect.fnUntraced(function* (named: Option.Option<string>)
 
   if (ref !== undefined && ref.number <= AGENT_BOUNDS.MAX_PULL_REQUEST_NUMBER) return ref;
 
-  return yield* new CommandFailed({
-    exit: CLI_EXIT.USAGE,
-    message: `--pr ${named.value} names no pull request; name one as owner/name#number or by its page on GitHub.`,
-  });
+  return yield* usage(
+    `--pr ${named.value} names no pull request; name one as owner/name#number or by its page on GitHub.`,
+  );
 });
 
 const starterOf = Effect.fnUntraced(function* (workspaceId: string, named: Option.Option<string>) {
@@ -97,10 +96,10 @@ function present<A>(key: string, value: Option.Option<A>) {
   return Option.match(value, { onNone: () => ({}), onSome: (found) => ({ [key]: found }) });
 }
 
-function kindWord({ kind, isPrivate }: AgentSummary): string {
-  if (kind !== AGENT_KIND.MANAGER) return "";
+function kindWord(agent: AgentSummary): string {
+  if (agent.kind !== AGENT_KIND.MANAGER) return "";
 
-  return isPrivate === true ? PRIVATE_MANAGER_WORD : MANAGER_WORD;
+  return closedToSome(agent) ? PRIVATE_MANAGER_WORD : MANAGER_WORD;
 }
 
 function listedLines(agents: readonly (AgentSummary & { readonly owns?: string })[]): string[] {
@@ -180,11 +179,9 @@ export const listCommand = Command.make(
       if (Option.isNone(task)) return yield* listWorkspaceAgents(filters);
 
       if (narrowed(filters)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message:
-            "A task's agents come on one page, unfiltered; the filters narrow the workspace's.",
-        });
+        return yield* usage(
+          "A task's agents come on one page, unfiltered; the filters narrow the workspace's.",
+        );
       }
 
       const { hosted } = yield* session;

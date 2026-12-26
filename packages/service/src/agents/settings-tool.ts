@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   INBOX_ASK,
@@ -17,6 +18,7 @@ import {
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   isWorkingStyle,
@@ -47,7 +49,7 @@ import {
   settingWrite,
   workspaceRefusal,
 } from "../accounts/setting-writes.js";
-import { answeredWorkspace } from "../accounts/workspace-access.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import { HOSTED_API_ERROR } from "../core.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { readOpenSetupAsks } from "../inbox/inbox-store.js";
@@ -283,15 +285,13 @@ export function setupCardPosted(
 
 function cardPosted(
   call: AgentCall,
+  workspaceId: string,
   setting: TieredSetting,
   sandbox: InboxSandboxDoor,
   change?: InboxSetupAsk["change"],
   reason?: string,
 ) {
-  const manager = callerAgent(call.caller);
-
-  if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { ask, text } = cardOf(setting, manager.organizationId, change, reason);
+  const { ask, text } = cardOf(setting, workspaceId, change, reason);
 
   return setupCardPosted(call, ask, text, sandbox);
 }
@@ -304,14 +304,14 @@ function connected(reach: SettingReach, setting: TieredSetting) {
     INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
   ) {
     return Effect.map(
-      githubIntegrationStatus(reach.userId),
+      githubIntegrationStatus(reach.db.userId),
       (status) => status === INTEGRATION_STATUS.CONNECTED,
     );
   }
 
   return Effect.map(
     hostedStoreOrUnavailable(
-      readIntegrationConnections({ organizationId: reach.workspaceId, userId: reach.userId }),
+      readIntegrationConnections({ organizationId: reach.workspaceId, userId: reach.db.userId }),
     ),
     (rows) => {
       const accounts = rows.filter((row) => row.provider === setting.key);
@@ -354,7 +354,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (cant !== undefined) return cantHere(setting, cant);
 
   if (setting.role !== undefined) {
-    const workspace = yield* answeredWorkspace(reach.userId, reach.workspaceId);
+    const { workspace } = yield* workspaceAs(reach.db, reach.workspaceId, WORKSPACE_ROLE.MEMBER);
 
     const refusal = workspaceRefusal(setting, workspace);
 
@@ -375,7 +375,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     const open = yield* hostedStoreOrUnavailable(
       readOpenSetupAsks(
-        reach.userId,
+        reach.db.userId,
         setting.key,
         reach.workspaceId,
         callerAgent(call.caller)?.id ?? null,
@@ -389,7 +389,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
       };
     }
 
-    return yield* cardPosted(call, setting, sandbox, undefined, reason);
+    return yield* cardPosted(call, reach.workspaceId, setting, sandbox, undefined, reason);
   }
 
   if (
@@ -412,7 +412,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   const change = { from, to: value };
 
   if (changeTier(setting, change) === SETTING_TIER.ASK) {
-    return yield* cardPosted(call, setting, sandbox, change);
+    return yield* cardPosted(call, reach.workspaceId, setting, sandbox, change);
   }
 
   yield* settingWrite(reach, setting, value);
@@ -463,15 +463,23 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
   const setting = tieredSettingOf(key);
 
   if (setting === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNKNOWN));
-  const reach = { userId: manager.userId, workspaceId: manager.organizationId };
 
-  const answered = Effect.flatMap(offeredSettings(reach.userId), (offered) =>
-    !offered(setting)
-      ? Effect.succeed(cantHere(setting, `${setting.label} is not offered to this account.`))
-      : action === SETTINGS_ACTION.GET
-        ? runGet(reach, setting)
-        : runSet(call, reach, setting, value, sandbox, reason),
-  );
+  const answered = Effect.gen(function* () {
+    const reach = {
+      db: yield* memberDb(manager.userId),
+      workspaceId: manager.organizationId,
+    };
+
+    const offered = yield* offeredSettings(manager.userId);
+
+    if (!offered(setting)) {
+      return cantHere(setting, `${setting.label} is not offered to this account.`);
+    }
+
+    return action === SETTINGS_ACTION.GET
+      ? yield* runGet(reach, setting)
+      : yield* runSet(call, reach, setting, value, sandbox, reason);
+  });
 
   return Effect.catch(answered, (refusal) =>
     Effect.succeed(

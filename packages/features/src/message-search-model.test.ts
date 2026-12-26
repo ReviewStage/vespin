@@ -22,6 +22,7 @@ import {
   messageHitPlaceHeading,
   messageHitPlaceName,
   messageHitPlaces,
+  messageHitSnippet,
   messageHitWho,
   openedMessageHits,
 } from "./message-search-model.js";
@@ -148,6 +149,16 @@ test("marks past the snippet or overlapping one another are clipped to what it h
     { start: 0, end: 8 },
     { start: 8, end: 12 },
   ]);
+});
+
+test("a snippet opens a few words before its first mark, and keeps its start when the mark is near", () => {
+  const words = "The release went out this morning and everyone agreed the flaky deploy passed";
+  const at = words.indexOf("deploy");
+  const shown = messageHitSnippet({ ...HIT, snippet: words, marks: [[at, at + 6]] });
+
+  expect(shown.snippet).toBe("… morning and everyone agreed the flaky deploy passed");
+  expect(shown.marks.map(({ start, end }) => shown.snippet.slice(start, end))).toEqual(["deploy"]);
+  expect(messageHitSnippet(HIT)).toEqual({ snippet: HIT.snippet, marks: messageHitMarks(HIT) });
 });
 
 test("the who-line names the author, marks a thread reply, and says which part of a task matched", () => {

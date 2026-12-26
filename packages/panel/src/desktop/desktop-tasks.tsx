@@ -30,7 +30,6 @@ import {
   Fill,
   NOT_FOUND_THING,
   NotFound,
-  PlaceholderScope,
   Skeleton,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
@@ -38,7 +37,6 @@ import {
   useHeadingAway,
   useMinute,
 } from "@repo/ui";
-import { DescriptionCommentsProvider } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import {
   agentOfTab,
@@ -75,6 +73,7 @@ import { FindScope } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { useBackToOr } from "../places/narrow-backs.js";
 import { HERE } from "../places/pressed-address.js";
 import { useAutomationsDoor, useVersionHistoryDoor } from "../places/routed-doors.js";
@@ -95,6 +94,7 @@ import {
   type SectionLinks,
   type TitleRename,
 } from "../tasks/description-body.js";
+import { DescriptionCommentsProvider } from "../tasks/description-comments-control.js";
 import { useDescriptionEdit, useDescriptionRetry } from "../tasks/description-doors.js";
 import { useDescriptionOutlineDoor } from "../tasks/description-outline.js";
 import { editAgentsOf, useEditAgents } from "../tasks/edit-ref.js";

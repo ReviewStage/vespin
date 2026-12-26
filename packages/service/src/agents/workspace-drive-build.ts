@@ -54,7 +54,6 @@ import { onProviderSandbox } from "./sandbox-placement.js";
 import {
   connectedRepositories,
   credentialsOf,
-  DRIVE_BROKEN,
   mintedSeedBuilderName,
   reportedBroken,
   type SeedStanding,
@@ -521,7 +520,7 @@ const driveRoundPolledOn = Effect.fn("web/driveRoundPolled")(function* (
     !UP_STATUSES.has(standing.status) ||
     standing.running !== builder.running
   ) {
-    yield* reportedBroken(builder.workspaceId, DRIVE_BROKEN.BUILD_FAILED, BUILDER_STOPPED);
+    yield* reportedBroken(builder.workspaceId, BUILDER_STOPPED);
 
     return { ...round, done: true, builderGone: true } satisfies DriveRound;
   }
@@ -636,8 +635,6 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
     }
 
     yield* Effect.logInfo(`a workspace's seed was sealed: ${held.length} repositories`);
-
-    return true;
   });
 
 function changed(builder: DriveBuilder, landed: readonly string[]): boolean {
@@ -663,14 +660,7 @@ const driveBuildClosedOn = Effect.fn("web/driveBuildClosed")(function* (
   if (sealable) {
     yield* sealed(api, built.builder, built.landed).pipe(
       Effect.catch((failure) =>
-        Effect.as(
-          reportedBroken(
-            workspaceId,
-            DRIVE_BROKEN.BUILD_FAILED,
-            `${SEED_UNSEALED}: ${failure._tag}: ${failure.message}`,
-          ),
-          false,
-        ),
+        reportedBroken(workspaceId, `${SEED_UNSEALED}: ${failure._tag}: ${failure.message}`),
       ),
     );
   }
@@ -691,7 +681,7 @@ export const driveStepTried = <A, E, R>(
       const endsBuild = Option.exists(Cause.findErrorOption(cause), isFinalRefusal);
 
       if (tried.attempt >= tried.maxAttempts || endsBuild) {
-        return reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, causeKind(cause));
+        return reportedBroken(workspaceId, causeKind(cause));
       }
 
       return Effect.logWarning(

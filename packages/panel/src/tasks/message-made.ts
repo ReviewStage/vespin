@@ -1,5 +1,3 @@
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import type { InboxItem } from "@repo/features/inbox-wire";
 import {
   MADE_TREE,
   type MadeAgentRow,
@@ -8,10 +6,10 @@ import {
   type MadeThreadRow,
   type MessagesMade,
   madeThreadRowsOf,
+  madeThreadsIn,
   messagesMade,
   NOTHING_MADE,
 } from "@repo/features/message-made-model";
-import type { AppInboxItems } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
 import { eq, inArray, useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
@@ -75,36 +73,10 @@ function idsOf(rows: readonly MadeAgentRow[] | undefined): readonly string[] {
   return rows === undefined || rows.length === 0 ? NO_IDS : rows.map((row) => row.id);
 }
 
-interface PostedThread {
-  readonly item: InboxItem;
-  readonly taskId: string | null;
-}
-
-const NO_THREADS: readonly PostedThread[] = [];
-
-function threadsFrom(
-  fed: AppInboxItems | undefined,
-  managerId: string | undefined,
-): readonly PostedThread[] {
-  if (fed === undefined || managerId === undefined) return NO_THREADS;
-  const from = (item: InboxItem) => item.fromMessage?.agentId === managerId;
-
-  const threads = [
-    ...Object.entries(fed[INBOX_SCOPE_KIND.TASK]).flatMap(([taskId, items]) =>
-      items.filter(from).map((item) => ({ item, taskId })),
-    ),
-    ...Object.values(fed.agents ?? {}).flatMap((items) =>
-      items.filter(from).map((item) => ({ item, taskId: null })),
-    ),
-  ];
-
-  return threads.length === 0 ? NO_THREADS : threads;
-}
-
 function useMadeThreads(managerId: string | undefined): readonly MadeThreadRow[] {
   const { tasks, agents } = useTaskListCollections();
   const fed = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE, managerId !== undefined));
-  const posted = useMemo(() => threadsFrom(fed, managerId), [fed, managerId]);
+  const posted = useMemo(() => madeThreadsIn(fed, managerId), [fed, managerId]);
 
   const taskIds = useMemo(
     () => [...new Set(posted.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
@@ -115,7 +87,7 @@ function useMadeThreads(managerId: string | undefined): readonly MadeThreadRow[]
     () =>
       managerId === undefined || posted.length === 0
         ? NO_IDS
-        : [...new Set([managerId, ...posted.map(({ item }) => item.agentId)])],
+        : [...new Set([managerId, ...posted.map((thread) => thread.agentId)])],
     [posted, managerId],
   );
 
@@ -146,19 +118,7 @@ function useMadeThreads(managerId: string | undefined): readonly MadeThreadRow[]
 
     const managerWorkspace = managerId === undefined ? undefined : agentWorkspaces.get(managerId);
 
-    return madeThreadRowsOf(
-      posted.map(({ item, taskId }) => ({
-        id: item.id,
-        title: item.title,
-        postedAt: item.postedAt,
-        fromMessage: item.fromMessage,
-        agentId: item.agentId,
-        taskId,
-      })),
-      taskWorkspaces,
-      agentWorkspaces,
-      managerWorkspace,
-    );
+    return madeThreadRowsOf(posted, taskWorkspaces, agentWorkspaces, managerWorkspace);
   }, [posted, placedTasks, placedAgents, managerId]);
 }
 

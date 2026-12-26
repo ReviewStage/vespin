@@ -1,6 +1,5 @@
+import { restoredRequest } from "./function-dispatch.js";
 import type { Rewrite } from "./function-rewrites.js";
-
-type StreamingRequestInit = RequestInit & { readonly duplex?: "half" };
 
 function wholePath(rewrite: Rewrite): RegExp {
   return new RegExp(`^${rewrite.src}$`);
@@ -20,14 +19,5 @@ export function landed(request: Request, rule: Rewrite): Request {
 
   for (const [name, value] of asked.searchParams) url.searchParams.append(name, value);
 
-  const init: StreamingRequestInit = {
-    method: request.method,
-    headers: request.headers,
-    signal: request.signal,
-  };
-
-  if (request.body === null) return new Request(url, init);
-  const streaming: StreamingRequestInit = { ...init, body: request.body, duplex: "half" };
-
-  return new Request(url, streaming);
+  return restoredRequest(url, request);
 }

@@ -1017,12 +1017,7 @@ function escapedAt(text: string, at: number): boolean {
 }
 
 function opensPicture(text: string, at: number): boolean {
-  if (text[at - 1] !== "!") return false;
-  let backslashes = 0;
-
-  while (text[at - 2 - backslashes] === "\\") backslashes += 1;
-
-  return backslashes % 2 === 0;
+  return text[at - 1] === "!" && !escapedAt(text, at - 1);
 }
 
 export function mentionLinksIn(text: string): readonly MentionLink[] {

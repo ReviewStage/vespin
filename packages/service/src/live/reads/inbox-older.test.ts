@@ -4,11 +4,16 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
-import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { fakeWorkspaceSeams, getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
+import {
+  fakeWorkspaceSeams,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  startTask,
+} from "@repo/database/testing";
 import {
   CLIENT_HEADER,
   CLIENT_PLATFORM,
@@ -41,14 +46,6 @@ import { liveProcedures } from "../live-procedures.js";
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
 const DAY = 24 * 60 * 60 * 1000;
-
-const openUser = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-
-  return userId;
-});
 
 const openAgent = (userId: string) =>
   Effect.gen(function* () {
@@ -160,9 +157,9 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
-        const owner = yield* openUser;
-        const teammate = yield* openUser;
-        const outsider = yield* openUser;
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const outsider = yield* openAccount;
         const now = yield* Clock.currentTimeMillis;
         const longAgo = new Date(now - 2 * DAY);
 
@@ -244,8 +241,8 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
-        const owner = yield* openUser;
-        const teammate = yield* openUser;
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
         const now = yield* Clock.currentTimeMillis;
         const { agent, workspaceId } = yield* openAgent(owner);
         yield* joinWorkspace(workspaceId, teammate);
@@ -343,7 +340,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
-        const owner = yield* openUser;
+        const owner = yield* openAccount;
         const now = yield* Clock.currentTimeMillis;
         const { agent } = yield* openAgent(owner);
 
@@ -407,7 +404,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
 
   it.effect("an account's items asked from an instant that is no number are refused", () =>
     Effect.gen(function* () {
-      const reader = yield* openUser;
+      const reader = yield* openAccount;
 
       yield* Effect.forEach([ACCOUNT_INBOX_ITEMS.SINCE, INBOX_RECENT.SETTLED_FROM], (param) =>
         askRead(

@@ -1,5 +1,4 @@
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import {
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
@@ -16,7 +15,8 @@ import {
 import { Effect, Option, Schema, Stdio } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { openInBrowser } from "../browser.js";
-import { answer, CommandFailed, columns, confirmOrYes, note } from "../output.js";
+import { yesFlag } from "../flags.js";
+import { answer, columns, confirmOrYes, note, usage } from "../output.js";
 import { askService, session } from "../session.js";
 
 const ACCOUNT_REFUSAL = {
@@ -39,10 +39,9 @@ function accountOf(connection: string) {
 
   return named === undefined
     ? Effect.fail(
-        new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${connection} is not a valid connection name. vespin integrations list shows yours, such as notion or notion-2.`,
-        }),
+        usage(
+          `${connection} is not a valid connection name. vespin integrations list shows yours, such as notion or notion-2.`,
+        ),
       )
     : Effect.succeed(named.provider);
 }
@@ -107,10 +106,7 @@ const connectCommand = Command.make(
       const connection = Option.getOrUndefined(account);
 
       if (connection !== undefined && (yield* accountOf(connection)) !== provider) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${connection} is not an account at ${INTEGRATION_NAME[provider]}.`,
-        });
+        return yield* usage(`${connection} is not an account at ${INTEGRATION_NAME[provider]}.`);
       }
 
       const begun = yield* askService(
@@ -232,11 +228,7 @@ const disconnectCommand = Command.make(
   "disconnect",
   {
     connection: connectionArgument,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Disconnect without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Disconnect"),
   },
   ({ connection, yes }) =>
     Effect.gen(function* () {

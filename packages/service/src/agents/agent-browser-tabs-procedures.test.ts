@@ -1,27 +1,27 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
 import { upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { createAgent } from "@repo/database/models/agent-store";
-import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
-import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { user } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   AGENT_BROWSER_TAB_OPENER,
   type AgentBrowserTab,
   agentBrowserTabAnswerSchema,
   agentBrowserTabOf,
   agentBrowserTabsAnswerSchema,
-  type BrowserTabsPlace,
 } from "@repo/features/agent-browser-tab-wire";
-import { nextBrowserTabLapse, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
+import { TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { orderedLiveRows } from "@repo/features/live-read";
 import { SandboxRegistry } from "@repo/sandbox";
@@ -29,11 +29,10 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { agentBrowserTabsRead, taskBrowserTabsRead } from "../live/reads/browser-tabs.js";
+import { agentBrowserTabsRead } from "../live/reads/browser-tabs.js";
 import type { WebServices } from "../runtime.js";
 import {
   FAKE_IMAGE,
@@ -44,6 +43,8 @@ import {
   noSandboxBrowserLayer,
 } from "../testing/agent-browser-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import type { Answer } from "../testing/hosted-route.js";
+import { runLive } from "../testing/live-statement.js";
 import { agentBrowserTabsProcedures } from "./agent-browser-tabs-procedures.js";
 import { AgentBrowser, agentBrowserOver } from "./browser/agent-browser.js";
 
@@ -51,41 +52,8 @@ const ORIGIN = "https://app.test";
 
 const TOKEN_REPOSITORY = "octo-member/side";
 
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
-
-const openAccount = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) =>
-    db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` }),
-  );
-
-  return id;
-});
-
-const keepReadingToken = (userId: string) =>
-  Effect.gen(function* () {
-    const now = yield* DateTime.nowAsDate;
-    const sealedToken = `sealed-${randomUUID()}`;
-    yield* saveGitHubToken(
-      yield* memberDb(userId),
-      { keyVersion: 1, sealedDataKey: "sealed-key", sealedToken },
-      { hint: "fixture…abcd", githubUserId: "4242", githubLogin: "octo-member", expiresAt: null },
-      now,
-    );
-    yield* recordRepositoryReads(
-      yield* memberDb(userId),
-      sealedToken,
-      [{ repository: TOKEN_REPOSITORY, readable: true }],
-      now,
-    );
-  });
-
 const openTask = Effect.gen(function* () {
-  const [starter, teammate, reader, outsider] = [
-    yield* openAccount,
+  const [starter, teammate, outsider] = [
     yield* openAccount,
     yield* openAccount,
     yield* openAccount,
@@ -93,9 +61,7 @@ const openTask = Effect.gen(function* () {
 
   const workspace = yield* openWorkspace(starter);
   yield* joinWorkspace(workspace, teammate);
-  yield* joinWorkspace(workspace, reader);
   yield* openWorkspace(outsider);
-  yield* keepReadingToken(reader);
 
   const { id: taskId } = yield* createTask(starter, {
     organizationId: workspace,
@@ -137,9 +103,7 @@ const openTask = Effect.gen(function* () {
   yield* TestClock.adjust("1 second");
   const tokenTab = yield* open(tokenCoder.conversationId, "https://side.test/");
 
-  const bearers = new Map(
-    [starter, teammate, reader, outsider].map((id) => [`Bearer ${id}`, id] as const),
-  );
+  const bearers = new Map([starter, teammate, outsider].map((id) => [`Bearer ${id}`, id] as const));
 
   const ask = (request: Request, agentBrowser: Layer.Layer<AgentBrowser> = noSandboxBrowserLayer) =>
     answer(bearers, request, agentBrowser);
@@ -147,9 +111,7 @@ const openTask = Effect.gen(function* () {
   return {
     starter,
     teammate,
-    reader,
     outsider,
-    workspace,
     taskId,
     coder,
     tokenCoder,
@@ -226,7 +188,7 @@ const openedAddresses = (peer: FakeCdpPeer) =>
 
 const runningBrowser = Effect.gen(function* () {
   const peer = yield* fakeCdpPeer();
-  const sandbox = fakeSandboxApi({ status: "running", sessionId: SESSION });
+  const sandbox = fakeSandboxApi({ status: "running" });
 
   return {
     peer,
@@ -241,15 +203,10 @@ const runningBrowser = Effect.gen(function* () {
   };
 });
 
-const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
-
-const liveTabsOf = (reader: string, place: BrowserTabsPlace) =>
+const liveTabsOf = (reader: string, agentId: string) =>
   Effect.gen(function* () {
     const { tabs } = Option.getOrThrow(
-      "taskId" in place
-        ? taskBrowserTabsRead.statements({ userId: reader, id: place.taskId })
-        : agentBrowserTabsRead.statements({ userId: reader, id: place.agentId }),
+      agentBrowserTabsRead.statements({ userId: reader, id: agentId }),
     );
 
     const rows = yield* Schema.decodeUnknownEffect(TASK_BROWSER_TABS_READ.rows)({
@@ -258,12 +215,9 @@ const liveTabsOf = (reader: string, place: BrowserTabsPlace) =>
 
     const now = (yield* DateTime.nowAsDate).getTime();
 
-    const listed = orderedLiveRows(TASK_BROWSER_TABS_READ.parts.tabs, rows.tabs);
-
-    return {
-      tabs: listed.map((line) => agentBrowserTabOf(line, now)),
-      lapse: nextBrowserTabLapse(rows, now),
-    };
+    return orderedLiveRows(TASK_BROWSER_TABS_READ.parts.tabs, rows.tabs).map((line) =>
+      agentBrowserTabOf(line, now),
+    );
   });
 
 const driverPath = (taskId: string, tabId: string) => `${tabsPath(taskId)}/${tabId}/driver`;
@@ -352,7 +306,7 @@ it.layer(getTestDB())("a task's Browser tabs route", (it) => {
           [coderTab.id],
         );
         assert.deepEqual(yield* ask(request(teammate, agentTabsPath(coder.id))), notFound);
-        assert.deepEqual((yield* liveTabsOf(teammate, { agentId: coder.id })).tabs, []);
+        assert.deepEqual(yield* liveTabsOf(teammate, coder.id), []);
         assert.deepEqual(
           yield* ask(agentOpenRequest(teammate, coder.id, "https://shop.test/login"), layer),
           notFound,

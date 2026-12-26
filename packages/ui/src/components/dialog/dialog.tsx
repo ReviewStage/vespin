@@ -1,5 +1,4 @@
 import type { DialogRoot } from "@base-ui/react/dialog";
-import { shortcutMatches } from "@repo/settings/shortcuts";
 import {
   type ReactNode,
   type Ref,
@@ -31,7 +30,7 @@ import {
 } from "../card/card.js";
 import { EdgeClip } from "../edge-clip/edge-clip.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { closesCard } from "./close-chord.js";
+import { useClosesCard } from "./close-chord.js";
 import {
   DIALOG_ANSWERS,
   DIALOG_FOOT,
@@ -112,13 +111,13 @@ const CARD_LOOK = [
 ].join(" ");
 
 const MIDDLE =
-  "flex min-h-0 flex-1 flex-col gap-[inherit] overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
+  "flex min-h-0 flex-1 flex-col gap-[inherit] overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden data-[size=split]:-mx-px data-[size=split]:px-px room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
 
 const COLUMNS =
   "ui-dialog-columns grid min-h-0 flex-1 grid-cols-dialog-split grid-rows-[minmax(0,1fr)] gap-section-gap room-narrow:flex-none room-narrow:grid-cols-1 room-narrow:grid-rows-none";
 
 const COLUMN =
-  "ui-dialog-column flex min-h-0 min-w-0 flex-col gap-block-gap overflow-x-hidden overflow-y-auto overscroll-contain room-narrow:overflow-visible";
+  "ui-dialog-column -mx-px flex min-h-0 min-w-0 flex-col gap-block-gap px-px overflow-x-hidden overflow-y-auto overscroll-contain room-narrow:overflow-visible";
 
 const VEIL_ATTRIBUTE = "data-dialog-veil";
 
@@ -167,6 +166,7 @@ function DialogHead({
   subtitle,
   closeLabel,
   titleReplayMasked,
+  subtitleReplayMasked,
   onClose,
 }: {
   titleId: string;
@@ -175,6 +175,7 @@ function DialogHead({
   subtitle: string | undefined;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
+  subtitleReplayMasked: boolean;
   onClose: () => void;
 }): React.JSX.Element {
   const words = (
@@ -191,7 +192,7 @@ function DialogHead({
         {words}
         {subtitle === undefined ? null : (
           <Text id={subtitleId} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {subtitle}
+            <ReplayWords masked={subtitleReplayMasked}>{subtitle}</ReplayWords>
           </Text>
         )}
       </div>
@@ -256,6 +257,7 @@ export type DialogProps = DialogName & {
   size?: DialogSize | undefined;
   describedBy?: string | undefined;
   titleReplayMasked?: boolean | undefined;
+  subtitleReplayMasked?: boolean | undefined;
   busy?: boolean | undefined;
   refused?: boolean | undefined;
   holding?: boolean | undefined;
@@ -446,6 +448,7 @@ export function Dialog({
   labelledBy,
   describedBy,
   titleReplayMasked = false,
+  subtitleReplayMasked = false,
   busy = false,
   refused = false,
   holding = false,
@@ -462,6 +465,7 @@ export function Dialog({
   expand,
   children,
 }: DialogProps): React.JSX.Element | null {
+  const closesCard = useClosesCard();
   const card = useRef<HTMLDivElement | null>(null);
   const pressedOn = useRef<EventTarget | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -563,12 +567,7 @@ export function Dialog({
     if (event.key === "Escape") return;
     const chorded = chordAct.current;
 
-    if (
-      chorded !== undefined &&
-      !still &&
-      !event.defaultPrevented &&
-      shortcutMatches(chorded.chord, event)
-    ) {
+    if (chorded !== undefined && !still && !event.defaultPrevented && chorded.keys.matches(event)) {
       event.preventDefault();
       chorded.press();
 
@@ -638,6 +637,7 @@ export function Dialog({
             subtitle={subtitle}
             closeLabel={closeLabel}
             titleReplayMasked={titleReplayMasked}
+            subtitleReplayMasked={subtitleReplayMasked}
             onClose={dismiss}
           />
         )}

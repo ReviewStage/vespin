@@ -3,19 +3,11 @@
 import assert from "node:assert/strict";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test } from "vitest";
+import { afterEach, test } from "vitest";
 import { KeptPane } from "../kept-pane/kept-pane.js";
 import { ANNOUNCE, Announcer, useAnnounce } from "./announcer.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

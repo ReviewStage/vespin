@@ -7,8 +7,9 @@ import {
   pastedTokenFits,
 } from "@repo/features/github-token-wire";
 import { Effect } from "effect";
-import { Command, Flag } from "effect/cli";
-import { answer, CommandFailed, confirmOrYes, readSecret } from "../output.js";
+import { Command } from "effect/cli";
+import { yesFlag } from "../flags.js";
+import { answer, CommandFailed, confirmOrYes, readSecret, usage } from "../output.js";
 import { askService, session } from "../session.js";
 
 const REJECTION_WORDS = {
@@ -70,10 +71,7 @@ const setCommand = Command.make("set", {}, () =>
     const token = yield* readSecret("Paste your classic GitHub token:");
 
     if (!pastedTokenFits(token)) {
-      return yield* new CommandFailed({
-        exit: CLI_EXIT.USAGE,
-        message: "That is not shaped like a GitHub token. Nothing was saved.",
-      });
+      return yield* usage("That is not shaped like a GitHub token. Nothing was saved.");
     }
 
     const { hosted } = yield* session;
@@ -104,11 +102,7 @@ const setCommand = Command.make("set", {}, () =>
 const removeCommand = Command.make(
   "remove",
   {
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Remove without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Remove"),
   },
   ({ yes }) =>
     Effect.gen(function* () {

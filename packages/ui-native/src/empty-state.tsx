@@ -96,7 +96,7 @@ export function EmptyState({
       title={said.title}
       {...("assetName" in image ? { image: image.assetName } : { systemImage: image.systemName })}
       description={said.description ?? ""}
-      primaryColor={said.quiet ? colors.TEXT_MUTED : colors.TEXT}
+      primaryColor={colors.TEXT}
       secondaryColor={colors.TEXT_MUTED}
       modifiers={[
         frame({ maxWidth: Number.POSITIVE_INFINITY, maxHeight: Number.POSITIVE_INFINITY }),

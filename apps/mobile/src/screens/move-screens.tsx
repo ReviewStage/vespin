@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   mayMoveTask,
   moveAgentsParts,
@@ -16,7 +15,7 @@ import {
 } from "@repo/features/task-move-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   BAR_TITLE,
   BUZZ,
@@ -54,10 +53,7 @@ export function useMoveTaskDoor(): (task: TaskSummary) => (() => void) | undefin
   const handTask = useHandTask();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
 
-  const { data: me } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const { data: me } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   return useCallback(
     (task) =>

@@ -1,9 +1,8 @@
 import {
   INTEGRATION_CALL_FAILURE,
-  type IntegrationProviderParams,
   type IntegrationToolsView,
+  integrationServerOf,
 } from "@repo/features/integration-view";
-import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -13,17 +12,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollows } from "../host/live-follow.js";
 import { useSignedInWorkspaceId } from "./signed-in-workspace.js";
 
-type IntegrationServer = Pick<IntegrationProviderParams, "provider" | "connection">;
-
 const UNANSWERED: IntegrationToolsView = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED };
-
-function serverOf(name: string): IntegrationServer | undefined {
-  const provider = integrationConnectionOf(name)?.provider;
-
-  if (provider === undefined) return undefined;
-
-  return name === provider ? { provider } : { provider, connection: name };
-}
 
 function selectTools(
   state: AppStateSnapshot,
@@ -41,12 +30,14 @@ export function useIntegrationTools(connected: readonly string[]): IntegrationTo
   const workspaceId = useSignedInWorkspaceId();
 
   const names =
-    workspaceId === undefined ? [] : connected.filter((name) => serverOf(name) !== undefined);
+    workspaceId === undefined
+      ? []
+      : connected.filter((name) => integrationServerOf(name) !== undefined);
 
   useLiveFollows(
     names,
     (name) => {
-      const server = serverOf(name);
+      const server = integrationServerOf(name);
 
       return server === undefined || workspaceId === undefined
         ? Promise.reject(new Error(`No integration server is named ${name}.`))
@@ -66,7 +57,7 @@ export function useIntegrationTools(connected: readonly string[]): IntegrationTo
       return read?.failed === true ? UNANSWERED : undefined;
     },
     retry: (server) => {
-      const asked = serverOf(server);
+      const asked = integrationServerOf(server);
 
       if (asked === undefined || workspaceId === undefined) return;
 

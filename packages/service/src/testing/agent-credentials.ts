@@ -24,6 +24,7 @@ export const homeWorkspaceIdOf = (userId: string) =>
   );
 
 interface AgentKeysSaved {
+  readonly workspaceId?: string;
   readonly providers?: readonly ProviderKeyProvider[];
   readonly anthropicFast?: FastAccess | null;
 }
@@ -34,7 +35,9 @@ export const connectAgentApiKeys = (userId: string, saved: AgentKeysSaved = {}) 
 
     if (Result.isFailure(ring)) return yield* Effect.die(new Error("the fixture ring is no ring"));
     const providers = saved.providers ?? Object.values(PROVIDER_KEY_PROVIDER);
-    const workspaces = yield* memberWorkspaceIds(userId);
+
+    const workspaces =
+      saved.workspaceId === undefined ? yield* memberWorkspaceIds(userId) : [saved.workspaceId];
 
     if (workspaces.length === 0) {
       return yield* Effect.die(new Error("the account belongs to no workspace to save keys in"));

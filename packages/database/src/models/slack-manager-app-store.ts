@@ -1,9 +1,10 @@
-import { AGENT_KIND, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { and, asc, eq, exists, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { Database, queryBuilder } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { slackManagerApp } from "../schemas/slack-manager-app.js";
 import { SLACK_MANAGER_APP_STATE, type SlackManagerAppState } from "../storage-vocabulary.js";
@@ -23,7 +24,6 @@ export interface SlackManagerAppToCreate extends SlackManagerAppOwner {
   readonly clientId: string;
   readonly clientSecret: Redacted.Redacted<string>;
   readonly signingSecret: Redacted.Redacted<string>;
-  readonly createdByUserId: string;
   readonly handle?: string;
   readonly handlePicked?: boolean;
 }
@@ -40,17 +40,6 @@ interface SlackManagerBot {
   readonly botUserId: string;
   readonly botId: string;
   readonly scopes: readonly string[];
-}
-
-export interface SlackManagerAppStanding {
-  readonly agentId: string;
-  readonly userId: string;
-  readonly title: string | null;
-  readonly managerRole: ManagerRole | null;
-  readonly state: SlackManagerAppState | null;
-  readonly handle: string | null;
-  readonly appId: string | null;
-  readonly teamId: string | null;
 }
 
 export interface SlackManagerApp extends SlackManagerAppOwner {
@@ -130,6 +119,7 @@ const insertApp = SqlSchema.findAll({
             .from(agentTable)
             .where(
               and(
+                agentVisibleTo(row.createdByUserId),
                 eq(agentTable.id, row.agentId),
                 eq(agentTable.organizationId, row.organizationId),
                 eq(agentTable.kind, AGENT_KIND.MANAGER),
@@ -176,10 +166,23 @@ const writeInstall = SqlSchema.findAll({
     ),
 });
 
+function throughVisibleAgent(userId: string): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, slackManagerApp.agentId), agentVisibleTo(userId))),
+  );
+}
+
 const findOfAgent = findRowOption({
-  Request: Schema.Struct({ organizationId: Schema.String, agentId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    agentId: Schema.String,
+  }),
   decode: SLACK_MANAGER_APP_ROW_DECODERS,
-  execute: ({ organizationId, agentId }) =>
+  execute: ({ userId, organizationId, agentId }) =>
     Database.use((db) =>
       db
         .select(ROW_COLUMNS)
@@ -188,23 +191,28 @@ const findOfAgent = findRowOption({
           and(
             eq(slackManagerApp.organizationId, organizationId),
             eq(slackManagerApp.agentId, agentId),
+            throughVisibleAgent(userId),
           ),
         ),
     ),
 });
 
+const StandingSchema = Schema.Struct({
+  agentId: Schema.String,
+  userId: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
+  state: Schema.NullOr(Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE))),
+  handle: Schema.NullOr(Schema.String),
+  appId: Schema.NullOr(Schema.String),
+  teamId: Schema.NullOr(Schema.String),
+});
+
+export type SlackManagerAppStanding = typeof StandingSchema.Type;
+
 const findStandings = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
-  Result: Schema.Struct({
-    agentId: Schema.String,
-    userId: Schema.String,
-    title: Schema.NullOr(Schema.String),
-    managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
-    state: Schema.NullOr(Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE))),
-    handle: Schema.NullOr(Schema.String),
-    appId: Schema.NullOr(Schema.String),
-    teamId: Schema.NullOr(Schema.String),
-  }),
+  Result: StandingSchema,
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db
@@ -322,6 +330,7 @@ const writeHandle = SqlSchema.findAll({
     agentId: Schema.String,
     organizationId: Schema.String,
     appId: Schema.String,
+    userId: Schema.String,
     handle: Schema.String,
     handlePicked: Schema.Boolean,
     now: Schema.Date,
@@ -337,6 +346,7 @@ const writeHandle = SqlSchema.findAll({
             eq(slackManagerApp.agentId, row.agentId),
             eq(slackManagerApp.organizationId, row.organizationId),
             eq(slackManagerApp.appId, row.appId),
+            throughVisibleAgent(row.userId),
           ),
         )
         .returning({ agentId: slackManagerApp.agentId }),
@@ -416,6 +426,7 @@ function openRow(
 
 export function createSlackManagerApp(
   ring: KeyRing,
+  db: MemberDatabase,
   app: SlackManagerAppToCreate,
 ): TaskStoreEffect<boolean> {
   return Effect.gen(function* () {
@@ -438,7 +449,7 @@ export function createSlackManagerApp(
         SLACK_MANAGER_SECRET.SIGNING_SECRET,
         app.signingSecret,
       ),
-      createdByUserId: app.createdByUserId,
+      createdByUserId: db.userId,
       handle: app.handle ?? null,
       handlePicked: app.handlePicked ?? false,
       now,
@@ -481,17 +492,21 @@ export function installSlackManagerApp(
 
 export function slackManagerAppOfAgent(
   ring: KeyRing,
-  organizationId: string,
-  agentId: string,
+  db: MemberDatabase,
+  manager: Pick<SlackManagerAppOwner, "organizationId" | "agentId">,
 ): TaskStoreEffect<Option.Option<SlackManagerApp>> {
-  return Effect.flatMap(findOfAgent({ organizationId, agentId }), (found) => openRow(ring, found));
+  const { organizationId, agentId } = manager;
+
+  return Effect.flatMap(findOfAgent({ userId: db.userId, organizationId, agentId }), (found) =>
+    openRow(ring, found),
+  );
 }
 
 export function slackManagerAppStandings(
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<readonly SlackManagerAppStanding[]> {
-  return findStandings({ userId, organizationId });
+  return findStandings({ userId: db.userId, organizationId: workspaceId });
 }
 
 export function slackManagerAppByAgentId(
@@ -502,11 +517,11 @@ export function slackManagerAppByAgentId(
 }
 
 export function slackManagerOfBotUser(
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   botUserId: string,
 ): TaskStoreEffect<Option.Option<SlackManagerOfBot>> {
-  return findByBotUserId({ userId, organizationId, botUserId });
+  return findByBotUserId({ userId: db.userId, organizationId: workspaceId, botUserId });
 }
 
 export function isSlackManagerAppId(appId: string): TaskStoreEffect<boolean> {
@@ -523,12 +538,13 @@ export function uninstallSlackManagerApp(agentId: string, appId: string): TaskSt
 }
 
 export function renameSlackManagerApp(
+  db: MemberDatabase,
   owner: SlackManagerAppOwner,
   named: { readonly handle: string; readonly handlePicked: boolean },
 ): TaskStoreEffect<boolean> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const written = yield* writeHandle({ ...owner, ...named, now });
+    const written = yield* writeHandle({ ...owner, ...named, userId: db.userId, now });
 
     return written.length > 0;
   });

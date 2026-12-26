@@ -37,7 +37,6 @@ import { turnStarted, turnUnstarted } from "@repo/database/models/turn-standing"
 import {
   hasOpenTurn,
   type LapsedTurn,
-  lapsedSince,
   lapsedTurnsOf,
   openTurnDeadline,
   overdueTurnDeadlines,
@@ -62,7 +61,7 @@ import {
   type DueCheckServices,
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
-import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
+import type { LateCatches } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
 import { RUNNER_ABSENCE, RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
@@ -495,7 +494,6 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
 
 const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function* (
   agent: ReconciledAgent,
-  late?: LateCatches,
 ) {
   return yield* Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -509,11 +507,7 @@ const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function*
       reapedHolding(agent, new Set(lapsed.map((turn) => turn.id))),
     );
 
-    const settled = Option.getOrElse(reaped, (): readonly string[] => []);
-
-    late?.add(lateAmong(lapsed.filter((turn) => settled.includes(turn.id)).map(lapsedSince), now));
-
-    return settled;
+    return Option.getOrElse(reaped, (): readonly string[] => []);
   }).pipe(Effect.annotateLogs(agentLogIds(agent)));
 });
 

@@ -1,5 +1,6 @@
 import { Config, Context, Data, Effect, Layer, Option, Redacted } from "effect";
 import { text } from "../../core.js";
+import { allowedWorkspacesOf, type TriggerAppService, triggerAppService } from "../trigger-app.js";
 
 const SENTRY_APP_ENVIRONMENT = {
   SLUG: "SENTRY_APP_SLUG",
@@ -22,12 +23,7 @@ class SentryAppNotConfigured extends Data.TaggedError("SentryAppNotConfigured")<
   }
 }
 
-export interface SentryAppService {
-  readonly settings: Effect.Effect<SentryAppSettings, SentryAppNotConfigured>;
-  readonly workspaceSettings: (
-    workspaceId: string,
-  ) => Effect.Effect<SentryAppSettings, SentryAppNotConfigured>;
-}
+export type SentryAppService = TriggerAppService<SentryAppSettings, SentryAppNotConfigured>;
 
 export class SentryApp extends Context.Service<SentryApp, SentryAppService>()("SentryApp") {}
 
@@ -36,29 +32,12 @@ export function sentryAppService(
   missing: readonly string[],
   allowedWorkspaces?: ReadonlySet<string>,
 ): SentryAppService {
-  const read =
-    settings === undefined
-      ? Effect.fail(new SentryAppNotConfigured({ missing }))
-      : Effect.succeed(settings);
-
-  return {
-    settings: read,
-    workspaceSettings: (workspaceId) =>
-      allowedWorkspaces === undefined || allowedWorkspaces.has(workspaceId)
-        ? read
-        : Effect.fail(
-            new SentryAppNotConfigured({ missing: [SENTRY_APP_ENVIRONMENT.ALLOWED_WORKSPACES] }),
-          ),
-  };
-}
-
-function allowedWorkspacesOf(listed: string | undefined): ReadonlySet<string> | undefined {
-  const ids = (listed ?? "")
-    .split(",")
-    .map((id) => id.trim())
-    .filter((id) => id.length > 0);
-
-  return ids.length === 0 ? undefined : new Set(ids);
+  return triggerAppService(settings, allowedWorkspaces, {
+    unset: new SentryAppNotConfigured({ missing }),
+    notAllowed: new SentryAppNotConfigured({
+      missing: [SENTRY_APP_ENVIRONMENT.ALLOWED_WORKSPACES],
+    }),
+  });
 }
 
 export const sentryAppFromEnvironment: Layer.Layer<SentryApp, Config.ConfigError> = Layer.effect(

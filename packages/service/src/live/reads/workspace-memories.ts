@@ -4,9 +4,9 @@ import {
   type MemoryScope,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
-import { agentVisibleTo, managingRole } from "@repo/database/models/workspace-store";
+import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { member, user } from "@repo/database/schemas/auth";
+import { user } from "@repo/database/schemas/auth";
 import { memory, memoryRecall } from "@repo/database/schemas/memory";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -14,6 +14,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerEveryoneSync,
   managerMemberSync,
   memoryRecallSync,
   memorySync,
@@ -29,6 +30,7 @@ import { instantParam } from "../../sync/live-param.js";
 import { liveRowsStatement, outerJoined } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { type ServeArgs, serveRows } from "../serve.js";
+import { managedBy } from "./workspace-invitations.js";
 
 const RECALL_WINDOW = Duration.days(MEMORY_RECALL_WINDOW_DAYS);
 
@@ -45,16 +47,7 @@ const LAST_RECALLED_AT = sql<number | null>`floor(extract(epoch from ((${queryBu
   .where(eq(memoryRecall.memoryId, memory.id))}) at time zone 'UTC')) * 1000)::float8`;
 
 function forgettableBy(readerId: string, workspaceId: string) {
-  const manages = exists(
-    queryBuilder
-      .select({ one: member.id })
-      .from(member)
-      .where(
-        and(eq(member.organizationId, workspaceId), eq(member.userId, readerId), managingRole()),
-      ),
-  );
-
-  return sql<boolean>`coalesce(${or(eq(memory.userId, readerId), manages)}, false)`;
+  return sql<boolean>`coalesce(${or(eq(memory.userId, readerId), managedBy(readerId, workspaceId))}, false)`;
 }
 
 interface MemoriesAsked {
@@ -135,6 +128,7 @@ export const workspaceMemoriesServed = serveRows(
       taskSync,
       githubPersonalTokenSync,
       githubRepositoryReadSync,
+      managerEveryoneSync,
       managerMemberSync,
     ],
     topics: ({ userId, workspaceId }) => [

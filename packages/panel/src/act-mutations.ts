@@ -76,10 +76,10 @@ export interface SettingWrite<Field extends AppSettingField = AppSettingField> {
   readonly value: AppSettingValue<Field>;
 }
 
-export function settingMutation() {
+export function settingMutation<Field extends AppSettingField = AppSettingField>() {
   return mutationOptions({
     mutationKey: [ACT_KIND.SETTING_UPDATE],
-    mutationFn: ({ field, value }: SettingWrite) =>
+    mutationFn: ({ field, value }: SettingWrite<Field>) =>
       // SAFETY: a value is read as its own field's, which a writer generic in the field cannot show the compiler.
       sendAct(ACT_KIND.SETTING_UPDATE, { field, value } as SettingUpdatePayload),
   });

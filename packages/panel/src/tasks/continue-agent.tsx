@@ -23,11 +23,11 @@ import {
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND } from "@repo/ui/actor-model";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { ACTOR_KIND } from "../actor-model.js";
 import { ActorMark } from "../actor-ref.js";
 import { DRAFT_PLACE, type Draft, EMPTY_DRAFT, useDraftWriter } from "../composer-drafts.js";
 import { ActionMenu } from "../desktop/action-menu.js";

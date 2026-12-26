@@ -7,10 +7,10 @@ import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
   type BarMenu,
+  type BarMenuAction,
   type BarMenuGroup,
   CHOICE_MARK,
   GLYPH,
-  MENU_CHIP_LOOK,
   MenuChip,
   ModelChoicePopover,
   ModelChoiceSheet,
@@ -26,6 +26,7 @@ import { useDevicePlatform } from "../tasks/use-start.js";
 import { type AgentMode, useAgentMode } from "./use-agent-mode.js";
 import { type AgentModelPick, useAgentModelPick } from "./use-agent-model.js";
 import { useAgentHasPorts, useAgentSharedPort } from "./use-agent-ports.js";
+import { useAgentSandboxReset } from "./use-agent-sandbox-reset.js";
 import { type AgentServers, useAgentServers } from "./use-agent-servers.js";
 import { type AgentCommandsPlace, useAgentCommandsPlace } from "./use-agent-tools.js";
 
@@ -38,35 +39,11 @@ const PLACE_WORDS = {
 
 const NO_SUBMENUS: readonly BarMenu[] = [];
 
-function AgentModelChip({
-  pick,
-  onOpen,
-}: {
-  readonly pick: AgentModelPick;
-  readonly onOpen: (() => void) | undefined;
-}) {
-  if (pick.model === undefined || onOpen === undefined) return null;
-
-  const model =
-    pick.models.find((option) => option.id === pick.model)?.label ?? modelLabel(pick.model);
-
-  const harness = providerOf(pick.model);
-
-  return (
-    <MenuChip
-      look={MENU_CHIP_LOOK.COMPOSER}
-      label={model}
-      {...(harness === undefined ? {} : { harness })}
-      onOpen={onOpen}
-      testId={MODEL_CHIP_ID}
-    />
-  );
-}
-
 function machineMenu(
   agent: Pick<FollowedAgent, "machine" | "mac">,
   platform: ReturnType<typeof useDevicePlatform>,
   commands: AgentCommandsPlace | undefined,
+  reset: BarMenuAction | undefined,
 ): BarMenu {
   const cloud = agent.machine !== AGENT_MACHINE.DEVICE;
   const symbol = runsOnGlyph({ cloud, platform });
@@ -75,7 +52,7 @@ function machineMenu(
   const runsIn: BarMenuGroup = {
     title: PLACE_WORDS.RUNS_IN,
     choices: [{ label: place, symbol, on: true, onPress: () => undefined }],
-    items: [],
+    items: reset === undefined ? [] : [reset],
   };
 
   const machines: readonly BarMenuGroup[] =
@@ -173,6 +150,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const pick = useAgentModelPick(id, agent);
   const servers = useAgentServers(id, agent);
   const commands = useAgentCommandsPlace(id);
+  const reset = useAgentSandboxReset(id, agent);
   const platform = useDevicePlatform(agent?.mac?.deviceId);
   const hasPorts = useAgentHasPorts(id);
   const shared = useAgentSharedPort(id);
@@ -181,36 +159,43 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const openModels = agent === undefined ? undefined : () => setShown(true);
   const pops = regular && openModels !== undefined && pick.model !== undefined;
-  const chipped = pick.model !== undefined && openModels !== undefined;
-  const chip = <AgentModelChip pick={pick} onOpen={openModels} />;
-  const choices = agentModelChoices(pick, mode);
 
   const chosenModel =
     pick.model === undefined
       ? undefined
       : (pick.models.find((option) => option.id === pick.model)?.label ?? modelLabel(pick.model));
 
+  const harness = pick.model === undefined ? undefined : providerOf(pick.model);
+
+  const chip =
+    chosenModel === undefined || openModels === undefined ? undefined : (
+      <MenuChip label={chosenModel} harness={harness} onOpen={openModels} testId={MODEL_CHIP_ID} />
+    );
+
+  const choices = agentModelChoices(pick, mode);
+
   return {
-    trailing: !chipped ? undefined : pops ? (
-      <ModelChoicePopover
-        chip={chip}
-        presented={shown}
-        onDismiss={() => setShown(false)}
-        {...choices}
-      />
-    ) : (
-      chip
-    ),
+    trailing:
+      pops && chip !== undefined ? (
+        <ModelChoicePopover
+          chip={chip}
+          presented={shown}
+          onDismiss={() => setShown(false)}
+          {...choices}
+        />
+      ) : (
+        chip
+      ),
     sheet: pops ? null : (
       <ModelChoiceSheet presented={shown} onDismiss={() => setShown(false)} {...choices} />
     ),
     openModels,
     modelLabel: chosenModel,
-    modelHarness: pick.model === undefined ? undefined : providerOf(pick.model),
+    modelHarness: harness,
     submenus:
       agent === undefined
         ? NO_SUBMENUS
-        : [machineMenu(agent, platform, commands), ...serverMenus(servers, true)],
+        : [machineMenu(agent, platform, commands, reset), ...serverMenus(servers, true)],
     ports: hasPorts
       ? {
           shared: shared?.port,

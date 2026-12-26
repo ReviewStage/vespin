@@ -151,13 +151,16 @@ const findCheckedIds = SqlSchema.findAll({
     ),
 });
 
-const checkRows = SqlSchema.void({
+const CheckedRowSchema = Schema.Struct({ id: Schema.Number });
+
+const checkRows = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.NullOr(Schema.String),
     organizationId: Schema.String,
     repositoryIds: RepositoryIdsSchema,
     now: Schema.Date,
   }),
+  Result: CheckedRowSchema,
   execute: ({ userId, organizationId, repositoryIds, now }) => {
     const checkedAt = sql<Date>`${now.toISOString()}::timestamptz`;
 
@@ -196,9 +199,50 @@ const checkRows = SqlSchema.void({
             updatedAt: sql`excluded.updated_at`,
           },
           setWhere: isNull(workspaceRepository.appCheckedAt),
-        }),
+        })
+        .returning({ id: workspaceRepository.githubRepositoryId }),
     );
   },
+});
+
+const deleteTokenRows = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, repositoryIds: RepositoryIdsSchema }),
+  Result: Schema.Struct({ repository: Schema.String }),
+  execute: ({ organizationId, repositoryIds }) =>
+    Database.use((db) =>
+      db
+        .delete(workspaceTokenRepository)
+        .where(
+          and(
+            eq(workspaceTokenRepository.organizationId, organizationId),
+            inArray(
+              sql`lower(${workspaceTokenRepository.repository})`,
+              db
+                .select({ name: loweredName })
+                .from(githubRepository)
+                .where(inArray(githubRepository.id, [...repositoryIds])),
+            ),
+          ),
+        )
+        .returning({ repository: workspaceTokenRepository.repository }),
+    ),
+});
+
+const dropTakenOverTokens = /* @__PURE__ */ Effect.fnUntraced(function* (
+  organizationId: string,
+  checked: readonly (typeof CheckedRowSchema.Type)[],
+): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+  if (checked.length === 0) return;
+
+  const dropped = yield* deleteTokenRows({
+    organizationId,
+    repositoryIds: checked.map((row) => row.id),
+  });
+
+  yield* mirrorWorkspaceRepositories(
+    organizationId,
+    dropped.map((row) => row.repository),
+  );
 });
 
 const uncheckRows = SqlSchema.void({
@@ -281,7 +325,11 @@ export const setAppRepositoriesChecked = /* @__PURE__ */ Effect.fnUntraced(funct
   if (!checked) return yield* uncheckRows({ ...write, db });
 
   yield* noteGitHubRepositories(repositories);
-  yield* checkRows({ ...write, userId: db.userId });
+  yield* inTransaction(
+    Effect.flatMap(checkRows({ ...write, userId: db.userId }), (rows) =>
+      dropTakenOverTokens(workspaceId, rows),
+    ),
+  );
 });
 
 export const carryOverUnchecked = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -307,7 +355,8 @@ export const carryOverUnchecked = /* @__PURE__ */ Effect.fnUntraced(function* (
       );
 
       if (repositoryIds.length === 0) return;
-      yield* checkRows({ userId: null, organizationId, repositoryIds, now });
+      const checked = yield* checkRows({ userId: null, organizationId, repositoryIds, now });
+      yield* dropTakenOverTokens(organizationId, checked);
     }),
   );
 });
@@ -341,8 +390,9 @@ const clearOwnerChecks = SqlSchema.void({
     ),
 });
 
-const copyOwnerChecks = SqlSchema.void({
+const copyOwnerChecks = SqlSchema.findAll({
   Request: OwnerMoveSchema,
+  Result: CheckedRowSchema,
   execute: ({ source, target, owners }) =>
     Database.use((db) =>
       db
@@ -383,7 +433,8 @@ const copyOwnerChecks = SqlSchema.void({
             appCheckedAt: sql`excluded.app_checked_at`,
             updatedAt: sql`excluded.updated_at`,
           },
-        }),
+        })
+        .returning({ id: workspaceRepository.githubRepositoryId }),
     ),
 });
 
@@ -437,6 +488,6 @@ export const moveAppRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* deleteRepeatedUnchecked(move);
   yield* moveUnchecked(move);
   yield* clearOwnerChecks({ organizationId: target, owners });
-  yield* copyOwnerChecks(move);
+  yield* dropTakenOverTokens(target, yield* copyOwnerChecks(move));
   yield* clearOwnerChecks({ organizationId: source, owners });
 });

@@ -70,6 +70,8 @@ import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
 import { andList, countWords, readFailedWords, TERM } from "@repo/features/words";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { Predicate } from "effect";
 import {
   ACTOR_KIND,
   ACTOR_STATE,
@@ -79,9 +81,7 @@ import {
   githubLoginActor,
   personActor,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
-import { Predicate } from "effect";
+} from "../actor-model.js";
 
 const PAYER_WORDS = {
   ...PLAN_PAYER_WORDS,

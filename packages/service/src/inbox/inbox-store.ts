@@ -34,6 +34,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { deleteThreadMessageQuotes } from "@repo/database/models/message-quotes";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
+import { PRIMARY_REPOSITORY } from "@repo/database/models/primary-repository";
 import {
   QUIET_TASK_SUBJECT,
   quietTaskChecksTried,
@@ -256,8 +257,6 @@ type FileContent = HeldFile | LandedFile;
 type InboxImage = { readonly contentType: ConversationMediaType } & FileContent;
 
 export type StoredInboxImage = InboxImage & { readonly stored: StoredAttachment };
-
-export type InboxNamedImage = InboxImage & { readonly name: string };
 
 interface MessageFile {
   readonly name: string;
@@ -1796,7 +1795,7 @@ export function accountInboxLiveStatements(userId: string, reached: SQL) {
         waitsOn: WAITS_ON,
         automationId: outerJoined(automation.id),
         automationName: outerJoined(automation.name),
-        repository: agentTable.repository,
+        repository: PRIMARY_REPOSITORY,
         workspaceId: sql<string | null>`${agentTable.organizationId}`,
         title: inboxItem.title,
         revision: inboxItem.revision,
@@ -5619,26 +5618,22 @@ export function replyInboxItem(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   key: string,
   text: string,
-  pictures: readonly InboxNamedImage[] = [],
-): InboxFileWriteEffect<Option.Option<InboxItem>> {
-  return withAttachmentUploads(
-    Effect.gen(function* () {
-      const found = yield* findAgentItem({ ...agent, key });
+): InboxStoreEffect<Option.Option<InboxItem>> {
+  return Effect.gen(function* () {
+    const found = yield* findAgentItem({ ...agent, key });
 
-      if (Option.isNone(found)) return Option.none();
-      const files = yield* Effect.forEach(pictures, messageFileOf);
+    if (Option.isNone(found)) return Option.none();
 
-      const written = yield* writeInboxMessage(
-        agent.userId,
-        found.value.id,
-        { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null },
-        text,
-        files,
-      );
+    const written = yield* writeInboxMessage(
+      agent.userId,
+      found.value.id,
+      { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null },
+      text,
+      [],
+    );
 
-      return Option.map(written, (each) => each.item);
-    }),
-  );
+    return Option.map(written, (each) => each.item);
+  });
 }
 
 export function withdrawInboxMessage(

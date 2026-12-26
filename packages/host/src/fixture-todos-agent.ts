@@ -1,12 +1,12 @@
 import { CLAUDE_CODE_TOOL } from "@repo/features/agent-tools";
 import {
-  AGENT_SENDER,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
+import { said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
 
@@ -81,13 +81,12 @@ export function fixtureTodosTranscript(
   starter: { readonly userId: string; readonly name: string },
 ): AppTranscript {
   const messages: readonly AgentTranscriptMessage[] = [
-    {
-      id: "fixture-todos-ask",
-      role: MESSAGE_ROLE.USER,
-      parts: [{ type: "text", text: "Resend expired invites, and keep a list of what's left." }],
-      sentAt: startedAt,
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: starter.userId, name: starter.name },
-    },
+    said(
+      "fixture-todos-ask",
+      startedAt,
+      "Resend expired invites, and keep a list of what's left.",
+      starter,
+    ),
     {
       id: "fixture-todos-work",
       role: MESSAGE_ROLE.ASSISTANT,

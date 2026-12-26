@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { ContractedRouter } from "@orpc/server";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   markAgentRead,
   markAgentSeen,
   markAgentUnread,
 } from "@repo/database/models/agent-chat-reads";
-import { readAgentRepositories } from "@repo/database/models/agent-repositories";
+import { besideOwn, readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   type AgentCommitted,
@@ -34,11 +34,13 @@ import {
   markThreadSeen,
   markThreadUnread,
 } from "@repo/database/models/thread-reads";
-import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
+import { organization } from "@repo/database/schemas/auth";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
+import { runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
@@ -51,17 +53,23 @@ import {
   type AgentSummary,
   type AgentThreadDoneAnswer,
   type AgentThreadRemindAnswer,
+  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
+import { AGENT_START_STATUS, type HostedContract, hostedOperations } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { and, eq, or } from "drizzle-orm";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
+import { apiKeyLookupOf } from "../accounts/own-api-key.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordServerEventIn, SERVER_AGENT_TOOL, SERVER_EVENT } from "../events/server-events.js";
+import { FAN_OUT } from "../fan-out.js";
 import { namedReviewOptions } from "../github/github-people.js";
 import { pullRequestReviewOptions } from "../github/pull-requests.js";
 import { afterResponse } from "../http/after-response.js";
@@ -85,6 +93,7 @@ import {
   hosted,
   writeReceiptMiddleware,
 } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
@@ -98,14 +107,14 @@ import {
 } from "./agent-lifecycle.js";
 import { reachedAgentById } from "./agent-reach.js";
 import { withRecordedSandbox } from "./agent-sandbox-open.js";
+import { resetAgentSandboxById } from "./agent-sandbox-reset.js";
 import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./asked-pull-request.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
 import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
-import { harnessTakesMode } from "./coder-host/permission-mode.js";
-import { agentPullRequestReach } from "./coder-host/published.js";
+import { agentPullRequestReach, repositoryPullRequestReach } from "./coder-host/published.js";
 import { productionSummaryModel, type SummaryModelOf } from "./coder-host/replay-summary.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
@@ -133,7 +142,6 @@ import {
   recordedTerminalOpened,
 } from "./sandbox-use.js";
 import type { SandboxDeleteReach } from "./session-sandboxes.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
@@ -179,7 +187,7 @@ function pullRequestAsked(input: {
 }
 
 const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agents: readonly AgentLine[],
 ): Effect.fn.Return<{ agents: AgentSummary[] }, HostedRefusal, DatabaseServices> {
   const standing = yield* standingsOf(
@@ -190,7 +198,7 @@ const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
   const names = yield* hostedStoreOrUnavailable(readAccountNames(agents.flatMap(summaryAccounts)));
 
   const continuedBy = yield* continuedByOf(
-    userId,
+    db,
     agents.map((agent) => agent.id),
   );
 
@@ -221,11 +229,11 @@ function managerSlackAppPushed(
 }
 
 const committedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   changed: Option.Option<AgentCommitted>,
 ): Effect.fn.Return<{ agent: AgentSummary; txid?: string }, HostedRefusal, DatabaseServices> {
   if (Option.isNone(changed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const agent = yield* summaryOf(userId, changed.value.agent);
+  const agent = yield* summaryOf(db, changed.value.agent);
   const { txid } = changed.value;
 
   return txid === undefined ? { agent } : { agent, txid };
@@ -377,8 +385,8 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-const reachedSession = (userId: string, id: string) =>
-  Effect.map(reachedShellSession(userId, id), ({ sessionId }) => sessionId);
+const reachedSession = (db: MemberDatabase, id: string) =>
+  Effect.map(reachedShellSession(db, id), ({ sessionId }) => sessionId);
 
 export const agentChangesOf = (
   userId: string,
@@ -399,8 +407,36 @@ export const agentChangesOf = (
     return { pullRequest: changes };
   });
 
-const signedInAgents = (seams: AgentsProcedureSeams) =>
-  hosted.agents.use(accountMiddleware(seams.resolveUserId));
+const otherChangesOf = (userId: string, agent: Agent) =>
+  Effect.gen(function* () {
+    const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
+
+    const read = yield* Effect.forEach(
+      besideOwn(agent.repository, repositories),
+      ({ repository, pullRequest }) => {
+        if (pullRequest?.state !== PULL_REQUEST_STATE.OPEN) return Effect.succeed([]);
+
+        return Effect.gen(function* () {
+          const { bearer } = yield* repositoryPullRequestReach(userId, agent, repository);
+          const subject = { organizationId: agent.organizationId, repository, author: null };
+
+          return [yield* pullRequestChangesRead(bearer, subject, pullRequest)];
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.as(
+              Effect.logWarning(
+                `another repository's changes could not be read: ${failureKind(cause)}`,
+              ),
+              [],
+            ),
+          ),
+        );
+      },
+      { concurrency: FAN_OUT.GITHUB },
+    );
+
+    return read.flat();
+  });
 
 const summaryModelIn = (seams: AgentsProcedureSeams) =>
   Effect.map(
@@ -415,7 +451,6 @@ const summaryModelIn = (seams: AgentsProcedureSeams) =>
 
 interface AgentsProcedureDeps {
   readonly seams: AgentsProcedureSeams;
-  readonly signedIn: ReturnType<typeof signedInAgents>;
   readonly writer: Effect.Effect<StoreWriter>;
   readonly summaryModelOf: ReturnType<typeof summaryModelIn>;
 }
@@ -435,12 +470,9 @@ const startAnswer = (started: {
   },
 });
 
-const workspaceToolsOf = (userId: string, agentId: string) =>
+const workspaceToolsOf = (db: MemberDatabase, agentId: string) =>
   Effect.gen(function* () {
-    const { agent, target } = yield* reachedAgentById(userId, agentId);
-    const visible = yield* hostedStoreOrUnavailable(readVisibleAgentWorkspace(userId, agent.id));
-
-    if (Option.isNone(visible)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    const { agent, target } = yield* reachedAgentById(db, agentId);
     const runOnMac = yield* hostedStoreOrUnavailable(runOnMacStanding(agent, target));
 
     if (runOnMac === undefined) return {};
@@ -448,8 +480,9 @@ const workspaceToolsOf = (userId: string, agentId: string) =>
     return { runOnMac, machines: yield* hostedStoreOrUnavailable(defaultMachineChoices(target)) };
   });
 
-const listOfWorkspaceProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.listOfWorkspace.effect(function* ({ input, context }) {
+const listOfWorkspaceProcedure = handle(
+  hostedOperations["agents.listOfWorkspace"],
+  function* ({ input, db }) {
     const workspaceId = input.workspaceId ?? "";
     const { repository, kind, startedBy, taskStatus } = input;
     const words = input.words?.trim();
@@ -466,13 +499,15 @@ const listOfWorkspaceProcedure = (deps: AgentsProcedureDeps) =>
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     }
 
-    const member = yield* hostedStoreOrUnavailable(isWorkspaceMember(context.userId, workspaceId));
+    const [workspace] = yield* hostedStoreOrUnavailable(
+      db.selectWorkspaces({ id: organization.id }, eq(organization.id, workspaceId)),
+    );
 
-    if (!member) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    if (workspace === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     const offset = input.offset ?? 0;
 
     const listed = yield* hostedStoreOrUnavailable(
-      listWorkspaceAgentLines(context.userId, workspaceId, {
+      listWorkspaceAgentLines(db, workspaceId, {
         ...(repository === undefined ? undefined : { repository }),
         ...(words === undefined ? undefined : { words }),
         ...(kind === undefined ? undefined : { manager: kind === AGENT_LIST_KIND.MANAGER }),
@@ -486,11 +521,11 @@ const listOfWorkspaceProcedure = (deps: AgentsProcedureDeps) =>
     );
 
     const { page, nextOffset } = listedPage(listed, offset, AGENT_BOUNDS.MAX_WORKSPACE_AGENTS);
-    const summaries = yield* listedSummaries(context.userId, page);
+    const summaries = yield* listedSummaries(db, page);
 
     const instructions = yield* hostedStoreOrUnavailable(
       managerInstructionsOf(
-        context.userId,
+        db,
         page.flatMap((agent) => (agent.kind === AGENT_KIND.MANAGER ? [agent.id] : [])),
       ),
     );
@@ -503,31 +538,34 @@ const listOfWorkspaceProcedure = (deps: AgentsProcedureDeps) =>
     });
 
     return nextOffset === null ? { agents } : { agents, nextOffset };
-  });
+  },
+);
 
-const listOfTaskProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.listOfTask.effect(function* ({ input, context }) {
+const listOfTaskProcedure = handle(
+  hostedOperations["agents.listOfTask"],
+  function* ({ input, db }) {
     const taskId = yield* pathUuid(input.id);
-    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.db, taskId));
+    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(db, taskId));
 
     if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
     const agents = yield* hostedStoreOrUnavailable(
-      listAgentLines(context.userId, taskId, {
+      listAgentLines(db, taskId, {
         includeArchived: listsArchived(input.archived),
       }),
     );
 
-    return yield* listedSummaries(context.userId, agents);
-  });
+    return yield* listedSummaries(db, agents);
+  },
+);
 
 const startProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.start.effect(function* ({ input, context }) {
+  handle(hostedOperations["agents.start"], function* ({ input, userId }) {
     const taskId = yield* pathUuid(input.params.id);
 
     const started = yield* startRequestedAgent(
-      routedSessions<TypedTurn>(context.userId),
-      context.userId,
+      routedSessions(userId),
+      userId,
       { taskId },
       input.body,
       yield* deps.summaryModelOf,
@@ -536,26 +574,19 @@ const startProcedure = (deps: AgentsProcedureDeps) =>
     return startAnswer(started);
   });
 
-const createManagerProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.createManager.effect(function* ({ input, context }) {
-    const started = yield* startManager(
-      routedSessions<TypedTurn>(context.userId),
-      context.userId,
-      input,
-    );
+const createManagerProcedure = handle(
+  hostedOperations["agents.createManager"],
+  function* ({ input, userId }) {
+    const started = yield* startManager(routedSessions(userId), userId, input);
 
-    yield* settleProposalAsk(
-      context.userId,
-      input.workspaceId,
-      PROPOSAL_SETUP_KEY.MANAGER,
-      input.proposal,
-    );
+    yield* settleProposalAsk(userId, input.workspaceId, PROPOSAL_SETUP_KEY.MANAGER, input.proposal);
 
     return startAnswer(started);
-  });
+  },
+);
 
 const startFromProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.startFrom.effect(function* ({ input, context }) {
+  handle(hostedOperations["agents.startFrom"], function* ({ input, userId, db }) {
     const sourceId = yield* pathUuid(input.params.id);
 
     if (input.body.from?.agentId !== sourceId) {
@@ -565,7 +596,7 @@ const startFromProcedure = (deps: AgentsProcedureDeps) =>
     yield* requestedChoice(input.body);
 
     const made = yield* startedFromBefore(
-      context.userId,
+      userId,
       input.body.idempotencyKey,
       {
         agentId: sourceId,
@@ -577,14 +608,14 @@ const startFromProcedure = (deps: AgentsProcedureDeps) =>
     );
 
     if (Option.isSome(made)) {
-      return startAnswer({ agent: yield* summaryOf(context.userId, made.value), created: false });
+      return startAnswer({ agent: yield* summaryOf(db, made.value), created: false });
     }
 
-    const { agent: source } = yield* reachedAgentById(context.userId, sourceId);
+    const { agent: source } = yield* reachedAgentById(db, sourceId);
 
     const started = yield* startRequestedAgent(
-      routedSessions<TypedTurn>(context.userId),
-      context.userId,
+      routedSessions(userId),
+      userId,
       placeOfAgent(source),
       input.body,
       yield* deps.summaryModelOf,
@@ -593,49 +624,43 @@ const startFromProcedure = (deps: AgentsProcedureDeps) =>
     return startAnswer(started);
   });
 
-const readButtonProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.readButton.effect(function* () {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  });
+const readButtonProcedure = handle(hostedOperations["agents.readButton"], function* () {
+  return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+});
 
-const pressButtonProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.pressButton.effect(function* () {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  });
+const pressButtonProcedure = handle(hostedOperations["agents.pressButton"], function* () {
+  return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+});
 
-const readProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.read.effect(function* ({ input, context }) {
-    const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
+const readProcedure = handle(hostedOperations["agents.read"], function* ({ input, db }) {
+  const { userId, agent } = yield* reachedAgentById(db, input.id);
 
-    yield* afterResponse(
-      "an agent queue's hand-on at an open",
-      queueAtTouch(routedSessions, agent),
-    );
-    const standing = yield* standingsOf([agent.conversationId], [agent]);
-    const names = yield* hostedStoreOrUnavailable(readAccountNames(pageAccounts(agent)));
-    const continuedBy = yield* continuedByOf(userId, [agent.id]);
-    const macs = yield* hostedStoreOrUnavailable(devicesNamed(summaryDevices([agent])));
+  yield* afterResponse("an agent queue's hand-on at an open", queueAtTouch(routedSessions, agent));
+  const standing = yield* standingsOf([agent.conversationId], [agent]);
+  const names = yield* hostedStoreOrUnavailable(readAccountNames(pageAccounts(agent)));
+  const continuedBy = yield* continuedByOf(db, [agent.id]);
+  const macs = yield* hostedStoreOrUnavailable(devicesNamed(summaryDevices([agent])));
 
-    const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
+  const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
 
-    const now = yield* Clock.currentTimeMillis;
+  const now = yield* Clock.currentTimeMillis;
 
-    return {
-      agent: agentPage(
-        agent,
-        standing(agent.conversationId),
-        now,
-        names,
-        continuedBy(agent.id),
-        macs,
-        repositories.map((each) => each.repository),
-      ),
-    };
-  });
+  return {
+    agent: agentPage(
+      agent,
+      standing(agent.conversationId),
+      now,
+      names,
+      continuedBy(agent.id),
+      macs,
+      repositories,
+    ),
+  };
+});
 
 const changeProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.change.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-    const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
+  handle(hostedOperations["agents.change"], function* ({ input, userId, db, request }) {
+    const { agent } = yield* reachedAgentById(db, input.params.id);
     const { body } = input;
 
     if ("title" in body && isChiefOfStaff(agent)) {
@@ -643,19 +668,19 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
     }
 
     if ("title" in body) {
-      const changed = yield* hostedChange(changedAgent(userId, agent, { title: body.title }));
+      const changed = yield* hostedChange(changedAgent(db, agent, { title: body.title }));
 
-      yield* managerSlackAppPushed(userId, changed, agent.title, context.request);
+      yield* managerSlackAppPushed(userId, changed, agent.title, request);
 
-      return yield* committedAgent(userId, changed);
+      return yield* committedAgent(db, changed);
     }
 
     if ("archived" in body) {
       const why = body.reason === undefined ? undefined : { reason: body.reason };
 
       return yield* committedAgent(
-        userId,
-        yield* archivedAgent(deps.seams, deps.writer, userId, agent, body.archived, {
+        db,
+        yield* archivedAgent(deps.seams, deps.writer, db, agent, body.archived, {
           by: AGENT_ARCHIVER.MEMBER,
           userId,
           ...why,
@@ -667,8 +692,8 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       const { pinned, position } = body;
 
       return yield* committedAgent(
-        userId,
-        yield* hostedChange(changedAgent(userId, agent, { pinned, position })),
+        db,
+        yield* hostedChange(changedAgent(db, agent, { pinned, position })),
       );
     }
 
@@ -678,7 +703,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
           ? yield* movedChatMark(userId, agent.id, body)
           : yield* movedThreadMark(userId, agent.id, body.thread, body);
 
-      const marked = yield* summaryOf(userId, agent);
+      const marked = yield* summaryOf(db, agent);
 
       return txid === undefined ? { agent: marked } : { agent: marked, txid };
     }
@@ -689,8 +714,8 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       if (agent.userId !== userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
       return yield* committedAgent(
-        userId,
-        yield* hostedChange(changedAgent(userId, agent, { disabledServers })),
+        db,
+        yield* hostedChange(changedAgent(db, agent, { disabledServers })),
       );
     }
 
@@ -700,11 +725,11 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       }
 
       const { face } = body;
-      const changed = yield* hostedChange(changedAgent(userId, agent, { face }));
+      const changed = yield* hostedChange(changedAgent(db, agent, { face }));
 
-      yield* managerSlackAppPushed(userId, changed, agent.title, context.request);
+      yield* managerSlackAppPushed(userId, changed, agent.title, request);
 
-      return yield* committedAgent(userId, changed);
+      return yield* committedAgent(db, changed);
     }
 
     if ("instructions" in body) {
@@ -715,8 +740,25 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       const { instructions } = body;
 
       return yield* committedAgent(
-        userId,
-        yield* hostedChange(changedAgent(userId, agent, { instructions })),
+        db,
+        yield* hostedChange(changedAgent(db, agent, { instructions })),
+      );
+    }
+
+    if ("credentialSource" in body) {
+      if (agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      if (agent.userId !== userId) {
+        yield* workspaceAs(db, agent.organizationId, WORKSPACE_ROLE.ADMIN);
+      }
+
+      const { credentialSource } = body;
+
+      return yield* committedAgent(
+        db,
+        yield* hostedChange(changedAgent(db, agent, { credentialSource })),
       );
     }
 
@@ -727,30 +769,31 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
         yield* hostedStoreOrUnavailable(nativeRouteOfReached(agent.conversationId)),
       );
 
-      if (!harnessTakesMode(route?.runtime, permissionMode)) {
+      if (!runtimeTakesMode(route?.runtime, permissionMode)) {
         return yield* Effect.fail(HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
       }
 
       const changed = yield* committedAgent(
-        userId,
-        yield* hostedChange(changedAgent(userId, agent, { permissionMode })),
+        db,
+        yield* hostedChange(changedAgent(db, agent, { permissionMode })),
       );
 
       return { ...changed, permissionModeApplies: PERMISSION_MODE_APPLIES.NEXT_TURN };
     }
 
     const choice = yield* choiceOrInvalid(
-      acceptedAgentChoice(userId, agent.organizationId, body, true),
+      acceptedAgentChoice(userId, agent.organizationId, body, true, apiKeyLookupOf(agent)),
     );
 
-    const changed = yield* hostedChange(agentChoiceWritten(userId, agent, choice));
+    const changed = yield* hostedChange(agentChoiceWritten(db, agent, choice));
 
-    return yield* committedAgent(userId, changed);
-  });
+    return yield* committedAgent(db, changed);
+  }).use(writeReceiptMiddleware);
 
-const remindThreadProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.remindThread.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-    const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
+const remindThreadProcedure = handle(
+  hostedOperations["agents.remindThread"],
+  function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.params.id);
 
     return yield* remindedThread(
       userId,
@@ -759,67 +802,70 @@ const remindThreadProcedure = (deps: AgentsProcedureDeps) =>
       input.body.until,
       input.body.messageId ?? null,
     );
-  });
+  },
+).use(writeReceiptMiddleware);
 
-const doneThreadProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.doneThread.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
-    const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
+const doneThreadProcedure = handle(
+  hostedOperations["agents.doneThread"],
+  function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.params.id);
 
     return yield* doneThread(userId, agent.id, input.params.thread, input.body.done);
-  });
+  },
+).use(writeReceiptMiddleware);
 
 const deleteProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.delete.effect(function* ({ input, context }) {
-    return yield* deletedAgent(deps.writer, context.userId, input.id);
+  handle(hostedOperations["agents.delete"], function* ({ input, db }) {
+    return yield* deletedAgent(deps.writer, db, input.id);
   });
 
-const answerApprovalProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.answerApproval.effect(function* ({ input, context }) {
-    const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
+const answerApprovalProcedure = handle(
+  hostedOperations["agents.answerApproval"],
+  function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.params.id);
 
     return yield* answeredApproval(userId, agent, input.params.approval, input.body);
-  });
+  },
+);
 
 const stopProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.stop.effect(function* ({ input, context }) {
-    const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
+  handle(hostedOperations["agents.stop"], function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.id);
     yield* stoppedAgent(deps.writer, userId, agent);
 
-    return { agent: yield* summaryOf(userId, agent) };
+    return { agent: yield* summaryOf(db, agent) };
   });
 
-const bootProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.boot.effect(function* ({ input, context }) {
-    const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
-    yield* retryBoot(agent);
+const bootProcedure = handle(hostedOperations["agents.boot"], function* ({ input, db }) {
+  const { agent } = yield* reachedAgentById(db, input.id);
+  yield* retryBoot(agent);
 
-    return { agent: yield* summaryOf(userId, agent) };
-  });
+  return { agent: yield* summaryOf(db, agent) };
+});
 
-const warmProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.warm.effect(function* ({ input, context }) {
-    const { id, chat, holder } = input;
-    yield* warmedAgent(
-      context.userId,
-      id,
-      chat === undefined || holder === undefined ? undefined : { chat, holder },
-    );
+const warmProcedure = handle(hostedOperations["agents.warm"], function* ({ input, db }) {
+  const { id, chat, holder } = input;
+  yield* warmedAgent(
+    db,
+    id,
+    chat === undefined || holder === undefined ? undefined : { chat, holder },
+  );
 
-    return { warm: true as const };
-  });
+  return { warm: true as const };
+});
 
 const clearProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.clear.effect(function* ({ input, context }) {
-    return { agent: yield* clearedAgentById(deps.writer, context.userId, input.id) };
+  handle(hostedOperations["agents.clear"], function* ({ input, db }) {
+    return { agent: yield* clearedAgentById(deps.writer, db, input.id) };
   });
 
 const rewindProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.rewind.effect(function* ({ input, context }) {
+  handle(hostedOperations["agents.rewind"], function* ({ input, db }) {
     return {
       agent: yield* inSandbox(
         deps,
         rewoundAgentById(
-          context.userId,
+          db,
           input.params.id,
           input.body.messageId,
           input.body.restoreFiles === true,
@@ -828,25 +874,35 @@ const rewindProcedure = (deps: AgentsProcedureDeps) =>
     };
   });
 
-const turnChangesProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.turnChanges.effect(function* ({ input, context }) {
-    yield* reachedAgentById(context.userId, input.id);
+const turnChangesProcedure = handle(
+  hostedOperations["agents.turnChanges"],
+  function* ({ input, db }) {
+    yield* reachedAgentById(db, input.id);
 
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  });
+  },
+);
 
-const changesProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.changes.effect(function* ({ input, context }) {
-    const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
-    const number = yield* pullRequestNumberOf(input.number === undefined ? [] : [input.number]);
-    const pullRequest = yield* askedPullRequest(userId, agent, number);
+const changesProcedure = handle(hostedOperations["agents.changes"], function* ({ input, db }) {
+  const { userId, agent } = yield* reachedAgentById(db, input.id);
+  const number = yield* pullRequestNumberOf(input.number);
+  const pullRequest = yield* askedPullRequest(userId, agent, number);
 
-    return yield* agentChangesOf(userId, agent, pullRequest);
-  });
+  const [changes, otherPullRequests] = yield* Effect.all(
+    [
+      agentChangesOf(userId, agent, pullRequest),
+      number === undefined ? otherChangesOf(userId, agent) : Effect.succeed([]),
+    ],
+    { concurrency: "unbounded" },
+  );
 
-const reviewOptionsProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.reviewOptions.effect(function* ({ input, context }) {
-    const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
+  return { ...changes, otherPullRequests };
+});
+
+const reviewOptionsProcedure = handle(
+  hostedOperations["agents.reviewOptions"],
+  function* ({ input, db }) {
+    const { userId, agent } = yield* reachedAgentById(db, input.id);
 
     if (!hasRepository(agent)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
 
@@ -860,16 +916,20 @@ const reviewOptionsProcedure = (deps: AgentsProcedureDeps) =>
         );
       }),
     );
-  });
+  },
+);
 
-const workspaceToolsProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.workspaceTools.effect(function* ({ input, context }) {
-    return yield* workspaceToolsOf(context.userId, input.id);
-  });
+const workspaceToolsProcedure = handle(
+  hostedOperations["agents.workspaceTools"],
+  function* ({ input, db }) {
+    return yield* workspaceToolsOf(db, input.id);
+  },
+);
 
-const setDefaultMachineProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.setDefaultMachine.effect(function* ({ input, context }) {
-    const { userId, agent, target } = yield* reachedAgentById(context.userId, input.params.id);
+const setDefaultMachineProcedure = handle(
+  hostedOperations["agents.setDefaultMachine"],
+  function* ({ input, db }) {
+    const { agent, target } = yield* reachedAgentById(db, input.params.id);
 
     const { machineId } = input.body;
     const choices = yield* hostedStoreOrUnavailable(defaultMachineChoices(target));
@@ -878,19 +938,25 @@ const setDefaultMachineProcedure = (deps: AgentsProcedureDeps) =>
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }
 
-    yield* hostedStoreOrUnavailable(updateAgentTargetDevice(userId, agent.id, machineId));
+    yield* hostedStoreOrUnavailable(updateAgentTargetDevice(db, agent.id, machineId));
 
-    return yield* workspaceToolsOf(userId, agent.id);
-  });
+    return yield* workspaceToolsOf(db, agent.id);
+  },
+);
 
 const sandboxResumeProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.sandboxResume.effect(function* ({ input, context }) {
-    return { sandbox: yield* inSandbox(deps, resumedAgentSandbox(context.userId, input.id)) };
+  handle(hostedOperations["agents.sandboxResume"], function* ({ input, db }) {
+    return { sandbox: yield* inSandbox(deps, resumedAgentSandbox(db, input.id)) };
+  });
+
+const sandboxResetProcedure = (deps: AgentsProcedureDeps) =>
+  handle(hostedOperations["agents.sandboxReset"], function* ({ input, db }) {
+    return { agent: yield* resetAgentSandboxById(deps.writer, db, input.id) };
   });
 
 const terminalsProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.terminals.effect(function* ({ input, context }) {
-    const sessionId = yield* reachedSession(context.userId, input.id);
+  handle(hostedOperations["agents.terminals"], function* ({ input, db }) {
+    const sessionId = yield* reachedSession(db, input.id);
     const listedAt = yield* Clock.currentTimeMillis;
     const listed = yield* inSandbox(deps, listedShells(sessionId));
 
@@ -908,13 +974,11 @@ const terminalsProcedure = (deps: AgentsProcedureDeps) =>
   });
 
 const openTerminalProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.openTerminal.effect(function* ({ input, context }) {
-    const { sessionId, agent, machine } = yield* reachedShellSession(
-      context.userId,
-      input.params.id,
-    );
+  handle(hostedOperations["agents.openTerminal"], function* ({ input, userId, db }) {
+    const { sessionId, agent } = yield* reachedShellSession(db, input.params.id);
 
-    if (machine !== AGENT_MACHINE.DEVICE) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+    if (agent.machine !== AGENT_MACHINE.DEVICE)
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
     const { title } = input.body;
@@ -956,8 +1020,8 @@ const openTerminalProcedure = (deps: AgentsProcedureDeps) =>
 
     yield* recordServerEventIn(
       SERVER_EVENT.AGENT_TOOL_OPEN,
-      context.userId,
-      readVisibleAgentWorkspace(context.userId, input.params.id),
+      userId,
+      readVisibleAgentWorkspace(userId, input.params.id),
       { tool: SERVER_AGENT_TOOL.TERMINAL },
     );
 
@@ -965,9 +1029,9 @@ const openTerminalProcedure = (deps: AgentsProcedureDeps) =>
   });
 
 const renameTerminalProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.renameTerminal.effect(function* ({ input, context }) {
+  handle(hostedOperations["agents.renameTerminal"], function* ({ input, db }) {
     const terminalId = yield* pathUuid(input.params.terminal);
-    const sessionId = yield* reachedSession(context.userId, input.params.id);
+    const sessionId = yield* reachedSession(db, input.params.id);
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     const { title } = input.body;
@@ -986,30 +1050,30 @@ const renameTerminalProcedure = (deps: AgentsProcedureDeps) =>
   });
 
 const runActionProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.runAction.effect(function* ({ input, context }) {
+  handle(hostedOperations["agents.runAction"], function* ({ input, db }) {
     const actionId = yield* pathUuid(input.action);
 
-    return yield* inSandbox(deps, ranRunAction(context.userId, input.id, actionId));
+    return yield* inSandbox(deps, ranRunAction(db, input.id, actionId));
   });
 
 const stopRunActionProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.stopRunAction.effect(function* ({ input, context }) {
+  handle(hostedOperations["agents.stopRunAction"], function* ({ input, db }) {
     const actionId = yield* pathUuid(input.action);
 
-    return yield* inSandbox(deps, stoppedRunAction(context.userId, input.id, actionId));
+    return yield* inSandbox(deps, stoppedRunAction(db, input.id, actionId));
   });
 
 const runActionOutputProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.runActionOutput.effect(function* ({ input, context }) {
+  handle(hostedOperations["agents.runActionOutput"], function* ({ input, db }) {
     const actionId = yield* pathUuid(input.action);
 
-    return yield* inSandbox(deps, runActionOutput(context.userId, input.id, actionId, input.at));
+    return yield* inSandbox(deps, runActionOutput(db, input.id, actionId, input.at));
   });
 
 const endTerminalProcedure = (deps: AgentsProcedureDeps) =>
-  deps.signedIn.endTerminal.effect(function* ({ input, context }) {
+  handle(hostedOperations["agents.endTerminal"], function* ({ input, db }) {
     const terminalId = yield* pathUuid(input.terminal);
-    const sessionId = yield* reachedSession(context.userId, input.id);
+    const sessionId = yield* reachedSession(db, input.id);
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -1036,36 +1100,36 @@ export function agentsProcedures(
 ): ContractedRouter<HostedContract["agents"], HostedProcedureContext> {
   const deps: AgentsProcedureDeps = {
     seams,
-    signedIn: signedInAgents(seams),
     writer: storeWriter({ tools: CODER_TOOL_SET }),
     summaryModelOf: summaryModelIn(seams),
   };
 
-  return {
-    listOfWorkspace: listOfWorkspaceProcedure(deps),
-    listOfTask: listOfTaskProcedure(deps),
+  return hosted.agents.use(accountMiddleware(seams.resolveUserId)).router({
+    listOfWorkspace: listOfWorkspaceProcedure,
+    listOfTask: listOfTaskProcedure,
     start: startProcedure(deps),
-    createManager: createManagerProcedure(deps),
+    createManager: createManagerProcedure,
     startFrom: startFromProcedure(deps),
-    readButton: readButtonProcedure(deps),
-    pressButton: pressButtonProcedure(deps),
-    read: readProcedure(deps),
+    readButton: readButtonProcedure,
+    pressButton: pressButtonProcedure,
+    read: readProcedure,
     change: changeProcedure(deps),
-    remindThread: remindThreadProcedure(deps),
-    doneThread: doneThreadProcedure(deps),
+    remindThread: remindThreadProcedure,
+    doneThread: doneThreadProcedure,
     delete: deleteProcedure(deps),
-    answerApproval: answerApprovalProcedure(deps),
+    answerApproval: answerApprovalProcedure,
     stop: stopProcedure(deps),
-    boot: bootProcedure(deps),
-    warm: warmProcedure(deps),
+    boot: bootProcedure,
+    warm: warmProcedure,
     clear: clearProcedure(deps),
     rewind: rewindProcedure(deps),
-    turnChanges: turnChangesProcedure(deps),
-    changes: changesProcedure(deps),
-    reviewOptions: reviewOptionsProcedure(deps),
-    workspaceTools: workspaceToolsProcedure(deps),
-    setDefaultMachine: setDefaultMachineProcedure(deps),
+    turnChanges: turnChangesProcedure,
+    changes: changesProcedure,
+    reviewOptions: reviewOptionsProcedure,
+    workspaceTools: workspaceToolsProcedure,
+    setDefaultMachine: setDefaultMachineProcedure,
     sandboxResume: sandboxResumeProcedure(deps),
+    sandboxReset: sandboxResetProcedure(deps),
     terminals: terminalsProcedure(deps),
     openTerminal: openTerminalProcedure(deps),
     renameTerminal: renameTerminalProcedure(deps),
@@ -1073,5 +1137,5 @@ export function agentsProcedures(
     stopRunAction: stopRunActionProcedure(deps),
     runActionOutput: runActionOutputProcedure(deps),
     endTerminal: endTerminalProcedure(deps),
-  };
+  });
 }

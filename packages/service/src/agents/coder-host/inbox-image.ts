@@ -11,7 +11,7 @@ import {
   sniffMediaType,
   sniffPostedFileType,
 } from "@repo/features/media-signature";
-import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
+import { joinedBytes, MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
@@ -76,18 +76,6 @@ interface SandboxImage<Type extends string> {
   readonly bytes: Uint8Array;
 }
 
-function joined(chunks: readonly Uint8Array[], length: number): Uint8Array {
-  const bytes = new Uint8Array(length);
-  let at = 0;
-
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.byteLength;
-  }
-
-  return bytes;
-}
-
 export const STREAM_REFUSAL = {
   NOT_IMAGE: "not-image",
   TOO_LARGE: "too-large",
@@ -116,13 +104,13 @@ export const readImageStream = Effect.fnUntraced(function* <Type extends string>
       if (length > maxBytes) return Result.fail(STREAM_REFUSAL.TOO_LARGE);
 
       if (contentType === undefined && length >= SIGNATURE_BYTES) {
-        contentType = sniff(joined(chunks, length).subarray(0, SIGNATURE_BYTES));
+        contentType = sniff(joinedBytes(chunks).subarray(0, SIGNATURE_BYTES));
 
         if (contentType === undefined) return Result.fail(STREAM_REFUSAL.NOT_IMAGE);
       }
     }
 
-    const bytes = joined(chunks, length);
+    const bytes = joinedBytes(chunks);
     contentType ??= sniff(bytes);
 
     if (contentType === undefined) return Result.fail(STREAM_REFUSAL.NOT_IMAGE);

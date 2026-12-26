@@ -1,8 +1,19 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { inviteesOf } from "@repo/features/workspace-invitation-wire";
-import { EMAIL_CHIP_STATE, type EmailChip, EmailChipsField, GAP, Stack } from "@repo/ui";
+import {
+  AVATAR_SIZE,
+  Avatar,
+  EMAIL_CHIP_STATE,
+  type EmailChip,
+  EmailChipsField,
+  GAP,
+  PickChipsField,
+  Stack,
+} from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { addedChips } from "./added-chips";
 
 const EVERY_STATE: readonly EmailChip[] = [
   {
@@ -39,34 +50,27 @@ const EVERY_STATE: readonly EmailChip[] = [
   },
 ];
 
-const MANY_WRONG: readonly EmailChip[] = [
-  "dana@acme.dev",
-  "theo",
-  "priya@acme.dev",
-  "sam@gmail",
-  "lee@acme.dev",
-  "kim@",
-  "ana@acme.dev",
-  "ravi",
-  "mo@acme.dev",
-  "jo@acme",
-  "ida@acme.dev",
-  "max",
-  "zoe@acme.dev",
-  "eli@acme.dev",
-  "noor@acme.dev",
-  "ben",
-].map((one) => ({
-  id: one,
-  words: one,
-  typed: one,
-  state:
-    one.includes("@") && one.split("@")[1]?.includes(".")
-      ? EMAIL_CHIP_STATE.DRAFT
-      : EMAIL_CHIP_STATE.BAD,
-  reason:
-    one.includes("@") && one.split("@")[1]?.includes(".") ? undefined : "Not an email address",
-}));
+const MANY_WRONG: readonly EmailChip[] = addedChips(
+  [],
+  [
+    "dana@acme.dev",
+    "theo",
+    "priya@acme.dev",
+    "sam@gmail",
+    "lee@acme.dev",
+    "kim@",
+    "ana@acme.dev",
+    "ravi",
+    "mo@acme.dev",
+    "jo@acme",
+    "ida@acme.dev",
+    "max",
+    "zoe@acme.dev",
+    "eli@acme.dev",
+    "noor@acme.dev",
+    "ben",
+  ].join(", "),
+);
 
 function Held({
   start,
@@ -88,18 +92,7 @@ function Held({
       disabled={disabled}
       onAdd={(typed) => {
         const named = new Set(inviteesOf(typed).map((one) => one.email.toLowerCase()));
-        setChips((now) => [
-          ...now,
-          ...inviteesOf(typed)
-            .filter((one) => !now.some((chip) => chip.id === one.email.toLowerCase()))
-            .map((one) => ({
-              id: one.email.toLowerCase(),
-              words: one.name ?? one.email,
-              typed: one.typed,
-              state: one.invitable ? EMAIL_CHIP_STATE.DRAFT : EMAIL_CHIP_STATE.BAD,
-              reason: one.invitable ? undefined : "Not an email address",
-            })),
-        ]);
+        setChips((now) => addedChips(now, typed));
 
         return chips.flatMap((chip) => (named.has(chip.id) ? [chip.id] : []));
       }}
@@ -108,16 +101,58 @@ function Held({
   );
 }
 
+const PEOPLE = [
+  { id: "dana", label: "Dana Ruiz" },
+  { id: "theo", label: "Theo Park" },
+  { id: "priya", label: "Priya Shah" },
+];
+
+function Picked({ disabled }: { disabled?: boolean }): React.JSX.Element {
+  const [ids, setIds] = useState<readonly string[]>(["dana", "theo"]);
+
+  return (
+    <PickChipsField
+      search={ROW_SEARCH}
+      label="Add people"
+      chips={PEOPLE.flatMap(({ id, label }) =>
+        ids.includes(id)
+          ? [
+              {
+                id,
+                words: label,
+                mark: <Avatar name={label} size={AVATAR_SIZE.INLINE} decorative />,
+                fixed: id === "dana",
+              },
+            ]
+          : [],
+      )}
+      rows={PEOPLE.filter((one) => !ids.includes(one.id))}
+      noMatch="No people match"
+      disabled={disabled}
+      onPick={(id) => setIds((now) => [...now, id])}
+      onRemove={(id) => setIds((now) => now.filter((one) => one !== id))}
+    />
+  );
+}
+
 function EmailChips(): React.JSX.Element {
   return (
-    <CatalogSection id="email-chips" title="Empty, in every state, and unavailable">
-      <Stack gap={GAP.CONTROL}>
-        <Held start={[]} />
-        <Held start={EVERY_STATE} />
-        <Held start={MANY_WRONG} />
-        <Held start={EVERY_STATE.slice(0, 3)} disabled />
-      </Stack>
-    </CatalogSection>
+    <>
+      <CatalogSection id="email-chips" title="Empty, in every state, and unavailable">
+        <Stack gap={GAP.CONTROL}>
+          <Held start={[]} />
+          <Held start={EVERY_STATE} />
+          <Held start={MANY_WRONG} />
+          <Held start={EVERY_STATE.slice(0, 3)} disabled />
+        </Stack>
+      </CatalogSection>
+      <CatalogSection id="pick-chips" title="Picked from a list, and unavailable">
+        <Stack gap={GAP.CONTROL}>
+          <Picked />
+          <Picked disabled />
+        </Stack>
+      </CatalogSection>
+    </>
   );
 }
 

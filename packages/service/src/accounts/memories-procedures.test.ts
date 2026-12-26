@@ -15,7 +15,7 @@ import { NEW_MEMORY, runRecall, runRemember } from "../agents/memory-tools.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedAnswer } from "../testing/hosted-route.js";
+import { type Answer, hostedAnswer } from "../testing/hosted-route.js";
 import { memoriesProcedures } from "./memories-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -31,11 +31,6 @@ const forgetsCountedFor = (userId: string) =>
 
 const TESTS_RUN = "The web server's store tests run on PGlite through test:store.";
 const DEPLOYS = "Deployments go out from the release branch through Vercel.";
-
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
 
 const openTeam = Effect.gen(function* () {
   const db = yield* Database;

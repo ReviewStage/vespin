@@ -32,23 +32,12 @@ export function usePullRequestSource(): PullRequestSource | undefined {
   return useContext(PullRequestSourceContext);
 }
 
-type WorkspaceScopes = Map<string, Map<number, string>>;
-
-const writeScopes = new Map<string, WorkspaceScopes>();
-
-export function writeScopeOf(pullRequest: RepositoryPullRequestParams): string {
-  const repository = pullRequest.repository.toLowerCase();
-  const ofWorkspace: WorkspaceScopes = writeScopes.get(pullRequest.workspaceId) ?? new Map();
-  writeScopes.set(pullRequest.workspaceId, ofWorkspace);
-  const ofRepository = ofWorkspace.get(repository) ?? new Map<number, string>();
-  ofWorkspace.set(repository, ofRepository);
-  const held = ofRepository.get(pullRequest.number);
-
-  if (held !== undefined) return held;
-  const made = crypto.randomUUID();
-  ofRepository.set(pullRequest.number, made);
-
-  return made;
+export function writeScopeOf({
+  workspaceId,
+  repository,
+  number,
+}: RepositoryPullRequestParams): string {
+  return JSON.stringify([workspaceId, repository.toLowerCase(), number]);
 }
 
 const CHAPTERS_UNANSWERED: PullRequestChaptersAnswerView = {

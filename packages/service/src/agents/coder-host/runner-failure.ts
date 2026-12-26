@@ -34,7 +34,7 @@ import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 export const FAILED_STATUS = { UNAVAILABLE: 503, REFUSED: 422 } as const;
 
-export function failedStatus(failure: { readonly _tag: string }): number {
+function failedStatus(failure: { readonly _tag: string }): number {
   if (failure instanceof LaunchRefused) {
     return failure.planRefusal === PLAN_REFUSAL.UNREACHABLE
       ? FAILED_STATUS.UNAVAILABLE

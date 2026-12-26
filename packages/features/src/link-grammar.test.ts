@@ -3,11 +3,14 @@ import { isGithubRepositoryName } from "@repo/wire";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  agentPlace,
   commentPlace,
   githubRepositoryFullNameSchema,
+  inboxItemPlace,
   LINK_DESTINATION,
   linkOf,
   mentionMarkdownLink,
+  messagePlace,
   pageOfPlace,
   pageOnAgentTask,
   readLink,
@@ -187,6 +190,56 @@ describe("a link to one message in an Inbox thread", () => {
     expect(
       readLink("https://vespin.dev/stage/task/task-1/agent/agent-1/inbox/item-1/message/said-1"),
     ).toBeUndefined();
+  });
+});
+
+describe("a place built for an agent, a message, or an Inbox thread", () => {
+  it("names its task only where it has one, and an Inbox thread under its task before its agent", () => {
+    for (const taskId of [null, undefined]) {
+      expect(agentPlace("agent-1", taskId)).toStrictEqual({
+        kind: LINK_DESTINATION.AGENT,
+        agentId: "agent-1",
+      });
+      expect(messagePlace("agent-1", taskId, "said-1")).toStrictEqual({
+        kind: LINK_DESTINATION.MESSAGE,
+        agentId: "agent-1",
+        messageId: "said-1",
+      });
+      expect(inboxItemPlace({ itemId: "item-1", taskId, agentId: "agent-1" })).toStrictEqual({
+        kind: LINK_DESTINATION.INBOX_ITEM,
+        agentId: "agent-1",
+        itemId: "item-1",
+      });
+    }
+
+    expect(agentPlace("agent-1", "task-1")).toStrictEqual({
+      kind: LINK_DESTINATION.AGENT,
+      taskId: "task-1",
+      agentId: "agent-1",
+    });
+    expect(messagePlace("agent-1", "task-1", "said-1")).toStrictEqual({
+      kind: LINK_DESTINATION.MESSAGE,
+      taskId: "task-1",
+      agentId: "agent-1",
+      messageId: "said-1",
+    });
+    expect(
+      inboxItemPlace({
+        itemId: "item-1",
+        taskId: "task-1",
+        agentId: "agent-1",
+        messageId: "said-1",
+      }),
+    ).toStrictEqual({
+      kind: LINK_DESTINATION.INBOX_ITEM,
+      taskId: "task-1",
+      itemId: "item-1",
+      messageId: "said-1",
+    });
+    expect(inboxItemPlace({ itemId: "item-1", messageId: undefined })).toStrictEqual({
+      kind: LINK_DESTINATION.INBOX_ITEM,
+      itemId: "item-1",
+    });
   });
 });
 

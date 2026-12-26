@@ -18,7 +18,6 @@ import {
   isChiefOfStaff,
   isManager,
   managerChatUnread,
-  managerShownPrivate,
 } from "@repo/features/workspace-managers-model";
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
@@ -39,18 +38,12 @@ import {
   PlusIcon,
   RowHint,
   RowHintOptions,
-  TASK_ROW_CELL,
-  TaskRow,
-  type TaskRowCell,
-  TaskRowGlyph,
-  Time,
   Tooltip,
   useDropTarget,
   WorkingCount,
 } from "@repo/ui";
 import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
@@ -77,6 +70,7 @@ import { UsageHoldMark } from "../tasks/usage-hold.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { useTaskUnread } from "../tasks/use-task-looks.js";
+import { Time } from "../time.js";
 import { selectFixtureStaged, selectSignedIn, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
@@ -86,6 +80,7 @@ import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./section-dialogs.js";
 import { useFocusedRowKeys } from "./task-actions.js";
 import { SIDEBAR_ROW_TIME } from "./task-card.js";
+import { TASK_ROW_CELL, TaskRow, type TaskRowCell, TaskRowGlyph } from "./task-row.js";
 import { WaitingCount } from "./task-row-parts.js";
 import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
 
@@ -382,7 +377,7 @@ export function AgentListRow({
           leadingControl={editing && face !== undefined}
           title={
             editor ?? (
-              <PrivateName isPrivate={managerShownPrivate(agent)}>
+              <PrivateName isPrivate={agent.isPrivate}>
                 <OneLine words={name}>
                   <ReplayWords masked={!isChiefOfStaff(agent)}>{name}</ReplayWords>
                 </OneLine>

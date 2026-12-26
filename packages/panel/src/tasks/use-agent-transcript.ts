@@ -24,6 +24,7 @@ import {
   type HostAsleep,
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
+import { type MessageReactions, messageReactionsOf } from "@repo/features/message-reactions";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
 import { SURFACE_FAMILY, type SurfaceKind } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
@@ -60,14 +61,12 @@ import { usePoolRows, usePoolTurnsRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 import type { AgentRun } from "./agent-model.js";
-import { type MessageReactions, messageReactionsOf } from "./message-reactions.js";
 
-export type TranscriptOlderReader = (
+function readTranscriptOlder(
   params: AgentTranscriptOlderParams,
-) => Promise<AgentTranscriptOlderAnswer>;
-
-const windowTranscriptOlder: TranscriptOlderReader = (params) =>
-  askAct(ACT_KIND.AGENTS_TRANSCRIPT_OLDER, params);
+): Promise<AgentTranscriptOlderAnswer> {
+  return askAct(ACT_KIND.AGENTS_TRANSCRIPT_OLDER, params);
+}
 
 const isOlderParams = Schema.is(agentTranscriptOlderParamsSchema);
 
@@ -356,7 +355,6 @@ export function useAgentTranscript(input: {
   shown: boolean;
   reads?: boolean | undefined;
   timesOpen?: SurfaceKind | undefined;
-  older?: TranscriptOlderReader | undefined;
   onStatus?: ((agentId: string, run: AgentRun) => void) | undefined;
 }): AgentTranscriptControl {
   const { transcript, shown, timesOpen, onStatus } = input;
@@ -377,13 +375,12 @@ export function useAgentTranscript(input: {
   const ownKept = shown && fromDevice && transcript.callId === undefined;
   const keptHead = useKeptHead(transcript.agentId, ownKept, turns.drawing.newest);
   const word: TranscriptWord | undefined = ownKept ? (keptHead ?? held?.word) : held?.word;
-  const older = input.older ?? windowTranscriptOlder;
-  const latest = useRef({ onStatus, older });
-  latest.current = { onStatus, older };
+  const latest = useRef({ onStatus });
+  latest.current = { onStatus };
 
   const olderRead = useMutation({
     mutationKey: olderKeyOf(transcript),
-    mutationFn: (params: AgentTranscriptOlderParams) => latest.current.older(params),
+    mutationFn: readTranscriptOlder,
   });
 
   const queryClient = useQueryClient();
@@ -497,7 +494,7 @@ export function useAgentTranscript(input: {
   }, [askOlder, queryClient, transcript, before, standing]);
 
   const readGap = useCallback(
-    (gap: AppTranscriptGap) => latest.current.older({ ...transcript, before: gap.before }),
+    (gap: AppTranscriptGap) => readTranscriptOlder({ ...transcript, before: gap.before }),
     [transcript],
   );
 

@@ -1,8 +1,8 @@
 import path from "node:path";
-import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
+import { NodeServices } from "@effect/platform-node";
 import { appProcesses, type ElectronProcessName, readProcessTable } from "@repo/host";
 import { MAC_PROCESS_KIND, type MacProcessKind, type MacResources } from "@repo/host/contract";
-import { Duration, Effect, Layer, Result } from "effect";
+import { Duration, Effect, Result } from "effect";
 import { app, type ProcessMetric } from "electron";
 import { printed } from "./cli-install";
 
@@ -11,11 +11,6 @@ const HOST_NODE = path.join(path.dirname(process.resourcesPath), "Helpers", "nod
 const LAUNCHD_PID = 1;
 
 const ANSWER_WITHIN = Duration.seconds(5);
-
-const spawner = Layer.provideMerge(
-  NodeChildProcessSpawner.layer,
-  Layer.mergeAll(NodeFileSystem.layer, NodePath.layer),
-);
 
 const KIND_OF_PROCESS_TYPE: Partial<Record<ProcessMetric["type"], MacProcessKind>> = {
   Browser: MAC_PROCESS_KIND.MAIN,
@@ -51,4 +46,4 @@ export const readMacResources: Effect.Effect<MacResources> = Effect.gen(function
       electron: electronProcesses(),
     }),
   };
-}).pipe(Effect.provide(spawner));
+}).pipe(Effect.provide(NodeServices.layer));

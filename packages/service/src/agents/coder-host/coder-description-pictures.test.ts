@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { posix } from "node:path";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
@@ -10,9 +8,14 @@ import {
   type StoredDescriptionFile,
 } from "@repo/database/models/description-attachments";
 import { readTask } from "@repo/database/models/task-store";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import { descriptionSections } from "@repo/features/description-sections";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
@@ -23,50 +26,16 @@ import { Base64 } from "effect/encoding";
 import { ACTION_RESULT_STATUS } from "../../core.js";
 import { BlobStore } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
-import { CODER } from "./bounds.js";
+import { sandboxWith } from "../../testing/sandbox-files.js";
 import {
   DESCRIPTION_EDIT_REFUSAL,
   EDIT_DESCRIPTION_TOOL,
   recordDescriptionEdit,
 } from "./description-edit.js";
-import type { InboxSandboxDoor } from "./inbox-image.js";
 
 const SCREENSHOT = Uint8Array.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 9,
 ]);
-
-function sandboxWith(files: Readonly<Record<string, Uint8Array>>): InboxSandboxDoor {
-  const byPath = new Map(
-    Object.entries(files).map(([path, bytes]) => [posix.resolve(CODER.CHECKOUT_PATH, path), bytes]),
-  );
-
-  return () =>
-    Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
-      readFile: ({ path }: { path: string }) => {
-        const bytes = byPath.get(path);
-
-        if (bytes === undefined) return Promise.resolve(null);
-
-        return Promise.resolve(
-          new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(bytes);
-              controller.close();
-            },
-          }),
-        );
-      },
-    });
-}
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 const openAgentTask = Effect.gen(function* () {
   const owner = yield* openAccount;

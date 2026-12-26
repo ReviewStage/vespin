@@ -1,15 +1,15 @@
-import { Predicate } from "effect";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type Ref,
-  useCallback,
   useEffect,
+  useMemo,
   useRef,
   type WheelEvent,
 } from "react";
+import { joinRefs } from "../../join-refs.js";
 import { TEXT_VARIANT, Text } from "../text/text.js";
 
 export const REMOTE_POINTER_ACTION = {
@@ -111,15 +111,7 @@ export function RemoteSurface({
 }): React.JSX.Element {
   const own = useRef<HTMLCanvasElement | null>(null);
 
-  const held = useCallback(
-    (element: HTMLCanvasElement | null) => {
-      own.current = element;
-
-      if (Predicate.isFunction(ref)) ref(element);
-      else if (ref !== null && ref !== undefined) ref.current = element;
-    },
-    [ref],
-  );
+  const held = useMemo(() => joinRefs(own, ref), [ref]);
 
   const ratio = window.devicePixelRatio || 1;
   const drivingNow = useRef(driving);

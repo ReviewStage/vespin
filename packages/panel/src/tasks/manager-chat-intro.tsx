@@ -13,9 +13,9 @@ import {
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { createContext, type ReactNode, useContext } from "react";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 
 const ManagerInstructionsContext = createContext<(() => void) | undefined>(undefined);
 

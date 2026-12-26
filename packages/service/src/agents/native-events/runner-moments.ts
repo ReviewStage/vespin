@@ -217,6 +217,13 @@ export function redactKeepingPlanCodes(text: string): string {
   return kept + redactCredentials(text.slice(from));
 }
 
+function momentOf<Read>(
+  read: Option.Option<Read>,
+  make: (read: Read) => NativeMoment,
+): Option.Option<readonly NativeMoment[]> {
+  return Option.some(Option.toArray(Option.map(read, make)));
+}
+
 export function runnerMoments(message: WireValue): Option.Option<readonly NativeMoment[]> {
   const type = Option.map(readType(message), (read) => read.type);
 
@@ -224,41 +231,27 @@ export function runnerMoments(message: WireValue): Option.Option<readonly Native
 
   switch (type.value) {
     case RUNNER_EVENT.ACCEPTED:
-      return Option.some(
-        Option.match(readAccepted(message), {
-          onSome: ({ uuid, snapshot }): readonly NativeMoment[] => [
-            {
-              kind: NATIVE_MOMENT.LINE_ACCEPTED,
-              clientId: uuid,
-              ...Option.match(readSnapshot(snapshot), {
-                onSome: (read) => ({ snapshot: read }),
-                onNone: () => undefined,
-              }),
-            },
-          ],
-          onNone: () => [],
+      return momentOf(readAccepted(message), ({ uuid, snapshot }) => ({
+        kind: NATIVE_MOMENT.LINE_ACCEPTED,
+        clientId: uuid,
+        ...Option.match(readSnapshot(snapshot), {
+          onSome: (read) => ({ snapshot: read }),
+          onNone: () => undefined,
         }),
-      );
+      }));
     case RUNNER_EVENT.WAITING:
       return Option.some([{ kind: NATIVE_MOMENT.WAITING }]);
     case RUNNER_EVENT.CONNECTION_LOST:
-      return Option.some(
-        Option.match(readConnectionLost(message), {
-          onSome: ({ host }): readonly NativeMoment[] => [
-            { kind: NATIVE_MOMENT.CONNECTION_LOST, host },
-          ],
-          onNone: () => [],
-        }),
-      );
+      return momentOf(readConnectionLost(message), ({ host }) => ({
+        kind: NATIVE_MOMENT.CONNECTION_LOST,
+        host,
+      }));
     case RUNNER_EVENT.CONNECTION_RESTORED:
-      return Option.some(
-        Option.match(readConnectionRestored(message), {
-          onSome: ({ host, carryOn }): readonly NativeMoment[] => [
-            { kind: NATIVE_MOMENT.CONNECTION_RESTORED, host, carryOn },
-          ],
-          onNone: () => [],
-        }),
-      );
+      return momentOf(readConnectionRestored(message), ({ host, carryOn }) => ({
+        kind: NATIVE_MOMENT.CONNECTION_RESTORED,
+        host,
+        carryOn,
+      }));
     case RUNNER_EVENT.IDLE:
       return Option.some([
         { kind: NATIVE_MOMENT.ENDED, ending: NATIVE_ENDING.DONE, warm: true, ...filesOf(message) },
@@ -266,21 +259,13 @@ export function runnerMoments(message: WireValue): Option.Option<readonly Native
     case RUNNER_EVENT.END:
       return Option.some(endMoments(message));
     case RUNNER_EVENT.GOAL:
-      return Option.some(
-        Option.match(readGoal(message), {
-          onSome: (notice): readonly NativeMoment[] => [{ kind: NATIVE_MOMENT.GOAL, notice }],
-          onNone: () => [],
-        }),
-      );
+      return momentOf(readGoal(message), (notice) => ({ kind: NATIVE_MOMENT.GOAL, notice }));
     case RUNNER_EVENT.OUT_OF_MEMORY:
-      return Option.some(
-        Option.match(readOutOfMemory(message), {
-          onSome: ({ callId, memoryGb }): readonly NativeMoment[] => [
-            { kind: NATIVE_MOMENT.OUT_OF_MEMORY, callId, memoryGb },
-          ],
-          onNone: () => [],
-        }),
-      );
+      return momentOf(readOutOfMemory(message), ({ callId, memoryGb }) => ({
+        kind: NATIVE_MOMENT.OUT_OF_MEMORY,
+        callId,
+        memoryGb,
+      }));
     case RUNNER_EVENT.APPROVAL_REQUESTED:
     case RUNNER_EVENT.APPROVAL_RESOLVED:
       return Option.some([]);

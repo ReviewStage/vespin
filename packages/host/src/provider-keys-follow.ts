@@ -8,6 +8,7 @@ const KEPT_WORKSPACES_EACH = 8;
 
 const keptKeysSchema = Schema.Struct({
   keys: providerKeysAnswerSchema.fields.keys,
+  workspaceKeys: providerKeysAnswerSchema.fields.workspaceKeys,
   subscriptions: providerKeysAnswerSchema.fields.subscriptions,
   availableConnections: providerKeysAnswerSchema.fields.availableConnections,
   otherWorkspaces: providerKeysAnswerSchema.fields.otherWorkspaces,

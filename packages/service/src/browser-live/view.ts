@@ -6,7 +6,6 @@ import type {
 } from "@repo/features/browser-live-wire";
 import { type Cause, Deferred, Effect, Queue, Ref } from "effect";
 import type { CdpSession } from "../agents/browser/browser-cdp.js";
-import type { RelaySocket } from "../http/relay-socket.js";
 import type { BrowserLiveAsk, BrowserLiveDependencies, BrowserLiveViewer } from "./contract.js";
 import type { PixelPoint, PixelSize } from "./geometry.js";
 import type { QueuedInput } from "./input-commands.js";
@@ -21,10 +20,6 @@ export interface LiveTarget {
 }
 
 export const shown = (text: string) => text.slice(0, BROWSER_SHOWN_MAX_CHARS);
-
-function sendMessage(viewer: RelaySocket, message: BrowserLiveServerMessage): Effect.Effect<void> {
-  return viewer.send({ text: JSON.stringify(message) });
-}
 
 export const PUBLISHED_DRIVER = {
   UNPUBLISHED: "unpublished",
@@ -135,4 +130,4 @@ export function openView(
 }
 
 export const send = (view: LiveView, message: BrowserLiveServerMessage) =>
-  sendMessage(view.viewer, message);
+  view.viewer.send({ text: JSON.stringify(message) });

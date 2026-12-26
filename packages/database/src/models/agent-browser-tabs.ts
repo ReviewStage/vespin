@@ -8,11 +8,12 @@ import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-reposito
 import { and, asc, eq, gt, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { InstantColumnSchema } from "./columns.js";
-import { agentVisibleTo } from "./workspace-store.js";
 
 type BrowserTabEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -106,28 +107,6 @@ function agentOfPlace(place: BrowserTabsPlace): SQL {
   return "taskId" in place ? eq(agentTable.taskId, place.taskId) : eq(agentTable.id, place.agentId);
 }
 
-function reachedTabs(userId: string, place: BrowserTabsPlace, tabId?: string) {
-  return Database.use((db) =>
-    db
-      .select({
-        ...tabColumns,
-        agentId: agentTable.id,
-        agentUserId: agentTable.userId,
-        agentGithubAccess: agentTable.githubAccess,
-      })
-      .from(agentBrowserTab)
-      .innerJoin(agentTable, eq(agentTable.conversationId, agentBrowserTab.conversationId))
-      .where(
-        and(
-          agentOfPlace(place),
-          tabId === undefined ? undefined : eq(agentBrowserTab.id, tabId),
-          agentVisibleTo(userId),
-        ),
-      )
-      .orderBy(asc(agentBrowserTab.createdAt), asc(agentBrowserTab.id)),
-  );
-}
-
 const PlaceSchema = Schema.Union([
   Schema.Struct({ taskId: Schema.String }),
   Schema.Struct({ agentId: Schema.String }),
@@ -135,12 +114,24 @@ const PlaceSchema = Schema.Union([
 
 const findReachedTabs = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     place: PlaceSchema,
     tabId: Schema.optionalKey(Schema.String),
   }),
   Result: ReachedTabSchema,
-  execute: ({ userId, place, tabId }) => reachedTabs(userId, place, tabId),
+  execute: ({ db, place, tabId }) =>
+    db
+      .selectAgents(
+        {
+          ...tabColumns,
+          agentId: agentTable.id,
+          agentUserId: agentTable.userId,
+          agentGithubAccess: agentTable.githubAccess,
+        },
+        and(agentOfPlace(place), tabId === undefined ? undefined : eq(agentBrowserTab.id, tabId)),
+      )
+      .innerJoin(agentBrowserTab, eq(agentBrowserTab.conversationId, agentTable.conversationId))
+      .orderBy(asc(agentBrowserTab.createdAt), asc(agentBrowserTab.id)),
 });
 
 const findAgentTabs = SqlSchema.findAll({
@@ -285,59 +276,50 @@ const notePageTab = SqlSchema.findAll({
     ),
 });
 
+const HoldSchema = Schema.Struct({
+  db: MemberDatabaseSchema,
+  tabId: Schema.String,
+  heldUntil: Schema.Date,
+  now: Schema.Date,
+});
+
 const takeTab = SqlSchema.findAll({
-  Request: Schema.Struct({
-    tabId: Schema.String,
-    userId: Schema.String,
-    heldUntil: Schema.Date,
-    now: Schema.Date,
-  }),
+  Request: HoldSchema,
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ tabId, userId, heldUntil, now }) =>
-    Database.use((db) =>
-      db
-        .update(agentBrowserTab)
-        .set({
-          driverUserId: userId,
-          heldUntil: sql`case when ${agentBrowserTab.driverUserId} = ${userId} and ${agentBrowserTab.heldUntil} > ${now} then greatest(${agentBrowserTab.heldUntil}, ${heldUntil}) else ${heldUntil}::timestamptz end`,
-        })
-        .where(
-          and(
-            eq(agentBrowserTab.id, tabId),
-            or(
-              isNull(agentBrowserTab.driverUserId),
-              isNull(agentBrowserTab.heldUntil),
-              lte(agentBrowserTab.heldUntil, now),
-              eq(agentBrowserTab.driverUserId, userId),
-            ),
+  execute: ({ db, tabId, heldUntil, now }) =>
+    db
+      .updateBrowserTabs(
+        {
+          driverUserId: db.userId,
+          heldUntil: sql`case when ${agentBrowserTab.driverUserId} = ${db.userId} and ${agentBrowserTab.heldUntil} > ${now} then greatest(${agentBrowserTab.heldUntil}, ${heldUntil}) else ${heldUntil}::timestamptz end`,
+        },
+        and(
+          eq(agentBrowserTab.id, tabId),
+          or(
+            isNull(agentBrowserTab.driverUserId),
+            isNull(agentBrowserTab.heldUntil),
+            lte(agentBrowserTab.heldUntil, now),
+            eq(agentBrowserTab.driverUserId, db.userId),
           ),
-        )
-        .returning({ id: agentBrowserTab.id }),
-    ),
+        ),
+      )
+      .returning({ id: agentBrowserTab.id }),
 });
 
 const renewTab = SqlSchema.findAll({
-  Request: Schema.Struct({
-    tabId: Schema.String,
-    userId: Schema.String,
-    heldUntil: Schema.Date,
-    now: Schema.Date,
-  }),
+  Request: HoldSchema,
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ tabId, userId, heldUntil, now }) =>
-    Database.use((db) =>
-      db
-        .update(agentBrowserTab)
-        .set({ heldUntil: sql`greatest(${agentBrowserTab.heldUntil}, ${heldUntil})` })
-        .where(
-          and(
-            eq(agentBrowserTab.id, tabId),
-            eq(agentBrowserTab.driverUserId, userId),
-            gt(agentBrowserTab.heldUntil, now),
-          ),
-        )
-        .returning({ id: agentBrowserTab.id }),
-    ),
+  execute: ({ db, tabId, heldUntil, now }) =>
+    db
+      .updateBrowserTabs(
+        { heldUntil: sql`greatest(${agentBrowserTab.heldUntil}, ${heldUntil})` },
+        and(
+          eq(agentBrowserTab.id, tabId),
+          eq(agentBrowserTab.driverUserId, db.userId),
+          gt(agentBrowserTab.heldUntil, now),
+        ),
+      )
+      .returning({ id: agentBrowserTab.id }),
 });
 
 const releaseTab = SqlSchema.findAll({
@@ -371,11 +353,11 @@ export function browserTabDriver(
 }
 
 export function readBrowserTab(
-  userId: string,
+  db: MemberDatabase,
   place: BrowserTabsPlace,
   tabId: string,
 ): BrowserTabEffect<Option.Option<ReachedBrowserTab>> {
-  return Effect.map(findReachedTabs({ userId, place, tabId }), (rows) =>
+  return Effect.map(findReachedTabs({ db, place, tabId }), (rows) =>
     Option.map(Option.fromNullishOr(rows[0]), reachedOf),
   );
 }
@@ -463,23 +445,23 @@ export function closeBrowserTab(conversationId: string, tabId: string): BrowserT
 }
 
 export function takeOverBrowserTab(
+  db: MemberDatabase,
   tabId: string,
-  userId: string,
   heldUntil: Date,
   now: Date,
 ): BrowserTabEffect<boolean> {
-  return Effect.map(takeTab({ tabId, userId, heldUntil, now }), (rows) => rows.length > 0);
+  return Effect.map(takeTab({ db, tabId, heldUntil, now }), (rows) => rows.length > 0);
 }
 
 export function renewBrowserTabTakeover(
+  db: MemberDatabase,
   tabId: string,
-  userId: string,
   heldUntil: Date,
   now: Date,
 ): BrowserTabEffect<boolean> {
-  return Effect.map(renewTab({ tabId, userId, heldUntil, now }), (rows) => rows.length > 0);
+  return Effect.map(renewTab({ db, tabId, heldUntil, now }), (rows) => rows.length > 0);
 }
 
-export function handBackBrowserTab(tabId: string, userId: string): BrowserTabEffect<boolean> {
-  return Effect.map(releaseTab({ tabId, userId }), (rows) => rows.length > 0);
+export function handBackBrowserTab(db: MemberDatabase, tabId: string): BrowserTabEffect<boolean> {
+  return Effect.map(releaseTab({ tabId, userId: db.userId }), (rows) => rows.length > 0);
 }

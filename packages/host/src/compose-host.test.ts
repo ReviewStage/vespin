@@ -20,18 +20,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptName } from "@repo/sync";
 import { jsonRoundTrip, type WireValue } from "@repo/wire";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
-import {
-  Context,
-  Deferred,
-  Effect,
-  ErrorReporter,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  Path,
-  Schema,
-} from "effect";
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Path, Schema } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import type { AccountSourceHost } from "./account-source.js";
@@ -50,7 +39,7 @@ import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { ActPress } from "./open-address.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
-import type { SecretCipher as SecretCipherType } from "./settings-store.js";
+import type { SecretCipher } from "./settings-store.js";
 import { fixedAccountSource } from "./testing/fixed-account-source.js";
 import { machineOver } from "./testing/host-machine.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
@@ -157,10 +146,9 @@ describe("the account's local database", () => {
     );
 
   const signedIn = (
-    driver: Layer.Layer<LocalDatabaseDriver> | Layer.Layer<LocalStoreBackend>,
     launch: {
       readonly stateRoot?: string;
-      readonly cipher?: SecretCipherType;
+      readonly cipher?: SecretCipher;
       readonly renamed?: RenameAnswer;
     } = {},
   ) =>
@@ -168,7 +156,6 @@ describe("the account's local database", () => {
       const stateRoot =
         launch.stateRoot ?? (yield* temporaryDirectoryScoped("host-local-database-"));
 
-      const reported: unknown[] = [];
       let gate: AccountSourceHost | undefined;
 
       const service = recordingHttpClient(answered(launch.renamed ?? SERVICE.UNANSWERED));
@@ -185,20 +172,12 @@ describe("the account's local database", () => {
                 gate = opened;
               },
             }),
-            driver,
+            nodeSqliteDriverLayer,
           ),
         ),
       );
 
-      const built = yield* Layer.build(host).pipe(
-        Effect.provide(
-          ErrorReporter.layer([
-            ErrorReporter.make(({ error, attributes }) => {
-              reported.push({ message: error.message, ...attributes });
-            }),
-          ]),
-        ),
-      );
+      const built = yield* Layer.build(host);
 
       const polled = () =>
         service.requests.some(
@@ -214,7 +193,6 @@ describe("the account's local database", () => {
 
       return {
         folder,
-        reported,
         polled,
         requests: service.requests,
         acts: Context.get(built, HostAssemblyTag).acts,
@@ -233,7 +211,7 @@ describe("the account's local database", () => {
   it.effect("keeps a list the service answered at sign-in, and is deleted at a sign-out", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const host = yield* signedIn(nodeSqliteDriverLayer);
+        const host = yield* signedIn();
         const fileSystem = yield* FileSystem.FileSystem;
         const database = new DatabaseSync(`${host.folder}/local.sqlite`, { readOnly: true });
 
@@ -269,7 +247,7 @@ describe("the account's local database", () => {
             }),
           );
 
-          const host = yield* signedIn(nodeSqliteDriverLayer, { stateRoot });
+          const host = yield* signedIn({ stateRoot });
           assert.deepEqual(yield* host.syncApplied, [SYNC_FAMILY.MESSAGES.switch]);
 
           yield* host.signOut;
@@ -285,7 +263,7 @@ describe("the account's local database", () => {
 
   const TOKENS = JSON.stringify({ accessToken: "access", refreshToken: "refresh" });
 
-  const CIPHER: SecretCipherType = {
+  const CIPHER: SecretCipher = {
     isAvailable: () => true,
     encrypt: (plainText) => new TextEncoder().encode(plainText),
     decrypt: (cipherText) => new TextDecoder().decode(cipherText),
@@ -306,7 +284,7 @@ describe("the account's local database", () => {
 
       const asked = yield* Effect.scoped(
         Effect.gen(function* () {
-          const host = yield* signedIn(nodeSqliteDriverLayer, { stateRoot, cipher: CIPHER });
+          const host = yield* signedIn({ stateRoot, cipher: CIPHER });
           yield* host.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
           yield* renameSent(host.requests);
           const keys = renameKeys(host.requests);
@@ -318,7 +296,7 @@ describe("the account's local database", () => {
 
       const relaunched = yield* Effect.scoped(
         Effect.gen(function* () {
-          const host = yield* signedIn(nodeSqliteDriverLayer, {
+          const host = yield* signedIn({
             stateRoot,
             cipher: CIPHER,
             renamed: SERVICE.WRITTEN,
@@ -564,7 +542,7 @@ describe("the account's local database", () => {
 
         const relaunched = yield* Effect.scoped(
           Effect.gen(function* () {
-            const host = yield* signedIn(nodeSqliteDriverLayer, {
+            const host = yield* signedIn({
               stateRoot,
               renamed: SERVICE.WRITTEN,
             });
@@ -588,7 +566,7 @@ describe("the account's local database", () => {
 
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const host = yield* signedIn(nodeSqliteDriverLayer, { stateRoot });
+            const host = yield* signedIn({ stateRoot });
             yield* host.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
             yield* renameSent(host.requests);
           }),
@@ -662,7 +640,7 @@ describe("the account's local database", () => {
 
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const host = yield* signedIn(nodeSqliteDriverLayer, { stateRoot });
+            const host = yield* signedIn({ stateRoot });
             yield* host.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
             yield* renameSent(host.requests);
           }),

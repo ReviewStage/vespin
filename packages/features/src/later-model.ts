@@ -1,7 +1,7 @@
 import type { InboxDigest } from "./inbox-digest.js";
 import { INBOX_ASK_STATUS, type InboxMessage } from "./inbox-wire.js";
 import { LATER_SUBJECT, type LaterRow } from "./later-wire.js";
-import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
+import { inboxItemPlace, type LinkDestination, messagePlace } from "./link-grammar.js";
 
 export const LATER_FILTER = {
   OVERDUE: "overdue",
@@ -126,13 +126,11 @@ export type LaterMessageSubject = Extract<
 export function laterMessagePlace(subject: LaterMessageSubject): LinkDestination | undefined {
   const { itemId, messageId, taskId, agentId, chatId } = subject;
 
-  if (itemId !== null) return { kind: LINK_DESTINATION.INBOX_ITEM, itemId, messageId };
+  if (itemId !== null) return inboxItemPlace({ itemId, messageId });
 
   if (agentId === null || chatId === null) return undefined;
 
-  return taskId === null
-    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId: chatId }
-    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId: chatId };
+  return messagePlace(agentId, taskId, chatId);
 }
 
 export function laterItemMessage(

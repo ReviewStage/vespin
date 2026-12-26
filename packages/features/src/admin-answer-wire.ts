@@ -91,12 +91,15 @@ interface AdminAgentOriginRow {
   share: number | null;
 }
 
-export interface AdminOverviewAccount {
+export interface AdminAccountFace {
   id: string;
   name: string;
   email: string;
   image: string | null;
   admin: boolean;
+}
+
+export interface AdminOverviewAccount extends AdminAccountFace {
   activeDays: number;
   tasks: number;
   agents: number;
@@ -132,12 +135,7 @@ export interface AdminOverview {
   };
 }
 
-export interface AdminUserAccount {
-  id: string;
-  name: string;
-  email: string;
-  image: string | null;
-  admin: boolean;
+export interface AdminUserAccount extends AdminAccountFace {
   createdAt: number;
   signInMethods: string[];
   supportAccessUntil: number | null;
@@ -188,12 +186,7 @@ export interface AdminUserDetail {
   sandboxUsage: AdminAccountSandboxUsage;
 }
 
-export interface AdminUserListRow {
-  id: string;
-  name: string;
-  email: string;
-  image: string | null;
-  admin: boolean;
+export interface AdminUserListRow extends AdminAccountFace {
   createdAt: number;
   activeDays: number;
   lastActiveDay: string | null;
@@ -216,12 +209,7 @@ export interface AdminSignIn {
   methods: AdminSignInMethods;
 }
 
-export interface AdminDayAccount {
-  id: string;
-  name: string;
-  email: string;
-  image: string | null;
-  admin: boolean;
+export interface AdminDayAccount extends AdminAccountFace {
   calls: number;
 }
 
@@ -230,12 +218,7 @@ export interface AdminDayTotals {
   calls: number;
 }
 
-export interface AdminDayActiveAccount {
-  id: string;
-  name: string;
-  email: string;
-  image: string | null;
-  admin: boolean;
+export interface AdminDayActiveAccount extends AdminAccountFace {
   counts: Record<DayAccountCount, number>;
 }
 
@@ -300,12 +283,7 @@ export type AdminAttentionProblem =
       since: number;
     };
 
-export interface AdminAttentionAccount {
-  id: string;
-  name: string;
-  email: string;
-  image: string | null;
-  admin: boolean;
+export interface AdminAttentionAccount extends AdminAccountFace {
   brokenSince: number;
   problems: AdminAttentionProblem[];
   failedAgents: number;
@@ -342,13 +320,7 @@ export interface AdminReliability {
   };
 }
 
-export interface AdminWorkspaceOwner {
-  id: string;
-  name: string;
-  email: string;
-  image: string | null;
-  admin: boolean;
-}
+export type AdminWorkspaceOwner = AdminAccountFace;
 
 export interface AdminWorkspaceInstallation {
   login: string;
@@ -397,7 +369,7 @@ export interface AdminWorkspaceList {
 }
 
 export interface AdminWorkspaceMember {
-  account: AdminWorkspaceOwner;
+  account: AdminAccountFace;
   role: WorkspaceRole;
   joinedAt: number;
 }
@@ -422,7 +394,7 @@ export interface AdminWorkspaceBillingMonth extends AdminBillingFigures {
 
 export interface AdminBillingMemberUsage {
   userId: string | null;
-  account: AdminWorkspaceOwner | null;
+  account: AdminAccountFace | null;
   usageUsd: number;
 }
 

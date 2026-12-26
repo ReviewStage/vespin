@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { Predicate } from "effect";
 
 export interface RepositoryGuard {
   readonly holds: string;
@@ -9,8 +10,8 @@ export interface RepositoryGuard {
 
 export async function loadModule(root: string, file: string): Promise<Record<string, unknown>> {
   const loaded: unknown = await import(pathToFileURL(path.join(root, file)).href);
-  if (loaded === null || typeof loaded !== "object") throw new Error(`${file} loaded no module`);
-  return loaded as Record<string, unknown>;
+  if (!Predicate.isObject(loaded)) throw new Error(`${file} loaded no module`);
+  return loaded;
 }
 
 export function readText(root: string, file: string): string {
@@ -22,10 +23,8 @@ export function readJson(root: string, file: string): Record<string, unknown> {
 }
 
 export function record(value: unknown, where: string): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${where} is not an object`);
-  }
-  return value as Record<string, unknown>;
+  if (!Predicate.isObject(value)) throw new Error(`${where} is not an object`);
+  return value;
 }
 
 export function text(value: unknown, where: string): string {
@@ -34,8 +33,8 @@ export function text(value: unknown, where: string): string {
 }
 
 export function texts(value: unknown, where: string): readonly string[] {
-  if (value === null || typeof value !== "object" || !(Symbol.iterator in value)) {
+  if (!Predicate.isObjectOrArray(value) || !Predicate.isIterable(value)) {
     throw new Error(`${where} is not a list`);
   }
-  return [...(value as Iterable<unknown>)].map((item) => text(item, where));
+  return [...value].map((item) => text(item, where));
 }

@@ -107,8 +107,8 @@ const memberAwayPhone = Effect.gen(function* () {
     environment: PUSH_ENVIRONMENT.SANDBOX,
   };
 
-  yield* registerPushDevice(userId, { ...phone, bundleId: "dev.vespin.ios" });
-  yield* setPushDeviceNotify(userId, phone, PUSH_NOTIFY.AWAY);
+  yield* registerPushDevice(yield* memberDb(userId), { ...phone, bundleId: "dev.vespin.ios" });
+  yield* setPushDeviceNotify(yield* memberDb(userId), phone, PUSH_NOTIFY.AWAY);
 
   return userId;
 });
@@ -282,7 +282,7 @@ it.layer(getTestDB())("a finished turn's phone alert", (it) => {
 
     return Effect.gen(function* () {
       const userId = yield* memberAwayPhone;
-      yield* writeAccountPreferences(userId, { inbox: false });
+      yield* writeAccountPreferences(yield* memberDb(userId), { inbox: false });
       const conversationId = yield* agentConversationOf(userId);
       const agent = Option.getOrThrow(yield* readAgentOfConversation(userId, conversationId));
 
@@ -554,18 +554,18 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
           environment: PUSH_ENVIRONMENT.SANDBOX,
         };
 
-        yield* registerPushDevice(userId, {
+        yield* registerPushDevice(yield* memberDb(userId), {
           ...currentPhone,
           bundleId: "dev.vespin.ios",
           apiVersion: HOSTED_API_VERSION,
         });
-        yield* registerPushDevice(userId, {
+        yield* registerPushDevice(yield* memberDb(userId), {
           ...olderPhone,
           bundleId: "dev.vespin.ios",
           apiVersion: 25,
         });
-        yield* setPushDeviceNotify(userId, currentPhone, PUSH_NOTIFY.AWAY);
-        yield* setPushDeviceNotify(userId, olderPhone, PUSH_NOTIFY.AWAY);
+        yield* setPushDeviceNotify(yield* memberDb(userId), currentPhone, PUSH_NOTIFY.AWAY);
+        yield* setPushDeviceNotify(yield* memberDb(userId), olderPhone, PUSH_NOTIFY.AWAY);
 
         yield* pushThreadPost({
           item: {
@@ -679,14 +679,40 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
         const removed = yield* askOfNewItem(userId, workspaceId, manager.id);
         const chat = yield* chatMessageOf(userId, manager.id);
 
-        const later = yield* putLaterItem(userId, messageSubject(chat.messageId), IN_TWO_HOURS);
-        const sentFirst = yield* putLaterItem(userId, messageSubject(first.messageId), IN_AN_HOUR);
-        const remindSecond = putLaterItem(userId, messageSubject(second.messageId), IN_AN_HOUR);
+        const later = yield* putLaterItem(
+          yield* memberDb(userId),
+          messageSubject(chat.messageId),
+          IN_TWO_HOURS,
+        );
+
+        const sentFirst = yield* putLaterItem(
+          yield* memberDb(userId),
+          messageSubject(first.messageId),
+          IN_AN_HOUR,
+        );
+
+        const remindSecond = putLaterItem(
+          yield* memberDb(userId),
+          messageSubject(second.messageId),
+          IN_AN_HOUR,
+        );
+
         const sentSecond = yield* remindSecond;
-        const done = yield* putLaterItem(userId, messageSubject(completed.messageId), IN_AN_HOUR);
-        const gone = yield* putLaterItem(userId, messageSubject(removed.messageId), IN_AN_HOUR);
-        yield* completeLaterItem(userId, done.id);
-        yield* removeLaterItem(userId, gone.id);
+
+        const done = yield* putLaterItem(
+          yield* memberDb(userId),
+          messageSubject(completed.messageId),
+          IN_AN_HOUR,
+        );
+
+        const gone = yield* putLaterItem(
+          yield* memberDb(userId),
+          messageSubject(removed.messageId),
+          IN_AN_HOUR,
+        );
+
+        yield* completeLaterItem(yield* memberDb(userId), done.id);
+        yield* removeLaterItem(yield* memberDb(userId), gone.id);
 
         const alerts = () =>
           sender.sent.map(({ payload: { aps, kind, ...place } }) => ({
@@ -784,15 +810,22 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
           environment: PUSH_ENVIRONMENT.SANDBOX,
         };
 
-        yield* registerPushDevice(userId, { ...always, bundleId: "dev.vespin.ios" });
-        yield* setPushDeviceNotify(userId, always, PUSH_NOTIFY.ALWAYS);
+        yield* registerPushDevice(yield* memberDb(userId), {
+          ...always,
+          bundleId: "dev.vespin.ios",
+        });
+        yield* setPushDeviceNotify(yield* memberDb(userId), always, PUSH_NOTIFY.ALWAYS);
         const workspaceId = yield* openWorkspace(userId);
         const manager = yield* openManagerAgent(userId, workspaceId);
 
         const remind = Effect.gen(function* () {
           const { messageId } = yield* askOfNewItem(userId, workspaceId, manager.id);
 
-          return yield* putLaterItem(userId, messageSubject(messageId), IN_AN_HOUR);
+          return yield* putLaterItem(
+            yield* memberDb(userId),
+            messageSubject(messageId),
+            IN_AN_HOUR,
+          );
         });
 
         const standing = yield* remind;
@@ -813,8 +846,8 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
         );
         expect(sentTo(away?.token)).toEqual([]);
 
-        yield* completeLaterItem(userId, completed.id);
-        yield* remindLaterItem(userId, moved.id, IN_TWO_HOURS);
+        yield* completeLaterItem(yield* memberDb(userId), completed.id);
+        yield* remindLaterItem(yield* memberDb(userId), moved.id, IN_TWO_HOURS);
         yield* TestClock.adjust(PRESENCE.WINDOW_MS);
         yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis);
 
@@ -837,13 +870,19 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
       const workspaceId = yield* openWorkspace(userId);
       const manager = yield* openManagerAgent(userId, workspaceId);
       const { messageId } = yield* askOfNewItem(userId, workspaceId, manager.id);
-      const saved = yield* putLaterItem(userId, messageSubject(messageId), IN_AN_HOUR);
-      yield* completeLaterItem(userId, saved.id);
+
+      const saved = yield* putLaterItem(
+        yield* memberDb(userId),
+        messageSubject(messageId),
+        IN_AN_HOUR,
+      );
+
+      yield* completeLaterItem(yield* memberDb(userId), saved.id);
       yield* TestClock.setTime(IN_AN_HOUR.getTime());
       const settled = yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime());
 
       yield* TestClock.setTime(IN_TWO_HOURS.getTime());
-      yield* uncompleteLaterItem(userId, saved.id);
+      yield* uncompleteLaterItem(yield* memberDb(userId), saved.id);
 
       assert.deepEqual([settled, armed.at(-1)?.dueAt], [DUE_CHECK_SETTLED, IN_TWO_HOURS.getTime()]);
     }).pipe(
@@ -865,8 +904,14 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
         const workspaceId = yield* openWorkspace(userId);
         const manager = yield* openManagerAgent(userId, workspaceId);
         const { messageId } = yield* askOfNewItem(userId, workspaceId, manager.id);
-        const saved = yield* putLaterItem(userId, messageSubject(messageId), IN_AN_HOUR);
-        yield* removeLaterItem(userId, saved.id);
+
+        const saved = yield* putLaterItem(
+          yield* memberDb(userId),
+          messageSubject(messageId),
+          IN_AN_HOUR,
+        );
+
+        yield* removeLaterItem(yield* memberDb(userId), saved.id);
         yield* TestClock.setTime(IN_AN_HOUR.getTime());
         yield* stampPresence(userId);
 
@@ -898,7 +943,12 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
           db.update(inboxMessage).set({ itemId }).where(eq(inboxMessage.id, chat.messageId)),
         );
 
-        const saved = yield* putLaterItem(userId, messageSubject(chat.messageId), IN_AN_HOUR);
+        const saved = yield* putLaterItem(
+          yield* memberDb(userId),
+          messageSubject(chat.messageId),
+          IN_AN_HOUR,
+        );
+
         yield* TestClock.setTime(IN_AN_HOUR.getTime());
         yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime());
 
@@ -937,7 +987,7 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
         `Pushed with ${github} and **sk-fix**ture0001 and it passed.`,
       );
 
-      yield* putLaterItem(userId, messageSubject(chat.messageId), IN_AN_HOUR);
+      yield* putLaterItem(yield* memberDb(userId), messageSubject(chat.messageId), IN_AN_HOUR);
       yield* TestClock.setTime(IN_AN_HOUR.getTime());
       yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime());
 
@@ -1078,24 +1128,9 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
               "The machine couldn't start this agent: it failed while fetching the repository. Send a message to try again.",
           },
           {
-            failure: TURN_FAILURE.PERSISTENCE,
-            expectedSubtitle: "Relay · Save failed",
-            expectedBody: "Could not save the agent's progress.",
-          },
-          {
             failure: TURN_FAILURE.DEADLINE,
             expectedSubtitle: "Relay · Timed out",
             expectedBody: "It ran out of time.",
-          },
-          {
-            failure: TURN_FAILURE.INCOMPLETE,
-            expectedSubtitle: "Relay · Turn incomplete",
-            expectedBody: "The turn ended before the agent finished.",
-          },
-          {
-            failure: TURN_FAILURE.COMPACTION,
-            expectedSubtitle: "Relay · Compaction failed",
-            expectedBody: "Could not compact the conversation.",
           },
           {
             failure: TURN_FAILURE.ABANDONED,

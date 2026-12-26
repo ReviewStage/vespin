@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { put } from "@vercel/blob";
 
 const TOKEN_ENV = "PUBLIC_ASSETS_READ_WRITE_TOKEN";
@@ -34,57 +35,24 @@ function normalizePrefix(raw: string): string {
   return trimmed;
 }
 
-function parseArguments(argv: readonly string[]): ParsedArguments | undefined {
-  let rawPrefix: string | undefined;
-  const files: string[] = [];
+function parseArguments(args: string[]): ParsedArguments | undefined {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { prefix: { type: "string" }, help: { type: "boolean", short: "h" } },
+  });
 
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
+  if (values.help) return undefined;
 
-    if (arg === undefined) continue;
-
-    if (arg === "--help" || arg === "-h") {
-      return undefined;
-    }
-
-    if (arg === "--prefix") {
-      const value = argv[index + 1];
-
-      if (value === undefined || value.startsWith("-")) {
-        throw new Error("--prefix requires a value");
-      }
-
-      rawPrefix = value;
-      index += 1;
-      continue;
-    }
-
-    if (arg.startsWith("--prefix=")) {
-      rawPrefix = arg.slice("--prefix=".length);
-      continue;
-    }
-
-    if (arg === "--") {
-      files.push(...argv.slice(index + 1));
-      break;
-    }
-
-    if (arg.startsWith("-")) {
-      throw new Error(`Unknown option: ${arg}`);
-    }
-
-    files.push(arg);
-  }
-
-  if (rawPrefix === undefined) {
+  if (values.prefix === undefined) {
     throw new Error("Missing required option: --prefix <path>");
   }
 
-  if (files.length === 0) {
+  if (positionals.length === 0) {
     throw new Error("Provide at least one local file path to upload");
   }
 
-  return { prefix: normalizePrefix(rawPrefix), files };
+  return { prefix: normalizePrefix(values.prefix), files: positionals };
 }
 
 function loadToken(): string {
@@ -173,8 +141,10 @@ async function run(): Promise<void> {
     if (
       message.startsWith("Missing required option:") ||
       message.startsWith("Provide at least one") ||
-      message.startsWith("Unknown option:") ||
       message.startsWith("--prefix") ||
+      (error instanceof Error &&
+        "code" in error &&
+        String(error.code).startsWith("ERR_PARSE_ARGS")) ||
       message.startsWith("Invalid --prefix")
     ) {
       process.stderr.write(USAGE);

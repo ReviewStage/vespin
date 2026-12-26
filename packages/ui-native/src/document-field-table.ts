@@ -1,3 +1,4 @@
+import { INLINE_MARK } from "@repo/features/document-blocks";
 import type { NativeTable, NativeTableRun } from "./document-field-native.js";
 import {
   LINK_TARGET,
@@ -9,13 +10,6 @@ import {
   markdownBlocks,
 } from "./markdown-model.js";
 
-const CELL_MARK = {
-  STRONG: "strong",
-  EMPHASIS: "emphasis",
-  STRIKE: "strike",
-  CODE: "code",
-} as const;
-
 function addressOf(target: LinkTarget): string | undefined {
   return target.kind === LINK_TARGET.NONE ? undefined : target.href;
 }
@@ -24,16 +18,16 @@ function cellRuns(run: MarkdownRun, link: string | undefined): readonly NativeTa
   switch (run.kind) {
     case MARKDOWN_RUN.WORDS: {
       const marks = [
-        ...(run.strong ? [CELL_MARK.STRONG] : []),
-        ...(run.emphasis ? [CELL_MARK.EMPHASIS] : []),
-        ...(run.struck ? [CELL_MARK.STRIKE] : []),
+        ...(run.strong ? [INLINE_MARK.STRONG] : []),
+        ...(run.emphasis ? [INLINE_MARK.EMPHASIS] : []),
+        ...(run.struck ? [INLINE_MARK.STRIKE] : []),
       ];
 
       return [{ text: run.text, marks, link }];
     }
 
     case MARKDOWN_RUN.CODE:
-      return [{ text: run.text, marks: [CELL_MARK.CODE], link }];
+      return [{ text: run.text, marks: [INLINE_MARK.CODE], link }];
     case MARKDOWN_RUN.LINK:
       return run.runs.flatMap((inner) => cellRuns(inner, addressOf(run.target)));
 

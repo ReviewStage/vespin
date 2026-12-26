@@ -31,10 +31,6 @@
   "packages/panel/src/tasks/agent-pictures.tsx": [
     "packages/panel/src/tasks/add-to-description.tsx"
   ],
-  "packages/panel/src/tasks/agent-published.tsx": [
-    "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx"
-  ],
   "packages/panel/src/tasks/agent-ref.tsx": ["packages/panel/src/tasks/mentioned-agent-card.tsx"],
   "packages/panel/src/tasks/chip-cards.tsx": ["packages/panel/src/tasks/task-mentions.tsx"],
   "packages/panel/src/tasks/inbox-item-chip.tsx": ["packages/panel/src/tasks/inbox-item-parts.tsx"],
@@ -45,7 +41,6 @@
     "packages/panel/src/tasks/task-standing.tsx"
   ],
   "packages/panel/src/tasks/lone-link-card.tsx": [
-    "packages/panel/src/tasks/agent-published.tsx",
     "packages/panel/src/tasks/mention-chip.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
@@ -66,10 +61,7 @@
     "packages/panel/src/tasks/mention-chip.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
-  "packages/panel/src/tasks/pull-request-card.tsx": [
-    "packages/panel/src/tasks/agent-published.tsx",
-    "packages/panel/src/tasks/agent-ref.tsx"
-  ],
+  "packages/panel/src/tasks/pull-request-card.tsx": ["packages/panel/src/tasks/agent-ref.tsx"],
   "packages/panel/src/tasks/task-mentions.tsx": ["packages/panel/src/tasks/mention-chip.tsx"],
   "packages/panel/src/tasks/task-standing.tsx": ["packages/panel/src/tasks/chip-cards.tsx"],
   "packages/panel/src/tasks/transcript-blocks.tsx": [

@@ -33,6 +33,11 @@ import {
 } from "@repo/features/manager-chat-view";
 import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
 import { MESSAGE_PREVIEW_BOUNDS, type MessagePreview } from "@repo/features/message-preview-wire";
+import {
+  type MessageReactionShown,
+  type MessageReactor,
+  reactionCountOf,
+} from "@repo/features/message-reactions";
 import { providerOf } from "@repo/features/model-label";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
@@ -108,20 +113,6 @@ import {
   useDisclosureState,
 } from "@repo/ui";
 import {
-  ACTOR_KIND,
-  ACTOR_STATE,
-  type Actor,
-  actorName,
-  slackPersonActor,
-} from "@repo/ui/actor-model";
-import {
-  githubRedress,
-  INLINE_PICTURE,
-  inlinePictures,
-  pictureFor,
-  wholeRendering,
-} from "@repo/ui/github-html";
-import {
   AlarmClockCheckIcon,
   AlarmClockOffIcon,
   AppWindowMacIcon,
@@ -166,7 +157,6 @@ import {
   UnlinkIcon,
   WrenchIcon,
 } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import {
   MARKDOWN_STEP,
   type MarkdownComponents,
@@ -192,6 +182,13 @@ import {
   useMemo,
   useState,
 } from "react";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  actorName,
+  slackPersonActor,
+} from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
@@ -217,7 +214,15 @@ import {
 import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
+import {
+  githubRedress,
+  INLINE_PICTURE,
+  inlinePictures,
+  pictureFor,
+  wholeRendering,
+} from "../github-html.js";
 import { useThisMac } from "../machine-name.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";
@@ -238,7 +243,6 @@ import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
 import { usePersonDoor, usePreviewPerson } from "./message-author.js";
 import { MessageLinkCard, type QuoteAuthor } from "./message-link-card.js";
 import { isMessageLink } from "./message-preview-read.js";
-import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ServerCard } from "./server-card.js";
 import { useNamedEmoji } from "./slack-emoji-read.js";
@@ -888,7 +892,8 @@ function TranscriptInlineCode({
   node,
 }: ComponentProps<"code"> & MarkdownNodeProps): ReactNode {
   const words = node === undefined ? "" : wordsOf(node);
-  const target = useMemo(() => inlineCodeTarget(words), [words]);
+  const { repository } = useMentionDoors().place;
+  const target = useMemo(() => inlineCodeTarget(words, repository), [words, repository]);
   const code = <InlineCode>{children}</InlineCode>;
 
   if (target === undefined) return code;
@@ -1812,16 +1817,6 @@ function SentCall({
       </ToolContent>
     </Tool>
   );
-}
-
-function reactionCountOf({ kind, emoji, reactors }: MessageReactionShown) {
-  return {
-    kind,
-    emoji,
-    count: reactors.length,
-    reacted: false,
-    by: reactors.map(({ name }) => name),
-  };
 }
 
 function ReactorRef({ reactor }: { reactor: MessageReactor }): ReactNode {

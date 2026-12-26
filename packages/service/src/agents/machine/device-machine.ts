@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { CHECKOUT_DIFF_EXIT, type CheckoutDiffRange } from "@repo/agent-runner/checkout-diff";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
@@ -7,7 +6,8 @@ import {
   type AgentMachinePlace,
   agentPlaceOf,
 } from "@repo/database/models/agent-place";
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { readAgentRepositories } from "@repo/database/models/agent-repositories";
+import { type Agent, readAgent, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import {
   type DeviceAgentPin,
   deviceAgentLineQueuedAfter,
@@ -42,6 +42,7 @@ import {
   deviceAgentLaunchPayloadSchema,
   deviceAgentLaunchSecretsSchema,
   deviceAgentLayoutIn,
+  deviceAgentRepositoryPath,
   deviceAgentsFolder,
 } from "@repo/features/device-agent-wire";
 import {
@@ -52,6 +53,7 @@ import {
   SandboxGone,
   SandboxUnavailable,
 } from "@repo/sandbox";
+import { sameRepository } from "@repo/wire";
 import {
   Brand,
   Clock,
@@ -64,16 +66,22 @@ import {
   Schema,
 } from "effect";
 import { HostedEnvironment } from "../../environment.js";
+import { logWorkspaceReadFailure } from "../../github/github-refusal.js";
 import { heldUntil } from "../../http/held-read.js";
 import { SANDBOX_UPLOAD_SECONDS } from "../../storage/attachment-uploads.js";
 import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
-import { type CheckoutServices, launchCheckoutRead } from "../coder-host/checkout.js";
+import { CODER_REFUSAL } from "../coder-host/bounds.js";
+import {
+  CheckoutRefused,
+  type CheckoutServices,
+  launchCheckoutRead,
+} from "../coder-host/checkout.js";
+import { startsIn, workspaceRootOf } from "../repository-folder.js";
 import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
+import { connectedRepositories, workspaceFolderOf } from "../workspace-drive.js";
 import {
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
-  CHECKOUT_DIFF_OUTCOME,
-  type CheckoutDiffOutcome,
   type FoundPlace,
   LaunchRefused,
   type MachineKept,
@@ -95,7 +103,6 @@ const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
   POLL: Duration.millis(250),
   EXIT_WAIT: Duration.seconds(2),
-  DIFF_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS),
   UPLOAD_WAIT: Duration.seconds(SANDBOX_UPLOAD_SECONDS + 10),
   FETCH_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS + 10_000),
 } as const;
@@ -123,6 +130,8 @@ const encodeFilesPayload = Schema.encodeSync(deviceAgentFilesPayloadSchema);
 const encodeLaunchPayload = Schema.encodeSync(deviceAgentLaunchPayloadSchema);
 const encodeSecrets = Schema.encodeSync(Schema.fromJsonString(deviceAgentLaunchSecretsSchema));
 
+type MacAgent = Pick<Agent, "id" | "cwd" | "repository">;
+
 function macFolders(
   device: {
     readonly home: string;
@@ -130,16 +139,26 @@ function macFolders(
     readonly tempFolder: string;
     readonly attachmentsFolder: string;
   },
-  agentId: string,
+  agent: MacAgent,
 ) {
-  return deviceAgentLayoutIn(
+  const layout = deviceAgentLayoutIn(
     {
       agentsFolder: device.agentsFolder ?? deviceAgentsFolder(device.home),
       tempFolder: device.tempFolder,
       attachmentsFolder: device.attachmentsFolder,
     },
-    agentId,
+    agent.id,
   );
+
+  if (agent.cwd === null) return { ...layout, cwd: layout.checkoutPath };
+
+  if (agent.repository === null) return { ...layout, cwd: agent.cwd, checkoutPath: agent.cwd };
+
+  return {
+    ...layout,
+    cwd: agent.cwd,
+    checkoutPath: deviceAgentRepositoryPath(layout.folder, agent.repository),
+  };
 }
 
 const ownLayoutOf = (userId: string, deviceId: string) =>
@@ -152,8 +171,19 @@ export const macCheckoutsOf = (userId: string, deviceId: string) =>
   Effect.map(
     ownLayoutOf(userId, deviceId),
     Option.map((device) => ({
-      checkoutPathOf: (agentId: string) => macFolders(device, agentId).checkoutPath,
+      cwdOf: (agent: MacAgent) => macFolders(device, agent).cwd,
+      checkoutPathOf: (agent: MacAgent) => macFolders(device, agent).checkoutPath,
     })),
+  );
+
+export const macWorktreesFolder = (userId: string, deviceId: string, agentId: string) =>
+  Effect.map(
+    ownLayoutOf(userId, deviceId),
+    Option.flatMap((device) =>
+      device.capabilities.includes(DEVICE_CAPABILITY.REPOSITORY_WORKTREES)
+        ? Option.some(macFolders(device, { id: agentId, cwd: null, repository: null }).folder)
+        : Option.none(),
+    ),
   );
 
 function macPlace(session: string, agentId: string): MachinePlace {
@@ -228,7 +258,7 @@ const machineRemoved = () =>
 const layoutOf = (
   ctx: DeviceMachineContext,
   userId: string,
-  agentId: string,
+  agent: MacAgent,
   place: AgentMachinePlace,
 ) =>
   Effect.gen(function* () {
@@ -254,9 +284,10 @@ const layoutOf = (
         : new LaunchRefused({ reason: "no mac" });
     }
 
-    const folders = macFolders(device.value, agentId);
+    const folders = macFolders(device.value, agent);
 
     const layout: MachineLayout = {
+      cwd: folders.cwd,
       checkoutPath: folders.checkoutPath,
       installedSkills: undefined,
       skillsUpload: undefined,
@@ -276,6 +307,57 @@ const layoutOf = (
 
     return layout;
   });
+
+const layoutOfPin = (ctx: DeviceMachineContext, pin: DeviceAgentPin) =>
+  layoutOf(ctx, pin.userId, { ...pin, id: pin.agentId }, pinnedPlaceOf(pin));
+
+const launchedRepository = (agent: Agent) =>
+  Effect.gen(function* () {
+    if (agent.repository !== null) return agent.repository;
+
+    if (!worksAcrossWorkspace(agent) || agent.cwd === null) return undefined;
+    const { cwd, userId, organizationId: workspaceId } = agent;
+
+    const connected = yield* connectedRepositories({ workspaceId, userId }).pipe(
+      Effect.tapError(logWorkspaceReadFailure),
+      Effect.mapError(() => new CheckoutRefused({ reason: CODER_REFUSAL.GITHUB_UNAVAILABLE })),
+    );
+
+    const names = connected.map(({ fullName }) => workspaceFolderOf(fullName)).toSorted();
+    const first = names.find((name) => startsIn(cwd, name)) ?? names[0];
+
+    return connected.find(({ fullName }) => workspaceFolderOf(fullName) === first)?.fullName;
+  });
+
+const launchedBranch = (agent: Agent, launched: string) =>
+  agent.repository !== null
+    ? Effect.succeed(agent.startBranch)
+    : Effect.map(
+        readAgentRepositories(agent.userId, agent.id),
+        (recorded) =>
+          recorded.find((each) => sameRepository(each.repository, launched))?.baseBranch ?? null,
+      );
+
+const besideRepositories = (agent: Agent, launched: string) =>
+  Effect.gen(function* () {
+    const { userId, organizationId: workspaceId } = agent;
+
+    const [connected, chosen] = yield* Effect.all(
+      [connectedRepositories({ workspaceId, userId }), readAgentRepositories(userId, agent.id)],
+      { concurrency: "unbounded" },
+    );
+
+    return connected
+      .filter(({ fullName }) => !sameRepository(fullName, launched))
+      .map(({ fullName }) => ({
+        repository: fullName,
+        branch:
+          chosen.find((each) => sameRepository(each.repository, fullName))?.baseBranch ?? null,
+      }));
+  }).pipe(
+    Effect.tapError(logWorkspaceReadFailure),
+    Effect.orElseSucceed(() => []),
+  );
 
 const queued = (
   ctx: DeviceMachineContext,
@@ -377,9 +459,6 @@ const exitOfLine = (ctx: DeviceMachineContext, pin: DeviceAgentPin, lineId: stri
     return standing.value.exitCode ?? COMMAND_GONE;
   });
 
-const exitOf = (ctx: DeviceMachineContext, pin: DeviceAgentPin, handle: RunnerHandle) =>
-  exitOfLine(ctx, pin, handle.command);
-
 const registered = (
   ctx: DeviceMachineContext,
   pin: DeviceAgentPin,
@@ -434,7 +513,7 @@ const openPlace = <A, E, R, B, EB, RB>(
 ) =>
   Effect.gen(function* () {
     const [layout, beside] = yield* Effect.all(
-      [layoutOf(ctx, ask.agent.userId, ask.agent.id, agentPlaceOf(ask.agent)), ask.beside],
+      [layoutOf(ctx, ask.agent.userId, ask.agent, agentPlaceOf(ask.agent)), ask.beside],
       { concurrency: "unbounded" },
     );
 
@@ -559,25 +638,46 @@ const launchRunner = <A, E, R, EL, RL, ES = never, RS = never>(
     const read = Effect.gen(function* () {
       const agent = yield* stored(ctx, readAgent(pin.userId, pin.agentId));
 
-      if (Option.isNone(agent) || !hasRepository(agent.value))
-        return { agent, checkout: Exit.succeed(undefined) };
+      const none = {
+        agent,
+        repository: undefined,
+        checkout: Exit.succeed(undefined),
+        beside: [],
+        startBranch: null,
+      };
+
+      if (Option.isNone(agent)) return none;
+      const launched = yield* Effect.exit(launchedRepository(agent.value));
+
+      if (Exit.isFailure(launched)) return { ...none, checkout: Exit.failCause(launched.cause) };
+      const repository = launched.value;
+
+      if (repository === undefined) return none;
       const target = { userId: pin.userId, conversationId: agent.value.conversationId };
       const keepsIdentity = yield* registered(ctx, pin, DEVICE_CAPABILITY.KEEPS_IDENTITY);
 
-      return {
-        agent,
-        checkout: yield* Effect.exit(launchCheckoutRead(target, agent.value, keepsIdentity)),
-      };
+      const [checkout, beside, startBranch] = yield* Effect.all(
+        [
+          Effect.exit(launchCheckoutRead(target, agent.value, repository, keepsIdentity)),
+          agent.value.cwd === null
+            ? Effect.succeed([])
+            : besideRepositories(agent.value, repository),
+          stored(ctx, launchedBranch(agent.value, repository)),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      return { agent, repository, checkout, beside, startBranch };
     });
 
-    const [, ready, { agent, checkout }, ring] = yield* Effect.all(
-      [launch.started ?? Effect.void, launch.ready, read, ctx.keyRing],
-      { concurrency: "unbounded" },
-    );
+    const [, ready, { agent, repository = null, checkout, beside, startBranch }, ring] =
+      yield* Effect.all([launch.started ?? Effect.void, launch.ready, read, ctx.keyRing], {
+        concurrency: "unbounded",
+      });
 
     if (Option.isNone(agent)) return yield* new LaunchRefused({ reason: "no agent" });
 
-    if (hasRepository(agent.value) && !(yield* signsInOwnGithub(ctx, pin))) {
+    if (repository !== null && !(yield* signsInOwnGithub(ctx, pin))) {
       yield* Effect.ignore(launch.abandon(ready));
 
       return yield* new LaunchRefused({ reason: "host predates its own github sign-in" });
@@ -587,7 +687,7 @@ const launchRunner = <A, E, R, EL, RL, ES = never, RS = never>(
     const handle: RunnerHandle = { ...place, command: id };
     yield* Effect.gen(function* () {
       const reads = yield* checkout;
-      const layout = yield* layoutOf(ctx, pin.userId, pin.agentId, pinnedPlaceOf(pin));
+      const layout = yield* layoutOfPin(ctx, pin);
       const { mark } = launch;
       const lines = yield* launch.firstLines(ready, handle);
 
@@ -597,16 +697,34 @@ const launchRunner = <A, E, R, EL, RL, ES = never, RS = never>(
         Redacted.make(encodeSecrets({ env: launch.env, stdin: lines ?? "" })),
       );
 
+      const { cwd } = agent.value;
+
       const payload: DeviceAgentLaunchPayload = {
-        checkoutPath: layout.checkoutPath,
-        repository: agent.value.repository,
-        startBranch: agent.value.startBranch,
+        checkoutPath:
+          repository === null || cwd === null
+            ? layout.checkoutPath
+            : deviceAgentRepositoryPath(
+                workspaceRootOf(layout.checkoutPath, [repository]),
+                repository,
+              ),
+        repository,
+        startBranch,
         firstSequence: mark.firstSequence,
         ...(mark.fingerprint !== undefined && { fingerprint: mark.fingerprint }),
         ...(reads !== undefined && {
           identity: reads.identity,
           defaultBranch: reads.defaultBranch,
         }),
+        ...(repository !== null &&
+          cwd !== null && {
+            workspace: {
+              cwd: layout.cwd,
+              repositories: [
+                { repository, branch: startBranch ?? reads?.defaultBranch ?? null },
+                ...beside,
+              ],
+            },
+          }),
       };
 
       yield* queued(ctx, pin, {
@@ -646,7 +764,7 @@ const runnerExit = (
     const pin = yield* pinOfPlace(ctx, handle);
 
     const settled = yield* heldUntil(
-      exitOf(ctx, pin, handle),
+      exitOfLine(ctx, pin, handle.command),
       (exit) => exit !== null,
       deviceTopics(pin.userId),
       MAC_MACHINE.POLL,
@@ -681,9 +799,8 @@ const checkoutPathOf = (ctx: DeviceMachineContext, session: string) =>
     const pin = yield* pinOfSession(ctx, session);
 
     if (Option.isNone(pin)) return yield* unavailable();
-    const { userId, agentId } = pin.value;
 
-    return (yield* layoutOf(ctx, userId, agentId, pinnedPlaceOf(pin.value))).checkoutPath;
+    return (yield* layoutOfPin(ctx, pin.value)).checkoutPath;
   });
 
 const writeFile = (
@@ -696,8 +813,8 @@ const writeFile = (
 
     if (Option.isNone(pin)) return yield* unavailable();
     yield* refuseAway(ctx, pin.value);
-    const { userId, agentId } = pin.value;
-    const layout = yield* layoutOf(ctx, userId, agentId, pinnedPlaceOf(pin.value));
+    const { userId } = pin.value;
+    const layout = yield* layoutOfPin(ctx, pin.value);
     const path = `${layout.attachments}/${file.name}`;
     const id = randomUUID();
 
@@ -727,45 +844,6 @@ const writeFile = (
     return path;
   });
 
-const diffCheckout = (ctx: DeviceMachineContext, session: string, range: CheckoutDiffRange) =>
-  Effect.gen(function* () {
-    const pin = yield* pinOfSession(ctx, session);
-    const missing: CheckoutDiffOutcome = { outcome: CHECKOUT_DIFF_OUTCOME.MISSING };
-
-    if (Option.isNone(pin)) return missing;
-    yield* refuseAway(ctx, pin.value);
-
-    if (!(yield* registered(ctx, pin.value, DEVICE_CAPABILITY.DIFF_CHECKOUT))) {
-      const unsupported: CheckoutDiffOutcome = { outcome: CHECKOUT_DIFF_OUTCOME.UNSUPPORTED };
-
-      return unsupported;
-    }
-
-    const answer = yield* asked(
-      ctx,
-      session,
-      DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT,
-      { from: range.from, to: range.to },
-      MAC_MACHINE.DIFF_WAIT,
-    );
-
-    if (answer.kind !== DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT) return missing;
-
-    if (answer.exit === 0) {
-      const diffed: CheckoutDiffOutcome = {
-        outcome: CHECKOUT_DIFF_OUTCOME.DIFFED,
-        diff: answer.diff,
-      };
-
-      return diffed;
-    }
-
-    if (answer.exit === CHECKOUT_DIFF_EXIT.MISSING) return missing;
-    const failed: CheckoutDiffOutcome = { outcome: CHECKOUT_DIFF_OUTCOME.FAILED };
-
-    return failed;
-  });
-
 const selfUpload = (ctx: DeviceMachineContext, session: string) =>
   Effect.gen(function* () {
     const pin = yield* pinOfSession(ctx, session);
@@ -780,7 +858,7 @@ const selfUpload = (ctx: DeviceMachineContext, session: string) =>
 function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
   return {
     owns: (session) => ownsSession(ctx, session),
-    layout: (agent) => layoutOf(ctx, agent.userId, agent.id, agentPlaceOf(agent)),
+    layout: (agent) => layoutOf(ctx, agent.userId, agent, agentPlaceOf(agent)),
     open: (ask, use) => openPlace(ctx, ask, use),
     findPlace: (_userId, session) => findPlace(ctx, session),
     recordRunner: (place, record) => recordRunner(ctx, place, record),
@@ -806,7 +884,6 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
         readFile: (path, bound) => readFile(ctx, session, path, bound),
         checkoutPath: checkoutPathOf(ctx, session),
         writeFile: (file) => writeFile(ctx, session, file),
-        diffCheckout: (range) => diffCheckout(ctx, session, range),
         renderRecordingGif: () => Effect.succeed(undefined),
         renderComparison: () => Effect.succeed(undefined),
         selfUpload: selfUpload(ctx, session),

@@ -1,6 +1,5 @@
-import { FIELD_WORDS } from "@repo/features/words";
 import { type ReactNode, type Ref, useId } from "react";
-import { CheckIcon } from "../../icons/lucide-glyphs.js";
+import { FIELD_WORDS } from "../../field-words.js";
 import type { ShownError } from "../../reported-failure.js";
 import { FormField } from "../form-field/form-field.js";
 import { SPINNER_MEANS, Spinner } from "../spinner/spinner.js";
@@ -11,7 +10,6 @@ const SAVED_MASK = "••••••••••••";
 
 export const SECRET_FIELD_STATUS = {
   CHECKING: "checking",
-  ACCEPTED: "accepted",
 } as const;
 
 export type SecretFieldStatus = (typeof SECRET_FIELD_STATUS)[keyof typeof SECRET_FIELD_STATUS];
@@ -61,14 +59,6 @@ export function SecretField({
     status === SECRET_FIELD_STATUS.CHECKING ? (
       <span className="inline-grid size-6 place-items-center">
         <Spinner label={statusLabel} means={SPINNER_MEANS.PROGRESS} />
-      </span>
-    ) : status === SECRET_FIELD_STATUS.ACCEPTED ? (
-      <span
-        className="inline-grid size-6 place-items-center text-complete [&_svg]:size-ui-16"
-        role="status"
-      >
-        <CheckIcon />
-        <VisuallyHidden>{statusLabel}</VisuallyHidden>
       </span>
     ) : undefined;
 

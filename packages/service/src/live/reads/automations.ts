@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import {
   AUTOMATION_COLUMNS,
@@ -52,7 +53,7 @@ import { Effect, Option } from "effect";
 import { CARRY_ON } from "../../agents/coder-host/carry-on.js";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { sessionEndedOf } from "../agent-standing.js";
+import { LATEST_TURN_COLUMNS, sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { serve } from "../serve.js";
@@ -146,20 +147,7 @@ function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
   const working = sql`(${openTurn(turns.status)} and ${isNull(turns.cancelRequestedAt)})`;
 
   return queryBuilder
-    .select({
-      id: turns.id,
-      status: turns.status,
-      failure: turns.failure,
-      failureDetail: turns.failureDetail,
-      cancelRequestedAt: turns.cancelRequestedAt,
-      queuedAt: turns.queuedAt,
-      startedAt: turns.startedAt,
-      settledAt: turns.settledAt,
-      leaseUntil: turns.leaseUntil,
-      waitsUntil: turns.waitsUntil,
-      waitsOnCap: turns.waitsOnCap,
-      waitsOnDevice: turns.waitsOnDevice,
-    })
+    .select(LATEST_TURN_COLUMNS)
     .from(turns)
     .where(
       and(
@@ -170,24 +158,6 @@ function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
     .orderBy(desc(working), desc(ownConversation), desc(turns.queuedAt), desc(turns.id))
     .limit(1)
     .as(name);
-}
-
-interface ColumnGroup {
-  readonly columns: Readonly<Record<string, SQLWrapper>>;
-  readonly instants: Readonly<Record<string, SQLWrapper>>;
-}
-
-function inGroupOrder<Selection extends Readonly<Record<string, unknown>>>(
-  selection: Selection,
-  groups: readonly ColumnGroup[],
-): Selection {
-  const keys = groups.flatMap((group) => [
-    ...Object.keys(group.columns),
-    ...Object.keys(group.instants),
-  ]);
-
-  // SAFETY: the groups name every key of the selection, which was built from them, once each.
-  return Object.fromEntries(keys.map((key) => [key, selection[key]])) as Selection;
 }
 
 function runAgentColumns(userId: string, latest: ReturnType<typeof runTurnOf>) {
@@ -288,7 +258,7 @@ export const automationsServed = serve(
         },
         (selection) =>
           db
-            .selectAutomations(inGroupOrder(selection, [own, run, agent]), listed)
+            .selectAutomations(selection, listed)
             .leftJoinLateral(lastRun, sql`true`)
             .leftJoin(agentTable, and(eq(agentTable.id, lastRun.agentId), agentVisibleTo(userId)))
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
@@ -352,7 +322,7 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
         },
         (selection) =>
           queryBuilder
-            .select(inGroupOrder(selection, [own, agent]))
+            .select(selection)
             .from(automationRun)
             .innerJoin(automation, eq(automation.id, automationRun.automationId))
             .leftJoin(
@@ -405,7 +375,7 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
         },
         (selection) =>
           queryBuilder
-            .select(inGroupOrder(selection, [own, agent]))
+            .select(selection)
             .from(automationRun)
             .innerJoin(automation, eq(automation.id, automationRun.automationId))
             .leftJoin(
@@ -419,7 +389,7 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
     };
   },
   serve: Effect.fnUntraced(function* ({ userId, id }) {
-    const read = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
+    const read = yield* hostedStoreOrUnavailable(readAutomation(yield* memberDb(userId), id));
 
     if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

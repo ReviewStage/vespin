@@ -2,10 +2,9 @@ import type { ComputerApps } from "@repo/features/agent-parts";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER, EXPERIMENT } from "@repo/settings";
-import type { Actor } from "@repo/ui/actor-model";
-
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode, type RefObject } from "react";
+import type { Actor } from "../actor-model.js";
 import { agentSuggestionQuery } from "../live-reads.js";
 import { selectAppSettingsView, selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";

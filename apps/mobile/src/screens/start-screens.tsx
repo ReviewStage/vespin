@@ -12,7 +12,6 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import type { VoiceCallInto } from "@repo/features/voice-call-session";
 import {
   BAR_TITLE,
-  type BarMenu,
   BUZZ,
   buzz,
   Chip,
@@ -22,7 +21,6 @@ import {
   DICTATION_PHASE,
   GLYPH,
   type Glyph,
-  MENU_CHIP_LOOK,
   MenuChip,
   ModelChoicePopover,
   ModelChoiceSheet,
@@ -38,7 +36,7 @@ import {
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { useShownAgent } from "../agents/use-agent.js";
-import { attachActions } from "../attach-menu.js";
+import { attachMenu } from "../attach-menu.js";
 import { useOnTab } from "../tab-route.js";
 import { useHandedTask } from "../tasks/handed-task.js";
 import { useTaskRow } from "../tasks/task-windows.js";
@@ -81,7 +79,7 @@ const NO_FORK: AgentFork = { agentId: "", opening: "" };
 const AGENT_WORD = "agent";
 
 const TEST_IDS = {
-  NEW_AGENT: { WORDS: "new-agent-words", ATTACH: "new-agent-attach" },
+  NEW_AGENT: { WORDS: "new-agent-words", ATTACH: "new-agent-attach", MACHINE: "new-agent-machine" },
 } as const;
 
 function dictationIdle(dictation: ComposerDictation | undefined): boolean {
@@ -129,17 +127,7 @@ function notesOf(...lines: readonly (string | undefined)[]): readonly string[] {
   return lines.filter((line) => line !== undefined);
 }
 
-type StartChipLook = typeof MENU_CHIP_LOOK.COMPOSER | typeof MENU_CHIP_LOOK.DOCK;
-
-function ModelChip({
-  pick,
-  look,
-  onOpen,
-}: {
-  readonly pick: ModelPick;
-  readonly look: StartChipLook;
-  readonly onOpen: () => void;
-}) {
+function ModelChip({ pick, onOpen }: { readonly pick: ModelPick; readonly onOpen: () => void }) {
   if (pick.models.length === 0) {
     return pick.failed === undefined ? null : (
       <Chip label={WORDS.TRY_AGAIN} symbol={GLYPH.RETRY} onPress={pick.retry} />
@@ -152,14 +140,7 @@ function ModelChip({
     pick.models.find((option) => option.id === pick.model)?.provider ??
     (pick.model === undefined ? undefined : providerOf(pick.model));
 
-  return (
-    <MenuChip
-      look={look}
-      label={model}
-      {...(harness === undefined ? {} : { harness })}
-      onOpen={onOpen}
-    />
-  );
+  return <MenuChip label={model} harness={harness} onOpen={onOpen} />;
 }
 
 function useModelPopover(pick: ModelPick): boolean {
@@ -222,16 +203,14 @@ function useStartCommands(
 
 function StartModelChip({
   pick,
-  look,
   shown,
   onShown,
 }: {
   readonly pick: ModelPick;
-  readonly look: StartChipLook;
   readonly shown: boolean;
   readonly onShown: (shown: boolean) => void;
 }) {
-  const chip = <ModelChip pick={pick} look={look} onOpen={() => onShown(true)} />;
+  const chip = <ModelChip pick={pick} onOpen={() => onShown(true)} />;
 
   if (!useModelPopover(pick)) return chip;
 
@@ -261,19 +240,27 @@ function runsOnChoices(pick: ModelPick, runsOn: string, onRunsOn: (place: string
   }));
 }
 
-function runsOnMenu(
-  pick: ModelPick,
-  runsOn: string,
-  onRunsOn: (place: string) => void,
-): BarMenu | undefined {
-  if (pick.devices.length === 0) return undefined;
+function RunsOnChip({
+  pick,
+  runsOn,
+  onRunsOn,
+}: {
+  readonly pick: ModelPick;
+  readonly runsOn: string;
+  readonly onRunsOn: (place: string) => void;
+}) {
+  if (pick.devices.length === 0) return null;
+  const choices = runsOnChoices(pick, runsOn, onRunsOn);
 
-  return {
-    label: WORDS.RUNS_ON,
-    symbol: runsOnGlyphOf(pick, runsOn),
-    choices: runsOnChoices(pick, runsOn, onRunsOn),
-    actions: [],
-  };
+  return (
+    <MenuChip
+      label={choices.find((choice) => choice.on)?.label ?? WORDS.RUNS_ON}
+      symbol={runsOnGlyphOf(pick, runsOn)}
+      title={WORDS.RUNS_ON}
+      choices={choices}
+      testId={TEST_IDS.NEW_AGENT.MACHINE}
+    />
+  );
 }
 
 type UseSheetStartResult = {
@@ -492,8 +479,6 @@ export function NewAgentScreen({
     !pictures.reading &&
     dictationIdle(dictated.dictation);
 
-  const machine = fork === undefined ? runsOnMenu(pick, runsOn, setRunsOn) : undefined;
-
   return (
     <>
       <NewAgentBar task={startsOn} kept={kept} talk={fork === undefined ? talk : undefined} />
@@ -518,10 +503,7 @@ export function NewAgentScreen({
         notes={notesOf(dictated.note, note, pick.failed)}
         dictation={dictated.dictation}
         add={{
-          menu: {
-            actions: attachActions(pictures.attach),
-            submenus: machine === undefined ? [] : [machine],
-          },
+          menu: attachMenu(pictures.attach),
         }}
         onTalk={talk === undefined || fork !== undefined || starting ? undefined : talk.onTalk}
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
@@ -529,12 +511,12 @@ export function NewAgentScreen({
         ready={ready}
         onStart={start}
         trailing={
-          <StartModelChip
-            pick={pick}
-            look={MENU_CHIP_LOOK.COMPOSER}
-            shown={modelsShown}
-            onShown={setModelsShown}
-          />
+          <>
+            {fork === undefined ? (
+              <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
+            ) : null}
+            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
+          </>
         }
       />
     </>

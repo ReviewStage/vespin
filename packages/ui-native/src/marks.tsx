@@ -22,6 +22,7 @@ import {
   scaleEffect,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
@@ -35,7 +36,6 @@ import {
 } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
-import { identityLetter } from "@repo/features/workspace-tile";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
@@ -43,7 +43,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { replayPrivate, workingBreath } from "./interactions.js";
+import { cornerDot, replayPrivate, workingBreath } from "./interactions.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
@@ -55,11 +55,10 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import {
-  AGENT_TILE_LOOK,
-  type AgentTileLook,
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
   REPOSITORY_CORNER,
+  STATUS_DOT_SCALE,
   TILE_GLYPH_SCALE,
   TILE_MARK_SCALE,
   TILE_ROUNDING,
@@ -357,13 +356,11 @@ export function AgentTile({
   size = MARK_SIZE.AVATAR,
   face,
   working = false,
-  look = AGENT_TILE_LOOK.TILE,
 }: {
   readonly harness?: ModelProvider | undefined;
   readonly size?: number | undefined;
   readonly face?: ManagerFaceValue | undefined;
   readonly working?: boolean | undefined;
-  readonly look?: AgentTileLook | undefined;
 }) {
   const colors = useColors();
   const glyph = size * TILE_GLYPH_SCALE;
@@ -372,12 +369,6 @@ export function AgentTile({
 
   return (
     <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
-      {look === AGENT_TILE_LOOK.BARE ? null : (
-        <RoundedRectangle
-          cornerRadius={size * TILE_ROUNDING}
-          modifiers={[foregroundStyle(colors.WELL)]}
-        />
-      )}
       {harness === undefined ? (
         <Image
           {...glyphImage(GLYPH.AGENT)}
@@ -386,15 +377,7 @@ export function AgentTile({
           modifiers={[accessibilityHidden()]}
         />
       ) : (
-        <Image
-          assetName={HARNESS_MARK_ASSET[harness]}
-          modifiers={[
-            resizable(),
-            frame({ width: size * TILE_MARK_SCALE, height: size * TILE_MARK_SCALE }),
-            foregroundStyle(colors.TEXT),
-            accessibilityHidden(),
-          ]}
-        />
+        <HarnessMark provider={harness} size={size * TILE_MARK_SCALE} />
       )}
     </ZStack>
   );
@@ -592,6 +575,35 @@ export function WorkingMark({ side: given }: { readonly side?: number | undefine
         accessibilityLabel(GLYPH_STATE_WORDS[GLYPH_STATE.WORKING]),
       ]}
     />
+  );
+}
+
+export function MachineMark({
+  glyph,
+  tone,
+  size,
+}: {
+  readonly glyph: Glyph;
+  readonly tone: StatusTone;
+  readonly size: number;
+}) {
+  const colors = useColors();
+
+  return (
+    <ZStack
+      modifiers={[
+        frame({ width: size, height: size }),
+        cornerDot({
+          color: toneColor(colors, tone),
+          size: size * STATUS_DOT_SCALE,
+          gap: MARK_SIZE.CORNER_DOT_GAP,
+          bottom: true,
+        }),
+        accessibilityHidden(),
+      ]}
+    >
+      <Image {...glyphImage(glyph)} size={size} color={colors.TEXT_MUTED} />
+    </ZStack>
   );
 }
 

@@ -72,6 +72,7 @@ import {
   useDmsOf,
 } from "../agents/use-dms.js";
 import { AppReadyCount } from "../app-ready.js";
+import { HomeTurnWatch } from "../home-turn.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
@@ -690,13 +691,14 @@ function DmsStackScreen() {
       {standingCall === undefined ? null : (
         <Stack.Toolbar placement="bottom">
           <Stack.Toolbar.View>
-            <CallAccessory call={standingCall.card} inline={false} onOpen={standingCall.open} />
+            <CallAccessory call={standingCall.card} onOpen={standingCall.open} />
           </Stack.Toolbar.View>
         </Stack.Toolbar>
       )}
       <Screen>
         <DmsRows show={show} />
       </Screen>
+      <HomeTurnWatch />
     </FaceAsking>
   );
 }

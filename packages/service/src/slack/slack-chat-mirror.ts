@@ -1,9 +1,11 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import {
+  markSlackUnsent,
   recordSlackChatMessage,
   removeSlackMemberToken,
   type SlackMessagePlace,
@@ -20,11 +22,12 @@ import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import {
   INBOX_MESSAGE_AUTHOR,
+  type InboxItem,
   inboxAnswersSchema,
   inboxReadAskSchema,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
+import { type ManagerChatAttachment, SLACK_UNSENT } from "@repo/features/manager-chat-live";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Result, Schema } from "effect";
@@ -47,7 +50,6 @@ import {
   slackFailureWords,
 } from "./slack-bot.js";
 import {
-  type ChatAsk,
   type ChatAskPlace,
   chatAnswerBlocks,
   chatAskBlocks,
@@ -321,7 +323,7 @@ function chatMessagePlace(manager: Agent, messageId: string) {
 interface ChatReplyDrawing {
   readonly edited: boolean;
   readonly sharedAt?: number | undefined;
-  readonly foreseen?: ((chatAsk: ChatAsk) => ChatAsk) | undefined;
+  readonly foreseen?: ((item: InboxItem) => InboxItem) | undefined;
 }
 
 const AS_POSTED: ChatReplyDrawing = { edited: false };
@@ -363,7 +365,7 @@ function chatReplyContent(
       "manager" in author
         ? Option.match(yield* chatAskOf(manager, author.messageId), {
             onNone: () => [],
-            onSome: (chatAsk) => chatAskBlocks(drawn.foreseen?.(chatAsk) ?? chatAsk, place),
+            onSome: (item) => chatAskBlocks(drawn.foreseen?.(item) ?? item, place),
           })
         : [];
 
@@ -396,13 +398,17 @@ function memberVoiceRefused(
   userId: string,
   grant: string | undefined,
   refusal: SlackMemberRefusal,
-): Effect.Effect<void, StoreFailure, DatabaseServices> {
+): Effect.Effect<{ readonly disconnected: boolean }, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     yield* Effect.logWarning("Slack refused a member's own words", refusal.message);
 
-    if (refusal.reason === SLACK_MEMBER_REFUSAL.REVOKED && grant !== undefined) {
-      yield* removeSlackMemberToken(organizationId, userId, grant);
+    if (refusal.reason !== SLACK_MEMBER_REFUSAL.REVOKED || grant === undefined) {
+      return { disconnected: false };
     }
+
+    yield* removeSlackMemberToken(yield* memberDb(userId), organizationId, grant);
+
+    return { disconnected: true };
   });
 }
 
@@ -436,14 +442,34 @@ function postedAsMember(
     const posted = Effect.gen(function* () {
       const voice = yield* slack.memberVoice(organizationId, userId);
 
-      if (Option.isNone(voice)) return false;
+      if (Option.isNone(voice)) {
+        yield* markSlackUnsent({
+          agentId: manager.id,
+          chatId: messageId,
+          slackUnsent: SLACK_UNSENT.MEMBER,
+        });
+
+        return false;
+      }
 
       const sent = yield* Effect.result(
         voice.value.reply(channelId, threadTs, post.content, uploaded),
       );
 
       if (Result.isFailure(sent)) {
-        yield* memberVoiceRefused(organizationId, userId, voice.value.grant, sent.failure);
+        const { disconnected } = yield* memberVoiceRefused(
+          organizationId,
+          userId,
+          voice.value.grant,
+          sent.failure,
+        );
+
+        if (disconnected)
+          yield* markSlackUnsent({
+            agentId: manager.id,
+            chatId: messageId,
+            slackUnsent: SLACK_UNSENT.MEMBER,
+          });
 
         return false;
       }
@@ -483,7 +509,15 @@ export function postChatReplyToSlack(
     const { organizationId, channelId, threadTs } = thread.value;
     const bot = yield* (yield* SlackBot).forAgent(manager);
 
-    if (!bot.connected) return false;
+    if (!bot.connected) {
+      yield* markSlackUnsent({
+        agentId: manager.id,
+        chatId: author.messageId,
+        slackUnsent: SLACK_UNSENT.MANAGER,
+      });
+
+      return false;
+    }
 
     const shown = postedOf(
       author,
@@ -761,7 +795,7 @@ export function editChatAnswerInSlack(
 
 export function redrawChatAskInSlack(
   itemId: string,
-  foreseen?: (chatAsk: ChatAsk) => ChatAsk,
+  foreseen?: (item: InboxItem) => InboxItem,
 ): Effect.Effect<void, never, DatabaseServices> {
   return Effect.gen(function* () {
     const slack = yield* Effect.serviceOption(SlackBot);

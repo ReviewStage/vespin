@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   reserveTurnDescriptionNotes,
   settleTurnDescriptionNotes,
@@ -37,7 +38,6 @@ import {
 import { CODER_SHOW_PAGE_TOOL, showPageToolOf } from "../../tasks/page-tool.js";
 import {
   LOOK_AT_PICTURE_TOOL,
-  lookNamedOnly,
   PICTURE_LOOK_STATUS,
   pictureNotLooked,
 } from "../../tasks/picture-look.js";
@@ -348,7 +348,7 @@ function lookedPictureContent(result: WorkspaceMcpToolResult): readonly McpConte
     return [LOOKED_TEXT, { type: "image", data: result.image, mimeType: result.mediaType }];
   }
 
-  return [{ type: "text", text: JSON.stringify(lookNamedOnly(unparsedWire(result))) }];
+  return [{ type: "text", text: JSON.stringify(result) }];
 }
 
 function browserContent(result: WorkspaceMcpToolResult): readonly McpContent[] {
@@ -449,7 +449,7 @@ function portTool<const Name extends string>(
 
     const { userId, id } = standing.agent.value;
 
-    return run({ userId, agentId: id }, input);
+    return Effect.flatMap(memberDb(userId), (db) => run({ db, agentId: id }, input));
   };
 
   return served(spec, door, {
@@ -502,6 +502,16 @@ const PUBLIC_ONLY = {
   ],
 } as const satisfies Served;
 
+const CODER_ONLY = {
+  ...LOADED,
+  closedFor: [
+    {
+      gate: TOOL_GATE.MANAGER,
+      refusal: "Not run: a Manager opens no pull request of its own; start a coding agent for it.",
+    },
+  ],
+} as const satisfies Served;
+
 const SENT_TEXT: ReadonlySet<string> = new Set(["text"]);
 
 const POSTED_BODY: ReadonlySet<string> = new Set(["body"]);
@@ -548,14 +558,13 @@ const CATALOG = [
     },
   ),
   served(OPEN_PULL_REQUEST_TOOL, (admitted, input) => runAgentOpenPullRequest(admitted, input), {
-    ...CODER_LOADED,
-    gates: [TOOL_GATE.REPOSITORY],
+    ...CODER_ONLY,
     variant: (open) => openPullRequestToolOf(open.has(TOOL_GATE.PRIVATE_MANAGER)),
   }),
   served(
     PULL_REQUEST_EVIDENCE_TOOL,
     (admitted, input, { sandbox }) => runAgentPostPullRequestEvidence(admitted, input, sandbox),
-    { ...CODER_LOADED, gates: [TOOL_GATE.REPOSITORY] },
+    CODER_ONLY,
   ),
   served(
     EDIT_DESCRIPTION_TOOL,

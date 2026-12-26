@@ -1,4 +1,4 @@
-import { createPrivateKey, createSign, type KeyObject } from "node:crypto";
+import { createPrivateKey } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   GITHUB_ACCOUNT_TYPE,
@@ -103,14 +103,7 @@ const GITHUB_WEB = "https://github.com";
 
 export const GITHUB_USER_AGENT = `${PRODUCT_NAME.toLowerCase()}-github-app`;
 
-const APP_JWT = {
-  ISSUED_BACK_SECONDS: 60,
-  LIFETIME_SECONDS: 8 * 60,
-  ALGORITHM: "RS256",
-  SIGNATURE: "RSA-SHA256",
-} as const;
-
-export const USER_TOKEN_REFRESH_MARGIN_MS = 60_000;
+const USER_TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 const ACCOUNT_ID_LENGTH = 32;
 
@@ -313,7 +306,7 @@ export interface GitHubRepositoryToken {
   readonly access: GitHubTokenAccess;
 }
 
-export const REPOSITORY_SET_UNREACHED = {
+const REPOSITORY_SET_UNREACHED = {
   UNREACHED: "unreached",
   TOKEN: "token",
   OTHER_INSTALLATION: "other-installation",
@@ -330,12 +323,6 @@ type RepositorySetUnreached =
         | typeof REPOSITORY_SET_UNREACHED.OTHER_INSTALLATION;
       readonly repository: string;
     };
-
-interface GitHubRepositoriesToken {
-  readonly repositories: readonly GitHubRepository[];
-  readonly bearer: GitHubBearer;
-  readonly access: { readonly kind: typeof GITHUB_ACCESS.APP };
-}
 
 type HeldToken = Omit<GitHubRepositoryToken, "repository">;
 
@@ -354,7 +341,6 @@ export interface GitHubAuthorizeReturn {
 export interface GitHubAppService {
   readonly installUrl: Effect.Effect<string, GitHubAppNotConfigured>;
   readonly botLogin: Effect.Effect<string, GitHubAppNotConfigured>;
-  readonly appJwt: Effect.Effect<Redacted.Redacted, GitHubAppNotConfigured>;
   readonly installation: (
     installationId: number,
   ) => Effect.Effect<Option.Option<GitHubInstallation>, GitHubReadFailure>;
@@ -460,32 +446,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  readonly repositoriesWriteToken: (
-    organizationId: string,
-    fullNames: readonly string[],
-    member: string | undefined,
-  ) => Effect.Effect<
-    Result.Result<GitHubRepositoriesToken, RepositorySetUnreached>,
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
-  readonly repositoriesReadToken: (
-    organizationId: string,
-    fullNames: readonly string[],
-    member: string | undefined,
-  ) => Effect.Effect<
-    Result.Result<GitHubRepositoriesToken, RepositorySetUnreached>,
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
-  readonly repositoriesPullRequestTokens: (
-    organizationId: string,
-    fullNames: readonly string[],
-  ) => Effect.Effect<
-    readonly GitHubRepositoriesToken[],
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
   readonly workspaceWriteToken: (
     organizationId: string,
     owner?: string,
@@ -547,10 +507,6 @@ export class GitHubApp extends Context.Service<GitHubApp, GitHubAppService>()("G
   }
 }
 
-interface ReadySettings extends GitHubAppSettings {
-  readonly signingKey: KeyObject;
-}
-
 const InstallationSchema = Schema.Struct({
   id: Schema.Number,
   account: Schema.NullOr(
@@ -567,8 +523,6 @@ const InstallationSchema = Schema.Struct({
 
 type InstallationRecord = typeof InstallationSchema.Type;
 
-const _UserInstallationsSchema = Schema.Struct({ installations: Schema.Array(InstallationSchema) });
-
 const RepositorySchema = Schema.Struct({
   id: Schema.Number,
   name: Schema.String,
@@ -581,10 +535,6 @@ const RepositorySchema = Schema.Struct({
 });
 
 type RepositoryRecord = typeof RepositorySchema.Type;
-
-const _InstallationRepositoriesSchema = Schema.Struct({
-  repositories: Schema.Array(RepositorySchema),
-});
 
 const RefreshedTokensSchema = Schema.Struct({
   access_token: Schema.String,
@@ -616,35 +566,13 @@ const RepositoryPermissionsSchema = Schema.Struct({
   permissions: Schema.optional(Schema.Struct({ push: Schema.Boolean })),
 });
 
-function base64url(value: string): string {
-  return Buffer.from(value, "utf8").toString("base64url");
-}
-
-function signAppJwt(settings: ReadySettings, nowMs: number): string {
-  const issuedAt = Math.floor(nowMs / 1000) - APP_JWT.ISSUED_BACK_SECONDS;
-  const header = base64url(JSON.stringify({ alg: APP_JWT.ALGORITHM, typ: "JWT" }));
-
-  const payload = base64url(
-    JSON.stringify({
-      iat: issuedAt,
-      exp: issuedAt + APP_JWT.ISSUED_BACK_SECONDS + APP_JWT.LIFETIME_SECONDS,
-      iss: settings.appId,
-    }),
-  );
-
-  const signature = createSign(APP_JWT.SIGNATURE)
-    .update(`${header}.${payload}`)
-    .end()
-    .sign(settings.signingKey, "base64url");
-
-  return `${header}.${payload}.${signature}`;
-}
-
-function privateKeyOf(pem: Redacted.Redacted): KeyObject | undefined {
+function isPrivateKey(pem: Redacted.Redacted): boolean {
   try {
-    return createPrivateKey(Redacted.value(pem).replaceAll("\\n", "\n"));
+    createPrivateKey(Redacted.value(pem).replaceAll("\\n", "\n"));
+
+    return true;
   } catch {
-    return undefined;
+    return false;
   }
 }
 
@@ -771,7 +699,7 @@ function oauthAnswer<A>(
   );
 }
 
-function oauthOf(settings: ReadySettings, module: GitHub["Service"]) {
+function oauthOf(settings: GitHubAppSettings, module: GitHub["Service"]) {
   return module.oauth({ clientId: settings.clientId, clientSecret: settings.clientSecret });
 }
 
@@ -871,7 +799,7 @@ function seal(token: string, secret: Redacted.Redacted): Effect.Effect<string> {
 }
 
 const refreshTokens = /* @__PURE__ */ Effect.fn("web/githubRefreshTokens")(function* (
-  settings: ReadySettings,
+  settings: GitHubAppSettings,
   module: GitHub["Service"],
   refreshToken: Redacted.Redacted<string>,
 ): Effect.fn.Return<typeof RefreshedTokensSchema.Type, GitHubUnavailable | GitHubSignInRequired> {
@@ -888,7 +816,7 @@ const refreshTokens = /* @__PURE__ */ Effect.fn("web/githubRefreshTokens")(funct
 });
 
 const tokenOfRow = /* @__PURE__ */ Effect.fn("web/githubTokenOfRow")(function* (
-  settings: ReadySettings,
+  settings: GitHubAppSettings,
   module: GitHub["Service"],
   row: AccountTokenRow,
 ): Effect.fn.Return<
@@ -930,7 +858,7 @@ const tokenOfRow = /* @__PURE__ */ Effect.fn("web/githubTokenOfRow")(function* (
 });
 
 const keepInstallerTokens = /* @__PURE__ */ Effect.fn("web/githubKeepInstallerTokens")(function* (
-  settings: ReadySettings,
+  settings: GitHubAppSettings,
   installer: GitHubClient,
   userId: string,
   tokens: typeof RefreshedTokensSchema.Type,
@@ -1004,32 +932,20 @@ function githubAppServiceOver(
   tokenKeys: Redacted.Redacted | undefined,
   module: GitHub["Service"] | undefined,
 ): Effect.Effect<GitHubAppService> {
-  const signingKey = settings === undefined ? undefined : privateKeyOf(settings.privateKey);
-
-  const ready: Effect.Effect<ReadySettings, GitHubAppNotConfigured> =
-    settings === undefined || signingKey === undefined
-      ? Effect.fail(
-          new GitHubAppNotConfigured({
-            missing:
-              signingKey === undefined && settings !== undefined
-                ? [GITHUB_APP_ENVIRONMENT.PRIVATE_KEY]
-                : missing,
-          }),
-        )
-      : Effect.succeed({ ...settings, signingKey });
+  const ready: Effect.Effect<GitHubAppSettings, GitHubAppNotConfigured> =
+    settings === undefined
+      ? Effect.fail(new GitHubAppNotConfigured({ missing }))
+      : isPrivateKey(settings.privateKey)
+        ? Effect.succeed(settings)
+        : Effect.fail(
+            new GitHubAppNotConfigured({ missing: [GITHUB_APP_ENVIRONMENT.PRIVATE_KEY] }),
+          );
 
   const githubModule = Effect.flatMap(ready, () =>
     module === undefined
       ? Effect.die("a configured App holds no GitHub client")
       : Effect.succeed(module),
   );
-
-  const appJwt = Effect.gen(function* () {
-    const app = yield* ready;
-    const now = yield* Clock.currentTimeMillis;
-
-    return Redacted.make(signAppJwt(app, now));
-  });
 
   const onMemberTokens = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
@@ -1416,7 +1332,7 @@ function githubAppServiceOver(
       return reachedOn;
     });
 
-  const exchangeCode = (app: ReadySettings, returned: GitHubAuthorizeReturn) =>
+  const exchangeCode = (app: GitHubAppSettings, returned: GitHubAuthorizeReturn) =>
     Effect.gen(function* () {
       const module = yield* githubModule;
 
@@ -1433,7 +1349,7 @@ function githubAppServiceOver(
     });
 
   const revokeAuthorization = (
-    app: ReadySettings,
+    app: GitHubAppSettings,
     token: Redacted.Redacted<string>,
     revoked: AuthorizationPart,
   ) =>
@@ -1599,41 +1515,6 @@ function githubAppServiceOver(
         return together;
       });
 
-    const repositoriesToken = (
-      organizationId: string,
-      fullNames: readonly string[],
-      member: string | undefined,
-      grant: TokenGrant,
-    ) =>
-      Effect.gen(function* () {
-        const reached = yield* setReach(fullNames, (fullName) =>
-          standingReach(new ReachKey({ organizationId, fullName, member })),
-        );
-
-        if (Result.isFailure(reached)) return Result.fail(reached.failure);
-        const [first] = reached.success;
-
-        if (first === undefined) return yield* Effect.die("a set of repositories names none");
-        const on = first.installation;
-
-        const minted = yield* mint(
-          on.id,
-          {
-            repositories: reached.success.map((one) => one.repository.name),
-            permissions: grant.permissionsOn(on),
-          },
-          grant.lifetime,
-        );
-
-        const token: GitHubRepositoriesToken = {
-          repositories: reached.success.map((one) => one.repository),
-          bearer: minted,
-          access: { kind: GITHUB_ACCESS.APP },
-        };
-
-        return Result.succeed(token);
-      });
-
     const workspaceToken = (organizationId: string, grant: TokenGrant, owner?: string) =>
       Effect.gen(function* () {
         const linked = yield* installationsOfWorkspace(organizationId);
@@ -1690,7 +1571,6 @@ function githubAppServiceOver(
     const service: GitHubAppService = {
       installUrl: Effect.map(ready, (app) => `${GITHUB_APPS}/${app.slug}/installations/new`),
       botLogin: Effect.map(ready, (app) => `${app.slug}${BOT_LOGIN_SUFFIX}`),
-      appJwt,
       installation,
       authorizeUrl: (request) =>
         Effect.gen(function* () {
@@ -1781,43 +1661,10 @@ function githubAppServiceOver(
           setReach(fullNames, (fullName) => reach(organizationId, fullName, member)),
           Result.map((reached) => reached.map((one) => one.repository)),
         ),
-      repositoriesWriteToken: (organizationId, fullNames, member) =>
-        repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.WRITE),
-      repositoriesReadToken: (organizationId, fullNames, member) =>
-        repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.READ),
       workspaceWriteToken: (organizationId, owner) =>
         workspaceToken(organizationId, TOKEN_GRANT.WRITE, owner),
       workspaceReadToken: (organizationId, owner) =>
         workspaceToken(organizationId, TOKEN_GRANT.READ, owner),
-      repositoriesPullRequestTokens: (organizationId, fullNames) =>
-        Effect.gen(function* () {
-          const byInstallation = new Map<number, ReachedThroughApp[]>();
-
-          for (const fullName of fullNames) {
-            const reached = yield* standingReach(
-              new ReachKey({ organizationId, fullName, member: undefined }),
-            );
-
-            if (Result.isFailure(reached) || reached.success.access !== GITHUB_ACCESS.APP) continue;
-            const on = reached.success.installation.id;
-            byInstallation.set(on, [...(byInstallation.get(on) ?? []), reached.success]);
-          }
-
-          return yield* Effect.forEach([...byInstallation], ([installationId, reached]) =>
-            Effect.map(
-              mint(
-                installationId,
-                { permissions: INSTALLATION_TOKEN_PERMISSIONS.PULL_REQUESTS },
-                TOKEN_LIFE.READ,
-              ),
-              (bearer): GitHubRepositoriesToken => ({
-                repositories: reached.map((one) => one.repository),
-                bearer,
-                access: { kind: GITHUB_ACCESS.APP },
-              }),
-            ),
-          );
-        }),
       userPusher: (userId, fullName) =>
         Effect.gen(function* () {
           const bearer = yield* userToken(userId);

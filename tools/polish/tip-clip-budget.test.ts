@@ -11,6 +11,7 @@ const RECIPE: TipRecipe = {
   profile: RUN_PROFILE.PERSON,
   steps: ["press ControlOrMeta+K"],
   crop: "main",
+  focus: { width: 520, left: 0, top: 0 },
   seconds: 6,
 };
 

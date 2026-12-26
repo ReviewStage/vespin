@@ -10,12 +10,6 @@ import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { DeviceHoldDock } from "./device-hold-dock.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const STUDIO_ID = "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b";
 
 const roots: Root[] = [];

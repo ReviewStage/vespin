@@ -1,5 +1,11 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { APP_COMMAND, APP_SHORTCUTS, SHORTCUT_KEY } from "@repo/settings/shortcuts";
+import {
+  APP_COMMAND,
+  acceleratorKeys,
+  commandKeys,
+  SHORTCUT_KEY,
+  shortcutKeys,
+} from "@repo/settings/shortcuts";
 import { GAP, Inline, Shortcut, Stack, Text } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -11,22 +17,22 @@ function Shortcuts(): React.JSX.Element {
         <Stack gap={GAP.CONTROL}>
           <Inline gap={GAP.CONTROL}>
             <Text>New task</Text>
-            <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.NEW_TASK].chord} />
+            <Shortcut keys={commandKeys(APP_COMMAND.NEW_TASK)} />
           </Inline>
           <Inline gap={GAP.CONTROL}>
             <Text>Close</Text>
-            <Shortcut chord={{ key: SHORTCUT_KEY.ESCAPE, bare: true }} />
+            <Shortcut keys={shortcutKeys({ key: SHORTCUT_KEY.ESCAPE, bare: true })} />
           </Inline>
           <Inline gap={GAP.CONTROL}>
             <Text>Talk to {PRODUCT_NAME}</Text>
-            <Shortcut accelerator="Alt+Space" />
+            <Shortcut keys={acceleratorKeys("Alt+Space")} />
           </Inline>
         </Stack>
       </CatalogSection>
       <CatalogSection id="shortcut-values" title="A row's value">
         <Inline gap={GAP.CONTROL}>
           <Text>Command palette</Text>
-          <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} value spoken />
+          <Shortcut keys={commandKeys(APP_COMMAND.COMMAND_PALETTE)} value spoken />
         </Inline>
       </CatalogSection>
     </>

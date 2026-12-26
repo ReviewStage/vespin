@@ -1,17 +1,7 @@
-import {
-  APP_COMMAND,
-  SHORTCUT_KEY,
-  type ShortcutChord,
-  WRITING_BLOCK,
-  WRITING_MARK,
-  WRITING_SHORTCUTS,
-  type WritingBlock,
-  type WritingMark,
-  type WritingShortcut,
-} from "@repo/settings/shortcuts";
 import { Fragment, type ReactNode, type Ref, useMemo } from "react";
 import { ChevronDownIcon, CommentAddIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import { Button, IconButton } from "../button/button.js";
 import { dropBelowStart, useMenu } from "../menu/menu.js";
 import { MENU_SURFACE_FLOW, MenuSurface } from "../menu/menu-surface.js";
@@ -19,7 +9,11 @@ import { ROVING_ORIENTATION, useRovingKeys } from "../roving-keys/roving-keys.js
 import { SEPARATOR_ORIENTATION, Separator } from "../separator/separator.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { TurnIntoMenu } from "../turn-into-menu/turn-into-menu.js";
-import { WritingGlyph } from "../writing-glyph/writing-glyph.js";
+import {
+  type WritingChoice,
+  WritingGlyph,
+  type WritingGlyphName,
+} from "../writing-glyph/writing-glyph.js";
 
 const FORMAT_TOOLBAR_WORDS = {
   GROUP: "Formatting",
@@ -27,51 +21,39 @@ const FORMAT_TOOLBAR_WORDS = {
   COMMENT: "Comment",
 } as const;
 
-const LOOK_MARKS: readonly WritingMark[] = [
-  WRITING_MARK.BOLD,
-  WRITING_MARK.ITALIC,
-  WRITING_MARK.STRIKE,
-  WRITING_MARK.CODE,
-];
-
-const LINK_CHORD: ShortcutChord = { key: SHORTCUT_KEY.K };
-
 interface Press {
   readonly key: string;
   readonly draw: () => ReactNode;
 }
 
-export interface FormatToolbarTurnInto {
-  readonly current: WritingBlock | undefined;
-  readonly onTurn: (block: WritingBlock) => void;
+export interface FormatToolbarTurnInto<Block extends WritingGlyphName> {
+  readonly groups: readonly (readonly WritingChoice<Block>[])[];
+  readonly current: Block | undefined;
+  readonly onTurn: (block: Block) => void;
+}
+
+export interface FormatToolbarComment {
+  readonly keys: ShortcutKeys;
+  readonly onComment: () => void;
 }
 
 export interface FormatToolbarQuote {
+  readonly choice: WritingChoice;
   readonly pressed: boolean;
   readonly onToggle: () => void;
 }
 
-function markChord(mark: WritingMark): ShortcutChord | undefined {
-  const shortcut: WritingShortcut = WRITING_SHORTCUTS[mark];
-
-  return mark === WRITING_MARK.LINK ? LINK_CHORD : shortcut.chord;
-}
-
 function GlyphPress({
-  action,
-  chord,
+  choice: { action, label, keys },
   pressed,
   onPress,
 }: {
-  action: WritingMark | typeof WRITING_BLOCK.QUOTE;
-  chord: ShortcutChord | undefined;
+  choice: WritingChoice;
   pressed: boolean;
   onPress: () => void;
 }): React.JSX.Element {
-  const { label } = WRITING_SHORTCUTS[action];
-
   return (
-    <Tooltip label={label} chord={chord} fixedCopy>
+    <Tooltip label={label} keys={keys} fixedCopy>
       <IconButton
         roving
         keepFocus
@@ -84,11 +66,14 @@ function GlyphPress({
   );
 }
 
-function TurnIntoPress({ turnInto }: { turnInto: FormatToolbarTurnInto }): React.JSX.Element {
+function TurnIntoPress<Block extends WritingGlyphName>({
+  turnInto,
+}: {
+  turnInto: FormatToolbarTurnInto<Block>;
+}): React.JSX.Element {
   const menu = useMenu(true);
 
-  const block =
-    turnInto.current === undefined ? undefined : WRITING_SHORTCUTS[turnInto.current].label;
+  const block = turnInto.groups.flat().find((each) => each.action === turnInto.current)?.label;
 
   return (
     <>
@@ -106,6 +91,7 @@ function TurnIntoPress({ turnInto }: { turnInto: FormatToolbarTurnInto }): React
       {menu.drawn === undefined ? null : (
         <TurnIntoMenu
           menu={menu.drawn}
+          groups={turnInto.groups}
           current={turnInto.current}
           onTurn={turnInto.onTurn}
           onClose={menu.close}
@@ -115,28 +101,29 @@ function TurnIntoPress({ turnInto }: { turnInto: FormatToolbarTurnInto }): React
   );
 }
 
-function pressGroups(props: {
-  marks: readonly WritingMark[];
-  onMark: (mark: WritingMark) => void;
+interface FormatToolbarProps<Mark extends WritingGlyphName, Block extends WritingGlyphName> {
+  choices: readonly WritingChoice<Mark>[];
+  link: WritingChoice<Mark>;
+  marks: readonly Mark[];
+  onMark: (mark: Mark) => void;
   quote?: FormatToolbarQuote | undefined;
-  turnInto?: FormatToolbarTurnInto | undefined;
-  onComment?: (() => void) | undefined;
-}): Press[][] {
-  const { quote, turnInto, onComment } = props;
+  turnInto?: FormatToolbarTurnInto<Block> | undefined;
+  comment?: FormatToolbarComment | undefined;
+}
+
+function pressGroups<Mark extends WritingGlyphName, Block extends WritingGlyphName>(
+  props: FormatToolbarProps<Mark, Block>,
+): Press[][] {
+  const { quote, turnInto, comment } = props;
 
   const quoting: Press[] =
     quote === undefined
       ? []
       : [
           {
-            key: WRITING_BLOCK.QUOTE,
+            key: quote.choice.action,
             draw: () => (
-              <GlyphPress
-                action={WRITING_BLOCK.QUOTE}
-                chord={WRITING_SHORTCUTS[WRITING_BLOCK.QUOTE].chord}
-                pressed={quote.pressed}
-                onPress={quote.onToggle}
-              />
+              <GlyphPress choice={quote.choice} pressed={quote.pressed} onPress={quote.onToggle} />
             ),
           },
         ];
@@ -151,19 +138,15 @@ function pressGroups(props: {
           },
         ];
 
-  const comment: Press[] =
-    onComment === undefined
+  const commenting: Press[] =
+    comment === undefined
       ? []
       : [
           {
             key: FORMAT_TOOLBAR_WORDS.COMMENT,
             draw: () => (
-              <Tooltip
-                label={FORMAT_TOOLBAR_WORDS.COMMENT}
-                command={APP_COMMAND.COMMENT_ON_SELECTION}
-                fixedCopy
-              >
-                <Button roving keepFocus icon={<CommentAddIcon />} onClick={onComment}>
+              <Tooltip label={FORMAT_TOOLBAR_WORDS.COMMENT} keys={comment.keys} fixedCopy>
+                <Button roving keepFocus icon={<CommentAddIcon />} onClick={comment.onComment}>
                   {FORMAT_TOOLBAR_WORDS.COMMENT}
                 </Button>
               </Tooltip>
@@ -171,44 +154,34 @@ function pressGroups(props: {
           },
         ];
 
-  const markPress = (mark: WritingMark): Press => ({
-    key: mark,
+  const markPress = (choice: WritingChoice<Mark>): Press => ({
+    key: choice.action,
     draw: () => (
       <GlyphPress
-        action={mark}
-        chord={markChord(mark)}
-        pressed={props.marks.includes(mark)}
-        onPress={() => props.onMark(mark)}
+        choice={choice}
+        pressed={props.marks.includes(choice.action)}
+        onPress={() => props.onMark(choice.action)}
       />
     ),
   });
 
   return [
     turn,
-    LOOK_MARKS.map(markPress),
-    [markPress(WRITING_MARK.LINK), ...quoting],
-    comment,
+    props.choices.map(markPress),
+    [markPress(props.link), ...quoting],
+    commenting,
   ].filter((group) => group.length > 0);
 }
 
-export function FormatToolbar({
-  marks,
-  onMark,
-  quote,
-  turnInto,
-  onComment,
+export function FormatToolbar<Mark extends WritingGlyphName, Block extends WritingGlyphName>({
   ref,
-}: {
-  marks: readonly WritingMark[];
-  onMark: (mark: WritingMark) => void;
-  quote?: FormatToolbarQuote | undefined;
-  turnInto?: FormatToolbarTurnInto | undefined;
-  onComment?: (() => void) | undefined;
+  ...props
+}: FormatToolbarProps<Mark, Block> & {
   ref?: Ref<HTMLDivElement> | undefined;
 }): React.JSX.Element {
   const roving = useRovingKeys<HTMLDivElement>({ orientation: ROVING_ORIENTATION.HORIZONTAL });
   const box = useMemo(() => joinRefs(ref, roving.ref), [ref, roving.ref]);
-  const groups = pressGroups({ marks, onMark, quote, turnInto, onComment });
+  const groups = pressGroups(props);
 
   return (
     <MenuSurface

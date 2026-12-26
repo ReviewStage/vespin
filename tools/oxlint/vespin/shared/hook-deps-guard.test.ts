@@ -4,10 +4,10 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { grownBaselineEntries } from "./baseline.ts";
 import {
   findHookDepSuppressions,
   groupViolationsByRule,
-  grownBaselineEntries,
   HOOK_DEP_RULE,
   hookDepProblems,
   runHookDepsOxlint,
@@ -118,17 +118,14 @@ describe("hookDepsGuard", () => {
   it("refuses any baseline growth against the base commit", () => {
     const before = { "packages/panel/src/a.tsx": 2 };
     expect(
-      grownBaselineEntries(
-        { "packages/panel/src/a.tsx": 1 },
-        before,
-        HOOK_DEP_RULE.EXHAUSTIVE_DEPS,
-      ),
+      grownBaselineEntries({ "packages/panel/src/a.tsx": 1 }, before, "violation(s)", "fix it"),
     ).toEqual([]);
     expect(
       grownBaselineEntries(
         { "packages/panel/src/a.tsx": 3, "packages/panel/src/b.tsx": 1 },
         before,
-        HOOK_DEP_RULE.EXHAUSTIVE_DEPS,
+        "violation(s)",
+        "fix it",
       ),
     ).toHaveLength(2);
   });

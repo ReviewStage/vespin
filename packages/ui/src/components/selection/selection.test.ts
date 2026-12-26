@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { act, createElement, Fragment, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { mount, mountRoot } from "../../testing/mount.js";
 import { Announcer } from "../announcer/announcer.js";
 import { CardPress } from "../card-press/card-press.js";
 import { List, ListRow } from "../list-row/list-row.js";
@@ -11,46 +11,14 @@ import { type SelectionAct, SelectionBar } from "./selection-bar.js";
 import { selectionMenu } from "./selection-menu.js";
 import { SelectionRegion, selectionRun } from "./selection-region.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const PLACES = ["Inbox", "Tasks", "Board", "Automations", "Settings"] as const;
-
-const roots: Root[] = [];
 
 const listening: ((event: KeyboardEvent) => void)[] = [];
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe(): void {}
-      disconnect(): void {}
-    },
-  );
-});
-
 afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-
   for (const each of listening.splice(0)) document.removeEventListener("keydown", each);
-  document.body.replaceChildren();
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-
-function draw(element: React.ReactElement): HTMLElement {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return container;
-}
 
 function Choosing({
   off = [],
@@ -140,7 +108,7 @@ function key(name: string, held: KeyboardEventInit = {}): boolean {
 }
 
 test("⌘-click puts a row in the selection and takes it out again, without opening it", () => {
-  const container = draw(createElement(Choosing));
+  const container = mount(createElement(Choosing));
   click(button(container, "Tasks"), { metaKey: true });
   click(button(container, "Settings"), { metaKey: true });
   expect(chosen(container)).toBe("Settings,Tasks");
@@ -150,7 +118,7 @@ test("⌘-click puts a row in the selection and takes it out again, without open
 });
 
 test("a chosen row is filled and described as selected; one not chosen is neither", () => {
-  const container = draw(createElement(Choosing, { chosen: ["Board"] }));
+  const container = mount(createElement(Choosing, { chosen: ["Board"] }));
   const board = button(container, "Board");
   expect(board.getAttribute("aria-description")).toBe("Selected");
   const inbox = button(container, "Inbox");
@@ -158,14 +126,14 @@ test("a chosen row is filled and described as selected; one not chosen is neithe
 });
 
 test("a plain click opens its row as it always has, and leaves the selection as it stands", () => {
-  const container = draw(createElement(Choosing, { chosen: ["Inbox"] }));
+  const container = mount(createElement(Choosing, { chosen: ["Inbox"] }));
   click(button(container, "Board"));
   expect(opened(container)).toBe("Board");
   expect(chosen(container)).toBe("Inbox");
 });
 
 test("⇧-click chooses the run from the row last pressed, and a second ⇧-click swaps it for another", () => {
-  const container = draw(createElement(Choosing));
+  const container = mount(createElement(Choosing));
   click(button(container, "Tasks"));
   click(button(container, "Automations"), { shiftKey: true });
   expect(chosen(container)).toBe("Automations,Board,Tasks");
@@ -175,7 +143,7 @@ test("⇧-click chooses the run from the row last pressed, and a second ⇧-clic
 });
 
 test("⇧-click lays its run over what was chosen before the row it runs from", () => {
-  const container = draw(createElement(Choosing));
+  const container = mount(createElement(Choosing));
   click(button(container, "Inbox"), { metaKey: true });
   click(button(container, "Board"), { metaKey: true });
   click(button(container, "Settings"), { shiftKey: true });
@@ -183,7 +151,7 @@ test("⇧-click lays its run over what was chosen before the row it runs from", 
 });
 
 test("an unavailable row is never chosen, though a run passes over it", () => {
-  const container = draw(createElement(Choosing, { off: ["Board"] }));
+  const container = mount(createElement(Choosing, { off: ["Board"] }));
   click(button(container, "Inbox"), { metaKey: true });
   click(button(container, "Automations"), { shiftKey: true });
   expect(chosen(container)).toBe("Automations,Inbox,Tasks");
@@ -192,7 +160,7 @@ test("an unavailable row is never chosen, though a run passes over it", () => {
 });
 
 test("⌘A chooses every available row of the list", () => {
-  const container = draw(createElement(Choosing, { off: ["Settings"] }));
+  const container = mount(createElement(Choosing, { off: ["Settings"] }));
   act(() => button(container, "Inbox").focus());
   expect(key("a", { metaKey: true })).toBe(true);
   expect(chosen(container)).toBe("Automations,Board,Inbox,Tasks");
@@ -200,7 +168,7 @@ test("⌘A chooses every available row of the list", () => {
 
 test("Esc chooses none and goes no further; with none chosen it is left to what stands behind", () => {
   const heard = heardBehind();
-  const container = draw(createElement(Choosing, { chosen: ["Inbox", "Board"] }));
+  const container = mount(createElement(Choosing, { chosen: ["Inbox", "Board"] }));
   act(() => button(container, "Inbox").focus());
   expect(key("Escape")).toBe(true);
   expect(chosen(container)).toBe("");
@@ -210,7 +178,7 @@ test("Esc chooses none and goes no further; with none chosen it is left to what 
 });
 
 test("⇧↓ and ⇧↑ grow and shrink the run from the row in hand, passing an unavailable row and stopping at the end", () => {
-  const container = draw(createElement(Choosing, { off: ["Board"] }));
+  const container = mount(createElement(Choosing, { off: ["Board"] }));
   act(() => button(container, "Tasks").focus());
   key("ArrowDown", { shiftKey: true });
   expect(chosen(container)).toBe("Automations,Tasks");
@@ -227,7 +195,7 @@ test("⇧↓ and ⇧↑ grow and shrink the run from the row in hand, passing an
 });
 
 test("a set its owner cleared starts the next ⇧-click's run afresh, at the row pressed", () => {
-  const container = draw(createElement(Choosing));
+  const container = mount(createElement(Choosing));
   click(button(container, "Inbox"), { metaKey: true });
   click(button(container, "Owner clears"));
   click(button(container, "Automations"), { shiftKey: true });
@@ -237,7 +205,7 @@ test("a set its owner cleared starts the next ⇧-click's run afresh, at the row
 test("a list not asked to choose rows opens its row on a ⌘-click, and leaves ⌘A and Esc alone", () => {
   const pressed: string[] = [];
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Places",
       children: PLACES.map((name) =>
@@ -299,22 +267,20 @@ function Bar({ count }: { count: number }): React.JSX.Element {
 }
 
 test("the bar is named by how many rows are chosen, in the number's own format", () => {
-  const container = draw(createElement(Bar, { count: 1200 }));
+  const container = mount(createElement(Bar, { count: 1200 }));
   const bar = container.querySelector('[role="toolbar"]');
   const named = document.getElementById(bar?.getAttribute("aria-labelledby") ?? "");
   expect(named?.textContent).toBe("1,200 selected");
 });
 
 test("the count is said politely as rows are chosen, the first one included", () => {
-  draw(createElement(Announcer));
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
+  mount(createElement(Announcer));
 
   const bar = (count: number) =>
     createElement(SelectionBar, { count, acts: [], onClear: () => undefined, controls: "places" });
 
-  act(() => root.render(bar(0)));
+  const { root } = mountRoot(bar(0));
+
   act(() => root.render(bar(1)));
   expect(document.querySelector('[role="status"]')?.textContent).toBe("1 selected");
   act(() => root.render(bar(2)));
@@ -322,7 +288,7 @@ test("the count is said politely as rows are chosen, the first one included", ()
 });
 
 test("the bar does its acts, drops an act's menu of choices, and Clear chooses none, drawing no bar", () => {
-  const container = draw(createElement(Bar, { count: 3 }));
+  const container = mount(createElement(Bar, { count: 3 }));
   act(() => button(container, "Mark done").click());
   expect(container.querySelector("output")?.textContent).toBe("done");
   const move = button(container, "Move to section");
@@ -345,7 +311,7 @@ test.each([
 ])(
   "the bar holding the focus as its rows go hands it to its list's Tab stop, or its first row where the stop went with them: %s",
   (leave, landed) => {
-    const container = draw(createElement(Bar, { count: 2 }));
+    const container = mount(createElement(Bar, { count: 2 }));
     act(() => button(container, "Mark done").focus());
 
     if (leave === "Escape") key("Escape");
@@ -361,7 +327,7 @@ test.each([
 );
 
 test("a selection its owner clears while the focus stands elsewhere leaves the focus where it is", () => {
-  const container = draw(createElement(Bar, { count: 2 }));
+  const container = mount(createElement(Bar, { count: 2 }));
   act(() => button(container, "Mark done").focus());
   act(() => button(container, "Board").focus());
   act(() => button(container, "Clear selection").click());
@@ -370,7 +336,7 @@ test("a selection its owner clears while the focus stands elsewhere leaves the f
 
 test("Esc in the bar chooses none, and goes no further", () => {
   const heard = heardBehind();
-  const container = draw(createElement(Bar, { count: 2 }));
+  const container = mount(createElement(Bar, { count: 2 }));
   act(() => button(container, "Mark done").focus());
   expect(key("Escape")).toBe(true);
   expect(container.querySelector('[role="toolbar"]')).toBeNull();
@@ -378,7 +344,7 @@ test("Esc in the bar chooses none, and goes no further", () => {
 });
 
 test("the bar's buttons are one Tab stop, ←→ walking them", () => {
-  const container = draw(createElement(Bar, { count: 2 }));
+  const container = mount(createElement(Bar, { count: 2 }));
   const stops = [...container.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
   expect(stops.filter((each) => each.tabIndex === 0)).toEqual([button(container, "Mark done")]);
   act(() => button(container, "Mark done").focus());
@@ -457,7 +423,7 @@ function ChoosingCards({
 }
 
 test("a region chooses its card presses across its lists: ⌘-click one, ⇧-click a run into the next list, Esc none, a plain press opening its card", () => {
-  const page = draw(createElement(ChoosingCards));
+  const page = mount(createElement(ChoosingCards));
 
   const card = (name: string) => {
     const press = [...page.querySelectorAll<HTMLButtonElement>("[data-card-press]")].find(
@@ -494,7 +460,7 @@ test("a region chooses its card presses across its lists: ⌘-click one, ⇧-cli
 
 test("a region handed its order reaches the rows it draws no card for: ⇧-click runs across them, ⇧↓ brings one in, ⌘A chooses them", () => {
   const broughtIn: string[] = [];
-  const page = draw(createElement(ChoosingCards, { undrawn: ["Board"], broughtIn }));
+  const page = mount(createElement(ChoosingCards, { undrawn: ["Board"], broughtIn }));
 
   const card = (name: string) => {
     const press = [...page.querySelectorAll<HTMLButtonElement>("[data-card-press]")].find(
@@ -543,7 +509,7 @@ test("a region handed its order reaches the rows it draws no card for: ⇧-click
 });
 
 test("a card's box and X on the card in hand each put it in and take it out, opening nothing", () => {
-  const page = draw(createElement(ChoosingCards));
+  const page = mount(createElement(ChoosingCards));
 
   const box = (name: string) => {
     const found = page
@@ -575,7 +541,7 @@ test("a card's box and X on the card in hand each put it in and take it out, ope
 });
 
 test("an unavailable card offers no box to choose it by, as no other way chooses it", () => {
-  const page = draw(createElement(ChoosingCards, { off: ["Board"] }));
+  const page = mount(createElement(ChoosingCards, { off: ["Board"] }));
 
   const card = (name: string) =>
     page.querySelector(`[data-select-key="${name}"]`)?.parentElement ?? document.body;
@@ -590,7 +556,7 @@ test.each([
 ])(
   "where the lists are runs%s, a ⇧-click reaches only across the run its card stands in",
   (_, undrawn) => {
-    const page = draw(createElement(ChoosingCards, { runs: true, undrawn }));
+    const page = mount(createElement(ChoosingCards, { runs: true, undrawn }));
 
     const press = (name: string, keys: MouseEventInit) =>
       act(() => {
@@ -608,7 +574,7 @@ test.each([
 );
 
 test("Clear in the bar over a region hands the focus to the region's first card rather than the page", () => {
-  const page = draw(createElement(ChoosingCards));
+  const page = mount(createElement(ChoosingCards));
   const cards = () => [...page.querySelectorAll<HTMLButtonElement>("[data-card-press]")];
   act(() => {
     cards()[2]?.dispatchEvent(new MouseEvent("click", { bubbles: true, metaKey: true }));
@@ -657,7 +623,7 @@ function ChosenRowMenu(): React.JSX.Element {
 }
 
 test("a chosen row's menu offers the bar's acts under its heading, each act's choices one submenu", () => {
-  const page = draw(createElement(ChosenRowMenu));
+  const page = mount(createElement(ChosenRowMenu));
 
   const openMenu = () => {
     act(() => {

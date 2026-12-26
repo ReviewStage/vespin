@@ -31,6 +31,7 @@ import { SessionSandboxes } from "../agents/session-sandboxes.js";
 import { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { modelCatalogLayer } from "../providers/model-catalog.js";
 import { text, transcriptRow } from "../testing/agents-app-support.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
@@ -97,20 +98,15 @@ const service = Effect.gen(function* () {
     modelCatalogLayer,
   );
 
-  const resolveUserId = (request: Request) =>
-    Effect.succeed(
-      Option.fromNullishOr(request.headers.get("authorization")?.slice("Bearer ".length)),
-    );
-
   const router = {
     agents: agentsProcedures({
-      resolveUserId,
+      resolveUserId: sessionOfBearer,
       sandbox: Layer.effect(AgentSandbox, Effect.die("a share reads no sandbox")),
       sessionSandboxes: Layer.effect(SessionSandboxes, Effect.die("a share deletes no sandbox")),
       keepAwake: keepAwakeDetached,
     }),
-    live: liveProcedures({ resolveUserId, workspaces: yield* fakeWorkspaceSeams }),
-    messages: messagesProcedures({ resolveUserId }),
+    live: liveProcedures({ resolveUserId: sessionOfBearer, workspaces: yield* fakeWorkspaceSeams }),
+    messages: messagesProcedures({ resolveUserId: sessionOfBearer }),
   };
 
   return fakeHttpClientLayer((url, init) =>

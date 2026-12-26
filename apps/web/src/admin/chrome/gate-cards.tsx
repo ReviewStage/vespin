@@ -1,15 +1,9 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ADMIN_GATE_WORDS } from "@repo/panel/admin/gate-words";
 import { SIGN_IN_CHOSEN } from "@repo/panel/admin/prefs";
-import {
-  AuthMark,
-  AuthPage,
-  BUTTON_VARIANT,
-  Button,
-  SIGN_IN_UNFINISHED,
-  SocialSignInCard,
-  ViewingAsBanner,
-} from "@repo/ui";
+import { AuthMark } from "@repo/panel/auth-page/auth-mark";
+import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/panel/auth-page/social-sign-in";
+import { AuthPage, BUTTON_VARIANT, Button, ViewingAsBanner } from "@repo/ui";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { useMutation } from "@tanstack/react-query";
 import { authClient, stopImpersonating } from "../../auth-client";
@@ -32,24 +26,6 @@ export function SignInCard(): React.JSX.Element {
   );
 }
 
-function Centered({
-  title,
-  description,
-  action,
-}: {
-  title: string;
-  description: React.ReactNode;
-  action: { label: string; onPress: () => void };
-}): React.JSX.Element {
-  return (
-    <AuthPage mark={<AuthMark />} title={title} description={description}>
-      <Button variant={BUTTON_VARIANT.OUTLINE} onClick={action.onPress}>
-        {action.label}
-      </Button>
-    </AuthPage>
-  );
-}
-
 export function ForbiddenCard({
   email,
   onSignOut,
@@ -61,11 +37,15 @@ export function ForbiddenCard({
   const stopping = useMutation({ mutationFn: stopImpersonating });
 
   const card = (
-    <Centered
+    <AuthPage
+      mark={<AuthMark />}
       title="Not authorized"
       description={ADMIN_GATE_WORDS.forbidden(email)}
-      action={{ label: "Sign out", onPress: onSignOut }}
-    />
+    >
+      <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onSignOut}>
+        Sign out
+      </Button>
+    </AuthPage>
   );
 
   if (!session?.session.impersonatedBy) return card;

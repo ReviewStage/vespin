@@ -25,7 +25,7 @@ import { Effect, Option, Predicate, Schema } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { restoredSessionEntries } from "../../storage/session-entry-blobs.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
-import { SANDBOX_LAYOUT } from "../machine/sandbox-machine.js";
+import { SANDBOX_LAYOUT, sandboxLayoutOf } from "../machine/sandbox-machine.js";
 import {
   COMMAND_ROUTE,
   type CommandRoute,
@@ -171,7 +171,7 @@ const rebuiltContent = (
     const message = yield* lostLineMessage(target, agent, line);
 
     const timeZone = Option.getOrUndefined(
-      yield* readAccountTimeZone(userId).pipe(
+      yield* readAccountTimeZone(yield* memberDb(userId)).pipe(
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => Option.none<string>()),
       ),
@@ -206,8 +206,13 @@ const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarn
           userId,
           agent,
           harness,
-          SANDBOX_LAYOUT,
-          Effect.succeed({ authorship: undefined, unconnected: [], connections: [] }),
+          sandboxLayoutOf(agent),
+          Effect.succeed({
+            authorship: undefined,
+            unconnected: [],
+            connections: [],
+            repositories: [],
+          }),
         ),
         (launched) => launched.text,
       );

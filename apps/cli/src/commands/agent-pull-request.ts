@@ -15,7 +15,7 @@ import {
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { agentArgument } from "../flags.js";
-import { answer, CommandFailed, columns, note } from "../output.js";
+import { answer, CommandFailed, columns, note, usage } from "../output.js";
 import { askService, session } from "../session.js";
 
 const PR_CHANGE = {
@@ -222,10 +222,7 @@ export const prCommand = Command.make(
   ({ agent: id, change, number, method, head, off }) =>
     Effect.gen(function* () {
       if (off && change !== PR_CHANGE.AUTO_MERGE) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "--off goes with auto-merge alone.",
-        });
+        return yield* usage("--off goes with auto-merge alone.");
       }
 
       const { hosted } = yield* session;

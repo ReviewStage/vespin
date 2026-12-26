@@ -10,7 +10,13 @@ import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbo
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { agentTable } from "@repo/database/schemas/agent";
 import { turns } from "@repo/database/schemas/storage";
-import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAgentConversation,
+  openWorkspace,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "@repo/database/testing";
 import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import {
@@ -90,13 +96,17 @@ function ownInstallation(): InstallationFixture {
   };
 }
 
-const openConnectedWorkspace = (installation: InstallationFixture) =>
+const openOwnedConnectedWorkspace = (installation: InstallationFixture) =>
   Effect.gen(function* () {
-    const workspaceId = yield* openWorkspace(yield* openGithubUser());
+    const userId = yield* openGithubUser();
+    const workspaceId = yield* openWorkspace(userId);
     yield* connectWorkspaceGitHub(workspaceId, installation);
 
-    return workspaceId;
+    return yield* workspaceDb(userId, workspaceId, WORKSPACE_ROLE.OWNER);
   });
+
+const openConnectedWorkspace = (installation: InstallationFixture) =>
+  Effect.map(openOwnedConnectedWorkspace(installation), ({ workspace }) => workspace.id);
 
 function printed(outcomes: readonly string[], state: string): string {
   return `${outcomes.map((outcome) => `${outcome}\0`).join("")}${state}`;
@@ -149,10 +159,10 @@ function copyingSandbox(
 
       const asAgent = agentUserAsk(command.ask);
 
-      if ((asAgent ?? command.ask).args[2] === "prune") {
+      if ((asAgent ?? command.ask).command === "rm") {
         if (asAgent === undefined)
           return { exitCode: 1, stdout: "", stderr: "rm: Permission denied" };
-        pruned.push(...asAgent.args.slice(3));
+        pruned.push(...asAgent.args.slice(2));
       }
 
       const refused =
@@ -214,8 +224,9 @@ const builderOpened = (
 
 const fourVcpuSeedSealed = Effect.gen(function* () {
   const installation = ownInstallation();
-  const workspaceId = yield* openConnectedWorkspace(installation);
-  yield* setWorkspaceSandboxVcpus(workspaceId, VCPUS.FOUR, EPOCH);
+  const owned = yield* openOwnedConnectedWorkspace(installation);
+  const workspaceId = owned.workspace.id;
+  yield* setWorkspaceSandboxVcpus(owned, VCPUS.FOUR, EPOCH);
 
   const { sandbox, services } = copyingSandbox(
     installation,
@@ -231,7 +242,7 @@ const fourVcpuSeedSealed = Effect.gen(function* () {
     Effect.provide(services),
   );
 
-  return { workspaceId, sandbox, services, builder };
+  return { owned, workspaceId, sandbox, services, builder };
 });
 
 const SECOND_HOME = { provider: SANDBOX_PROVIDER.HOST, namespace: "" };
@@ -299,7 +310,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
     "a workspace's stored size builds its seed from that size's base, where a restore keeps its snapshot's size, and a new size stops matching it",
     () =>
       Effect.gen(function* () {
-        const { workspaceId, sandbox, services, builder } = yield* fourVcpuSeedSealed;
+        const { owned, workspaceId, sandbox, services, builder } = yield* fourVcpuSeedSealed;
 
         const seed = Option.getOrThrow(yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME));
         assert.deepEqual(sandbox.state.made.find((each) => each.name === builder.name)?.from, {
@@ -310,7 +321,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         const standing = yield* seedStanding(workspaceId).pipe(Effect.provide(services));
         assert.equal(standing.seed?.snapshotId, seed.snapshotId);
 
-        yield* setWorkspaceSandboxVcpus(workspaceId, VCPUS.EIGHT, EPOCH);
+        yield* setWorkspaceSandboxVcpus(owned, VCPUS.EIGHT, EPOCH);
         const resized = yield* seedStanding(workspaceId).pipe(Effect.provide(services));
         assert.equal(resized.seed, undefined);
       }),

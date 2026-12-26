@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   commentRecipients,
+  commentThreadPlace,
   threadLookSends,
   threadUnread,
   unreadOpenThreads,
@@ -189,5 +190,40 @@ describe("commentRecipients", () => {
 
     expect(commentRecipients(shower, [{ thread, words }])).toEqual([shower, asked, mentioned]);
     expect(commentRecipients(undefined, [{ words: "No one in particular." }])).toEqual([]);
+  });
+});
+
+describe("commentThreadPlace", () => {
+  const nowhere = {
+    anchorFrom: null,
+    anchorTo: null,
+    pageId: null,
+    pageVersion: null,
+    pageElement: null,
+  };
+
+  it("places a thread on nothing when every place column is empty", () => {
+    expect(commentThreadPlace({ ...nowhere, mediaId: null })).toEqual({});
+  });
+
+  it("places a thread on its span, its page's element, and its media's region and time", () => {
+    const region = { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+
+    expect(
+      commentThreadPlace({
+        anchorFrom: 3,
+        anchorTo: 9,
+        pageId: "page",
+        pageVersion: 2,
+        pageElement: "h1",
+        mediaId: "shot",
+        mediaRegion: region,
+        mediaTimestampMs: 1_500,
+      }),
+    ).toEqual({
+      anchor: { from: 3, to: 9 },
+      page: { id: "page", version: 2, element: "h1" },
+      media: { id: "shot", region, timestampMs: 1_500 },
+    });
   });
 });

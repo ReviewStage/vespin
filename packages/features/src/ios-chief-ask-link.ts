@@ -1,3 +1,4 @@
+import { decodedStep } from "./link-grammar.js";
 import { suggestedWords } from "./suggestion-model.js";
 
 export const IOS_CHIEF_ASK = {
@@ -14,21 +15,13 @@ export interface IosChiefAsk {
   readonly words: string | undefined;
 }
 
-function decoded(part: string): string | undefined {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return undefined;
-  }
-}
-
 function wordsOf(query: string, name: string): string | undefined {
   const lead = `${name}=`;
   const at = query.startsWith(lead) ? 0 : query.indexOf(`&${lead}`);
 
   if (at < 0) return undefined;
 
-  return decoded(query.slice(at === 0 ? lead.length : at + lead.length + 1))?.trim();
+  return decodedStep(query.slice(at === 0 ? lead.length : at + lead.length + 1))?.trim();
 }
 
 export function iosChiefAskOf(address: string): IosChiefAsk | undefined {

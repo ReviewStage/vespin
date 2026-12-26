@@ -101,7 +101,6 @@ import {
   PictureSetProvider,
 } from "./held-menu.js";
 import { HostedRoom, HostedViews } from "./hosted-views.js";
-import { AGENT_TILE_LOOK } from "./mark-look.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -318,7 +317,6 @@ type ThreadPageProps = {
   readonly onRetryPicture?: ((written: string) => void) | undefined;
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
   readonly workspaceStepOf?: WorkspaceStepOf | undefined;
-  readonly now?: number | undefined;
   readonly standing?: string | undefined;
   readonly excerpt?: ReactNode | undefined;
   readonly older?: ThreadOlderLine | undefined;
@@ -625,34 +623,21 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
-function WriterFace({
-  writer,
-  size = MARK_SIZE.CHAT_FACE,
-}: {
-  readonly writer: ThreadWriter;
-  readonly size?: number | undefined;
-}) {
+function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
   return writer.agent ? (
     <AgentTile
       harness={writer.harness}
       face={writer.manager?.face}
       working={writer.manager?.working}
-      size={size}
-      look={AGENT_TILE_LOOK.BARE}
+      size={MARK_SIZE.CHAT_FACE}
     />
   ) : (
-    <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={size} />
+    <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={MARK_SIZE.CHAT_FACE} />
   );
 }
 
-export function WriterSeat({
-  writer,
-  size = MARK_SIZE.CHAT_FACE,
-}: {
-  readonly writer: ThreadOpenWriter;
-  readonly size?: number | undefined;
-}) {
-  const face = <WriterFace writer={writer} size={size} />;
+export function WriterSeat({ writer }: { readonly writer: ThreadOpenWriter }) {
+  const face = <WriterFace writer={writer} />;
 
   return writer.onOpen === undefined ? (
     <HStack modifiers={[accessibilityHidden()]}>{face}</HStack>
@@ -775,15 +760,9 @@ function SettledDid({ settles }: { readonly settles: SettledSaid }) {
   );
 }
 
-function EventLine({
-  event,
-  now,
-}: {
-  readonly event: ThreadEvent;
-  readonly now?: number | undefined;
-}) {
+function EventLine({ event }: { readonly event: ThreadEvent }) {
   const colors = useColors();
-  const moment = now ?? Date.now();
+  const moment = Date.now();
   const when = event.at === undefined ? undefined : sinceText(event.at, moment);
   const heard = `${event.who.name} ${event.did}${event.at === undefined ? "" : `, ${sinceHeard(event.at, moment)}`}${event.reason === undefined ? "" : `. ${event.reason}`}`;
 
@@ -1114,7 +1093,6 @@ export type ThreadDrawing = Pick<
   | "onRetryPicture"
   | "videoAt"
   | "workspaceStepOf"
-  | "now"
 >;
 
 function MessageView({
@@ -1128,7 +1106,6 @@ function MessageView({
   onRetryPicture,
   videoAt,
   workspaceStepOf,
-  now,
 }: ThreadDrawing & {
   readonly message: ThreadMessage;
   readonly head: boolean;
@@ -1136,7 +1113,7 @@ function MessageView({
   const colors = useColors();
   const room = useFirstMeasureBound(WORDS_INSET + SPACE.S4).maxWidth;
   const { writer } = message;
-  const moment = now ?? Date.now();
+  const moment = Date.now();
 
   const time = (
     <Text
@@ -1232,7 +1209,6 @@ function MessageView({
                       pictureSize,
                       onRetryPicture,
                       videoAt,
-                      now,
                     }}
                   />
                 </PictureOriginProvider>
@@ -1333,7 +1309,7 @@ function ThreadRunViews({
             <VStack key={message.id} alignment="leading" spacing={SPACE.S4}>
               <MessageView message={message} head={index === 0} {...drawing} />
               {(message.after ?? []).map((event) => (
-                <EventLine key={event.key} event={event} now={drawing.now} />
+                <EventLine key={event.key} event={event} />
               ))}
             </VStack>
           ))}
@@ -1621,7 +1597,7 @@ function ThreadPageBody(props: ThreadPageProps) {
                 </HostedViews>
               )}
               {(opening ?? []).map((event) => (
-                <EventLine key={event.key} event={event} now={drawing.now} />
+                <EventLine key={event.key} event={event} />
               ))}
               <ThreadRunViews
                 runs={shown}
@@ -1829,7 +1805,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
           >
             {title === undefined ? null : <ThreadHead title={title} />}
             {(openingEvents ?? []).map((event) => (
-              <EventLine key={event.key} event={event} now={drawing.now} />
+              <EventLine key={event.key} event={event} />
             ))}
             {hasEarlierReplies(earlier) ? (
               <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>

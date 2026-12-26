@@ -1,5 +1,5 @@
-import type { ACTOR_KIND, Actor } from "@repo/ui/actor-model";
 import { type ComponentType, createContext, useContext } from "react";
+import type { ACTOR_KIND, Actor } from "./actor-model.js";
 
 interface ActorAgentCardProps {
   readonly actor: Extract<Actor, { readonly kind: typeof ACTOR_KIND.AGENT }>;

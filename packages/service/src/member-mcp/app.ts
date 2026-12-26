@@ -2,14 +2,12 @@ import { createMcpHandler, originValidationResponse } from "@modelcontextprotoco
 import { Database } from "@repo/database/core/query";
 import { scopedDb } from "@repo/database/core/scoped-db";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
-import type { WorkspaceExperiment } from "@repo/settings";
 import { HTTP_METHOD, isRecord, Viewer } from "@repo/wire";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { CREATE_TASK_REFUSAL } from "../agents/task-tools.js";
 import { AUTH_BASE_PATH } from "../auth/auth-policy.js";
 import { HOSTED_REFUSAL, hostedNotFoundRoute, hostedRefusing } from "../http/http-effect.js";
-import { logStoreFailure } from "../http/store-failure.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import {
   type AdmittedMemberValues,
@@ -23,12 +21,7 @@ import {
   type MemberMcpRequestServices,
   memberMcpServer,
 } from "./server.js";
-import {
-  ALIASED_MEMBER_MCP_TOOL,
-  MEMBER_MCP_TOOL,
-  memberExperimentsOn,
-  RENAMED_MEMBER_MCP_TOOL,
-} from "./tools.js";
+import { ALIASED_MEMBER_MCP_TOOL, MEMBER_MCP_TOOL, RENAMED_MEMBER_MCP_TOOL } from "./tools.js";
 
 export const MEMBER_MCP_METADATA_ROUTE = "/api/mcp/resource-metadata";
 
@@ -208,15 +201,10 @@ const mcpEndpoint = /* @__PURE__ */ Effect.fn("web/memberMcpEndpoint")(function*
 
   if (Option.isSome(renamed)) return HttpServerResponse.raw(renamed.value);
 
-  const experimentsOn = yield* memberExperimentsOn(member.userId).pipe(
-    Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => new Set<WorkspaceExperiment>()),
-  );
-
   const services = yield* Effect.context<MemberMcpRequestServices>();
 
   const handler = createMcpHandler(() =>
-    memberMcpServer(services, agentSandbox, workspaces, member, experimentsOn),
+    memberMcpServer(services, agentSandbox, workspaces, member),
   );
 
   const served = yield* servedRequest(request);

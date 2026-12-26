@@ -1,5 +1,5 @@
 import { HTTP_METHOD, text } from "@repo/wire";
-import { Effect, type Layer } from "effect";
+import { Effect } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import { accountCall, callAnswered, NO_CREDENTIAL } from "../account-call.js";
@@ -29,8 +29,7 @@ const FEEDBACK_REFUSAL = {
 } as const;
 
 interface FeedbackDeliveryOptions {
-  baseUrl?: string;
-  requestTimeoutMs?: number;
+  baseUrl?: string | undefined;
 }
 
 function report(message: string): void {
@@ -48,7 +47,7 @@ export function feedbackDelivery(options: FeedbackDeliveryOptions = {}): Feedbac
   const call = accountCall({
     baseUrl: text(options.baseUrl) ?? FEEDBACK_DEFAULTS.ORIGIN,
     credential: NO_CREDENTIAL,
-    requestTimeoutMs: options.requestTimeoutMs ?? FEEDBACK_DEFAULTS.REQUEST_TIMEOUT_MS,
+    requestTimeoutMs: FEEDBACK_DEFAULTS.REQUEST_TIMEOUT_MS,
   });
 
   return {
@@ -76,29 +75,14 @@ export function feedbackDelivery(options: FeedbackDeliveryOptions = {}): Feedbac
   };
 }
 
-export interface FeedbackDeliveryFetchOptions extends FeedbackDeliveryOptions {
-  httpClient?: Layer.Layer<HttpClient.HttpClient>;
-}
-
 export interface AmbientFeedbackDelivery {
   deliver(submission: FeedbackSubmission): Effect.Effect<FeedbackResult>;
 }
 
-export function feedbackDeliveryFromEnvironment(
-  options: FeedbackDeliveryFetchOptions = {},
-): AmbientFeedbackDelivery {
-  const baseUrl = text(options.baseUrl) ?? text(process.env[FEEDBACK_ENVIRONMENT.ORIGIN]);
-
-  const delivery = feedbackDelivery({
-    ...(baseUrl === undefined ? undefined : { baseUrl }),
-    ...(options.requestTimeoutMs === undefined
-      ? undefined
-      : { requestTimeoutMs: options.requestTimeoutMs }),
-  });
-
-  const client = options.httpClient ?? FetchHttpClient.layer;
+export function feedbackDeliveryFromEnvironment(): AmbientFeedbackDelivery {
+  const delivery = feedbackDelivery({ baseUrl: text(process.env[FEEDBACK_ENVIRONMENT.ORIGIN]) });
 
   return {
-    deliver: (submission) => Effect.provide(delivery.deliver(submission), client),
+    deliver: (submission) => Effect.provide(delivery.deliver(submission), FetchHttpClient.layer),
   };
 }

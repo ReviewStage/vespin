@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { moduleName } from "../shared/jsx.ts";
 import {
   isWindowedSource,
   LIVE_QUERY_HOOK,
@@ -40,7 +41,7 @@ export const liveQueryThroughWindowRule = defineRule({
 
           if (specifier.type !== "ImportSpecifier") continue;
           const imported = specifier.imported;
-          const name = imported.type === "Identifier" ? imported.name : imported.value;
+          const name = moduleName(imported);
 
           if (name === LIVE_QUERY_HOOK) context.report({ node: specifier, messageId: "direct" });
         }

@@ -7,7 +7,7 @@ import {
 import { Effect, Option } from "effect";
 import { configuredWorkspace } from "./config-store.js";
 import { WORKSPACE_FLAG } from "./flags.js";
-import { CommandFailed } from "./output.js";
+import { CommandFailed, usage } from "./output.js";
 import { askService, session } from "./session.js";
 
 const WORKSPACE_VARIABLE = "VESPIN_WORKSPACE";
@@ -44,8 +44,5 @@ export const resolveWorkspace = Effect.gen(function* () {
       ? `${SOURCE_WORDS[resolved.named.source]} names ${resolved.named.name}, which is none of your workspaces.`
       : "Name a workspace with -w or VESPIN_WORKSPACE.";
 
-  return yield* new CommandFailed({
-    exit: CLI_EXIT.USAGE,
-    message: [why, "Your workspaces:", ...listed].join("\n"),
-  });
+  return yield* usage([why, "Your workspaces:", ...listed].join("\n"));
 });

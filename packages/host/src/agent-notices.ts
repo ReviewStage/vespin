@@ -453,10 +453,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     function sliceOf(answer: InboxAnswered): AppInboxSlice {
       return {
         waiting: waitingTasks(answer.items),
-        tasks: answer.tasks.map(({ taskId, ...holding }) => ({
-          ...holding,
-          taskId,
-        })),
+        tasks: answer.tasks,
         failedRuns: answer.failedRuns ?? [],
       };
     }
@@ -756,20 +753,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       publishUnseen();
     }
 
-    function heldOf(
-      agent: Pick<
-        AgentSummary,
-        | "taskId"
-        | "status"
-        | "turn"
-        | "turnId"
-        | "startedBy"
-        | "startedByAgentId"
-        | "title"
-        | "kind"
-        | "notice"
-      >,
-    ): HeldAgent {
+    function heldOf(agent: AgentSummary): HeldAgent {
       return {
         taskId: agent.taskId,
         startedByAgentId: agent.startedByAgentId,

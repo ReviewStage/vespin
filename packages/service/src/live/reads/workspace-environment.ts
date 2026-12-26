@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { user } from "@repo/database/schemas/auth";
 import { workspaceEnvironmentVariable as variable } from "@repo/database/schemas/workspace-environment-variable";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -54,7 +55,9 @@ export const workspaceEnvironmentServed = serveRows(
       Effect.gen(function* () {
         const ring = yield* keyRingIfHeld;
 
-        return { configs: yield* workspaceConfigValues(ring, params.userId, params.workspaceId) };
+        const db = yield* memberDb(params.userId);
+
+        return { configs: yield* workspaceConfigValues(ring, db, params.workspaceId) };
       }),
     input: ({ workspaceId }) => ({ workspaceId }),
     answer: ({ variables }, _now, { configs }) => workspaceVariablesOf(variables, configs),

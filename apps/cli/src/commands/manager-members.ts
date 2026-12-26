@@ -1,4 +1,5 @@
 import { HOSTED_API_ERROR } from "@repo/features";
+import { closedToSome } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { agentServerNamed } from "@repo/features/integration-wire";
@@ -9,15 +10,18 @@ import type {
 } from "@repo/features/manager-members-wire";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
+import { Argument, Command } from "effect/cli";
+import { yesFlag } from "../flags.js";
 import { memberNamed } from "../members.js";
-import { answer, CommandFailed, columns, confirmOrYes } from "../output.js";
+import { answer, CommandFailed, columns, confirmOrYes, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { signedInMemberId } from "../tasks.js";
 
 const OWNER_WORD = "owner";
 
 const MEMBER_WORD = "member";
+
+const EVERYONE_ROW = ["everyone", MEMBER_WORD, "Everyone in the workspace"] as const;
 
 export const OWN_SETTINGS_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]: "No Manager you can open has that id, or it has none of its own.",
@@ -59,7 +63,7 @@ const memberArgument = Argument.String("member").pipe(
   Argument.withDescription("The member, by email, name, or account id"),
 );
 
-const managerPeople = Effect.fnUntraced(function* (id: string) {
+const managerAccess = Effect.fnUntraced(function* (id: string) {
   const { hosted } = yield* session;
 
   const { agent } = yield* askService(
@@ -73,7 +77,7 @@ const managerPeople = Effect.fnUntraced(function* (id: string) {
     workspaceId: agent.workspaceId,
   });
 
-  return members;
+  return { people: members, everyone: !closedToSome(agent) };
 });
 
 function shownAs(people: readonly WorkspaceMember[], userId: string): string {
@@ -84,12 +88,13 @@ function shownAs(people: readonly WorkspaceMember[], userId: string): string {
 
 function membersAnswer(
   { agentId, members }: ManagerMembersAnswer,
-  people: readonly WorkspaceMember[],
+  { people, everyone }: { readonly people: readonly WorkspaceMember[]; readonly everyone: boolean },
   said: readonly string[],
 ) {
   return answer({
     json: {
       agentId,
+      everyone,
       members: members.map(({ userId, owner }) => {
         const person = people.find((each) => each.userId === userId);
 
@@ -98,13 +103,14 @@ function membersAnswer(
     },
     lines: [
       ...said,
-      ...columns(
-        members.map(({ userId, owner }) => [
+      ...columns([
+        ...(everyone ? [EVERYONE_ROW] : []),
+        ...members.map(({ userId, owner }) => [
           userId,
           owner ? OWNER_WORD : MEMBER_WORD,
           shownAs(people, userId),
         ]),
-      ),
+      ]),
     ],
     ids: members.map(({ userId }) => userId),
   });
@@ -114,15 +120,11 @@ export const privateCommand = Command.make(
   "make-private",
   {
     manager: managerArgument,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Make it private without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Make it private"),
   },
   ({ manager: id, yes }) =>
     Effect.gen(function* () {
-      const people = yield* managerPeople(id);
+      const access = yield* managerAccess(id);
       yield* confirmOrYes(
         "Make this Manager private? Only its owner, the people added to it (vespin manager members), and you can open it and its tasks.",
         yes,
@@ -137,7 +139,9 @@ export const privateCommand = Command.make(
         MAKE_PRIVATE_REFUSAL_WORDS,
       );
 
-      yield* membersAnswer(made, people, [`Manager ${made.agentId} is private to:`]);
+      yield* membersAnswer(made, { ...access, everyone: false }, [
+        `Manager ${made.agentId} is private to:`,
+      ]);
     }),
 ).pipe(
   Command.withDescription("Make a Manager private to its owner, the people added to it, and you"),
@@ -152,8 +156,8 @@ const addCommand = Command.make(
   { manager: managerArgument, member: memberArgument },
   ({ manager: id, member }) =>
     Effect.gen(function* () {
-      const people = yield* managerPeople(id);
-      const userId = yield* memberNamed(people, member);
+      const access = yield* managerAccess(id);
+      const userId = yield* memberNamed(access.people, member);
       const { hosted } = yield* session;
 
       const changed = yield* askService(
@@ -163,11 +167,11 @@ const addCommand = Command.make(
         ADD_REFUSAL_WORDS,
       );
 
-      yield* membersAnswer(changed, people, [`Added ${shownAs(people, userId)}.`]);
+      yield* membersAnswer(changed, access, [`Added ${shownAs(access.people, userId)}.`]);
     }),
 ).pipe(
   Command.withDescription(
-    "Add a member of the workspace to a Manager, so they can open it while it is private",
+    "Add a member of the workspace to a Manager, so they can open it whether or not everyone can",
   ),
   Command.withExamples([
     { command: "vespin manager members add <id> ada@example.com", description: "Let Ada open it" },
@@ -198,16 +202,12 @@ const removeCommand = Command.make(
   {
     manager: managerArgument,
     member: memberArgument,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Remove without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Remove"),
   },
   ({ manager: id, member, yes }) =>
     Effect.gen(function* () {
-      const people = yield* managerPeople(id);
-      const userId = yield* memberNamed(people, member);
+      const access = yield* managerAccess(id);
+      const userId = yield* memberNamed(access.people, member);
       const { hosted } = yield* session;
 
       const { members } = yield* askService(
@@ -220,17 +220,18 @@ const removeCommand = Command.make(
       const removed = members.find((each) => each.userId === userId);
 
       if (removed === undefined) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${shownAs(people, userId)} is not a member of that Manager.`,
-        });
+        return yield* usage(`${shownAs(access.people, userId)} is not a member of that Manager.`);
       }
 
       if (removed.owner && (yield* signedInMemberId) !== userId) {
         return yield* new CommandFailed({ exit: CLI_EXIT.REFUSED, message: OWNER_STAYS_WORDS });
       }
 
-      yield* confirmOrYes(removalQuestion(members, people, userId), yes, "Nobody was removed.");
+      yield* confirmOrYes(
+        removalQuestion(members, access.people, userId),
+        yes,
+        "Nobody was removed.",
+      );
 
       const changed = yield* askService(
         hosted.managerMembers.remove,
@@ -239,7 +240,7 @@ const removeCommand = Command.make(
         REMOVE_REFUSAL_WORDS,
       );
 
-      yield* membersAnswer(changed, people, [`Removed ${shownAs(people, userId)}.`]);
+      yield* membersAnswer(changed, access, [`Removed ${shownAs(access.people, userId)}.`]);
     }),
 ).pipe(
   Command.withDescription(
@@ -262,7 +263,7 @@ export const membersCommand = Command.make(
   { manager: managerArgument },
   ({ manager: id }) =>
     Effect.gen(function* () {
-      const people = yield* managerPeople(id);
+      const access = yield* managerAccess(id);
       const { hosted } = yield* session;
 
       const listed = yield* askService(
@@ -272,15 +273,15 @@ export const membersCommand = Command.make(
         MANAGER_REFUSAL_WORDS,
       );
 
-      yield* membersAnswer(listed, people, []);
+      yield* membersAnswer(listed, access, []);
     }),
 ).pipe(
   Command.withDescription(
-    "List a Manager's owner and the people added to it, who can open it while it is private, and add or remove one",
+    "List who can open a Manager: everyone in the workspace, its owner, and the people added to it; and add or remove one",
   ),
   Command.withSubcommands([addCommand, removeCommand]),
   Command.withExamples([
-    { command: "vespin manager members <id>", description: "Its owner and members" },
+    { command: "vespin manager members <id>", description: "Who can open it" },
     { command: "vespin manager members <id> -q", description: "Their account ids alone" },
   ]),
 );
@@ -313,10 +314,9 @@ const setServersCommand = Command.make(
       const invalid = allowedServers.find((name) => !agentServerNamed(name));
 
       if (invalid !== undefined) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${invalid} is not a valid server name: use lowercase letters, digits, and hyphens, such as notion or notion-2.`,
-        });
+        return yield* usage(
+          `${invalid} is not a valid server name: use lowercase letters, digits, and hyphens, such as notion or notion-2.`,
+        );
       }
 
       const { hosted } = yield* session;

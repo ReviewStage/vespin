@@ -9,9 +9,10 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   latestTurnOf,
   readAgentRouting,
@@ -77,12 +78,16 @@ import {
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { discardedOrLogged } from "../device-discard.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
-import { geminiSessions } from "./gemini-sessions.js";
+import { geminiAdapter } from "./gemini-sessions.js";
 import { textOf } from "./runner-message.js";
-import { RUNNER_ENDED, runnerEnded } from "./runner-sessions.js";
+import {
+  RUNNER_ENDED,
+  type RunnerSessionsOptions,
+  runnerEnded,
+  runnerSessions,
+} from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
@@ -130,7 +135,7 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
 
   return Layer.mergeAll(
     http,
-    sandboxMachineLayer({ run: (effect) => Effect.runPromise(effect) }).pipe(Layer.provide(http)),
+    agentMachinesLayer({ run: (effect) => Effect.runPromise(effect) }).pipe(Layer.provide(http)),
     GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
     Layer.succeed(HostedEnvironment, NO_KEYS),
     Layer.succeed(AgentImage, {
@@ -229,7 +234,7 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
   });
 
 function sessionsFor(userId: string, sequence: { next: number }) {
-  return geminiSessions({
+  const options: RunnerSessionsOptions = {
     userId,
     eventsUrl: "https://app.test/api/agents/runner-events",
     linesUrl: "https://app.test/api/agents/runner-lines",
@@ -242,7 +247,9 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     agyToolLists: () => Effect.succeed({}),
     instructions: () => Effect.succeed(instructionsHolding(INSTRUCTIONS)),
     nextSequence: () => Effect.sync(() => sequence.next),
-  });
+  };
+
+  return runnerSessions(geminiAdapter(options), options);
 }
 
 const writtenLine = (agent: Agent, text: string) =>
@@ -257,7 +264,6 @@ const writtenLine = (agent: Agent, text: string) =>
 
     return {
       conversationId: agent.conversationId,
-      turn: "typed" as const,
       message: text,
       lineId: sentLineId(clientKey),
     };
@@ -346,7 +352,11 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.equal(JSON.stringify([first.args, api.sandboxes]).includes(API_KEY), false);
 
         assert.equal(yield* recordAgentNativeSession(userId, agent.id, AGY_SESSION), true);
-        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          agent.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
         const resumed = yield* nextLaunch;
         assert.deepEqual(
           [resumed.session, resumed.permissionMode],
@@ -750,7 +760,6 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         const beforeDiscard = yield* sessions.send(opened.sessionId, {
           conversationId: agent.conversationId,
-          turn: "typed" as const,
           message: "Follow-up before archive.",
           lineId: sentLineId(followUpKey),
         });
@@ -798,7 +807,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.ok(Result.isSuccess(taken));
         yield* turnsSettled(agent.conversationId);
 
-        yield* archiveAgent(userId, agent.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(userId), agent.id, true);
         assert.equal(yield* discardedOrLogged(agent), true);
 
         const waitingDiscard = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
@@ -823,7 +832,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           ),
         );
 
-        yield* archiveAgent(userId, agent.id, false);
+        yield* archiveAgentCommitted(yield* memberDb(userId), agent.id, false);
 
         const sent = yield* sessions.send(
           opened.sessionId,

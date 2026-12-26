@@ -85,11 +85,8 @@ describe("isForwardablePageKey", () => {
     expect(isForwardablePageKey(key({ key: "y", code: "KeyY", ctrlKey: true }))).toBe(false);
     expect(isForwardablePageKey(key({ key: "a", code: "KeyA" }))).toBe(false);
     expect(isForwardablePageKey(key({ key: "ArrowDown", code: "ArrowDown" }))).toBe(false);
-    expect(
-      isForwardablePageKey(key({ key: "ArrowLeft", code: "ArrowLeft", metaKey: true }), false),
-    ).toBe(false);
-    expect(
-      isForwardablePageKey(key({ key: "Backspace", code: "Backspace", metaKey: true }), true),
-    ).toBe(false);
+    expect(isForwardablePageKey(key({ key: "ArrowLeft", code: "ArrowLeft", metaKey: true }))).toBe(
+      false,
+    );
   });
 });

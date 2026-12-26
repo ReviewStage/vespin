@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase, WorkspaceDatabase } from "@repo/database/core/scoped-db";
 import {
   listScriptRuns,
   type WorkspaceScriptRun,
@@ -30,8 +31,9 @@ import {
   type WorkspaceRunActionEditAnswer,
   type WorkspaceSandboxSetupAnswer,
 } from "@repo/features/workspace-sandbox-setup-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Data, DateTime, Effect, Option, Result } from "effect";
-import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -175,15 +177,14 @@ function lastRunOf(
 }
 
 const setupAnswer = Effect.fn("web/workspaceSandboxSetupAnswer")(function* (
-  workspaceId: string,
-  userId: string,
+  db: WorkspaceDatabase,
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
   const [install, scripts, runActions, runs] = yield* hostedStoreOrUnavailable(
     Effect.all([
-      readInstallScript(workspaceId),
-      listRepositorySetups(workspaceId),
-      listRunActions(workspaceId),
-      listScriptRuns(workspaceId, userId),
+      readInstallScript(db.workspace.id),
+      listRepositorySetups(db),
+      listRunActions(db),
+      listScriptRuns(db),
     ]),
   );
 
@@ -212,72 +213,72 @@ const setupAnswer = Effect.fn("web/workspaceSandboxSetupAnswer")(function* (
 });
 
 export const readSandboxSetup = Effect.fn("web/readSandboxSetup")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
 
-  return yield* setupAnswer(workspace.id, userId);
+  return yield* setupAnswer(scoped);
 });
 
 export const saveInstallScript = Effect.fn("web/saveInstallScript")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   script: string,
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(
     removes(script)
-      ? Effect.asVoid(removeInstallScript(workspace.id))
-      : setInstallScript(workspace.id, script, now),
+      ? Effect.asVoid(removeInstallScript(scoped))
+      : setInstallScript(scoped, script, now),
   );
 
-  return yield* setupAnswer(workspace.id, userId);
+  return yield* setupAnswer(scoped);
 });
 
 export const saveRepositorySetup = Effect.fn("web/saveRepositorySetup")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   repository: string,
   script: string,
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(
     removes(script)
-      ? Effect.asVoid(removeRepositorySetup(workspace.id, repository, REPOSITORY_SCRIPT_KIND.SETUP))
-      : setRepositorySetup(workspace.id, repository, REPOSITORY_SCRIPT_KIND.SETUP, script, now),
+      ? Effect.asVoid(removeRepositorySetup(scoped, repository, REPOSITORY_SCRIPT_KIND.SETUP))
+      : setRepositorySetup(scoped, repository, REPOSITORY_SCRIPT_KIND.SETUP, script, now),
   );
 
-  return yield* setupAnswer(workspace.id, userId);
+  return yield* setupAnswer(scoped);
 });
 
 export const saveRunActions = Effect.fn("web/saveRunActions")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   repository: string,
   actions: readonly RunActionPut[],
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const now = yield* DateTime.nowAsDate;
-  yield* hostedStoreOrUnavailable(setRunActions(workspace.id, repository, actions, now));
+  yield* hostedStoreOrUnavailable(setRunActions(scoped, repository, actions, now));
 
-  return yield* setupAnswer(workspace.id, userId);
+  return yield* setupAnswer(scoped);
 });
 
 export const editRunAction = Effect.fn("web/editRunAction")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   edit: WorkspaceRunActionEdit,
 ): Effect.fn.Return<WorkspaceRunActionEditAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const now = yield* DateTime.nowAsDate;
   let at: number | undefined;
 
   const written = yield* hostedStoreOrUnavailable(
     editRunActions(
-      workspace.id,
+      scoped,
       edit.repository,
       (standing) =>
         Result.match(editedRunActions(standing, edit), {
@@ -299,7 +300,7 @@ export const editRunAction = Effect.fn("web/editRunAction")(function* (
 
   if (Result.isFailure(written)) return yield* Effect.fail(written.failure);
   const actionId = at === undefined ? undefined : written.success[at];
-  const setup = yield* setupAnswer(workspace.id, userId);
+  const setup = yield* setupAnswer(scoped);
 
   return actionId === undefined ? setup : { ...setup, actionId };
 });

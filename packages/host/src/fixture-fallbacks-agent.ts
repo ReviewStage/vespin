@@ -1,7 +1,6 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_MESSAGE_LEAD,
-  AGENT_SENDER,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
@@ -10,6 +9,7 @@ import {
 import { PAGE_SHOWER, type PageVersion } from "@repo/features/page-wire";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
+import { said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
 
@@ -57,13 +57,7 @@ export function fixtureFallbacksTranscript(
   starter: { readonly userId: string; readonly name: string },
 ): AppTranscript {
   const messages: readonly AgentTranscriptMessage[] = [
-    {
-      id: "fixture-fallbacks-asked",
-      role: MESSAGE_ROLE.USER,
-      parts: [{ type: "text", text: WORDS.ASKED }],
-      sentAt: startedAt,
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: starter.userId, name: starter.name },
-    },
+    said("fixture-fallbacks-asked", startedAt, WORDS.ASKED, starter),
     {
       id: "fixture-fallbacks-turn",
       role: MESSAGE_ROLE.ASSISTANT,

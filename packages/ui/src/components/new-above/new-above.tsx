@@ -1,3 +1,4 @@
+import { NEW_ITEMS_TOWARD, type NewItemsToward } from "@repo/brand/new-below";
 import {
   type ReactNode,
   type RefObject,
@@ -31,13 +32,6 @@ const DRIFT = 0.5;
 const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 const SEEK_MS = 1000;
-
-export const SCROLL_ANCHOR = {
-  BROWSER: "browser",
-  HELD: "held",
-} as const;
-
-export type ScrollAnchor = (typeof SCROLL_ANCHOR)[keyof typeof SCROLL_ANCHOR];
 
 function newWords(count: number, more = false): string {
   return more ? `${count}+ new` : `${count} new`;
@@ -141,14 +135,12 @@ export function useNewAbove({
   narrowing,
   holding,
   keeping,
-  anchor = SCROLL_ANCHOR.HELD,
 }: {
   scroller: RefObject<HTMLElement | null>;
   keys: readonly string[];
   narrowing: unknown;
   holding?: RefObject<boolean> | undefined;
   keeping?: PlaceKeeping | undefined;
-  anchor?: ScrollAnchor | undefined;
 }): NewAbove {
   const held = useRef<Held | undefined>(undefined);
   const heard = useRef<ResizeObserver | undefined>(undefined);
@@ -195,12 +187,6 @@ export function useNewAbove({
     if (box.scrollTop !== stood) wrote.current = box.scrollTop;
   }, [scroller, holding]);
 
-  const holds = anchor === SCROLL_ANCHOR.HELD;
-
-  const followSizes = useCallback(() => {
-    if (holds || seeking.current) keepPlace();
-  }, [holds, keepPlace]);
-
   const keeps = keeping !== undefined;
 
   const seek = useCallback((on: boolean) => {
@@ -226,7 +212,7 @@ export function useNewAbove({
 
     if (box === null || box === undefined) return undefined;
 
-    if (holds) box.style.overflowAnchor = "none";
+    box.style.overflowAnchor = "none";
 
     const read = () => {
       if (seeking.current) {
@@ -257,7 +243,7 @@ export function useNewAbove({
       document.addEventListener(kind, letGo, { capture: true, passive: true });
     }
 
-    const sizes = new ResizeObserver(followSizes);
+    const sizes = new ResizeObserver(keepPlace);
     heard.current = sizes;
     sizes.observe(box, { box: "border-box" });
 
@@ -272,7 +258,7 @@ export function useNewAbove({
 
       for (const kind of READER_MOVES) document.removeEventListener(kind, letGo, { capture: true });
     };
-  }, [scroller, keepPlace, followSizes, holds]);
+  }, [scroller, keepPlace]);
 
   useLayoutEffect(() => {
     const was = before.current;
@@ -302,14 +288,14 @@ export function useNewAbove({
       });
     }
 
-    followSizes();
+    keepPlace();
 
     if (box === null) return;
 
     if (box.scrollTop < AT_TOP) setCounted((count) => (count.size === 0 ? count : new Set()));
 
     for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
-  }, [keys, narrowing, followSizes, scroller]);
+  }, [keys, narrowing, keepPlace, scroller]);
 
   useLayoutEffect(() => {
     const box = scroller.current;
@@ -528,12 +514,7 @@ export function useChangedAround({
   return { ...around, onShow };
 }
 
-export const NEW_ITEMS_TOWARD = {
-  UP: "up",
-  DOWN: "down",
-} as const;
-
-export type NewItemsToward = (typeof NEW_ITEMS_TOWARD)[keyof typeof NEW_ITEMS_TOWARD];
+export { NEW_ITEMS_TOWARD, type NewItemsToward };
 
 const NEWEST_LABEL = "Scroll to the newest line";
 

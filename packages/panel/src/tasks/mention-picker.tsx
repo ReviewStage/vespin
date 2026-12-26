@@ -83,7 +83,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
+import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   BackButton,
   type ComboboxGroup,
@@ -97,7 +97,6 @@ import {
   MenuGlyph,
   type MenuRow,
   MenuSurface,
-  NO_BACK_KEY,
   POPOVER_WIDTH,
   ProviderMark,
   RectFloat,
@@ -107,11 +106,9 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  Time,
   useComboboxField,
   useMinute,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { skipToken, useQuery } from "@tanstack/react-query";
@@ -120,6 +117,7 @@ import { Duration, Effect, Predicate } from "effect";
 import { UsersIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { tellAct } from "../act.js";
+import type { Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, AutomationCard, actorCard, automationActor } from "../actor-ref.js";
 import { appPlatform } from "../app-platform.js";
 import {
@@ -141,6 +139,7 @@ import { memberRows } from "../member-rows.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { Highlighted } from "../search-field.js";
 import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import {
   selectMachineCommandDevice,
   selectWorkspaces,
@@ -641,7 +640,7 @@ function isShowMore(row: MentionRow): boolean {
   return !isPickDate(row) && isKindChoice(row) && row.more;
 }
 
-const WALK_INTO_HINT = <Shortcut chord={{ key: SHORTCUT_KEY.RIGHT, plain: true }} />;
+const WALK_INTO_CHORD: ShortcutChord = { key: SHORTCUT_KEY.RIGHT, plain: true };
 
 function comboboxGroups(
   groups: readonly MentionMenuGroup[],
@@ -666,16 +665,18 @@ function comboboxGroups(
         icon: isShowMore(row) ? null : (named?.look?.icon ?? rowGlyph(row)),
         before: named?.look?.before,
         hint:
-          row === highlighted && opens(row) && !kind
-            ? WALK_INTO_HINT
-            : (named?.look?.end ??
-              (named?.taskKey === undefined ? undefined : (
-                <TaskKey
-                  workspaceName={named.taskKey.workspaceName}
-                  number={named.taskKey.number}
-                  tokens={tokens}
-                />
-              ))),
+          row === highlighted && opens(row) && !kind ? (
+            <Shortcut keys={shortcutKeys(WALK_INTO_CHORD)} />
+          ) : (
+            (named?.look?.end ??
+            (named?.taskKey === undefined ? undefined : (
+              <TaskKey
+                workspaceName={named.taskKey.workspaceName}
+                number={named.taskKey.number}
+                tokens={tokens}
+              />
+            )))
+          ),
         card: named?.look?.card ?? named?.card ?? rowCard(row),
         opens: kind,
       };
@@ -698,7 +699,7 @@ function MentionCrumb({ crumb }: { crumb: Crumb }): React.JSX.Element {
         <BackButton
           label={folder === undefined ? BACK_LABEL.WIDEN : BACK_LABEL.UP}
           place={folder === undefined ? BACK_PLACE.WIDEN : BACK_PLACE.UP}
-          command={NO_BACK_KEY}
+          keys={undefined}
           tabbable={false}
           onBack={back}
         />

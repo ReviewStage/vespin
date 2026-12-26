@@ -4,12 +4,15 @@ import { Database } from "@repo/database/core/query";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Clock, Effect, Layer, Option, Redacted } from "effect";
+import { Clock, Effect, Layer, Logger, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { sentryLogger } from "../observability/sentry.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
+import { recordingSentry } from "../testing/sentry-transport.js";
 import { slackConfigTokenProcedures } from "./slack-config-token-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -23,12 +26,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
 };
 
 const procedures = slackConfigTokenProcedures({
-  resolveUserId: (incoming) =>
-    Effect.succeed(
-      Option.fromNullishOr(
-        incoming.headers.get("authorization")?.replace(/^Bearer /u, "") || undefined,
-      ),
-    ),
+  resolveUserId: sessionOfBearer,
 });
 
 function tokenRequest(userId: string, method: string, path: string, body?: WireBoundaryInput) {
@@ -54,6 +52,7 @@ const openSlackMember = Effect.gen(function* () {
   });
 
   const services = Layer.mergeAll(
+    Layer.succeedContext(yield* Effect.context<never>()),
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
     Layer.succeed(Database, db),
     Layer.succeed(Clock.Clock, yield* Clock.Clock),
@@ -110,6 +109,32 @@ it.layer(getTestDB())("the Slack config token procedures", (it) => {
           ({ text }) => text.includes(ACCESS_TOKEN) || text.includes(REFRESH_TOKEN),
         ),
       );
+    }),
+  );
+
+  it.effect("a save the store refuses names neither token in its answer, a log, or a report", () =>
+    Effect.gen(function* () {
+      const sentry = recordingSentry();
+      const client = yield* SqlClient.SqlClient;
+
+      const refused = yield* Effect.gen(function* () {
+        const member = yield* openSlackMember;
+        yield* client`alter table slack_config_token rename to slack_config_token_away`;
+
+        return yield* member.save();
+      }).pipe(
+        Effect.ensuring(
+          Effect.orDie(client`alter table slack_config_token_away rename to slack_config_token`),
+        ),
+        Effect.provide(Logger.layer([sentryLogger])),
+        Effect.provide(sentry.layer),
+      );
+
+      const told = [refused.text, ...sentry.sent.map(({ text }) => text)].join("\n");
+
+      assert.equal(refused.status, HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE);
+      assert.ok(told.includes("Hosted store unavailable"));
+      assert.ok(!told.includes(ACCESS_TOKEN) && !told.includes(REFRESH_TOKEN));
     }),
   );
 });

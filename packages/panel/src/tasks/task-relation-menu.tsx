@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import {
   NO_TASKS_MATCH,
   relationWhyNot,
@@ -24,11 +25,11 @@ import {
   type PopoverAlign,
   SEARCHABLE_MENU_LAYER,
   SearchableMenu,
-  TaskStatusMark,
 } from "@repo/ui";
 import { CornerLeftUpIcon, GLYPH, HandIcon, NetworkIcon, OctagonMinusIcon } from "@repo/ui/icons";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useId, useRef, useState } from "react";
+import { TaskStatusMark } from "../entities/task-marks.js";
 import { useWorkspaceTasksWhileOpen } from "../task-list-collections.js";
 import { useServiceTaskSearch } from "./use-service-task-search.js";
 
@@ -166,6 +167,7 @@ export function TaskRelationMenu({
   if (kind === undefined) {
     return (
       <SearchableMenu
+        search={ROW_SEARCH}
         {...place}
         replayUnmasked
         key={TASK_RELATION_MENU}
@@ -198,6 +200,7 @@ export function TaskRelationMenu({
 
   return (
     <SearchableMenu
+      search={ROW_SEARCH}
       replayUnmasked
       {...place}
       key={kind}

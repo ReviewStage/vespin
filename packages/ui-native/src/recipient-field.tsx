@@ -1,4 +1,4 @@
-import { HStack, TextField, type TextFieldRef, useNativeState } from "@expo/ui/swift-ui";
+import { HStack, TextField, useNativeState } from "@expo/ui/swift-ui";
 import {
   accessibilityIdentifier,
   accessibilityLabel,
@@ -17,12 +17,11 @@ import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useScaledSize } from "./accessibility.js";
 import { Chip } from "./button.js";
-import { forgetField, noteFieldFocus } from "./field-focus.js";
+import { noteFieldFocus, useTrackedField } from "./field-focus.js";
 import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
 import { InlineHost } from "./inline-host.js";
 import { useRowInset } from "./layout-margin.js";
-import { AGENT_TILE_LOOK } from "./mark-look.js";
 import { AgentTile } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
 import { Text } from "./text.js";
@@ -62,17 +61,9 @@ export function RecipientField(props: RecipientFieldProps) {
   const holding = picked !== undefined;
   const text = useNativeState(holding ? HOLD : typed);
   const holds = useRef(holding);
-  const field = useRef<TextFieldRef>(null);
+  const field = useTrackedField();
   const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
   const scaledHeight = useScaledSize(LAYOUT_SIZE.RECIPIENT_FIELD.HEIGHT);
-
-  useEffect(() => {
-    const drawn = field.current;
-
-    return () => {
-      if (drawn !== null) forgetField(drawn);
-    };
-  }, []);
 
   useEffect(() => {
     if (holds.current === holding) return;
@@ -85,11 +76,11 @@ export function RecipientField(props: RecipientFieldProps) {
   useEffect(() => {
     if (!holding && heldPick.current) void field.current?.focus();
     heldPick.current = holding;
-  }, [holding]);
+  }, [holding, field]);
 
   useEffect(() => {
     if (autoFocus) void field.current?.focus();
-  }, [autoFocus]);
+  }, [autoFocus, field]);
 
   const onText = (next: string) => {
     if (!holds.current) onTyped(next);
@@ -121,14 +112,7 @@ export function RecipientField(props: RecipientFieldProps) {
           {picked === undefined ? null : (
             <Chip
               label={picked.name}
-              mark={
-                <AgentTile
-                  face={picked.face}
-                  harness={picked.harness}
-                  size={MARK_SIZE.LEAD}
-                  look={AGENT_TILE_LOOK.BARE}
-                />
-              }
+              mark={<AgentTile face={picked.face} harness={picked.harness} size={MARK_SIZE.LEAD} />}
               onPress={onUnpick}
             />
           )}

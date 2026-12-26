@@ -10,19 +10,17 @@ import {
   McpError,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { answerApproval } from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
+import { closeToEveryone } from "@repo/database/models/manager-everyone-store";
 import { allowManagerServers } from "@repo/database/models/manager-member-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
+import { CONVERSATION_RUNTIME, MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import {
-  CONVERSATION_RUNTIME,
-  MANAGER_MEMBER_ROLE,
-  VISIBILITY,
-} from "@repo/database/storage-vocabulary";
-import {
+  asMember,
   getTestDB,
   joinManager,
   joinWorkspace,
@@ -38,7 +36,6 @@ import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wi
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
 import {
   DateTime,
   Duration,
@@ -164,12 +161,7 @@ const managerAskedByDean = Effect.gen(function* () {
 
 const madePrivate = (managerId: string, owner: string) =>
   Effect.gen(function* () {
-    yield* Database.use((db) =>
-      db
-        .update(agentTable)
-        .set({ visibility: VISIBILITY.PRIVATE })
-        .where(eq(agentTable.id, managerId)),
-    );
+    yield* closeToEveryone(managerId);
     yield* joinManager(managerId, owner, MANAGER_MEMBER_ROLE.OWNER);
   });
 
@@ -219,17 +211,18 @@ const trackerOf = (userId: string) => {
   const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
   const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
 
-  return addCustomMcpServer({
-    id: serverId,
-    userId,
-    name: "tracker",
-    url: TRACKER,
-    auth: CUSTOM_MCP_AUTH.HEADER,
-    status: CUSTOM_MCP_STATUS.CONNECTED,
-    sealed: sealCredential(ring, { userId, serverId }, header),
-    tools: [],
-    at: new Date(0),
-  });
+  return asMember(userId, (db) =>
+    addCustomMcpServer(db, {
+      id: serverId,
+      name: "tracker",
+      url: TRACKER,
+      auth: CUSTOM_MCP_AUTH.HEADER,
+      status: CUSTOM_MCP_STATUS.CONNECTED,
+      sealed: sealCredential(ring, { userId, serverId }, header),
+      tools: [],
+      at: new Date(0),
+    }),
+  );
 };
 
 const POSTHOG_REVOKED = "pha_revoked";
@@ -243,7 +236,6 @@ const POSTHOG_REFRESHING_CONNECT = integrationConnectOf((provider) =>
         token: (_subject, { fresh }) =>
           Effect.succeed({
             token: Redacted.make(fresh ? POSTHOG_REFRESHED : POSTHOG_REVOKED),
-            expiresAt: Infinity,
           }),
       }
     : { ...CONNECTOR_ASKED_NOTHING, configured: false },
@@ -296,7 +288,7 @@ const GMAIL_CONNECT = integrationConnectOf((provider) =>
   provider === GMAIL
     ? {
         ...CONNECTOR_ASKED_NOTHING,
-        token: () => Effect.succeed({ token: Redacted.make(GMAIL_TOKEN), expiresAt: Infinity }),
+        token: () => Effect.succeed({ token: Redacted.make(GMAIL_TOKEN) }),
       }
     : { ...CONNECTOR_ASKED_NOTHING, configured: false },
 );
@@ -654,12 +646,12 @@ it.layer(SUITE)("the integrations' door", (it) => {
         yield* madePrivate(managerId, owner);
         expect(yield* handed).toContain(LINEAR);
 
-        yield* allowManagerServers(owner, managerId, []);
+        yield* allowManagerServers(yield* memberDb(owner), managerId, []);
         expect(yield* handed).toEqual([]);
         expect(Result.isFailure(yield* called)).toBe(true);
         expect(heard.calls).toEqual([]);
 
-        yield* allowManagerServers(owner, managerId, [LINEAR]);
+        yield* allowManagerServers(yield* memberDb(owner), managerId, [LINEAR]);
         expect(yield* handed).toEqual([LINEAR]);
         expect(Result.isSuccess(yield* called)).toBe(true);
       }),
@@ -674,7 +666,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
         yield* trackerOf(owner);
         yield* madePrivate(managerId, owner);
-        yield* allowManagerServers(owner, managerId, [LINEAR, "tracker"]);
+        yield* allowManagerServers(yield* memberDb(owner), managerId, [LINEAR, "tracker"]);
         expect(yield* handed).toEqual([LINEAR, "tracker"]);
 
         yield* joinManager(managerId, dean);

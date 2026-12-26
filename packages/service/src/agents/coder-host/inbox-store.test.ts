@@ -196,7 +196,7 @@ const openAutomation = (userId: string, workspaceId: string) =>
     const task = yield* startTask(userId, { name: "Flaky tests" });
     yield* updateTask(userId, task.id, { organizationId: workspaceId });
 
-    const made = yield* createAutomation(userId, {
+    const made = yield* createAutomation(yield* memberDb(userId), {
       organizationId: task.workspaceId,
       repositories: task.repository === null ? [] : [task.repository],
       name: "Flaky-test sweep",
@@ -756,7 +756,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           Effect.gen(function* () {
             const read = Option.getOrThrow(yield* readInboxItem(yield* memberDb(reader), itemId));
             const subject = { kind: LATER_SUBJECT.MESSAGE, messageId: openAskOf(read.item) };
-            yield* putLaterItem(reader, subject, null);
+            yield* putLaterItem(yield* memberDb(reader), subject, null);
           });
 
         yield* setAside(aside.id);
@@ -767,7 +767,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         ).item;
 
         const plain = waitsThread.thread?.find((each) => each.ask === undefined)?.id ?? "";
-        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: plain }, null);
+        yield* putLaterItem(
+          yield* memberDb(reader),
+          { kind: LATER_SUBJECT.MESSAGE, messageId: plain },
+          null,
+        );
 
         const setAsideFor = (userId: string) =>
           Effect.map(
@@ -949,7 +953,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           ].toSorted(),
         );
 
-        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: ask }, null);
+        yield* putLaterItem(
+          yield* memberDb(reader),
+          { kind: LATER_SUBJECT.MESSAGE, messageId: ask },
+          null,
+        );
         const setAside = yield* remindedOn(asked.id);
         yield* remindInboxItem(yield* memberDb(reader), asked.id, new Date(later), first);
 
@@ -982,9 +990,21 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const plain = item.thread?.find((message) => message.id !== ask)?.id ?? "";
         const now = yield* Clock.currentTimeMillis;
         const inAnHour = new Date(now + Duration.toMillis(Duration.hours(1)));
-        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: ask }, inAnHour);
-        yield* putLaterItem(teammate, { kind: LATER_SUBJECT.MESSAGE, messageId: ask }, null);
-        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: plain }, null);
+        yield* putLaterItem(
+          yield* memberDb(reader),
+          { kind: LATER_SUBJECT.MESSAGE, messageId: ask },
+          inAnHour,
+        );
+        yield* putLaterItem(
+          yield* memberDb(teammate),
+          { kind: LATER_SUBJECT.MESSAGE, messageId: ask },
+          null,
+        );
+        yield* putLaterItem(
+          yield* memberDb(reader),
+          { kind: LATER_SUBJECT.MESSAGE, messageId: plain },
+          null,
+        );
 
         assert.ok(Option.isSome(yield* answerDone(teammate, item)));
 
@@ -1011,7 +1031,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         );
 
         yield* putLaterItem(
-          reader,
+          yield* memberDb(reader),
           { kind: LATER_SUBJECT.MESSAGE, messageId: settledAsk },
           inAnHour,
         );

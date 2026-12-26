@@ -19,12 +19,6 @@ import {
   useTaskMentions,
 } from "./task-mentions.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const WORKSPACE = { id: "workspace-personal", slug: "ada" } as const;
 
 const TASK: TaskSummary = {

@@ -19,15 +19,7 @@ export interface MentionedServersPlace {
 
 const MentionedServersContext = createContext<MentionedServersPlace | undefined>(undefined);
 
-export function MentionedServers({
-  value,
-  children,
-}: {
-  value: MentionedServersPlace;
-  children: ReactNode;
-}): React.JSX.Element {
-  return <MentionedServersContext value={value}>{children}</MentionedServersContext>;
-}
+export const MentionedServers = MentionedServersContext.Provider;
 
 export function SentToAgent({
   id,

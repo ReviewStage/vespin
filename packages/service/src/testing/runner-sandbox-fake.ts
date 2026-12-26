@@ -135,6 +135,7 @@ export function runnerSandboxApi(
   const failCreate = { remaining: 0 };
   const failWrite = { remaining: 0, status: 409, message: "machine is stopped; start it first" };
   const unreadable = new Set<string>();
+  const wedged = new Set<string>();
   const failStart = { remaining: 0, status: 502 };
   const commands: FakeCommand[] = [];
   const runs: FakeRun[] = [];
@@ -157,6 +158,8 @@ export function runnerSandboxApi(
       if (call === MEMORY_CALL.GET && unreadable.has(name)) {
         return { status: READ_FAILED, message: "the read failed" };
       }
+
+      if (wedged.has(name)) return { status: READ_FAILED, message: "the instance is evacuating" };
 
       if (call === MEMORY_CALL.START && failStart.remaining > 0 && ask !== undefined) {
         failStart.remaining -= 1;
@@ -252,6 +255,7 @@ export function runnerSandboxApi(
     failCreate,
     failWrite,
     unreadable,
+    wedged,
     exit,
     idleStop,
     hooks,

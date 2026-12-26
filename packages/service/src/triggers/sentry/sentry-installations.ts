@@ -1,53 +1,41 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
-import {
-  markIntegrationInstallationDeleted,
-  workspaceIntegrationInstallations,
-} from "@repo/database/models/integration-installation-store";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
-import { Effect, Option, Result } from "effect";
-import { answeredWorkspace, managedWorkspace } from "../../accounts/workspace-access.js";
-import {
-  HOSTED_REFUSAL,
-  type HostedRefusal,
-  hostedStoreOrUnavailable,
-} from "../../http/http-effect.js";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { Effect } from "effect";
+import { workspaceAs } from "../../accounts/workspace-access.js";
+import type { HostedRefusal } from "../../http/http-effect.js";
+import { activeInstallations, disconnectActiveInstallation } from "../integration-installations.js";
 import { SentryApp } from "./sentry-app-config.js";
 
 const workspaceSentry = Effect.fn("web/workspaceSentry")(function* (
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceSentry, HostedRefusal, DatabaseServices | SentryApp> {
-  const app = yield* SentryApp;
-  const configured = Result.isSuccess(yield* Effect.result(app.workspaceSettings(workspaceId)));
-  const rows = yield* hostedStoreOrUnavailable(workspaceIntegrationInstallations(workspaceId));
+  const configured = yield* (yield* SentryApp).configured(workspaceId);
+  const rows = yield* activeInstallations(db, workspaceId, TRIGGER_PROVIDER.SENTRY);
 
-  const installations = rows
-    .filter(
-      (row) =>
-        row.provider === TRIGGER_PROVIDER.SENTRY &&
-        row.status === INTEGRATION_INSTALLATION_STATUS.ACTIVE,
-    )
-    .map((row) =>
-      row.accountLabel === null
-        ? { installationId: row.externalId }
-        : { installationId: row.externalId, account: row.accountLabel },
-    );
+  const installations = rows.map((row) =>
+    row.accountLabel === null
+      ? { installationId: row.externalId }
+      : { installationId: row.externalId, account: row.accountLabel },
+  );
 
   return { configured, installations };
 });
 
 export const readWorkspaceSentry = Effect.fn("web/readWorkspaceSentry")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ) {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
 
-  return yield* workspaceSentry(workspace.id);
+  return yield* workspaceSentry(db, workspace.id);
 });
 
 export const disconnectWorkspaceSentry = Effect.fn("web/disconnectWorkspaceSentry")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   installationId: string,
 ): Effect.fn.Return<
@@ -55,21 +43,11 @@ export const disconnectWorkspaceSentry = Effect.fn("web/disconnectWorkspaceSentr
   HostedRefusal,
   DatabaseServices | SentryApp
 > {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
-  const before = yield* workspaceSentry(workspace.id);
-
-  if (!before.installations.some((one) => one.installationId === installationId)) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  }
-
-  const marked = yield* hostedStoreOrUnavailable(
-    markIntegrationInstallationDeleted(TRIGGER_PROVIDER.SENTRY, installationId, workspace.id),
+  return yield* disconnectActiveInstallation(
+    db,
+    workspaceId,
+    TRIGGER_PROVIDER.SENTRY,
+    installationId,
+    (id) => workspaceSentry(db, id),
   );
-
-  const sentry = yield* workspaceSentry(workspace.id);
-
-  return Option.match(marked, {
-    onNone: () => sentry,
-    onSome: (txid) => ({ ...sentry, txid }),
-  });
 });

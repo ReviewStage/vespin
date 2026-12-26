@@ -1,5 +1,7 @@
+import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { nextPictureName } from "@repo/features/file-marker";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { fencedBlock } from "@repo/features/markdown-fence";
 import { filePill, mentionPill } from "@repo/features/pill-words";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import {
@@ -37,6 +39,7 @@ const LAID_IN = [
   "its [@Rollout plan](https://vespin.dev/stage/task/t-ios/page/p-plan), the thread",
   "[@Attachments in the composer](https://vespin.dev/stage/task/t-ios/inbox/i-attach),",
   "[@#42 Fix the refresh](https://github.com/ReviewStage/vespin/pull/42) by",
+  "[@Studio](mention://machine/5c2e8a71-4b9d-4f36-a0e2-7d1b3c5e9f48),",
   "[@Nov 20, 2026](mention://date/2026-11-20). See [Picture 1] and [File: spec.pdf].",
   "Managers: [@iOS engineer](https://vespin.dev/stage/agent/m-glyph),",
   "[@Triage manager](https://vespin.dev/stage/agent/m-named),",
@@ -76,6 +79,7 @@ const MARKS: ChipMarkOf = (entity) =>
     member: (userId) =>
       userId === "u-dean" ? { name: "Dean Stratakos", picture: undefined } : undefined,
     workspace: () => undefined,
+    machine: () => ({ platform: DEVICE_PLATFORM.DARWIN, online: true }),
     macAppIcon: () => undefined,
   });
 
@@ -138,15 +142,6 @@ const styles = StyleSheet.create({
   },
   fill: { flex: 1 },
 });
-
-const FENCE_LEAST = 3;
-
-function fenced(value: string): string {
-  const longest = Math.max(0, ...(value.match(/`+/gu) ?? []).map((run) => run.length));
-  const fence = "`".repeat(Math.max(FENCE_LEAST, longest + 1));
-
-  return [fence, value, fence].join("\n");
-}
 
 export function PillFieldScreen() {
   const colors = useColors();
@@ -213,7 +208,7 @@ export function PillFieldScreen() {
           />
         </InlineHost>
       </View>
-      <Markdown words={fenced(value)} repository={REPOSITORY} onOpenLink={openLink} />
+      <Markdown words={fencedBlock(value, "")} repository={REPOSITORY} onOpenLink={openLink} />
       <View style={styles.acts}>
         <InlineHost matchContents>
           <Button
@@ -248,7 +243,11 @@ export function PillFieldScreen() {
           testID="document-field"
         />
       </View>
-      <Markdown words={fenced(description)} repository={REPOSITORY} onOpenLink={openLink} />
+      <Markdown
+        words={fencedBlock(description, "")}
+        repository={REPOSITORY}
+        onOpenLink={openLink}
+      />
     </ScrollView>
   );
 }

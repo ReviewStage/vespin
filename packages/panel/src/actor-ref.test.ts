@@ -1,18 +1,12 @@
 // @vitest-environment jsdom
 
 import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
-import { ACTOR_KIND, ACTOR_STATE, APP_ACTOR, slackPersonActor } from "@repo/ui/actor-model";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { ACTOR_KIND, ACTOR_STATE, APP_ACTOR, slackPersonActor } from "./actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, actorCard, commentAuthor } from "./actor-ref.js";
 import { OpenLinkProvider } from "./tasks/use-open-link.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const roots: Root[] = [];
 

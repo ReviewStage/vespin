@@ -153,19 +153,17 @@ function RemoveReminder({
 
 export function ReminderMark({
   at,
-  now,
   tone,
   look = MESSAGE_MARK_LOOK.REMINDER,
   onRemove,
 }: {
   readonly at?: number | undefined;
   readonly onRemove?: (() => void) | undefined;
-  readonly now?: number | undefined;
   readonly tone?: ReminderMarkTone | undefined;
   readonly look?: MessageMarkLook | undefined;
 }) {
   const colors = useColors();
-  const moment = now ?? Date.now();
+  const moment = Date.now();
   const toned = tone ?? lookTone(look);
   const ink = markInk(colors, toned);
   const clock = useScaledSize(MARK_SIZE.INLINE_GLYPH);
@@ -208,18 +206,16 @@ export function ReminderMark({
 
 export function NativeReminderMark({
   at,
-  now,
   look = MESSAGE_MARK_LOOK.REMINDER,
   onRemove,
 }: {
   readonly at?: number | undefined;
-  readonly now?: number | undefined;
   readonly look?: MessageMarkLook | undefined;
   readonly onRemove?: (() => void) | undefined;
 }) {
   const colors = useColors();
   const size = useScaledSize(ROLE_SIZE.TIME);
-  const moment = now ?? Date.now();
+  const moment = Date.now();
   const words = markWords(at, moment, look);
   const ink = markInk(colors, lookTone(look));
 
@@ -253,17 +249,11 @@ export function NativeReminderMark({
   );
 }
 
-export function ReminderDue({
-  at,
-  now,
-}: {
-  readonly at: number;
-  readonly now?: number | undefined;
-}) {
+export function ReminderDue({ at }: { readonly at: number }) {
   const colors = useColors();
   useToday();
-  useMinuteWhile(now === undefined && at - Date.now() >= WEEKDAY_AHEAD_MS);
-  const words = dueText(at, now ?? Date.now());
+  useMinuteWhile(at - Date.now() >= WEEKDAY_AHEAD_MS);
+  const words = dueText(at, Date.now());
   const clock = useScaledSize(MARK_SIZE.SMALL_GLYPH);
 
   return (

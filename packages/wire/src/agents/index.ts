@@ -21,12 +21,12 @@ export {
   approvalSettledDataSchema,
   CONNECTION_CHOICE,
   PERMISSION_MODE_APPLIES,
-  permissionModeAppliesSchema,
 } from "./agent-approval.js";
 
 export {
   type AgentAttachment,
   agentAttachmentSchema,
+  agentAttachmentsSchema,
   base64Bytes,
   base64Chars,
   hasWordsOrFiles,
@@ -36,15 +36,10 @@ export {
   MAXIMUM_ATTACHMENTS_BODY_BYTES,
   type MessageAttachment,
   messageAttachmentsSchema,
-  messageWordsSchema,
   UPLOADED_ATTACHMENT_TYPES,
   type UploadedAttachment,
   type UploadedAttachmentType,
-  uploadedAttachmentTypeSchema,
-  uploadedByteCountSchema,
   uploadedMaxBytes,
-  withinAttachmentBounds,
-  withinUploadedTypeBytes,
 } from "./agent-attachments.js";
 
 export { AGENT_BOUNDS } from "./agent-bounds.js";
@@ -58,7 +53,13 @@ export {
   agentRunsOnRequestSchema,
 } from "./agent-machine.js";
 
-export { AGENT_PAYER } from "./agent-payer.js";
+export {
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_PAYER,
+  type AgentCredentialSource,
+  agentCredentialSourceSchema,
+  agentPayerSchema,
+} from "./agent-payer.js";
 
 export {
   type AgentSandbox,
@@ -75,7 +76,10 @@ export {
 
 export {
   type AgentStartFrom,
+  type AgentStartRequest,
   agentStartRequestFields,
+  agentStartRequestOnWire,
+  agentStartRequestSchema,
   MAXIMUM_START_BODY_BYTES,
   startBranchSchema,
   startBrief,
@@ -116,6 +120,61 @@ export {
 } from "./agent-summary.js";
 
 export {
+  AGENT_CHAT,
+  AGENT_LIST_KIND,
+  AGENT_LIST_QUERY,
+  AGENT_MILESTONE,
+  AGENT_WORKSPACE_QUERY,
+  type AgentArchiveRequest,
+  type AgentChat,
+  type AgentChatHold,
+  type AgentFaceRequest,
+  type AgentListed,
+  type AgentListKind,
+  type AgentMilestone,
+  type AgentMilestoneKind,
+  type AgentOrigin,
+  type AgentPage,
+  type AgentPinRequest,
+  type AgentReadRequest,
+  type AgentRenameRequest,
+  type AgentRepository,
+  type AgentServersRequest,
+  type AgentThreadDoneAnswer,
+  type AgentThreadDoneRequest,
+  type AgentThreadRemindAnswer,
+  type AgentTurnChangesAnswer,
+  agentAnswerSchema,
+  agentArchiveRequestSchema,
+  agentChatHoldSchema,
+  agentCredentialSourceRequestSchema,
+  agentDeleteAnswerSchema,
+  agentFaceRequestSchema,
+  agentInstructionsRequestSchema,
+  agentListAnswerSchema,
+  agentListedSchema,
+  agentMilestoneSchema,
+  agentOriginSchema,
+  agentPageAnswerSchema,
+  agentPinRequestSchema,
+  agentReadRequestSchema,
+  agentRenameRequestSchema,
+  agentRepositorySchema,
+  agentRewindRequestSchema,
+  agentServersRequestSchema,
+  agentThreadDoneAnswerSchema,
+  agentThreadDoneRequestSchema,
+  agentThreadRemindAnswerSchema,
+  agentTurnChangesAnswerSchema,
+  agentWarmAnswerSchema,
+  agentWorkspaceListAnswerSchema,
+  type ListedAgent,
+  listedAgentSchema,
+  type ManagerChangeRequest,
+  managerChangeRequestSchema,
+} from "./agents-wire.js";
+
+export {
   BILLING_REFUSAL,
   type BillingRefusal,
   billingRequiredDataSchema,
@@ -123,9 +182,13 @@ export {
 
 export {
   DEVICE_KIND,
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
   DEVICE_SETUP_FAILURE_MAX_CHARS,
+  type DeviceLaunchStep,
+  type DeviceLaunchUnstarted,
   type DevicePlatform,
 } from "./device.js";
 
@@ -150,8 +213,16 @@ export {
   MANAGER_FACE_COLOR,
   type ManagerFaceCharacter,
   type ManagerFaceColor,
+  managerFacePickSchema,
   managerFaceSchema,
 } from "./manager-face.js";
+
+export {
+  MANAGER_BOUNDS,
+  type ManagerCreateRequest,
+  managerCreateRequestSchema,
+  managerInstructionsSchema,
+} from "./manager-wire.js";
 
 export {
   CONTEXT_WINDOW,
@@ -170,7 +241,9 @@ export {
   modelProviderSchema,
 } from "./model-provider.js";
 
-export { AGENTS_PATH } from "./paths.js";
+export { AGENT_START_STATUS, agentOperations } from "./operations.js";
+
+export { AGENTS_PATH, MANAGERS_PATH } from "./paths.js";
 
 export {
   CHECK_SUMMARY,
@@ -179,4 +252,20 @@ export {
   type PullRequestState,
 } from "./pull-request-state.js";
 
-export { STOP_REFUSALS } from "./stop-refusals.js";
+export type { ReplyButtonAction } from "./reply-button-wire.js";
+
+export {
+  type RunActionOutputAnswer,
+  type ShellExit,
+  TERMINAL_SANDBOX_STATE,
+  type TerminalSandboxState,
+  type TerminalSummary,
+  type TerminalsAnswer,
+} from "./terminal-wire.js";
+
+export {
+  RUN_ON_MAC_OFF,
+  type RunOnMacStanding,
+  type WorkspaceToolsAnswer,
+  workspaceToolsAnswerSchema,
+} from "./workspace-tools-wire.js";

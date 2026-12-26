@@ -25,7 +25,7 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import { readTask, saveDescriptionText } from "@repo/database/models/task-store";
-import { openWorkspaceEnvironment } from "@repo/database/models/workspace-environment-store";
+import { openWorkspaceEnvironmentNamingSecrets } from "@repo/database/models/workspace-environment-store";
 import {
   readRunActions,
   setRunActions,
@@ -44,6 +44,7 @@ import {
   openRunningTurn,
   openTaskAgent,
   openWorkspace,
+  workspaceDb,
 } from "@repo/database/testing";
 import { QUEUE_DELIVERY, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
@@ -987,8 +988,10 @@ it.effect(
       const unzoned = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
 
       yield* Effect.all([
-        writeAccountTimeZone(member.userId, "America/Los_Angeles"),
-        writeAccountTimeZone(stranger.userId, "Asia/Tokyo"),
+        Effect.flatMap(memberDb(member.userId), (db) =>
+          writeAccountTimeZone(db, "America/Los_Angeles"),
+        ),
+        Effect.flatMap(memberDb(stranger.userId), (db) => writeAccountTimeZone(db, "Asia/Tokyo")),
       ]).pipe(Effect.provide(services));
 
       const listed = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
@@ -1112,7 +1115,10 @@ it.effect(
       yield* call(MEMBER_MCP_TOOL.REMIND_MESSAGE, { ...ownMessage, at });
       yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: true });
       const reminded = yield* later();
-      yield* completeLaterItem(member.userId, reminded.items[0].id).pipe(Effect.provide(services));
+      yield* memberDb(member.userId).pipe(
+        Effect.flatMap((db) => completeLaterItem(db, reminded.items[0].id)),
+        Effect.provide(services),
+      );
       yield* call(MEMBER_MCP_TOOL.REMIND_MESSAGE, { ...ownMessage, at: null });
       const ended = yield* later({ filter: LATER_FILTER.COMPLETED });
       yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: false });
@@ -1761,7 +1767,7 @@ it.effect(
           title: "A stranger's section",
         });
 
-        const automation = yield* createAutomation(stranger.userId, {
+        const automation = yield* createAutomation(yield* memberDb(stranger.userId), {
           organizationId: elsewhere,
           name: "A stranger's automation",
           trigger: WEEKLY,
@@ -1805,15 +1811,15 @@ it.effect(
         );
 
         const kept = yield* rememberMemory(
+          yield* memberDb(stranger.userId),
           elsewhere,
-          stranger.userId,
           "A stranger's convention.",
           undefined,
         );
 
         assert.ok("memory" in kept);
         yield* setRunActions(
-          elsewhere,
+          yield* workspaceDb(stranger.userId, elsewhere, WORKSPACE_ROLE.OWNER),
           "acme/relay",
           [{ label: "A stranger's action", command: "pnpm dev" }],
           yield* DateTime.nowAsDate,
@@ -1983,10 +1989,10 @@ it.effect(
           sections: yield* listTaskSections(yield* memberDb(stranger.userId)),
           agent: yield* readAgent(stranger.userId, agentId),
           threads: yield* readDescriptionCommentThreads(yield* memberDb(stranger.userId), taskId),
-          memories: yield* listMemories(rows.elsewhere),
-          ownMemories: yield* listMemories(rows.own),
-          automation: yield* readAutomation(stranger.userId, automationId),
-          runs: yield* listAutomationRuns(stranger.userId, automationId),
+          memories: yield* listMemories(yield* memberDb(stranger.userId), rows.elsewhere),
+          ownMemories: yield* listMemories(yield* memberDb(member.userId), rows.own),
+          automation: yield* readAutomation(yield* memberDb(stranger.userId), automationId),
+          runs: yield* listAutomationRuns(yield* memberDb(stranger.userId), automationId),
           runActions: yield* readRunActions(rows.elsewhere, "acme/relay"),
         };
       }).pipe(Effect.provide(services));
@@ -2254,7 +2260,11 @@ it.effect(
         });
 
       const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
-      const handed = openWorkspaceEnvironment(ring, workspaceId).pipe(Effect.provide(services));
+
+      const handed = openWorkspaceEnvironmentNamingSecrets(ring, workspaceId).pipe(
+        Effect.map((opened) => opened.environment),
+        Effect.provide(services),
+      );
 
       const asOwner = yield* callerAs(owner.cookie);
       const asPlain = yield* callerAs(plain.cookie);

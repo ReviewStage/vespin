@@ -21,9 +21,10 @@ import {
   type MessageSearchSort,
   messageSearchAsked,
 } from "@repo/features/message-search-query";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { taskKey } from "@repo/features/workspace-key";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   CHIP_POPOVER_LOOK,
   CHOICE_BAR_LOOK,
@@ -34,7 +35,6 @@ import {
   CollectionPage,
   type CollectionState,
   ContextLines,
-  commandKeyshortcuts,
   DateRangeChip,
   type DateRangePreset,
   EmptyState,
@@ -50,17 +50,16 @@ import {
   Shortcut,
   SKELETON_KIND,
   Skeleton,
-  Time,
   Toolbar,
   useMinute,
   usePageScroll,
 } from "@repo/ui";
-import { memberActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements, VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memberActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -97,6 +96,7 @@ import {
 import { useMessageSearch } from "../tasks/use-message-search.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useManagerChoices } from "../tasks/workspace-managers.js";
+import { Time } from "../time.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { PhoneHead } from "./phone-head.js";
 
@@ -277,6 +277,7 @@ function FromChip({
         rows: picks.rows,
         value: chipValue(chips.from, chips.fromPick, picks.filters),
         placeholder: WORDS.FROM,
+        search: ROW_SEARCH,
         noMatch: WORDS.NO_MATCH,
         onPick: (id) => onTyped(withMessageSearchFrom(typed, picks.filters.get(id))),
       }}
@@ -377,6 +378,7 @@ function InChip({
         rows: picks.rows,
         value: chipValue(chips.in, chips.inPick, picks.filters),
         placeholder: WORDS.IN,
+        search: ROW_SEARCH,
         noMatch: WORDS.NO_MATCH,
         onPick: (id) => onTyped(withMessageSearchIn(typed, picks.filters.get(id))),
       }}
@@ -444,8 +446,8 @@ function SearchFilters({
         label={WORDS.FIELD}
         value={typed}
         placeholder={WORDS.PLACEHOLDER}
-        keyShortcuts={commandKeyshortcuts(APP_COMMAND.FIND)}
-        shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.FIND].chord} />}
+        keyShortcuts={commandKeys(APP_COMMAND.FIND).aria}
+        shortcut={<Shortcut keys={commandKeys(APP_COMMAND.FIND)} />}
         onChange={onTyped}
         onClear={() => onTyped("")}
       />

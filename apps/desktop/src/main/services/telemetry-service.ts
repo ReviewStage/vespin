@@ -476,11 +476,8 @@ interface TelemetryServiceDependencies {
 export function createTelemetryService(
   dependencies: TelemetryServiceDependencies,
 ): TelemetryService {
-  const { config } = dependencies;
+  const { config, recordEvent: recordProductEvent } = dependencies;
   const feedbackDelivery = feedbackDeliveryFromEnvironment();
-
-  const recordProductEvent: RecordProductEvent = (name, properties) =>
-    dependencies.recordEvent(name, properties);
 
   const sampling = Scope.makeUnsafe();
 

@@ -1,7 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { accountChaptersProvider } from "@repo/database/models/account-store";
-import { type Agent, hasRepository } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  hasRepository,
+  readVisibleAgentWorkspace,
+} from "@repo/database/models/agent-store";
 import {
   CHAPTER_CLAIM_OUTCOME,
   CHAPTER_GENERATION_STALE_MS,
@@ -60,7 +64,6 @@ import {
   pullRequestFiles,
 } from "../github/pull-requests.js";
 import { reachedByNumber, reachedRepository } from "../github/repository-pull-request.js";
-import { agentWorkspace } from "../github/workspace-repository.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -91,8 +94,8 @@ type ChaptersServices =
   | GitHubApp
   | HttpClient.HttpClient;
 
-const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, id: string) {
-  const { agent } = yield* reachedAgentById(userId, id);
+const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (db: MemberDatabase, id: string) {
+  const { agent } = yield* reachedAgentById(db, id);
 
   return agent;
 });
@@ -118,7 +121,7 @@ const subjectOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   named: string | undefined,
 ): Effect.fn.Return<Option.Option<ChaptersSubject>, HostedRefusal, ChaptersServices> {
-  const number = yield* pullRequestNumberOf(named === undefined ? [] : [named]);
+  const number = yield* pullRequestNumberOf(named);
   const asked = yield* askedPullRequest(userId, agent, number);
 
   if (asked === null || !hasRepository(agent)) return Option.none();
@@ -126,7 +129,7 @@ const subjectOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { bearer, workspace, found } = yield* githubReadRefusal(
     Effect.gen(function* () {
       const { bearer } = yield* agentPullRequestReach(userId, agent);
-      const workspace = yield* agentWorkspace(userId, agent);
+      const workspace = yield* readVisibleAgentWorkspace(userId, agent.id);
       const found = yield* pullRequestByNumber(bearer, agent.repository, asked.number);
 
       return { bearer, workspace, found };
@@ -150,7 +153,10 @@ export const keptUnder = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (!hasRepository(agent)) return Option.none();
 
   const workspace = yield* githubReadRefusal(
-    Effect.andThen(agentPullRequestReach(userId, agent), agentWorkspace(userId, agent)),
+    Effect.andThen(
+      agentPullRequestReach(userId, agent),
+      readVisibleAgentWorkspace(userId, agent.id),
+    ),
   );
 
   if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
@@ -231,7 +237,9 @@ const generatingNow = /* @__PURE__ */ Effect.fnUntraced(function* (
 const ownKeysFor = (userId: string, workspaceId: string, named: ModelApiProvider | undefined) =>
   Effect.gen(function* () {
     const environment = yield* HostedEnvironment;
-    const preferred = named ?? (yield* hostedStoreOrUnavailable(accountChaptersProvider(userId)));
+
+    const preferred =
+      named ?? (yield* hostedStoreOrUnavailable(accountChaptersProvider(yield* memberDb(userId))));
 
     return yield* hostedStoreOrUnavailable(ownKeysOf(userId, workspaceId, preferred, environment));
   });
@@ -288,20 +296,6 @@ const modelOf = (
           generator: generatorOf(keys),
         };
   });
-
-const agentChaptersAdmission = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  agent: Agent,
-) {
-  const [kept, generator] = yield* Effect.all(
-    [keptUnder(userId, agent), generatorFor(userId, agent.organizationId)],
-    {
-      concurrency: "unbounded",
-    },
-  );
-
-  return { kept, generator };
-});
 
 interface GenerationCounts {
   readonly outcome: (typeof SERVER_CHAPTERS_OUTCOME)[keyof typeof SERVER_CHAPTERS_OUTCOME];
@@ -462,7 +456,11 @@ export const agentChaptersRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const asked = number ?? (yield* askedPullRequest(db.userId, agent, undefined))?.number;
 
   if (asked === undefined) return { pullRequest: null };
-  const { kept, generator } = yield* agentChaptersAdmission(db.userId, agent);
+
+  const [kept, generator] = yield* Effect.all(
+    [keptUnder(db.userId, agent), generatorFor(db.userId, agent.organizationId)],
+    { concurrency: "unbounded" },
+  );
 
   if (Option.isNone(kept)) return { pullRequest: null };
 
@@ -523,23 +521,20 @@ export function pullRequestChaptersProcedures(seams: PullRequestChaptersProcedur
   const signedIn = hosted.pullRequestChapters.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    read: handle(hostedOperations["pullRequestChapters.read"], function* ({ input, userId, db }) {
-      const agent = yield* reachedAgent(userId, input.id);
-      const number = yield* pullRequestNumberOf([input.number]);
+    read: handle(hostedOperations["pullRequestChapters.read"], function* ({ input, db }) {
+      const agent = yield* reachedAgent(db, input.id);
+      const number = yield* pullRequestNumberOf(input.number);
 
       if (number === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
       return yield* agentChaptersRead(db, agent, number);
     }),
 
-    generate: handle(
-      hostedOperations["pullRequestChapters.generate"],
-      function* ({ input, userId, db }) {
-        const agent = yield* reachedAgent(userId, input.params.id);
+    generate: handle(hostedOperations["pullRequestChapters.generate"], function* ({ input, db }) {
+      const agent = yield* reachedAgent(db, input.params.id);
 
-        return yield* agentChaptersGenerate(seams, db, agent, input.query?.number, undefined);
-      },
-    ),
+      return yield* agentChaptersGenerate(seams, db, agent, input.query?.number, undefined);
+    }),
 
     repositoryRead: handle(
       hostedOperations["pullRequestChapters.repositoryRead"],

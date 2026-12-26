@@ -1,3 +1,4 @@
+import { ownCommentThreads } from "@repo/features/description-comment-live";
 import { COMMENT_NOTE, commentRefusalNote } from "@repo/features/description-comment-notes";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -24,7 +25,6 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { windowRows } from "@repo/host/read-window";
 import { STATUS_TONE } from "@repo/ui";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
@@ -40,6 +40,7 @@ import {
 } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
+import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { useRecountMediaComment } from "./media-comment-counts.js";
 
 const UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;
@@ -61,34 +62,14 @@ interface DrawnComments {
   readonly retry: () => void;
 }
 
-function oldestFirst(left: StoredThread, right: StoredThread): number {
-  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
-
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-}
-
-function ownsThread(subject: CommentSubject, row: StoredThread): boolean {
-  if (subject.pageId === undefined && subject.mediaId !== undefined) {
-    return row.page === undefined && row.media?.id === subject.mediaId;
-  }
-
-  return (
-    row.taskId === subject.taskId &&
-    row.page?.id === subject.pageId &&
-    row.media?.id === subject.mediaId
-  );
-}
-
 function storedThreads(
   rows: readonly StoredThread[],
   subject: CommentSubject | undefined,
 ): readonly DescriptionCommentThread[] | undefined {
   if (subject === undefined) return undefined;
-  const own = rows.filter((row) => ownsThread(subject, row));
+  const own = ownCommentThreads(rows, subject);
 
-  if (own.length === 0) return undefined;
-
-  return [...own].sort(oldestFirst).map(({ taskId: _taskId, ...thread }) => thread);
+  return own.length === 0 ? undefined : own;
 }
 
 function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {

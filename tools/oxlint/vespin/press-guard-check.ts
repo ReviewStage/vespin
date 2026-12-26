@@ -1,8 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import plugin from "./index.ts";
+import { gitFiles, UNTRACKED_TOO } from "./shared/git-files.ts";
 import {
   configProblems,
   ignoredFiles,
@@ -20,17 +20,9 @@ const UNLINTED_ROOTS = [
 ] as const;
 
 function lintedFiles(): readonly string[] {
-  const listed = spawnSync(
-    "git",
-    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { cwd: REPOSITORY_ROOT, encoding: "utf8" },
+  return gitFiles(REPOSITORY_ROOT, UNTRACKED_TOO).filter(
+    (file) => LINTED_SOURCE.test(file) && !UNLINTED_ROOTS.some((root) => file.startsWith(root)),
   );
-  if (listed.status !== 0) throw new Error(`git ls-files failed:\n${listed.stderr}`);
-  return listed.stdout
-    .split("\0")
-    .filter(
-      (file) => LINTED_SOURCE.test(file) && !UNLINTED_ROOTS.some((root) => file.startsWith(root)),
-    );
 }
 
 const config: unknown = JSON.parse(

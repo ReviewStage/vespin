@@ -62,6 +62,8 @@ export interface TriggerSource<R> {
 
 const SUMMARY_MAX_BYTES = 4096;
 
+const SUMMARY_VALUE_CHARS = 512;
+
 const SUMMARY_CUT = "\n…";
 
 interface HmacTimestamp {
@@ -162,6 +164,19 @@ export function hmacVerifier(signature: HmacSignature) {
 
     return holds ? viewer : undefined;
   };
+}
+
+export function present(value: string | number | null | undefined): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  const text = String(value).trim();
+
+  return text.length === 0 ? undefined : text;
+}
+
+export function field(label: string, value: string | number | null | undefined): readonly string[] {
+  const text = present(value);
+
+  return text === undefined ? [] : [`${label}: ${text.slice(0, SUMMARY_VALUE_CHARS)}`];
 }
 
 export function boundedSummary(lines: readonly string[]): string {

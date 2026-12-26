@@ -27,11 +27,11 @@ import {
   Tooltip,
   usePlaceKept,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { RotateCcwIcon } from "@repo/ui/icons";
 import { MARKDOWN_CLASS, markdownClass } from "@repo/ui/markdown-class";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { useRef, useState } from "react";
+import type { Actor } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
 import type { MenuEntry } from "../desktop/action-menu.js";

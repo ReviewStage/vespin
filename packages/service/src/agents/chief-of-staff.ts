@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -50,7 +51,6 @@ import { chiefOfStaffRoundArmed } from "./chief-of-staff-round-clock.js";
 import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 
 const MAKE_RETRY = {
   TIMES: 3,
@@ -116,7 +116,10 @@ function madeOn(
 
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
-    const preferences = yield* readMemberPreferences(membership.userId, membership.workspaceId);
+    const preferences = yield* readMemberPreferences(
+      yield* memberDb(membership.userId),
+      membership.workspaceId,
+    );
 
     if (
       preferences?.preferences.setupFinished !== true &&
@@ -146,7 +149,7 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   );
 
 const checkInZone = (userId: string, now: Date) =>
-  Effect.map(readAccountTimeZone(userId), (stored) =>
+  Effect.map(Effect.flatMap(memberDb(userId), readAccountTimeZone), (stored) =>
     Option.match(stored, {
       onNone: () => CHECK_IN.FALLBACK_ZONE,
       onSome: (timezone) =>
@@ -165,7 +168,9 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
   const timezone = yield* checkInZone(userId, now);
   const trigger = { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: CHECK_IN.CRON, timezone };
 
-  const made = yield* createAutomationCommitted(userId, {
+  const db = yield* memberDb(userId);
+
+  const made = yield* createAutomationCommitted(db, {
     organizationId: workspaceId,
     repositories: [],
     name: CHECK_IN.NAME,
@@ -190,7 +195,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
         Effect.logWarning(
           `Chief of Staff's check-in paused, its schedule not kept: ${failure.code ?? "unreachable"}`,
         ),
-        updateAutomationCommitted(userId, automation.id, { enabled: false, nextRunAt: null }),
+        updateAutomationCommitted(db, automation.id, { enabled: false, nextRunAt: null }),
       ),
     ),
   );
@@ -211,7 +216,7 @@ export function chiefOfStaffEnsured(
             catchAllButInterrupt(checkInMade(membership, made.value), (cause) =>
               Effect.logWarning(`Chief of Staff's check-in not made: ${causeKind(cause)}`),
             ).pipe(Effect.andThen(chiefOfStaffRoundArmed(userId, made.value))),
-            introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
+            introduceMadeManager(routedSessions(userId), made.value, userId),
           ),
     ),
     (cause) => Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),

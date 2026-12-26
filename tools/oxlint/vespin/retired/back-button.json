@@ -8,7 +8,7 @@
         "packages/panel/src/tasks/attachment-viewer.tsx",
         "packages/panel/src/tasks/cloud-browser-pane.tsx",
         "packages/ui/src/components/back-button/",
-        "packages/ui/src/components/landing/landing-desktop.tsx",
+        "apps/web/src/landing/landing-desktop.tsx",
         "packages/ui/src/icons/lucide-glyphs.tsx"
       ]
     }
@@ -21,6 +21,7 @@
         "apps/catalog/src/examples/keep-focus.tsx",
         "apps/catalog/src/examples/pane-bars.tsx",
         "apps/catalog/src/examples/press-shortcuts.tsx",
+        "apps/web/src/landing/landing-desktop.tsx",
         "packages/panel/src/desktop/desktop-sidebar.tsx",
         "packages/panel/src/desktop/row-moves.tsx",
         "packages/panel/src/tasks/agent-chapters-tab.tsx",
@@ -33,8 +34,7 @@
       "names": ["BackIcon", "ArrowLeftIcon"],
       "allow": [
         "packages/ui/src/components/calendar/",
-        "packages/ui/src/components/date-range-picker/",
-        "packages/ui/src/components/landing/landing-desktop.tsx"
+        "packages/ui/src/components/date-range-picker/"
       ]
     },
     {

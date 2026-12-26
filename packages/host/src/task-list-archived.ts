@@ -8,6 +8,7 @@ import {
   listedAgentOf,
 } from "@repo/features/task-list-live";
 import type { ListedPullRequest } from "@repo/features/task-wire";
+import { Order } from "effect";
 import { heldOrder, mergedInOrder } from "./held-order.js";
 import type { AgentRow } from "./task-list-rows.js";
 
@@ -34,9 +35,7 @@ function firstStarted(
   a: { readonly id: string; readonly createdAt: number },
   b: { readonly id: string; readonly createdAt: number },
 ): number {
-  if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
-
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  return a.createdAt - b.createdAt || Order.String(a.id, b.id);
 }
 
 function heldFirstStarted(one: HeldAgent, other: HeldAgent): number {

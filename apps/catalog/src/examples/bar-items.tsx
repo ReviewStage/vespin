@@ -17,7 +17,6 @@ type Place = (typeof PLACE)[keyof typeof PLACE];
 
 function Bar(): React.JSX.Element {
   const [place, setPlace] = useState<Place>(PLACE.INBOX);
-  const [open, setOpen] = useState(false);
 
   return (
     <nav aria-label="Places" style={{ display: "flex", maxWidth: 360 }}>
@@ -36,9 +35,6 @@ function Bar(): React.JSX.Element {
         onPress={() => setPlace(PLACE.TASKS)}
       >
         Tasks
-      </BarItem>
-      <BarItem icon={<EllipsisIcon />} expanded={open} onPress={() => setOpen(!open)}>
-        More
       </BarItem>
     </nav>
   );
@@ -82,7 +78,7 @@ function BarItemsExample(): React.JSX.Element {
     <>
       <CatalogSection
         id="bar-item-places"
-        title="Places in a bar, one shown, two counting what waits (128 is drawn 99+), More opening a drawer"
+        title="Places in a bar, one shown, two counting what waits (128 is drawn 99+)"
       >
         <Bar />
       </CatalogSection>

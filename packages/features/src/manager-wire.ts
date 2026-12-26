@@ -1,42 +1,5 @@
-import { Schema as EffectSchema } from "effect";
-import { AGENT_BOUNDS, agentRunsOnRequestSchema, managerInstructionsSchema } from "./agent-wire.js";
-import { githubRepositoryFullNameSchema } from "./link-grammar.js";
-import { managerFacePickSchema } from "./manager-face.js";
-import { chosenIdSchema, wireUuidSchema } from "./service-wire.js";
-import { taskAssigneeIdSchema, workspaceIdSchema } from "./task-wire.js";
-import { trimmedText } from "./text-schema.js";
-
-export const MANAGER_BOUNDS = {
-  MAX_REPOSITORIES: 10,
-  MAX_MEMBERS: 100,
-} as const;
-
-export const managerCreateRequestSchema = EffectSchema.Struct({
-  id: EffectSchema.optionalKey(chosenIdSchema),
-  idempotencyKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-  workspaceId: workspaceIdSchema,
-  name: trimmedText(AGENT_BOUNDS.MAX_TITLE_CHARS),
-  repositories: EffectSchema.optionalKey(
-    EffectSchema.Array(githubRepositoryFullNameSchema).check(
-      EffectSchema.isMaxLength(MANAGER_BOUNDS.MAX_REPOSITORIES),
-      EffectSchema.isUnique(),
-    ),
-  ),
-  runsOn: agentRunsOnRequestSchema,
-  model: trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS),
-  effort: trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS),
-  face: EffectSchema.optionalKey(managerFacePickSchema),
-  instructions: EffectSchema.optionalKey(managerInstructionsSchema),
-  proposal: EffectSchema.optionalKey(wireUuidSchema),
-  privateTo: EffectSchema.optionalKey(
-    EffectSchema.Array(taskAssigneeIdSchema).check(
-      EffectSchema.isMaxLength(MANAGER_BOUNDS.MAX_MEMBERS),
-      EffectSchema.isUnique(),
-    ),
-  ),
-});
-
-export type ManagerCreateRequest = typeof managerCreateRequestSchema.Type;
-
-export const MANAGER_CREATE_BODY_BYTES =
-  6 * (4_096 + 200 * MANAGER_BOUNDS.MAX_MEMBERS + AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS);
+export {
+  MANAGER_BOUNDS,
+  type ManagerCreateRequest,
+  managerCreateRequestSchema,
+} from "@repo/wire/agents";

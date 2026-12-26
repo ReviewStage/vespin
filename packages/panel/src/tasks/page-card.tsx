@@ -1,10 +1,10 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { agentPlace } from "@repo/features/link-grammar";
 import type { PageLine, PagePlace, PageShower } from "@repo/features/page-wire";
-import { HoverCard, HoverCardHead, HoverCardSkeleton, PageThumb, Time, useMinute } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
+import { HoverCard, HoverCardHead, HoverCardSkeleton, PageThumb, useMinute } from "@repo/ui";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useRef } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { PROVENANCE_VERB, ProvenanceRow } from "../actor-ref.js";
 import { appPlatform } from "../app-platform.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -13,6 +13,7 @@ import {
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { agentActor } from "./agent-model.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
@@ -67,12 +68,7 @@ function useShowerDoor(shower: Actor | undefined): (() => void) | undefined {
 
   if (agentId === undefined) return undefined;
 
-  return () =>
-    openPlace({
-      kind: LINK_DESTINATION.AGENT,
-      ...(taskId === undefined ? undefined : { taskId: taskId }),
-      agentId,
-    });
+  return () => openPlace(agentPlace(agentId, taskId));
 }
 
 export function PageCard({ place, page }: CardPage): React.JSX.Element {

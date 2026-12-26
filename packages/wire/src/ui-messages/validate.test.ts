@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ToolSet, tool } from "ai";
-import { Result } from "effect";
 import { test } from "vitest";
 import { z } from "zod";
 import {
@@ -15,11 +14,7 @@ import {
 } from "../index.js";
 import { runTest } from "../testing/index.js";
 import { TOOL_PART_STATE } from "./tool-parts.js";
-import {
-  readStoredUIMessages,
-  readStoredUIMessagesEither,
-  UNREGISTERED_TOOL_PART,
-} from "./validate.js";
+import { readStoredUIMessages, UNREGISTERED_TOOL_PART } from "./validate.js";
 
 const FIXTURE_DIRECTORY = path.join(
   fileURLToPath(import.meta.url),
@@ -83,13 +78,6 @@ test("a stored-row read drops a tool part naming a tool the registry has retired
   );
 
   assert.deepEqual(readMixed, { ok: true, value: [reply] });
-
-  const either = await runTest(
-    readStoredUIMessagesEither([mixed], TOOLS, UNREGISTERED_TOOL_PART.DROP),
-  );
-
-  assert.ok(Result.isSuccess(either));
-  assert.deepEqual(either.success, [reply]);
 });
 
 test("a stored-row read holds a row to the structure and the registry's names, not to each tool's schemas, which the write door holds it to", async () => {

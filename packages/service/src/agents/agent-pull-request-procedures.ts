@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
@@ -89,17 +90,14 @@ export interface AgentPullRequestProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-const numberNamed = (number: string | undefined) =>
-  pullRequestNumberOf(number === undefined ? [] : [number]);
-
 const reachedAndAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
   named: string | undefined,
 ) {
-  const { agent } = yield* reachedAgentById(userId, id);
-  const number = yield* numberNamed(named);
-  const { pullRequest } = yield* askedPublished(userId, agent, number);
+  const { agent } = yield* reachedAgentById(db, id);
+  const number = yield* pullRequestNumberOf(named);
+  const { pullRequest } = yield* askedPublished(db.userId, agent, number);
 
   return { agent, pullRequest };
 });
@@ -344,6 +342,10 @@ export function actionWrite(
   request: PullRequestActionRequest,
 ): (pullRequest: MemberPullRequest) => Effect.Effect<void, GitHubWriteFailure> {
   return ({ bearer, repository, number }) => {
+    if (request.action === PULL_REQUEST_ACTION.MERGE && request.bypass === true) {
+      return mergePullRequestPastRules(bearer, repository, number, request.method, request.headSha);
+    }
+
     switch (request.action) {
       case PULL_REQUEST_ACTION.REQUEST_REVIEW:
       case PULL_REQUEST_ACTION.REMOVE_REVIEW_REQUEST:
@@ -362,20 +364,6 @@ export function actionWrite(
           number,
           request.label,
           request.action === PULL_REQUEST_ACTION.ADD_LABEL,
-        );
-      case PULL_REQUEST_ACTION.MERGE:
-        if (request.bypass === true) {
-          return mergePullRequestPastRules(
-            bearer,
-            repository,
-            number,
-            request.method,
-            request.headSha,
-          );
-        }
-
-        return Effect.flatMap(pullRequestNodeId(bearer, repository, number), (id) =>
-          writeOf(request, bearer, id),
         );
       default:
         return Effect.flatMap(pullRequestNodeId(bearer, repository, number), (id) =>
@@ -469,44 +457,44 @@ export function agentPullRequestProcedures(seams: AgentPullRequestProcedureSeams
   return signedIn.router({
     pullRequest: handle(
       hostedOperations["agentPullRequests.pullRequest"],
-      function* ({ input, userId }) {
-        const { agent } = yield* reachedAgentById(userId, input.id);
-        const number = yield* numberNamed(input.number);
+      function* ({ input, userId, db }) {
+        const { agent } = yield* reachedAgentById(db, input.id);
+        const number = yield* pullRequestNumberOf(input.number);
 
         return yield* askedPublished(userId, agent, number);
       },
     ),
-    action: handle(hostedOperations["agentPullRequests.action"], function* ({ input, userId }) {
-      const { agent } = yield* reachedAgentById(userId, input.params.id);
-      const number = yield* numberNamed(input.query?.number);
+    action: handle(hostedOperations["agentPullRequests.action"], function* ({ input, userId, db }) {
+      const { agent } = yield* reachedAgentById(db, input.params.id);
+      const number = yield* pullRequestNumberOf(input.query?.number);
 
       return yield* agentPullRequestAction(userId, agent, number, input.body);
     }),
-    viewed: handle(hostedOperations["agentPullRequests.viewed"], function* ({ input, userId }) {
-      const { agent, pullRequest } = yield* reachedAndAsked(userId, input.id, input.number);
+    viewed: handle(hostedOperations["agentPullRequests.viewed"], function* ({ input, userId, db }) {
+      const { agent, pullRequest } = yield* reachedAndAsked(db, input.id, input.number);
 
       return yield* viewedOfAgent(userId, agent, pullRequest);
     }),
     overviewPullRequest: handle(
       hostedOperations["agentPullRequests.overviewPullRequest"],
-      function* ({ input, userId }) {
-        const { agent, pullRequest } = yield* reachedAndAsked(userId, input.id, input.number);
+      function* ({ input, userId, db }) {
+        const { agent, pullRequest } = yield* reachedAndAsked(db, input.id, input.number);
 
         return yield* overviewPart(agent, pullRequest, userId, overviewPullRequestRead);
       },
     ),
     overviewChecks: handle(
       hostedOperations["agentPullRequests.overviewChecks"],
-      function* ({ input, userId }) {
-        const { agent, pullRequest } = yield* reachedAndAsked(userId, input.id, input.number);
+      function* ({ input, userId, db }) {
+        const { agent, pullRequest } = yield* reachedAndAsked(db, input.id, input.number);
 
         return yield* overviewPart(agent, pullRequest, userId, overviewChecksRead);
       },
     ),
     overviewConversation: handle(
       hostedOperations["agentPullRequests.overviewConversation"],
-      function* ({ input, userId }) {
-        const { agent, pullRequest } = yield* reachedAndAsked(userId, input.id, input.number);
+      function* ({ input, userId, db }) {
+        const { agent, pullRequest } = yield* reachedAndAsked(db, input.id, input.number);
 
         return yield* overviewPart(agent, pullRequest, userId, overviewConversationRead);
       },

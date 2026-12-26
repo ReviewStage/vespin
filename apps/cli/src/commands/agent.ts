@@ -17,6 +17,7 @@ import {
   type AgentSummary,
   type AgentTranscriptMessage,
   agentStartRequestOnWire,
+  closedToSome,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { CLI_EXIT, cliExitOfAgentStatus } from "@repo/features/cli-exit";
@@ -33,7 +34,7 @@ import { Duration, Effect, Option, Ref, Result, Schedule } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { agentArgument, taskArgument } from "../flags.js";
 import { checkoutFromOrigin, originHasBranch, originRepository, treeIsClean } from "../git.js";
-import { answer, CommandFailed, columns, note, readInput, streamLines } from "../output.js";
+import { answer, CommandFailed, columns, note, readInput, streamLines, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
 import { chatCommand } from "./agent-chat.js";
@@ -79,9 +80,7 @@ function continuedLines(sourceId: string, forked: boolean, agent: AgentSummary):
 function admittedStart(choice: AgentStartChoice | AgentContinueChoice, words: string) {
   const admitted = agentStartRequestOnWire({ idempotencyKey: crypto.randomUUID(), ...choice });
 
-  return Result.isFailure(admitted)
-    ? Effect.fail(new CommandFailed({ exit: CLI_EXIT.USAGE, message: words }))
-    : Effect.succeed(admitted.success);
+  return Result.isFailure(admitted) ? Effect.fail(usage(words)) : Effect.succeed(admitted.success);
 }
 
 export function startAgent(taskId: string, choice: AgentStartChoice) {
@@ -125,10 +124,7 @@ function continueAgent(choice: AgentContinueChoice) {
 export function runsOnOf(cloud: boolean, on: Option.Option<string>) {
   return Effect.gen(function* () {
     if (cloud && Option.isSome(on)) {
-      return yield* new CommandFailed({
-        exit: CLI_EXIT.USAGE,
-        message: "Name one place to run: --cloud or --on <device>.",
-      });
+      return yield* usage("Name one place to run: --cloud or --on <device>.");
     }
 
     if (cloud) return { machine: AGENT_MACHINE.VERCEL } satisfies AgentRunsOnRequest;
@@ -148,13 +144,12 @@ export function runsOnOf(cloud: boolean, on: Option.Option<string>) {
       return { machine: AGENT_MACHINE.DEVICE, deviceId: host.id } satisfies AgentRunsOnRequest;
     }
 
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: [
+    return yield* usage(
+      [
         `${named} is none of your devices. Name one by its name or its id:`,
         ...hosts.map((each) => `  ${each.id}  ${each.name}`),
       ].join("\n"),
-    });
+    );
   });
 }
 
@@ -195,10 +190,9 @@ function printWholeCall(agentId: string, worker: string | undefined, callId: str
     const place = transcriptCallPlace(messages, callId);
 
     if (place === undefined) {
-      return yield* new CommandFailed({
-        exit: CLI_EXIT.USAGE,
-        message: `No call ${callId} in that transcript; agent logs --json names each call's toolCallId.`,
-      });
+      return yield* usage(
+        `No call ${callId} in that transcript; agent logs --json names each call's toolCallId.`,
+      );
     }
 
     const at = { id: agentId, message: place.messageId, index: String(place.index) };
@@ -407,17 +401,11 @@ function startFlagsOf(flags: {
 }) {
   return Effect.gen(function* () {
     if (flags.follow && flags.wait) {
-      return yield* new CommandFailed({
-        exit: CLI_EXIT.USAGE,
-        message: "Name one of --follow and --wait.",
-      });
+      return yield* usage("Name one of --follow and --wait.");
     }
 
     if (Option.isSome(flags.model) !== Option.isSome(flags.effort)) {
-      return yield* new CommandFailed({
-        exit: CLI_EXIT.USAGE,
-        message: "Name --model and --effort together (vespin models lists them).",
-      });
+      return yield* usage("Name --model and --effort together (vespin models lists them).");
     }
 
     const runsOn = yield* runsOnOf(flags.cloud, flags.on);
@@ -596,7 +584,7 @@ const viewCommand = Command.make("view", { agent: agentArgument }, ({ agent: id 
         `${agent.title ?? agent.model}`,
         ...columns([
           ["Status", agent.status],
-          ...(agent.isPrivate === true ? [["Visibility", "private"]] : []),
+          ...(closedToSome(agent) ? [["Visibility", "private"]] : []),
           ["Model", `${agent.model} (${agent.effort})`],
           ["Repository", agent.repository ?? "none"],
           ["Sandbox branch", agent.branch ?? "none"],
@@ -654,10 +642,9 @@ const logsCommand = Command.make(
       const callId = Option.getOrUndefined(callFlag);
 
       if (follow && (worker !== undefined || callId !== undefined)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "--follow streams the agent's own turn; leave out --worker and --call.",
-        });
+        return yield* usage(
+          "--follow streams the agent's own turn; leave out --worker and --call.",
+        );
       }
 
       if (callId !== undefined) {
@@ -1219,10 +1206,7 @@ const shareCommand = Command.make(
   ({ agent: id, port, stop }) =>
     Effect.gen(function* () {
       if (stop && Option.isSome(port)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "Name a port to share, or --stop, not both.",
-        });
+        return yield* usage("Name a port to share, or --stop, not both.");
       }
 
       const { hosted } = yield* session;
@@ -1397,8 +1381,6 @@ interface AgentUpdateFlags {
   readonly reason: Option.Option<string>;
   readonly disabledServers: Option.Option<string>;
 }
-
-const usage = (message: string) => new CommandFailed({ exit: CLI_EXIT.USAGE, message });
 
 function agentChangeOf(flags: AgentUpdateFlags) {
   return Effect.gen(function* () {

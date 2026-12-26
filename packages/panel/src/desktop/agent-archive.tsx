@@ -9,15 +9,12 @@ import {
   type DialogQuestion,
   nextRowOrHead,
   STATUS_TONE,
-  useConfirmDialog,
 } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
-import { useRefusalToast } from "../settings/instant-writes.js";
+import { useConfirmAtOnce } from "../confirm-act.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useToast } from "../toast.js";
@@ -73,20 +70,10 @@ export function useAgentArchive(
   const press = useArchivePress(agents);
 
   const archiving = useMutation(agents.archiveAgent);
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_ARCHIVE, { agentId: agent.id });
 
-  const confirmAct = useConfirmAct(
-    archiving,
-    {
-      send: () => archiving.mutateAsync({ agentId: agent.id, archived: true, asked: true }),
-    },
-    { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: refusalToast },
-  );
-
-  const confirm = useConfirmDialog(
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_ARCHIVE, { agentId: agent.id }),
-    { surfaceOpen: shown },
+  const confirm = useConfirmAtOnce(
+    { send: () => archiving.mutateAsync({ agentId: agent.id, archived: true, asked: true }) },
+    { surface: FAILURE_SURFACE.AGENT_ARCHIVE, about: { agentId: agent.id }, surfaceOpen: shown },
   );
 
   const [reading, setReading] = useState(false);

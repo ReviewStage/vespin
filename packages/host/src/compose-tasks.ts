@@ -219,7 +219,7 @@ import { heldFetch, unfetched } from "./held-fetch.js";
 import {
   type HeldKeeping,
   type HeldKeptStore,
-  keptHeld,
+  keptAsIs,
   keptNested,
   keptWhile,
   NOT_STORED,
@@ -684,14 +684,12 @@ const KEPT_TASK_READS = { PAGES: 40 } as const;
 function keptPages(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<PageOwnerKey, readonly PageLine[]> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "taskPages",
     version: 1,
     entries: KEPT_TASK_READS.PAGES,
     keyOf: (owner: PageOwnerKey) => owner.id,
     schema: Schema.Array(pageLineSchema),
-    keptOf: (pages: readonly PageLine[]) => pages,
-    rowsOf: (pages): readonly PageLine[] => pages,
   });
 }
 
@@ -733,14 +731,12 @@ const KEPT_REPOSITORY_LISTS = 20;
 function keptRepositoryLists(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, GitHubRepositoriesAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "repositoryList",
     version: 1,
     entries: KEPT_REPOSITORY_LISTS,
     keyOf: (workspace: string) => workspace,
     schema: githubRepositoriesAnswerSchema,
-    keptOf: (answer: GitHubRepositoriesAnswer) => answer,
-    rowsOf: (answer): GitHubRepositoriesAnswer => answer,
   });
 }
 
@@ -3732,11 +3728,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         return end ?? (yield* settledRunRead(workspaceId, userId, collections));
       }),
-    TASKS_PERSON_PAGE: ({ workspaceId, personId }) =>
-      Effect.map(
-        readPersonPage(workspaceId, personId),
-        (read) => read ?? { failure: TASK_CALL_FAILURE.UNANSWERED },
-      ),
     TASKS_REVISIONS: ({ taskId, before }) =>
       Effect.gen(function* () {
         if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };

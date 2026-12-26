@@ -147,7 +147,7 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     beginSignIn: (provider) => session.beginSignIn(provider),
     signInAgain: (provider) => session.signInAgain(provider),
     cancelSignIn: () => session.cancelSignIn(),
-    signOut: (options) => session.signOut(options),
+    signOut: () => session.signOut({ revokeRemote: true }),
     deleteEverywhere: () => session.deleteEverywhere(),
     refreshOnce: session.refreshOnce,
     token,

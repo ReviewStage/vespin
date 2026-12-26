@@ -1,16 +1,18 @@
+import { besideOwn, readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   recordAgentSandboxBeat,
   releaseAgentSandboxBeat,
 } from "@repo/database/models/agent-sandbox-holds";
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { type Agent, hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { Sandbox, type SandboxRunning, type SandboxService, UP_STATUSES } from "@repo/sandbox";
+import { sameRepository } from "@repo/wire";
 import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { agentMember } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { recordedSandboxName } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
-import type { RepositoryCredential } from "./github-credential.js";
 import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import {
   COPY_HELD,
@@ -26,10 +28,11 @@ import {
   copyStalled,
   type RepositoryCopy,
 } from "./repository-copies.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { copyFailedMarkOf, ownFolderOf } from "./repository-folder.js";
+import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { sessionPlacedSandbox } from "./sandbox-placement.js";
-import { SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import { touchAgentSandbox } from "./sandbox-use.js";
+import { savedSetups } from "./worked-repositories.js";
 import {
   type ConnectedRepository,
   connectedRepositories,
@@ -50,31 +53,54 @@ const CHECKOUT_AWAITED = "checkout-awaited";
 
 const HELD_SCRIPT = [
   `for git in ${SANDBOX_PATH.WORKSPACE}/*/*/.git; do [ -d "$git" ] && dirname "$git"; done`,
-  `if [ -d ${SANDBOX_PATH.CHECKOUT} ] && [ ! -L ${SANDBOX_PATH.CHECKOUT} ] && [ ! -e ${SANDBOX_PATH.CHECKOUT}/.git ]; then echo ${CHECKOUT_AWAITED}; fi`,
+  `if [ -d "$1" ] && [ ! -L "$1" ] && [ ! -e "$1/.git" ]; then echo ${CHECKOUT_AWAITED}; fi`,
   "exit 0",
 ].join("\n");
 
-const CHECKOUT_FAILED_SCRIPT = [
-  `if [ -e ${SANDBOX_PATH.CHECKOUT}/.git ]; then exit 0; fi`,
-  `mkdir -p ${SANDBOX_PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}`,
-  `printf '%s\\n' "$1" > ${SANDBOX_PATH.WORKSPACE}/${SANDBOX_PATH.CHECKOUT_FAILED}`,
+const COPIES_FAILED_SCRIPT = [
+  'reason="$1"',
+  "shift",
+  'while [ "$#" -ge 2 ]; do',
+  '  if [ ! -e "$1/.git" ] && [ ! -e "$2" ]; then mkdir -p "$(dirname "$2")" && printf \'%s\\n\' "$reason" > "$2"; fi',
+  "  shift 2",
+  "done",
 ].join("\n");
 
-const checkoutFailedMarked = (api: SandboxService, place: SandboxRunning, reason: string) =>
-  api
-    .run(
-      place,
-      agentUserCommand({ command: "bash", args: ["-c", CHECKOUT_FAILED_SCRIPT, "failed", reason] }),
-    )
-    .pipe(
-      Effect.asVoid,
-      Effect.catch((failure) =>
-        Effect.logWarning(`an agent's failed checkout copy was not marked: ${failure._tag}`),
-      ),
-    );
+const copiesFailedMarked = (
+  api: SandboxService,
+  place: SandboxRunning,
+  folders: readonly string[],
+  reason: string,
+) =>
+  folders.length === 0
+    ? Effect.void
+    : api
+        .run(
+          place,
+          agentUserCommand({
+            command: "bash",
+            args: [
+              "-c",
+              COPIES_FAILED_SCRIPT,
+              "failed",
+              reason,
+              ...folders.flatMap((folder) => [folder, copyFailedMarkOf(folder)]),
+            ],
+          }),
+        )
+        .pipe(
+          Effect.asVoid,
+          Effect.catch((failure) =>
+            Effect.logWarning(`an agent's failed copies were not marked: ${failure._tag}`),
+          ),
+        );
 
-function checkoutFolderOf(path: string): string {
-  return path.slice(SANDBOX_PATH.WORKSPACE.length + 1);
+function landingFolderOf(copy: RepositoryCopy): string {
+  return `${SANDBOX_PATH.WORKSPACE}/${copy.checkout?.into ?? copy.folder}`;
+}
+
+function folderPathOf(fullName: string): string {
+  return `${SANDBOX_PATH.WORKSPACE}/${workspaceFolderOf(fullName)}`;
 }
 
 interface AgentCopyRepository extends RepositoryCopy {
@@ -96,7 +122,7 @@ export interface AgentCopy {
   readonly done: boolean;
 }
 
-const runningSandbox = (sessionId: string) =>
+export const runningSandbox = (sessionId: string) =>
   Effect.gen(function* () {
     const recorded = yield* recordedSandboxName(sessionId);
 
@@ -114,11 +140,11 @@ const runningSandbox = (sessionId: string) =>
     };
   });
 
-const heldIn = (api: SandboxService, place: SandboxRunning) =>
+const heldIn = (api: SandboxService, place: SandboxRunning, checkoutFolder: string) =>
   Effect.gen(function* () {
     const ran = yield* api.run(place, {
       command: "bash",
-      args: ["-c", HELD_SCRIPT],
+      args: ["-c", HELD_SCRIPT, "held", checkoutFolder],
     });
 
     const prefix = `${SANDBOX_PATH.WORKSPACE}/`;
@@ -132,11 +158,55 @@ const heldIn = (api: SandboxService, place: SandboxRunning) =>
     };
   });
 
-const credentialsKept = (
-  { api, place }: { readonly api: SandboxService; readonly place: SandboxRunning },
-  run: string,
-  credentials: readonly RepositoryCredential[],
-) => copyCredentialsWritten(api, place, run, credentials);
+const extrasMissing = (
+  userId: string,
+  agent: Agent,
+  held: { readonly folders: ReadonlySet<string> },
+  connected?: readonly ConnectedRepository[],
+) =>
+  Effect.gen(function* () {
+    const recorded = yield* readAgentRepositories(userId, agent.id);
+
+    const setUp = agent.kind === AGENT_KIND.MANAGER ? [] : yield* savedSetups(agent);
+
+    const beside = [
+      ...besideOwn(agent.repository, recorded),
+      ...setUp.filter(
+        ({ repository }) =>
+          !sameRepository(repository, agent.repository) &&
+          (connected?.some((each) => sameRepository(each.fullName, repository)) ?? true),
+      ),
+    ];
+
+    const folders = beside.map((each) => workspaceFolderOf(each.repository));
+
+    return [...new Set(folders)].filter((folder) => !held.folders.has(folder));
+  });
+
+const copiesNeverStarted = (agentId: string, userId: string, sessionId: string) =>
+  Effect.gen(function* () {
+    const agent = yield* readAgent(userId, agentId);
+    const opened = yield* runningSandbox(sessionId);
+
+    if (Option.isNone(agent) || opened === undefined) return;
+    const checkoutFolder = ownFolderOf(agent.value);
+    const held = yield* heldIn(opened.api, opened.place, checkoutFolder);
+    const extras = yield* extrasMissing(userId, agent.value, held);
+
+    yield* copiesFailedMarked(
+      opened.api,
+      opened.place,
+      [
+        ...(held.checkoutAwaited && hasRepository(agent.value) ? [checkoutFolder] : []),
+        ...extras.map((folder) => `${SANDBOX_PATH.WORKSPACE}/${folder}`),
+      ],
+      "the copy could not be started",
+    );
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an agent's unstarted copies were not marked: ${failure._tag}`),
+    ),
+  );
 
 const mintedFor = (workspaceId: string, repositories: readonly ConnectedRepository[]) =>
   Effect.map(credentialsOf(workspaceId, repositories), ({ reached, unreached }) => ({
@@ -186,18 +256,30 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   const { api, place } = opened;
   const workspaceId = agent.value.organizationId;
 
-  const [wanted, held] = yield* Effect.all(
-    [connectedRepositories({ workspaceId, userId }), heldIn(api, place)],
+  const checkoutFolder = ownFolderOf(agent.value);
+
+  const [wanted, held, repositories] = yield* Effect.all(
+    [
+      connectedRepositories({ workspaceId, userId }),
+      heldIn(api, place, checkoutFolder),
+      readAgentRepositories(userId, agentId),
+    ],
     { concurrency: "unbounded" },
   );
 
   const checkout = hasRepository(agent.value) ? agent.value : undefined;
-  const own = checkout === undefined ? undefined : workspaceFolderOf(checkout.repository);
+  const inPlace = wanted.find((each) => folderPathOf(each.fullName) === checkoutFolder);
 
-  const ownEntry =
-    checkout !== undefined && runsInCloudSandbox(checkout) && held.checkoutAwaited
-      ? { fullName: checkout.repository, member: agentMember(checkout) }
-      : undefined;
+  const ownEntry = !held.checkoutAwaited
+    ? undefined
+    : checkout === undefined
+      ? inPlace
+      : runsInCloudSandbox(checkout)
+        ? { fullName: checkout.repository, member: agentMember(checkout) }
+        : undefined;
+
+  const ownName = checkout?.repository ?? ownEntry?.fullName;
+  const own = ownName === undefined ? undefined : workspaceFolderOf(ownName);
 
   const ownCopied = ownEntry === undefined ? [] : [ownEntry];
 
@@ -210,7 +292,6 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     }),
   ];
 
-  if (missing.length === 0) return null;
   const { credentials, reached, unreached } = yield* mintedFor(workspaceId, missing);
 
   const ownReached = reached.find(({ each }) => each === ownEntry);
@@ -223,24 +304,28 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
       each === ownEntry || workspaceFolderOf(token.repository.fullName) !== ownFolder,
   );
 
+  const baseBranches = new Map(
+    repositories.map((each) => [workspaceFolderOf(each.repository), each.baseBranch]),
+  );
+
   const copies = distinct.map(({ each, token }): AgentCopyRepository => {
     const folder = workspaceFolderOf(token.repository.fullName);
     const { defaultBranch } = token.repository;
 
-    const into = each === ownEntry ? checkout : undefined;
+    const isOwn = each === ownEntry;
 
     return {
       folder,
       url: `https://github.com/${token.repository.fullName}.git`,
-      branch: into?.startBranch ?? defaultBranch,
+      branch: baseBranches.get(workspaceFolderOf(each.fullName)) ?? defaultBranch,
       fullName: each.fullName,
       member: each.member,
-      ...(into === undefined
+      ...(!isOwn
         ? undefined
         : {
             checkout: {
-              into: checkoutFolderOf(SANDBOX_PATH.CHECKOUT),
-              recordedAs: into.repository,
+              into: inWorkspace(checkoutFolder),
+              recordedAs: each.fullName,
               fallback: defaultBranch,
             },
           }),
@@ -257,12 +342,25 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   const ownUnreached = unreached.find(({ each }) => each === ownEntry);
 
   if (ownUnreached !== undefined) {
-    yield* checkoutFailedMarked(
+    yield* copiesFailedMarked(
       api,
       place,
+      [checkoutFolder],
       `the repository could not be reached: ${ownUnreached.why}`,
     );
   }
+
+  const copying = new Set(copies.map((each) => each.folder));
+  const extras = yield* extrasMissing(userId, agent.value, held, wanted);
+
+  yield* copiesFailedMarked(
+    api,
+    place,
+    extras
+      .filter((folder) => !copying.has(folder))
+      .map((folder) => `${SANDBOX_PATH.WORKSPACE}/${folder}`),
+    "the repository could not be reached",
+  );
 
   if (copies.length === 0) return null;
   const now = yield* DateTime.nowAsDate;
@@ -270,16 +368,19 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   yield* copiesStarted(api, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
     Effect.onError(() =>
       Effect.andThen(
-        credentialsKept(opened, run, []).pipe(
+        copyCredentialsWritten(opened.api, opened.place, run, []).pipe(
           Effect.catch((failure) =>
             Effect.logWarning(
               `an agent's unstarted repository copy kept its credentials: ${failure._tag}`,
             ),
           ),
         ),
-        ownEntry === undefined
-          ? Effect.void
-          : checkoutFailedMarked(api, place, "the copy could not be started"),
+        copiesFailedMarked(
+          api,
+          place,
+          copies.map(landingFolderOf),
+          "the copy could not be started",
+        ),
       ),
     ),
   );
@@ -323,7 +424,8 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
 
   const renewed = minted !== undefined && minted.unreached.length === 0;
 
-  if (renewed) yield* credentialsKept(opened, copy.run, minted.credentials);
+  if (renewed)
+    yield* copyCredentialsWritten(opened.api, opened.place, copy.run, minted.credentials);
 
   const progress = yield* copyProgress(api, place, copy.run);
   const recorded = new Set(copy.recorded);
@@ -358,16 +460,17 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
     yield* copiesCleared(api, place);
   }
 
-  const ownCopy = copy.copies.find((each) => each.checkout !== undefined);
-
-  const ownLanded = progress.outcomes.some(
-    (each) => each.folder === ownCopy?.folder && each.outcome === COPY_OUTCOME.LANDED,
+  const landed = new Set(
+    progress.outcomes
+      .filter((each) => each.outcome === COPY_OUTCOME.LANDED)
+      .map((each) => each.folder),
   );
 
-  if (ended && ownCopy !== undefined && !ownLanded) {
-    yield* checkoutFailedMarked(
+  if (ended) {
+    yield* copiesFailedMarked(
       api,
       place,
+      copy.copies.filter((each) => !landed.has(each.folder)).map(landingFolderOf),
       overran || stalled
         ? "the copy was stopped before it landed"
         : "the copy ended before it landed",
@@ -399,7 +502,7 @@ const copyCredentialsCleared = (copy: AgentCopy) =>
     const opened = yield* runningSandbox(copy.sessionId);
 
     if (opened !== undefined && opened.place.running === copy.running) {
-      yield* credentialsKept(opened, copy.run, []);
+      yield* copyCredentialsWritten(opened.api, opened.place, copy.run, []);
     }
   });
 
@@ -440,7 +543,12 @@ export const agentRepositoryCopyStarted = (agentId: string, userId: string, sess
       afterResponse(
         "an agent's repository copy",
         Effect.flatMap(copies.started(agentId, userId, sessionId), (runs) =>
-          runs ? Effect.void : copyLetGo(sessionId),
+          runs
+            ? Effect.void
+            : Effect.andThen(
+                copies.inBackground ? copiesNeverStarted(agentId, userId, sessionId) : Effect.void,
+                copyLetGo(sessionId),
+              ),
         ),
       ),
     ),

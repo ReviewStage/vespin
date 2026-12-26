@@ -14,13 +14,11 @@ import { useEffect } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { appReturnsModule } from "./app-returns-module.js";
 import { useHostCount } from "./host/host-provider.js";
-import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
+import { APP_BUILD } from "./installed-build.js";
 import { launchLoadWindowEnd } from "./launch-load.js";
 import { launchDelivered } from "./launch-phases.js";
 
 const RESUME_WINDOW_MS = 60_000;
-
-const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 interface Returning {
   readonly at: number;
@@ -79,7 +77,7 @@ export function useResumeLoadCount(): void {
         deliveries: productSessionCountBucket(launchDelivered() - done.deliveredBefore),
         away_seconds: productElapsedSeconds(done.awayMs),
         load_window: window,
-        ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
+        ...APP_BUILD,
       });
     };
 

@@ -10,11 +10,7 @@ import { markRunTaskDone } from "@repo/database/models/task-store";
 import { AGENT_STATUS, type AgentStatus } from "@repo/features/agent-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option } from "effect";
-import {
-  AUTOMATIC_ARCHIVE_REASON,
-  type AutomaticArchiveReason,
-  archivedUnmovedAgent,
-} from "../agents/agent-change.js";
+import { archivedUnmovedAgent } from "../agents/agent-change.js";
 import { statusOfStanding } from "../agents/coder-host/status.js";
 import { discardedOrLogged } from "../agents/device-discard.js";
 import { releasedAtNextSweep } from "../agents/session-sandboxes.js";
@@ -24,26 +20,7 @@ const ENDED_UNWELL: ReadonlySet<AgentStatus> = new Set([
   AGENT_STATUS.CANCELED,
 ]);
 
-type FinishedAgentRead = Pick<
-  ArchivableRunAgent,
-  | "userId"
-  | "agentId"
-  | "conversationId"
-  | "createdAt"
-  | "brief"
-  | "boot"
-  | "archivedAt"
-  | "conversationSeq"
->;
-
-interface FinishedAgentArchive<A extends FinishedAgentRead> {
-  readonly agent: A;
-  readonly status: AgentStatus;
-  readonly archived: boolean;
-  readonly discarded: boolean;
-}
-
-function finishedStatuses(agents: readonly FinishedAgentRead[], now: number) {
+function finishedStatuses(agents: readonly ArchivableRunAgent[], now: number) {
   return Effect.gen(function* () {
     const conversations = agents.map((agent) => agent.conversationId);
     const turns = yield* latestTurnsOfReached(conversations);
@@ -61,10 +38,9 @@ function finishedStatuses(agents: readonly FinishedAgentRead[], now: number) {
   });
 }
 
-function archiveAsRead<A extends FinishedAgentRead>(
-  agents: readonly A[],
+function archiveAsRead(
+  agents: readonly ArchivableRunAgent[],
   statuses: ReadonlyMap<string, AgentStatus>,
-  reason: AutomaticArchiveReason,
   now: number,
 ) {
   return Effect.forEach(agents, (agent) =>
@@ -74,7 +50,7 @@ function archiveAsRead<A extends FinishedAgentRead>(
       const read = { id: agent.agentId, userId: agent.userId };
 
       const written = finishedWell
-        ? yield* archivedUnmovedAgent(read, agent.conversationSeq, reason)
+        ? yield* archivedUnmovedAgent(read, agent.conversationSeq)
         : { archived: false, discarded: true };
 
       if (written.archived) yield* releasedAtNextSweep(agent.agentId, now);
@@ -84,7 +60,7 @@ function archiveAsRead<A extends FinishedAgentRead>(
           ? yield* discardedOrLogged(read)
           : written.discarded;
 
-      return { agent, status, ...written, discarded } satisfies FinishedAgentArchive<A>;
+      return { agent, status, ...written, discarded };
     }),
   );
 }
@@ -103,7 +79,7 @@ const archiveRunAsRead = Effect.fnUntraced(function* (
 
   if (!run.every((agent) => doneWith(agent, statuses.get(agent.agentId) ?? AGENT_STATUS.RUNNING)))
     return;
-  const outcomes = yield* archiveAsRead(run, statuses, AUTOMATIC_ARCHIVE_REASON.RUN_FINISHED, now);
+  const outcomes = yield* archiveAsRead(run, statuses, now);
 
   const settled = outcomes.every(
     ({ agent, status, archived, discarded }) =>

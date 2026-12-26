@@ -18,7 +18,7 @@ import {
 import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
-import { Clock, Duration, Effect, Option } from "effect";
+import { Duration, Option } from "effect";
 import { AGENT_WAKEUP } from "../agents/coder-host/agent-wakeup-bounds.js";
 import { CODER } from "../agents/coder-host/bounds.js";
 import { coderInstructions, managerInstructions } from "../agents/coder-host/instructions.js";
@@ -68,31 +68,19 @@ const harnessLabel = (harness: Harness): string =>
 
 const ms = (duration: Duration.Duration) => Duration.toMillis(duration);
 
-const span = (
-  group: string,
-  label: string,
-  constant: string,
-  value: number,
-): AdminCatalogLimit => ({
-  group,
-  label,
-  constant,
-  unit: ADMIN_LIMIT_UNIT.DURATION_MS,
-  value,
-});
+const limitIn =
+  (unit: AdminCatalogLimit["unit"]) =>
+  (group: string, label: string, constant: string, value: number): AdminCatalogLimit => ({
+    group,
+    label,
+    constant,
+    unit,
+    value,
+  });
 
-const count = (
-  group: string,
-  label: string,
-  constant: string,
-  value: number,
-): AdminCatalogLimit => ({
-  group,
-  label,
-  constant,
-  unit: ADMIN_LIMIT_UNIT.COUNT,
-  value,
-});
+const span = limitIn(ADMIN_LIMIT_UNIT.DURATION_MS);
+
+const count = limitIn(ADMIN_LIMIT_UNIT.COUNT);
 
 const SECOND_MS = 1000;
 
@@ -263,12 +251,4 @@ export function buildAdminCatalog(now: number, environment: string | undefined):
     limits: serviceLimits(),
     pipeline: turnPipelineOf(environment),
   };
-}
-
-export interface AdminCatalogOptions {
-  readCatalog: (now: number) => Effect.Effect<AdminCatalog>;
-}
-
-export function handleAdminCatalog(options: AdminCatalogOptions): Effect.Effect<AdminCatalog> {
-  return Effect.flatMap(Clock.currentTimeMillis, options.readCatalog);
 }

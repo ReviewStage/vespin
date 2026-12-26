@@ -20,7 +20,7 @@ import {
 } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
@@ -30,11 +30,8 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
+import { messageRow } from "../testing/manager-threads.js";
 import { type ItemThreadRows, itemThreadDrawn, useItemThreadRows } from "./item-thread-rows.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 type Message = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
@@ -53,41 +50,13 @@ const ITEM: InboxItem = {
 
 function message(id: string, seq: number, fields: Partial<Message> = {}): Message {
   return {
-    id,
+    ...messageRow(id, seq),
     itemId: ITEM.id,
     agentId: ITEM.agentId,
     chatId: null,
-    seq,
     clientKey: null,
-    author: INBOX_MESSAGE_AUTHOR.AGENT,
-    userId: null,
     name: null,
-    text: `message ${id}`,
-    ask: null,
-    answers: null,
-    addresseeId: null,
-    addresseeName: null,
-    attachments: [],
-    threadRoot: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    growing: false,
     createdAt: 1_000 + seq,
-    editedAt: null,
-    reactionKinds: [],
-    reactionCounts: [],
-    reactionsReacted: [],
-    reactionEmoji: [],
-    reactorKinds: [],
-    reactorNames: [],
-    reactorUserIds: [],
-    pinnedAt: null,
-    pinnedByName: null,
-    thread: null,
-    slackMirrored: false,
-    files: [],
-    topLevel: true,
     ...fields,
   };
 }
@@ -214,10 +183,6 @@ test("the answer box answers against the item as carried until the pool holds a 
 const OTHER = "b2c3d4e5-0000-4000-8000-000000000002";
 const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

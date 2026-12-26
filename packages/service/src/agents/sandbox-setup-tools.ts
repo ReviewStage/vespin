@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   SETUP_SCRIPT_TARGET,
@@ -163,7 +164,10 @@ function replacedAction(
 export function runReadSandboxSetup(
   reach: SetupReach,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  return answered(readSandboxSetup(reach.userId, reach.workspaceId), false);
+  return answered(
+    Effect.flatMap(memberDb(reach.userId), (db) => readSandboxSetup(db, reach.workspaceId)),
+    false,
+  );
 }
 
 export function runEditSandboxSetup(
@@ -180,12 +184,13 @@ export function runEditSandboxSetup(
 
   return answered(
     Effect.gen(function* () {
-      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
+      const db = yield* memberDb(reach.userId);
+      const standing = yield* readSandboxSetup(db, reach.workspaceId);
 
       const saved =
         target === SETUP_SCRIPT_TARGET.INSTALL
-          ? yield* saveInstallScript(reach.userId, reach.workspaceId, script)
-          : yield* saveRepositorySetup(reach.userId, reach.workspaceId, reach.repository, script);
+          ? yield* saveInstallScript(db, reach.workspaceId, script)
+          : yield* saveRepositorySetup(db, reach.workspaceId, reach.repository, script);
 
       return {
         ...saved,
@@ -216,9 +221,10 @@ export function runEditRunAction(
 
   return answered(
     Effect.gen(function* () {
-      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
+      const db = yield* memberDb(reach.userId);
+      const standing = yield* readSandboxSetup(db, reach.workspaceId);
 
-      const edited = yield* editRunAction(reach.userId, reach.workspaceId, {
+      const edited = yield* editRunAction(db, reach.workspaceId, {
         ...edit,
         repository: reach.repository,
         workspaceId: reach.workspaceId,

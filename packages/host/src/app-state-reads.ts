@@ -15,7 +15,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_SEARCH_PLACE, type InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
@@ -316,7 +316,7 @@ export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
 
-export const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
+const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
   state.settings?.experiments ?? NO_EXPERIMENTS;
 
 const selectExperimentChoices = memoizedSelect(
@@ -354,21 +354,22 @@ export function supportAccessStanding(
   };
 }
 
-const experimentSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
+function keyedSelect<Key, State>(
+  selectOf: (key: Key) => (state: State) => boolean,
+): (key: Key) => (state: State) => boolean {
+  const selects = new Map<Key, (state: State) => boolean>();
 
-const syncAppliedSelects = new Map<SyncSwitch, (state: AppState) => boolean>();
+  return (key) => {
+    const held = selects.get(key) ?? selectOf(key);
+    selects.set(key, held);
 
-export function selectSyncApplied(family: SyncSwitch): (state: AppState) => boolean {
-  const held = syncAppliedSelects.get(family);
-
-  if (held !== undefined) return held;
-
-  const select = (state: AppState): boolean => state.syncApplied.includes(family);
-
-  syncAppliedSelects.set(family, select);
-
-  return select;
+    return held;
+  };
 }
+
+export const selectSyncApplied = keyedSelect(
+  (family: SyncSwitch) => (state: AppState) => state.syncApplied.includes(family),
+);
 
 export type ItemMarked = ReadonlyMap<string, ManagerChatLiveMessage>;
 
@@ -408,50 +409,23 @@ export function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
 }
 
-export function selectExperiment(experiment: AccountExperiment): (state: AppState) => boolean {
-  const held = experimentSelects.get(experiment);
+export const selectExperiment = keyedSelect(
+  (experiment: AccountExperiment) => (state: AppState) =>
+    experimentOn(selectExperimentChoices(state), experiment),
+);
 
-  if (held !== undefined) return held;
-
-  const select = (state: AppState): boolean =>
-    experimentOn(selectExperimentChoices(state), experiment);
-
-  experimentSelects.set(experiment, select);
-
-  return select;
-}
-
-const switchSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
-
-export function selectExperimentSwitch(
-  experiment: AccountExperiment,
-): (state: AppState) => boolean {
-  const held = switchSelects.get(experiment);
-
-  if (held !== undefined) return held;
-
-  const select = (state: AppState): boolean =>
-    experimentSwitchOn(selectExperimentChoices(state), experiment);
-
-  switchSelects.set(experiment, select);
-
-  return select;
-}
+export const selectExperimentSwitch = keyedSelect(
+  (experiment: AccountExperiment) => (state: AppState) =>
+    experimentSwitchOn(selectExperimentChoices(state), experiment),
+);
 
 export const selectShownInboxViews = (state: AppState): readonly InboxView[] =>
   shownInboxViews(selectExperimentChoices(state));
 
-const capabilitySelects = new Map<HostCapability, (state: AppStateSnapshot) => boolean>();
-
-export function selectCapability(capability: HostCapability): (state: AppStateSnapshot) => boolean {
-  const held = capabilitySelects.get(capability);
-
-  if (held !== undefined) return held;
-  const select = (state: AppStateSnapshot): boolean => state.run.capabilities.includes(capability);
-  capabilitySelects.set(capability, select);
-
-  return select;
-}
+export const selectCapability = keyedSelect(
+  (capability: HostCapability) => (state: AppStateSnapshot) =>
+    state.run.capabilities.includes(capability),
+);
 
 export function memoizedSelect<
   Inputs extends unknown[],
@@ -522,8 +496,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   const before = held as ReadonlyRecord<string, unknown>;
   // SAFETY: both are plain arrays or plain objects, each read by its own keys.
   const after = next as ReadonlyRecord<string, unknown>;
-  // SAFETY: where `array` holds, both are plain arrays.
-  const heldSize = array ? (held as readonly unknown[]).length : Object.keys(before).length;
+  const heldSize = array ? held.length : Object.keys(before).length;
   const nextKeys = array ? undefined : Object.keys(after);
   // SAFETY: `nextKeys` is absent only where `array` holds, so `next` is a plain array.
   const nextSize = nextKeys?.length ?? (next as readonly unknown[]).length;
@@ -550,8 +523,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
     const unplaced = heldItem !== nextItem && array && id === undefined && isObject(nextItem);
 
     if (unplaced) {
-      // SAFETY: `unplaced` holds only where `array` does, so `held` is a plain array.
-      members ??= new Set(held as readonly unknown[]);
+      members ??= new Set(held);
     }
 
     const known = heldItem === nextItem || (unplaced && members?.has(nextItem) === true);
@@ -569,8 +541,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   }
 
   if (keptHeld === heldSize && nextSize === heldSize) {
-    // SAFETY: every part of `held` was kept as the same part of `next`, and they are as many, so `held` is `next` in another node.
-    return held as T;
+    return held;
   }
 
   if (keptNext === nextSize) return next;
@@ -754,6 +725,62 @@ export type InboxItemsOf<Item> = {
 
 type OrderedItem = Pick<InboxItem, "id" | "status" | "updatedAt">;
 
+export function inboxItemsIn(items: AppInboxItems | undefined): readonly InboxItem[] {
+  if (items === undefined) return [];
+
+  return [
+    ...Object.values(items[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(items.agents ?? {}),
+  ].flat();
+}
+
+function findInboxItem(
+  items: AppInboxItems | undefined,
+  isIt: (item: InboxItem) => boolean,
+): InboxItem | undefined {
+  if (items === undefined) return undefined;
+
+  for (const list of [
+    ...Object.values(items[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(items.agents ?? {}),
+  ]) {
+    const found = list.find(isIt);
+
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+}
+
+export interface InboxItemPlace {
+  readonly itemId: string;
+  readonly agentId?: string | undefined;
+  readonly taskId: string | null;
+}
+
+export function inboxItemAt(
+  items: AppInboxItems | undefined,
+  { itemId, agentId, taskId }: InboxItemPlace,
+): InboxItem | undefined {
+  const onAgent = agentId === undefined ? undefined : items?.agents?.[agentId];
+  const list = taskId === null ? onAgent : items?.[INBOX_SCOPE_KIND.TASK][taskId];
+  const isIt = (item: InboxItem) => item.id === itemId;
+
+  return list?.find(isIt) ?? findInboxItem(items, isIt);
+}
+
+export function openThreadAskIn(
+  items: AppInboxItems | undefined,
+  agentId: string,
+  thread: string,
+): InboxItem | undefined {
+  return findInboxItem(
+    items,
+    (item) =>
+      item.agentId === agentId && item.chatThread === thread && item.status === INBOX_STATUS.OPEN,
+  );
+}
+
 const olderById = new WeakMap<AppInboxItems, ReadonlyMap<string, InboxItem>>();
 
 export function inboxOlderItem(
@@ -764,12 +791,7 @@ export function inboxOlderItem(
   let byId = olderById.get(older);
 
   if (byId === undefined) {
-    const lists = [
-      ...Object.values(older[INBOX_SCOPE_KIND.TASK]),
-      ...Object.values(older.agents ?? {}),
-    ];
-
-    byId = new Map(lists.flatMap((items) => items.map((item) => [item.id, item] as const)));
+    byId = new Map(inboxItemsIn(older).map((item) => [item.id, item] as const));
     olderById.set(older, byId);
   }
 

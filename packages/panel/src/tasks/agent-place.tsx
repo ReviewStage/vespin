@@ -6,7 +6,8 @@ import {
 } from "@repo/features/agent-wire";
 import { machineName } from "@repo/features/machine-name";
 import { sandboxMemoryGb } from "@repo/features/sandbox-size";
-import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
+import { ROW_SEARCH } from "@repo/features/search-score";
+import { offersSandboxReset, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import {
   ChipName,
   ChipPopover,
@@ -29,15 +30,17 @@ import {
   useSecond,
   VisuallyHidden,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { useInDemo } from "../demo-invite.js";
 import { presenceStanding, useDevicePresence } from "../device-presence.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { MachineValue, type ReachableMachines, useReachableMachines } from "./agent-machines.js";
+import { type AgentSandboxReset, useAgentSandboxReset } from "./agent-sandbox-reset.js";
 import { DeviceGlyph, DeviceStandingGlyph } from "./runs-on.js";
 import {
   SANDBOX_STATE_WORDS,
@@ -76,13 +79,32 @@ const PLACE_WORDS = {
 
 const RUNS_IN_ROW = "runs-in";
 
-function placeMenu(runsIn: MenuRow, reachable: ReachableMachines | undefined): ChipPopoverMenu {
-  if (reachable === undefined) return { rows: [runsIn], noMatch: RUNS_ON_WORDS.NO_MATCH };
+function placeMenu(
+  runsIn: MenuRow,
+  reachable: ReachableMachines | undefined,
+  reset?: AgentSandboxReset,
+): ChipPopoverMenu {
+  const own = reset === undefined ? [runsIn] : [runsIn, reset.row];
+
+  const onPick = (id: string) => {
+    if (id === reset?.row.id) reset.ask();
+    else reachable?.onPick(id);
+  };
+
+  if (reachable === undefined) {
+    return {
+      rows: own,
+      search: ROW_SEARCH,
+      noMatch: RUNS_ON_WORDS.NO_MATCH,
+      onPick: reset === undefined ? undefined : onPick,
+    };
+  }
 
   return {
-    rows: [runsIn, ...reachable.rows],
+    rows: [...own, ...reachable.rows],
+    search: ROW_SEARCH,
     noMatch: RUNS_ON_WORDS.NO_MATCH,
-    onPick: reachable.onPick,
+    onPick,
     lastLine: reachable.lastLine,
     width: POPOVER_WIDTH.WIDE,
   };
@@ -119,11 +141,13 @@ function CloudChip({
   agentId,
   sandbox,
   vcpus,
+  resettable,
   narrow,
 }: {
   agentId: string;
   sandbox: AgentSummary["sandbox"];
   vcpus: number | undefined;
+  resettable: boolean;
   narrow: boolean;
 }): React.JSX.Element {
   const state = useSandboxState(sandbox);
@@ -136,18 +160,23 @@ function CloudChip({
   );
 
   const reachable = useReachableMachines(agentId);
+  const reset = useAgentSandboxReset(agentId);
+  const inDemo = useInDemo();
 
   return (
-    <ChipPopover
-      label={RUNS_ON_WORDS.LABEL}
-      glyph={<SandboxStateGlyph state={state} />}
-      words={RUNS_ON_WORDS.CLOUD}
-      said={SANDBOX_STATE_WORDS[state]}
-      iconOnly={narrow}
-      title={PLACE_WORDS.TITLE}
-      facts={cloudFacts(state, vcpus)}
-      menu={placeMenu(runsIn, reachable)}
-    />
+    <>
+      <ChipPopover
+        label={RUNS_ON_WORDS.LABEL}
+        glyph={<SandboxStateGlyph state={state} />}
+        words={RUNS_ON_WORDS.CLOUD}
+        said={SANDBOX_STATE_WORDS[state]}
+        iconOnly={narrow}
+        title={PLACE_WORDS.TITLE}
+        facts={cloudFacts(state, vcpus)}
+        menu={placeMenu(runsIn, reachable, resettable && !inDemo ? reset : undefined)}
+      />
+      {reset.dialog}
+    </>
   );
 }
 
@@ -155,7 +184,10 @@ export function AgentPlace({
   agent,
   narrow = false,
 }: {
-  agent: Pick<AgentSummary, "id" | "mac" | "machine" | "sandbox" | "sandboxVcpus" | "startedBy">;
+  agent: Pick<
+    AgentSummary,
+    "id" | "archivedAt" | "mac" | "machine" | "sandbox" | "sandboxVcpus" | "startedBy"
+  >;
   narrow?: boolean;
 }): React.JSX.Element | null {
   if (agent.machine !== AGENT_MACHINE.DEVICE) {
@@ -164,6 +196,7 @@ export function AgentPlace({
         agentId={agent.id}
         sandbox={agent.sandbox}
         vcpus={agent.sandboxVcpus}
+        resettable={offersSandboxReset(agent)}
         narrow={narrow}
       />
     );

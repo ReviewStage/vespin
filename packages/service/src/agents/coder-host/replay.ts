@@ -144,11 +144,6 @@ const REPLAY_WORDS = {
   ATTACHED: "Attached file",
 } as const;
 
-const NOTE_SPEAKER: ReadonlyMap<StartNoteHeading, string> = new Map([
-  [START_NOTE_HEADING.DEVELOPER, REPLAY_WORDS.DEVELOPER],
-  [START_NOTE_HEADING.AGENT, REPLAY_WORDS.STARTING_AGENT],
-]);
-
 const isAgentAttachmentType = Schema.is(Schema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)));
 
 const NO_BRANCH_WORDS =
@@ -421,12 +416,9 @@ function briefOf(handed: string, sentAt: Date | undefined): HandedBrief {
 }
 
 function noteStep(heading: StartNoteHeading, text: string, sentAt: Date | undefined): ReplayStep {
-  const sender =
-    heading === START_NOTE_HEADING.AGENT
-      ? { kind: REPLAY_SENDER.AGENT }
-      : { kind: REPLAY_SENDER.DEVELOPER };
-
-  return lineStep(NOTE_SPEAKER.get(heading) ?? REPLAY_WORDS.DEVELOPER, sender, text, sentAt);
+  return heading === START_NOTE_HEADING.AGENT
+    ? lineStep(REPLAY_WORDS.STARTING_AGENT, { kind: REPLAY_SENDER.AGENT }, text, sentAt)
+    : lineStep(REPLAY_WORDS.DEVELOPER, { kind: REPLAY_SENDER.DEVELOPER }, text, sentAt);
 }
 
 function attachmentOf(url: string, mediaType: string, name: string): AgentAttachment | undefined {
@@ -734,26 +726,22 @@ function whereOf(
   );
 }
 
-function extrasWords(extras: readonly AgentRepositoryEntry[], work: SourceWork): string {
+function extrasWords(extras: readonly AgentRepositoryEntry[]): string {
   if (extras.length === 0) return "";
   const named = extras.map((each) => `\`${each.repository}\``).join(", ");
-
-  if (work.on === TAKEN_ON.SNAPSHOT) {
-    return ` It also worked in ${named} beside its own repository, which you work in too, their checkouts copied with its own as it left them.`;
-  }
 
   const pushed = extras.flatMap((each) => {
     if (each.headBranch === null) return [];
     const quoted = shellQuoted(each.headBranch);
 
     return [
-      ` In \`${each.repository}\` it pushed \`${each.headBranch}\`${pullWords(each.pullRequest)}: in that repository's folder, switch to it with \`git fetch origin ${quoted} && git switch ${quoted}\` and continue there.`,
+      ` In \`${each.repository}\` it pushed \`${each.headBranch}\`${pullWords(each.pullRequest)}: in a fresh clone, switch to it with \`git fetch origin ${quoted} && git switch ${quoted}\` and continue there.`,
     ];
   });
 
   return (
-    ` It also worked in ${named} beside its own repository, which you work in too, each checked out again at the branch it started on; ` +
-    `only its own checkout was copied, so what it had not pushed in them did not come along and only what it pushed stands.${pushed.join("")}`
+    ` It also worked in ${named}. Clone a repository your machine does not have before you work in it; ` +
+    `what it had not pushed there may be gone.${pushed.join("")}`
   );
 }
 
@@ -821,7 +809,7 @@ function preambleOf(input: PreambleInput): string {
     ? `You are a fork of the agent ${name}, taken at one of its messages: you start from its transcript as it stood there, and it may have gone on since without you.`
     : `You continue the work of the agent ${name}, which stopped before it was done.`;
 
-  const where = `${whereOf(source, published, work, carried, inPullRequest)}${extrasWords(extras, work)}${forkCaveat(forked.at, forked.edited)}`;
+  const where = `${whereOf(source, published, work, carried, inPullRequest)}${extrasWords(extras)}${forkCaveat(forked.at, forked.edited)}`;
   const left = counts.total - counts.kept - counts.summarized;
   const unfit = counts.total - counts.kept;
 

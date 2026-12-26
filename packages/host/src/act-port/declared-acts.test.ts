@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, it } from "@effect/vitest";
+import { it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
   PROVIDER_KEY_KIND,
@@ -12,7 +12,6 @@ import { expect } from "vitest";
 import { ACCOUNT_ASK_ACT_KIND } from "../contract/index.js";
 import { hostActPort } from "../testing/host-act-port.js";
 import type { ActSender } from "./base.js";
-import type { TestActPort } from "./testing.js";
 
 const PANEL: ActSender = { sender: Symbol("panel"), panel: true };
 const OTHER_WINDOW: ActSender = { sender: Symbol("takeover"), panel: false };
@@ -37,8 +36,6 @@ const KEPT = {
 const REFUSAL = {
   [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_SAVE]: "Couldn't save your API key on this system.",
   [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_REMOVE]: "Couldn't remove your API key on this system.",
-  [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_FOR_AGENTS]:
-    "Couldn't change your plan's default on this system.",
   [ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_START]: "Couldn't start connecting Codex on this system.",
   [ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_WAIT]: "Couldn't wait for Codex on this system.",
   [ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_CANCEL]: "Couldn't stop connecting Codex on this system.",
@@ -66,15 +63,6 @@ const ASKS: readonly {
       workspaceId: KEYS_IN,
     },
   },
-  {
-    kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_FOR_AGENTS,
-    payload: {
-      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-      forAgents: false,
-      workspaceId: KEYS_IN,
-    },
-  },
   { kind: ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_START, payload: { workspaceId: KEYS_IN } },
   {
     kind: ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_WAIT,
@@ -99,12 +87,6 @@ const ASKS: readonly {
 function asksSent<Request extends { readonly method: string }>(requests: readonly Request[]) {
   return requests.filter((request) => request.method !== "GET");
 }
-
-const ports: TestActPort<unknown>[] = [];
-
-afterEach(() => {
-  for (const port of ports.splice(0)) port.close();
-});
 
 it.effect(
   "a window that is not a panel, and a frame this build does not trust, are refused every account ask in the ask's own words, a provider key among them, and the service is not asked",

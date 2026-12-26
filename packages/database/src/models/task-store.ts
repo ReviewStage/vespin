@@ -68,7 +68,6 @@ import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
-import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { AGENT_PLACE, agentPlaceOf } from "./agent-place.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -788,7 +787,6 @@ const TaskInsertSchema = Schema.Struct({
   priority: taskPrioritySchema,
   assigneeId: Schema.NullOr(Schema.String),
   managerAgentId: Schema.NullOr(Schema.String),
-  visibility: Schema.Literals(Object.values(VISIBILITY)),
   creatorActor: TaskCreatorActorSchema,
   creatorAgentId: Schema.NullOr(Schema.String),
   fromMessage: FromMessageColumnSchema,
@@ -819,7 +817,6 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     priority: write.priority,
     assigneeId: write.assigneeId,
     managerAgentId: write.managerAgentId,
-    visibility: write.visibility,
     creatorActor: write.creatorActor,
     creatorAgentId: write.creatorAgentId,
     fromMessage: write.fromMessage,
@@ -1130,10 +1127,7 @@ const renameStanding = findRowOption({
       .returning({ id: task.id }),
 });
 
-const insertOf = (
-  db: MemberDatabase,
-  started: NewTask & { readonly id?: string; readonly visibility: Visibility },
-) =>
+const insertOf = (db: MemberDatabase, started: NewTask & { readonly id?: string }) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const defaults = taskStartDefaults(started);
@@ -1154,7 +1148,6 @@ const insertOf = (
       priority: defaults.priority,
       assigneeId: defaults.assigneeId,
       managerAgentId: defaults.managerAgentId,
-      visibility: started.visibility,
       creatorActor: started.origin?.actor ?? DESCRIPTION_ACTOR.DEVELOPER,
       creatorAgentId: started.origin?.agentId ?? null,
       fromMessage: started.fromMessage ?? null,
@@ -1248,7 +1241,7 @@ function startAdmitted<T extends NewTask>(
   db: MemberDatabase,
   started: T,
 ): Effect.Effect<
-  T & { readonly visibility: Visibility },
+  T,
   TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
   DatabaseServices
 > {
@@ -1282,7 +1275,6 @@ function startAdmitted<T extends NewTask>(
     return {
       ...started,
       ...(Option.isSome(inherited) ? { managerAgentId: inheritedManagerAgentId } : undefined),
-      visibility: privateManagerId === null ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE,
     };
   });
 }

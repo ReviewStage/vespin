@@ -13,7 +13,16 @@ import {
 import { orList } from "@repo/features/words";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns, confirmOrYes, note, readSecret } from "../output.js";
+import { yesFlag } from "../flags.js";
+import {
+  answer,
+  CommandFailed,
+  columns,
+  confirmOrYes,
+  note,
+  readSecret,
+  usage,
+} from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
@@ -111,7 +120,7 @@ function keysAnswer(keys: ProviderKeysAnswer, lines?: readonly string[]) {
   });
 }
 
-function holds(
+function heldOf(
   keys: ProviderKeysAnswer,
   provider: ModelProvider,
   plan: boolean,
@@ -120,15 +129,9 @@ function holds(
   const credentials = providersJson(keys).find((row) => row.provider === provider)?.credentials;
   const kind = plan ? planKindOf(provider) : PROVIDER_KEY_KIND.API_KEY;
 
-  return (credentials ?? []).some(
+  return credentials?.find(
     (credential) => credential.kind === kind && (id === undefined || credential.id === id),
   );
-}
-
-function heldIdOf(keys: ProviderKeysAnswer, provider: ModelProvider, kind: string | undefined) {
-  const credentials = providersJson(keys).find((row) => row.provider === provider)?.credentials;
-
-  return credentials?.find((credential) => credential.kind === kind)?.id ?? undefined;
 }
 
 function notHeld(provider: ModelProvider, plan: boolean, id: string | undefined) {
@@ -144,10 +147,9 @@ function notHeld(provider: ModelProvider, plan: boolean, id: string | undefined)
 }
 
 function noPlan(provider: ModelProvider) {
-  return new CommandFailed({
-    exit: CLI_EXIT.USAGE,
-    message: `${HARNESS_SPEC[harnessOfProvider(provider)].shortName} has no plan to connect, only its API key.`,
-  });
+  return usage(
+    `${HARNESS_SPEC[harnessOfProvider(provider)].shortName} has no plan to connect, only its API key.`,
+  );
 }
 
 const providerArgument = Argument.Literals("provider", MODEL_PROVIDERS).pipe(
@@ -200,10 +202,9 @@ const setCommand = Command.make(
       if (plan && planKindOf(provider) === undefined) return yield* noPlan(provider);
 
       if (plan && provider !== PROVIDER_KEY_PROVIDER.ANTHROPIC) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `A ${PLAN_NAME[provider]} connects through its sign-in in the app's Settings, never a pasted key.`,
-        });
+        return yield* usage(
+          `A ${PLAN_NAME[provider]} connects through its sign-in in the app's Settings, never a pasted key.`,
+        );
       }
 
       const name = credentialNameOf(provider, plan);
@@ -215,10 +216,7 @@ const setCommand = Command.make(
       );
 
       if (!pastedKeyFits(key)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `That is too short or too long to be your ${name}. Nothing was saved.`,
-        });
+        return yield* usage(`That is too short or too long to be your ${name}. Nothing was saved.`);
       }
 
       const saved = yield* askService(hosted.account.saveProviderKey, {
@@ -268,11 +266,7 @@ const removeCommand = Command.make(
     provider: providerArgument,
     plan: planFlag,
     id: idFlag,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Remove without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Remove"),
   },
   ({ provider, plan, id, yes }) =>
     Effect.gen(function* () {
@@ -287,8 +281,10 @@ const removeCommand = Command.make(
         workspaceId: workspace.id,
       });
 
-      if (!holds(before, provider, plan, named)) return yield* notHeld(provider, plan, named);
-      const subscriptionId = plan ? (named ?? heldIdOf(before, provider, kind)) : named;
+      const held = heldOf(before, provider, plan, named);
+
+      if (held === undefined) return yield* notHeld(provider, plan, named);
+      const subscriptionId = plan ? (held.id ?? undefined) : named;
       const name = credentialNameOf(provider, plan);
       yield* confirmOrYes(`Remove your ${name}? Agents it pays for stop running on it.`, yes);
 
@@ -348,7 +344,8 @@ const forAgentsCommand = Command.make(
         ...(named === undefined ? undefined : { subscriptionId: named }),
       });
 
-      if (!holds(set, provider, true, named)) return yield* notHeld(provider, true, named);
+      if (heldOf(set, provider, true, named) === undefined)
+        return yield* notHeld(provider, true, named);
       const name = PLAN_NAME[provider];
       yield* keysAnswer(set, [
         turned === SWITCH.ON

@@ -30,7 +30,6 @@ export {
   type ConversationEntry,
   type ConversationPage,
   type ConversationPaging,
-  changedFileSchema,
   DEPLOYMENT_STATE,
   type DeploymentState,
   DIFF_SIDE,

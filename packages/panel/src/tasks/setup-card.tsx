@@ -62,9 +62,7 @@ import {
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
   InlineRef,
-  MacDownloadLink,
   ProviderMark,
-  SetupCard,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -75,11 +73,13 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { GRANT_OUTCOME, type GrantOutcome, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { installedSkillsQuery } from "../live-reads.js";
+import { MacDownloadLink } from "../mac-download-link.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useProposalEdit } from "../proposal-edit.js";
 import { settingsPageOf } from "../settings/pages.js";
 import { settingsRowsInput } from "../settings/settings-rows.js";
 import { landOnSettingsRow } from "../settings-search.js";
+import { SetupCard } from "../setup-card.js";
 import {
   memoizedSelect,
   selectAccount,

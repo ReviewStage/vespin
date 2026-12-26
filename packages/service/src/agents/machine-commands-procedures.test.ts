@@ -13,7 +13,6 @@ import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
-import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { machineCommandsProcedures } from "./machine-commands-procedures.js";
 
@@ -49,15 +48,7 @@ function refused(status: number, error: string): Bytes {
 }
 
 function request(
-  init: {
-    method?: string;
-    userId?: string;
-    cookie?: boolean;
-    body?: string;
-    length?: number;
-    kinds?: string;
-    path?: string;
-  } = {},
+  init: { method?: string; userId?: string; cookie?: boolean; body?: string; path?: string } = {},
 ): Request {
   const headers: Record<string, string> = {};
 
@@ -66,11 +57,7 @@ function request(
   if (init.cookie === true) headers.cookie = "session=s1";
 
   if (init.body !== undefined) headers["content-type"] = JSON_TYPE;
-
-  if (init.length !== undefined) headers["content-length"] = String(init.length);
   const url = new URL(init.path ?? MACHINE_COMMANDS, ORIGIN);
-
-  if (init.kinds !== undefined) url.searchParams.set("kinds", init.kinds);
 
   return new Request(url, {
     method: init.method ?? "GET",
@@ -119,9 +106,7 @@ const account = (userId: string) =>
     yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
   });
 
-const blobs = memoryBlobStore();
-
-it.layer(Layer.merge(getTestDB(), blobs.layer))("a command run on the developer's Mac", (it) => {
+it.layer(getTestDB())("a command run on the developer's Mac", (it) => {
   it.effect(
     "only the Mac's bearer is read, never a cookie, and before anything the body says",
     () =>

@@ -22,6 +22,7 @@ import { MEMORY_BOUNDS, type MemorySummary } from "@repo/features/memory-wire";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   countWords,
   loadingWords,
@@ -32,7 +33,7 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
@@ -71,13 +72,10 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   TrashIcon,
   useConfirmDialog,
   usePageScroll,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
@@ -87,6 +85,7 @@ import { Predicate } from "effect";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
@@ -103,6 +102,7 @@ import { MessageBox, useMessageBox } from "../tasks/message-box.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { useKnownNames } from "../tasks/use-known-names.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { Time } from "../time.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
@@ -896,7 +896,10 @@ function MemoryList({
   );
 
   return (
-    <SettingsSection anchor={SETTINGS_SEARCH_ROW.MEMORY} frame={SETTINGS_SECTION_FRAME.NONE}>
+    <SettingsSection
+      anchor={searchAnchorProps(SETTINGS_SEARCH_ROW.MEMORY)}
+      frame={SETTINGS_SECTION_FRAME.NONE}
+    >
       <Stack gap={GAP.SECTION}>
         <Stack gap={GAP.CONTROL}>
           {scope.kind === MEMORY_SCOPE.MANAGER ? (

@@ -41,13 +41,7 @@ export const openTerminalSocketOverWs: OpenTerminalSocket = (url, headers) =>
     );
 
     return yield* Effect.callback<TerminalSocketOpening>((resume) => {
-      let settled = false;
-
-      const settle = (opening: TerminalSocketOpening) => {
-        if (settled) return;
-        settled = true;
-        resume(Effect.succeed(opening));
-      };
+      const settle = (opening: TerminalSocketOpening) => resume(Effect.succeed(opening));
 
       socket.once("open", () =>
         settle({

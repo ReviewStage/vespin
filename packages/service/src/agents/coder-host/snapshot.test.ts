@@ -20,6 +20,7 @@ import {
   sourceSandbox,
 } from "../../testing/source-sandbox.js";
 import type { RepositoryCredential } from "../github-credential.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { SNAPSHOT, SNAPSHOT_MISS, snapshotSource } from "./snapshot.js";
 
 const SESSION = SOURCE_SANDBOX.SESSION;
@@ -62,8 +63,8 @@ function copy(sandbox: SourceSandbox, credential: RepositoryCredential = CREDENT
     });
 
     return yield* snapshotSource({
-      userId: SOURCE_OWNER,
       sessionId: SESSION,
+      folder: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       branch: BRANCH,
       message: MESSAGE,
       credential: Effect.succeed(credential),

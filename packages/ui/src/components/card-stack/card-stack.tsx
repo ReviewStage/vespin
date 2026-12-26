@@ -1,5 +1,5 @@
-import type { KeyedCommand } from "@repo/settings/shortcuts";
 import { type ReactNode, useEffect, useRef } from "react";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { PAGER_AXIS, PAGER_COUNT, Pager, type PagerStep } from "../pager/pager.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -27,7 +27,7 @@ const STACK_KEYS: ReadonlyMap<string, StackStep> = new Map([
 export interface CardStackAct {
   readonly label: string;
   readonly icon?: ReactNode;
-  readonly command?: KeyedCommand | undefined;
+  readonly keys?: ShortcutKeys | undefined;
   readonly primary?: boolean | undefined;
   readonly fling?: CardFling | undefined;
   readonly onAct: () => void;
@@ -90,7 +90,7 @@ function StackAct({
   };
 
   return (
-    <Tooltip label={act.label} command={act.command}>
+    <Tooltip label={act.label} keys={act.keys}>
       <Button
         variant={act.primary === true ? BUTTON_VARIANT.PRIMARY : BUTTON_VARIANT.OUTLINE}
         icon={act.icon}

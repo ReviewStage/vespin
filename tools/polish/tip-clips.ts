@@ -14,7 +14,6 @@ import {
   recordAround,
   runStep,
   serveWeb,
-  showSidebar,
   THEMES,
   type Theme,
   themedPageScript,
@@ -22,13 +21,7 @@ import {
 } from "./driver.ts";
 import { loadPlaywright } from "./playwright.ts";
 import { CLIENT } from "./scenes.ts";
-import {
-  profileNamed,
-  REPOSITORY_ROOT,
-  stageNamed,
-  WEB_ROOT,
-  webFixtureUrl,
-} from "./see-fixture.ts";
+import { profileNamed, REPOSITORY_ROOT, WEB_ROOT, webFixtureUrl } from "./see-fixture.ts";
 import { parseStep } from "./see-steps.ts";
 import {
   TIP_CLIP,
@@ -38,14 +31,13 @@ import {
   tipClipFile,
   tipClipProblems,
 } from "./tip-clip-budget.ts";
-import { TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
+import { recipesNamed, TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
 import { uploadTipClips } from "./upload-tip-clips.ts";
 import { WIDE_FRAME } from "./viewport.ts";
 
 const LEAD_MS = 900;
 const TAIL_MS = 1_200;
 const FADE_SECONDS = 0.6;
-const CROP_PADDING = 32;
 const TYPE_DELAY_MS = 90;
 const ASPECT = TIP_CLIP.WIDTH / TIP_CLIP.HEIGHT;
 const CRF_STEPS = [24, 27, 30, 33, 36, 40] as const;
@@ -67,18 +59,11 @@ const FFMPEG_MISSING = `ffmpeg with libx264 and libwebp is needed to cut tip cli
 const BROWSER_MISSING =
   "Chromium for Playwright is missing: run `pnpm --dir apps/web exec playwright install chromium`";
 
-interface Crop {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 interface Take {
   readonly video: string;
   readonly startSeconds: number;
   readonly posterSeconds: number;
-  readonly crop: Crop;
+  readonly crop: Box;
 }
 
 function say(line: string): void {
@@ -121,46 +106,15 @@ function even(value: number): number {
   return Math.max(2, Math.round(value / 2) * 2);
 }
 
-function focusedBox(box: Box, focus: TipFocus): Box {
-  const height = focus.width / ASPECT;
-  const x = focus.left === undefined ? box.x + box.width / 2 - focus.width / 2 : box.x + focus.left;
-  const y = focus.top === undefined ? box.y + box.height / 2 - height / 2 : box.y + focus.top;
-
-  return { x, y, width: focus.width, height };
-}
-
 function cropFor(
   box: Box,
   frame: { readonly width: number; readonly height: number },
-  focus: TipFocus | undefined,
-): Crop {
-  if (focus !== undefined) {
-    const shown = focusedBox(box, focus);
-    const width = even(Math.min(shown.width, frame.width));
-    const height = even(width / ASPECT);
-    const x = Math.min(Math.max(0, Math.round(shown.x)), frame.width - width);
-    const y = Math.min(Math.max(0, Math.round(shown.y)), frame.height - height);
-
-    return { x, y, width, height };
-  }
-
-  const padded = {
-    width: Math.max(box.width + CROP_PADDING * 2, TIP_CLIP.WIDTH),
-    height: Math.max(box.height + CROP_PADDING * 2, TIP_CLIP.HEIGHT),
-  };
-
-  const wide =
-    padded.width / padded.height >= ASPECT
-      ? { width: padded.width, height: padded.width / ASPECT }
-      : { width: padded.height * ASPECT, height: padded.height };
-
-  const fit = Math.min(1, frame.width / wide.width, frame.height / wide.height);
-  const width = even(wide.width * fit);
+  focus: TipFocus,
+): Box {
+  const width = even(Math.min(focus.width, frame.width));
   const height = even(width / ASPECT);
-  const centerX = box.x + box.width / 2;
-  const centerY = box.y + box.height / 2;
-  const x = Math.min(Math.max(0, Math.round(centerX - width / 2)), frame.width - width);
-  const y = Math.min(Math.max(0, Math.round(centerY - height / 2)), frame.height - height);
+  const x = Math.min(Math.max(0, Math.round(box.x + focus.left)), frame.width - width);
+  const y = Math.min(Math.max(0, Math.round(box.y + focus.top)), frame.height - height);
 
   return { x, y, width, height };
 }
@@ -197,7 +151,6 @@ async function record(
   videoDir: string,
 ): Promise<Take> {
   const profile = profileNamed(recipe.profile);
-  const stage = stageNamed(recipe.stage, profile);
   const steps = recipe.steps.map(parseStep);
   const frame = { width: WIDE_FRAME.width, height: WIDE_FRAME.height };
   const problems: string[] = [];
@@ -210,12 +163,10 @@ async function record(
 
     const scenario = profile === RUN_PROFILE.LIVED_IN ? LIVED_IN_SCENARIO.TIP_CLIPS : undefined;
 
-    await page.goto(webFixtureUrl(base, profile, { stage, scenario }), {
+    await page.goto(webFixtureUrl(base, profile, { scenario }), {
       timeout: FIRST_LOAD_TIMEOUT_MS,
     });
     await waitForAppReady(page, problems);
-
-    if (recipe.sidebar === true) await showSidebar(page, CLIENT.WEB, problems);
 
     for (const step of (recipe.setup ?? []).map(parseStep)) {
       const problem = await runStep(page, CLIENT.WEB, step);
@@ -268,7 +219,7 @@ async function record(
   }
 }
 
-function cropFilter(crop: Crop): string {
+function cropFilter(crop: Box): string {
   return `crop=${crop.width}:${crop.height}:${crop.x}:${crop.y},scale=${TIP_CLIP.WIDTH}:${TIP_CLIP.HEIGHT}:flags=lanczos`;
 }
 
@@ -371,19 +322,6 @@ function cut(take: Take, recipe: TipRecipe, theme: Theme, workDir: string): read
   );
 
   return [video, poster];
-}
-
-function recipesNamed(ids: readonly string[]): readonly TipRecipe[] {
-  if (ids.length === 0) return TIP_RECIPES;
-  const unknown = ids.filter((id) => !TIP_RECIPES.some((recipe) => recipe.id === id));
-
-  if (unknown.length > 0) {
-    throw new Error(
-      `Unknown tip: ${unknown.join(", ")} (expected ${TIP_RECIPES.map((recipe) => recipe.id).join(", ")})`,
-    );
-  }
-
-  return TIP_RECIPES.filter((recipe) => ids.includes(recipe.id));
 }
 
 async function main(): Promise<void> {

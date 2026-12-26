@@ -4,7 +4,6 @@ import type {
   AgentOverviewPullRequest,
   ConversationEntry,
 } from "@repo/features/agent-wire";
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import { cliPullRequestRefOf } from "@repo/features/cli-pull-request-ref";
 import {
   PULL_REQUEST_WRITE_OUTCOME,
@@ -12,7 +11,7 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns, note } from "../output.js";
+import { answer, columns, note, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 import { fileDiffLines, fileStatRow } from "./agent-pull-request.js";
@@ -47,10 +46,9 @@ export const pullRequestNamed = Effect.fnUntraced(function* (
   }
 
   if (Option.isSome(number)) {
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: "--number goes with an agent's id alone; a pull request's link names its own.",
-    });
+    return yield* usage(
+      "--number goes with an agent's id alone; a pull request's link names its own.",
+    );
   }
 
   const { workspace } = yield* resolveWorkspace;

@@ -11,9 +11,9 @@ import {
   NoteLine,
 } from "@repo/ui";
 import { ICON_SIZE } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { type ReactNode, useState } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { WorkingLine } from "./working-time.js";
 

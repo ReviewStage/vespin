@@ -1,9 +1,15 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Redacted, Result, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
+import type { ManagedWorkspaceDatabase, MemberDatabase } from "../core/scoped-db.js";
 import { user } from "../schemas/auth.js";
 import { workspaceEnvironmentVariable as variable } from "../schemas/workspace-environment-variable.js";
 import {
@@ -187,28 +193,36 @@ export function listWorkspaceVariables(
 }
 
 export function setWorkspaceVariables(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   variables: readonly SetWorkspaceVariable[],
   secret: boolean | undefined,
-  by: string,
   now: Date,
 ): EnvironmentEffect<void> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.forEach(
-        variables,
-        ({ name, sealed }) => upsertRow({ organizationId, name, ...sealed, secret, by, now }),
-        { discard: true },
-      ),
+  return inTransaction(
+    Effect.forEach(
+      variables,
+      ({ name, sealed }) =>
+        upsertRow({
+          organizationId: db.workspace.id,
+          name,
+          ...sealed,
+          secret,
+          by: db.userId,
+          now,
+        }),
+      { discard: true },
     ),
   );
 }
 
 export function removeWorkspaceVariable(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   name: string,
 ): EnvironmentEffect<boolean> {
-  return Effect.map(deleteRow({ organizationId, name }), (rows) => rows.length > 0);
+  return Effect.map(
+    deleteRow({ organizationId: db.workspace.id, name }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export interface OpenedConfig {
@@ -218,14 +232,18 @@ export interface OpenedConfig {
 
 export const openWorkspaceConfigsFor = /* @__PURE__ */ Effect.fnUntraced(function* (
   ring: KeyRing,
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): Effect.fn.Return<readonly OpenedConfig[], StoreFailure, DatabaseServices> {
-  const rows = yield* findConfigsReached({ organizationId, userId });
+  const rows = yield* findConfigsReached({ organizationId: workspaceId, userId: db.userId });
   const configs: OpenedConfig[] = [];
 
   for (const row of rows) {
-    const opened = openWorkspaceVariable(ring, { organizationId, name: row.name }, row);
+    const opened = openWorkspaceVariable(
+      ring,
+      { organizationId: workspaceId, name: row.name },
+      row,
+    );
 
     if (Result.isFailure(opened)) {
       yield* Effect.logWarning(`The workspace variable ${row.name} cannot be opened.`);
@@ -270,9 +288,3 @@ export const openWorkspaceEnvironmentNamingSecrets = /* @__PURE__ */ Effect.fnUn
 
   return { environment, secrets, unopened };
 });
-
-export const openWorkspaceEnvironment = (ring: KeyRing, organizationId: string) =>
-  Effect.map(
-    openWorkspaceEnvironmentNamingSecrets(ring, organizationId),
-    (opened) => opened.environment,
-  );

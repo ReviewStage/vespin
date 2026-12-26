@@ -81,7 +81,6 @@ import {
   launchStoppedOf,
   launchUnstartedOf,
 } from "../agents/coder-host/status.js";
-import { TURN_FAILURE } from "../core.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -144,33 +143,6 @@ const FAILURE_SUBTITLE = {
   [AGENT_FAILURE.DISK_FULL]: "Out of disk space",
   [AGENT_FAILURE.OTHER]: TURN_FAILED_SUBTITLE,
 } as const satisfies Record<AgentFailure, string>;
-
-const EXTRA_TURN_FAILURE_COPY = new Map<
-  string,
-  { readonly category: string; readonly body: string }
->([
-  [
-    TURN_FAILURE.PERSISTENCE,
-    {
-      category: "Save failed",
-      body: "Could not save the agent's progress.",
-    },
-  ],
-  [
-    TURN_FAILURE.INCOMPLETE,
-    {
-      category: "Turn incomplete",
-      body: "The turn ended before the agent finished.",
-    },
-  ],
-  [
-    TURN_FAILURE.COMPACTION,
-    {
-      category: "Compaction failed",
-      body: "Could not compact the conversation.",
-    },
-  ],
-]);
 
 const HELD_PUSH_SWEEP = { BATCH: 100, CONCURRENCY: 8 } as const;
 
@@ -363,12 +335,8 @@ function failedTurnCopy(
     body = launchStoppedWords(launchStep, undefined, launchUnstartedOf(turn));
   } else {
     const failure = agentFailureOf(turn);
-    const extra = turn.failure === null ? undefined : EXTRA_TURN_FAILURE_COPY.get(turn.failure);
 
-    if ((failure === undefined || failure === AGENT_FAILURE.OTHER) && extra !== undefined) {
-      category = extra.category;
-      body = extra.body;
-    } else if (failure !== undefined && failure !== AGENT_FAILURE.OTHER) {
+    if (failure !== undefined && failure !== AGENT_FAILURE.OTHER) {
       category = FAILURE_SUBTITLE[failure];
       const words = agentFailureWords(failure, undefined, true);
       body = words === undefined ? FALLBACK_FAILED_BODY : sentenceOf(words);

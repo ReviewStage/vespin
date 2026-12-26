@@ -110,8 +110,8 @@ catalogs:
       specifier: 1.0.0-rc.1.5
       version: 1.0.0-rc.1.5
     '@tanstack/react-query':
-      specifier: 5.108.9
-      version: 5.108.9
+      specifier: 5.108.10
+      version: 5.108.10
     '@tanstack/react-router':
       specifier: 1.172.1
       version: 1.172.1
@@ -306,7 +306,7 @@ overrides:
   plist>@xmldom/xmldom@<0.8.15: 0.8.15
   preact-render-to-string@>=6.0.0 <6.8.1: 6.8.4
   qs@>=6.16.0 <6.16.2: 6.16.3
-  seroval@>=1.9.0 <1.9.7: 1.9.7
+  seroval@>=1.9.0 <1.9.9: 1.9.9
   smol-toml@<1.9.0: 1.9.1
   source-map-js@>=1.0.0 <1.2.2: 1.2.2
   srvx@>=1.0.0 <1.0.9: 1.0.11
@@ -459,12 +459,6 @@ importers:
       '@repo/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@repo/wire':
-        specifier: workspace:*
-        version: link:../../packages/wire
-      '@tanstack/react-query':
-        specifier: 'catalog:'
-        version: 5.108.9(@types/react@19.2.18)(react@19.2.8)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -608,7 +602,7 @@ importers:
         version: 4.3.5
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.9(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.10(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.172.1(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -775,7 +769,7 @@ importers:
         version: 1.0.0-rc.1.5(react@19.3.0)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.9(@types/react@19.3.0)(react@19.3.0)
+        version: 5.108.10(@types/react@19.3.0)(react@19.3.0)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -939,6 +933,9 @@ importers:
       '@repo/agent-runner':
         specifier: workspace:*
         version: link:../../packages/agent-runner
+      '@repo/brand':
+        specifier: workspace:*
+        version: link:../../packages/brand
       '@repo/credentials':
         specifier: workspace:*
         version: link:../../packages/credentials
@@ -986,7 +983,7 @@ importers:
         version: 4.3.5(vite@8.4.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.9(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.10(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.172.1(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -1584,7 +1581,7 @@ importers:
         version: 1.0.0-rc.1.5(react@19.2.8)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.9(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.10(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.172.1(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -1651,6 +1648,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.4
+      hast-util-from-html:
+        specifier: 2.1.0
+        version: 2.1.0
       hast-util-to-html:
         specifier: 9.0.7
         version: 9.0.7
@@ -1672,6 +1672,9 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.2.8(react@19.2.8)
+      react-kawaii:
+        specifier: 1.6.0
+        version: 1.6.0(react@19.2.8)
       recharts:
         specifier: 'catalog:'
         version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.3.1)(react@19.2.8)(redux@5.0.1)
@@ -1682,9 +1685,15 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
+      '@fontsource-variable/geist':
+        specifier: 'catalog:'
+        version: 5.3.1
       '@repo/gateway':
         specifier: workspace:*
         version: link:../gateway
+      '@tailwindcss/node':
+        specifier: 'catalog:'
+        version: 4.3.5
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(vite@8.4.2)
@@ -2020,18 +2029,9 @@ importers:
       '@repo/brand':
         specifier: workspace:*
         version: link:../brand
-      '@repo/features':
-        specifier: workspace:*
-        version: link:../features
-      '@repo/settings':
-        specifier: workspace:*
-        version: link:../settings
-      '@repo/wire':
-        specifier: workspace:*
-        version: link:../wire
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.9(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.10(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-store':
         specifier: 'catalog:'
         version: 0.11.4(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -2053,9 +2053,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.4
-      hast-util-from-html:
-        specifier: 2.1.0
-        version: 2.1.0
       lucide-react:
         specifier: 'catalog:'
         version: 1.53.0(@types/react@19.2.18)(react@19.2.8)
@@ -2074,9 +2071,6 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.2.8(react@19.2.8)
-      react-kawaii:
-        specifier: 1.6.0
-        version: 1.6.0(react@19.2.8)
       recharts:
         specifier: 'catalog:'
         version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.3.1)(react@19.2.8)(redux@5.0.1)
@@ -2093,12 +2087,6 @@ importers:
         specifier: 3.7.3
         version: 3.7.3
     devDependencies:
-      '@fontsource-variable/geist':
-        specifier: 'catalog:'
-        version: 5.3.1
-      '@tailwindcss/node':
-        specifier: 'catalog:'
-        version: 4.3.5
       '@types/hast':
         specifier: 'catalog:'
         version: 3.0.5
@@ -2138,6 +2126,9 @@ importers:
       '@expo/ui':
         specifier: 'catalog:'
         version: 58.0.27(patch_hash=ee18fe487fb71ea61a76e5e57a3131f9c2eed40053c92b5fed900752039fa671)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      '@repo/brand':
+        specifier: workspace:*
+        version: link:../brand
       '@repo/features':
         specifier: workspace:*
         version: link:../features
@@ -6418,16 +6409,16 @@ packages:
     resolution: {integrity: sha512-+YeHKWX5Zd1Irga2smwAolGtzOcf8VVYhM2QI5XEA5TN58iKKufTjhvrbTCEgLLglR1ynHMGVT/l4m5PkwOdaw==}
     engines: {node: '>=20'}
 
-  '@tanstack/query-core@5.108.9':
-    resolution: {integrity: sha512-ymbA7PTXmWQPAxCnw6FyOzsQuUQih6RbA0SE3hUIVitjIbgR0uni2RBg/hmCs5TiPJlQTidtDfwK6DRUrb7zRw==}
+  '@tanstack/query-core@5.108.10':
+    resolution: {integrity: sha512-/zvNRtTcdAwooC1zwUYbKBGS+/hEb2cBDqYK7fNjVIa4MiNlURN6LL4Eagb3ZQexJoIGcgSq8j2rW4SyFMFGEg==}
 
   '@tanstack/react-db@1.0.0-rc.1.5':
     resolution: {integrity: sha512-6IDdNA8iNYtEAfbFkI/32gKC2INlV6b17CweaDpyfLdkQ+LyX/qWxDFBL6rKsS29crkAitepPkG3zXDHZpFBEw==}
     peerDependencies:
       react: '>=18.0.0'
 
-  '@tanstack/react-query@5.108.9':
-    resolution: {integrity: sha512-YXyY8FDAJhBCoHvvHjbNCHsjIOgUMNMMmzrV+SMGzkMrLtxFOgPP7C0bvtEOQhYFmNqWVQa07xf93IbaX8aiww==}
+  '@tanstack/react-query@5.108.10':
+    resolution: {integrity: sha512-HkZpBMJxoi8ueAC2Zyz3QjcOIB6I0S6F2fkF07tH4M0SigD84rr+5VrIcavhfXgP9ihm67RE8WOiP53EpgzM6w==}
     peerDependencies:
       '@types/react': ^18 || ^19
       react: ^18 || ^19
@@ -11483,10 +11474,10 @@ packages:
     resolution: {integrity: sha512-tu5L02e0+ebhJpw7ODw10mUvGiRiAJxswfW8qqNEyCA+FjXGOutG48e3sp/kkMY9Fs9xrBVs+JI94SNstRTpDw==}
     engines: {node: '>=20'}
     peerDependencies:
-      seroval: 1.9.7
+      seroval: 1.9.9
 
-  seroval@1.9.7:
-    resolution: {integrity: sha512-Ddr2ZJrkw5jaec8bUkbzuIsc6i2Rp8Jgy8azLD5TfmDlPMxivxpLQb+XkDBomUFe/AlwCVxpCS7eNCQ/MVBZSw==}
+  seroval@1.9.9:
+    resolution: {integrity: sha512-C1fhNOb6VQXButnD/W9EXi4JhCzBBgHqL+oYObvdF2FGjsmIkJDBO5TNn3E60qlOcUCtuByi+ioG3ph9Iy1E9w==}
     engines: {node: '>=20'}
 
   serve-static@1.16.3:
@@ -16248,7 +16239,7 @@ snapshots:
 
   '@tanstack/pacer-lite@0.3.0': {}
 
-  '@tanstack/query-core@5.108.9': {}
+  '@tanstack/query-core@5.108.10': {}
 
   '@tanstack/react-db@1.0.0-rc.1.5(react@19.2.8)(typescript@7.0.2)':
     dependencies:
@@ -16264,16 +16255,16 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@tanstack/react-query@5.108.9(@types/react@19.2.18)(react@19.2.8)':
+  '@tanstack/react-query@5.108.10(@types/react@19.2.18)(react@19.2.8)':
     dependencies:
-      '@tanstack/query-core': 5.108.9
+      '@tanstack/query-core': 5.108.10
       react: 19.2.8
     optionalDependencies:
       '@types/react': 19.2.18
 
-  '@tanstack/react-query@5.108.9(@types/react@19.3.0)(react@19.3.0)':
+  '@tanstack/react-query@5.108.10(@types/react@19.3.0)(react@19.3.0)':
     dependencies:
-      '@tanstack/query-core': 5.108.9
+      '@tanstack/query-core': 5.108.10
       react: 19.3.0
     optionalDependencies:
       '@types/react': 19.3.0
@@ -16317,8 +16308,8 @@ snapshots:
       '@tanstack/history': 1.162.6
       cookie-es: 3.1.1
       isbot: 5.2.2
-      seroval: 1.9.7
-      seroval-plugins: 1.9.1(seroval@1.9.7)
+      seroval: 1.9.9
+      seroval-plugins: 1.9.1(seroval@1.9.9)
 
   '@tanstack/store@0.11.3': {}
 
@@ -22180,11 +22171,11 @@ snapshots:
       type-fest: 0.13.1
     optional: true
 
-  seroval-plugins@1.9.1(seroval@1.9.7):
+  seroval-plugins@1.9.1(seroval@1.9.9):
     dependencies:
-      seroval: 1.9.7
+      seroval: 1.9.9
 
-  seroval@1.9.7: {}
+  seroval@1.9.9: {}
 
   serve-static@1.16.3:
     dependencies:

@@ -1,3 +1,4 @@
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BackButton,
   Badge,
@@ -90,7 +91,14 @@ function Toolbars(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="toolbar-lead" title="Led by a way back, a tag after the title">
         <Toolbar
-          lead={<BackButton label="Inbox" place="inbox" onBack={stay} />}
+          lead={
+            <BackButton
+              label="Inbox"
+              place="inbox"
+              onBack={stay}
+              keys={commandKeys(APP_COMMAND.BACK)}
+            />
+          }
           title="New thread"
           tag={<Badge>Experiment</Badge>}
           actions={
@@ -103,7 +111,14 @@ function Toolbars(): React.JSX.Element {
       <CatalogSection id="toolbar-column" title="A control at the column's own edge">
         <Toolbar
           start={TOOLBAR_INSET.COLUMN}
-          lead={<BackButton label="Settings" place="settings" onBack={stay} />}
+          lead={
+            <BackButton
+              label="Settings"
+              place="settings"
+              onBack={stay}
+              keys={commandKeys(APP_COMMAND.BACK)}
+            />
+          }
         />
       </CatalogSection>
       <CatalogSection id="toolbar-narrow" title="A narrow bar cuts its title">
@@ -135,7 +150,16 @@ function Toolbars(): React.JSX.Element {
         <div className="catalog-empty-room">
           <NotFound
             thing={NOT_FOUND_THING.AUTOMATION}
-            bar={{ lead: <BackButton label="Automations" place="automations" onBack={stay} /> }}
+            bar={{
+              lead: (
+                <BackButton
+                  label="Automations"
+                  place="automations"
+                  onBack={stay}
+                  keys={commandKeys(APP_COMMAND.BACK)}
+                />
+              ),
+            }}
           />
         </div>
       </CatalogSection>

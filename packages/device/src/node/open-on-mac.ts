@@ -37,6 +37,12 @@ export function cloneFolder(stateRoot: string, repository: string): string {
   return path.join(stateRoot, CLONES_FOLDER, ...repositoryFolders(repository));
 }
 
+export function isWorktreeOf(sharedGit: string, repository: string): boolean {
+  return sharedGit.endsWith(
+    path.join("/", CLONES_FOLDER, ...repositoryFolders(repository), ".git"),
+  );
+}
+
 const WORKTREE_TIMING = {
   STALL_SECONDS: 60,
   LOW_SPEED_BYTES: 1000,
@@ -48,15 +54,13 @@ const LOGIN_PATH = [
   "export PATH",
 ];
 
-function nonInteractiveGit(stallSeconds: number): string[] {
-  return [
-    "export GIT_TERMINAL_PROMPT=0",
-    "export GIT_ASKPASS=/usr/bin/true",
-    `git() { command git -c http.lowSpeedLimit=${WORKTREE_TIMING.LOW_SPEED_BYTES} -c http.lowSpeedTime=${stallSeconds} "$@"; }`,
-    'ssh_command="${GIT_SSH_COMMAND:-$(git config --get core.sshCommand 2>/dev/null)}"',
-    `export GIT_SSH_COMMAND="\${ssh_command:-ssh} -o BatchMode=yes -o ConnectTimeout=${WORKTREE_TIMING.CONNECT_SECONDS} -o ServerAliveInterval=15 -o ServerAliveCountMax=4"`,
-  ];
-}
+const NON_INTERACTIVE_GIT = [
+  "export GIT_TERMINAL_PROMPT=0",
+  "export GIT_ASKPASS=/usr/bin/true",
+  `git() { command git -c http.lowSpeedLimit=${WORKTREE_TIMING.LOW_SPEED_BYTES} -c http.lowSpeedTime=${WORKTREE_TIMING.STALL_SECONDS} "$@"; }`,
+  'ssh_command="${GIT_SSH_COMMAND:-$(git config --get core.sshCommand 2>/dev/null)}"',
+  `export GIT_SSH_COMMAND="\${ssh_command:-ssh} -o BatchMode=yes -o ConnectTimeout=${WORKTREE_TIMING.CONNECT_SECONDS} -o ServerAliveInterval=15 -o ServerAliveCountMax=4"`,
+];
 
 const SHARED_CLONE = [
   "opened() {",
@@ -100,7 +104,7 @@ export function repositoryReachedScript(input: {
   readonly remote?: string | undefined;
 }): string {
   return [
-    ...nonInteractiveGit(WORKTREE_TIMING.STALL_SECONDS),
+    ...NON_INTERACTIVE_GIT,
     `https=${shellQuoted(input.remote ?? `https://github.com/${input.repository}.git`)}`,
     'git ls-remote --quiet "$https" HEAD >/dev/null',
     "",
@@ -114,13 +118,10 @@ export function agentWorktreeScript(input: {
   readonly agentId: string;
   readonly branch: string | null;
   readonly remote?: string | undefined;
-  readonly stallSeconds?: number | undefined;
 }): string {
-  const stallSeconds = input.stallSeconds ?? WORKTREE_TIMING.STALL_SECONDS;
-
   return [
     ...LOGIN_PATH,
-    ...nonInteractiveGit(Math.max(1, Math.trunc(stallSeconds))),
+    ...NON_INTERACTIVE_GIT,
     `clone=${shellQuoted(input.clone)}`,
     `worktree=${shellQuoted(input.worktree)}`,
     `branch=${shellQuoted(input.branch ?? "")}`,
@@ -218,7 +219,7 @@ function mirrorPrefetchScript(input: {
 }): string {
   return [
     ...LOGIN_PATH,
-    ...nonInteractiveGit(WORKTREE_TIMING.STALL_SECONDS),
+    ...NON_INTERACTIVE_GIT,
     `clone=${shellQuoted(input.clone)}`,
     `worktree=${shellQuoted(input.worktree)}`,
     `making=${shellQuoted(`${input.worktree}${MIRROR_MAKING_SUFFIX}`)}`,
@@ -250,7 +251,7 @@ function mirrorWorktreeScript(input: {
 }): string {
   return [
     ...LOGIN_PATH,
-    ...nonInteractiveGit(WORKTREE_TIMING.STALL_SECONDS),
+    ...NON_INTERACTIVE_GIT,
     `clone=${shellQuoted(input.clone)}`,
     `worktree=${shellQuoted(input.worktree)}`,
     `making=${shellQuoted(`${input.worktree}${MIRROR_MAKING_SUFFIX}`)}`,

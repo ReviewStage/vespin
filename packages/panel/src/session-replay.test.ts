@@ -3,7 +3,6 @@
 import { gunzipSync } from "node:zlib";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
-import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "@repo/ui";
 import { Conversation, ConversationContent } from "@repo/ui/conversation";
 import { ignoredByReplay, REPLAY_LEFT_OUT, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { text, valueFromJsonText, type WireValue } from "@repo/wire";
@@ -13,6 +12,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import { sessionReplay } from "./session-replay.js";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./tasks/chat-bubble.js";
 import { ManagerChatIntro, ManagerInstructionsProvider } from "./tasks/manager-chat-intro.js";
 
 const stops: (() => void)[] = [];

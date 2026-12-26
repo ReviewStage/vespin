@@ -5,12 +5,7 @@ import {
   LIVED_IN_PERSONAL_WORKSPACE,
   LIVED_IN_WORKSPACE_ID,
 } from "@repo/demo/workspace";
-import type {
-  AllowedCommandsWriteAnswerView,
-  AllowedCommandWriteParams,
-} from "@repo/features/agent-view";
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { samePrefix } from "@repo/features/allowed-command-model";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import {
   BILLING_TOKEN_SOURCE,
@@ -122,9 +117,7 @@ import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
-import { appStateQuery } from "../use-app-state.js";
 import { FIXTURE_MANAGER_ID, stagedAutomationRunsDaily } from "./automations-fixture.js";
-import { fixtureClient } from "./tasks-fixture-loader.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
 const MINUTE = 60_000;
@@ -1574,7 +1567,6 @@ const ANSWERS: StagedAnswers = {
     url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
-  [ACT_KIND.ALLOWED_COMMANDS_WRITE]: (write) => allowedCommandWritten(write),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => ({ variables: acmeVariables }),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: ({ name, value }) =>
     variablesAnswer([
@@ -1767,6 +1759,17 @@ const STAGED_MCP_CLIENTS: AppMcpClients = {
 
 const STAGED_KEY_ROWS: AppProviderKeyList = {
   keys: [],
+  workspaceKeys: [
+    {
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      hint: "…5c1e",
+      addedAt: NOW - 6 * DAY,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      statusAt: NOW - HOUR,
+      id: "workspace-key-claude",
+      position: 0,
+    },
+  ],
   subscriptions: [
     {
       provider: MODEL_PROVIDER.ANTHROPIC,
@@ -1825,7 +1828,7 @@ function keysStaged(): AppProviderKeys {
   const shift = Date.now() - NOW;
 
   const rows: AppProviderKeyList = {
-    keys: STAGED_KEY_ROWS.keys,
+    ...STAGED_KEY_ROWS,
     subscriptions: (STAGED_KEY_ROWS.subscriptions ?? []).map((plan) => ({
       ...plan,
       ...(plan.usageHeardAt === undefined
@@ -1993,7 +1996,7 @@ const STAGED_WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [
 
 const UNLISTED_AGENT = "7f1c5d9e-4a6b-4b8d-0e2f-5a7c9b1d3e4f";
 
-let stagedCommands: readonly AllowedCommand[] = [
+const stagedCommands: readonly AllowedCommand[] = [
   {
     id: "8a2d6e0f-5b7c-4c9e-8f3a-6b8d0c2e4f5a",
     prefix: ["gh", "pr", "view"],
@@ -2024,33 +2027,7 @@ function heldCommands(commands: readonly AllowedCommand[]): AppAllowedCommands {
   return { [ACCOUNT_ID]: { rows: { commands } } };
 }
 
-let stagedAllowedCommands = heldCommands(stagedCommands);
-
-function addedByHand(prefix: readonly string[], id: string = crypto.randomUUID()): AllowedCommand {
-  return { id, prefix, agentId: null, addedAt: Date.now() };
-}
-
-function allowedCommandWritten(write: AllowedCommandWriteParams): AllowedCommandsWriteAnswerView {
-  if ("add" in write) {
-    if (!stagedCommands.some((each) => samePrefix(each.prefix, write.add))) {
-      stagedCommands = [...stagedCommands, addedByHand(write.add)];
-    }
-  } else if ("edit" in write) {
-    const edited = stagedCommands.find((each) => samePrefix(each.prefix, write.edit));
-    const others = stagedCommands.filter((each) => each !== edited);
-    const kept = others.some((each) => samePrefix(each.prefix, write.to));
-    stagedCommands = kept ? others : [...others, addedByHand(write.to, edited?.id)];
-  } else {
-    stagedCommands = stagedCommands.filter((each) => !samePrefix(each.prefix, write.remove));
-  }
-
-  stagedAllowedCommands = heldCommands(stagedCommands);
-  fixtureClient()?.setQueryData(appStateQuery.queryKey, (doc) =>
-    doc === undefined ? doc : { ...doc, [LIVE_READ.ALLOWED_COMMANDS]: stagedAllowedCommands },
-  );
-
-  return { commands: stagedCommands };
-}
+const stagedAllowedCommands = heldCommands(stagedCommands);
 
 const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
   [ACCOUNT_ID]: {

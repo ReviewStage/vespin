@@ -8,7 +8,7 @@ import { POOL_INDEX, POOL_KIND, type PoolKindRows, type PoolRowsKey } from "@rep
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { LiveReadSubscription } from "./live-reads.js";
 import { usePoolRows } from "./pool-rows.js";
 import { fakeActPort, heldUntilClosed } from "./testing/app-bridge.js";
@@ -19,10 +19,6 @@ import {
   withQueryClient,
   writeAppState,
 } from "./testing/copy-feedback.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 type Message = PoolKindRows[typeof POOL_KIND.INBOX_MESSAGE];
 
@@ -45,10 +41,6 @@ const ASKED = message("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "Push to the relea
 const ANSWERED = message("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "Pushed.");
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

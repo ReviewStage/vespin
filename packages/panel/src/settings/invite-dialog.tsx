@@ -22,13 +22,13 @@ import {
   Stack,
   useConfirmDialog,
 } from "@repo/ui";
-import { ROLE_WORDS } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { useConfirmAct } from "../confirm-act.js";
+import { ROLE_WORDS } from "../actor-model.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
 import {
@@ -37,7 +37,7 @@ import {
   useSignedIn,
   workspaceInviteBatchRefusalWords,
 } from "../invitees.js";
-import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
+import { useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 
 function roleOptions(owner: boolean): ChoiceOption<WorkspaceInvitation["role"]>[] {
@@ -83,7 +83,7 @@ export function useInviteDialog({
   const invitedAtOnce = (asked: readonly string[]): Promise<ActionResult> => {
     const chunks = chunkInviteEmails(asked);
 
-    if (chunks.length === 0) return Promise.resolve(DRAWN_AT_ONCE);
+    if (chunks.length === 0) return Promise.resolve(ANSWER_ACCEPTED);
 
     const chosenRole = owner ? role : INVITATION_ROLE.MEMBER;
 
@@ -112,7 +112,7 @@ export function useInviteDialog({
       }
     })();
 
-    return Promise.resolve(DRAWN_AT_ONCE);
+    return Promise.resolve(ANSWER_ACCEPTED);
   };
 
   const inviting = useMutation({

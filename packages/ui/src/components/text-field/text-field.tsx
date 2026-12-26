@@ -1,4 +1,3 @@
-import { FIELD_WORDS } from "@repo/features/words";
 import {
   type ChangeEvent,
   type ClipboardEvent,
@@ -14,6 +13,7 @@ import {
 import { cn } from "../../cn.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
+import { FIELD_WORDS } from "../../field-words.js";
 import { joinRefs } from "../../join-refs.js";
 import { ShadcnTextarea } from "../../shadcn/textarea.js";
 import type { FieldControl } from "../form-field/form-field.js";

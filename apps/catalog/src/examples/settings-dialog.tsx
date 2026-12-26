@@ -9,12 +9,12 @@ import {
   SettingsRow,
   SettingsRowValue,
   SettingsSection,
-  Switch,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { SwitchRow } from "./held-switch";
 
 const SECTION = {
   GENERAL: "general",
@@ -31,36 +31,6 @@ const SECTIONS: readonly SettingsDialogSection<Section>[] = [
   { id: SECTION.AUTOMATIONS, title: "Automations", icon: <GLYPH.AUTOMATION /> },
   { id: SECTION.MEMORY, title: "Memory", icon: <GLYPH.MEMORY /> },
 ];
-
-function HeldSwitch({
-  label,
-  on: initial,
-  describedBy,
-}: {
-  label: string;
-  on: boolean;
-  describedBy: string | undefined;
-}): React.JSX.Element {
-  const [on, setOn] = useState(initial);
-
-  return <Switch checked={on} label={label} describedBy={describedBy} onChange={setOn} />;
-}
-
-function SwitchRow({
-  label,
-  description,
-  on = true,
-}: {
-  label: string;
-  description?: string;
-  on?: boolean;
-}): React.JSX.Element {
-  return (
-    <SettingsRow label={label} description={description}>
-      {(control) => <HeldSwitch label={label} on={on} describedBy={control["aria-describedby"]} />}
-    </SettingsRow>
-  );
-}
 
 function ValueRow({ label, value }: { label: string; value: string }): React.JSX.Element {
   return (

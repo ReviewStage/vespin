@@ -37,7 +37,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-React Kawaii (react-kawaii, packages/ui/src/components/manager-face/)
+React Kawaii (react-kawaii, packages/panel/src/manager-face/)
 --------------------------------------------------------------------
 A Manager's face draws react-kawaii's characters
 (https://github.com/miukimiu/react-kawaii), bundled into the app. MIT License.

@@ -1,15 +1,15 @@
 import type { ManagerFace } from "@repo/features/manager-face";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { VIEW_CHOICE_KEY, VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-choice-wire";
+import { Schema } from "effect";
+import type { ComponentProps } from "react";
 import {
   ManagerFaceMenuPanel,
   ManagerFacePicker,
   type ManagerFaceRecent,
   ManagerFaceWell,
   recentFaces,
-} from "@repo/ui/manager-face-picker";
-import { Schema } from "effect";
-import type { ComponentProps } from "react";
+} from "../manager-face/manager-face-picker.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice } from "../view-choices.js";

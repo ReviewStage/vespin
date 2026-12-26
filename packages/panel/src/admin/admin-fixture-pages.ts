@@ -27,17 +27,10 @@ import { type AdminCost, SECONDS_LIST_PRICE } from "@repo/features/admin-cost-wi
 import { ACTIVITY_FEATURE, MEANINGFUL_ACTION } from "@repo/features/admin-overview-vocabulary";
 import {
   ADMIN_ATTENTION_KIND,
-  ADMIN_DAY_PARAM,
   ADMIN_METRICS_SCOPE,
-  ADMIN_METRICS_SCOPE_PARAM,
   ADMIN_METRICS_WINDOW_DEFAULT,
-  ADMIN_METRICS_WINDOW_PARAM,
-  ADMIN_MONTH_PARAM,
-  ADMIN_USER_ID_PARAM,
-  ADMIN_USERS_SEARCH_PARAM,
-  ADMIN_WORKSPACE_ID_PARAM,
+  ADMIN_QUERY,
   ADMIN_WORKSPACES_KIND,
-  ADMIN_WORKSPACES_KIND_PARAM,
   adminMetricsScope,
   adminMetricsWindow,
   adminWorkspacesKind,
@@ -124,7 +117,7 @@ function personOf(id: string): Person {
 }
 
 function keptByScope(query: Query): (person: Person) => boolean {
-  const all = adminMetricsScope(query[ADMIN_METRICS_SCOPE_PARAM]) === ADMIN_METRICS_SCOPE.ALL;
+  const all = adminMetricsScope(query[ADMIN_QUERY.SCOPE]) === ADMIN_METRICS_SCOPE.ALL;
 
   return (person) => all || !person.admin;
 }
@@ -164,7 +157,7 @@ function wobble(day: string, spread: number): number {
 }
 
 function windowOf(query: Query): number {
-  return adminMetricsWindow(query[ADMIN_METRICS_WINDOW_PARAM]) ?? ADMIN_METRICS_WINDOW_DEFAULT;
+  return adminMetricsWindow(query[ADMIN_QUERY.WINDOW]) ?? ADMIN_METRICS_WINDOW_DEFAULT;
 }
 
 function rounded(value: number, places = 2): number {
@@ -530,7 +523,7 @@ function billingFigures(usageUsd: number) {
 export function stagedAdminBilling(query: Query, now: number): AdminBilling {
   const months = monthsBack(now, 4);
   const currentMonth = months[0] ?? monthOf(now);
-  const asked = query[ADMIN_MONTH_PARAM];
+  const asked = query[ADMIN_QUERY.MONTH];
   const month = asked !== undefined && months.includes(asked) ? asked : currentMonth;
   const scale = monthScale(month, months);
 
@@ -696,7 +689,7 @@ function lastSeenOf(person: Person, now: number): number {
 
 export function stagedAdminUsers(query: Query, now: number): AdminUserList {
   const windowDays = windowOf(query);
-  const search = query[ADMIN_USERS_SEARCH_PARAM];
+  const search = query[ADMIN_QUERY.SEARCH];
   const sought = (search ?? "").trim().toLowerCase();
 
   const kept = keptByScope(query);
@@ -729,8 +722,8 @@ export function stagedAdminUsers(query: Query, now: number): AdminUserList {
 }
 
 export function stagedAdminWorkspaces(query: Query, now: number): AdminWorkspaceList {
-  const kind = adminWorkspacesKind(query[ADMIN_WORKSPACES_KIND_PARAM]);
-  const search = query[ADMIN_USERS_SEARCH_PARAM];
+  const kind = adminWorkspacesKind(query[ADMIN_QUERY.KIND]);
+  const search = query[ADMIN_QUERY.SEARCH];
   const sought = (search ?? "").trim().toLowerCase();
 
   const kept = keptByScope(query);
@@ -759,7 +752,7 @@ export function stagedAdminWorkspaces(query: Query, now: number): AdminWorkspace
 
 export function stagedAdminWorkspace(query: Query, now: number): AdminWorkspaceDetail | undefined {
   const workspace = WORKSPACES.find(
-    (workspace) => workspace.id === query[ADMIN_WORKSPACE_ID_PARAM],
+    (workspace) => workspace.id === query[ADMIN_QUERY.WORKSPACE_ID],
   );
 
   if (workspace === undefined) return undefined;
@@ -813,7 +806,7 @@ function calendar(now: number, person: Person, rate: number) {
 }
 
 export function stagedAdminUser(query: Query, now: number): AdminUserDetail | undefined {
-  const person = PEOPLE.find((person) => person.id === query[ADMIN_USER_ID_PARAM]);
+  const person = PEOPLE.find((person) => person.id === query[ADMIN_QUERY.USER_ID]);
 
   if (person === undefined) return undefined;
 
@@ -995,7 +988,7 @@ export function stagedAdminUser(query: Query, now: number): AdminUserDetail | un
 }
 
 export function stagedAdminDay(query: Query, now: number): AdminDayDetail {
-  const day = query[ADMIN_DAY_PARAM] ?? dayKey(now);
+  const day = query[ADMIN_QUERY.DAY] ?? dayKey(now);
   const weight = weekdayWeight(day) * wobble(day, 0.1);
   const active = PEOPLE.filter(keptByScope(query)).slice(0, weight < 1 ? 5 : 9);
 

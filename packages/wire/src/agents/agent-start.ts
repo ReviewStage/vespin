@@ -1,4 +1,5 @@
-import { Schema as EffectSchema } from "effect";
+import { Schema as EffectSchema, Result } from "effect";
+import { readEither, wireKeys } from "../effect/json-schema.js";
 import { trimmedText } from "../text-schema.js";
 import { chosenIdSchema, wireUuidSchema } from "../wire-uuid.js";
 import { agentPermissionModeSchema } from "./agent-approval.js";
@@ -74,3 +75,25 @@ export const startBrief = EffectSchema.makeFilter(
       : prompt === undefined && carriesFiles(note, attachments);
   },
 );
+
+const startBranchAfresh = EffectSchema.makeFilter(
+  ({ from, branch }: { readonly from?: AgentStartFrom; readonly branch?: string }) =>
+    from === undefined || branch === undefined,
+);
+
+const agentStartRequestValueSchema = EffectSchema.Struct(agentStartRequestFields).check(
+  startBrief,
+  startBranchAfresh,
+);
+
+export const agentStartRequestSchema = EffectSchema.Struct(agentStartRequestFields)
+  .pipe(wireKeys({ prompt: "task" }))
+  .check(startBrief, startBranchAfresh);
+
+export type AgentStartRequest = typeof agentStartRequestSchema.Type;
+
+export const agentStartRequestOnWire = (request: AgentStartRequest) =>
+  Result.flatMap(
+    readEither(agentStartRequestValueSchema)(request),
+    EffectSchema.encodeUnknownResult(agentStartRequestSchema),
+  );

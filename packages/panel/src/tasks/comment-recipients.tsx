@@ -1,11 +1,11 @@
 import { type AddressedComment, commentRecipients } from "@repo/features/description-comment-model";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { cn } from "@repo/ui";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { AGENT_ABSENCE, type AgentAbsence, useAgentAbsence } from "./chip-reach.js";
+import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { linkChip } from "./mention-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 

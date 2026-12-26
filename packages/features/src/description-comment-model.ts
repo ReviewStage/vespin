@@ -4,6 +4,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentEntry,
   type DescriptionCommentThread,
+  type MediaRegion,
 } from "./description-comment-wire.js";
 import { markersAsNames } from "./file-marker.js";
 import { askedInWords } from "./mention-link.js";
@@ -142,15 +143,18 @@ export function commentThreadLines(thread: DescriptionCommentThread): CommentThr
   return { opening, comments };
 }
 
+function writtenBy(entry: DescriptionCommentEntry, readerId: string): boolean {
+  return (
+    entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER && entry.writer.by?.userId === readerId
+  );
+}
+
 export function commentActs(
   thread: DescriptionCommentThread,
   entry: DescriptionCommentEntry,
   readerId: string | undefined,
 ): readonly CommentAct[] {
-  const mine =
-    readerId !== undefined &&
-    entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER &&
-    entry.writer.by?.userId === readerId;
+  const mine = readerId !== undefined && writtenBy(entry, readerId);
 
   const first = threadComments(thread)[0]?.id === entry.id;
   const acts: CommentAct[] = mine ? [COMMENT_ACT.EDIT] : [];
@@ -175,10 +179,7 @@ function unreadFrom(
   return (
     entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT &&
     entry.at > readThrough &&
-    !(
-      entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER &&
-      entry.writer.by?.userId === readerId
-    )
+    !writtenBy(entry, readerId)
   );
 }
 
@@ -207,12 +208,6 @@ export function unreadOpenThreads(
   ).length;
 }
 
-function writtenBy(entry: DescriptionCommentEntry, readerId: string): boolean {
-  return (
-    entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER && entry.writer.by?.userId === readerId
-  );
-}
-
 export function threadLookSends(
   thread: DescriptionCommentThread,
   readerId: string,
@@ -226,4 +221,50 @@ export function threadLookSends(
   }
 
   return threadUnread(thread, readerId) === true;
+}
+
+export interface CommentThreadPlaceColumns {
+  readonly anchorFrom: number | null;
+  readonly anchorTo: number | null;
+  readonly pageId: string | null;
+  readonly pageVersion: number | null;
+  readonly pageElement: string | null;
+  readonly mediaId?: string | null | undefined;
+  readonly mediaRegion?: MediaRegion | null | undefined;
+  readonly mediaTimestampMs?: number | null | undefined;
+}
+
+export function commentThreadPlace(
+  row: CommentThreadPlaceColumns,
+): Pick<DescriptionCommentThread, "anchor" | "page" | "media"> {
+  const { anchorFrom, anchorTo, pageId, pageVersion, pageElement } = row;
+  const { mediaId, mediaRegion, mediaTimestampMs } = row;
+
+  return {
+    ...(anchorFrom === null || anchorTo === null
+      ? undefined
+      : { anchor: { from: anchorFrom, to: anchorTo } }),
+    ...(pageId === null || pageVersion === null
+      ? undefined
+      : {
+          page: {
+            id: pageId,
+            version: pageVersion,
+            ...(pageElement === null ? undefined : { element: pageElement }),
+          },
+        }),
+    ...(mediaId === null || mediaId === undefined
+      ? undefined
+      : {
+          media: {
+            id: mediaId,
+            ...(mediaRegion === null || mediaRegion === undefined
+              ? undefined
+              : { region: mediaRegion }),
+            ...(mediaTimestampMs === null || mediaTimestampMs === undefined
+              ? undefined
+              : { timestampMs: mediaTimestampMs }),
+          },
+        }),
+  };
 }

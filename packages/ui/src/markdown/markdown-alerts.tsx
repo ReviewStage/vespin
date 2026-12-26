@@ -4,8 +4,8 @@ import {
   type AlertKind,
   alertMarkerOf,
   isAlertKind,
-} from "@repo/features/markdown-alert";
-import { isWireString } from "@repo/wire";
+} from "@repo/brand/markdown-alert";
+import { Predicate } from "effect";
 import type { Element, ElementContent, Root } from "hast";
 import type { ReactNode } from "react";
 import {
@@ -89,7 +89,7 @@ export const alertQuotes = () => (tree: Root) => markAlerts(tree);
 export function alertKindOf(node: Element | undefined): AlertKind | undefined {
   const kind = node?.properties[ALERT_PROPERTY];
 
-  return isWireString(kind) && isAlertKind(kind) ? kind : undefined;
+  return Predicate.isString(kind) && isAlertKind(kind) ? kind : undefined;
 }
 
 export function MarkdownAlert({

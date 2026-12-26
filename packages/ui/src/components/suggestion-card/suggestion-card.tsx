@@ -5,33 +5,6 @@ import { CardPress } from "../card-press/card-press.js";
 import { GROUP_HEADING, GroupHeader } from "../group-header/group-header.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
-export const SUGGESTION_CARD_COLUMNS = {
-  FILL: "fill",
-  THREE: "three",
-} as const;
-
-export type SuggestionCardColumns =
-  (typeof SUGGESTION_CARD_COLUMNS)[keyof typeof SUGGESTION_CARD_COLUMNS];
-
-const COLUMNS_CLASS = {
-  [SUGGESTION_CARD_COLUMNS.FILL]: "grid-cols-suggestion-cards",
-  [SUGGESTION_CARD_COLUMNS.THREE]: "grid-cols-suggestion-cards-three room-narrow:grid-cols-2",
-} as const satisfies Record<SuggestionCardColumns, string>;
-
-export function SuggestionCardGrid({
-  columns = SUGGESTION_CARD_COLUMNS.FILL,
-  children,
-}: {
-  columns?: SuggestionCardColumns | undefined;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className={`ui-suggestion-cards grid ${COLUMNS_CLASS[columns]} gap-block-gap`}>
-      {children}
-    </div>
-  );
-}
-
 export function SuggestionCards({
   title,
   children,
@@ -42,7 +15,9 @@ export function SuggestionCards({
   return (
     <section className="ui-suggestions flex w-full flex-col" aria-label={title}>
       <GroupHeader heading={GROUP_HEADING.H2} label={title}>
-        <SuggestionCardGrid>{children}</SuggestionCardGrid>
+        <div className="ui-suggestion-cards grid grid-cols-suggestion-cards gap-block-gap">
+          {children}
+        </div>
       </GroupHeader>
     </section>
   );

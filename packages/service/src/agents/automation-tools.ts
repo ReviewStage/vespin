@@ -1,5 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -372,18 +372,6 @@ const CREATE_AUTOMATION_INPUT = Schema.Struct({
   runsOn: Schema.optionalKey(RUNS_ON),
 });
 
-const UPDATE_AUTOMATION_INPUT = Schema.Struct({
-  automationId: AUTOMATION_ID,
-  enabled: Schema.optionalKey(
-    describeWire(
-      Schema.Boolean,
-      "false pauses it, true resumes it; missed firings are not run late.",
-    ),
-  ),
-  ...Struct.map(AUTOMATION_FIELDS, Schema.optionalKey),
-  runsOn: Schema.optionalKey(RUNS_ON),
-});
-
 const SAVE_AUTOMATION_INPUT = Schema.Struct({
   automationId: Schema.optionalKey(
     describeWire(
@@ -400,6 +388,11 @@ const SAVE_AUTOMATION_INPUT = Schema.Struct({
   ),
   ...Struct.map(AUTOMATION_FIELDS, Schema.optionalKey),
   runsOn: Schema.optionalKey(RUNS_ON),
+});
+
+const UPDATE_AUTOMATION_INPUT = Schema.Struct({
+  ...SAVE_AUTOMATION_INPUT.fields,
+  automationId: AUTOMATION_ID,
 });
 
 const DELETE_AUTOMATION_INPUT = Schema.Struct({ automationId: AUTOMATION_ID });
@@ -830,13 +823,13 @@ const answerableAutomations = (caller: Agent | undefined, automations: readonly 
   );
 
 const workspaceAutomation = (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   id: string,
   caller: Agent | undefined,
 ) =>
   Effect.gen(function* () {
-    const found = yield* readAutomation(userId, id);
+    const found = yield* readAutomation(db, id);
 
     const [named] = yield* answerableAutomations(
       caller,
@@ -846,19 +839,21 @@ const workspaceAutomation = (
     return Option.fromUndefinedOr(named);
   });
 
-const writableAutomation = (
-  userId: string,
-  workspaceId: string,
-  id: string,
-  caller: Agent | undefined,
-) =>
-  Effect.map(workspaceAutomation(userId, workspaceId, id, caller), (found) => {
-    if (Option.isNone(found)) return Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
+const writableAutomation = Effect.fnUntraced(function* (call: AgentCall, id: string) {
+  const workspace = yield* callerWorkspace(call.caller);
 
-    return writesUnder(viewerOf(caller), found.value.privateManagerId)
-      ? Result.succeed(found.value)
-      : Result.fail(PUBLIC_READ_ONLY);
-  });
+  if (Option.isNone(workspace)) return Result.fail(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
+  const caller = callerAgent(call.caller);
+  const userId = callerUserId(call.caller);
+  const db = yield* memberDb(userId);
+  const found = yield* workspaceAutomation(db, workspace.value, id, caller);
+
+  if (Option.isNone(found)) return Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
+
+  return writesUnder(viewerOf(caller), found.value.privateManagerId)
+    ? Result.succeed({ db, userId, workspaceId: workspace.value, automation: found.value })
+    : Result.fail(PUBLIC_READ_ONLY);
+});
 
 export function runListAutomations(
   call: AgentReadCall,
@@ -877,17 +872,12 @@ export function runListAutomations(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = callerUserId(call.caller);
+      const db = yield* memberDb(callerUserId(call.caller));
 
       const found =
         automationId === undefined
           ? undefined
-          : yield* workspaceAutomation(
-              userId,
-              workspace.value,
-              automationId,
-              callerAgent(call.caller),
-            );
+          : yield* workspaceAutomation(db, workspace.value, automationId, callerAgent(call.caller));
 
       if (found !== undefined && Option.isNone(found)) {
         return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
@@ -897,7 +887,7 @@ export function runListAutomations(
         if (found === undefined || automationId === undefined) {
           const listed = yield* hostedStoreOrUnavailable(
             Effect.flatMap(
-              listAutomations(userId, { organizationId: workspace.value }),
+              listAutomations(db, { organizationId: workspace.value }),
               (automations) => answerableAutomations(callerAgent(call.caller), automations),
             ),
           );
@@ -911,7 +901,7 @@ export function runListAutomations(
                     each.targetAgentId === agentId,
                 );
 
-          const summaries = yield* Effect.forEach(landing, (each) => summaryOf(userId, each));
+          const summaries = yield* Effect.forEach(landing, (each) => summaryOf(db, each));
 
           return {
             status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -919,16 +909,16 @@ export function runListAutomations(
           };
         }
 
-        const summary = yield* summaryOf(userId, found.value);
+        const summary = yield* summaryOf(db, found.value);
 
         const runs = yield* hostedStoreOrUnavailable(
-          listAutomationRuns(userId, automationId, RUNS_READ),
+          listAutomationRuns(db, automationId, RUNS_READ),
         );
 
         return {
           status: ACTION_RESULT_STATUS.ACCEPTED,
           automation: automationReading(summary, true),
-          runs: (yield* runSummaries(userId, runs)).map(runReading),
+          runs: (yield* runSummaries(db, runs)).map(runReading),
         };
       }).pipe(Effect.result);
 
@@ -1009,7 +999,10 @@ const automationPlanned = Effect.fnUntraced(function* (
   });
 });
 
-function createRefused(refusal: HostedRefusal, made: CreateAsked): WireRecord {
+function writeRefused(
+  refusal: HostedRefusal,
+  made: Partial<Pick<CreateAsked, "scope" | "trigger">>,
+): WireRecord {
   return agentToolRejected(
     refusal.error === HOSTED_API_ERROR.INVALID_REQUEST && made.scope === AUTOMATION_SCOPE.WORKSPACE
       ? AUTOMATION_TOOL_REFUSAL.WORKSPACE_SCOPE
@@ -1047,17 +1040,13 @@ function runCreateAutomation(
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
       const userId = callerUserId(call.caller);
+      const db = yield* memberDb(userId);
       const id = calledId(userId, call.clientKey);
 
-      const already = yield* workspaceAutomation(
-        userId,
-        workspace.value,
-        id,
-        callerAgent(call.caller),
-      );
+      const already = yield* workspaceAutomation(db, workspace.value, id, callerAgent(call.caller));
 
       if (Option.isSome(already)) {
-        const kept = yield* summaryOf(userId, already.value).pipe(Effect.result);
+        const kept = yield* summaryOf(db, already.value).pipe(Effect.result);
 
         return Result.isSuccess(kept)
           ? savedAutomation(
@@ -1073,14 +1062,14 @@ function runCreateAutomation(
       if (Result.isFailure(planned)) return agentToolRejected(planned.failure);
 
       const written = yield* createAutomationAs(
-        userId,
+        db,
         { id, workspaceId: workspace.value, ...planned.success.request },
         SERVER_AUTOMATION_SOURCE.AGENT,
         planned.success.runsOn,
         callerAgent(call.caller)?.privateManagerId ?? null,
       ).pipe(Effect.result);
 
-      if (Result.isFailure(written)) return createRefused(written.failure, made);
+      if (Result.isFailure(written)) return writeRefused(written.failure, made);
 
       if (written.success.automation.workspaceId !== workspace.value) {
         return agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNAVAILABLE);
@@ -1120,17 +1109,18 @@ function runCreateOrProposeAutomation(
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
       const userId = callerUserId(call.caller);
+      const db = yield* memberDb(userId);
       const planned = yield* automationPlanned(call, made, workspace.value, userId);
 
       if (Result.isFailure(planned)) return agentToolRejected(planned.failure);
       const { request, runsOn } = planned.success;
 
-      const checked = yield* checkedAutomationCreate(userId, {
+      const checked = yield* checkedAutomationCreate(db, {
         workspaceId: workspace.value,
         ...request,
       }).pipe(Effect.result);
 
-      if (Result.isFailure(checked)) return createRefused(checked.failure, made);
+      if (Result.isFailure(checked)) return writeRefused(checked.failure, made);
 
       return yield* proposalCardPosted(call, sandbox, {
         subject: calledId(userId, call.clientKey),
@@ -1189,20 +1179,10 @@ function runUpdateAutomation(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const workspace = yield* callerWorkspace(call.caller);
-
-      if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = callerUserId(call.caller);
-
-      const found = yield* writableAutomation(
-        userId,
-        workspace.value,
-        automationId,
-        callerAgent(call.caller),
-      );
+      const found = yield* writableAutomation(call, automationId);
 
       if (Result.isFailure(found)) return agentToolRejected(found.failure);
-      const standing = found.success;
+      const { db, userId, workspaceId, automation: standing } = found.success;
 
       if (rest.trigger !== undefined) {
         const schedule = yield* scheduleRefused(rest.trigger);
@@ -1210,7 +1190,7 @@ function runUpdateAutomation(
         if (schedule !== undefined) return agentToolRejected(schedule);
       }
 
-      const model = yield* choiceRefused(userId, workspace.value, choice, "Not changed");
+      const model = yield* choiceRefused(userId, workspaceId, choice, "Not changed");
 
       if (model !== undefined) return agentToolRejected(model);
 
@@ -1229,12 +1209,7 @@ function runUpdateAutomation(
         return agentToolRejected(machine.failure);
       }
 
-      const landing = yield* landingNamed(
-        userId,
-        workspace.value,
-        agentId,
-        callerAgent(call.caller),
-      );
+      const landing = yield* landingNamed(userId, workspaceId, agentId, callerAgent(call.caller));
 
       if (Result.isFailure(landing)) return agentToolRejected(landing.failure);
 
@@ -1248,7 +1223,7 @@ function runUpdateAutomation(
         : undefined;
 
       const written = yield* changeAutomationAs(
-        userId,
+        db,
         standing,
         {
           ...rest,
@@ -1259,18 +1234,7 @@ function runUpdateAutomation(
         machine?.success,
       ).pipe(Effect.result);
 
-      if (Result.isFailure(written)) {
-        const refusal = written.failure;
-
-        if (
-          refusal.error === HOSTED_API_ERROR.INVALID_REQUEST &&
-          rest.scope === AUTOMATION_SCOPE.WORKSPACE
-        ) {
-          return agentToolRejected(AUTOMATION_TOOL_REFUSAL.WORKSPACE_SCOPE);
-        }
-
-        return agentToolRejected(writeRefusalWords(refusal, rest.trigger));
-      }
+      if (Result.isFailure(written)) return writeRefused(written.failure, rest);
 
       return savedAutomation(written.success.automation, false, written.success.slackChannels);
     }),
@@ -1342,28 +1306,19 @@ export function runDeleteAutomation(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const workspace = yield* callerWorkspace(call.caller);
-
-      if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = callerUserId(call.caller);
-
-      const found = yield* writableAutomation(
-        userId,
-        workspace.value,
-        automationId,
-        callerAgent(call.caller),
-      );
+      const found = yield* writableAutomation(call, automationId);
 
       if (Result.isFailure(found)) return agentToolRejected(found.failure);
+      const { db, automation } = found.success;
 
       const deleted = yield* removeAutomationAs(
-        userId,
-        found.success,
+        db,
+        automation,
         SERVER_AUTOMATION_SOURCE.AGENT,
       ).pipe(
         Effect.as({
           status: ACTION_RESULT_STATUS.ACCEPTED,
-          automation: { id: found.success.id, name: found.success.name },
+          automation: { id: automation.id, name: automation.name },
         }),
         Effect.result,
       );
@@ -1400,23 +1355,14 @@ export function runRunAutomation(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const workspace = yield* callerWorkspace(call.caller);
-
-      if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = callerUserId(call.caller);
-
-      const found = yield* writableAutomation(
-        userId,
-        workspace.value,
-        automationId,
-        callerAgent(call.caller),
-      );
+      const found = yield* writableAutomation(call, automationId);
 
       if (Result.isFailure(found)) return agentToolRejected(found.failure);
+      const { db, userId, automation } = found.success;
 
       const ran = yield* runAutomationNowAs(
-        userId,
-        found.success,
+        db,
+        automation,
         calledId(userId, call.clientKey),
         (account) => Effect.succeed(agentSessionsAs(account)),
         (runId) => linkRunToCaller(call, runId),
@@ -1426,7 +1372,7 @@ export function runRunAutomation(
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        automation: { id: found.success.id, name: found.success.name },
+        automation: { id: automation.id, name: automation.name },
         run: runReading(ran.success.run),
         alreadyRan: !ran.success.made,
       };

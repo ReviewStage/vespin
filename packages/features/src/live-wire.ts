@@ -1,6 +1,7 @@
 import { Duration, Schema as EffectSchema } from "effect";
-import { agentMessagesAnswerSchema } from "./agent-wire.js";
 import { countedNumber } from "./service-wire.js";
+
+export { type TranscriptNowAnswer, transcriptNowAnswerSchema } from "@repo/wire/messages";
 
 export const LIVE_POLL_URL = "vespin-poll:";
 
@@ -107,14 +108,6 @@ export const sealedLiveQuerySchema = EffectSchema.Struct({
 export type SealedLiveQueryWire = typeof sealedLiveQuerySchema.Type;
 
 export const TRANSCRIPT_NOW_QUERY = { WAIT: "wait", NONE: "none" } as const;
-
-export const transcriptNowAnswerSchema = EffectSchema.Struct({
-  ...agentMessagesAnswerSchema.fields,
-  holds: EffectSchema.Boolean,
-  wakeIn: EffectSchema.optionalKey(countedNumber),
-});
-
-export type TranscriptNowAnswer = typeof transcriptNowAnswerSchema.Type;
 
 export const POOL_LIVE_READ = {
   POOL_ROWS: "poolRows",

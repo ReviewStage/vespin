@@ -25,8 +25,13 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  getTestDB,
+  madeManagerInPlace,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   SandboxRegistry,
   sandboxRegistry,
@@ -668,12 +673,7 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
         const workspaceId = yield* openWorkspace(userId);
         const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
 
-        yield* Database.use((db) =>
-          db
-            .update(agentTable)
-            .set({ sandboxProvider: SANDBOX_PROVIDER.VERCEL, kind: AGENT_KIND.MANAGER })
-            .where(eq(agentTable.id, agentId)),
-        );
+        yield* madeManagerInPlace(agentId, { sandboxProvider: SANDBOX_PROVIDER.VERCEL });
 
         const agent = yield* readAgent(userId, agentId);
 

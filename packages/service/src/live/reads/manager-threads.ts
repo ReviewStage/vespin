@@ -39,12 +39,12 @@ import { and, desc, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {
-  THREAD_COLUMNS,
   THREAD_LAST_ACTIVE,
   THREAD_LATEST_SEQ,
   THREAD_MENTIONS_UNREAD,
   THREAD_PINNED,
   THREAD_PINNED_AT,
+  THREAD_READ_THROUGH,
   THREAD_REPLY_COUNT,
   THREAD_ROOT,
   THREAD_ROOT_MESSAGE_ID,
@@ -130,8 +130,6 @@ function claimedBeside(userId: string, before: string, claims: string): SQL | un
 }
 
 function threadColumns(userId: string) {
-  const { readThrough } = THREAD_COLUMNS;
-
   return {
     columns: {
       agentId: THREAD_ROOT.agentId,
@@ -151,7 +149,7 @@ function threadColumns(userId: string) {
     },
     instants: {
       lastActivityAt: THREAD_LAST_ACTIVE,
-      readThrough,
+      readThrough: THREAD_READ_THROUGH,
       remindAt: threadReminderFor(userId).remindAt,
       remindThrough: sql<Date | null>`null::timestamptz`,
       doneThrough: outerJoined(threadRead.doneThrough),

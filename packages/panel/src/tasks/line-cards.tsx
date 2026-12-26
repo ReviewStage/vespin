@@ -21,7 +21,6 @@ import {
   type EventNote,
   EventNotes,
   OneLine,
-  PULL_REQUEST_GLYPH,
   SUBJECT_FIT,
   type SubjectFit,
   SubjectLine,
@@ -37,6 +36,7 @@ import type {
 } from "@repo/wire";
 import { type ReactNode, useContext, useMemo } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
+import { PULL_REQUEST_GLYPH } from "../entities/pull-request-glyph.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { ChipOrLink, linkChip, type MentionDoors } from "./mention-chip.js";
 import { CheckList, CheckRow } from "./pull-request-check-rows.js";

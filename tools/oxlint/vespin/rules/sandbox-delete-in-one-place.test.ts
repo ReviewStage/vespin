@@ -1,18 +1,11 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
+import { REPOSITORY_ROOT } from "../shared/repository-path.ts";
 import { sandboxDeleteInOnePlaceRule } from "./sandbox-delete-in-one-place.ts";
 
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-);
 const SERVICE_FILE = path.join(REPOSITORY_ROOT, "packages/service/src/agents/example.ts");
 const OWNER_FILE = path.join(REPOSITORY_ROOT, "packages/service/src/agents/session-sandboxes.ts");
 

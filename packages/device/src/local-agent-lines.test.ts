@@ -8,7 +8,6 @@ import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_ARCH,
   DEVICE_CAPABILITY,
-  DEVICE_LAUNCH_STEP,
   DEVICE_PLATFORM,
   type DeviceAgentLine,
   deviceAgentAttachmentsFolder,
@@ -78,6 +77,7 @@ const directMac = (tempFolder: string) => ({
   deviceCapabilities: [DEVICE_CAPABILITY.DISCARD],
   worktreeScript: () => WORKTREE_SCRIPT,
   snapshotScript: () => "exit 0",
+  isWorktreeOf: () => false,
   repositoryReachedScript: () => "exit 0",
   freshFile: () => Effect.void,
 });
@@ -97,25 +97,19 @@ const RESUMING_LINES = [
   .map((line) => `${JSON.stringify(line)}\n`)
   .join("");
 
-const launching = (workStands: boolean, repositoryHangs = false, tempPlanted = false) =>
+const launching = () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped("agent-launch-");
     const home = path.join(root, "home");
     const layout = layoutUnder(root);
 
-    if (workStands) mkdirSync(path.join(layout.checkoutPath, ".git"), { recursive: true });
-
-    if (tempPlanted) {
-      mkdirSync(path.join(root, "planted"));
-      mkdirSync(path.join(root, "tmp"));
-      symlinkSync(path.join(root, "planted"), path.dirname(layout.sharedFiles));
-    }
+    mkdirSync(path.join(layout.checkoutPath, ".git"), { recursive: true });
+    mkdirSync(path.join(root, "planted"));
+    mkdirSync(path.join(root, "tmp"));
+    symlinkSync(path.join(root, "planted"), path.dirname(layout.sharedFiles));
 
     const launchSettled = Deferred.makeUnsafe<void>();
-    const starting = Deferred.makeUnsafe<void>();
-    const hung = Deferred.makeUnsafe<void>();
     const reported: string[] = [];
-    const steps: string[] = [];
     let linesRead = 0;
 
     const fetchLike = async (url: string | URL | Request, init?: RequestInit) => {
@@ -125,12 +119,7 @@ const launching = (workStands: boolean, repositoryHangs = false, tempPlanted = f
       switch (pathname) {
         case HOSTED_SERVICE_PATH.DEVICE_AGENT_DEVICES:
         case HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE:
-          return json({ done: true });
         case HOSTED_SERVICE_PATH.DEVICE_AGENT_LINE_STEP:
-          steps.push(body.step);
-
-          if (body.step === DEVICE_LAUNCH_STEP.STARTING) Deferred.doneUnsafe(starting, Exit.void);
-
           return json({ done: true });
         case HOSTED_SERVICE_PATH.DEVICE_AGENT_LINE_CLAIM:
           return json({
@@ -158,22 +147,9 @@ const launching = (workStands: boolean, repositoryHangs = false, tempPlanted = f
       }
     };
 
-    const worktrees: { readonly branch: string | null }[] = [];
-
     const spawner = scriptedSpawner((program, args) => {
       if (program === "/bin/bash" && args[0] === "-l") {
         return { stdout: "/usr/bin:/bin", exitCode: 0 };
-      }
-
-      if (program === "/bin/bash" && args[1] === WORKTREE_SCRIPT) {
-        return {
-          exitCode: 0,
-          until: repositoryHangs
-            ? Effect.andThen(Deferred.succeed(hung, undefined), Effect.never)
-            : Effect.sync(() => {
-                mkdirSync(path.join(layout.checkoutPath, ".git"), { recursive: true });
-              }),
-        };
       }
 
       if (program === "/bin/bash") return { exitCode: 0 };
@@ -194,11 +170,6 @@ const launching = (workStands: boolean, repositoryHangs = false, tempPlanted = f
         ...platform,
         devicePlatform: DEVICE_PLATFORM.LINUX,
         deviceArch: DEVICE_ARCH.X64,
-        worktreeScript: (input) => {
-          worktrees.push(input);
-
-          return WORKTREE_SCRIPT;
-        },
       }),
     );
 
@@ -216,12 +187,8 @@ const launching = (workStands: boolean, repositoryHangs = false, tempPlanted = f
 
     return {
       spawned: spawner.spawned,
-      worktrees,
-      steps,
       reported,
-      hung: Deferred.await(hung),
       settled: Deferred.await(launchSettled),
-      launched: Effect.andThen(Deferred.await(launchSettled), Deferred.await(starting)),
     };
   });
 
@@ -230,7 +197,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { spawned, reported, settled } = yield* launching(true, false, true);
+        const { spawned, reported, settled } = yield* launching();
         yield* settled;
 
         assert.equal(

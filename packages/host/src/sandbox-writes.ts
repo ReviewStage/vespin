@@ -8,7 +8,7 @@ import type {
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import type { Refused, Written } from "@repo/sync";
 import { type SandboxVcpus, sameRepository } from "@repo/wire";
-import { Effect } from "effect";
+import { Effect, Order } from "effect";
 import {
   type FetchedChange,
   type KeyedChange,
@@ -50,11 +50,9 @@ function removes(script: string): boolean {
 }
 
 function byName<Row extends { readonly repository: string }>(rows: readonly Row[]): Row[] {
-  return [...rows].sort((one, other) => {
-    const [a, b] = [one.repository.toLowerCase(), other.repository.toLowerCase()];
-
-    return a < b ? -1 : a > b ? 1 : 0;
-  });
+  return rows.toSorted((one, other) =>
+    Order.String(one.repository.toLowerCase(), other.repository.toLowerCase()),
+  );
 }
 
 function installOver(

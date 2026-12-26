@@ -18,7 +18,7 @@ import {
 } from "@repo/database/models/agent-browser-tabs";
 import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower-store";
 import { reactAgentMessage } from "@repo/database/models/agent-message-reactions";
-import { createAgent, renameAgent } from "@repo/database/models/agent-store";
+import { createAgent, renameAgentCommitted } from "@repo/database/models/agent-store";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
@@ -105,6 +105,7 @@ import {
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   acceptInvitation,
+  asMember,
   createTask,
   DEVICE_LAYOUT,
   deleteTask,
@@ -121,6 +122,7 @@ import {
   openTaskAgent,
   openWorkspace,
   startTask,
+  workspaceDb,
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
@@ -487,20 +489,26 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         const danaHome = yield* openWorkspace(dana);
         yield* TestClock.adjust("1 second");
         const danaOther = yield* openWorkspace(dana);
-        yield* writeMemberPreferences(dana, danaHome, {
+        yield* writeMemberPreferences(yield* memberDb(dana), danaHome, {
           agent: { model: "openai/gpt-6.1-sol", effort: "medium" },
           chaptersModel: CHAPTERS_MODEL.SONNET,
         });
-        yield* writeMemberPreferences(dana, danaOther, {
+        yield* writeMemberPreferences(yield* memberDb(dana), danaOther, {
           agent: { model: "anthropic/claude-opus-5.5", effort: "low" },
         });
-        yield* writeMemberPreferences(eli, yield* openWorkspace(eli), {
+        yield* writeMemberPreferences(yield* memberDb(eli), yield* openWorkspace(eli), {
           agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
           chaptersModel: CHAPTERS_MODEL.OPUS,
         });
 
-        const danaSound = yield* addSound(dana, "Glass", clipOf(1), SOUND_CLIP_SLOT.ASK);
-        yield* addSound(eli, "Knock", clipOf(2), SOUND_CLIP_SLOT.FINISH);
+        const danaSound = yield* addSound(
+          yield* memberDb(dana),
+          "Glass",
+          clipOf(1),
+          SOUND_CLIP_SLOT.ASK,
+        );
+
+        yield* addSound(yield* memberDb(eli), "Knock", clipOf(2), SOUND_CLIP_SLOT.FINISH);
         yield* keepRunsOnPick(dana, { machine: AGENT_MACHINE.VERCEL });
         yield* keepRunsOnPick(eli, { machine: AGENT_MACHINE.DEVICE, deviceId: randomUUID() });
 
@@ -560,7 +568,7 @@ it.layer(getTestDB())("the account's live reads", (it) => {
       Effect.gen(function* () {
         const dana = yield* openUser;
         const workspaceId = yield* openWorkspace(dana);
-        yield* writeMemberPreferences(dana, workspaceId, {
+        yield* writeMemberPreferences(yield* memberDb(dana), workspaceId, {
           agentPermissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
         });
 
@@ -572,7 +580,7 @@ it.layer(getTestDB())("the account's live reads", (it) => {
           });
 
         const before = yield* digest();
-        yield* writeMemberPreferences(dana, workspaceId, {
+        yield* writeMemberPreferences(yield* memberDb(dana), workspaceId, {
           agentPermissionMode: AGENT_PERMISSION_MODE.AUTO,
         });
 
@@ -1124,7 +1132,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         expect(yield* open(dana, "root0001")).toBe(false);
         expect(prompts).toHaveLength(0);
 
-        yield* writeAccountPreferences(dana, {
+        yield* writeAccountPreferences(yield* memberDb(dana), {
           experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
         });
 
@@ -1401,7 +1409,11 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           }),
         ).agent.id;
 
-        yield* followAgent(dana, { agentId: manager, followerId: ben, machines: true });
+        yield* followAgent(yield* memberDb(dana), {
+          agentId: manager,
+          followerId: ben,
+          machines: true,
+        });
         const started = yield* startTask(dana, { name: "Teammate invitations" });
         const coder = yield* openTaskAgent(dana, started.workspaceId, started.id);
         const path = "/api/live/agent-followers";
@@ -1422,7 +1434,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           },
           { owner: [dana], followers: [{ userId: ben, machines: true }] },
         );
-        assert.deepEqual(yield* listAgentFollowersAsked(ben, manager), {
+        assert.deepEqual(yield* listAgentFollowersAsked(yield* memberDb(ben), manager), {
           agentId: manager,
           followers: [
             { userId: dana, owner: true, machines: true },
@@ -1439,15 +1451,18 @@ it.layer(getTestDB())("a task's live reads", (it) => {
             body: { error: HOSTED_API_ERROR.NOT_FOUND },
           });
           assert.deepEqual(
-            yield* Effect.flip(listAgentFollowersAsked(refused.bearer, refused.taskId)),
+            yield* Effect.flip(
+              listAgentFollowersAsked(yield* memberDb(refused.bearer), refused.taskId),
+            ),
             HOSTED_REFUSAL.NOT_FOUND,
           );
         }
 
         yield* leaveWorkspace(workspaceId, ben);
-        assert.deepEqual((yield* listAgentFollowersAsked(dana, manager)).followers, [
-          { userId: dana, owner: true, machines: true },
-        ]);
+        assert.deepEqual(
+          (yield* listAgentFollowersAsked(yield* memberDb(dana), manager)).followers,
+          [{ userId: dana, owner: true, machines: true }],
+        );
       }),
   );
 });
@@ -1645,7 +1660,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         });
 
         const { agent } = Option.getOrThrow(started);
-        yield* renameAgent(owner, agent.id, "Invite flow");
+        yield* renameAgentCommitted(yield* memberDb(owner), agent.id, "Invite flow");
 
         const headOf = (asked: ReturnType<typeof askTranscript>) =>
           Effect.map(
@@ -2491,25 +2506,27 @@ it.layer(getTestDB())("a workspace's sandbox moved read", (it) => {
         const workspaceId = yield* openWorkspace(owner);
         yield* joinWorkspace(workspaceId, teammate);
         const elsewhere = yield* openWorkspace(outsider);
+        const owned = yield* workspaceDb(owner, workspaceId, WORKSPACE_ROLE.OWNER);
+        const outsiders = yield* workspaceDb(outsider, elsewhere, WORKSPACE_ROLE.OWNER);
         const savedAt = new Date("2026-12-01T12:00:00.000Z");
         const secretWords = "only-the-setup-get-answers-this";
 
-        yield* setWorkspaceSandboxVcpus(workspaceId, 8, savedAt);
-        yield* setInstallScript(workspaceId, `echo ${secretWords}`, savedAt);
+        yield* setWorkspaceSandboxVcpus(owned, 8, savedAt);
+        yield* setInstallScript(owned, `echo ${secretWords}`, savedAt);
         yield* setRepositorySetup(
-          workspaceId,
+          owned,
           "acme/relay",
           REPOSITORY_SCRIPT_KIND.SETUP,
           `echo ${secretWords}`,
           savedAt,
         );
         yield* setRunActions(
-          workspaceId,
+          owned,
           "acme/relay",
           [{ label: "Dev", command: `echo ${secretWords}` }],
           savedAt,
         );
-        yield* setInstallScript(elsewhere, "echo theirs", savedAt);
+        yield* setInstallScript(outsiders, "echo theirs", savedAt);
         const path = `/api/live/workspace-sandbox-moved?workspaceId=${workspaceId}`;
 
         const read = (bearer: string) =>
@@ -2578,8 +2595,18 @@ it.layer(getTestDB())("a workspace's memories' live read", (it) => {
         yield* joinWorkspace(workspaceId, keeper);
         yield* joinWorkspace(workspaceId, teammate);
         const elsewhere = yield* openWorkspace(outsider);
-        yield* rememberMemory(workspaceId, keeper, "Deployments go out from main.", undefined);
-        yield* rememberMemory(elsewhere, outsider, "Pricing lives in billing.", undefined);
+        yield* rememberMemory(
+          yield* memberDb(keeper),
+          workspaceId,
+          "Deployments go out from main.",
+          undefined,
+        );
+        yield* rememberMemory(
+          yield* memberDb(outsider),
+          elsewhere,
+          "Pricing lives in billing.",
+          undefined,
+        );
 
         const read = (bearer: string, workspace: string) =>
           Effect.gen(function* () {
@@ -2756,19 +2783,21 @@ it.layer(getTestDB())("the installed skills' live read", (it) => {
         yield* openWorkspace(outsider);
 
         const install = (userId: string, name: string, owned: InstalledSkillOwner) =>
-          installSkill(userId, {
-            owner: owned,
-            name,
-            description: `Does ${name}.`,
-            userInvocable: true,
-            source: { type: INSTALLED_SKILL_SOURCE.TEXT },
-            files: [
-              {
-                path: "SKILL.md",
-                bytes: new TextEncoder().encode(`---\nname: ${name}\n---\n# ${name}\n`),
-              },
-            ],
-          });
+          asMember(userId, (db) =>
+            installSkill(db, {
+              owner: owned,
+              name,
+              description: `Does ${name}.`,
+              userInvocable: true,
+              source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+              files: [
+                {
+                  path: "SKILL.md",
+                  bytes: new TextEncoder().encode(`---\nname: ${name}\n---\n# ${name}\n`),
+                },
+              ],
+            }),
+          );
 
         yield* install(installer, "release-notes", {
           scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
@@ -2872,13 +2901,13 @@ it.layer(getTestDB())("a workspace's environment variables' live read", (it) => 
         const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
         const secretValue = `secret-${randomUUID()}`;
 
-        yield* saveWorkspaceVariables(ring, owner, {
+        yield* saveWorkspaceVariables(ring, yield* memberDb(owner), {
           workspaceId,
           secret: true,
           variables: [{ name: "API_TOKEN", value: secretValue }],
         });
 
-        yield* saveWorkspaceVariables(ring, owner, {
+        yield* saveWorkspaceVariables(ring, yield* memberDb(owner), {
           workspaceId,
           secret: false,
           variables: [
@@ -3372,7 +3401,7 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         assert.ok(past !== undefined);
 
         const elis = yield* openChiefOfStaff(eli, workspaceId);
-        yield* renameAgent(eli, elis.id, "Eli's own");
+        yield* renameAgentCommitted(yield* memberDb(eli), elis.id, "Eli's own");
         yield* startTurn(dana, danas.id);
         yield* startTurn(eli, elis.id);
         const moved = yield* askTasks(dana, past);
@@ -6100,7 +6129,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         const claimedPast = claimed.messages.sync?.next;
         assert.ok(claimedPast !== undefined);
 
-        yield* renameAgent(dana, agentId, "Release Manager");
+        yield* renameAgentCommitted(yield* memberDb(dana), agentId, "Release Manager");
         const renamed = yield* askMovedMessages(dana, query, claimedPast);
         assert.deepEqual(chatRowOf(renamed.messages, root).reactorNames, ["Release Manager"]);
       }),
@@ -6427,13 +6456,21 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         yield* joinWorkspace(workspaceId, ben);
         yield* joinWorkspace(workspaceId, eli);
         const manager = yield* openManagerAgent(dana, workspaceId);
-        yield* followAgent(dana, { agentId: manager.id, followerId: ben, machines: false });
+        yield* followAgent(yield* memberDb(dana), {
+          agentId: manager.id,
+          followerId: ben,
+          machines: false,
+        });
         const path = `/api/live/agent-followers?id=${manager.id}`;
         const before = yield* askParts(AGENT_FOLLOWERS_READ, dana, path, "");
         assert.deepEqual(keysOf(before.followers, "userId"), [ben]);
 
-        yield* followAgent(dana, { agentId: manager.id, followerId: eli, machines: true });
-        yield* unfollowAgent(dana, manager.id, ben);
+        yield* followAgent(yield* memberDb(dana), {
+          agentId: manager.id,
+          followerId: eli,
+          machines: true,
+        });
+        yield* unfollowAgent(yield* memberDb(dana), manager.id, ben);
         const moved = yield* askParts(AGENT_FOLLOWERS_READ, dana, path, sinceOf(before.followers));
 
         assert.deepEqual(deltaOf(moved.followers, "userId"), {

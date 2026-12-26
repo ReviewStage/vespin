@@ -43,7 +43,7 @@ function installConfirmed(scope: InstalledSkillScope): SetupConfirm {
 
     return Effect.succeed(
       Effect.asVoid(
-        installSkills(reach.userId, {
+        installSkills(reach.db, {
           text,
           workspaceId: reach.workspaceId,
           scope,
@@ -60,7 +60,7 @@ const removeConfirmed: SetupConfirm = (reach, ask) => {
 
   if (!isText(id) || id === "") return Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  return Effect.succeed(Effect.asVoid(removeSkill(reach.userId, id)));
+  return Effect.succeed(Effect.asVoid(removeSkill(reach.db, id)));
 };
 
 export const SKILL_CONFIRMS: ReadonlyMap<string, SetupConfirm> = new Map([

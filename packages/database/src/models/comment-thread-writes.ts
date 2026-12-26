@@ -45,7 +45,6 @@ import {
   threadOf,
   threadsOf,
 } from "./comment-thread-rows.js";
-import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export const DESCRIPTION_COMMENT_OUTCOME = {
@@ -126,19 +125,6 @@ function keyedIn({ workspaceId, clientKey }: KeyAsk): SQL | undefined {
     eq(descriptionComment.workspaceId, workspaceId),
   );
 }
-
-const findKeyedThread = SqlSchema.findOneOption({
-  Request: KeyAskSchema,
-  Result: Schema.Struct({ threadId: Schema.String }),
-  execute: (ask) =>
-    Database.use((db) =>
-      db
-        .select({ threadId: descriptionComment.threadId })
-        .from(descriptionComment)
-        .where(keyedIn(ask))
-        .limit(1),
-    ),
-});
 
 const findKeyedEntry = SqlSchema.findOneOption({
   Request: KeyAskSchema,
@@ -445,7 +431,7 @@ export function threadStarted(
   },
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.gen(function* () {
-    const keyed = yield* findKeyedThread(keyAskOf(place, request.clientKey));
+    const keyed = yield* findKeyedEntry(keyAskOf(place, request.clientKey));
     const threadId = Option.isSome(keyed) ? keyed.value.threadId : request.id;
 
     if (threadId !== undefined) {
@@ -512,14 +498,6 @@ export function threadStarted(
   });
 }
 
-function entryIn(
-  thread: DescriptionCommentThread,
-  entries: readonly EntryRow[],
-  id: string,
-): EntryRow | undefined {
-  return entries.find((entry) => entry.threadId === thread.id && entry.id === id);
-}
-
 function replied(
   place: EntryPlace,
   thread: DescriptionCommentThread,
@@ -533,7 +511,7 @@ function replied(
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.gen(function* () {
     if (reply.clientKey !== undefined) {
-      const taken = yield* findKeyedThread(keyAskOf(place, reply.clientKey));
+      const taken = yield* findKeyedEntry(keyAskOf(place, reply.clientKey));
 
       if (Option.isSome(taken) && taken.value.threadId !== thread.id) {
         return refused(DESCRIPTION_COMMENT_REFUSAL.KEY_TAKEN);
@@ -675,16 +653,11 @@ export function actedOn(
   place: EntryPlace,
   writer: DescriptionCommentWriterRef,
   request: StoredDescriptionCommentAction,
-  subject?: SubjectFilter,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.gen(function* () {
     const { home, threadId } = place;
 
-    const [row] = yield* findThreads({
-      home,
-      ids: [threadId],
-      ...(subject === undefined ? undefined : { subject }),
-    });
+    const [row] = yield* findThreads({ home, ids: [threadId] });
 
     if (row === undefined) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_THREAD } as const;
     const entries = yield* findEntries({ threadIds: [threadId] });
@@ -712,7 +685,7 @@ export function actedOn(
         return yield* askedOf(place, thread, writer, request, now);
       case DESCRIPTION_COMMENT_ACTION.EDIT:
       case DESCRIPTION_COMMENT_ACTION.DELETE: {
-        const entry = entryIn(thread, entries, request.entry);
+        const entry = entries.find((each) => each.id === request.entry);
 
         if (entry === undefined || entry.kind !== DESCRIPTION_COMMENT_ENTRY.COMMENT) {
           return refused(DESCRIPTION_COMMENT_REFUSAL.NO_ENTRY);
@@ -750,8 +723,4 @@ export function actedOn(
       }
     }
   });
-}
-
-export function inTransaction<A>(write: TaskStoreEffect<A>): TaskStoreEffect<A> {
-  return transactionArmingDueChecks(write);
 }

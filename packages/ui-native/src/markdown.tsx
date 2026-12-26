@@ -1,9 +1,9 @@
+import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/brand/markdown-alert";
 import { CHIP_REACH, type ChipReach, reachedChipName } from "@repo/features/chip-reach";
 import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
-import { readerZone } from "@repo/features/date-mention";
-import { entityWordHeard } from "@repo/features/entity-kind";
+import { dateDistance, dateWhole, readerZone } from "@repo/features/date-mention";
+import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
 import type { RecordingMark } from "@repo/features/recording-wire";
@@ -36,10 +36,15 @@ import {
 } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
-import { useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
+import {
+  NOTHING_OPENS,
+  useHoldPreview,
+  useLinkHoldMenu,
+  usePullRequestHoldPreview,
+} from "./chip-hold.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
-import { useChipNames } from "./chip-names.js";
+import { type ChipNamed, useChipNames } from "./chip-names.js";
 import { chipStanding } from "./chip-standing-model.js";
 import { type ChipWithin, chipWithin } from "./chip-within-model.js";
 import { closedChipMenu } from "./closed-chip-model.js";
@@ -86,6 +91,7 @@ import { MediaBox } from "./media-box.js";
 import { MediaCaption } from "./media-caption.js";
 import { MediaFailed } from "./media-failed.js";
 import { COLUMN_BOUNDS, type MediaBounds, type MediaSize, mediaFrame } from "./media-frame.js";
+import { useMinuteWhile } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import {
   LoaderImage,
@@ -98,6 +104,7 @@ import {
 import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
+import { datePreview } from "./row-preview-model.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
@@ -300,24 +307,25 @@ function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
   }
 }
 
-type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & {
-  readonly mark?: ChipMark;
-  readonly reach: ChipReach;
-  readonly within: readonly ChipWithin[];
-};
+type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> &
+  Pick<ChipNamed, "owner" | "heardAfter" | "card"> & {
+    readonly mark?: ChipMark;
+    readonly reach: ChipReach;
+    readonly within: readonly ChipWithin[];
+  };
 
 function useNamedChip(chip: MarkdownChip, standing: LinkStanding | undefined): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
   const named = useChipNames(chip.of, workspace);
-  const { names: known, foundTaskId, mark } = named;
+  const { names: known, foundTaskId, mark, owner, heardAfter, card } = named;
   const reach = named.reach ?? CHIP_REACH.OPEN;
   const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
   const within = reach === CHIP_REACH.OPEN ? chipWithin(chip, known, standing) : [];
 
   const held =
     mark === undefined || reach !== CHIP_REACH.OPEN
-      ? { of, reach, within }
-      : { of, mark, reach, within };
+      ? { of, reach, within, owner, heardAfter, card }
+      : { of, mark, reach, within, owner, heardAfter, card };
 
   const live =
     known === undefined || chip.of === undefined
@@ -338,16 +346,50 @@ function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
   const standing = chipStanding(chip, read);
   const named = useNamedChip(chip, read);
   const closed = named.reach === CHIP_REACH.CLOSED;
-  const onPress = closed ? undefined : open(chip.target, drawing);
-  const name = standing?.name ?? named.name;
-  const menu = useChipMenu(chip.target, onPress, named.within, drawing);
+  const opens = named.card?.open;
 
-  const preview = usePullRequestHoldPreview({
+  const onPress = closed
+    ? undefined
+    : opens === undefined
+      ? open(chip.target, drawing)
+      : () => opens.onPress(drawing.openLink);
+
+  const name = standing?.name ?? named.name;
+  const linkMenu = useChipMenu(chip.target, onPress, named.within, drawing);
+
+  const menu =
+    opens === undefined || onPress === undefined
+      ? linkMenu
+      : [
+          [
+            {
+              label: opens.label,
+              symbol: opens.symbol,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress,
+            },
+          ],
+        ];
+
+  const date = chip.of?.kind === ENTITY_KIND.DATE ? chip.of : undefined;
+  const now = useMinuteWhile(date !== undefined);
+  const zone = readerZone();
+
+  const cardPreview = useHoldPreview(
+    date === undefined
+      ? named.card?.preview(name)
+      : datePreview({ whole: dateWhole(date, zone), distance: dateDistance(date, now, zone) }),
+    onPress ?? NOTHING_OPENS,
+  );
+
+  const pullRequestPreview = usePullRequestHoldPreview({
     page: chip.github,
     written: chip.written,
     standing: read,
     onOpen: onPress,
   });
+
+  const preview = pullRequestPreview ?? cardPreview;
 
   const mark =
     standing === undefined && named.of !== undefined && !closed
@@ -357,7 +399,8 @@ function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
   return {
     name,
     read,
-    heard: standing?.heard ?? named.heard,
+    heard: `${standing?.heard ?? named.heard}${named.heardAfter ?? ""}`,
+    owner: named.owner,
     closed,
     onPress,
     menuKey: chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href,
@@ -388,7 +431,7 @@ function MentionChip({
   readonly drawing: Drawing;
 }) {
   const { colors, fontScale, onNamed } = drawing;
-  const { name, heard, closed, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
+  const { name, heard, owner, closed, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
   const size = ROLE_SIZE.ROW_LINE;
   const markSize = size * fontScale;
 
@@ -411,6 +454,9 @@ function MentionChip({
           ]}
         >
           {lead(markSize)}
+          {owner === undefined ? null : (
+            <ChipMarkView mark={owner} size={markSize} colors={colors} />
+          )}
           <Text
             numberOfLines={1}
             style={{

@@ -14,56 +14,54 @@ import {
   MCP_SERVER_NAME,
   shellLine,
 } from "@repo/features/mcp-connect";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
-import { CONNECT_AGENT, type ConnectAgent } from "@repo/features/write-via";
+import { CONNECT_AGENT, CONNECT_APP_NAME, type ConnectAgent } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
+  ALIGN,
   Badge,
-  CHOICE_BAR_LOOK,
-  CHOICE_BAR_SIZE,
-  ChoiceBar,
+  BUTTON_VARIANT,
+  Button,
+  ButtonLink,
   CONFIRM_LOSS,
   COPY_FIELD_PROMPT,
   COPY_FIELD_WIDTH,
   ConfirmDialog,
   CopyField,
-  OutsideLink,
-  OutsideSteps,
-  SETTINGS_ROW_STATE,
+  GAP,
+  SETTINGS_ROW_CONTROLS,
   SETTINGS_SKELETON_CONTROL,
-  SettingsBlock,
   SettingsLine,
   SettingsRow,
   SettingsRowMark,
-  SettingsRowStateLine,
   SettingsSection,
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
-  STEP_STATE,
-  Step,
+  Stack,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   useConfirmDialog,
+  useMenu,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { appMark, CONNECT_APP, type ConnectApp } from "../app-marks.js";
-import { useConfirmAct } from "../confirm-act.js";
+import { appMark } from "../app-marks.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
+import { ActionMenu } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
 import { mcpClientsQuery, useLiveRead } from "../live-reads.js";
-import { useOpenLink } from "../tasks/use-open-link.js";
+import { linkPressOf, useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
+import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -74,85 +72,58 @@ const PAGE_LINE = {
   READ_FAILED: MCP_CLIENTS_WORDS.READ_FAILED,
   NONE: MCP_CLIENTS_WORDS.NONE,
   UNNAMED: MCP_CLIENTS_WORDS.UNNAMED,
-  AGENT: "App",
-  CONNECT: "Connect an app",
+  CONNECTED: "Connected apps",
+  CONNECT: "Connect",
+  CONNECT_APP: "Connect an app",
+  CANCEL: "Cancel",
   SERVER: "Server URL",
   DISCONNECT: MCP_CLIENTS_WORDS.DISCONNECT,
   DISCONNECTED: MCP_CLIENTS_WORDS.DISCONNECTED,
 } as const;
 
-interface ConnectStep extends ConnectApp {
-  readonly first: string;
-  readonly inAgent: string;
-  readonly note?: string;
-  readonly command?: (serverUrl: string) => string;
-  readonly address?: true;
-  readonly install?: { readonly label: string; readonly url: (serverUrl: string) => string };
-}
+type ConnectStep = { readonly next: string } & (
+  | { readonly command: (serverUrl: string) => string }
+  | { readonly install: { readonly label: string; readonly url: (serverUrl: string) => string } }
+  | { readonly address: true }
+);
 
-const CONNECT_STEPS: Readonly<Record<ConnectAgent, ConnectStep>> = {
+const CONNECT_STEP: Readonly<Record<ConnectAgent, ConnectStep>> = {
   [CONNECT_AGENT.CLAUDE_CODE]: {
-    ...CONNECT_APP[CONNECT_AGENT.CLAUDE_CODE],
-    first: "Run this in a terminal",
-    inAgent: `Type /mcp in Claude Code, choose ${SERVER_NAME}, and sign in`,
     command: (serverUrl) => shellLine(MCP_ADD_COMMAND[MCP_COMMAND_AGENT.CLAUDE_CODE](serverUrl)),
+    next: "Run in a terminal, then type /mcp in Claude Code to sign in.",
   },
   [CONNECT_AGENT.CODEX]: {
-    ...CONNECT_APP[CONNECT_AGENT.CODEX],
-    first: "Run this in a terminal",
-    inAgent: "Sign in in the browser it opens",
-    note: `If it doesn't open, run codex mcp login ${SERVER_NAME}.`,
     command: (serverUrl) => shellLine(MCP_ADD_COMMAND[MCP_COMMAND_AGENT.CODEX](serverUrl)),
+    next: "Run in a terminal, then sign in from your browser.",
   },
   [CONNECT_AGENT.CURSOR]: {
-    ...CONNECT_APP[CONNECT_AGENT.CURSOR],
-    first: `Add ${PRODUCT_NAME} to Grok Build`,
-    inAgent: `Sign in to ${SERVER_NAME} from Grok Build's MCP settings`,
     install: { label: "Open in Grok Build", url: cursorInstallUrl },
+    next: `Sign in to ${SERVER_NAME} from Grok Build's MCP settings.`,
   },
   [CONNECT_AGENT.VS_CODE]: {
-    ...CONNECT_APP[CONNECT_AGENT.VS_CODE],
-    first: "Run this in a terminal",
-    inAgent: `Start ${SERVER_NAME} from VS Code's MCP servers and sign in`,
     command: (serverUrl) => shellLine(MCP_ADD_COMMAND[MCP_COMMAND_AGENT.VS_CODE](serverUrl)),
+    next: `Run in a terminal, then start ${SERVER_NAME} from VS Code's MCP servers.`,
   },
   [CONNECT_AGENT.CLAUDE]: {
-    ...CONNECT_APP[CONNECT_AGENT.CLAUDE],
-    first: "Copy the server URL",
-    inAgent:
-      "In Claude, open Customize › Connectors, choose Add custom connector, paste it, then connect",
-    note: "On a Team or Enterprise plan, an owner adds it in Organization settings › Connectors.",
     address: true,
+    next: "In Claude, add it under Customize › Connectors.",
   },
   [CONNECT_AGENT.CHATGPT]: {
-    ...CONNECT_APP[CONNECT_AGENT.CHATGPT],
-    first: "Copy the server URL",
-    inAgent:
-      "In ChatGPT, open Plugins, choose + › Add custom MCP server, paste it under Connection, then choose Create as a plugin",
     address: true,
+    next: "In ChatGPT, add it under Plugins › Add custom MCP server.",
   },
   [CONNECT_AGENT.OTHER]: {
-    ...CONNECT_APP[CONNECT_AGENT.OTHER],
-    first: "Copy the server URL",
-    inAgent: "Add it to any agent that supports remote MCP servers",
-    note: "It signs in with OAuth.",
     address: true,
+    next: "Add it to any app that supports remote MCP servers.",
   },
 };
-
-const CLIENT_SKELETON_ROWS = 1;
 
 const SECTIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
     rows: [
-      ...Array.from({ length: CLIENT_SKELETON_ROWS }, () => ({
-        described: false,
-        controls: [],
-        end: [SETTINGS_SKELETON_CONTROL.MORE],
-      })),
-      { described: false, controls: [SETTINGS_SKELETON_CONTROL.CHOICE] },
-      { described: true, controls: [] },
+      { described: false, controls: [SETTINGS_SKELETON_CONTROL.BUTTON] },
+      { described: false, controls: [], end: [SETTINGS_SKELETON_CONTROL.MORE] },
     ],
   },
 ];
@@ -181,7 +152,7 @@ export function useMcpClientRevoke(
       if ("failure" in answer) takenBack();
     }, takenBack);
 
-    return Promise.resolve(DRAWN_AT_ONCE);
+    return Promise.resolve(ANSWER_ACCEPTED);
   };
 
   const confirmAct = useConfirmAct(revoking, {
@@ -260,110 +231,152 @@ function ClientRow({
   );
 }
 
-function shownClients(
-  listed: readonly McpClient[],
-  revoked: ReadonlyMap<string, McpClient>,
-): readonly McpClient[] {
-  const standing = listedMcpClients(listed).filter((client) => !revoked.has(client.clientId));
+type Grants = ReadonlyMap<string, McpClient["allowedAt"]>;
 
-  return [...standing, ...revoked.values()].toSorted(
+function grantsOf(clients: readonly McpClient[]): Grants {
+  return new Map(clients.map((client) => [client.clientId, client.allowedAt]));
+}
+
+function shownClients(listed: readonly McpClient[], revoked: ReadonlyMap<string, McpClient>) {
+  const disconnected = new Map(revoked);
+  const connected: McpClient[] = [];
+
+  for (const client of listedMcpClients(listed)) {
+    if (revoked.get(client.clientId)?.allowedAt === client.allowedAt) continue;
+
+    disconnected.delete(client.clientId);
+    connected.push(client);
+  }
+
+  const shown = [...connected, ...disconnected.values()].toSorted(
     (one, other) => (other.allowedAt ?? 0) - (one.allowedAt ?? 0),
   );
+
+  return { shown, disconnected };
 }
 
-function ConnectSteps({
-  step,
+function ConnectBody({
+  agent,
   serverUrl,
-  waiting,
 }: {
-  step: ConnectStep;
+  agent: ConnectAgent;
   serverUrl: string;
-  waiting: boolean;
 }): React.JSX.Element {
   const openLink = useOpenLink();
-  const installUrl = step.install?.url(serverUrl);
-  const copied = step.command?.(serverUrl) ?? (step.address === true ? serverUrl : undefined);
+  const step = CONNECT_STEP[agent];
 
   return (
-    <SettingsBlock>
-      <OutsideSteps waiting={waiting ? connectWaiting(step) : undefined}>
-        <Step number={1} title={step.first} state={STEP_STATE.CURRENT}>
-          {step.install === undefined || installUrl === undefined ? null : (
-            <OutsideLink href={installUrl} open={openLink}>
-              {step.install.label}
-            </OutsideLink>
-          )}
-          {copied === undefined ? null : (
-            <CopyField
-              label={step.command === undefined ? PAGE_LINE.SERVER : `${step.name} command`}
-              value={copied}
-              what={step.command === undefined ? "URL" : "command"}
-              copy={copyThroughShell}
-              width={COPY_FIELD_WIDTH.FULL}
-              prompt={step.command === undefined ? COPY_FIELD_PROMPT.NONE : COPY_FIELD_PROMPT.SHELL}
-            />
-          )}
-        </Step>
-        <Step number={2} title={step.inAgent} state={STEP_STATE.CURRENT}>
-          {step.note === undefined ? null : (
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {step.note}
-            </Text>
-          )}
-        </Step>
-      </OutsideSteps>
-    </SettingsBlock>
+    <Stack gap={GAP.CONTROL} align={ALIGN.START}>
+      {"install" in step ? (
+        <ButtonLink
+          variant={BUTTON_VARIANT.OUTLINE}
+          href={step.install.url(serverUrl)}
+          onClick={linkPressOf(openLink, step.install.url(serverUrl))}
+        >
+          {step.install.label}
+        </ButtonLink>
+      ) : "command" in step ? (
+        <CopyField
+          label={`${CONNECT_APP_NAME[agent]} command`}
+          value={step.command(serverUrl)}
+          what="command"
+          copy={copyThroughShell}
+          width={COPY_FIELD_WIDTH.FULL}
+          prompt={COPY_FIELD_PROMPT.SHELL}
+        />
+      ) : (
+        <CopyField
+          label={PAGE_LINE.SERVER}
+          value={serverUrl}
+          what="URL"
+          copy={copyThroughShell}
+          width={COPY_FIELD_WIDTH.FULL}
+        />
+      )}
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {step.next}
+      </Text>
+    </Stack>
   );
 }
 
-function connectWaiting(step: ConnectStep): string {
-  return step === CONNECT_STEPS[CONNECT_AGENT.OTHER]
-    ? "Waiting for an agent to connect"
-    : `Waiting for ${step.name} to connect`;
+interface Connecting {
+  readonly agent: ConnectAgent;
+  readonly listed: Grants;
 }
 
 function ConnectRows({
   serverUrl,
-  arrived,
+  clients,
 }: {
   serverUrl: string;
-  arrived: McpClient | undefined;
+  clients: readonly McpClient[];
 }): React.JSX.Element {
-  const [agent, setAgent] = useState<ConnectAgent>(CONNECT_AGENT.CLAUDE_CODE);
+  const menu = useMenu(true);
+  const press = useRef<HTMLButtonElement | null>(null);
+  const [connecting, setConnecting] = useState<Connecting | undefined>(undefined);
+
+  if (
+    connecting !== undefined &&
+    clients.some((client) => connecting.listed.get(client.clientId) !== client.allowedAt)
+  ) {
+    setConnecting(undefined);
+  }
+
+  const agent = connecting?.agent;
+
+  const connect = (picked: ConnectAgent) =>
+    setConnecting({ agent: picked, listed: grantsOf(clients) });
+
+  const cancel = () => {
+    setConnecting(undefined);
+    press.current?.focus();
+  };
 
   return (
     <>
       <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.MCP_CONNECT)}>
-        <SettingsRow
-          label={PAGE_LINE.CONNECT}
-          below={() => (
-            <ChoiceBar
-              label={PAGE_LINE.AGENT}
-              items={Object.values(CONNECT_AGENT).map((each) => ({
-                value: each,
-                label: CONNECT_STEPS[each].name,
-                icon: CONNECT_STEPS[each].mark,
-              }))}
-              value={agent}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              size={CHOICE_BAR_SIZE.COMPACT}
-              onChange={setAgent}
-            />
+        <SettingsRow label={PAGE_LINE.CONNECTED} controls={SETTINGS_ROW_CONTROLS.BESIDE}>
+          {() => (
+            <Button
+              ref={press}
+              variant={BUTTON_VARIANT.OUTLINE}
+              icon={<PlusIcon />}
+              label={PAGE_LINE.CONNECT_APP}
+              {...menu.trigger()}
+            >
+              {PAGE_LINE.CONNECT}
+            </Button>
           )}
-        />
+        </SettingsRow>
       </div>
-      <ConnectSteps
-        step={CONNECT_STEPS[agent]}
-        serverUrl={serverUrl}
-        waiting={arrived === undefined}
-      />
-      {arrived === undefined ? null : (
-        <SettingsLine>
-          <SettingsRowStateLine state={SETTINGS_ROW_STATE.PLAIN}>
-            <ReplayWords masked={arrived.name !== null}>{mcpClientName(arrived)}</ReplayWords> is
-            connected.
-          </SettingsRowStateLine>
-        </SettingsLine>
+      {menu.drawn === undefined ? null : (
+        <ActionMenu
+          label={PAGE_LINE.CONNECT_APP}
+          menu={menu.drawn}
+          groups={[
+            Object.values(CONNECT_AGENT).map((each) => ({
+              label: CONNECT_APP_NAME[each],
+              icon: appMark(CONNECT_APP_NAME[each]),
+              onSelect: () => connect(each),
+            })),
+          ]}
+          onClose={menu.close}
+        />
+      )}
+      {agent === undefined ? null : (
+        <SettingsRow
+          leading={<SettingsRowMark>{appMark(CONNECT_APP_NAME[agent])}</SettingsRowMark>}
+          label={CONNECT_APP_NAME[agent]}
+          controls={SETTINGS_ROW_CONTROLS.BESIDE}
+          below={() => <ConnectBody agent={agent} serverUrl={serverUrl} />}
+        >
+          {() => (
+            <Button variant={BUTTON_VARIANT.QUIET} onClick={cancel}>
+              {PAGE_LINE.CANCEL}
+            </Button>
+          )}
+        </SettingsRow>
       )}
     </>
   );
@@ -374,10 +387,10 @@ export function McpSection(): React.JSX.Element {
   const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
   const rows = heldValue(held);
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
-  const [known, setKnown] = useState<ReadonlySet<string> | undefined>(undefined);
+  const [known, setKnown] = useState<Grants | undefined>(undefined);
 
   if (rows !== undefined && known === undefined) {
-    setKnown(new Set(rows.clients.map((client) => client.clientId)));
+    setKnown(grantsOf(rows.clients));
   }
 
   if (rows === undefined && held.standing !== HELD_STANDING.NEVER_FAILED) {
@@ -389,10 +402,14 @@ export function McpSection(): React.JSX.Element {
     );
   }
 
-  const shown = rows === undefined ? [] : shownClients(rows.clients, revoked);
+  const { shown, disconnected } = shownClients(rows?.clients ?? [], revoked);
+
+  if (disconnected.size !== revoked.size) setRevoked(disconnected);
 
   const isNew = (client: McpClient) =>
-    known !== undefined && !known.has(client.clientId) && !revoked.has(client.clientId);
+    known !== undefined &&
+    known.get(client.clientId) !== client.allowedAt &&
+    !disconnected.has(client.clientId);
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION_HEAD.MCP_CLIENTS)}>
@@ -405,6 +422,7 @@ export function McpSection(): React.JSX.Element {
         />
       ) : (
         <>
+          <ConnectRows serverUrl={rows.serverUrl} clients={shown} />
           {shown.length === 0 ? (
             <SettingsLine>{PAGE_LINE.NONE}</SettingsLine>
           ) : (
@@ -412,7 +430,7 @@ export function McpSection(): React.JSX.Element {
               <ClientRow
                 key={client.clientId}
                 client={client}
-                revoked={revoked.has(client.clientId)}
+                revoked={disconnected.has(client.clientId)}
                 arrived={isNew(client)}
                 onRevoked={(gone) =>
                   setRevoked((before) => new Map(before).set(gone.clientId, gone))
@@ -428,7 +446,6 @@ export function McpSection(): React.JSX.Element {
               />
             ))
           )}
-          <ConnectRows serverUrl={rows.serverUrl} arrived={shown.find(isNew)} />
         </>
       )}
     </SettingsSection>

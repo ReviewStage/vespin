@@ -2,23 +2,34 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import {
+  adoptedSessionSandbox,
+  sessionSandboxOf,
+} from "@repo/database/models/agent-session-sandboxes";
 import { createAgent, updateManagerInstructionsCommitted } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
+import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  joinWorkspace,
   openAgentOnOwnTask,
   openManagerAgent,
   openWorkspace,
   startTask,
+  WORKSPACE_ROLE,
 } from "@repo/database/testing";
+import { AGENT_CREDENTIAL_SOURCE, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   SANDBOX_STATE,
   type SandboxState,
   type TerminalSummary,
 } from "@repo/features/terminal-wire";
-import { memorySandbox } from "@repo/sandbox/testing";
+import type { SandboxRegistry } from "@repo/sandbox";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { Clock, type Context, Effect, Layer, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment } from "../environment.js";
@@ -91,9 +102,7 @@ function scriptedSandbox(state: SandboxState) {
 
         return standing;
       }),
-    attach: () => Effect.die("the routes attach nothing"),
     open: () => Effect.die("the routes open nothing"),
-    setCredential: () => Effect.die("the routes set no credential"),
   };
 
   return { layer: Layer.succeed(AgentSandbox, service), service, asked };
@@ -136,7 +145,7 @@ const ANALYTICS = recordingProductAnalytics();
 
 const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<AgentSandbox>) =>
   Effect.gen(function* () {
-    const services = yield* Effect.context<SqlClient.SqlClient | Database>().pipe(
+    const services = yield* Effect.context<SqlClient.SqlClient | Database | SandboxRegistry>().pipe(
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -156,10 +165,7 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
     const handle = hostedFetchAsClient({
       agentPorts: agentPortsProcedures({ resolveUserId, sandbox }),
       agents: agentsProcedures({
-        resolveUserId: (incoming: Request) =>
-          Effect.succeed(
-            Option.fromNullishOr(bearers.get(incoming.headers.get("authorization") ?? "")),
-          ),
+        resolveUserId,
         sandbox,
         sessionSandboxes: Layer.succeed(SessionSandboxes, {
           deleteFor: () => Effect.die("the terminals routes delete no sandbox"),
@@ -214,6 +220,60 @@ const terminalsOf = (agentId: string) => `/api/agents/${agentId}/terminals`;
 const _resumeOf = (agentId: string) => `/api/agents/${agentId}/sandbox/resume`;
 const portsOf = (agentId: string) => `/api/agents/${agentId}/ports`;
 const terminalOf = (agentId: string, terminalId: string) => `${terminalsOf(agentId)}/${terminalId}`;
+
+it.layer(SUITE)("resetting an agent's sandbox", (it) => {
+  it.effect("another account cannot reset it, and its member's reset forgets its binding", () =>
+    Effect.gen(function* () {
+      const { userId, agent, sessionId } = yield* openAgent;
+      const stranger = yield* openGithubUser();
+      const instance = `agent-sandbox-${randomUUID()}`;
+      yield* adoptedSessionSandbox(
+        { sessionId, agentId: agent.id, recordedAt: new Date(0) },
+        { provider: MEMORY_PROVIDER, namespace: "", instanceId: instance },
+      );
+
+      const call = yield* standing(
+        new Map([
+          ["Bearer owner", userId],
+          ["Bearer stranger", stranger],
+        ]),
+        scriptedSandbox(SANDBOX_STATE.STOPPED).layer,
+      );
+
+      const path = `/api/agents/${agent.id}/sandbox/reset`;
+      const refused = yield* call(path, "Bearer stranger", { method: "POST" });
+      assert.equal(refused.status, 404);
+      assert.ok(Option.isSome(yield* sessionSandboxOf(sessionId)));
+
+      const reset = yield* call(path, "Bearer owner", { method: "POST" });
+      assert.equal(reset.status, 200);
+      assert.equal(reset.body.agent.id, agent.id);
+      assert.ok(Option.isNone(yield* sessionSandboxOf(sessionId)));
+    }),
+  );
+
+  it.effect("an agent on a device has no cloud sandbox to reset", () =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* openAgent;
+      const db = yield* Database;
+      yield* db
+        .update(agentTable)
+        .set({ machine: AGENT_MACHINE.DEVICE })
+        .where(eq(agentTable.id, agent.id));
+
+      const call = yield* standing(
+        new Map([["Bearer owner", userId]]),
+        scriptedSandbox(SANDBOX_STATE.STOPPED).layer,
+      );
+
+      const refused = yield* call(`/api/agents/${agent.id}/sandbox/reset`, "Bearer owner", {
+        method: "POST",
+      });
+
+      assert.equal(refused.status, 400);
+    }),
+  );
+});
 
 it.layer(SUITE)("the agent terminals procedures", (it) => {
   it.effect(
@@ -311,7 +371,7 @@ it.layer(SUITE)("the workspace agents list", (it) => {
         const workspaceId = yield* openWorkspace(owner);
         const manager = yield* openManagerAgent(owner, workspaceId);
         yield* updateManagerInstructionsCommitted(
-          owner,
+          yield* memberDb(owner),
           manager.id,
           "## You own billing: invoices and Stripe.\nShip weekly.",
         );
@@ -360,6 +420,53 @@ it.layer(SUITE)("the workspace agents list", (it) => {
           status: 404,
           ids: { error: "not-found" },
         });
+      }),
+  );
+});
+
+it.layer(SUITE)("a Manager's API key source", (it) => {
+  it.effect(
+    "stays its owner's until its owner or a workspace admin switches it, and no other member, stranger, or coding agent can",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const admin = yield* openGithubUser();
+        const member = yield* openGithubUser();
+        const stranger = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
+        yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
+        const owned = yield* openManagerAgent(owner, workspaceId);
+        const members = yield* openManagerAgent(member, workspaceId);
+        const coder = yield* openAgentOnOwnTask(owner, workspaceId);
+
+        const call = yield* standing(
+          new Map([
+            ["Bearer owner", owner],
+            ["Bearer admin", admin],
+            ["Bearer member", member],
+            ["Bearer stranger", stranger],
+          ]),
+          scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
+        );
+
+        const { OWNER, WORKSPACE } = AGENT_CREDENTIAL_SOURCE;
+
+        const switched = (agentId: string, bearer: string, credentialSource: string) =>
+          Effect.map(
+            call(`/api/agents/${agentId}`, bearer, {
+              method: "PATCH",
+              body: { credentialSource },
+            }),
+            ({ status, body }) => [status, body.agent?.credentialSource ?? OWNER],
+          );
+
+        expect(yield* switched(owned.id, "Bearer member", WORKSPACE)).toEqual([403, OWNER]);
+        expect(yield* switched(owned.id, "Bearer stranger", WORKSPACE)).toEqual([404, OWNER]);
+        expect(yield* switched(coder, "Bearer owner", WORKSPACE)).toEqual([400, OWNER]);
+        expect(yield* switched(owned.id, "Bearer admin", WORKSPACE)).toEqual([200, WORKSPACE]);
+        expect(yield* switched(owned.id, "Bearer owner", OWNER)).toEqual([200, OWNER]);
+        expect(yield* switched(members.id, "Bearer member", WORKSPACE)).toEqual([200, WORKSPACE]);
       }),
   );
 });

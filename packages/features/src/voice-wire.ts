@@ -1,13 +1,9 @@
+import { VOICE_BOUNDS } from "@repo/wire/voice";
 import { Schema as EffectSchema } from "effect";
 import { managerFaceSchema } from "./manager-face.js";
 import { modelProviderSchema } from "./models-wire.js";
-import { wireUuidSchema } from "./service-wire.js";
-import { LiveVoiceSchema } from "./voices.js";
 
-export const VOICE_BOUNDS = {
-  MAX_SDP_CHARS: 32_000,
-  MAX_CARD_CHARS: 1_000,
-} as const;
+export { VOICE_BOUNDS, voiceSessionRequestSchema } from "@repo/wire/voice";
 
 export const VOICE_CALL_STAGE = {
   CONNECTING: "connecting",
@@ -105,17 +101,3 @@ export const voiceCallPressSchema = EffectSchema.Union([
 ]);
 
 export type VoiceCallPress = typeof voiceCallPressSchema.Type;
-
-export const voiceSessionRequestSchema = EffectSchema.Struct({
-  agentId: wireUuidSchema,
-  voice: LiveVoiceSchema,
-  sdp: EffectSchema.String.check(
-    EffectSchema.isNonEmpty(),
-    EffectSchema.isMaxLength(VOICE_BOUNDS.MAX_SDP_CHARS),
-  ),
-});
-
-export const voiceSessionAnswerSchema = EffectSchema.Struct({
-  callId: wireUuidSchema,
-  sdp: EffectSchema.String,
-});

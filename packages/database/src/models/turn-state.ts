@@ -45,17 +45,6 @@ import { startedTurn, unstartedTurn } from "./turn-standing.js";
 
 type TurnStateEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const REWIND_SETTLES = {
-  [TURN_STATUS.QUEUED]: true,
-  [TURN_STATUS.RUNNING]: true,
-  [TURN_STATUS.PAUSED]: true,
-  [TURN_STATUS.SETTLED]: true,
-  [TURN_STATUS.CANCELED]: true,
-  [TURN_STATUS.FAILED]: true,
-} as const satisfies Record<TurnStatus, boolean>;
-
-const REWIND_SETTLES_FROM = Object.values(TURN_STATUS).filter((status) => REWIND_SETTLES[status]);
-
 const TurnOriginSchema = Schema.Literals(Object.values(TURN_ORIGIN));
 
 const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
@@ -420,13 +409,7 @@ const settleKept = SqlSchema.void({
           failure: null,
           failureDetail: null,
         })
-        .where(
-          and(
-            eq(turns.conversationId, conversationId),
-            eq(turns.id, turnId),
-            inArray(turns.status, REWIND_SETTLES_FROM),
-          ),
-        ),
+        .where(and(eq(turns.conversationId, conversationId), eq(turns.id, turnId))),
     ),
 });
 
@@ -1641,7 +1624,7 @@ export function pastEnd(turn: Pick<LapsedTurn, "endsBy">, at: Date): boolean {
   return turn.endsBy !== null && at.getTime() > turn.endsBy.getTime();
 }
 
-export function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
+function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
   const from = turn.capFrom ?? turn.startedAt;
 
   return Math.min(

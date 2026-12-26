@@ -76,16 +76,6 @@ export interface QuietTask {
   readonly quietSince: Date;
 }
 
-export interface UnansweredStall {
-  readonly taskId: string;
-  readonly taskName: string;
-  readonly nudgedAgentId: string | null;
-  readonly nudgedAt: Date;
-  readonly chiefOfStaffId: string;
-  readonly chiefOfStaffUserId: string;
-  readonly quietSince: Date;
-}
-
 const taskAgent = alias(agentTable, "task_agent");
 const owner = alias(agentTable, "stall_owner");
 const manager = alias(agentTable, "stall_manager");
@@ -274,6 +264,8 @@ const findQuiet = findRows({
         .limit(limit);
     }),
 });
+
+export type UnansweredStall = RowOf<typeof findUnanswered>;
 
 const findUnanswered = findRows({
   Request: Schema.Struct({

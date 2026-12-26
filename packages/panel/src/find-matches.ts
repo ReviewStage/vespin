@@ -123,10 +123,6 @@ interface Reading {
   block: Node | undefined;
 }
 
-function readUnder(parent: Node, root: Element, skipped: string | undefined, into: Reading): void {
-  readNodes(parent.childNodes, root, skipped, into);
-}
-
 function readNodes(
   nodes: Iterable<Node>,
   root: Element,
@@ -154,14 +150,14 @@ function readNodes(
 
     const shadow = searchedShadow(node);
 
-    if (shadow === undefined) readUnder(node, root, skipped, into);
-    else readUnder(shadow.root, root, shadow.skipped, into);
+    if (shadow === undefined) readNodes(node.childNodes, root, skipped, into);
+    else readNodes(shadow.root.childNodes, root, shadow.skipped, into);
   }
 }
 
 function readText(root: Element, leftOut: string | undefined): ReadText {
   const into: Reading = { text: "", runs: [], block: undefined };
-  readUnder(root, root, leftOut, into);
+  readNodes(root.childNodes, root, leftOut, into);
 
   return { text: into.text, runs: into.runs };
 }

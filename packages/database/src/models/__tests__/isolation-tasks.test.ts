@@ -35,6 +35,8 @@ import {
   openChiefOfStaff,
   openWorkspace,
   updateTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "../../testing/index.js";
 import { createAgent, listWorkspaceAgents, readAgent } from "../agent-store.js";
 import { recordRepositoryReads } from "../github-repository-reads.js";
@@ -624,7 +626,10 @@ it.layer(getTestDB())(
               Option.none(),
             );
             assert.deepEqual(yield* taskIdOfNumber(yield* memberDb(dean), slug, 3), Option.none());
-            yield* setWorkspaceSlug(workspace, `renamed-${workspace}`);
+            yield* setWorkspaceSlug(
+              yield* workspaceDb(dean, workspace, WORKSPACE_ROLE.OWNER),
+              `renamed-${workspace}`,
+            );
             assert.deepEqual(
               yield* taskIdOfNumber(yield* memberDb(charles), slug, 2),
               Option.some(sidebar.id),

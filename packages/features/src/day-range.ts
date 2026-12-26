@@ -27,7 +27,7 @@ export function rangeDays(range: DayRange): readonly string[] {
   );
 }
 
-export function orderedRange(a: string, b: string): DayRange {
+function orderedRange(a: string, b: string): DayRange {
   return a <= b ? { from: a, to: b } : { from: b, to: a };
 }
 

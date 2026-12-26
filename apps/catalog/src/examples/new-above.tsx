@@ -4,10 +4,10 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  ChannelMessage,
-  FeedCard,
+  Card,
   List,
   ListRow,
+  MessageHead,
   NEW_ITEMS_TOWARD,
   NewAboveFrame,
   NewItemsPill,
@@ -28,16 +28,16 @@ const PLACES = [
   "Draw the pill over the feed",
 ];
 
-const ADA_AVATAR = <Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />;
+const ADA_AVATAR = <Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} />;
 
-function Card({ place }: { place: string }): React.JSX.Element {
+function ThreadCard({ place }: { place: string }): React.JSX.Element {
   return (
     <div data-place-key={place}>
-      <FeedCard place={place} onOpenPlace={() => {}}>
-        <ChannelMessage avatar={ADA_AVATAR} name="Ada Lovelace">
-          <Text>Should this land before the release, or after it?</Text>
-        </ChannelMessage>
-      </FeedCard>
+      <Card>
+        <Text>{place}</Text>
+        <MessageHead sender={ADA_AVATAR} />
+        <Text>Should this land before the release, or after it?</Text>
+      </Card>
     </div>
   );
 }
@@ -60,7 +60,7 @@ function Feed(): React.JSX.Element {
         <div ref={scroller} className="catalog-new-above-scroller">
           <div className="catalog-new-above-cards">
             {places.map((place) => (
-              <Card key={place} place={place} />
+              <ThreadCard key={place} place={place} />
             ))}
           </div>
         </div>

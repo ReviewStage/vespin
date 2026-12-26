@@ -22,7 +22,7 @@ import {
 } from "../machine/agent-machine.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
 import { AGY_SIGN_IN } from "../sandbox-credentials.js";
-import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
+import { PLAN_REFUSAL } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
   launchPayerOf,
@@ -34,20 +34,11 @@ import { apiKeyLaunchOn } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
-import {
-  type HarnessLaunch,
-  type LaunchConfig,
-  type RunnerServices,
-  type RunnerSessionsOptions,
-  runnerSessions,
-} from "./runner-sessions.js";
-import type { NativeSessions } from "./runtime-sessions.js";
+import type { HarnessLaunch, LaunchConfig, RunnerSessionsOptions } from "./runner-sessions.js";
 
 function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   return { variable: RUNNER_ENV.GEMINI_API_KEY, value: key };
 }
-
-const ON_MACHINE_LOGIN: HarnessLaunch = { env: {} };
 
 function geminiModelOf(agent: Agent): string | undefined {
   const model = providerModelOf(agent.model);
@@ -108,8 +99,6 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     Effect.gen(function* () {
       const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE);
 
-      if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return { ...ON_MACHINE_LOGIN, paidBy: turn };
-
       if (turn.payer !== AGENT_PAYER.GEMINI_SUBSCRIPTION) {
         return yield* apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent);
       }
@@ -148,7 +137,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       const written: GeminiConfig = {
         harness: RUNNER_HARNESS.GEMINI,
-        cwd: layout.checkoutPath,
+        cwd: layout.cwd,
         agentId: agent.id,
         ...(executable === undefined ? undefined : { executable }),
         ...(resume === undefined ? undefined : { session: resume }),
@@ -212,8 +201,3 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     ...HARNESS_COMMANDS[RUNNER_HARNESS.GEMINI],
   };
 }
-
-export const geminiSessions = <Turn extends SessionTurn = SessionTurn>(
-  options: RunnerSessionsOptions,
-): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
-  runnerSessions<Turn>(geminiAdapter(options), options);

@@ -1,50 +1,10 @@
 import { HTTP_STATUS } from "@repo/wire";
+import { ADMIN_ROUTE_PATH } from "@repo/wire/admin";
 import { Schema as EffectSchema } from "effect";
 
+export { ADMIN_ERROR, ADMIN_QUERY, ADMIN_ROUTE_PATH, type AdminError } from "@repo/wire/admin";
+
 export const ADMIN_PAGE_PATH = "/admin";
-
-export const ADMIN_ROUTE_PATH = {
-  METRICS: "/api/admin/metrics",
-  COST: "/api/admin/cost",
-  BILLING: "/api/admin/billing",
-  USERS: "/api/admin/users",
-  USER: "/api/admin/user",
-  FAVORITE: "/api/admin/favorite",
-  DAY: "/api/admin/day",
-  WORKSPACES: "/api/admin/workspaces",
-  WORKSPACE: "/api/admin/workspace",
-  RELIABILITY: "/api/admin/reliability",
-  CATALOG: "/api/admin/catalog",
-} as const;
-
-export const ADMIN_ERROR = {
-  NOT_SIGNED_IN: "not-signed-in",
-  NOT_AUTHORIZED: "not-authorized",
-  METHOD_NOT_ALLOWED: "method-not-allowed",
-  MISSING_USER_ID: "missing-user-id",
-  INVALID_WINDOW: "invalid-window",
-  INVALID_SEARCH: "invalid-search",
-  INVALID_DAY: "invalid-day",
-  INVALID_MONTH: "invalid-month",
-  USER_NOT_FOUND: "user-not-found",
-  MISSING_WORKSPACE_ID: "missing-workspace-id",
-  WORKSPACE_NOT_FOUND: "workspace-not-found",
-  NOT_FOUND: "not-found",
-  UNAVAILABLE: "unavailable",
-} as const;
-
-export type AdminError = (typeof ADMIN_ERROR)[keyof typeof ADMIN_ERROR];
-
-export const ADMIN_QUERY = {
-  SCOPE: "scope",
-  WINDOW: "window",
-  SEARCH: "search",
-  KIND: "kind",
-  DAY: "date",
-  MONTH: "month",
-  USER_ID: "id",
-  WORKSPACE_ID: "id",
-} as const;
 
 export const ADMIN_HTTP_STATUS = {
   ...HTTP_STATUS,
@@ -93,8 +53,6 @@ export interface AdminWorkspacesQuery {
   readonly search?: string;
 }
 
-export const ADMIN_METRICS_SCOPE_PARAM = ADMIN_QUERY.SCOPE;
-
 export function adminMetricsScope(value: string | undefined): AdminMetricsScope {
   return value === ADMIN_METRICS_SCOPE.ALL
     ? ADMIN_METRICS_SCOPE.ALL
@@ -108,8 +66,6 @@ export const ADMIN_METRICS_WINDOW = {
 } as const;
 
 export type AdminMetricsWindow = (typeof ADMIN_METRICS_WINDOW)[keyof typeof ADMIN_METRICS_WINDOW];
-
-export const ADMIN_METRICS_WINDOW_PARAM = ADMIN_QUERY.WINDOW;
 
 export const ADMIN_METRICS_WINDOW_DEFAULT = ADMIN_METRICS_WINDOW.MONTH;
 
@@ -132,8 +88,6 @@ export const ADMIN_ATTENTION_KIND = {
 
 export const ADMIN_ATTENTION_AGENT_DAYS = 7;
 
-export const ADMIN_USERS_SEARCH_PARAM = ADMIN_QUERY.SEARCH;
-
 export const ADMIN_USERS_SEARCH_MAX_LENGTH = 100;
 
 export function adminUsersSearch(
@@ -155,15 +109,11 @@ export const ADMIN_WORKSPACES_KIND = {
 export type AdminWorkspacesKind =
   (typeof ADMIN_WORKSPACES_KIND)[keyof typeof ADMIN_WORKSPACES_KIND];
 
-export const ADMIN_WORKSPACES_KIND_PARAM = ADMIN_QUERY.KIND;
-
 export function adminWorkspacesKind(value: string | undefined): AdminWorkspacesKind {
   return value === ADMIN_WORKSPACES_KIND.ALL
     ? ADMIN_WORKSPACES_KIND.ALL
     : ADMIN_WORKSPACES_KIND.SHARED;
 }
-
-export const ADMIN_DAY_PARAM = ADMIN_QUERY.DAY;
 
 const UTC_DAY_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -177,8 +127,6 @@ export function isUtcDayKey(value: string): boolean {
 export function adminDayKey(value: string | undefined): string | undefined {
   return value !== undefined && isUtcDayKey(value) ? value : undefined;
 }
-
-export const ADMIN_MONTH_PARAM = ADMIN_QUERY.MONTH;
 
 const UTC_MONTH_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -196,20 +144,12 @@ export function adminMonthKey(value: string | undefined, now: number): string | 
   return isUtcMonthKey(value) ? value : undefined;
 }
 
-export const ADMIN_USER_ID_PARAM = ADMIN_QUERY.USER_ID;
-
-export function adminUserId(value: string | undefined): string | undefined {
+export function adminId(value: string | undefined): string | undefined {
   const id = value?.trim() ?? "";
 
   if (id.length === 0 || id.length > 128) return undefined;
 
   return id;
-}
-
-export const ADMIN_WORKSPACE_ID_PARAM = ADMIN_QUERY.WORKSPACE_ID;
-
-export function adminWorkspaceId(value: string | undefined): string | undefined {
-  return adminUserId(value);
 }
 
 export const ADMIN_READ = {

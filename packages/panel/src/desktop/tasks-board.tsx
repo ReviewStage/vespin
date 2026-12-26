@@ -71,6 +71,7 @@ import {
   PROGRESS_COUNT_LOOK,
   ProgressCount,
   RepositoryPicture,
+  type RepositoryPictures,
   reachedKey,
   SCROLL_GUTTER,
   SCROLL_OVERSCROLL,
@@ -81,14 +82,10 @@ import {
   SelectionRegion,
   Stack,
   selectionRun,
-  TASK_AGENTS_MARK_SIZE,
-  TaskPriorityMark,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  Time,
   Tooltip,
   TrayCard,
   TrayCardHeader,
@@ -99,7 +96,6 @@ import {
   useRowMenu,
   VisuallyHidden,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
@@ -117,8 +113,10 @@ import { useMutation } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { SquareKanbanIcon } from "lucide-react";
 import { memo, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -134,6 +132,7 @@ import { linkPressOf } from "../tasks/use-open-link.js";
 import { useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { Time } from "../time.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { rowMenu } from "./action-menu.js";
@@ -155,6 +154,7 @@ import {
   useTaskMenuItems,
   useTaskRowTab,
 } from "./task-actions.js";
+import { TASK_AGENTS_MARK_SIZE } from "./task-agents-mark.js";
 import { TaskRowStatus } from "./task-card.js";
 import {
   AssigneeChip,
@@ -221,7 +221,7 @@ function TaskBoardRepository({
   repository: string;
   label: string;
   openGitHub: (url: string) => void;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
   return (
     <Tooltip label={repository}>

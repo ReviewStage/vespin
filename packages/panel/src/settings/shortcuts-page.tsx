@@ -1,15 +1,16 @@
 import type { HostCapability } from "@repo/settings";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
-  APP_SHORTCUTS,
   CHAPTERS_KEYS,
   CHAPTERS_SHORTCUTS,
+  commandKeys,
   FILES_CHANGED_KEYS_LISTED,
   FILES_CHANGED_SHORTCUTS,
   IN_CONTEXT_SHORTCUTS,
   type InContextKey,
   type InContextShortcut,
   inContextShown,
+  shortcutKeys,
   shortcutLabel,
   shownShortcutGroups,
   WRITING_ACTIONS_LISTED,
@@ -48,7 +49,7 @@ export function WindowShortcutSections({
           {group.commands.map((command) => (
             <div key={command} {...searchAnchorProps(command)}>
               <SettingsRow density={SETTINGS_ROW_DENSITY.LIST} label={shortcutLabel(command)}>
-                {() => <Shortcut value chord={APP_SHORTCUTS[command].chord} spoken />}
+                {() => <Shortcut value keys={commandKeys(command)} spoken />}
               </SettingsRow>
             </div>
           ))}
@@ -79,7 +80,9 @@ export function WindowShortcutSections({
               density={SETTINGS_ROW_DENSITY.LIST}
               label={FILES_CHANGED_SHORTCUTS[key].label}
             >
-              {() => <Shortcut value chord={FILES_CHANGED_SHORTCUTS[key].chord} spoken />}
+              {() => (
+                <Shortcut value keys={shortcutKeys(FILES_CHANGED_SHORTCUTS[key].chord)} spoken />
+              )}
             </SettingsRow>
           </div>
         ))}
@@ -88,7 +91,7 @@ export function WindowShortcutSections({
         {CHAPTERS_KEYS.map((key) => (
           <div key={key} {...searchAnchorProps(key)}>
             <SettingsRow density={SETTINGS_ROW_DENSITY.LIST} label={CHAPTERS_SHORTCUTS[key].label}>
-              {() => <Shortcut value chord={CHAPTERS_SHORTCUTS[key].chord} spoken />}
+              {() => <Shortcut value keys={shortcutKeys(CHAPTERS_SHORTCUTS[key].chord)} spoken />}
             </SettingsRow>
           </div>
         ))}
@@ -105,13 +108,13 @@ function InContextRow({ inContext }: { inContext: InContextKey }): React.JSX.Ele
       <SettingsRow density={SETTINGS_ROW_DENSITY.LIST} label={label}>
         {() => (
           <>
-            <Shortcut value chord={chord} spoken />
+            <Shortcut value keys={shortcutKeys(chord)} spoken />
             {through === undefined ? null : (
               <>
                 <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL} tone={TEXT_TONE.MUTED}>
                   {RUN_DASH}
                 </Text>
-                <Shortcut value chord={through} spoken />
+                <Shortcut value keys={shortcutKeys(through)} spoken />
               </>
             )}
           </>
@@ -136,7 +139,7 @@ function WritingKeys({ action }: { action: WritingAction }): React.JSX.Element {
           {markdown}
         </Text>
       )}
-      {chord === undefined ? null : <Shortcut value chord={chord} spoken />}
+      {chord === undefined ? null : <Shortcut value keys={shortcutKeys(chord)} spoken />}
     </>
   );
 }

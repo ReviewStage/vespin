@@ -10,7 +10,7 @@ import {
   type BrowserLivePortOutbound,
   type BrowserLivePortTicket,
 } from "@repo/features/browser-live-acts";
-import { deviceAgentCheckoutPath } from "@repo/features/device-agent-wire";
+import { deviceAgentCheckoutPaths } from "@repo/features/device-agent-wire";
 import {
   TERMINAL_PORT_CHANNEL,
   type TerminalPortOutbound,
@@ -146,11 +146,10 @@ export function registerDesktopIpc(services: DesktopServices): void {
     ...macResourcesProcedures({ read: readMacResources }),
     ...macShellProcedures<WebContents>({
       mirror: (agentId) => operator.host.mirrorEnsure({ agentId }),
-      checkout: (agentId) => {
-        const folder = deviceAgentCheckoutPath(os.homedir(), agentId);
-
-        return fs.existsSync(folder) ? folder : undefined;
-      },
+      checkout: (agentId, repository) =>
+        deviceAgentCheckoutPaths(os.homedir(), agentId, repository).find((folder) =>
+          fs.existsSync(folder),
+        ),
       spawn: spawnMacShell,
       ports: {
         open: portTo<TerminalPortTicket, TerminalPortOutbound>(TERMINAL_PORT_CHANNEL),

@@ -412,7 +412,7 @@ export type AppInboxFoundPlaces = Readonly<
 
 export const NO_INBOX_FOUND: AppInboxFoundPlaces = {};
 
-export type AppHolderInbox = AppHostRead<readonly InboxItem[]>;
+type AppHolderInbox = AppHostRead<readonly InboxItem[]>;
 
 export type AppHolderInboxes = ByInboxHolder<AppHolderInbox>;
 
@@ -532,6 +532,9 @@ export type AppSending<Row> = Row & { readonly sending?: true };
 
 export interface AppProviderKeyList {
   readonly keys: readonly AppSending<ProviderKeysAnswer["keys"][number]>[];
+  readonly workspaceKeys?: readonly AppSending<
+    NonNullable<ProviderKeysAnswer["workspaceKeys"]>[number]
+  >[];
   readonly subscriptions?: readonly AppSending<
     NonNullable<ProviderKeysAnswer["subscriptions"]>[number]
   >[];

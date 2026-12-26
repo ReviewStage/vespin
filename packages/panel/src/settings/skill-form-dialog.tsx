@@ -76,13 +76,14 @@ import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanst
 import { useId, useRef, useState } from "react";
 import { actFailureWords, askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ANSWER_ACCEPTED } from "../confirm-act.js";
 import { OWNER_MARK_SIZE, OwnerMark } from "../desktop/automation-owner.js";
 import { refusedShown, unreadShown } from "../failure-report.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { DRAWN_AT_ONCE, rejectedWith, useRefusalToast } from "./instant-writes.js";
+import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
 
@@ -746,7 +747,7 @@ export function SkillFormDialog({
             if ("failure" in answer) return rejectedWith(failureLine({ failure: answer.failure }));
             onWritten(answer.skill);
 
-            return DRAWN_AT_ONCE;
+            return ANSWER_ACCEPTED;
           },
           (cause: unknown) => rejectedWith(actFailureWords(cause)),
         )

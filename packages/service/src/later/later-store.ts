@@ -4,9 +4,10 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { agentScope, itemScope } from "@repo/database/core/scope";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import type { LaterSubject as StoredSubject } from "@repo/database/models/later-items";
-import { agentReachableBy, itemVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -18,6 +19,7 @@ import {
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { LATER_BOUNDS, type LaterRow, laterSubjectRowSchema } from "@repo/features/later-wire";
+import { Viewer } from "@repo/wire";
 import { and, eq, exists, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -37,18 +39,20 @@ const AGENT_OF_MESSAGE = sql`coalesce(${inboxMessage.agentId}, ${ITEM_OF_MESSAGE
 const AGENT_TITLE = sql`(select ${agentTable.title} from ${agentTable} where ${agentTable.id} = ${AGENT_OF_MESSAGE})`;
 
 function messageReachedBy(userId: string): SQL {
+  const viewer = Viewer.cases.Member.make({ userId });
+
   const chatReached = exists(
     queryBuilder
       .select({ one: sql`1` })
       .from(agentTable)
-      .where(and(eq(agentTable.id, inboxMessage.agentId), agentReachableBy(userId))),
+      .where(and(eq(agentTable.id, inboxMessage.agentId), agentScope(viewer))),
   );
 
   const itemReached = exists(
     queryBuilder
       .select({ one: sql`1` })
       .from(inboxItem)
-      .where(and(eq(inboxItem.id, inboxMessage.itemId), itemVisibleTo(userId))),
+      .where(and(eq(inboxItem.id, inboxMessage.itemId), itemScope(viewer))),
   );
 
   return sql`((${isNotNull(inboxMessage.chatId)} and ${chatReached}) or (${isNotNull(inboxMessage.itemId)} and ${itemReached}))`;
@@ -136,28 +140,29 @@ const findLaterRowOfMessage = SqlSchema.findOneOption({
 });
 
 export function readLaterRow(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): LaterStoreEffect<Option.Option<LaterRow>> {
-  return findLaterRow({ userId, id });
+  return findLaterRow({ userId: db.userId, id });
 }
 
 type LaterRowOfSubject = {
   readonly [Kind in LaterSubjectKind]: (
-    userId: string,
+    db: MemberDatabase,
     subject: Extract<StoredSubject, { readonly kind: Kind }>,
   ) => LaterStoreEffect<Option.Option<LaterRow>>;
 };
 
 const LATER_ROW_OF_SUBJECT: LaterRowOfSubject = {
-  [LATER_SUBJECT.MESSAGE]: (userId, { messageId }) => findLaterRowOfMessage({ userId, messageId }),
+  [LATER_SUBJECT.MESSAGE]: (db, { messageId }) =>
+    findLaterRowOfMessage({ userId: db.userId, messageId }),
 };
 
 export function readLaterRowOf(
-  userId: string,
+  db: MemberDatabase,
   subject: StoredSubject,
 ): LaterStoreEffect<Option.Option<LaterRow>> {
-  return LATER_ROW_OF_SUBJECT[subject.kind](userId, subject);
+  return LATER_ROW_OF_SUBJECT[subject.kind](db, subject);
 }
 
 const findReachedMessage = SqlSchema.findOneOption({
@@ -209,7 +214,7 @@ export interface MessagePlace {
 }
 
 export function reachedMessageId(
-  userId: string,
+  db: MemberDatabase,
   place: MessagePlace,
 ): LaterStoreEffect<Option.Option<string>> {
   const chat = place.agentId !== undefined && place.chatId !== undefined;
@@ -219,7 +224,7 @@ export function reachedMessageId(
 
   return Effect.map(
     findReachedMessage({
-      userId,
+      userId: db.userId,
       agentId: place.agentId ?? null,
       chatId: place.chatId ?? null,
       itemId: place.itemId ?? null,

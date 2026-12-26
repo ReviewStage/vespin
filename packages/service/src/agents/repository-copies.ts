@@ -13,7 +13,7 @@ import {
   includedConfigEnv,
   type RepositoryCredential,
 } from "./github-credential.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { LANDED_INTO_FUNCTION } from "./repository-shell.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
@@ -114,7 +114,9 @@ const CHECKOUT_COPY_LINES = [
   'if [ -n "$into" ]; then',
   "  checkout_failed() {",
   `    outcome "$index" ${COPY_OUTCOME.FAILED} "$said"`,
-  `    mkdir -p ${SANDBOX_STATE_FOLDER} && cp "$said" ${SANDBOX_PATH.CHECKOUT_FAILED}`,
+  `    mark="${SANDBOX_PATH.COPIES_FAILED}/$into"`,
+  `    if [ "$into" = ${inWorkspace(SANDBOX_PATH.CHECKOUT)} ]; then mark=${SANDBOX_PATH.CHECKOUT_FAILED}; fi`,
+  '    mkdir -p "$(dirname "$mark")" && cp "$said" "$mark"',
   "    exit 0",
   "  }",
   "  checkout_linked() {",
@@ -157,6 +159,13 @@ const COPY_ONE_SCRIPT = [
   `  if [ -n "\${3:-}" ]; then tail -c ${REPOSITORY_COPY.REASON_CHARS} "$3" >> "$run/${COPY_FILE.OUTCOMES}/$1.part"; fi`,
   `  mv "$run/${COPY_FILE.OUTCOMES}/$1.part" "$run/${COPY_FILE.OUTCOMES}/$1"`,
   "}",
+  "copy_failed() {",
+  `  outcome "$index" ${COPY_OUTCOME.FAILED} "$said"`,
+  `  mkdir -p "$(dirname "${SANDBOX_PATH.COPIES_FAILED}/$folder")" && cp "$said" "${SANDBOX_PATH.COPIES_FAILED}/$folder"`,
+  "}",
+  "from_seed() {",
+  `  [ -d "${SANDBOX_PATH.SEED}/$folder/.git" ] && cp -a "${SANDBOX_PATH.SEED}/$folder" "$partial" && (cd "$partial" && git remote set-url origin "$url" && on_branch "$branch")`,
+  "}",
   `IFS="${TAB}" read -r index folder url branch into recorded fallback <<LINE`,
   "$1",
   "LINE",
@@ -170,16 +179,19 @@ const COPY_ONE_SCRIPT = [
   'partial="$folder.copying"',
   'mkdir -p "$(dirname "$folder")"',
   'rm -rf "$partial"',
-  'if ! git clone --quiet -c core.sharedRepository=group --single-branch --branch "$branch" "$url" "$partial" 2> "$said"; then',
+  'if ! from_seed 2> "$said"; then',
   '  rm -rf "$partial"',
-  '  if ! { git init --quiet --shared=group "$partial" && git -C "$partial" remote add origin "$url" && (cd "$partial" && on_branch "$branch"); } 2>> "$said"; then',
+  '  if ! git clone --quiet -c core.sharedRepository=group --single-branch --branch "$branch" "$url" "$partial" 2> "$said"; then',
   '    rm -rf "$partial"',
-  `    outcome "$index" ${COPY_OUTCOME.FAILED} "$said"`,
-  "    exit 0",
+  '    if ! { git init --quiet --shared=group "$partial" && git -C "$partial" remote add origin "$url" && (cd "$partial" && on_branch "$branch"); } 2>> "$said"; then',
+  '      rm -rf "$partial"',
+  "      copy_failed",
+  "      exit 0",
+  "    fi",
   "  fi",
   "fi",
   'rm -rf "$folder"',
-  `if mv "$partial" "$folder"; then outcome "$index" ${COPY_OUTCOME.LANDED}; else echo "${NOT_MOVED}" > "$said"; outcome "$index" ${COPY_OUTCOME.FAILED} "$said"; fi`,
+  `if mv "$partial" "$folder"; then outcome "$index" ${COPY_OUTCOME.LANDED}; else echo "${NOT_MOVED}" > "$said"; copy_failed; fi`,
 ].join("\n");
 
 const COPY_SCRIPT = [
@@ -260,11 +272,6 @@ const PROGRESS_SCRIPT = [
   `if [ -n "$gone" ] && [ ! -e "$run/${COPY_FILE.DONE}" ]; then printf '${COPY_STATE.DEAD}'; fi`,
 ].join("\n");
 
-const PRUNE_SCRIPT = [
-  "set -e",
-  'printf "%s\\n" "$@" | while IFS= read -r folder; do [ -n "$folder" ] && rm -rf -- "$folder"; done',
-].join("\n");
-
 const CLEARED_SCRIPT = [
   `for owner in ${REPOSITORY_COPY.RUNS}/*/${COPY_FILE.LOCK}/pid; do`,
   '  [ -f "$owner" ] && kill -KILL "$(cat "$owner")" 2>/dev/null',
@@ -338,7 +345,7 @@ function progressOf(printed: string): CopyProgress {
 }
 
 export function prunedFolders(folders: readonly string[]): CommandAsk {
-  return { command: "bash", args: ["-c", PRUNE_SCRIPT, "prune", ...folders] };
+  return { command: "rm", args: ["-rf", "--", ...folders] };
 }
 
 export function copyPaceFrom(now: number): CopyPace {

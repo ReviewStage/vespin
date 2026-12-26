@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
+import { keepConversationPictures } from "@repo/database/models/conversation-pictures";
 import { managerChatIdsOf, readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import {
   linkSlackInstallation,
@@ -12,15 +13,16 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
-import { user } from "@repo/database/schemas/auth";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, openWorkspace } from "@repo/database/testing";
+import { createTask, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { SLACK_UNSENT } from "@repo/features/manager-chat-live";
 import {
   RECORDING_MARK_KIND,
   type RecordingComparisonWire,
@@ -32,14 +34,13 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
-import { CODER } from "../agents/coder-host/bounds.js";
-import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
+import type { InboxSandboxDoor, SandboxSelfUpload } from "../agents/coder-host/inbox-image.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
-import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
-import { runListSlackChannels, runReadSlack } from "./slack-agent-tools.js";
+import { runListSlackChannels, runReactSlack, runReadSlack } from "./slack-agent-tools.js";
 import {
   SlackBot,
   SlackBotFailure,
@@ -91,12 +92,12 @@ const recordingSandbox =
   (store: MemoryBlobStore, bytes: Uint8Array): InboxSandboxDoor =>
   () =>
     Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: () => Promise.reject(new Error("the sandbox's file was read whole")),
       selfUpload: {
         probe: (path, headBytes) =>
           Promise.resolve(
-            path === posix.resolve(CODER.CHECKOUT_PATH, RECORDING_PATH)
+            path === posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, RECORDING_PATH)
               ? { size: bytes.byteLength, head: bytes.subarray(0, headBytes) }
               : null,
           ),
@@ -130,9 +131,7 @@ const agentIn = (member: string, organizationId: string, kind: AgentKind) =>
 
 const openAgent = (kind: AgentKind) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    const member = `user-${randomUUID()}`;
-    yield* db.insert(user).values({ id: member, name: "Test User", email: `${member}@app.test` });
+    const member = yield* openAccount;
     const organizationId = yield* openWorkspace(member);
     yield* connectAgentApiKeys(member);
     yield* linkSlackInstallation({
@@ -172,35 +171,43 @@ const keptIn = (agent: Agent) =>
     };
   });
 
+const recordedSlack = () => {
+  const names: string[] = [];
+  const sent: Uint8Array[] = [];
+  const blocks: unknown[] = [];
+
+  const slack: SlackWebApi = (method, args) => {
+    if (method === "files.getUploadURLExternal" && Predicate.isString(args.filename)) {
+      names.push(args.filename);
+    }
+
+    if (args.blocks !== undefined) blocks.push(args.blocks);
+
+    return slackWithChannel(method, args);
+  };
+
+  const transfer: SlackFileTransfer = {
+    ...slackFileTransferFake(),
+    send: (url, body) =>
+      Effect.map(streamed(body), (bytes) => {
+        if (url === UPLOAD_URL && bytes.byteLength === body.byteCount) sent.push(bytes);
+      }),
+    read: () => Effect.die("Slack's files were read"),
+  };
+
+  return { bot: slackBotOver(slack, transfer), names, sent, blocks };
+};
+
 const sentToSlack = (agent: Agent, recording: Uint8Array) =>
   Effect.gen(function* () {
     const store = memoryBlobStore();
-    const sent: Uint8Array[] = [];
-    const blocks: unknown[] = [];
-
-    const slack: SlackWebApi = (method, args) => {
-      if (args.blocks !== undefined) blocks.push(args.blocks);
-
-      return slackWithChannel(method, args);
-    };
-
-    const transfer: SlackFileTransfer = {
-      ...slackFileTransferFake(),
-      send: (url, body) =>
-        Effect.map(streamed(body), (bytes) => {
-          if (url === UPLOAD_URL && bytes.byteLength === body.byteCount) sent.push(bytes);
-        }),
-      read: () => Effect.die("Slack's files were read"),
-    };
+    const { bot, sent, blocks } = recordedSlack();
 
     const answer = yield* runSendSlackMessage(
       { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
       unparsedWire({ text: "Here it is.", channel: CHANNEL, files: [RECORDING_PATH] }),
       recordingSandbox(store, recording),
-    ).pipe(
-      Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
-      Effect.provide(store.layer),
-    );
+    ).pipe(Effect.provideService(SlackBot, bot), Effect.provide(store.layer));
 
     assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(answer));
     const drawn = calledPicturesOf(AGENT_TOOL.SEND_SLACK_MESSAGE, null, unparsedWire(answer));
@@ -237,6 +244,60 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
       }),
   );
 
+  it.effect("a Manager with no Slack app keeps its unsent message and file in its chat, once", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.MANAGER);
+      const store = memoryBlobStore();
+
+      const send = runSendSlackMessage(
+        { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+        unparsedWire({ text: "Here it is.", channel: CHANNEL, files: [RECORDING_PATH] }),
+        recordingSandbox(store, mp4Bytes(4, 3)),
+      ).pipe(Effect.provideService(SlackBot, slackBotOver(undefined)), Effect.provide(store.layer));
+
+      expect(yield* send).toMatchObject({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: expect.stringContaining("stands in your chat"),
+      });
+      yield* send;
+
+      const said = yield* (yield* Database)
+        .select({ text: inboxMessage.text, slackUnsent: inboxMessage.slackUnsent })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.agentId, agent.id));
+
+      expect(said).toEqual([{ text: "Here it is.", slackUnsent: SLACK_UNSENT.MANAGER }]);
+      expect((yield* keptIn(agent)).onChat).toHaveLength(1);
+    }),
+  );
+
+  it.effect("a message Slack took is not marked unsent when its call runs again with no app", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.MANAGER);
+      const store = memoryBlobStore();
+      const clientKey = randomUUID();
+
+      const sendOver = (slack: SlackWebApi | undefined) =>
+        runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey },
+          unparsedWire({ text: "Here it is.", channel: CHANNEL }),
+          recordingSandbox(store, mp4Bytes(4, 3)),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)), Effect.provide(store.layer));
+
+      expect(yield* sendOver(slackWithChannel)).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+      });
+      yield* sendOver(undefined);
+
+      const said = yield* (yield* Database)
+        .select({ slackUnsent: inboxMessage.slackUnsent })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.agentId, agent.id));
+
+      expect(said).toEqual([{ slackUnsent: null }]);
+    }),
+  );
+
   it.effect("a video Vespin cannot play inline is still shared to Slack, and kept nowhere", () =>
     Effect.gen(function* () {
       const agent = yield* openAgent(AGENT_KIND.MANAGER);
@@ -264,87 +325,72 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
         ];
 
         const store = memoryBlobStore();
-        const uploadedNames: string[] = [];
-        const sentBytes: Uint8Array[] = [];
-        const blocks: unknown[] = [];
+        const { bot, names: uploadedNames, sent: sentBytes, blocks } = recordedSlack();
 
-        const slack: SlackWebApi = (method, args) => {
-          if (method === "files.getUploadURLExternal" && Predicate.isString(args.filename)) {
-            uploadedNames.push(args.filename);
-          }
-
-          if (args.blocks !== undefined) blocks.push(args.blocks);
-
-          return slackWithChannel(method, args);
-        };
-
-        const transfer: SlackFileTransfer = {
-          ...slackFileTransferFake(),
-          send: (url, body) =>
-            Effect.map(streamed(body), (bytes) => {
-              if (url === UPLOAD_URL && bytes.byteLength === body.byteCount) sentBytes.push(bytes);
-            }),
-          read: () => Effect.die("Slack's files were read"),
-        };
-
-        yield* keepStoredPictures({ userId: agent.userId, conversationId: agent.conversationId }, [
-          {
-            stored: {
-              id: randomUUID(),
-              blobKey: "existing/raw.webm",
-              byteCount: rawWebm.byteLength,
+        yield* keepConversationPictures(
+          { userId: agent.userId, conversationId: agent.conversationId },
+          [
+            {
+              stored: {
+                id: randomUUID(),
+                blobKey: "existing/raw.webm",
+                byteCount: rawWebm.byteLength,
+              },
+              sha256: sha256Hex(rawWebm),
+              contentType: CONVERSATION_MEDIA_TYPE.WEBM,
+              width: 16,
+              height: 12,
+              marks,
             },
-            sha256: sha256Hex(rawWebm),
-            contentType: CONVERSATION_MEDIA_TYPE.WEBM,
-            width: 16,
-            height: 12,
-            marks,
-          },
-        ]);
+          ],
+        );
 
         let burnedCalledWith: readonly RecordingMark[] = [];
 
-        const markedSandbox: InboxSandboxDoor = () =>
-          Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
-            readFile: () => Promise.reject(new Error("read whole")),
-            selfUpload: {
-              probe: (path, headBytes) =>
-                Promise.resolve(
-                  path === posix.resolve(CODER.CHECKOUT_PATH, webmPath)
-                    ? { size: rawWebm.byteLength, head: rawWebm.subarray(0, headBytes) }
-                    : null,
-                ),
-              upload: (_path, upload) =>
-                Promise.resolve(
-                  store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", rawWebm),
-                ),
-              uploadPhoneCopy: (_path, _kind, upload) => {
-                store.acceptUpload(
-                  upload.url,
-                  upload.headers["x-content-type"] ?? "",
-                  cleanPhoneMp4,
-                );
+        const sandboxBurning =
+          (
+            uploadBurnedVideo: NonNullable<SandboxSelfUpload["uploadBurnedVideo"]>,
+          ): InboxSandboxDoor =>
+          () =>
+            Promise.resolve({
+              checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+              readFile: () => Promise.reject(new Error("read whole")),
+              selfUpload: {
+                probe: (path, headBytes) =>
+                  Promise.resolve(
+                    path === posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, webmPath)
+                      ? { size: rawWebm.byteLength, head: rawWebm.subarray(0, headBytes) }
+                      : null,
+                  ),
+                upload: (_path, upload) =>
+                  Promise.resolve(
+                    store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", rawWebm),
+                  ),
+                uploadPhoneCopy: (_path, _kind, upload) => {
+                  store.acceptUpload(
+                    upload.url,
+                    upload.headers["x-content-type"] ?? "",
+                    cleanPhoneMp4,
+                  );
 
-                return Promise.resolve(true);
+                  return Promise.resolve(true);
+                },
+                uploadBurnedVideo,
               },
-              uploadBurnedVideo: (_path, passedMarks, upload) => {
-                burnedCalledWith = passedMarks;
-                store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", burnedMp4);
+            });
 
-                return Promise.resolve(true);
-              },
-            },
-          });
+        const markedSandbox = sandboxBurning((_path, passedMarks, upload) => {
+          burnedCalledWith = passedMarks;
+          store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", burnedMp4);
+
+          return Promise.resolve(true);
+        });
 
         const markedAnswer = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
           unparsedWire({ text: "Checkout demo.", channel: CHANNEL, files: [webmPath] }),
           markedSandbox,
-        ).pipe(
-          Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
-          Effect.provide(store.layer),
-        );
+        ).pipe(Effect.provideService(SlackBot, bot), Effect.provide(store.layer));
 
         assert.equal(markedAnswer.status, ACTION_RESULT_STATUS.ACCEPTED);
         assert.deepEqual(burnedCalledWith, marks);
@@ -353,73 +399,25 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
         assert.ok(!JSON.stringify(blocks).includes("Submit order"));
 
         const agentNoMarks = yield* openAgent(AGENT_KIND.CODER);
-        const unmarkedNames: string[] = [];
-        const unmarkedBytes: Uint8Array[] = [];
+        const unmarked = recordedSlack();
         let burnedCalledUnmarked = false;
 
-        const unmarkedSlack: SlackWebApi = (method, args) => {
-          if (method === "files.getUploadURLExternal" && Predicate.isString(args.filename)) {
-            unmarkedNames.push(args.filename);
-          }
+        const unmarkedSandbox = sandboxBurning(() => {
+          burnedCalledUnmarked = true;
 
-          return slackWithChannel(method, args);
-        };
-
-        const unmarkedTransfer: SlackFileTransfer = {
-          ...slackFileTransferFake(),
-          send: (url, body) =>
-            Effect.map(streamed(body), (bytes) => {
-              if (url === UPLOAD_URL && bytes.byteLength === body.byteCount)
-                unmarkedBytes.push(bytes);
-            }),
-          read: () => Effect.die("Slack's files were read"),
-        };
-
-        const unmarkedSandbox: InboxSandboxDoor = () =>
-          Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
-            readFile: () => Promise.reject(new Error("read whole")),
-            selfUpload: {
-              probe: (path, headBytes) =>
-                Promise.resolve(
-                  path === posix.resolve(CODER.CHECKOUT_PATH, webmPath)
-                    ? { size: rawWebm.byteLength, head: rawWebm.subarray(0, headBytes) }
-                    : null,
-                ),
-              upload: (_path, upload) =>
-                Promise.resolve(
-                  store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", rawWebm),
-                ),
-              uploadPhoneCopy: (_path, _kind, upload) => {
-                store.acceptUpload(
-                  upload.url,
-                  upload.headers["x-content-type"] ?? "",
-                  cleanPhoneMp4,
-                );
-
-                return Promise.resolve(true);
-              },
-              uploadBurnedVideo: () => {
-                burnedCalledUnmarked = true;
-
-                return Promise.resolve(true);
-              },
-            },
-          });
+          return Promise.resolve(true);
+        });
 
         const unmarkedAnswer = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: agentNoMarks }, clientKey: randomUUID() },
           unparsedWire({ text: "Plain clip.", channel: CHANNEL, files: [webmPath] }),
           unmarkedSandbox,
-        ).pipe(
-          Effect.provideService(SlackBot, slackBotOver(unmarkedSlack, unmarkedTransfer)),
-          Effect.provide(store.layer),
-        );
+        ).pipe(Effect.provideService(SlackBot, unmarked.bot), Effect.provide(store.layer));
 
         assert.equal(unmarkedAnswer.status, ACTION_RESULT_STATUS.ACCEPTED);
         assert.equal(burnedCalledUnmarked, false);
-        assert.deepEqual(unmarkedNames, ["flow.mp4"]);
-        assert.deepEqual(unmarkedBytes, [cleanPhoneMp4]);
+        assert.deepEqual(unmarked.names, ["flow.mp4"]);
+        assert.deepEqual(unmarked.sent, [cleanPhoneMp4]);
       }),
   );
 
@@ -430,34 +428,14 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
       const afterWebm = webmBytes(24, 12);
       const burnedPairMp4 = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x70]);
       const store = memoryBlobStore();
-      const uploadedNames: string[] = [];
-      const uploadedBytes: Uint8Array[] = [];
-
-      const slack: SlackWebApi = (method, args) => {
-        if (method === "files.getUploadURLExternal" && Predicate.isString(args.filename)) {
-          uploadedNames.push(args.filename);
-        }
-
-        return slackWithChannel(method, args);
-      };
-
-      const transfer: SlackFileTransfer = {
-        ...slackFileTransferFake(),
-        send: (url, body) =>
-          Effect.map(streamed(body), (bytes) => {
-            if (url === UPLOAD_URL && bytes.byteLength === body.byteCount) {
-              uploadedBytes.push(bytes);
-            }
-          }),
-        read: () => Effect.die("Slack's files were read"),
-      };
+      const { bot, names: uploadedNames, sent: uploadedBytes } = recordedSlack();
 
       const beforePath = "before.webm";
       const afterPath = "after.webm";
 
       const recordings = new Map([
-        [posix.resolve(CODER.CHECKOUT_PATH, beforePath), beforeWebm],
-        [posix.resolve(CODER.CHECKOUT_PATH, afterPath), afterWebm],
+        [posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, beforePath), beforeWebm],
+        [posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, afterPath), afterWebm],
       ]);
 
       let receivedBeforeLabel: string | undefined;
@@ -465,7 +443,7 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
       const sandbox: InboxSandboxDoor = () =>
         Promise.resolve({
-          checkout: CODER.CHECKOUT_PATH,
+          checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
           readFile: () => Promise.reject(new Error("read whole")),
           selfUpload: {
             probe: (path, headBytes) => {
@@ -511,10 +489,7 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
           ],
         }),
         sandbox,
-      ).pipe(
-        Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
-        Effect.provide(store.layer),
-      );
+      ).pipe(Effect.provideService(SlackBot, bot), Effect.provide(store.layer));
 
       assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
       assert.equal(receivedBeforeLabel, "main");
@@ -675,7 +650,7 @@ const keptRecording = (
     const blobKey = `kept/${randomUUID()}.webm`;
     store.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.WEBM, etag: '"1"' });
 
-    const kept = yield* keepStoredPictures(
+    const kept = yield* keepConversationPictures(
       { userId: worker.userId, conversationId: worker.conversationId },
       [
         {
@@ -744,7 +719,7 @@ const keptBurnSandbox = (store: MemoryBlobStore, seen: KeptBurn): InboxSandboxDo
 
   return () =>
     Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: () => Promise.reject(new Error("a sandbox path was read")),
       writeFile: ({ name, contents }) => {
         const path = `/attachments/${name}`;
@@ -778,34 +753,13 @@ interface KeptInput {
 const sentKept = (caller: Agent, store: MemoryBlobStore, input: KeptInput) =>
   Effect.gen(function* () {
     const seen: KeptBurn = { written: new Map(), single: [], pairs: [] };
-    const names: string[] = [];
-    const sent: Uint8Array[] = [];
-
-    const slack: SlackWebApi = (method, args) => {
-      if (method === "files.getUploadURLExternal" && Predicate.isString(args.filename)) {
-        names.push(args.filename);
-      }
-
-      return slackWithChannel(method, args);
-    };
-
-    const transfer: SlackFileTransfer = {
-      ...slackFileTransferFake(),
-      send: (url, body) =>
-        Effect.map(streamed(body), (bytes) => {
-          if (url === UPLOAD_URL) sent.push(bytes);
-        }),
-      read: () => Effect.die("Slack's files were read"),
-    };
+    const { bot, names, sent } = recordedSlack();
 
     const answer = yield* runSendSlackMessage(
       { caller: { kind: AGENT_CALLER.AGENT, agent: caller }, clientKey: randomUUID() },
       unparsedWire({ text: "The invite flow.", channel: CHANNEL, ...input }),
       keptBurnSandbox(store, seen),
-    ).pipe(
-      Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
-      Effect.provide(store.layer),
-    );
+    ).pipe(Effect.provideService(SlackBot, bot), Effect.provide(store.layer));
 
     return { answer, seen, names, sent };
   });
@@ -936,6 +890,55 @@ const slackWithPrivateChannel: SlackWebApi = (method, args) => {
 
 it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
   it.effect(
+    "a Manager's own app joins a public channel to post there but not to react, as no other agent does",
+    () =>
+      Effect.gen(function* () {
+        const joined: unknown[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method !== "conversations.join") return slackWithPrivateChannel(method, args);
+          joined.push(args.channel);
+
+          return Effect.succeed({ ok: true });
+        };
+
+        const sent = (kind: AgentKind) =>
+          Effect.flatMap(openAgent(kind), (agent) =>
+            runSendSlackMessage(
+              { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+              unparsedWire({ text: "0.24 is out.", channel: "feedback" }),
+              recordingSandbox(memoryBlobStore(), mp4Bytes(4, 3)),
+            ),
+          ).pipe(
+            Effect.provideService(SlackBot, slackBotOver(slack)),
+            Effect.provide(memoryBlobStore().layer),
+          );
+
+        expect(yield* sent(AGENT_KIND.CODER)).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.NOT_IN_CHANNEL,
+        });
+
+        const manager = yield* openAgent(AGENT_KIND.MANAGER);
+
+        const reacted = runReactSlack(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager } },
+          unparsedWire({ channel: "feedback", message: "1700000000.000003", emoji: "eyes" }),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+        expect(yield* reacted).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.MANAGER_NOT_IN_CHANNEL,
+        });
+        expect(joined).toEqual([]);
+        expect(yield* sent(AGENT_KIND.MANAGER)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
+        expect(joined).toEqual([UNJOINED_CHANNEL]);
+      }),
+  );
+
+  it.effect(
     "an agent lists every public channel, joined or not, and no private one, and a private one is not read",
     () =>
       Effect.gen(function* () {
@@ -955,7 +958,10 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
           ],
         });
         expect(
-          yield* listWorkspaceSlackChannels(agent.userId, agent.organizationId).pipe(bot),
+          yield* listWorkspaceSlackChannels(
+            yield* memberDb(agent.userId),
+            agent.organizationId,
+          ).pipe(bot),
         ).toEqual({
           channels: [
             { id: CHANNEL, name: "release", private: false, joined: true },

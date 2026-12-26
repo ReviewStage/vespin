@@ -3,23 +3,17 @@
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { personActor } from "@repo/ui/actor-model";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { personActor } from "../actor-model.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { useCallRoute } from "./agent-machines.js";
 import { ToolCallView } from "./agent-tab.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 const OWNER = { userId: "user-ada", name: "Ada Park" };

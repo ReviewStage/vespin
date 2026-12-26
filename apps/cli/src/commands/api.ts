@@ -5,7 +5,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { valueFromJsonText } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, readInput } from "../output.js";
+import { answer, CommandFailed, readInput, usage } from "../output.js";
 import { SIGN_IN_HINT, session } from "../session.js";
 
 const API_DEADLINE_MS = 120_000;
@@ -16,9 +16,7 @@ function jsonBody(text: string, source: string): Effect.Effect<string, CommandFa
 
     return Effect.succeed(text);
   } catch {
-    return Effect.fail(
-      new CommandFailed({ exit: CLI_EXIT.USAGE, message: `${source} is not JSON.` }),
-    );
+    return Effect.fail(usage(`${source} is not JSON.`));
   }
 }
 
@@ -42,10 +40,9 @@ export const apiCommand = Command.make(
       const route = hostedRouteOf(method, path);
 
       if (route === undefined) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `No ${PRODUCT_NAME} procedure answers ${method.toUpperCase()} ${path}.`,
-        });
+        return yield* usage(
+          `No ${PRODUCT_NAME} procedure answers ${method.toUpperCase()} ${path}.`,
+        );
       }
 
       const body = Option.isSome(input)

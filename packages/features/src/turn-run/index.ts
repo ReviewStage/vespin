@@ -1,3 +1,5 @@
+export { toolPartType } from "@repo/wire/ui-messages";
+
 export {
   addModelUsage,
   RUN_STATUS,
@@ -26,7 +28,6 @@ export {
   AssistantMessageBuilder,
   STEP_START_PART,
   settledToolPart,
-  toolPartType,
   UI_PART_STATE,
   UI_PART_TYPE,
   userMetadataOf,

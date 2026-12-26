@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { AGENT_CALL_FAILURE, type AgentPullRequestWriteAnswerView } from "./agent-view.js";
 import {
   type AgentOverviewConversation,
@@ -32,7 +33,6 @@ import {
   type Reaction,
   type ReviewEvent,
 } from "./pull-request-write-wire.js";
-import { STATUS_TONE, type StatusTone } from "./status-tone.js";
 import { andList, countWords, IRREVERSIBLE_WORDS, loadingWords, TERM } from "./words.js";
 
 export const PULL_REQUEST_STATE_LABEL = {

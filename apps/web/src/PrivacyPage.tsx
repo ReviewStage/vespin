@@ -1,5 +1,6 @@
 import POLICY from "virtual:site/privacy-policy";
-import { Prose, PublicPage, PublicSection } from "@repo/ui";
+import { Prose } from "@repo/ui";
+import { PublicPage, PublicSection } from "./landing/public-page";
 import { SITE_PAGE, SiteBarDownload, SiteFooterLinks, SiteNavigation } from "./SiteChrome";
 
 function Inline({ html }: { html: string }): React.JSX.Element {

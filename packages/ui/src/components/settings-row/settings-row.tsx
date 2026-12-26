@@ -19,7 +19,6 @@ import { GAP, type Gap, Inline } from "../layout/layout.js";
 import { PROGRESS_SIZE, Progress, type ProgressTone } from "../progress/progress.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { type UsageMeterRow, UsageMeters } from "../usage-meters/usage-meters.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import { SettingsRowFoldPress } from "./settings-row-press.js";
 
@@ -310,22 +309,6 @@ export function SettingsRowMeter({
 
 export function SettingsRowAction({ children }: { children: ReactNode }): React.JSX.Element {
   return <span className="ui-settings-row-action mt-ui-8 flex">{children}</span>;
-}
-
-export function SettingsRowUsage({
-  rows,
-  heard,
-  alignWith,
-}: {
-  rows: readonly UsageMeterRow[];
-  heard?: string | undefined;
-  alignWith?: readonly UsageMeterRow[] | undefined;
-}): React.JSX.Element {
-  return (
-    <span className="ui-settings-row-usage mt-ui-6 block">
-      <UsageMeters rows={rows} heard={heard} alignWith={alignWith} />
-    </span>
-  );
 }
 
 export const SETTINGS_ROW_STATE = {

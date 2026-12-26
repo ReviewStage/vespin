@@ -19,19 +19,13 @@ import {
 } from "@repo/ui/data-table";
 import { useMemo } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
-import { adminCostQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
-import {
-  type AdminRosterChoice,
-  type AdminScreenShell,
-  type AdminWindowChoice,
-  adminReadView,
-} from "../admin-read-view.js";
+import { adminCostQuery, useAdminRead } from "../admin-queries.js";
+import type { AdminRosterChoice, AdminScreenShell, AdminWindowChoice } from "../admin-read-view.js";
 import { CostChart, CostChartSkeleton } from "../charts/cost-chart.js";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../charts/stat-card.js";
+import { AdminReadPage } from "../chrome/admin-read-page.js";
 import { AdminViewOptions, windowWords } from "../chrome/controls.js";
 import { PageNote } from "../chrome/notes.js";
-import { AdminPage } from "../chrome/page-header.js";
-import { PageSkeleton } from "../chrome/page-skeleton.js";
 import { windowedReadQuery } from "../routing.js";
 
 const COST_ERROR = readFailedWords("cost");
@@ -288,8 +282,6 @@ export function CostScreen({
   }): React.JSX.Element {
   const query = windowedReadQuery(hideAdmins, windowDays);
   const { read, gate } = useAdminRead((reads) => adminCostQuery(reads, query));
-  const withdraw = useAdminSignOut(onSignOut);
-  const signOut = () => withdraw.mutate();
 
   const controls = (
     <AdminViewOptions
@@ -300,29 +292,18 @@ export function CostScreen({
     />
   );
 
-  return adminReadView({
-    read,
-    gate,
-    email: account?.email,
-    onSignOut: signOut,
-    failure: COST_ERROR,
-    loading: () =>
-      frame(
-        <PageSkeleton title="Cost" note={windowWords(windowDays)} controls={controls}>
-          <CostSections cost={undefined} onOpenAccount={onOpenAccount} />
-        </PageSkeleton>,
-      ),
-    failed: (error) =>
-      frame(
-        <AdminPage title="Cost" note={windowWords(windowDays)} controls={controls}>
-          {error}
-        </AdminPage>,
-      ),
-    ready: (cost, refreshed) =>
-      frame(
-        <AdminPage title="Cost" note={windowWords(windowDays)} controls={controls}>
-          {refreshed(<CostSections cost={cost} onOpenAccount={onOpenAccount} />)}
-        </AdminPage>,
-      ),
-  });
+  return (
+    <AdminReadPage
+      read={read}
+      gate={gate}
+      failure={COST_ERROR}
+      title="Cost"
+      note={windowWords(windowDays)}
+      controls={controls}
+      account={account}
+      onSignOut={onSignOut}
+      frame={frame}
+      sections={(cost) => <CostSections cost={cost} onOpenAccount={onOpenAccount} />}
+    />
+  );
 }

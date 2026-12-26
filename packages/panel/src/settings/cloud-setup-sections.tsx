@@ -3,10 +3,11 @@ import {
   CLOUD_SCRIPT_WORDS,
   scriptLastRunWords,
 } from "@repo/features/cloud-environment-words";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { agentPlace } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
 import { momentText } from "@repo/features/time-format";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords, noneYetWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
@@ -29,7 +30,6 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  type ButtonVariant,
   CONFIRM_LOSS,
   CodeEditor,
   CodePreview,
@@ -45,7 +45,6 @@ import {
   PlayIcon,
   PlusIcon,
   POPOVER_ALIGN,
-  type PopoverAlign,
   RenamableName,
   SETTINGS_ORDER_HANDLE,
   SETTINGS_ROW_CONTROLS,
@@ -62,8 +61,6 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   TrashIcon,
   useConfirmDialog,
 } from "@repo/ui";
@@ -85,6 +82,7 @@ import { renameWrite } from "../rename-write.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { Time } from "../time.js";
 import { CloudRepositoriesSection } from "./cloud-repositories-section.js";
 import { CLOUD_SETUP_ASK, CLOUD_SETUP_ASK_WORDS, cloudSetupAskOf } from "./cloud-setup-brief.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
@@ -229,12 +227,7 @@ function LastRun({
             onPress={
               openPlace === undefined
                 ? undefined
-                : () =>
-                    openPlace(
-                      agent.taskId === null
-                        ? { kind: LINK_DESTINATION.AGENT, agentId: agent.id }
-                        : { kind: LINK_DESTINATION.AGENT, taskId: agent.taskId, agentId: agent.id },
-                    )
+                : () => openPlace(agentPlace(agent.id, agent.taskId))
             }
           />
         </ReplayPrivate>
@@ -448,20 +441,12 @@ function setupWords(repository: string): ScriptSectionWords {
 function AddRepositoryButton({
   workspaceId,
   label,
-  variant = BUTTON_VARIANT.OUTLINE,
-  icon = <PlusIcon />,
-  taken,
-  disabled = false,
-  align = POPOVER_ALIGN.END,
+  disabled,
   onPick,
 }: {
   workspaceId: string;
   label: string;
-  variant?: ButtonVariant;
-  icon?: React.JSX.Element | null;
-  taken: readonly string[];
-  disabled?: boolean;
-  align?: PopoverAlign;
+  disabled: boolean;
   onPick: (repository: string) => void;
 }): React.JSX.Element {
   const chooser = useRepositoriesIn()(workspaceId);
@@ -470,8 +455,7 @@ function AddRepositoryButton({
     value: null,
     chooser,
     onChoose: onPick,
-    omit: taken,
-    align,
+    align: POPOVER_ALIGN.END,
   });
 
   const toggleMenu = menu.press;
@@ -479,8 +463,7 @@ function AddRepositoryButton({
   return (
     <div className="relative inline-flex min-w-0" ref={menu.room}>
       <Button
-        variant={variant}
-        icon={icon ?? undefined}
+        variant={BUTTON_VARIANT.PRIMARY}
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={menu.open}
@@ -1176,9 +1159,6 @@ export function SetUpWithAgentButton({
       <AddRepositoryButton
         workspaceId={workspace.id}
         label={CLOUD_SETUP_ASK_WORDS[CLOUD_SETUP_ASK.SET_UP]}
-        variant={BUTTON_VARIANT.PRIMARY}
-        icon={null}
-        taken={[]}
         disabled={answer === undefined || agent.starting}
         onPick={(repository) =>
           agent.start({ repository, ...setupAskFor(answer?.setups ?? [], repository) })

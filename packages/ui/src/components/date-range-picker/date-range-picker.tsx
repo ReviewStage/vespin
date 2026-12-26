@@ -1,12 +1,3 @@
-import {
-  cappedRange,
-  type DayRange,
-  orderedRange,
-  rangeThrough,
-  sameRange,
-  steppedRange,
-} from "@repo/features/day-range";
-import { formatDayRange } from "@repo/features/time-format";
 import { type ReactNode, useRef, useState } from "react";
 import { BackIcon, ForwardIcon } from "../../icons/lucide-glyphs.js";
 import {
@@ -22,10 +13,23 @@ import { ALIGN, GAP, Inline, Stack } from "../layout/layout.js";
 import { PopoverPanel } from "../popover-panel/popover-panel.js";
 import { Tooltip } from "../tooltip/hint.js";
 
+export interface DateRange {
+  readonly from: string;
+  readonly to: string;
+}
+
+function orderedRange(a: string, b: string): DateRange {
+  return a <= b ? { from: a, to: b } : { from: b, to: a };
+}
+
+function sameRange(a: DateRange, b: DateRange): boolean {
+  return a.from === b.from && a.to === b.to;
+}
+
 export interface DateRangePreset<Value extends string> {
   readonly value: Value;
   readonly label: string;
-  readonly range: DayRange;
+  readonly range: DateRange;
 }
 
 const WORDS = {
@@ -45,7 +49,7 @@ function monthOf(day: string): string {
 
 interface RangeChoice<Value extends string> {
   readonly label: string;
-  readonly value: DayRange | undefined;
+  readonly value: DateRange | undefined;
   readonly today: string;
   readonly presets: readonly DateRangePreset<Value>[];
   readonly maxDays: number | undefined;
@@ -54,7 +58,7 @@ interface RangeChoice<Value extends string> {
 
 function useRangeChoice<Value extends string>(
   choice: RangeChoice<Value>,
-  onChange: (range: DayRange | undefined) => void,
+  onChange: (range: DateRange | undefined) => void,
 ) {
   const [open, setOpen] = useState(false);
   const landing = choice.value?.to ?? choice.today;
@@ -73,7 +77,7 @@ function useRangeChoice<Value extends string>(
     chip.current?.focus();
   };
 
-  const choose = (range: DayRange | undefined) => {
+  const choose = (range: DateRange | undefined) => {
     close();
     onChange(range);
   };
@@ -85,9 +89,7 @@ function useRangeChoice<Value extends string>(
       return;
     }
 
-    const ordered = orderedRange(pending, day);
-
-    choose(choice.maxDays === undefined ? ordered : cappedRange(ordered, choice.maxDays));
+    choose(orderedRange(pending, day));
   };
 
   const toggle = () => {
@@ -188,17 +190,23 @@ function RangePopover<Value extends string>({
 export function DateRangePicker<Value extends string>({
   label,
   value,
+  dates,
+  earlier,
+  later,
   today,
   presets,
   maxDays,
   onChange,
 }: {
   label: string;
-  value: DayRange;
+  value: DateRange;
+  dates: string;
+  earlier: DateRange;
+  later: DateRange;
   today: string;
   presets: readonly DateRangePreset<Value>[];
   maxDays: number;
-  onChange: (range: DayRange) => void;
+  onChange: (range: DateRange) => void;
 }): React.JSX.Element {
   const choice = { label, value, today, presets, maxDays, cleared: undefined };
 
@@ -207,7 +215,7 @@ export function DateRangePicker<Value extends string>({
   });
 
   const preset = presets.find((each) => sameRange(each.range, value));
-  const words = preset?.label ?? formatDayRange(value.from, value.to);
+  const words = preset?.label ?? dates;
 
   return (
     <Inline gap={GAP.ICON} wrap={false}>
@@ -216,7 +224,7 @@ export function DateRangePicker<Value extends string>({
           icon={<BackIcon />}
           label={WORDS.EARLIER}
           size={BUTTON_SIZE.COMPACT}
-          onClick={() => onChange(steppedRange(value, -1))}
+          onClick={() => onChange(earlier)}
         />
       </Tooltip>
       <span className="ui-date-range-picker relative inline-flex min-w-0" ref={state.box}>
@@ -225,7 +233,7 @@ export function DateRangePicker<Value extends string>({
           look={CHIP_LOOK.FIELD}
           width={CHIP_WIDTH.AUTO}
           chevron
-          aria-label={`${label}: ${formatDayRange(value.from, value.to)}`}
+          aria-label={`${label}: ${dates}`}
           aria-haspopup="dialog"
           aria-expanded={state.open}
           onClick={state.toggle}
@@ -240,7 +248,7 @@ export function DateRangePicker<Value extends string>({
           label={WORDS.LATER}
           size={BUTTON_SIZE.COMPACT}
           disabled={value.to >= today}
-          onClick={() => onChange(rangeThrough(steppedRange(value, 1), today))}
+          onClick={() => onChange(later)}
         />
       </Tooltip>
     </Inline>
@@ -259,12 +267,12 @@ export function DateRangeChip<Value extends string>({
 }: {
   label: string;
   words: string;
-  value: DayRange | undefined;
+  value: DateRange | undefined;
   today: string;
   presets: readonly DateRangePreset<Value>[];
   cleared: { readonly value: Value; readonly label: string };
   glyph?: ReactNode;
-  onChange: (range: DayRange | undefined) => void;
+  onChange: (range: DateRange | undefined) => void;
 }): React.JSX.Element {
   const choice = { label, value, today, presets, maxDays: undefined, cleared };
   const state = useRangeChoice(choice, onChange);

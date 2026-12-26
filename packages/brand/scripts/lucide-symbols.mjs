@@ -505,28 +505,22 @@ function runOutline(segments, half) {
   return commands;
 }
 
-function ringOutline({ center, radius }, half) {
-  const circle = (r, delta) => [
-    { command: "M", points: [add(center, { x: r, y: 0 })] },
-    ...arcCubics(center, r, 0, delta),
-    { command: "Z", points: [] },
-  ];
-
-  return [
-    ...circle(radius + half, 2 * Math.PI),
-    ...circle(Math.max(LEAST_RADIUS, radius - half), -2 * Math.PI),
-  ];
-}
-
-const dotOutline = ({ center }, half) => [
-  { command: "M", points: [add(center, { x: half, y: 0 })] },
-  ...arcCubics(center, half, 0, 2 * Math.PI),
+const circleOutline = (center, radius, delta = 2 * Math.PI) => [
+  { command: "M", points: [add(center, { x: radius, y: 0 })] },
+  ...arcCubics(center, radius, 0, delta),
   { command: "Z", points: [] },
 ];
 
+function ringOutline({ center, radius }, half) {
+  return [
+    ...circleOutline(center, radius + half),
+    ...circleOutline(center, Math.max(LEAST_RADIUS, radius - half), -2 * Math.PI),
+  ];
+}
+
 const OUTLINE = {
   ring: (stroke, half) => ringOutline(stroke, half),
-  dot: (stroke, half) => dotOutline(stroke, half),
+  dot: (stroke, half) => circleOutline(stroke.center, half),
   run: (stroke, half) => runOutline(stroke.segments, half),
 };
 
@@ -661,12 +655,6 @@ function wound(commands, like, against = false) {
   return same === against ? reversedOutline(commands) : commands;
 }
 
-const discOutline = (center, radius) => [
-  { command: "M", points: [add(center, { x: radius, y: 0 })] },
-  ...arcCubics(center, radius, 0, 2 * Math.PI),
-  { command: "Z", points: [] },
-];
-
 function polylineSide(points, half) {
   const directions = points.slice(1).map((point, index) => unit(sub(point, points[index])));
   const offset = (point, direction) => add(point, times(normalOf(direction), half));
@@ -791,7 +779,7 @@ function cutPolylines(data) {
 }
 
 function markOutline(parts, half, grow, { roles, elements }) {
-  const forward = discOutline({ x: 0, y: 0 }, 1);
+  const forward = circleOutline({ x: 0, y: 0 }, 1);
   const outline = [];
   const cuts = [];
 
@@ -804,7 +792,7 @@ function markOutline(parts, half, grow, { roles, elements }) {
         ...(part.dash === undefined ? [ringOutline(stroke, half)] : dashOutlines(stroke, half)),
       );
     } else if (part.role === roles.FILL && part.element === elements.CIRCLE) {
-      outline.push(discOutline(center, part.r + grow));
+      outline.push(circleOutline(center, part.r + grow));
     } else if (part.role === roles.FILL && part.element === elements.PATH) {
       outline.push(...fillOutlines(part.d).map((commands) => wound(commands, forward)));
     } else if (part.role === roles.FILL && part.element === elements.RECT) {

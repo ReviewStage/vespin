@@ -7,7 +7,7 @@ const ATTACH_WORDS = {
   CHOOSE_FILES: "Choose Files",
 } as const;
 
-export function attachActions(presses: AttachPresses): ComposerMenu["actions"] {
+function attachActions(presses: AttachPresses): ComposerMenu["actions"] {
   return [
     { label: ATTACH_WORDS.TAKE_PHOTO_OR_VIDEO, symbol: GLYPH.CAMERA, onPress: presses.camera },
     { label: ATTACH_WORDS.PHOTO_LIBRARY, symbol: GLYPH.PHOTO_LIBRARY, onPress: presses.library },

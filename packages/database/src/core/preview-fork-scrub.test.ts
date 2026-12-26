@@ -35,6 +35,7 @@ import {
   scrubForkedPreviewDatabase,
 } from "./preview-fork-scrub.js";
 import { Database } from "./query.js";
+import { memberDb } from "./scoped-db.js";
 
 const FORK_URL = "postgresql://fixture@ep-fork-123.example.test/neondb";
 
@@ -80,7 +81,7 @@ const openClonedState = Effect.gen(function* () {
   yield* db.insert(agentWakeupTable).values({ agentId, prompt: "Check CI", dueAt: HELD_UNTIL });
 
   const made = Option.getOrThrow(
-    yield* createAutomation(userId, {
+    yield* createAutomation(yield* memberDb(userId), {
       organizationId,
       name: "Nightly check",
       trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },

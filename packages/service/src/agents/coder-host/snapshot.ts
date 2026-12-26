@@ -14,7 +14,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { agentUserCommand } from "../agent-user-command.js";
 import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import { ownFolderOf } from "../repository-folder.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { CODER } from "./bounds.js";
 import { agentRepositoryToken, type CheckoutRefused, repositoryCredentialOf } from "./checkout.js";
@@ -25,15 +25,11 @@ export const SNAPSHOT = {
 } as const;
 
 export const SNAPSHOT_MISS = {
-  STARTED: "started",
-  MOVED: "moved",
-  NO_SANDBOX: "no-sandbox",
   ON_DEVICE: "on-device",
   FAILED: "failed",
-  TIMED_OUT: "timed-out",
 } as const;
 
-export type SnapshotMiss = (typeof SNAPSHOT_MISS)[keyof typeof SNAPSHOT_MISS];
+type SnapshotMiss = (typeof SNAPSHOT_MISS)[keyof typeof SNAPSHOT_MISS];
 
 export type SnapshotOutcome =
   | {
@@ -45,8 +41,8 @@ export type SnapshotOutcome =
   | { readonly copied: false; readonly miss: SnapshotMiss };
 
 export interface SnapshotAsk<R> {
-  readonly userId: string;
   readonly sessionId: string;
+  readonly folder: string;
   readonly branch: string;
   readonly message: string;
   readonly credential: Effect.Effect<RepositoryCredential, CheckoutRefused, R>;
@@ -104,7 +100,7 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
     const sandbox = yield* agentSandboxOf(sandboxes, ask.sessionId);
 
     if (sandbox === undefined) {
-      return { copied: false, miss: SNAPSHOT_MISS.NO_SANDBOX } as const;
+      return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
     }
 
     if (!UP_STATUSES.has(sandbox.status) && !(yield* isRecordedSandbox(ask.sessionId, sandbox))) {
@@ -124,7 +120,7 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
       agentUserCommand({
         command: "sh",
         args: ["-c", SNAPSHOT_SCRIPT, "sh", ask.branch, ask.message],
-        cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+        cwd: ask.folder,
         env: githubCommandEnv(credential),
       }),
     );
@@ -163,7 +159,7 @@ export const snapshotSource = /* @__PURE__ */ Effect.fn("web/snapshotSource")(fu
   if (Option.isSome(outcome)) return outcome.value;
   yield* Effect.logWarning("the source's work was not copied in time");
 
-  return { copied: false, miss: SNAPSHOT_MISS.TIMED_OUT };
+  return { copied: false, miss: SNAPSHOT_MISS.FAILED };
 });
 
 const TAKEN_UP = { CONTINUED: "continued", FORKED: "forked" } as const;
@@ -188,35 +184,32 @@ export const copySourceWork = /* @__PURE__ */ Effect.fn("web/copySourceWork")(fu
   forked: boolean,
   idempotencyKey: string,
 ): Effect.fn.Return<SnapshotOutcome, never, SourceCopyServices> {
-  const missed = (miss: SnapshotMiss): SnapshotOutcome => ({ copied: false, miss });
+  const missed: SnapshotOutcome = { copied: false, miss: SNAPSHOT_MISS.FAILED };
 
   return yield* Effect.gen(function* () {
     if (Option.isSome(yield* readAgentByKey(userId, idempotencyKey))) {
-      return missed(SNAPSHOT_MISS.STARTED);
+      return missed;
     }
 
     if (!hasRepository(source) || repository?.toLowerCase() !== source.repository.toLowerCase()) {
-      return missed(SNAPSHOT_MISS.MOVED);
+      return missed;
     }
 
     const [session] = yield* standingSessionsOf(source.userId, [source.conversationId]);
 
-    if (session === undefined) return missed(SNAPSHOT_MISS.NO_SANDBOX);
+    if (session === undefined) return missed;
     const target = { userId, conversationId: source.conversationId };
 
     return yield* snapshotSource({
-      userId: source.userId,
       sessionId: session.sessionId,
+      folder: ownFolderOf(source),
       branch: snapshotBranch(source, forked, idempotencyKey),
       message: `Snapshot of ${source.title ?? source.model} for ${forked ? TAKEN_UP.FORKED : TAKEN_UP.CONTINUED} agent`,
       credential: Effect.map(agentRepositoryToken(target, source), repositoryCredentialOf),
     });
   }).pipe(
     Effect.catch((failure) =>
-      Effect.as(
-        Effect.logWarning(`the source's work was not copied: ${String(failure)}`),
-        missed(SNAPSHOT_MISS.FAILED),
-      ),
+      Effect.as(Effect.logWarning(`the source's work was not copied: ${String(failure)}`), missed),
     ),
   );
 });

@@ -9,7 +9,7 @@ import { POOL_ACT_KIND } from "@repo/host/contract";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import {
   installPanelSpanRecorder,
   PANEL_SPAN,
@@ -23,10 +23,6 @@ import { stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-transcript.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
 const AGENT_ID = "3f6b2c1a-8d4e-4a7b-9c2d-1e5f6a7b8c9d";
 
 const TRANSCRIPT = { kind: "agent", agentId: AGENT_ID } as const;
@@ -38,10 +34,6 @@ const FOLLOWED = "followed";
 const KEPT = "kept";
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

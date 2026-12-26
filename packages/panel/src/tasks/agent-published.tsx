@@ -8,11 +8,9 @@ import { type NumberedAddress, pullRequestAddressOf } from "@repo/features/link-
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import {
-  CountParts,
   LIST_VARIANT,
   List,
   ListRow,
-  linesCount,
   MENU_DETAIL,
   RowHint,
   RowHintOptions,
@@ -28,6 +26,7 @@ import { type MenuAction, rowMenu } from "../desktop/action-menu.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
 import { checkoutCommand, type DockedPullRequest, pullRequestStateWord } from "./agent-model.js";
+import { LinesChanged, PUBLISHED_META_CLASS } from "./lines-changed.js";
 import { MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
@@ -46,8 +45,6 @@ const SEGMENT_ROOMY_EM = 18;
 
 const PUBLISHED_THING = "Pull request";
 const CHECKS_FAILING = "Checks failing";
-
-export const PUBLISHED_META_CLASS = "agent-published-meta inline-flex items-center gap-icon-gap";
 
 function branchActions(
   branch: string | null,
@@ -140,20 +137,6 @@ function usePullRequestCard(pullRequest: Pick<AgentPullRequest, "url" | "title">
   );
 }
 
-export function LinesChanged({
-  additions,
-  deletions,
-}: {
-  additions: number;
-  deletions: number;
-}): React.JSX.Element {
-  return (
-    <span className="agent-published-lines whitespace-nowrap">
-      <CountParts parts={linesCount(additions, deletions)} />
-    </span>
-  );
-}
-
 function PublishedRow({
   pullRequest,
   branch,
@@ -205,10 +188,6 @@ function PublishedRow({
   );
 }
 
-function dockedPlaces(docked: DockedPullRequest, doors: PublishedDoors, onGitHub: boolean) {
-  return pullRequestPlaces(docked.pullRequest.url, onGitHub, doors);
-}
-
 function PublishedSegment({
   docked,
   roomy,
@@ -219,7 +198,7 @@ function PublishedSegment({
   doors: PublishedDoors;
 }): ReactNode {
   const { pullRequest, branch } = docked;
-  const places = dockedPlaces(docked, doors, usePullRequestsOnGitHub());
+  const places = pullRequestPlaces(pullRequest.url, usePullRequestsOnGitHub(), doors);
   usePullRequestTabAsked(places.inApp);
   const copyLink = useGitHubLinkCopy();
   const actions = branchActions(branch, doors, pullRequest.url, places.other, copyLink);
@@ -282,7 +261,7 @@ export function PublishedBar({
               icon: <PullRequestMark pullRequest={each.pullRequest} />,
               detail: pullRequestMarkLabel(each.pullRequest),
               detailPlace: MENU_DETAIL.BESIDE,
-              onSelect: dockedPlaces(each, doors, onGitHub).press,
+              onSelect: pullRequestPlaces(each.pullRequest.url, onGitHub, doors).press,
             })),
         }}
       />

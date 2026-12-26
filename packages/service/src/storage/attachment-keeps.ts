@@ -91,13 +91,6 @@ export function pictureToKeep(
   );
 }
 
-export function keepStoredPictures(
-  target: ConversationTarget,
-  pictures: readonly PictureToKeep[],
-): Effect.Effect<Option.Option<readonly KeptPicture[]>, TaskStoreFailure, DatabaseServices> {
-  return keepConversationPictures(target, pictures);
-}
-
 export function keepPictureBytes(
   target: ConversationTarget,
   pictures: readonly PictureBytes[],
@@ -108,7 +101,7 @@ export function keepPictureBytes(
 > {
   return withAttachmentUploads(
     Effect.flatMap(Effect.forEach(pictures, pictureToKeep), (toKeep) =>
-      keepStoredPictures(target, toKeep),
+      keepConversationPictures(target, toKeep),
     ),
   );
 }

@@ -1,5 +1,6 @@
 import { spendDictationMeter } from "@repo/database/models/quota";
 import { base64Bytes } from "@repo/features/agent-wire";
+import { hostedOperations } from "@repo/features/contract";
 import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { Cause, Clock, Effect, ErrorReporter, Option } from "effect";
 import { dictationDurationOf, recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
@@ -7,6 +8,7 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { vespinVoiceKey } from "../voice/voice-key.js";
 import { type TranscriptionFailed, transcribeClip } from "./transcription.js";
 
@@ -39,8 +41,8 @@ function clipBytes(base64: string): Uint8Array<ArrayBuffer> {
 export function dictationProcedures(seams: DictationProcedureSeams) {
   const dictation = hosted.dictation.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    transcribe: dictation.transcribe.effect(function* ({ input, context }) {
+  return dictation.router({
+    transcribe: handle(hostedOperations["dictation.transcribe"], function* ({ input, userId, db }) {
       const { audio, audioType = DICTATION_AUDIO.WEBM, durationMs, keywords } = input;
 
       if (
@@ -70,16 +72,14 @@ export function dictationProcedures(seams: DictationProcedureSeams) {
 
       const seconds = transcribed.billedSeconds ?? durationMs / MS_PER_SECOND;
       const now = yield* Clock.currentTimeMillis;
-      yield* spendDictationMeter({ userId: context.userId, seconds, now }).pipe(
-        Effect.catch(logStoreFailure),
-      );
+      yield* spendDictationMeter(db, { seconds, now }).pipe(Effect.catch(logStoreFailure));
       yield* recordServerEvent(
         SERVER_EVENT.DICTATION_USE,
-        { userId: context.userId },
+        { userId },
         { duration: dictationDurationOf(durationMs) },
       );
 
       return { text: transcribed.text };
     }),
-  };
+  });
 }

@@ -260,15 +260,6 @@ export function callHeading(startedAt: number, now: number): string {
   return `${dayWord(startedAt, now)}, ${TIME_OF_DAY.format(startedAt)}`;
 }
 
-export function repliedText(at: number, now: number): string {
-  const daysAgo = Math.round((midnightOf(now) - midnightOf(at)) / DAY_MS);
-
-  if (daysAgo >= 7 || daysAgo < 0) return dateText(at, now, true);
-  const day = daysAgo <= 1 ? dayWord(at, now).toLowerCase() : dayWord(at, now);
-
-  return `${day} at ${TIME_OF_DAY.format(at)}`;
-}
-
 export const WORKED_SEPARATOR = " · ";
 
 export const WORKING_LINE = "Working…";
@@ -333,6 +324,10 @@ export function formatInstant(epochMs: number): string {
 
 export function formatDayTick(day: string): string {
   return UTC_DAY_TICK.format(new Date(`${day}T00:00:00.000Z`));
+}
+
+export function formatTooltipDay(day: string, partialDay: string | undefined): string {
+  return day === partialDay ? `${formatDayTick(day)} (so far today)` : formatDayTick(day);
 }
 
 export function formatDayHeading(day: string): string {

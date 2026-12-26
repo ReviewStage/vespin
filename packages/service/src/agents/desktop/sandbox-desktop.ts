@@ -99,8 +99,6 @@ const DESKTOP_EXIT = {
   OFF_SCREEN: 11,
 } as const;
 
-const DESKTOP_START_OUTPUT = { ATTACHED: "attached", STARTED: "started" } as const;
-
 const DESKTOP_VERB = {
   ENSURE: "ensure",
   WINDOWS: "windows",
@@ -196,11 +194,9 @@ const DESKTOP_SCRIPT = [
   'exec 9>"$state/start.lock"',
   `flock -E ${DESKTOP_EXIT.LOCKED} -w ${SANDBOX_DESKTOP.LOCK_WAIT_SECONDS} 9 || exit`,
   'alive() { [ -n "$1" ] && [ "$(cat "/proc/$1/comm" 2>/dev/null)" = "$2" ]; }',
-  `word=${DESKTOP_START_OUTPUT.ATTACHED}`,
   'if ! alive "$(tr -d " " 2>/dev/null <"/tmp/.X$display-lock")" Xvfb; then',
   '  rm -f "/tmp/.X$display-lock" "/tmp/.X11-unix/X$display" "$state/openbox.pid"',
   '  setsid Xvfb ":$display" -screen 0 "$width"x"$height"x24 -nolisten tcp >"$state/xvfb.log" 2>&1 </dev/null 9>&- &',
-  `  word=${DESKTOP_START_OUTPUT.STARTED}`,
   "fi",
   "tries=0",
   'until [ -S "/tmp/.X11-unix/X$display" ]; do',
@@ -210,7 +206,6 @@ const DESKTOP_SCRIPT = [
   'if ! alive "$(cat "$state/openbox.pid" 2>/dev/null)" openbox; then',
   '  rm -f "$state/openbox.pid" "$state/dbus-address"',
   `  setsid dbus-run-session -- sh -c 'printf "%s" "$DBUS_SESSION_BUS_ADDRESS" >"$1/dbus-address"; echo "$$" >"$1/openbox.pid"; exec openbox' desktop-session "$state" >"$state/openbox.log" 2>&1 </dev/null 9>&- &`,
-  `  word=${DESKTOP_START_OUTPUT.STARTED}`,
   "  repainted=yes",
   "fi",
   "tries=0",
@@ -260,7 +255,7 @@ const DESKTOP_SCRIPT = [
   '  ffmpeg -nostdin -loglevel error -f x11grab -video_size "$w"x"$h" -i ":$display+$x,$y" -frames:v 1 -c:v png -f image2pipe - | base64 -w 0',
   "}",
   'case "$verb" in',
-  `  ${DESKTOP_VERB.ENSURE}) printf "%s\\n%s\\n" "$word" "$(cat "$state/dbus-address")" ;;`,
+  `  ${DESKTOP_VERB.ENSURE}) printf "%s\\n" "$(cat "$state/dbus-address")" ;;`,
   `  ${DESKTOP_VERB.WINDOWS}) listed=$(LC_ALL=C wmctrl -lpx 2>"$state/wmctrl.err") || { case "$(cat "$state/wmctrl.err")" in "Cannot get client list properties"*) wmctrl -m >/dev/null 2>&1 || { cat "$state/wmctrl.err" >&2; exit ${DESKTOP_EXIT.NO_WINDOW_MANAGER}; }; listed= ;; *) cat "$state/wmctrl.err" >&2; exit 1 ;; esac; }; [ -z "$listed" ] || printf '%s\\n' "$listed" ;;`,
   `  ${DESKTOP_VERB.SHOT}) shot "$@" ;;`,
   `  ${DESKTOP_VERB.ACTIVATE}) known "$1"; timeout ${SANDBOX_DESKTOP.ACTIVATE_WAIT_SECONDS} xdotool windowactivate --sync "$1" ;;`,
@@ -341,8 +336,6 @@ export class DesktopRefused extends Data.TaggedError("DesktopRefused")<{
 
 /** @public */
 export interface DesktopStanding {
-  readonly sandboxSessionId: string;
-  readonly started: boolean;
   readonly display: string;
   readonly environment: Readonly<Record<string, string>>;
   readonly electronFlags: readonly string[];
@@ -544,7 +537,7 @@ export function sandboxDesktopOver(
         );
       }
 
-      return { stdout: run.stdout, sandboxSessionId: at.sandbox.running };
+      return run.stdout;
     });
 
   const done = (sessionId: string, verb: DesktopVerb, args: readonly string[], subject = "") =>
@@ -557,13 +550,10 @@ export function sandboxDesktopOver(
 
   return {
     ensure: (sessionId) =>
-      Effect.map(ran(sessionId, DESKTOP_VERB.ENSURE), ({ stdout, sandboxSessionId }) => {
-        const [word = "", busAddress = ""] = stdout.split("\n");
+      Effect.map(ran(sessionId, DESKTOP_VERB.ENSURE), (busAddress) => {
         const display = `:${SANDBOX_DESKTOP.DISPLAY}`;
 
         return {
-          sandboxSessionId,
-          started: word.trim() === DESKTOP_START_OUTPUT.STARTED,
           display,
           environment: {
             DISPLAY: display,
@@ -573,12 +563,11 @@ export function sandboxDesktopOver(
           electronFlags: DESKTOP_ELECTRON_FLAGS,
         };
       }),
-    listWindows: (sessionId) =>
-      Effect.map(ran(sessionId, DESKTOP_VERB.WINDOWS), ({ stdout }) => windowsOf(stdout)),
+    listWindows: (sessionId) => Effect.map(ran(sessionId, DESKTOP_VERB.WINDOWS), windowsOf),
     screenshot: (sessionId, windowId) =>
       Effect.gen(function* () {
         const args = windowId === undefined ? [] : [yield* windowArg(windowId)];
-        const { stdout } = yield* ran(sessionId, DESKTOP_VERB.SHOT, args, windowId ?? "");
+        const stdout = yield* ran(sessionId, DESKTOP_VERB.SHOT, args, windowId ?? "");
         const shot = shotOf(stdout);
 
         if (shot === undefined)

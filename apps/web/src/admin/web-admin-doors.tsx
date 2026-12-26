@@ -10,7 +10,7 @@ import type {
 import type { AdminBilling } from "@repo/features/admin-billing-wire";
 import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
 import type { AdminCost } from "@repo/features/admin-cost-wire";
-import { ADMIN_REFUSED, ADMIN_USER_ID_PARAM, adminRefusedOf } from "@repo/features/admin-wire";
+import { ADMIN_QUERY, ADMIN_REFUSED, adminRefusedOf } from "@repo/features/admin-wire";
 import { BrowserRedirected, browserRefusal } from "@repo/features/contract/browser-client";
 import {
   type AdminDoors,
@@ -59,7 +59,7 @@ const WEB_ADMIN_READS: AdminReads = {
   workspace: (query, signal) =>
     asked<AdminWorkspaceDetail>(browserClient.admin.workspace(query, { signal })),
   favorite: (id, favorite) => {
-    const input = { query: { [ADMIN_USER_ID_PARAM]: id } };
+    const input = { query: { [ADMIN_QUERY.USER_ID]: id } };
     const write = favorite ? browserClient.admin.favorite : browserClient.admin.unfavorite;
 
     return write(input).then(

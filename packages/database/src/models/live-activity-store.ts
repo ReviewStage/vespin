@@ -7,6 +7,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRows } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { laterItem } from "../schemas/later-item.js";
@@ -180,13 +181,18 @@ const upsertActivityToken = SqlSchema.void({
 });
 
 const clearOwnActivity = SqlSchema.void({
-  Request: OwnRowSchema,
-  execute: ({ userId, pushDeviceId }) =>
+  Request: Schema.Struct({ ...OwnRowSchema.fields, token: Schema.UndefinedOr(Schema.String) }),
+  execute: ({ userId, pushDeviceId, token }) =>
     Database.use((db) =>
       db
         .update(liveActivity)
         .set({ activityToken: null, startedAt: null, sentState: null })
-        .where(ownRow(userId, pushDeviceId)),
+        .where(
+          and(
+            ownRow(userId, pushDeviceId),
+            token === undefined ? undefined : eq(liveActivity.activityToken, token),
+          ),
+        ),
     ),
 });
 
@@ -199,17 +205,6 @@ const clearOwnActivityAsRead = findRows({
         .set({ activityToken: null, startedAt: null, sentState: null })
         .where(and(ownRow(userId, pushDeviceId), standsAsRead(read)))
         .returning({ pushDeviceId: liveActivity.pushDeviceId }),
-    ),
-});
-
-const clearOwnActivityToken = SqlSchema.void({
-  Request: Schema.Struct({ ...OwnRowSchema.fields, token: Schema.String }),
-  execute: ({ userId, pushDeviceId, token }) =>
-    Database.use((db) =>
-      db
-        .update(liveActivity)
-        .set({ activityToken: null, startedAt: null, sentState: null })
-        .where(and(ownRow(userId, pushDeviceId), eq(liveActivity.activityToken, token))),
     ),
 });
 
@@ -521,13 +516,13 @@ const findSeenManagers = SqlSchema.findAll({
 });
 
 export function registerLiveActivityToken(
-  userId: string,
+  db: MemberDatabase,
   phone: PushDeviceToken,
   kind: LiveActivityTokenKind,
   token: string,
 ): LiveActivityEffect<boolean> {
   return Effect.gen(function* () {
-    const own = yield* findOwnPhone({ userId, ...phone });
+    const own = yield* findOwnPhone({ userId: db.userId, ...phone });
 
     if (Option.isNone(own)) return false;
     const pushDeviceId = own.value.id;
@@ -543,18 +538,18 @@ export function registerLiveActivityToken(
 }
 
 export function endLiveActivityOnPhone(
-  userId: string,
+  db: MemberDatabase,
   phone: PushDeviceToken,
   activityToken?: string,
 ): LiveActivityEffect<void> {
+  const { userId } = db;
+
   return Effect.gen(function* () {
     const own = yield* findOwnPhone({ userId, ...phone });
 
     if (Option.isNone(own)) return;
     const pushDeviceId = own.value.id;
-    yield* activityToken === undefined
-      ? clearOwnActivity({ userId, pushDeviceId })
-      : clearOwnActivityToken({ userId, pushDeviceId, token: activityToken });
+    yield* clearOwnActivity({ userId, pushDeviceId, token: activityToken });
   });
 }
 
@@ -615,7 +610,7 @@ export function forgetLiveActivityToken(
 ): LiveActivityEffect<void> {
   return kind === LIVE_ACTIVITY_TOKEN.START
     ? clearOwnStartToken({ userId, pushDeviceId, token })
-    : clearOwnActivityToken({ userId, pushDeviceId, token });
+    : clearOwnActivity({ userId, pushDeviceId, token });
 }
 
 export function listRunningAgentTurns(

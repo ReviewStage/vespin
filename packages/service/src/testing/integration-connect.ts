@@ -48,47 +48,21 @@ export const CONNECTOR_ASKED_NOTHING: ConnectorService = {
 
 const GRANTING_SIGN_IN_URL = "https://vercel.com/connect/authorize/fixture";
 
-const NOT_AUTHORIZED = new IntegrationConnectFailure({
-  reason: INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED,
-});
-
 const UNAVAILABLE = new IntegrationConnectFailure({
   reason: INTEGRATION_CONNECT_FAILURE.UNAVAILABLE,
 });
 
 export function integrationConnectOver(
   variables: Readonly<Record<string, string>>,
-  {
-    declines = false,
-    names = () => undefined,
-    grantsOnce = false,
-    unreachable = false,
-  }: {
-    readonly declines?: boolean;
-    readonly names?: (subject: string) => string | undefined;
-    readonly grantsOnce?: boolean;
-    readonly unreachable?: boolean;
-  } = {},
+  { unreachable = false }: { readonly unreachable?: boolean } = {},
 ): Layer.Layer<IntegrationConnect, Config.ConfigError> {
-  let issued = 0;
-
   const granting = (connector: ConnectorService): ConnectorService =>
     connector.configured
       ? {
           ...connector,
           authorize: () =>
             unreachable ? Effect.fail(UNAVAILABLE) : Effect.succeed({ url: GRANTING_SIGN_IN_URL }),
-          token: (subject) => {
-            if (declines || (grantsOnce && issued > 0)) return Effect.fail(NOT_AUTHORIZED);
-            issued += 1;
-            const accountName = names(subject);
-
-            return Effect.succeed({
-              token: Redacted.make(`token_${subject}`),
-              expiresAt: Infinity,
-              ...(accountName !== undefined ? { accountName } : undefined),
-            });
-          },
+          token: (subject) => Effect.succeed({ token: Redacted.make(`token_${subject}`) }),
           revoke: () => Effect.void,
         }
       : connector;

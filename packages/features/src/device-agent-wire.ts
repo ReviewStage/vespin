@@ -2,10 +2,18 @@ import {
   arrayReadingKnown,
   DEVICE_ARCH,
   type DeviceArch,
+  githubRepositoryFullNameSchema,
   itemKind,
   optionalReadingUnknown,
 } from "@repo/wire";
-import { DEVICE_PLATFORM, DEVICE_SETUP, DEVICE_SETUP_FAILURE_MAX_CHARS } from "@repo/wire/agents";
+import {
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
+  DEVICE_PLATFORM,
+  DEVICE_SETUP,
+  DEVICE_SETUP_FAILURE_MAX_CHARS,
+  type DeviceLaunchStep,
+} from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import { checkoutIdentitySchema } from "./checkout-identity.js";
 import { DEVICE_AGENT_FOLDER } from "./checkout-path.js";
@@ -14,9 +22,13 @@ import { wireUuidSchema } from "./service-wire.js";
 
 export {
   DEVICE_KIND,
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
   DEVICE_SETUP_FAILURE_MAX_CHARS,
+  type DeviceLaunchStep,
+  type DeviceLaunchUnstarted,
   type DevicePlatform,
 } from "@repo/wire/agents";
 
@@ -47,22 +59,7 @@ export const DEVICE_AGENT_LINE_KIND = {
 export type DeviceAgentLineKind =
   (typeof DEVICE_AGENT_LINE_KIND)[keyof typeof DEVICE_AGENT_LINE_KIND];
 
-export const DEVICE_LAUNCH_STEP = {
-  PREPARING: "preparing",
-  FETCHING: "fetching",
-  STARTING: "starting",
-} as const;
-
-export type DeviceLaunchStep = (typeof DEVICE_LAUNCH_STEP)[keyof typeof DEVICE_LAUNCH_STEP];
-
 export const DEVICE_LAUNCH_STEPS: readonly DeviceLaunchStep[] = Object.values(DEVICE_LAUNCH_STEP);
-
-export const DEVICE_LAUNCH_UNSTARTED = {
-  GITHUB_SIGN_IN: "github-sign-in",
-} as const;
-
-export type DeviceLaunchUnstarted =
-  (typeof DEVICE_LAUNCH_UNSTARTED)[keyof typeof DEVICE_LAUNCH_UNSTARTED];
 
 export const DEVICE_AGENT_REQUEST_KIND = {
   READ_FILE: "read_file",
@@ -89,6 +86,7 @@ export const DEVICE_CAPABILITY = {
   FILE_IMAGES: "file-images",
   RUNS_VMS: "runs-vms",
   VM_SEEDS: "vm-seeds",
+  REPOSITORY_WORKTREES: "repository-worktrees",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];
@@ -253,8 +251,21 @@ export function deviceAgentAttachmentsFolder(stateRoot: string): string {
   return under(stateRoot, DEVICE_AGENT_ROOT.ATTACHMENTS);
 }
 
-export function deviceAgentCheckoutPath(home: string, agentId: string): string {
-  return [deviceAgentsFolder(home), agentId, DEVICE_AGENT_FOLDER.REPOSITORY].join("/");
+export function deviceAgentRepositoryPath(folder: string, repository: string): string {
+  return [folder, repository.toLowerCase()].join("/");
+}
+
+export function deviceAgentCheckoutPaths(
+  home: string,
+  agentId: string,
+  repository: string | undefined,
+): readonly string[] {
+  const folder = [deviceAgentsFolder(home), agentId].join("/");
+
+  return [
+    ...(repository === undefined ? [] : [deviceAgentRepositoryPath(folder, repository)]),
+    [folder, DEVICE_AGENT_FOLDER.REPOSITORY].join("/"),
+  ];
 }
 
 export function deviceAgentLayoutIn(roots: DeviceAgentRoots, agentId: string): DeviceAgentLayout {
@@ -273,6 +284,18 @@ const macPath = EffectSchema.String.check(
   EffectSchema.makeFilter((path: string) => path.startsWith("/") || "an absolute path"),
 );
 
+const deviceAgentWorkspaceSchema = EffectSchema.Struct({
+  cwd: macPath,
+  repositories: EffectSchema.Array(
+    EffectSchema.Struct({
+      repository: githubRepositoryFullNameSchema,
+      branch: EffectSchema.NullOr(EffectSchema.String),
+    }),
+  ),
+});
+
+export type DeviceAgentWorkspace = typeof deviceAgentWorkspaceSchema.Type;
+
 export const deviceAgentLaunchPayloadSchema = EffectSchema.Struct({
   checkoutPath: macPath,
   repository: EffectSchema.NullOr(EffectSchema.String),
@@ -281,6 +304,7 @@ export const deviceAgentLaunchPayloadSchema = EffectSchema.Struct({
   firstSequence: EffectSchema.Int,
   fingerprint: EffectSchema.optionalKey(EffectSchema.String),
   identity: EffectSchema.optionalKey(checkoutIdentitySchema),
+  workspace: EffectSchema.optionalKey(deviceAgentWorkspaceSchema),
 });
 
 export type DeviceAgentLaunchPayload = typeof deviceAgentLaunchPayloadSchema.Type;
@@ -335,6 +359,7 @@ export const deviceAgentReadArgsSchema = EffectSchema.Struct({
 export const deviceAgentDiffArgsSchema = EffectSchema.Struct({
   from: EffectSchema.String,
   to: EffectSchema.NullOr(EffectSchema.String),
+  repository: EffectSchema.optionalKey(githubRepositoryFullNameSchema),
 });
 
 export const deviceAgentProbeArgsSchema = EffectSchema.Struct({

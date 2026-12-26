@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
@@ -13,39 +14,22 @@ import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { runActionOutput } from "./run-actions.js";
-import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
+import { AgentSandbox } from "./terminal/agent-sandbox.js";
 
-const unused = () => Effect.die("the output test reaches only output");
-
-const outputOf = (running: boolean): AgentSandboxService => ({
-  terminals: unused,
-  listeningPorts: unused,
-  share: unused,
-  unshare: unused,
-  preview: unused,
-  revivePreview: unused,
-  shared: unused,
-  start: unused,
-  rename: unused,
-  kill: unused,
-  run: unused,
-  stop: unused,
-  resume: unused,
-  attach: unused,
-  open: unused,
-  setCredential: unused,
-  output: () =>
-    Effect.succeed(
-      Result.succeed<RunActionOutputAnswer>({
-        run: "run-1",
-        data: "",
-        at: 0,
-        next: 0,
-        more: false,
-        running,
-      }),
-    ),
-});
+const outputOf = (running: boolean) =>
+  Layer.mock(AgentSandbox)({
+    output: () =>
+      Effect.succeed(
+        Result.succeed<RunActionOutputAnswer>({
+          run: "run-1",
+          data: "",
+          at: 0,
+          next: 0,
+          more: false,
+          running,
+        }),
+      ),
+  });
 
 const openedRunningSandbox = Effect.gen(function* () {
   const db = yield* Database;
@@ -86,11 +70,9 @@ it.layer(getTestDB())("a run action's output", (it) => {
         sandboxes.stand({ name: sandboxName });
 
         const polled = (running: boolean) =>
-          runActionOutput(userId, agentId, "dev", undefined).pipe(
-            Effect.provide(
-              Layer.merge(Layer.succeed(AgentSandbox, outputOf(running)), sandboxes.layer),
-            ),
-          );
+          Effect.flatMap(memberDb(userId), (db) =>
+            runActionOutput(db, agentId, "dev", undefined),
+          ).pipe(Effect.provide(Layer.merge(outputOf(running), sandboxes.layer)));
 
         const held = Effect.flatMap(Clock.currentTimeMillis, (now) =>
           agentSandboxHeld(sandboxName, new Date(now), WORK_BEATS),

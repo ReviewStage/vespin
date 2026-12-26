@@ -32,7 +32,6 @@ import {
   TerminalIcon,
   Text,
   TextArea,
-  Time,
   Tooltip,
   useMinute,
 } from "@repo/ui";
@@ -43,6 +42,7 @@ import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useId, useRef, useState } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { failureShown } from "../failure-report.js";
+import { Time } from "../time.js";
 import type { RunsRead } from "./use-automation-runs.js";
 
 const DEFAULT_TEST_BODY = '{\n  "event": "test"\n}';

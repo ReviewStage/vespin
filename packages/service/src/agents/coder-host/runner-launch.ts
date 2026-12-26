@@ -251,6 +251,7 @@ export const prepared = <FE, FR>(
         return {
           config: {
             ...config,
+            ...(layout.checkoutPath === layout.cwd ? undefined : { checkout: layout.checkoutPath }),
             eventsUrl: named(config.eventsUrl),
             picturesUrl: named(ctx.options.picturesUrl),
             ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
@@ -331,7 +332,6 @@ export const launch = <AE, AR>(
   place: {
     readonly name: MachineName;
     readonly running: MachinePlace;
-    readonly session: string;
     readonly runnerDigests?: RunnerDigests | undefined;
     readonly booted?: boolean | undefined;
   },
@@ -378,7 +378,7 @@ export const launch = <AE, AR>(
       [
         first === undefined
           ? Effect.void
-          : Effect.flatMap(filesWritten(ctx, place.running, first, made.opening?.files), (missed) =>
+          : Effect.flatMap(filesWritten(ctx, place.running, first), (missed) =>
               Ref.set(missedFiles, missed),
             ),
         layout.linesRead
@@ -400,6 +400,7 @@ export const launch = <AE, AR>(
       agentId: agent.id,
       name: place.name,
       runnerDigests: place.runnerDigests,
+      layout,
       skills,
       started,
       ready,
@@ -428,7 +429,7 @@ export const launch = <AE, AR>(
             }
 
             yield* queued(ctx, agent, made.firstSequence, opened, {
-              files: [...(first?.files ?? []), ...(made.opening?.files ?? [])],
+              files: first?.files ?? [],
               handed: made.opening?.handed ?? Option.none(),
             });
 

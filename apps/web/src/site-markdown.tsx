@@ -1,5 +1,6 @@
 import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { markdownTree } from "@repo/features/markdown-tree";
+import { sectionAnchors } from "@repo/features/section-anchor";
 import {
   MARKDOWN_LOOK,
   MARKDOWN_STEP,
@@ -78,27 +79,20 @@ function drawnText(node: DrawnNode): string {
 
 function headingIds() {
   return (tree: DrawnNode): void => {
-    const emitted = new Set<string>();
+    const headings: DrawnNode[] = [];
 
     const visit = (node: DrawnNode): void => {
-      if (node.tagName !== undefined && SUBHEADINGS.has(node.tagName) && node.properties) {
-        const base = drawnText(node)
-          .trim()
-          .toLowerCase()
-          .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
-          .replaceAll(" ", "-");
-
-        let id = base;
-
-        for (let count = 1; emitted.has(id); count += 1) id = `${base}-${count}`;
-        emitted.add(id);
-        node.properties.id = id;
-      }
+      if (node.tagName !== undefined && SUBHEADINGS.has(node.tagName)) headings.push(node);
 
       for (const child of node.children ?? []) visit(child);
     };
 
     visit(tree);
+    const anchors = sectionAnchors(headings.map((heading) => drawnText(heading).trim()));
+
+    headings.forEach((heading, index) => {
+      if (heading.properties) heading.properties.id = anchors[index];
+    });
   };
 }
 

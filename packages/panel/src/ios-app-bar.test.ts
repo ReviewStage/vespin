@@ -3,20 +3,13 @@
 import { iosAppLinkTarget, LINK_PLATFORM, OPEN_IN_APP } from "@repo/features/link-open";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { IosAppBarForAddress } from "./ios-app-bar.js";
 import { fakeAppPlatform } from "./testing/app-platform.js";
 
 const roots: Root[] = [];
 
-class StillResizeObserver {
-  observe(): void {}
-  disconnect(): void {}
-}
-
 beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", StillResizeObserver);
   window.localStorage.clear();
 });
 
@@ -24,7 +17,6 @@ afterEach(() => {
   act(() => {
     for (const root of roots.splice(0)) root.unmount();
   });
-  vi.unstubAllGlobals();
   window.localStorage.clear();
   document.documentElement.style.removeProperty("--ios-app-bar-height");
   document.body.innerHTML = "";

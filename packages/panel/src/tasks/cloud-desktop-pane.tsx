@@ -7,11 +7,6 @@ import {
   Fill,
   RemoteControl,
   RemoteSurface,
-  SPINNER_SIZE,
-  Spinner,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   Tooltip,
 } from "@repo/ui";
 import { HandIcon, MousePointerClickIcon } from "@repo/ui/icons";
@@ -21,6 +16,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { usePageVisible } from "../use-page-visible.js";
 import { desktopOf } from "./browser-name.js";
 import { CLOUD_BROWSER_PHASE, type CloudBrowserView } from "./cloud-browser-live.js";
+import { CloudLiveNotice, type CloudLiveNoticeWords } from "./cloud-live-notice.js";
 import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 
@@ -29,11 +25,7 @@ export const DESKTOP_WORDS = {
   EMPTY: "Nothing open yet. Take control and use the taskbar to open a terminal or browser.",
 } as const;
 
-type Notice =
-  | { readonly waiting: true; readonly label: string }
-  | { readonly waiting: false; readonly words: string };
-
-export function desktopNoticeOf(view: CloudBrowserView): Notice | undefined {
+export function desktopNoticeOf(view: CloudBrowserView): CloudLiveNoticeWords | undefined {
   if (view.phase === CLOUD_BROWSER_PHASE.ENDED) {
     const words =
       view.ended === BROWSER_LIVE_CLOSE_REASON.GONE
@@ -95,9 +87,6 @@ export function CloudDesktopPane({
   const notice = desktopNoticeOf(view);
   const phone = usePhoneRoom();
 
-  const resumable =
-    view.phase === CLOUD_BROWSER_PHASE.ENDED && view.ended === BROWSER_LIVE_CLOSE_REASON.IDLE;
-
   const steer = yours
     ? {
         label: "Hand back",
@@ -155,26 +144,7 @@ export function CloudDesktopPane({
             onRefused={isLive ? () => setNudges((count) => count + 1) : undefined}
           />
         </div>
-        {notice === undefined ? null : notice.waiting ? (
-          <div className={CLOUD_LIVE_CLASS.NOTICE}>
-            <Spinner delay label={notice.label} size={SPINNER_SIZE.REGION} />
-          </div>
-        ) : (
-          <div className={CLOUD_LIVE_CLASS.NOTICE}>
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {notice.words}
-            </Text>
-            {resumable ? (
-              <Button
-                size={BUTTON_SIZE.COMPACT}
-                variant={BUTTON_VARIANT.OUTLINE}
-                onClick={watchAgain}
-              >
-                Watch again
-              </Button>
-            ) : null}
-          </div>
-        )}
+        <CloudLiveNotice notice={notice} view={view} onWatchAgain={watchAgain} />
       </Fill>
       {isLive || yours ? (
         <RemoteControl

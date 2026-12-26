@@ -1,5 +1,3 @@
-import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
-import { countWords } from "@repo/features/words";
 import {
   Children,
   createContext,
@@ -23,6 +21,10 @@ import { Spinner } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
+
+const PICTURE_FAILED = "Couldn't load image";
+
+const NOT_AVAILABLE = "not available";
 
 const SET_FEW = 3;
 
@@ -69,7 +71,7 @@ function goneWords(words: string, why: string): string {
 }
 
 function failedWords(words: string): string {
-  return MEDIA_READ_WORDS.UNLOADED(words === "" ? "this picture" : words);
+  return `Couldn't load ${words === "" ? "this picture" : words}.`;
 }
 
 function FailedStandIn({
@@ -94,7 +96,7 @@ function FailedStandIn({
         <ImageOffIcon />
       </span>
       <span className={FAILED_WORDS} aria-hidden="true">
-        {MEDIA_READ_WORDS.PICTURE_FAILED}
+        {PICTURE_FAILED}
       </span>
       {onRetry === undefined ? null : (
         <span className={FAILED_RETRY}>
@@ -131,7 +133,7 @@ export function PictureStandIn(
   return (
     <span className={STAND_IN}>
       <ImageOffIcon aria-hidden="true" />
-      <span>{goneWords(words, props.why ?? MEDIA_READ_WORDS.NOT_AVAILABLE)}</span>
+      <span>{goneWords(words, props.why ?? NOT_AVAILABLE)}</span>
     </span>
   );
 }
@@ -221,7 +223,7 @@ export function PictureSetTile({
       padding={CARD_PADDING.FLUSH}
       dashed={gone}
       role={gone ? "img" : undefined}
-      aria-label={gone ? goneWords(words, why ?? MEDIA_READ_WORDS.NOT_AVAILABLE) : undefined}
+      aria-label={gone ? goneWords(words, why ?? NOT_AVAILABLE) : undefined}
       className={state.kind === PICTURE_STATE.READY ? FRAME_DRAWN : FRAME}
     >
       <TileFace state={state} words={words} why={why} onDrawn={setDrawn} />
@@ -312,7 +314,7 @@ export function PictureSet({
       {count > SET_FEW ? (
         <figcaption className="mt-item-gap block">
           <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {countWords(count, PICTURE)}
+            {`${count} ${count === 1 ? PICTURE.one : PICTURE.many}`}
           </Text>
         </figcaption>
       ) : null}

@@ -2,6 +2,7 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
 import { cn } from "../../cn.js";
 import { useDisclosureState, useDisclosureSummaryClick } from "../disclosure/disclosure.js";
+import type { HintProps } from "../tooltip/hint.js";
 
 export const LINE_BUTTON_LOOK = {
   ROW: "row",
@@ -28,21 +29,9 @@ const LINE_LOOK = {
   band: "decoration-1 underline-offset-[0.24em] hover:bg-muted hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline active:bg-fill-pressed",
 } as const satisfies Record<LineButtonLook, string>;
 
-type HintProps = Pick<
-  ButtonHTMLAttributes<HTMLElement>,
-  | "onPointerEnter"
-  | "onPointerLeave"
-  | "onPointerDown"
-  | "onTouchEnd"
-  | "onFocus"
-  | "onBlur"
-  | "aria-describedby"
-  | "aria-keyshortcuts"
->;
-
 type DataMarks = { [mark: `data-${string}`]: string | undefined };
 
-type LineBase = HintProps &
+type LineBase = HintProps<ButtonHTMLAttributes<HTMLElement>> &
   DataMarks & {
     brightens?: boolean | undefined;
     children: ReactNode;

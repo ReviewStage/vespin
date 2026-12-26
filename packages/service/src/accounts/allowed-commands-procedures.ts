@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   ALLOWED_COMMAND_ADDED,
   type AllowedCommandRow,
@@ -41,55 +42,55 @@ function answerOf(rows: readonly AllowedCommandRow[]): AllowedCommandsAnswer {
 export function allowedCommandsProcedures(seams: AllowedCommandsProcedureSeams) {
   const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
-  const listed = (userId: string) =>
-    Effect.map(hostedStoreOrUnavailable(listAllowedCommands(userId)), answerOf);
+  const listed = (db: MemberDatabase) =>
+    Effect.map(hostedStoreOrUnavailable(listAllowedCommands(db)), answerOf);
 
-  const changed = (userId: string) =>
-    Effect.andThen(settleSetupAsks(userId, RETIRED_SETUP_KEY), listed(userId));
+  const changed = (db: MemberDatabase) =>
+    Effect.andThen(settleSetupAsks(db.userId, RETIRED_SETUP_KEY), listed(db));
 
   return signedIn.router({
-    allowedCommands: handle(hostedOperations["account.allowedCommands"], function* ({ userId }) {
-      return yield* listed(userId);
+    allowedCommands: handle(hostedOperations["account.allowedCommands"], function* ({ db }) {
+      return yield* listed(db);
     }),
 
     addAllowedCommand: handle(
       hostedOperations["account.addAllowedCommand"],
-      function* ({ input, userId }) {
+      function* ({ input, db }) {
         const at = yield* DateTime.nowAsDate;
 
         const added = yield* hostedStoreOrUnavailable(
-          addAllowedCommand({ userId, prefix: input.prefix, agentId: null, at }),
+          addAllowedCommand(db, { prefix: input.prefix, agentId: null, at }),
         );
 
         if (added === ALLOWED_COMMAND_ADDED.FULL) {
           return yield* Effect.fail(HOSTED_REFUSAL.ALLOWED_COMMANDS_FULL);
         }
 
-        return yield* changed(userId);
+        return yield* changed(db);
       },
     ),
 
     editAllowedCommand: handle(
       hostedOperations["account.editAllowedCommand"],
-      function* ({ input, userId }) {
+      function* ({ input, db }) {
         const at = yield* DateTime.nowAsDate;
 
         yield* hostedStoreOrUnavailable(
-          editAllowedCommand({ userId, id: input.id, prefix: input.prefix, at }),
+          editAllowedCommand(db, { id: input.id, prefix: input.prefix, at }),
         );
 
-        return yield* changed(userId);
+        return yield* changed(db);
       },
     ),
 
     removeAllowedCommand: handle(
       hostedOperations["account.removeAllowedCommand"],
-      function* ({ input, userId }) {
+      function* ({ input, db }) {
         yield* hostedStoreOrUnavailable(
-          removeAllowedCommand(userId, input.query[ALLOWED_COMMAND_QUERY.ID]),
+          removeAllowedCommand(db, input.query[ALLOWED_COMMAND_QUERY.ID]),
         );
 
-        return yield* changed(userId);
+        return yield* changed(db);
       },
     ),
   });

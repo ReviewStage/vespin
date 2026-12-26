@@ -31,6 +31,11 @@ let stood: { readonly ms: number | undefined } | undefined;
 
 const reached = new Map<LaunchPhase, number | undefined>();
 
+const PROCESS_PHASES: ReadonlySet<LaunchPhase> = new Set([
+  LAUNCH_PHASE.EVALUATED,
+  LAUNCH_PHASE.SCREENS,
+]);
+
 let delivered = 0;
 
 export function sinceLaunch(): number | undefined {
@@ -47,24 +52,8 @@ export function sinceLaunch(): number | undefined {
 export function noteHostStarting(): void {
   stood = undefined;
   delivered = 0;
-  reached.delete(LAUNCH_PHASE.ACCOUNT);
-  reached.delete(LAUNCH_PHASE.LOCAL);
-  reached.delete(LAUNCH_PHASE.STARTED);
-  reached.delete(LAUNCH_PHASE.COMMITTED);
-  reached.delete(LAUNCH_PHASE.FIRST_FRAME);
-  reached.delete(LAUNCH_PHASE.ROWS_DRAWN);
-  reached.delete(LAUNCH_PHASE.FRONT_FAILED);
-  reached.delete(LAUNCH_PHASE.INBOX);
-  reached.delete(LAUNCH_PHASE.KEPT);
-  reached.delete(LAUNCH_PHASE.KEPT_TOLD);
-  reached.delete(LAUNCH_PHASE.KEPT_ROWS);
-  reached.delete(LAUNCH_PHASE.INBOX_SENT);
-  reached.delete(LAUNCH_PHASE.INBOX_ANSWERED);
-  reached.delete(LAUNCH_PHASE.GATE_ACCESS);
-  reached.delete(LAUNCH_PHASE.GATE_TASKS);
-  reached.delete(LAUNCH_PHASE.GATE_WORKSPACES);
-  reached.delete(LAUNCH_PHASE.GATE_AGENTS);
-  reached.delete(LAUNCH_PHASE.GATE_OPEN);
+
+  for (const phase of reached.keys()) if (!PROCESS_PHASES.has(phase)) reached.delete(phase);
 }
 
 export function noteDelivered(): void {

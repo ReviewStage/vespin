@@ -35,6 +35,7 @@ export const SLACK_MANAGER_BOT_SCOPES = [
   "app_mentions:read",
   "assistant:write",
   "channels:history",
+  "channels:join",
   "channels:read",
   "chat:write",
   "chat:write.customize",
@@ -62,8 +63,6 @@ const SLACK_MANAGER_BOT_EVENT = {
   TOKENS_REVOKED: "tokens_revoked",
 } as const;
 
-type SlackManagerBotEvent = (typeof SLACK_MANAGER_BOT_EVENT)[keyof typeof SLACK_MANAGER_BOT_EVENT];
-
 export interface SlackManagerAppManifestInput {
   readonly agentId: string;
   readonly title: string;
@@ -72,44 +71,6 @@ export interface SlackManagerAppManifestInput {
   readonly creatorName: string | undefined;
   readonly pageLink: string;
   readonly origin: string;
-}
-
-export interface SlackManagerAppManifest {
-  readonly display_information: {
-    readonly name: string;
-    readonly description: string;
-  };
-  readonly features: {
-    readonly bot_user: {
-      readonly display_name: string;
-      readonly always_online: boolean;
-    };
-    readonly agent_view: {
-      readonly agent_description: string;
-    };
-    readonly app_home: {
-      readonly home_tab_enabled: boolean;
-      readonly messages_tab_enabled: boolean;
-      readonly messages_tab_read_only_enabled: boolean;
-    };
-  };
-  readonly oauth_config: {
-    readonly redirect_urls: readonly string[];
-    readonly scopes: {
-      readonly bot: readonly SlackManagerBotScope[];
-    };
-  };
-  readonly settings: {
-    readonly event_subscriptions: {
-      readonly request_url: string;
-      readonly bot_events: readonly SlackManagerBotEvent[];
-    };
-    readonly interactivity: {
-      readonly is_enabled: boolean;
-      readonly request_url: string;
-    };
-    readonly org_deploy_enabled: boolean;
-  };
 }
 
 function slackManagerPath(agentId: string, leaf: SlackManagerPathLeaf): string {
@@ -209,9 +170,7 @@ function slackManagerDescription(
   return `${words.slice(0, limit - ending.length).trimEnd()}${ending}`;
 }
 
-export function slackManagerAppManifest(
-  input: SlackManagerAppManifestInput,
-): SlackManagerAppManifest {
+export function slackManagerAppManifest(input: SlackManagerAppManifestInput) {
   const title = input.title.trim();
   const name = slackManagerShownHandle(input.handle, title, input.memberNames);
   const { creatorName, pageLink } = input;
@@ -256,3 +215,5 @@ export function slackManagerAppManifest(
     },
   };
 }
+
+export type SlackManagerAppManifest = ReturnType<typeof slackManagerAppManifest>;

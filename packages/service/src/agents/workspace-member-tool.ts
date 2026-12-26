@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import type { WireRecord } from "@repo/wire";
@@ -50,7 +51,7 @@ export function runListWorkspaceMembers(
 
       const step = yield* workspaceStepOf(userId, workspace.value);
 
-      return yield* workspaceMembersRead(userId, workspace.value).pipe(
+      return yield* workspaceMembersRead(yield* memberDb(userId), workspace.value).pipe(
         Effect.map(
           ({ members }): WireRecord => ({
             status: ACTION_RESULT_STATUS.ACCEPTED,

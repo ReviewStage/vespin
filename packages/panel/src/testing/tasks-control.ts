@@ -12,7 +12,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { HISTORY_READ } from "@repo/features/task-wire";
-import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
+import { repositoryOwnerPictureUrl, TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import type { AppHostRead, AppTranscript, AppTranscriptRead } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
@@ -224,7 +224,7 @@ function versionHistoryControl(
 const NO_REPOSITORIES = {
   recent: () => [],
   openGitHub: ignore,
-  pictures: true,
+  pictures: repositoryOwnerPictureUrl,
   manages: true,
 } as const satisfies RepositoryChooser;
 
@@ -292,6 +292,7 @@ export function agentsControl(overrides: Partial<AgentsControl> = {}): AgentsCon
     onPermissionMode: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     onFace: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     onInstructions: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    onCredentialSource: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     onAnswerApproval: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     onOpenIntegrations: ignore,
     onOpenApiKeys: ignore,

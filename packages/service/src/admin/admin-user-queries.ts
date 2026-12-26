@@ -3,19 +3,19 @@ import { InstantColumnSchema } from "@repo/database/models/columns";
 import { utcDayKey } from "@repo/database/models/quota";
 import { account, user } from "@repo/database/schemas/auth";
 import { hostedUsage } from "@repo/database/schemas/usage";
+import type { AdminUserAllTime } from "@repo/features/admin-answer-wire";
 import { MEANINGFUL_ACTION, type MeaningfulAction } from "@repo/features/admin-overview-vocabulary";
-import type { AdminMetricsWindow } from "@repo/features/admin-wire";
 import { and, count, eq, gte, max, min, sum } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { standingSupportAccess } from "../auth/auth-policy.js";
-import { isAdminRole } from "./admin-access.js";
 import { meaningfulActions, utcDay } from "./admin-activity-queries.js";
-import { dayStart, lastNDayKeys, windowFetchDays } from "./admin-metrics.js";
+import { dayStart } from "./admin-metrics.js";
 import {
   ACCOUNT_FACE_COLUMNS,
   ACCOUNT_FACE_FIELDS,
   AggregateColumnSchema,
+  accountFace,
   NullableAggregateColumnSchema,
 } from "./admin-queries.js";
 import { type AdminUserSource, calendarDayKeys } from "./admin-user.js";
@@ -86,6 +86,13 @@ const findAllTimeUsage = SqlSchema.findOneOption({
     ),
 });
 
+const NO_USAGE: AdminUserAllTime = {
+  activeDays: 0,
+  firstActiveDay: null,
+  lastActiveDay: null,
+  calls: 0,
+};
+
 const findActionsByDay = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, since: Schema.Date }),
   Result: Schema.Struct({
@@ -110,26 +117,20 @@ const findActionsByDay = SqlSchema.findAll({
 export function readAdminUserSource(input: {
   userId: string;
   now: number;
-  windowDays: AdminMetricsWindow;
 }): Effect.Effect<AdminUserSource | undefined, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const fetchStartDay =
-      lastNDayKeys(input.now, windowFetchDays(input.windowDays))[0] ?? utcDayKey(input.now);
-
     const calendarStartDay = calendarDayKeys(input.now)[0] ?? utcDayKey(input.now);
 
-    const [account, signInMethods, actionRows, windowRows, calendarRows, allTime] =
-      yield* Effect.all(
-        [
-          findAccount(input.userId),
-          findSignInMethods(input.userId),
-          findActionsByDay({ userId: input.userId, since: dayStart(calendarStartDay) }),
-          findUsageSince({ userId: input.userId, sinceDay: fetchStartDay }),
-          findUsageSince({ userId: input.userId, sinceDay: calendarStartDay }),
-          findAllTimeUsage(input.userId),
-        ],
-        { concurrency: "unbounded" },
-      );
+    const [account, signInMethods, actionRows, usageRows, allTime] = yield* Effect.all(
+      [
+        findAccount(input.userId),
+        findSignInMethods(input.userId),
+        findActionsByDay({ userId: input.userId, since: dayStart(calendarStartDay) }),
+        findUsageSince({ userId: input.userId, sinceDay: calendarStartDay }),
+        findAllTimeUsage(input.userId),
+      ],
+      { concurrency: "unbounded" },
+    );
 
     if (Option.isNone(account)) return undefined;
     const row = account.value;
@@ -144,19 +145,11 @@ export function readAdminUserSource(input: {
 
     const byDay = new Map<string, number>();
 
-    for (const usageRow of windowRows) byDay.set(usageRow.day, usageRow.calls);
-
-    const calendarByDay = new Map<string, number>();
-
-    for (const usageRow of calendarRows) calendarByDay.set(usageRow.day, usageRow.calls);
+    for (const usageRow of usageRows) byDay.set(usageRow.day, usageRow.calls);
 
     return {
       account: {
-        id: row.id,
-        name: row.name,
-        email: row.email,
-        image: row.image,
-        admin: isAdminRole(row.role),
+        ...accountFace(row),
         createdAt: row.createdAt.getTime(),
         signInMethods: signInMethods.map((linked) => linked.providerId),
         supportAccessUntil: standingSupportAccess(row.supportAccessUntil, input.now),
@@ -164,25 +157,10 @@ export function readAdminUserSource(input: {
       actionsByDay,
       usage: {
         byDay,
-        calendarByDay,
-        allTime: {
-          activeDays: Option.match(allTime, {
-            onNone: () => 0,
-            onSome: (totals) => totals.activeDays,
-          }),
-          firstActiveDay: Option.match(allTime, {
-            onNone: () => null,
-            onSome: (totals) => totals.firstActiveDay,
-          }),
-          lastActiveDay: Option.match(allTime, {
-            onNone: () => null,
-            onSome: (totals) => totals.lastActiveDay,
-          }),
-          calls: Option.match(allTime, {
-            onNone: () => 0,
-            onSome: (totals) => totals.calls ?? 0,
-          }),
-        },
+        allTime: Option.match(allTime, {
+          onNone: () => NO_USAGE,
+          onSome: (totals) => ({ ...totals, calls: totals.calls ?? 0 }),
+        }),
       },
     };
   });

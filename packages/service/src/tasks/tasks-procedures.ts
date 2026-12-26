@@ -57,7 +57,6 @@ import { type StartReach, startRequestedAgent } from "../agents/coder-host/start
 import { summaryOf } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { SandboxDeleteReach } from "../agents/session-sandboxes.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -136,7 +135,7 @@ const startedBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  return Option.some({ task: task.value, agent: yield* summaryOf(db.userId, made.value) });
+  return Option.some({ task: task.value, agent: yield* summaryOf(db, made.value) });
 });
 
 const managerOfStart = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -162,13 +161,13 @@ const managerOfStart = /* @__PURE__ */ Effect.fnUntraced(function* (
   return manager.value;
 });
 
-const agentMadeOn = (userId: string, taskId: string, idempotencyKey: string) =>
+const agentMadeOn = (db: MemberDatabase, taskId: string, idempotencyKey: string) =>
   Effect.gen(function* () {
-    const made = yield* readAgentByKey(userId, idempotencyKey);
+    const made = yield* readAgentByKey(db.userId, idempotencyKey);
 
     if (Option.isNone(made) || made.value.taskId !== taskId) return Option.none();
 
-    return Option.some(yield* summaryOf(userId, made.value));
+    return Option.some(yield* summaryOf(db, made.value));
   }).pipe(
     Effect.tapError(logStoreFailureAmong),
     Effect.orElseSucceed(() => Option.none()),
@@ -190,14 +189,13 @@ const startedAgentOn = (
   const { task } = stored;
 
   return startRequestedAgent(
-    routedSessions<TypedTurn>(db.userId),
+    routedSessions(db.userId),
     db.userId,
     { taskId: task.id },
     agent,
     undefined,
     reached,
     stored,
-    undefined,
     manager,
   ).pipe(
     Effect.flatMap((started) =>
@@ -212,7 +210,7 @@ const startedAgentOn = (
     ),
     Effect.catch((refusal) =>
       Effect.gen(function* () {
-        const made = yield* agentMadeOn(db.userId, task.id, agent.idempotencyKey);
+        const made = yield* agentMadeOn(db, task.id, agent.idempotencyKey);
 
         if (Option.isSome(made)) {
           const plan = yield* taskAfterStart(db, task);

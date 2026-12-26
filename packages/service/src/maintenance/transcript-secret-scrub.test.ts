@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { replaceHeld, SCRUBBED_STORE } from "@repo/database/models/transcript-secret-scrub-store";
@@ -121,7 +122,7 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
         const mine = yield* workspaceAgent("Ada");
         const theirs = yield* workspaceAgent("Theo");
 
-        yield* saveWorkspaceVariables(RING, mine.userId, {
+        yield* saveWorkspaceVariables(RING, yield* memberDb(mine.userId), {
           workspaceId: mine.workspaceId,
           secret: true,
           variables: [
@@ -134,12 +135,12 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
             { name: "BUILD_DAY", value: DIGITS },
           ],
         });
-        yield* saveWorkspaceVariables(OTHER_RING, mine.userId, {
+        yield* saveWorkspaceVariables(OTHER_RING, yield* memberDb(mine.userId), {
           workspaceId: mine.workspaceId,
           secret: true,
           variables: [{ name: "SEALED_ELSEWHERE", value: "synthetic-unopened-value-0004" }],
         });
-        yield* saveWorkspaceVariables(RING, mine.userId, {
+        yield* saveWorkspaceVariables(RING, yield* memberDb(mine.userId), {
           workspaceId: mine.workspaceId,
           secret: false,
           variables: [{ name: "DEPLOY_TARGET", value: CONFIG }],

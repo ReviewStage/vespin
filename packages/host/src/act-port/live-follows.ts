@@ -1,9 +1,9 @@
-import type { AnyProcedure, ContractedRouter } from "@orpc/server";
+import type { ContractedRouter } from "@orpc/server";
 import { Stream } from "effect";
 import type { AnyHostAct, AnyLiveFollow, FollowKey } from "../contract/index.js";
 import { isLiveFollow } from "../contract/index.js";
 import type { HostActTable, LiveFollowHandler } from "../host-acts.js";
-import { type ActPortContext, actPort } from "./base.js";
+import { type ActPortContext, builderOf } from "./base.js";
 
 function streamed<A>(iterable: AsyncIterable<A>): AsyncIteratorObject<A, undefined, unknown> {
   const iterator = iterable[Symbol.asyncIterator]();
@@ -47,17 +47,6 @@ type FollowProcedures<
   },
   ActPortContext
 >;
-
-interface FollowProcedureBuilder {
-  effect(
-    body: (options: { readonly input: unknown }) => Generator<unknown, unknown, never>,
-  ): AnyProcedure;
-}
-
-function builderOf(kind: string): FollowProcedureBuilder {
-  // SAFETY: a declared follow's kinds key its own procedures in the contract `actPort` implements.
-  return actPort[kind as keyof typeof actPort] as FollowProcedureBuilder;
-}
 
 export function liveFollowProcedures<
   const Acts extends Readonly<Record<string, AnyHostAct | AnyLiveFollow>>,

@@ -278,7 +278,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
       {
         text:
           chat === undefined
-            ? followUpPrompt(addressed, permalink, earlierLines)
+            ? followUpPrompt(addressed, permalink)
             : managerFollowUpPrompt(
                 addressed,
                 permalink,
@@ -459,7 +459,6 @@ export const startFromSlack = Effect.fnUntraced(function* (
     agentId,
     userId,
     origin: SLACK_THREAD_ORIGIN.START,
-    startTs: addressed.ts,
   });
 });
 

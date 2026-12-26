@@ -2,7 +2,7 @@ import type { WriteVia } from "@repo/wire";
 import { Schema } from "effect";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "./oauth-client-ids.js";
 
-export { type WriteVia, writeViaSchema } from "@repo/wire";
+export type { WriteVia } from "@repo/wire";
 
 export const writeViaRowFields = {
   viaClientId: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -68,7 +68,7 @@ export const CONNECT_APP_NAME: Readonly<Record<ConnectAgent, string>> = {
   [CONNECT_AGENT.VS_CODE]: "VS Code",
   [CONNECT_AGENT.CLAUDE]: "Claude",
   [CONNECT_AGENT.CHATGPT]: "ChatGPT",
-  [CONNECT_AGENT.OTHER]: "Other",
+  [CONNECT_AGENT.OTHER]: "Other app",
 };
 
 const REGISTERED_AS: ReadonlyMap<string, ConnectAgent> = new Map([

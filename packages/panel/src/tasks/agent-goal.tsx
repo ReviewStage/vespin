@@ -9,6 +9,7 @@ import {
   goalSettled,
 } from "@repo/features/agent-goal-model";
 import { GOAL_REACH, type GoalReach } from "@repo/features/harness-spec";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { countWords, TERM } from "@repo/features/words";
 import {
   BUTTON_SIZE,
@@ -32,8 +33,6 @@ import {
   RowHintOptions,
   STATUS_TONE,
   type StatusTone,
-  TIME_LOOK,
-  Time,
   VisuallyHidden,
 } from "@repo/ui";
 import { CircleCheckIcon, CircleSlashIcon, GLYPH } from "@repo/ui/icons";
@@ -41,6 +40,7 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { GOAL_EVENT, type GoalNotice } from "@repo/wire/ui-messages";
 import { createContext, memo, type ReactNode, useContext, useEffect, useState } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
+import { Time } from "../time.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 

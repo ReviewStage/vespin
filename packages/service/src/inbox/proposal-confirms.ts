@@ -12,7 +12,6 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { startManager } from "../agents/coder-host/manager-start.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { createAutomationAs } from "../automations/automation-writes.js";
 import { wireUuidSchema } from "../core.js";
 import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
@@ -34,7 +33,7 @@ const proposalConfirmed: SetupConfirm = (reach, ask) => {
     const { name } = proposal.request;
 
     return Effect.succeed(
-      startManager(routedSessions<TypedTurn>(reach.userId), reach.userId, {
+      startManager(routedSessions(reach.db.userId), reach.db.userId, {
         ...proposal.request,
         id,
         idempotencyKey: id,
@@ -54,11 +53,11 @@ const proposalConfirmed: SetupConfirm = (reach, ask) => {
   }
 
   return Effect.gen(function* () {
-    yield* ownRunsOn(reach.userId, runsOn);
+    yield* ownRunsOn(reach.db.userId, runsOn);
 
     return Effect.flatMap(
       createAutomationAs(
-        reach.userId,
+        reach.db,
         { ...request, id, workspaceId: reach.workspaceId },
         SERVER_AUTOMATION_SOURCE.MEMBER,
         runsOn,

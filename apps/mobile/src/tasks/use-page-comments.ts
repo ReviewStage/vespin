@@ -1,4 +1,4 @@
-import { COMMENT_NOTE, commentRefusalNote } from "@repo/features/description-comment-notes";
+import { COMMENT_NOTE } from "@repo/features/description-comment-notes";
 import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
@@ -10,14 +10,11 @@ import { randomUUID } from "expo-crypto";
 import type { Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import {
-  type AttachedPictures,
-  type HeldPicture,
-  useAttachedPictures,
-} from "../use-attached-pictures.js";
+import { type AttachedPictures, useAttachedPictures } from "../use-attached-pictures.js";
 import { useWrite } from "../use-write.js";
 import { openingThread, putsBack, sentBack } from "./comment-refusals.js";
-import { type SentReply, sameSend, threadOpen } from "./use-comments.js";
+import type { SentStart, StartDraft } from "./comment-start-drafts.js";
+import { sameSend, startRefusal, threadOpen } from "./use-comments.js";
 
 export interface PageElement {
   readonly path: string;
@@ -31,16 +28,7 @@ export interface PageSpot {
   readonly element: PageElement | undefined;
 }
 
-interface SentStart extends SentReply {
-  readonly threadId: string;
-}
-
-interface PageDraft {
-  readonly words: string;
-  readonly pictures: readonly HeldPicture[];
-  readonly sent: SentStart | undefined;
-  readonly note?: string | undefined;
-}
+type PageDraft = Omit<StartDraft, "quote">;
 
 const WHOLE_PAGE = "";
 
@@ -192,12 +180,7 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
             },
           }),
         {
-          refused: (answer) =>
-            "thread" in answer
-              ? undefined
-              : "refused" in answer
-                ? commentRefusalNote(answer.refused)
-                : COMMENT_NOTE.NOT_POSTED,
+          refused: startRefusal,
           unanswered: COMMENT_NOTE.NOT_POSTED,
           inPlace: (why, noticed) => {
             const since = draftOf(spot);

@@ -7,7 +7,6 @@ import { BUTTON_VARIANT, Button, SettingsRow } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
@@ -58,6 +57,31 @@ function descriptionOf(
   return connected ? WORDS.CONNECTED : WORDS.UNCONNECTED;
 }
 
+export function useSlackMemberConnect(workspaceId: string) {
+  const client = useQueryClient();
+  const accountId = useSignedInAccountId();
+  const query = slackMemberTokenQuery(workspaceId, accountId);
+  const read = useQuery(query);
+  const connected = connectedOf(read.data);
+  const throughAgents = throughAgentsOf(read.data);
+  const failed = readFailed(read);
+
+  const opening = useAsyncAction(rejectionWords);
+
+  const { mutateAsync: sendConnect } = useMutation(
+    actMutation(ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT),
+  );
+
+  return {
+    connected,
+    throughAgents,
+    failed,
+    opening,
+    connect: () => void opening.run(() => sendConnect({ workspaceId })),
+    reread: () => client.invalidateQueries({ queryKey: query.queryKey }),
+  };
+}
+
 export function SlackMemberTokenRow({
   workspaceId,
   label,
@@ -67,39 +91,16 @@ export function SlackMemberTokenRow({
   label: string;
   place: string;
 }): React.JSX.Element {
-  const client = useQueryClient();
-  const accountId = useSignedInAccountId();
-  const query = slackMemberTokenQuery(workspaceId, accountId);
-  const read = useQuery(query);
-  const connected = connectedOf(read.data);
-  const throughAgents = throughAgentsOf(read.data);
-  const failed = readFailed(read);
+  const { connected, throughAgents, failed, opening, connect, reread } =
+    useSlackMemberConnect(workspaceId);
 
-  useEffect(() => {
-    const refetchOnFocus = () => {
-      void client.invalidateQueries({
-        queryKey: slackMemberTokenQuery(workspaceId, accountId).queryKey,
-      });
-    };
-
-    window.addEventListener("focus", refetchOnFocus);
-
-    return () => window.removeEventListener("focus", refetchOnFocus);
-  }, [client, workspaceId, accountId]);
-  const opening = useAsyncAction(rejectionWords);
   const leaving = useAsyncAction(rejectionWords);
-
-  const { mutateAsync: sendConnect } = useMutation(
-    actMutation(ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT),
-  );
 
   const { mutateAsync: sendDisconnect } = useMutation({
     mutationKey: [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT, workspaceId],
     mutationFn: () => askAct(ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT, { workspaceId }),
-    onSettled: () => client.invalidateQueries({ queryKey: query.queryKey }),
+    onSettled: reread,
   });
-
-  const connect = () => void opening.run(() => sendConnect({ workspaceId }));
 
   const disconnect = () =>
     void leaving.run(async () => {
@@ -128,7 +129,7 @@ export function SlackMemberTokenRow({
       {() => {
         if (connected === undefined) {
           return failed ? (
-            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => void read.refetch()}>
+            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => void reread()}>
               {WORDS.RETRY}
             </Button>
           ) : null;

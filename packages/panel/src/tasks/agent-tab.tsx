@@ -89,6 +89,7 @@ import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { messageFileChips } from "@repo/features/message-files";
+import type { MessageReactions } from "@repo/features/message-reactions";
 import {
   type CatalogModel,
   type ModelChoice,
@@ -107,6 +108,7 @@ import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskStatus } from "@repo/features/task-wire";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_BLOCK } from "@repo/features/tool-call-block";
 import {
   calledAgent,
@@ -167,16 +169,9 @@ import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   ANNOUNCE,
-  CarryOnLine,
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChatBubble,
   CodeCard,
-  CompactedLine,
-  ConnectionLostNotice,
   DisclosureChevron,
   DocumentIcon,
-  FolderFallbackLine,
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineRef,
@@ -185,22 +180,15 @@ import {
   MESSAGE_LINE_INSET,
   MessageHead,
   MessageLine,
-  MovedLine,
-  NewSessionLine,
   OneLine,
-  PlaceholderScope,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
-  UsageLimitNotice,
   useKeptAnnounce,
-  WorkerUsageLimit,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -237,6 +225,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import {
   ActorLine,
   ActorRef,
@@ -258,17 +247,20 @@ import { AutomationsWanted, useAutomation } from "../automation-directory.js";
 import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { TaskStatusMark } from "../entities/task-marks.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { useVoiceCall } from "../voice-call.js";
@@ -329,8 +321,10 @@ import { AgentRail, type RailLine } from "./agent-rail.js";
 import { AgentHoverCard, listedActor, SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./chat-bubble.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
+import { ConnectionLostNotice } from "./connection-lost-notice.js";
 import { ConnectionNames, useNamedServer } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { DescriptionPictures } from "./description-pictures.js";
@@ -369,7 +363,7 @@ import {
   useMessageAsked,
   useMessageReveal,
 } from "./message-links.js";
-import { type MessageReactions, MessageReactionsOn } from "./message-reactions.js";
+import { MessageReactionsOn } from "./message-reactions.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
 import {
@@ -381,6 +375,13 @@ import {
 import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
+import {
+  CarryOnLine,
+  CompactedLine,
+  FolderFallbackLine,
+  MovedLine,
+  NewSessionLine,
+} from "./session-line.js";
 import { SetupCallCard } from "./setup-call-card.js";
 import { ShownPage } from "./shown-page.js";
 import { SentMessage, type SentMessageBody, useSkill } from "./skill-chip.js";
@@ -420,6 +421,7 @@ import {
   useUnsentLines,
 } from "./undelivered-mark.js";
 import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
+import { UsageLimitNotice, WorkerUsageLimit } from "./usage-limit-notice.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentPullRequest } from "./use-agent-pull-request.js";
@@ -558,7 +560,11 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
       {reactions === undefined ? null : <AgentReactions reactions={reactions} />}
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
@@ -585,7 +591,11 @@ function GitHubLineRow({
       <GitHubLineCard line={line} words={messageWords(message)} sender={sender} />
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
@@ -1264,7 +1274,7 @@ function PlanCard({
         </Plan>
         <MessageLine
           sender={named ? sender : undefined}
-          at={sentAt}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
           wrap
           actions={<CopyMessageAction words={text} messageId={messageId} />}
         />
@@ -1825,7 +1835,7 @@ function AgentMessage({
               align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
               sender={received ? undefined : viaMarkOf(via)}
               status={status}
-              at={sentAt}
+              time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
               actions={copy}
             />
           </Message>
@@ -2864,7 +2874,7 @@ function AgentTranscriptView({
   }
 
   return (
-    <ConversationEmptyState wide>
+    <ConversationEmptyState>
       {
         <>
           {ended === undefined ? (

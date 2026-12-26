@@ -8,12 +8,6 @@ import { afterEach, beforeAll, test, vi } from "vitest";
 import { prefetchAgentPlaces } from "../desktop/pages-on-demand.js";
 import { askChiefComposer, useChiefAsks, useChiefComposerAsks } from "./chief-composer.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
 
 beforeAll(() => prefetchAgentPlaces());

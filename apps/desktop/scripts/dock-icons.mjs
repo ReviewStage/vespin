@@ -4,8 +4,6 @@ import path from "node:path";
 
 const DOCK_GRID = { CANVAS: 512, TILE: 412 };
 
-const DOCK_ICONS = [{ file: "icon-dark.png", rendition: "Default", flat: "icon-dark-512.png" }];
-
 const ICON_COMPOSER_TOOL = [
   "Applications",
   "Icon Composer.app",
@@ -24,7 +22,7 @@ function iconComposerTool() {
   return fs.existsSync(tool) ? tool : undefined;
 }
 
-function renderDockIcon(tool, bundle, rendition, output) {
+function renderDockIcon(tool, bundle, output) {
   const side = String(DOCK_GRID.TILE);
   const canvas = String(DOCK_GRID.CANVAS);
 
@@ -33,7 +31,7 @@ function renderDockIcon(tool, bundle, rendition, output) {
     [
       bundle,
       ...["--export-image", "--output-file", output, "--platform", "macOS"],
-      ...["--rendition", rendition, "--width", side, "--height", side, "--scale", "1"],
+      ...["--rendition", "Default", "--width", side, "--height", side, "--scale", "1"],
     ],
     { stdio: ["ignore", "ignore", "inherit"] },
   );
@@ -44,30 +42,27 @@ function renderDockIcon(tool, bundle, rendition, output) {
 
 export function writeDockIcons({ brandRoot, outputDirectory }) {
   const tool = iconComposerTool();
-  const bundle = path.join(brandRoot, "ios", "Vespin.icon");
+  const output = path.join(outputDirectory, "icon-dark.png");
+  const copyFlat = () => fs.copyFileSync(path.join(brandRoot, "icon", "icon-dark-512.png"), output);
 
-  if (tool === undefined && process.platform === "darwin") {
-    process.stderr.write(
-      "Icon Composer was not found (Xcode 26 or later), so the Dock wears the flat icon.\n",
-    );
+  if (tool === undefined) {
+    if (process.platform === "darwin") {
+      process.stderr.write(
+        "Icon Composer was not found (Xcode 26 or later), so the Dock wears the flat icon.\n",
+      );
+    }
+
+    copyFlat();
+
+    return;
   }
 
-  for (const { file, rendition, flat } of DOCK_ICONS) {
-    const output = path.join(outputDirectory, file);
-    const copyFlat = () => fs.copyFileSync(path.join(brandRoot, "icon", flat), output);
-
-    if (tool === undefined) {
-      copyFlat();
-      continue;
-    }
-
-    try {
-      renderDockIcon(tool, bundle, rendition, output);
-    } catch (error) {
-      process.stderr.write(
-        `Icon Composer could not draw the ${rendition} Dock icon, so it wears the flat icon: ${error instanceof Error ? error.message : String(error)}\n`,
-      );
-      copyFlat();
-    }
+  try {
+    renderDockIcon(tool, path.join(brandRoot, "ios", "Vespin.icon"), output);
+  } catch (error) {
+    process.stderr.write(
+      `Icon Composer could not draw the Default Dock icon, so it wears the flat icon: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    copyFlat();
   }
 }

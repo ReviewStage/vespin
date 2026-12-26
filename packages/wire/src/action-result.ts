@@ -6,14 +6,7 @@ export const ACTION_RESULT_STATUS = {
   UNSUPPORTED: "unsupported",
 } as const;
 
-export type ActionResultStatus = (typeof ACTION_RESULT_STATUS)[keyof typeof ACTION_RESULT_STATUS];
-
 export const UNKNOWN_ACTION_STATUS = "unknown";
-
-export type UnknownActionResult = {
-  readonly status: typeof UNKNOWN_ACTION_STATUS;
-  readonly reason: string;
-};
 
 const ACCEPTED_ACTION_RESULT = Schema.Struct({
   status: Schema.Literal(ACTION_RESULT_STATUS.ACCEPTED),

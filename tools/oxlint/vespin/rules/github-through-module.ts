@@ -2,7 +2,6 @@ import path from "node:path";
 
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
-
 import {
   apiNameIn,
   MEMBER_TOKENS_FILE,
@@ -12,6 +11,7 @@ import {
   OCTOKIT_SCOPE,
   TOKEN_OPENER,
 } from "../shared/github-module-guard.ts";
+import { moduleName } from "../shared/jsx.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
 function isOpenerModule(source: string): boolean {
@@ -23,10 +23,6 @@ function isMemberTokensModule(file: string, source: string): boolean {
   if (bare === MEMBER_TOKENS_SUBPATH) return true;
   if (!source.startsWith(".")) return false;
   return `${path.posix.join(path.posix.dirname(file), bare)}.ts` === MEMBER_TOKENS_FILE;
-}
-
-function nameOf(name: ESTree.ModuleExportName): string {
-  return name.type === "Identifier" ? name.name : String(name.value);
 }
 
 export const githubThroughModuleRule = defineRule({
@@ -97,7 +93,7 @@ export const githubThroughModuleRule = defineRule({
             specifier.type === "ImportNamespaceSpecifier" ||
             (specifier.type === "ImportSpecifier" &&
               specifier.importKind !== "type" &&
-              nameOf(specifier.imported) === TOKEN_OPENER.NAME);
+              moduleName(specifier.imported) === TOKEN_OPENER.NAME);
           if (opens) reportOpener(specifier);
         }
       },
@@ -114,7 +110,10 @@ export const githubThroughModuleRule = defineRule({
           return;
         }
         for (const specifier of node.specifiers) {
-          if (specifier.exportKind !== "type" && nameOf(specifier.local) === TOKEN_OPENER.NAME) {
+          if (
+            specifier.exportKind !== "type" &&
+            moduleName(specifier.local) === TOKEN_OPENER.NAME
+          ) {
             reportOpener(specifier);
           }
         }

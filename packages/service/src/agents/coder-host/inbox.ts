@@ -101,7 +101,7 @@ import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentViewer, agentViewer, answerableAgentIds } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
-import type { WorkCause } from "./from-message.js";
+import { causeRequesterOf, type WorkCause } from "./from-message.js";
 import {
   type InboxSandboxDoor,
   type SandboxImageRefusals,
@@ -1222,6 +1222,14 @@ function membersPlace(
   });
 }
 
+export function chatAddressee(agent: ThreadPoster, cause: WorkCause | undefined) {
+  const requester = cause === undefined ? undefined : Option.getOrNull(causeRequesterOf(cause));
+
+  return requester == null
+    ? askAddressee({ userId: agent.userId, conversationId: agent.conversationId })
+    : Effect.succeed(requester);
+}
+
 function placeNamed(
   agent: ThreadPoster,
   post: UnkeyedPost,
@@ -1259,15 +1267,16 @@ function placeNamed(
       if (agent.taskId !== null)
         return Effect.succeed(Result.fail(INBOX_REFUSAL.NO_ADDRESSEE_NAMED));
 
-      const target = { userId: agent.userId, conversationId: agent.conversationId };
-
-      return Effect.map(askAddressee(target), (addresseeId) => Result.succeed({ addresseeId }));
+      return Effect.map(chatAddressee(agent, post.cause), (addresseeId) =>
+        Result.succeed({ addresseeId }),
+      );
     },
   );
 }
 
 type UnkeyedPost = Omit<InboxThreadPostInput, "key" | "ask"> & {
   readonly ask?: InboxAskPosted | undefined;
+  readonly cause?: WorkCause | undefined;
 };
 
 function postRefusal(input: UnparsedWireValue, post: UnkeyedPost): string | undefined {
@@ -1309,7 +1318,7 @@ function placedPost(
   return placeOf(agent, post, key);
 }
 
-function readiedPost(
+export function readiedPost(
   agent: ThreadPoster,
   post: UnkeyedPost,
   place: ThreadPlace,
@@ -1355,13 +1364,11 @@ function postReady(
   key: string,
   ready: ReadyPost,
   onChatRow = false,
-  cause?: WorkCause,
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const thread = {
       ...threadPost({ ...ready.post, key }, ready.place, ready.options),
       onChatRow,
-      ...(cause === undefined ? undefined : { cause }),
     };
 
     const posted = yield* postInboxThreadWithReplaced(
@@ -1436,26 +1443,11 @@ export function placeChatAsk(agent: ThreadPoster, input: UnparsedWireValue, post
   return placedPost(agent, input, post, undefined);
 }
 
-export function readyChatAsk(
-  agent: ThreadPoster,
-  post: UnkeyedPost,
-  place: ThreadPlace,
-  named: BodyFiles,
-  sandbox: InboxSandboxDoor,
-) {
-  return readiedPost(agent, post, place, named, sandbox);
-}
-
-export function postChatAsk(
-  agent: ThreadPoster,
-  messageId: string,
-  ready: ReadyPost,
-  cause?: WorkCause,
-) {
+export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
     Option.isSome(standing)
       ? written(agent, standing.value)
-      : postReady(agent, messageId, ready, true, cause),
+      : postReady(agent, messageId, ready, true),
   );
 }
 

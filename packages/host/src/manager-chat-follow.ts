@@ -16,7 +16,7 @@ import {
 } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import type { LIVE_READ } from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
@@ -67,18 +67,15 @@ import {
   type HeldKeeping,
   type HeldKeptNested,
   type HeldKeptStore,
+  keptAsIs,
   keptHeld,
   keptNested,
   NOT_STORED,
 } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
-import type { LiveFailure, SealedRead } from "./live-follow.js";
-import { pushedFailure, pushLive } from "./live-push.js";
-
-interface ChatUnanswered {
-  readonly failure: string;
-  readonly cause?: FailureFacts;
-}
+import type { SealedRead } from "./live-follow.js";
+import { accountSeal, olderRefused, pushLive, signedOutGone } from "./live-push.js";
+import type { LiveReadUnanswered } from "./live-read-follow.js";
 
 type ChatPart = "messages";
 
@@ -97,7 +94,7 @@ export interface ManagerChatFollowDependencies {
     page: ManagerChatPageAsked,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<ChatSealed | ChatUnanswered>;
+  ) => Effect.Effect<ChatSealed | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly now: () => number;
@@ -107,14 +104,14 @@ export interface ManagerChatFollowDependencies {
     thread: ManagerChatThreadAsked,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<ChatSealed | ChatUnanswered>;
+  ) => Effect.Effect<ChatSealed | LiveReadUnanswered>;
   readonly tellThreads?: (held: AppManagerChatThreads) => void;
   readonly sealPins?: (
     agentId: string,
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<ChatSealed | ChatUnanswered>;
+  ) => Effect.Effect<ChatSealed | LiveReadUnanswered>;
   readonly tellPins?: (held: AppHeldById<AppManagerChatPins>) => void;
 }
 
@@ -218,13 +215,6 @@ function sendOfKept(kept: KeptSend, sentBy: string): [string, ManagerChatSending
   const { agentId, refused, ...message } = kept.managerChat;
 
   return "failure" in refused ? [agentId, { ...message, sentBy, refused }] : undefined;
-}
-
-function sealedOrGone(
-  sealed: ChatSealed | ChatUnanswered,
-  stands: boolean,
-): ChatSealed | LiveFailure {
-  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
 }
 
 const KEPT_CHATS = 40;
@@ -489,20 +479,16 @@ function followChat(
     chat: ManagerChatPageView & Pick<AppManagerChat, "gaps">,
   ) => AppManagerChat,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
-
   let refused = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) => {
-            refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal: accountSeal(dependencies, (userId, poll, after) =>
+      Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) => {
+        refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-            return sealedOrGone(sealed, stands());
-          })
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+        return sealed;
+      }),
+    ),
     rows: MANAGER_CHAT_READ.rows,
     decode: pageOfRows,
     publish: (page, cause) =>
@@ -546,23 +532,23 @@ function followThread(
   answers: HeldAnswers<AppManagerChatThread>,
   landed: (page: ManagerChatThreadView) => void,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   const seal = dependencies.sealThread;
   let refused = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined && seal !== undefined
-        ? Effect.map(
-            seal({ agentId: key.agentId, root: key.root, userId }, poll, after),
-            (sealed) => {
-              refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal:
+      seal === undefined
+        ? signedOutGone
+        : accountSeal(dependencies, (userId, poll, after) =>
+            Effect.map(
+              seal({ agentId: key.agentId, root: key.root, userId }, poll, after),
+              (sealed) => {
+                refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-              return sealedOrGone(sealed, stands());
-            },
-          )
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+                return sealed;
+              },
+            ),
+          ),
     rows: MANAGER_CHAT_THREAD_READ.rows,
     decode: (rows) => Option.map(decodeThreadPage(rows), managerChatThreadPageOf),
     publish: (page, cause) =>
@@ -586,20 +572,20 @@ function followPins(
   agentId: string,
   answers: HeldAnswers<AppManagerChatPins>,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   const seal = dependencies.sealPins;
   let refused = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined && seal !== undefined
-        ? Effect.map(seal(agentId, userId, poll, after), (sealed) => {
-            refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal:
+      seal === undefined
+        ? signedOutGone
+        : accountSeal(dependencies, (userId, poll, after) =>
+            Effect.map(seal(agentId, userId, poll, after), (sealed) => {
+              refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-            return sealedOrGone(sealed, stands());
-          })
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+              return sealed;
+            }),
+          ),
     rows: MANAGER_CHAT_PINS_READ.rows,
     decode: (rows) =>
       Option.map(decodePins(rows), (pins) => ({ threads: managerChatPinsOf(pins).threads })),
@@ -644,15 +630,13 @@ function keptThreads(
 }
 
 function keptPins(store: HeldKeptStore | undefined): HeldKeeping<string, AppManagerChatPins> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "managerChatPins",
     version: 1,
     entries: KEPT_CHATS,
     characters: KEPT_RUN_CHARACTERS,
     keyOf: (agentId: string) => agentId,
     schema: managerThreadsPageViewSchema,
-    keptOf: (pins: AppManagerChatPins) => pins,
-    rowsOf: (kept): AppManagerChatPins => kept,
   });
 }
 
@@ -686,16 +670,8 @@ export function heldManagerChats(
       chat: ManagerChatPageView & Pick<AppManagerChat, "gaps">,
     ): AppManagerChat => {
       sendsLanded(agentId, chat);
-      const { messages, before, gaps, asks } = chat;
 
-      const page = {
-        messages,
-        ...(before === undefined ? undefined : { before }),
-        ...(gaps === undefined || gaps.length === 0 ? undefined : { gaps }),
-        ...(asks === undefined ? undefined : { asks }),
-      };
-
-      return SENDING.lay(page, changesOn(sendings, agentId));
+      return SENDING.lay(heldPart(chat), changesOn(sendings, agentId));
     };
 
     const failuresNoted = (
@@ -828,14 +804,7 @@ export function heldManagerChats(
           return { failure: AGENT_CALL_FAILURE.UNANSWERED };
         }
 
-        if ("failure" in sealed) {
-          return {
-            failure:
-              sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND
-                ? AGENT_CALL_FAILURE.NOT_FOUND
-                : AGENT_CALL_FAILURE.UNANSWERED,
-          };
-        }
+        if ("failure" in sealed) return olderRefused(sealed.failure);
 
         const rows = rowsAnswered(sealed);
 
@@ -883,14 +852,7 @@ export function heldManagerChats(
 
         const sealed = yield* dependencies.seal({ agentId, userId, before }, true);
 
-        if ("failure" in sealed) {
-          return {
-            failure:
-              sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND
-                ? AGENT_CALL_FAILURE.NOT_FOUND
-                : AGENT_CALL_FAILURE.UNANSWERED,
-          };
-        }
+        if ("failure" in sealed) return olderRefused(sealed.failure);
 
         const rows = rowsAnswered(sealed);
         const page = rows === undefined ? Option.none() : pageOfRows(rows);

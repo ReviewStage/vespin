@@ -22,11 +22,12 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
+import { useBackWhenGone } from "../../../workspace-people.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -75,9 +76,7 @@ function McpAppPage({
 
   const gone = clients !== undefined && client === undefined;
 
-  useEffect(() => {
-    if (gone && router.canGoBack()) router.back();
-  }, [gone, router]);
+  useBackWhenGone(gone);
 
   if (client === undefined) return <Stack.Screen options={{ title: NO_BAR_TITLE }} />;
 

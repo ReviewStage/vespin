@@ -23,13 +23,8 @@ export interface WebSentry {
   readonly recordSpan: PanelSpanRecorder;
 }
 
-export interface WebSentryReports {
-  readonly reportBlankTab: (error: Error) => void;
-  readonly traceSend: SendTracer;
-  readonly reportShownFailure: ShownFailureReporter;
-  readonly recordSpan: PanelSpanRecorder;
+export interface WebSentryReports extends Omit<WebSentry, "captureException" | "reportRefusal"> {
   readonly errorReporting: Layer.Layer<never>;
-  readonly settled: Promise<void>;
 }
 
 const EARLY_REPORTS_KEPT = 20;
@@ -145,7 +140,7 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
   let standing: WebSentry | undefined;
   const started = build.dsn ? loadedSentry(build) : Promise.resolve(undefined);
 
-  const { say, settled } = reportsOnceStarted(
+  const { say } = reportsOnceStarted(
     started.then((sentry) => {
       standing = sentry;
 
@@ -178,6 +173,5 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
         return "";
       },
     }),
-    settled,
   };
 }

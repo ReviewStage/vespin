@@ -130,15 +130,11 @@ export const openedLine = <R = never>(
 
     const now = yield* Clock.currentTimeMillis;
 
-    const awaited = yield* turnAwaitedByLine(agent.conversationId, sent.line.uuid).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed(() => Option.none<string>()),
-    );
+    const awaited = yield* awaitedBy(agent, sent.line.uuid);
 
     const { content } = sent.line;
 
     const turn = {
-      kind: sent.turn,
       turnId: Option.getOrUndefined(awaited),
       spoken: sent.spoken,
       words: textOf(content),
@@ -184,9 +180,17 @@ export const openedLine = <R = never>(
       line: { ...sent.line, ...routedContent(route, ahead, content) },
       handed: handedValue(next),
       taken: landNativeTurnHanded(target, next),
-      files: [],
     };
   });
+
+const replayFit = (ctx: RunnerContext, agent: Agent, beside: number) => ({
+  windowTokens: replayWindowTokens(
+    contextWindowOf([], agent.model, agent.contextWindow),
+    ctx.harness.harness,
+  ),
+  instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
+  besideBytes: beside,
+});
 
 const switchReplay = (
   ctx: RunnerContext,
@@ -197,31 +201,13 @@ const switchReplay = (
 ) =>
   switchReplayOf(
     agent,
-    {
-      windowTokens: replayWindowTokens(
-        contextWindowOf([], agent.model, agent.contextWindow),
-        ctx.harness.harness,
-      ),
-      instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
-      besideBytes: beside,
-    },
+    replayFit(ctx, agent, beside),
     (cutSteps) => switchedWords(switched, agent.model, cutSteps),
     sent.line.uuid,
   ).pipe(Effect.tapError(logStoreFailure));
 
 const restartReplay = (ctx: RunnerContext, agent: Agent, beside: number, sending: string) =>
-  restartReplayOf(
-    agent,
-    {
-      windowTokens: replayWindowTokens(
-        contextWindowOf([], agent.model, agent.contextWindow),
-        ctx.harness.harness,
-      ),
-      instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
-      besideBytes: beside,
-    },
-    sending,
-  ).pipe(
+  restartReplayOf(agent, replayFit(ctx, agent, beside), sending).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );

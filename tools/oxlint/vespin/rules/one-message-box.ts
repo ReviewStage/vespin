@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { moduleName } from "../shared/jsx.ts";
 import { BOX_BUILDERS, BOX_PARTS, isExemptFile } from "../shared/message-box-guard.ts";
 import { isSpecifierOf, repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
@@ -38,10 +39,7 @@ export const oneMessageBoxRule = defineRule({
             continue;
           }
           if (specifier.type !== "ImportSpecifier") continue;
-          const part =
-            specifier.imported.type === "Identifier"
-              ? specifier.imported.name
-              : String(specifier.imported.value);
+          const part = moduleName(specifier.imported);
           const from = BOX_PARTS.get(part);
           if (from === undefined || !isSpecifierOf(source, from)) continue;
           context.report({ node: specifier, messageId: "partOutsideBox", data: { part } });
