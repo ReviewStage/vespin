@@ -15,8 +15,8 @@ import {
   query,
   stream,
   toContract,
+  UNDECLARED_OUTPUT,
 } from "./index.js";
-import { UNDECLARED_OUTPUT } from "./operation.js";
 
 const noteSchema = Schema.Struct({ id: Schema.String, at: Schema.DateFromString });
 

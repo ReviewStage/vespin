@@ -25,6 +25,7 @@ export {
   type Operation,
   query,
   stream,
+  UNDECLARED_OUTPUT,
 } from "./operation.js";
 
 export {
