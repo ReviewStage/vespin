@@ -198,8 +198,17 @@ final class KeyboardDockView: ExpoView {
     barMoves = nil
     watchedBar = bar
     barMoves = bar?.observe(\.bounds, options: [.new]) { [weak self] _, _ in
-      MainActor.assumeIsolated { self?.roomScroll() }
+      MainActor.assumeIsolated {
+        self?.roomScroll()
+        self?.padDismissal()
+      }
     }
+    padDismissal()
+  }
+
+  private func padDismissal() {
+    let height = watchedBar?.bounds.height ?? 0
+    keyboardLayoutGuide.keyboardDismissPadding = max(0, height - safeAreaInsets.bottom)
   }
 
   private func roomScroll() {
@@ -244,6 +253,7 @@ final class KeyboardDockView: ExpoView {
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
     follow()
+    padDismissal()
   }
 
   private func standAsEdge() {
