@@ -19,7 +19,6 @@ import {
   Queue,
   Result,
   Schedule,
-  Schema,
   type Scope,
   Stream,
 } from "effect";
@@ -30,22 +29,14 @@ import { linkInstalledSkills } from "../cursor-skills.js";
 import { type CursorStore, cursorStore, restoredEntries } from "../cursor-store.js";
 import { type CursorTools, openCursorTools } from "../cursor-tools.js";
 import type { EventSink } from "../events.js";
-import {
-  type LaunchContext,
-  type LaunchOutcome,
-  runsOnHost,
-  toolEnvOf,
-  withheldExcept,
-} from "../launch.js";
+import { type LaunchOutcome, runsOnHost, toolEnvOf } from "../launch.js";
 import {
   awaitCancel,
   cancelUnanswered,
   controlLoop,
   detailOf,
   ended,
-  forwardLines,
   type Heard,
-  LOOP_SIGNAL,
   merged,
   monotonicMillis,
   type Outgoing,
@@ -66,9 +57,7 @@ import {
   type CursorModelSelection,
   checkoutOf,
   cursorFailureDetail,
-  INPUT_LINE,
-  type InputLine,
-  InputLineSchema,
+  type INPUT_LINE,
   PERMISSION_MODE,
   RUNNER_CONTROL,
   RUNNER_END,
@@ -80,21 +69,27 @@ import {
 } from "../protocol.js";
 import { RUNNER_SPAN } from "../trace.js";
 import { transcriptStore } from "../transcripts.js";
+import { handedValue, withheldExcept } from "./credentials.js";
 import {
   HARNESS_OPENING,
   type HarnessAdapter,
   type HarnessLaunch,
   type HarnessSession,
 } from "./harness-adapter.js";
+import {
+  forwardLines,
+  type LineOf,
+  LOOP_SIGNAL,
+  type MessageQueue,
+  messageQueue,
+  takeInputLine,
+} from "./input-queue.js";
 
 type AdaptedConfig = Omit<CursorConfig, "session" | "fork" | "rewindBefore">;
 
 interface SessionContext extends HarnessLaunch<AdaptedConfig> {
-  readonly lines: LaunchContext<AdaptedConfig>["lines"];
   readonly sink: Pick<EventSink, "emit">;
 }
-
-const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
 
 const SETTING_SOURCES = ["project"] as const;
 
@@ -188,13 +183,12 @@ interface CursorLaunch {
   readonly store: CursorStore;
   readonly session: string;
   state: LaunchState;
-  waiting: Outgoing[];
+  readonly queue: MessageQueue<Outgoing>;
   compactNext: Outgoing | undefined;
   queued: CursorRun | undefined;
   steering: number;
   settling: boolean;
   model: CursorModelSelection;
-  readonly accepted: Set<string>;
   open: boolean;
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
   opening: string | undefined;
@@ -238,23 +232,6 @@ function agentOptions(
     },
   };
 }
-
-const accepted = Effect.fn("agent-runner/cursor/accepted")(function* (
-  launch: CursorLaunch,
-  lines: readonly string[],
-  snapshot: CheckoutSnapshot | undefined,
-) {
-  for (const uuid of lines) {
-    if (launch.accepted.has(uuid)) continue;
-    launch.accepted.add(uuid);
-    const opening = uuid === lines[0] ? snapshot : undefined;
-    yield* launch.context.sink.emit({
-      type: RUNNER_EVENT.ACCEPTED,
-      uuid,
-      ...(opening === undefined ? undefined : { snapshot: opening }),
-    });
-  }
-});
 
 function hear(heard: Heard, message: SDKMessage, now: number) {
   heard.at = now;
@@ -369,7 +346,7 @@ const sendRun = Effect.fn("agent-runner/cursor/sendRun")(function* (
 
   if (!launch.open && launch.opening === undefined) launch.opening = snapshot?.commit;
   launch.open = true;
-  yield* accepted(launch, outgoing.lines, snapshot);
+  yield* launch.queue.accept(outgoing.lines, snapshot);
 
   const text = launch.store.instructionsDue(launch.session)
     ? withInstructions(launch.context.config.instructions, outgoing.text)
@@ -392,7 +369,7 @@ const startSummary = Effect.fn("agent-runner/cursor/startSummary")(function* (
   launch: CursorLaunch,
   outgoing: Outgoing,
 ) {
-  yield* accepted(launch, outgoing.lines, undefined);
+  yield* launch.queue.accept(outgoing.lines, undefined);
 
   if (!launch.store.conversed(launch.session)) return yield* turnOver(launch);
 
@@ -412,13 +389,13 @@ const steer = Effect.fn("agent-runner/cursor/steer")(function* (
   const steerRun = run.steer;
 
   if (steerRun === undefined) {
-    launch.waiting.push(outgoing);
+    launch.queue.hold(outgoing);
 
     return;
   }
 
   launch.steering += 1;
-  yield* accepted(launch, outgoing.lines, undefined);
+  yield* launch.queue.accept(outgoing.lines, undefined);
 
   yield* Effect.tryPromise(() => steerRun(outgoing.text)).pipe(
     Effect.option,
@@ -446,7 +423,7 @@ const cancel = Effect.fn("agent-runner/cursor/cancel")(function* (
 
 const takeMessage = Effect.fn("agent-runner/cursor/takeMessage")(function* (
   launch: CursorLaunch,
-  line: Extract<InputLine, { type: typeof INPUT_LINE.MESSAGE }>,
+  line: LineOf<typeof INPUT_LINE.MESSAGE>,
 ) {
   yield* launch.context.trace.taken;
   const outgoing = outgoingOf(line.uuid ?? randomUUID(), line.content);
@@ -466,7 +443,7 @@ const takeMessage = Effect.fn("agent-runner/cursor/takeMessage")(function* (
   }
 
   if (state.stopping || state.summary || outgoing.images.length > 0) {
-    launch.waiting.push(outgoing);
+    launch.queue.hold(outgoing);
 
     return undefined;
   }
@@ -476,16 +453,7 @@ const takeMessage = Effect.fn("agent-runner/cursor/takeMessage")(function* (
   return undefined;
 });
 
-const takeStop = Effect.fn("agent-runner/cursor/takeStop")(function* (
-  launch: CursorLaunch,
-  line: Extract<InputLine, { type: typeof INPUT_LINE.STOP }>,
-) {
-  if (line.launch !== undefined && line.launch !== launch.context.config.firstSequence) {
-    yield* Effect.logWarning("agent-runner: skipped a stop for another launch");
-
-    return undefined;
-  }
-
+const takeStop = Effect.fn("agent-runner/cursor/takeStop")(function* (launch: CursorLaunch) {
   const { state } = launch;
 
   if (state.kind !== LAUNCH_STATE.RUN) return ended(RUNNER_END.STOPPED);
@@ -495,53 +463,31 @@ const takeStop = Effect.fn("agent-runner/cursor/takeStop")(function* (
   return undefined;
 });
 
-const takeRetire = Effect.fn("agent-runner/cursor/takeRetire")(function* (launch: CursorLaunch) {
-  const { state } = launch;
-
-  if (state.kind === LAUNCH_STATE.IDLE && state.warm && launch.waiting.length === 0) {
-    return ended(RUNNER_END.IDLED);
-  }
-
-  yield* Effect.logWarning("agent-runner: skipped a retire for a launch at work");
-
-  return undefined;
-});
-
-const takeLine = Effect.fn("agent-runner/cursor/takeLine")(function* (
+const takeModel = Effect.fn("agent-runner/cursor/takeModel")(function* (
   launch: CursorLaunch,
-  text: string,
+  { selection }: LineOf<typeof INPUT_LINE.MODEL>,
 ) {
-  const line = decodeLine(text);
-
-  if (Option.isNone(line)) {
-    yield* Effect.logWarning("agent-runner: skipped a stdin line it could not read");
-
-    return undefined;
-  }
-
-  const value = line.value;
-
-  switch (value.type) {
-    case INPUT_LINE.MESSAGE:
-      return yield* takeMessage(launch, value);
-    case INPUT_LINE.STOP:
-      return yield* takeStop(launch, value);
-    case INPUT_LINE.RETIRE:
-      return yield* takeRetire(launch);
-    case INPUT_LINE.WARM:
-      return undefined;
-    case INPUT_LINE.APPROVAL:
-      yield* Effect.logWarning("agent-runner: skipped an approval, since Cursor asks none");
-
-      return undefined;
-    case INPUT_LINE.MODEL: {
-      if (value.selection !== undefined) launch.model = value.selection;
-      else yield* Effect.logWarning("agent-runner: skipped a model line naming no Cursor model");
-
-      return undefined;
-    }
-  }
+  if (selection !== undefined) launch.model = selection;
+  else yield* Effect.logWarning("agent-runner: skipped a model line naming no Cursor model");
 });
+
+function isWarm({ state }: CursorLaunch): boolean {
+  return state.kind === LAUNCH_STATE.IDLE && state.warm;
+}
+
+function takeLine(launch: CursorLaunch, text: string) {
+  return takeInputLine<LaunchOutcome, CursorFailed, Scope.Scope | CheckoutSnapshots>(text, {
+    firstSequence: launch.context.config.firstSequence,
+    message: (line) => takeMessage(launch, line),
+    stop: takeStop(launch),
+    retire: Effect.succeed(
+      isWarm(launch) && launch.queue.isEmpty() ? ended(RUNNER_END.IDLED) : undefined,
+    ),
+    warm: Effect.void,
+    approval: () => Effect.logWarning("agent-runner: skipped an approval, since Cursor asks none"),
+    model: (line) => takeModel(launch, line),
+  });
+}
 
 const settle = Effect.fn("agent-runner/cursor/settle")(function* (launch: CursorLaunch) {
   if (launch.steering > 0) {
@@ -561,10 +507,8 @@ const settle = Effect.fn("agent-runner/cursor/settle")(function* (launch: Cursor
     return undefined;
   }
 
-  if (launch.waiting.length > 0) {
-    const waiting = launch.waiting;
-    launch.waiting = [];
-    yield* sendRun(launch, waiting);
+  if (!launch.queue.isEmpty()) {
+    yield* sendRun(launch, launch.queue.takeAll());
 
     return undefined;
   }
@@ -616,8 +560,7 @@ const takeRunEnded = Effect.fn("agent-runner/cursor/takeRunEnded")(function* (
   );
 
   if (state.stopping) {
-    const waiting = launch.waiting;
-    launch.waiting = [];
+    const waiting = launch.queue.takeAll();
     launch.queued = undefined;
 
     if (waiting.length === 0) return ended(RUNNER_END.STOPPED);
@@ -645,7 +588,7 @@ const takeSteered = Effect.fn("agent-runner/cursor/takeSteered")(function* (
   const { outcome } = signal;
 
   if (outcome === undefined || outcome === STEER_OUTCOME.REVERT_TO_FOLLOWUP) {
-    launch.waiting.push(signal.outgoing);
+    launch.queue.hold(signal.outgoing);
   } else if (outcome !== STEER_OUTCOME.COMPLETE_DELIVERED && outcome.run !== undefined) {
     launch.queued = outcome.run;
   }
@@ -671,9 +614,7 @@ function takeSignal(
       return takeLine(launch, signal.text);
     case SIGNAL.INPUT_CLOSED: {
       const idle =
-        launch.state.kind === LAUNCH_STATE.IDLE &&
-        launch.waiting.length === 0 &&
-        launch.steering === 0;
+        launch.state.kind === LAUNCH_STATE.IDLE && launch.queue.isEmpty() && launch.steering === 0;
 
       return Effect.succeed(idle ? ended(RUNNER_END.INPUT_CLOSED) : undefined);
     }
@@ -797,13 +738,12 @@ const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
     store,
     session,
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
-    waiting: [],
+    queue: messageQueue(context.sink),
     compactNext: undefined,
     queued: undefined,
     steering: 0,
     settling: false,
     model: config.model,
-    accepted: new Set(),
     open: false,
     snapshot: (lineId) =>
       config.agentId === undefined
@@ -814,7 +754,7 @@ const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
     calls: [],
   };
 
-  yield* forwardLines(context, signals);
+  yield* forwardLines(context.lines, signals);
 
   return launch;
 });
@@ -824,7 +764,7 @@ const control = Effect.fn("agent-runner/cursor/control")(
     return yield* controlLoop({
       signals: launch.signals,
       config: launch.context.config,
-      warm: () => launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm,
+      warm: () => isWarm(launch),
       take: (signal: Signal) => takeSignal(launch, signal),
     });
   },
@@ -865,8 +805,7 @@ const runCursor = Effect.fn("agent-runner/runCursor")(function* (
 ) {
   const { config } = context;
   const onHost = runsOnHost(context.env);
-  const handed = context.env[RUNNER_ENV.CURSOR_API_KEY];
-  const apiKey = handed === undefined || handed === "" ? undefined : handed;
+  const apiKey = handedValue(context.env, RUNNER_ENV.CURSOR_API_KEY);
 
   if (!onHost && apiKey === undefined) {
     return ended(RUNNER_END.FAILED, NO_KEY);
@@ -887,7 +826,6 @@ const runCursor = Effect.fn("agent-runner/runCursor")(function* (
 const launchCursor = Effect.fn("agent-runner/launchCursor")(function* (
   launch: HarnessLaunch<AdaptedConfig>,
 ) {
-  const lines = yield* Queue.unbounded<string, Cause.Done>();
   const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
   const signals = yield* Queue.unbounded<Signal>();
 
@@ -895,14 +833,12 @@ const launchCursor = Effect.fn("agent-runner/launchCursor")(function* (
     emit: (message) => Effect.asVoid(Queue.offer(events, message)),
   };
 
-  const running = yield* runCursor({ ...launch, lines, sink }, signals).pipe(
+  const running = yield* runCursor({ ...launch, sink }, signals).pipe(
     Effect.tap(() => Queue.end(events)),
     Effect.forkScoped,
   );
 
   return {
-    send: (line) => Effect.asVoid(Queue.offer(lines, line)),
-    closeInput: Effect.asVoid(Queue.end(lines)),
     events: Stream.fromQueue(events),
     stop: (why) => Effect.asVoid(Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
     outcome: Fiber.join(running),

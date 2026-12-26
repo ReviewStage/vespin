@@ -176,7 +176,8 @@ function launch(
     const mcp = fakeMcpRoute(machine.silentTools === true);
     const cli = yield* fakeClaudeCode([]);
     const stdin = yield* Queue.unbounded<string, Cause.Done>();
-    const write = (line: CursorConfig | InputLine) => Queue.offer(stdin, JSON.stringify(line));
+    const writeText = (text: string) => Queue.offer(stdin, text);
+    const write = (line: CursorConfig | InputLine) => writeText(JSON.stringify(line));
 
     const run = yield* runAgent({ lines: Stream.fromQueue(stdin), env }).pipe(
       Effect.scoped,
@@ -201,6 +202,7 @@ function launch(
       release: cursor.release,
       mcp,
       write,
+      writeText,
       run,
     };
   });
@@ -430,4 +432,134 @@ it.effect(
         detail: "the agent's Grok Build store could not be kept at the service",
       });
     }),
+);
+
+function pictured(text: string, uuid: string): InputLine {
+  const source = { type: "base64", media_type: "image/png", data: `${text}-png` } as const;
+
+  return {
+    type: INPUT_LINE.MESSAGE,
+    uuid,
+    content: [
+      { type: "text", text },
+      { type: "image", source },
+    ],
+  };
+}
+
+function acceptedOf(events: readonly RunnerEvent[]) {
+  return messagesOf(events).flatMap((posted) =>
+    "type" in posted && posted.type === RUNNER_EVENT.ACCEPTED ? [posted.uuid] : [],
+  );
+}
+
+const HELD_RUN: FakeRun = { messages: RECORDED_TURN, held: true };
+
+it.effect("holds two pictured lines sent mid-turn, and sends both in order once it ends", () =>
+  Effect.gen(function* () {
+    const service = fakeService(LINE.THIRD);
+    const { cursor, until, release, write, run } = yield* launch([HELD_RUN, HELD_RUN], service);
+
+    yield* write(CONFIG);
+    yield* write(message("Read the README.", LINE.FIRST));
+    yield* until(({ sent }) => sent.length === 1);
+    yield* write(pictured("one", LINE.SECOND));
+    yield* write(pictured("two", LINE.THIRD));
+
+    for (let step = 0; step < 50; step += 1) yield* Effect.yieldNow;
+    assert.equal(cursor.sent.length, 1, "the lines wait on the turn");
+    release();
+    yield* until(({ sent }) => sent.length === 2);
+    release();
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    assert.deepEqual(cursor.steers, []);
+    assert.deepEqual(cursor.sent[1]?.message, {
+      text: "one\n\ntwo",
+      images: [
+        { data: "one-png", mimeType: "image/png" },
+        { data: "two-png", mimeType: "image/png" },
+      ],
+    });
+    assert.deepEqual(acceptedOf(service.applied), [LINE.FIRST, LINE.SECOND, LINE.THIRD]);
+  }),
+);
+
+it.effect("steers the running turn with a line of text, and accepts it once", () =>
+  Effect.gen(function* () {
+    const service = fakeService(LINE.SECOND);
+    const { cursor, until, release, write, run } = yield* launch([HELD_RUN], service);
+
+    yield* write(CONFIG);
+    yield* write(message("Read the README.", LINE.FIRST));
+    yield* until(({ sent }) => sent.length === 1);
+    yield* write(message("Only its title.", LINE.SECOND));
+    yield* until(({ steers }) => steers.length === 1);
+    release();
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    assert.deepEqual(cursor.steers, ["Only its title."]);
+    assert.equal(cursor.sent.length, 1);
+    assert.deepEqual(acceptedOf(service.applied), [LINE.FIRST, LINE.SECOND]);
+  }),
+);
+
+it.effect("skips a line it cannot read and a stop for another launch, and takes its own stop", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const { until, write, writeText, run } = yield* launch([HELD_RUN], service);
+
+    yield* write(CONFIG);
+    yield* write(message("Read the README.", LINE.FIRST));
+    yield* until(({ sent }) => sent.length === 1);
+    yield* writeText("not a line");
+    yield* write({ type: INPUT_LINE.STOP, launch: FIRST_SEQUENCE + 1 });
+
+    for (let step = 0; step < 50; step += 1) yield* Effect.yieldNow;
+    assert.equal(run.pollUnsafe(), undefined);
+    yield* write({ type: INPUT_LINE.STOP, launch: FIRST_SEQUENCE });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+    assert.deepEqual(messagesOf(service.applied).at(-1), {
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.STOPPED,
+    });
+  }),
+);
+
+it.effect("summarizes once the turn a compact line came in ends", () =>
+  Effect.gen(function* () {
+    const service = fakeService(RUNNER_EVENT.IDLE);
+    const { cursor, until, release, write, run } = yield* launch([HELD_RUN], service);
+
+    yield* write({ ...CONFIG, warm: true });
+    yield* write(message("Read the README.", LINE.FIRST));
+    yield* until(({ sent }) => sent.length === 1);
+    yield* write({ type: INPUT_LINE.MESSAGE, uuid: LINE.SECOND, content: [], compact: true });
+
+    for (let step = 0; step < 50; step += 1) yield* Effect.yieldNow;
+    assert.deepEqual(cursor.summaries, [], "the summary waits on the turn");
+    release();
+    yield* service.seen;
+    yield* write({ type: INPUT_LINE.RETIRE });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+    assert.equal(cursor.summaries.length, 1);
+    assert.deepEqual(acceptedOf(service.applied), [LINE.FIRST, LINE.SECOND]);
+  }),
+);
+
+it.effect("sends on the model a model line selects, and keeps it past one selecting none", () =>
+  Effect.gen(function* () {
+    const { cursor, write, run } = yield* launch([{ messages: RECORDED_TURN }], fakeService());
+    const selection = { id: "grok-4.7", params: [{ id: "reasoning_effort", value: "low" }] };
+
+    yield* write(CONFIG);
+    yield* write({ type: INPUT_LINE.MODEL, selection });
+    yield* write({ type: INPUT_LINE.MODEL, model: "unselected" });
+    yield* write(message("Read the README.", LINE.FIRST));
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    assert.deepEqual(cursor.sent[0]?.options.model, selection);
+  }),
 );

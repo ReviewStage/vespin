@@ -285,6 +285,31 @@ it.effect.each([
     }),
 );
 
+it.effect("applies the first of two answers to one ask, and skips the second", () =>
+  Effect.gen(function* () {
+    const service = fakeService([], BASH_ASK.requestId);
+    const { cli, write, run } = yield* launch(ASKED_STOPPED_TURN, service);
+    const { requestId } = BASH_ASK;
+    yield* write(ASK_CONFIG);
+    yield* write(FIRST_MESSAGE);
+    yield* service.seen;
+    yield* write({ type: INPUT_LINE.APPROVAL, requestId, decision: APPROVAL_DECISION.ALLOW });
+    yield* write({ type: INPUT_LINE.APPROVAL, requestId, decision: APPROVAL_DECISION.DENY });
+    yield* write({ type: INPUT_LINE.STOP });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+    assert.deepEqual(cli.permissions, [{ behavior: "allow", updatedInput: BASH_ASK.input }]);
+    assert.deepEqual(asks(service.applied).slice(1), [
+      {
+        type: RUNNER_EVENT.APPROVAL_RESOLVED,
+        requestId,
+        decision: APPROVAL_DECISION.ALLOW,
+        by: APPROVAL_BY.MEMBER,
+      },
+    ]);
+  }),
+);
+
 it.effect("denies a call waiting on the member when Vespin's stop withdraws its ask", () =>
   Effect.gen(function* () {
     const service = fakeService([], BASH_ASK.requestId);
