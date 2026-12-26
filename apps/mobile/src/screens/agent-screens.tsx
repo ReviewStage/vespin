@@ -81,6 +81,7 @@ import {
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { StopAgentsWords } from "@repo/features/tasks-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
@@ -248,6 +249,7 @@ import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
+import { recordSurfaceOpen } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -314,7 +316,7 @@ function keptMembersHeld(
 const TRANSCRIPT_OPEN = {
   family: SURFACE_FAMILY.TRANSCRIPTS,
   kind: SURFACE_KIND.TRANSCRIPT,
-  switched: false,
+  sync: SYNC_FAMILY.TRANSCRIPTS.switch,
 } as const;
 
 const UNLISTED_AGENT = "Agent";
@@ -904,6 +906,7 @@ const AgentConversation = memo(function AgentConversation({
     timesTranscript
       ? { newest: transcript?.word?.caughtUp === true, rows: transcript?.messages.length ?? 0 }
       : undefined,
+    recordSurfaceOpen,
   );
 
   const transcriptDrawn = useCallback(() => {
