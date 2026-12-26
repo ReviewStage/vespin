@@ -25,14 +25,11 @@ import type { ComponentProps, ReactNode } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { PICTURE } from "./fixture-pictures";
 
 const ignore = () => undefined;
 
 const LIMIT = 4000;
-
-const PICTURE = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#7aa7f4"/><stop offset="1" stop-color="#3d5ac8"/></linearGradient></defs><rect width="64" height="48" fill="url(#g)"/><path d="M0 40l18-14 12 10 14-12 20 16v8H0z" fill="#fff8"/></svg>',
-)}`;
 
 function Tools(): React.JSX.Element {
   return (

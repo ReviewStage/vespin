@@ -25,13 +25,12 @@ const recordingApp = (
   getVersion: () => "0.0.0-test",
 });
 
-test("the account override is read in a development run and never in a packaged one", () => {
-  const steps: string[] = [];
-
-  const development = bootstrapDesktop({
-    app: recordingApp(steps),
+const boot = (
+  options: Pick<Parameters<typeof bootstrapDesktop>[0], "app" | "environment"> &
+    Partial<Parameters<typeof bootstrapDesktop>[0]>,
+) =>
+  bootstrapDesktop({
     argv: [],
-    environment: { APP_ACCOUNT_BASE_URL: "https://example.invalid/api/auth" },
     resourceDirectory: "/tmp/resources",
     report: () => undefined,
     openExternal: async () => undefined,
@@ -40,25 +39,25 @@ test("the account override is read in a development run and never in a packaged 
     initializeCrashReporting: () => undefined,
     appLinks: appLinkInbox(),
     flavor: appFlavorOf(false),
+    ...options,
+  });
+
+test("the account override is read in a development run and never in a packaged one", () => {
+  const steps: string[] = [];
+
+  const development = boot({
+    app: recordingApp(steps),
+    environment: { APP_ACCOUNT_BASE_URL: "https://example.invalid/api/auth" },
   });
 
   assert.equal(development.hostedServiceBaseUrl, "https://example.invalid");
 
-  const packaged = bootstrapDesktop({
+  const packaged = boot({
     app: recordingApp(steps, true),
-    argv: [],
     environment: {
       APP_ACCOUNT_BASE_URL: "http://127.0.0.1:4317/api/auth",
       APP_STATE_ROOT: "/tmp/elsewhere",
     },
-    resourceDirectory: "/tmp/resources",
-    report: () => undefined,
-    openExternal: async () => undefined,
-    quit: () => undefined,
-    showMenuBar: () => undefined,
-    initializeCrashReporting: () => undefined,
-    appLinks: appLinkInbox(),
-    flavor: appFlavorOf(false),
   });
 
   assert.equal(packaged.hostedServiceBaseUrl, "https://vespin.dev");
@@ -69,19 +68,12 @@ test("the account override is read in a development run and never in a packaged 
 test("a packaged Preview reaches its baked address and reports as preview, whatever the environment says", () => {
   const reported: SentryEnvironment[] = [];
 
-  const preview = bootstrapDesktop({
+  const preview = boot({
     app: recordingApp([], true),
-    argv: [],
     environment: { APP_ACCOUNT_BASE_URL: "http://127.0.0.1:4317/api/auth" },
-    resourceDirectory: "/tmp/resources",
-    report: () => undefined,
-    openExternal: async () => undefined,
-    quit: () => undefined,
-    showMenuBar: () => undefined,
     initializeCrashReporting: (_runMode, environment) => {
       reported.push(environment);
     },
-    appLinks: appLinkInbox(),
     flavor: {
       ...appFlavorOf(false),
       flavor: APP_FLAVOR.PREVIEW,
@@ -104,20 +96,13 @@ test("a fixture named for a profile opens it and carries the demo scenario to th
   const reported: string[] = [];
 
   const launchOf = (argv: readonly string[], environment: NodeJS.ProcessEnv = {}) =>
-    bootstrapDesktop({
+    boot({
       app: recordingApp([]),
       argv,
       environment,
-      resourceDirectory: "/tmp/resources",
       report: (line) => {
         reported.push(line);
       },
-      openExternal: async () => undefined,
-      quit: () => undefined,
-      showMenuBar: () => undefined,
-      initializeCrashReporting: () => undefined,
-      appLinks: appLinkInbox(),
-      flavor: appFlavorOf(false),
     }).launch;
 
   expect(launchOf(["--fixture", "lived-in", "--scenario", "tip-clips"])).toMatchObject({

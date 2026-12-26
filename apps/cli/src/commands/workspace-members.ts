@@ -1,5 +1,4 @@
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import {
   INVITATION_ROLE,
@@ -8,7 +7,8 @@ import {
 import { ASSIGNABLE_ROLE, WORKSPACE_BOUNDS } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns, confirmOrYes } from "../output.js";
+import { yesFlag } from "../flags.js";
+import { answer, columns, confirmOrYes, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
@@ -70,15 +70,14 @@ export const namedMember = (workspaceId: string, named: string) =>
       return { userId: member.userId, name: member.name, email: member.email, role: member.role };
     }
 
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: [
+    return yield* usage(
+      [
         `${named} names no member of the workspace by account id or email. Its members:`,
         ...columns(members.map((one) => [one.userId, one.role, `${one.name} <${one.email}>`])).map(
           (line) => `  ${line}`,
         ),
       ].join("\n"),
-    });
+    );
   });
 
 function membersAnswer(
@@ -186,11 +185,7 @@ export const workspaceRemoveCommand = Command.make(
   "remove",
   {
     member: memberArgument,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Remove without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Remove"),
   },
   ({ member: named, yes }) =>
     Effect.gen(function* () {

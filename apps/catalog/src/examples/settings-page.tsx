@@ -14,7 +14,6 @@ import {
   SettingsPageColumn,
   SettingsRow,
   SettingsSection,
-  Switch,
   TOOLBAR_LOOK,
   type ToolbarLook,
 } from "@repo/ui";
@@ -24,23 +23,9 @@ import {
   DATA_TABLE_MIN_WIDTH,
   DataTable,
 } from "@repo/ui/data-table";
-import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-function HeldSwitch({ label, describedBy }: { label: string; describedBy: string | undefined }) {
-  const [on, setOn] = useState(true);
-
-  return <Switch checked={on} label={label} describedBy={describedBy} onChange={setOn} />;
-}
-
-function SwitchRow({ label, description }: { label: string; description?: string }) {
-  return (
-    <SettingsRow label={label} description={description}>
-      {(control) => <HeldSwitch label={label} describedBy={control["aria-describedby"]} />}
-    </SettingsRow>
-  );
-}
+import { SwitchRow } from "./held-switch";
 
 function Page({ title, look }: { title: string; look?: ToolbarLook }): React.JSX.Element {
   return (

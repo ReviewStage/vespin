@@ -16,16 +16,13 @@ import {
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { PHONE_ICON } from "./fixture-pictures";
 
 const MENTIONS: readonly ComboboxOption[] = [
   { id: "readme", label: "README.md", icon: <DocumentIcon />, detail: "docs" },
   { id: "src", label: "src/", icon: <FolderIcon />, detail: "packages/ui" },
   { id: "files", label: "Files and folders", icon: <FolderIcon />, detail: "2 files", opens: true },
 ];
-
-const PHONE_ICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="a" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#1d6fe0"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="13" fill="url(#a)"/><rect x="22" y="12" width="20" height="40" rx="5" fill="#0b0d12"/><rect x="24" y="15" width="16" height="34" rx="3" fill="#e8f2ff"/></svg>',
-)}`;
 
 const NOTES_ICON = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="13" fill="#fff" stroke="#d8d8d8"/><path d="M4 17a13 13 0 0 1 13-13h30a13 13 0 0 1 13 13v5H4z" fill="#f7c948"/><rect x="12" y="32" width="40" height="3" rx="1.5" fill="#c9c9c9"/><rect x="12" y="42" width="30" height="3" rx="1.5" fill="#c9c9c9"/></svg>',

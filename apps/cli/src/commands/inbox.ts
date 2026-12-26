@@ -26,7 +26,7 @@ import { countWords, TERM } from "@repo/features/words";
 import { Clock, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { agentArgument } from "../flags.js";
-import { answer, CommandFailed, readInput } from "../output.js";
+import { answer, CommandFailed, readInput, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
@@ -317,7 +317,7 @@ const answerCommand = Command.make(
       const made = cliInboxAnswer(asking, { words, input: given });
 
       if ("refusal" in made) {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: made.refusal });
+        return yield* usage(made.refusal);
       }
 
       const sent = yield* askService(
@@ -360,7 +360,7 @@ const replyCommand = Command.make(
       const text = (yield* readInput(input)).trim();
 
       if (text === "") {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: "The message is empty." });
+        return yield* usage("The message is empty.");
       }
 
       const { hosted } = yield* session;
@@ -488,17 +488,14 @@ const remindCommand = Command.make(
   ({ thread, when, clear }) =>
     Effect.gen(function* () {
       if (clear === when.length > 0) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "Name when it comes back, or --clear to end its reminder.",
-        });
+        return yield* usage("Name when it comes back, or --clear to end its reminder.");
       }
 
       const now = yield* Clock.currentTimeMillis;
       const remind = clear ? { at: null } : cliRemindAt(when.join(" "), now, readerZone());
 
       if ("refusal" in remind) {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: remind.refusal });
+        return yield* usage(remind.refusal);
       }
 
       const { hosted } = yield* session;
@@ -548,7 +545,7 @@ const startCommand = Command.make(
       const text = (yield* readInput(input)).trim();
 
       if (text === "") {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: "The message is empty." });
+        return yield* usage("The message is empty.");
       }
 
       const { hosted } = yield* session;

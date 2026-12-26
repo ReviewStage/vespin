@@ -4,8 +4,8 @@ import { tasksOpenedLine } from "@repo/features/tasks-model";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { Effect } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
-import { agentArgument } from "../flags.js";
+import { Argument, Command } from "effect/cli";
+import { agentArgument, yesFlag } from "../flags.js";
 import { answer, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
 
@@ -73,11 +73,7 @@ export const deleteCommand = Command.make(
   "delete",
   {
     agent: agentArgument,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Delete"),
   },
   ({ agent: id, yes }) =>
     Effect.gen(function* () {

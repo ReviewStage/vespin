@@ -18,10 +18,7 @@ import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-const ICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="a" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#1d6fe0"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="13" fill="url(#a)"/><rect x="22" y="12" width="20" height="40" rx="5" fill="#0b0d12"/><rect x="24" y="15" width="16" height="34" rx="3" fill="#e8f2ff"/></svg>',
-)}`;
+import { PHONE_ICON } from "./fixture-pictures";
 
 const PHONE = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="236" height="512" viewBox="0 0 118 256"><rect width="118" height="256" rx="16" fill="#111"/><rect x="5" y="5" width="108" height="246" rx="12" fill="#f4f6fa"/><rect x="16" y="60" width="86" height="14" rx="3" fill="#fff" stroke="#cfd5df"/><rect x="16" y="82" width="86" height="14" rx="3" fill="#fff" stroke="#cfd5df"/><rect x="30" y="112" width="58" height="18" rx="6" fill="#1d6fe0"/></svg>',
@@ -40,7 +37,7 @@ function appCard(inUse: boolean): React.JSX.Element {
     <MacAppCard
       name="Simulator"
       bundleId="com.apple.iphonesimulator"
-      iconSrc={ICON}
+      iconSrc={PHONE_ICON}
       inUse={inUse}
       machine={MACHINE_CHIP}
       alwaysAllowed
@@ -78,7 +75,7 @@ function pointerAt(x: number, y: number) {
 const MORE_APPS = ["Notes", "Calculator", "Maps", "Music", "Preview"].map((name) => ({
   id: name,
   name,
-  iconSrc: ICON,
+  iconSrc: PHONE_ICON,
 }));
 
 function MacApps(): React.JSX.Element {
@@ -86,9 +83,9 @@ function MacApps(): React.JSX.Element {
     <>
       <CatalogSection id="app-icon-seats" title="An app's icon at each seat, and none to draw">
         <Inline>
-          <AppIcon src={ICON} size={APP_ICON_SIZE.LINE} />
-          <AppIcon src={ICON} size={APP_ICON_SIZE.LEAD} />
-          <AppIcon src={ICON} size={APP_ICON_SIZE.CARD} />
+          <AppIcon src={PHONE_ICON} size={APP_ICON_SIZE.LINE} />
+          <AppIcon src={PHONE_ICON} size={APP_ICON_SIZE.LEAD} />
+          <AppIcon src={PHONE_ICON} size={APP_ICON_SIZE.CARD} />
           <AppIcon size={APP_ICON_SIZE.LEAD} />
           <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
             Line, lead, card, and an app with no icon
@@ -111,7 +108,7 @@ function MacApps(): React.JSX.Element {
               {
                 id: "Simulator",
                 name: "Simulator",
-                iconSrc: ICON,
+                iconSrc: PHONE_ICON,
                 window: { ...ready(PHONE, 236, 512), pointer: pointerAt(0.5, 0.47) },
               },
             ]}
@@ -124,7 +121,7 @@ function MacApps(): React.JSX.Element {
                 name: "Xcode",
                 window: { ...ready(EDITOR, 640, 400), pointer: pointerAt(0.97, 0.95) },
               },
-              { id: "Simulator", name: "Simulator", iconSrc: ICON },
+              { id: "Simulator", name: "Simulator", iconSrc: PHONE_ICON },
               { id: "Safari", name: "Safari" },
             ]}
             using="Simulator"
@@ -132,7 +129,7 @@ function MacApps(): React.JSX.Element {
           <Stack
             apps={[
               { id: "Xcode", name: "Xcode", window: ready(EDITOR, 640, 400) },
-              { id: "Simulator", name: "Simulator", iconSrc: ICON },
+              { id: "Simulator", name: "Simulator", iconSrc: PHONE_ICON },
               ...MORE_APPS,
             ]}
             using="Xcode"
@@ -142,7 +139,7 @@ function MacApps(): React.JSX.Element {
               {
                 id: "Simulator",
                 name: "Simulator",
-                iconSrc: ICON,
+                iconSrc: PHONE_ICON,
                 window: { state: { kind: PICTURE_STATE.READING }, width: 236, height: 512 },
               },
             ]}
@@ -152,7 +149,7 @@ function MacApps(): React.JSX.Element {
               {
                 id: "Simulator",
                 name: "Simulator",
-                iconSrc: ICON,
+                iconSrc: PHONE_ICON,
                 window: {
                   state: {
                     kind: PICTURE_STATE.FAILED,
@@ -172,7 +169,7 @@ function MacApps(): React.JSX.Element {
           Check the build in{" "}
           <InlineRef
             look={INLINE_REF_LOOK.PILL}
-            glyph={<AppIcon src={ICON} />}
+            glyph={<AppIcon src={PHONE_ICON} />}
             kind="app"
             label="Simulator"
             card={appCard(false)}
@@ -185,7 +182,7 @@ function MacApps(): React.JSX.Element {
               {
                 id: "Simulator",
                 name: "Simulator",
-                iconSrc: ICON,
+                iconSrc: PHONE_ICON,
                 window: ready(PHONE, 236, 512),
                 card: appCard(true),
               },
@@ -199,7 +196,7 @@ function MacApps(): React.JSX.Element {
         <Inline>
           <AppStackPill
             apps={[
-              { id: "Simulator", name: "Simulator", iconSrc: ICON },
+              { id: "Simulator", name: "Simulator", iconSrc: PHONE_ICON },
               { id: "Xcode", name: "Xcode" },
               { id: "Safari", name: "Safari" },
             ]}
@@ -208,7 +205,7 @@ function MacApps(): React.JSX.Element {
           />
           <AppStackPill
             apps={[
-              { id: "Simulator", name: "Simulator", iconSrc: ICON },
+              { id: "Simulator", name: "Simulator", iconSrc: PHONE_ICON },
               { id: "Xcode", name: "Xcode" },
               { id: "Safari", name: "Safari" },
             ]}

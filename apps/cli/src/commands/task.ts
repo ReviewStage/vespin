@@ -9,11 +9,9 @@ import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   TASK_BLOCK_CHANGE,
   TASK_BLOCK_RELATION,
-  TASK_FILE_REFUSAL,
   TASK_PRIORITY_ORDER,
   TASK_RELATION_KIND,
   TASK_STATUS_ORDER,
-  TASK_TREE_ENTRY,
   type Task,
   type TaskFollowersAnswer,
   type TaskPullRequestLine,
@@ -24,11 +22,18 @@ import { taskKey } from "@repo/features/workspace-key";
 import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { fileRefused } from "../file-refusal.js";
-import { taskArgument } from "../flags.js";
+import {
+  commitFlag,
+  fileAnswer,
+  filePathArgument,
+  folderAnswer,
+  folderPathArgument,
+  recursiveFlag,
+} from "../file-refusal.js";
+import { taskArgument, yesFlag } from "../flags.js";
 import { originRepository } from "../git.js";
 import { memberNamed } from "../members.js";
-import { answer, CommandFailed, columns, confirmOrYes, note, readInput } from "../output.js";
+import { answer, CommandFailed, columns, confirmOrYes, readInput, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId, signedInMemberId } from "../tasks.js";
 import { resolveWorkspace } from "../workspace.js";
@@ -91,10 +96,7 @@ const searchWordsFilterOf = Effect.fnUntraced(function* (asked: Option.Option<st
   const words = taskSearchWordsOf(asked.value);
 
   if (words === undefined) {
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: "Give --words a word to look for, or leave it out to list every task.",
-    });
+    return yield* usage("Give --words a word to look for, or leave it out to list every task.");
   }
 
   return words;
@@ -108,10 +110,9 @@ const managerFilterOf = Effect.fnUntraced(function* (named: Option.Option<string
 
   if (isWireUuid(asked)) return asked;
 
-  return yield* new CommandFailed({
-    exit: CLI_EXIT.USAGE,
-    message: `--manager ${named.value} names no Manager; name one by its id, as vespin manager list prints it, or none.`,
-  });
+  return yield* usage(
+    `--manager ${named.value} names no Manager; name one by its id, as vespin manager list prints it, or none.`,
+  );
 });
 
 const listCommand = Command.make(
@@ -304,10 +305,7 @@ const createCommand = Command.make(
       const promptSource = Option.getOrUndefined(prompt);
 
       if (fileSource === "-" && promptSource === "-") {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "Only one of -F and --prompt may read stdin.",
-        });
+        return yield* usage("Only one of -F and --prompt may read stdin.");
       }
 
       const descriptionText = fileSource === undefined ? undefined : yield* readInput(fileSource);
@@ -315,11 +313,9 @@ const createCommand = Command.make(
       const starting = start || promptText !== undefined;
 
       if (starting && descriptionText === undefined && promptText === undefined) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message:
-            "An agent needs something to work from: give the task a description with -F, or the agent a prompt with --prompt.",
-        });
+        return yield* usage(
+          "An agent needs something to work from: give the task a description with -F, or the agent a prompt with --prompt.",
+        );
       }
 
       const repository = Option.isSome(repo) ? repo.value : yield* originRepository;
@@ -461,11 +457,9 @@ const updateCommand = Command.make(
         [status, priority, assignee, name, parent, section].every(Option.isNone) &&
         !blocksAsked
       ) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message:
-            "Name a change: --status, --priority, --assignee, --name, --parent, --blocked-by, --blocks, their --remove- forms, or --section.",
-        });
+        return yield* usage(
+          "Name a change: --status, --priority, --assignee, --name, --parent, --blocked-by, --blocks, their --remove- forms, or --section.",
+        );
       }
 
       const id = yield* resolveTaskId(task);
@@ -572,11 +566,7 @@ const deleteCommand = Command.make(
   "delete",
   {
     task: taskArgument,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Delete"),
   },
   ({ task, yes }) =>
     Effect.gen(function* () {
@@ -654,19 +644,15 @@ const relateCommand = Command.make(
       const [asked, ...others] = named;
 
       if (asked === undefined || others.length > 0) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "Name one relation: --blocked-by, --blocks, --sub-task, or --parent.",
-        });
+        return yield* usage("Name one relation: --blocked-by, --blocks, --sub-task, or --parent.");
       }
 
       const fromKind = Option.getOrElse(from, () => INVERSE_RELATION_KIND[asked.to]);
 
       if (fromKind === asked.to) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `--from names the kind it stands in now, so it is another than ${asked.to}.`,
-        });
+        return yield* usage(
+          `--from names the kind it stands in now, so it is another than ${asked.to}.`,
+        );
       }
 
       const id = yield* resolveTaskId(task);
@@ -846,20 +832,11 @@ const unfollowCommand = Command.make(
   ]),
 );
 
-const commitFlag = Flag.String("commit").pipe(
-  Flag.withDescription(
-    "Read at this commit, by its full SHA, rather than the default branch's head",
-  ),
-  Flag.optional,
-);
-
 const catCommand = Command.make(
   "cat",
   {
     task: taskArgument,
-    path: Argument.String("path").pipe(
-      Argument.withDescription("The file's path from the repository's root"),
-    ),
+    path: filePathArgument,
     commit: commitFlag,
   },
   ({ task, path, commit }) =>
@@ -876,10 +853,7 @@ const catCommand = Command.make(
         ...(Option.isSome(commit) ? { ref: commit.value } : undefined),
       });
 
-      if ("refusal" in read) return yield* fileRefused(read);
-
-      if (!("text" in read)) return yield* fileRefused({ refusal: TASK_FILE_REFUSAL.NOT_TEXT });
-      yield* answer({ json: read.text, lines: [read.text.text], ids: [read.text.path] });
+      yield* fileAnswer(read);
     }),
 ).pipe(
   Command.withDescription(
@@ -901,17 +875,8 @@ const lsCommand = Command.make(
   "ls",
   {
     task: taskArgument,
-    path: Argument.String("path").pipe(
-      Argument.withDescription(
-        "The folder's path from the repository's root; the root where left out",
-      ),
-      Argument.optional,
-    ),
-    recursive: Flag.Boolean("recursive").pipe(
-      Flag.withAlias("r"),
-      Flag.withDefault(false),
-      Flag.withDescription("List everything under the folder, each by its path from it"),
-    ),
+    path: folderPathArgument,
+    recursive: recursiveFlag,
   },
   ({ task, path, recursive }) =>
     Effect.gen(function* () {
@@ -924,15 +889,7 @@ const lsCommand = Command.make(
         ...(recursive ? { recursive: TASK_FILE_QUERY_FLAG } : undefined),
       });
 
-      if ("refusal" in listed) return yield* fileRefused(listed);
-      const { folder } = listed;
-
-      const names = folder.entries.map((entry) =>
-        entry.kind === TASK_TREE_ENTRY.FOLDER ? `${entry.name}/` : entry.name,
-      );
-
-      if (folder.truncated) yield* note("The folder holds more entries than one listing carries.");
-      yield* answer({ json: folder, lines: names, ids: names });
+      yield* folderAnswer(listed);
     }),
 ).pipe(
   Command.withDescription(

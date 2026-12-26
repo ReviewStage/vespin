@@ -6,7 +6,7 @@ import { FORWARD_PORT } from "@repo/features/sandbox-tunnel-wire";
 import { Duration, Effect, Option, Schedule } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { agentArgument } from "../flags.js";
-import { answer, CommandFailed, note } from "../output.js";
+import { answer, CommandFailed, note, usage } from "../output.js";
 import { askService, session } from "../session.js";
 
 const LOOK_EVERY = Duration.seconds(3);
@@ -62,20 +62,14 @@ export const forwardCommand = Command.make(
   ({ agent: id, ports, local }) =>
     Effect.gen(function* () {
       if (Option.isSome(local) && ports.length !== 1) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "--local serves one port: name exactly one with it.",
-        });
+        return yield* usage("--local serves one port: name exactly one with it.");
       }
 
       const { origin, credential, hosted } = yield* session;
       const socketOrigin = webSocketOrigin(origin);
 
       if (socketOrigin === undefined) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${origin} is not an address a tunnel can open on.`,
-        });
+        return yield* usage(`${origin} is not an address a tunnel can open on.`);
       }
 
       const listed = yield* askService(hosted.agentPorts.list, { id });

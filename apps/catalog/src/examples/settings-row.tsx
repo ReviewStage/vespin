@@ -31,7 +31,6 @@ import {
   SettingsLinkRow,
   SettingsRow,
   SettingsRowActSlot,
-  type SettingsRowControl,
   SettingsRowControlHold,
   SettingsRowMark,
   SettingsRowStateLine,
@@ -40,7 +39,6 @@ import {
   SettingsSection,
   Shortcut,
   Stack,
-  Switch,
   TEXT_ELEMENT,
   TEXT_FIELD_SIZE,
   TEXT_FIELD_TYPE,
@@ -55,23 +53,10 @@ import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { HeldSwitch } from "./held-switch";
 
 const NOTE =
   "Migrations are generated with pnpm db:generate and checked in beside the change that needs them, never written by hand, so every branch's database can be rebuilt from its own history, and a reviewer reads the schema change beside the code.";
-
-function HeldSwitch({ label, control }: { label: string; control: SettingsRowControl }) {
-  const [on, setOn] = useState(true);
-
-  return (
-    <Switch
-      checked={on}
-      label={label}
-      describedBy={control["aria-describedby"]}
-      aria-invalid={control["aria-invalid"]}
-      onChange={setOn}
-    />
-  );
-}
 
 function Rows(): React.JSX.Element {
   return (
