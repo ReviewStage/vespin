@@ -1,29 +1,18 @@
-import {
-  accessibilityIdentifier,
-  foregroundStyle,
-  frame,
-  padding,
-} from "@expo/ui/swift-ui/modifiers";
-import { AskRows, useAskRowPadding } from "./ask-card.js";
-import { font } from "./font.js";
-import { Text } from "./text.js";
+import { AskRowList, useAskRowStyle } from "./ask-rows.js";
+import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { ROLE_SIZE } from "./tokens/type.js";
 
 const NEWER_ASK_ID = "newer-ask";
 
 function NewerAskRow({ words }: { readonly words: string }) {
   const colors = useColors();
+  const row = useAskRowStyle();
 
   return (
     <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-        foregroundStyle(colors.TEXT_MUTED),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        padding(useAskRowPadding()),
-        accessibilityIdentifier(NEWER_ASK_ID),
-      ]}
+      testID={NEWER_ASK_ID}
+      style={[row, { fontSize: ROLE_SIZE.ROW_TITLE, color: colors.TEXT_MUTED }]}
     >
       {words}
     </Text>
@@ -32,8 +21,8 @@ function NewerAskRow({ words }: { readonly words: string }) {
 
 export function NewerAskCard({ words }: { readonly words: string }) {
   return (
-    <AskRows marked={false} carded>
+    <AskRowList marked={false} carded>
       {[<NewerAskRow key="words" words={words} />]}
-    </AskRows>
+    </AskRowList>
   );
 }

@@ -56,7 +56,7 @@ export function cardLook(colors: BrandColors, surface?: CardSurface): readonly M
   ];
 }
 
-export function useCardLook(): readonly ModifierConfig[] {
+function useCardLook(): readonly ModifierConfig[] {
   const colors = useColors();
   const surface = useContext(CardSurfaceContext);
 

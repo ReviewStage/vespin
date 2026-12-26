@@ -66,3 +66,13 @@ export function HostedViews({ children, ...props }: RNHostViewProps) {
     </RNHostView>
   );
 }
+
+export function HostedCard({ children }: { readonly children: ReactNode }) {
+  if (children === undefined || children === null) return null;
+
+  return (
+    <HostedViews matchContents={{ vertical: true }}>
+      <View>{children}</View>
+    </HostedViews>
+  );
+}

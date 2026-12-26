@@ -1,11 +1,3 @@
-import { HStack, Image, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
-import {
-  accessibilityHidden,
-  accessibilityLabel,
-  accessibilityValue,
-  buttonStyle,
-  foregroundStyle,
-} from "@expo/ui/swift-ui/modifiers";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { stepsTallyWords, unpickedAskWords } from "@repo/features/inbox-ask-words";
 import {
@@ -35,25 +27,33 @@ import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
 import { storedTitle } from "@repo/features/plain-words";
 import { Predicate } from "effect";
 import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import {
-  ANSWER_FIELD,
-  type AnswerField,
-  type AnswerFieldKind,
-  AnswerFields,
-  StepList,
-} from "./ask-card.js";
+import { ANSWER_FIELD, type AnswerField, type AnswerFieldKind } from "./ask-card.js";
+import { AnsweredFields, StepList } from "./ask-rows.js";
 import { CHOICE_LIST_LOOK, type Choice, ChoiceList, type ChoiceListLook } from "./choice-list.js";
 import { CHOICE_MEDIA, type ChoiceMedia } from "./choice-media.js";
-import { font } from "./font.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { GLYPH } from "./glyph.js";
+import { NativeGlyph } from "./native-glyph.js";
+import { NativeText as Text } from "./native-text.js";
 import type { PictureRef } from "./picture-source.js";
+import { Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
-import { Text } from "./text.js";
 import type { ThreadMessage } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { ROLE_SIZE } from "./tokens/type.js";
+
+const styles = StyleSheet.create({
+  folded: { gap: SPACE.S2 },
+  fold: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: GLYPH_GAP.COMPACT,
+  },
+  foldWords: { flexShrink: 1, fontSize: ROLE_SIZE.TIME },
+});
 
 const FIELD_KIND = {
   [INBOX_FIELD.TEXT]: ANSWER_FIELD.TEXT,
@@ -175,31 +175,23 @@ function FoldedAskCard({
   const glyph = useScaledSize(MARK_SIZE.SMALL_GLYPH);
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
-      <SwiftUIButton
+    <View style={styles.folded}>
+      <Press
         onPress={() => setOpen((was) => !was)}
-        modifiers={[
-          buttonStyle("plain"),
-          accessibilityLabel(label),
-          accessibilityValue(open ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED),
-        ]}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityValue={{ text: open ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED }}
+        style={styles.fold}
       >
-        <HStack alignment="center" spacing={GLYPH_GAP.COMPACT}>
-          <Image
-            {...glyphImage(open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
-            size={glyph}
-            color={colors.TEXT_MUTED}
-            modifiers={[accessibilityHidden()]}
-          />
-          <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-          >
-            {label}
-          </Text>
-        </HStack>
-      </SwiftUIButton>
+        <NativeGlyph
+          glyph={open ? GLYPH.UNFOLDED : GLYPH.FOLDED}
+          size={glyph}
+          color={colors.TEXT_MUTED}
+        />
+        <Text style={[styles.foldWords, { color: colors.TEXT_MUTED }]}>{label}</Text>
+      </Press>
       {open ? children : null}
-    </VStack>
+    </View>
   );
 }
 
@@ -254,7 +246,7 @@ function SettledAskBody({
 
   if (ask.type === INBOX_ASK.SETUP || ask.fields === undefined) return null;
 
-  return <AnswerFields fields={cardFields(ask.fields, draft)} />;
+  return <AnsweredFields fields={cardFields(ask.fields, draft)} />;
 }
 
 export function SettledAskCard({

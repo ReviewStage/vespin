@@ -24,10 +24,11 @@ export {
   AskActs,
   HeadedAsk,
   OpenAskCard,
-  StepList,
 } from "./ask-card.js";
 
 export { AskNote } from "./ask-note.js";
+
+export { StepList } from "./ask-rows.js";
 
 export {
   ConfirmAsk,
@@ -327,6 +328,8 @@ export {
 export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
+
+export { HostedCard } from "./hosted-views.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
