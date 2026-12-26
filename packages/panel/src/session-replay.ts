@@ -110,10 +110,7 @@ const SESSION_REPLAY_PRIVACY = {
 
 declare global {
   interface Window {
-    _POSTHOG_REMOTE_CONFIG?: Record<
-      string,
-      { config: { sessionRecording: object; hasFeatureFlags: boolean } }
-    >;
+    _POSTHOG_REMOTE_CONFIG?: Record<string, { config: { sessionRecording: object } }>;
   }
 }
 
@@ -143,6 +140,7 @@ export interface SessionReplayShell {
   readonly importRecorder: BundleImporter<unknown>;
   readonly importClient?: BundleImporter<ReplayClient>;
   readonly consentName?: string;
+  readonly loaded?: (posthog: Pick<PostHog, "get_property" | "register">) => void;
 }
 
 type SignedInBootstrap = SessionReplayWord & { accountId: string };
@@ -236,7 +234,7 @@ function scrubbedProperties(properties: Properties, shell: SessionReplayShell): 
 
 function preloadRemoteConfig(key: string): void {
   window._POSTHOG_REMOTE_CONFIG = {
-    [key]: { config: { sessionRecording: {}, hasFeatureFlags: false } },
+    [key]: { config: { sessionRecording: {} } },
   };
 }
 
@@ -352,6 +350,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
       save_referrer: false,
       ...SESSION_REPLAY_PRIVACY,
       person_profiles: "always",
+      ...(shell.loaded === undefined ? undefined : { loaded: shell.loaded }),
       ...(shell.consentName === undefined
         ? undefined
         : { consent_persistence_name: shell.consentName }),

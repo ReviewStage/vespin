@@ -21,6 +21,7 @@
     "@electron/osx-sign": "1.3.3",
     "@fontsource-variable/geist": "catalog:",
     "@fontsource-variable/geist-mono": "catalog:",
+    "@posthog/electron": "0.2.1",
     "@repo/brand": "workspace:*",
     "@repo/credentials": "workspace:*",
     "@repo/device": "workspace:*",

@@ -227,7 +227,6 @@ type MemberMcpExclusions = {
 export const MEMBER_MCP_EXCLUSIONS = {
   account: {
     access: INTERNAL,
-    rollouts: INTERNAL,
     active: INTERNAL,
     writeTimeZone: INTERNAL,
     sound: SCREEN_ONLY,
