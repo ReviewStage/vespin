@@ -64,6 +64,7 @@ import { temporaryDirectory } from "@repo/wire/testing";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { vi } from "vitest";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
@@ -1060,7 +1061,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "an agent with no repository of its own, continued from the cloud onto a Mac, has each repository it left work in copied to a branch it is told of, one it never touched left alone, and hands those branches on when it is continued before taking them up",
+    "an agent with no repository of its own, continued from the cloud onto a Mac, has each repository it left work in copied to a branch it is told of, one it never touched left alone, one only its member's token reaches pushed without that token entering the sandbox, and hands those branches on when it is continued before taking them up",
     (t) =>
       Effect.gen(function* () {
         const root = yield* Effect.promise(() => temporaryDirectory(t, "workspace-"));
@@ -1078,9 +1079,37 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           repositories: ["Relay", "Api", "Site"].map((name) => ({ owner: RELAY.owner, name })),
         };
 
-        const reaching = Layer.merge(githubReaching([installation]).layer, catalog);
-        const owner = yield* openGithubUser();
+        const side = { owner: GITHUB_FIXTURE_MEMBER.LOGIN, name: "side" };
+        const sideName = `${side.owner}/${side.name}`;
+        const onToken = workspaceCheckout(root, sideName);
+        writeFileSync(join(onToken.checkout, "invites.ts"), "export const ttl = 9;\n");
+        vi.stubEnv("BETTER_AUTH_SECRET", "fixture-session-secret-of-the-carry-test");
+        t.onTestFinished(() => {
+          vi.unstubAllEnvs();
+        });
+
+        const github = githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (request) =>
+          new URL(request.url).pathname.toLowerCase() === `/repos/${sideName}` &&
+          request.headers.get("authorization") === `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}`
+            ? Response.json(memberRepositoryJson(side, true))
+            : undefined,
+        );
+
+        const deployed = Layer.succeed(HostedEnvironment, {
+          ...noHostedEnvironment,
+          providerKeyEncryptionKeys: AGENT_KEY_RING,
+          deploymentOrigin: "https://vespin.example",
+        });
+
+        const reaching = Layer.mergeAll(github.layer, catalog, deployed);
+        const owner = yield* openTokenMember();
         const workspaceId = yield* openWorkspace(owner);
+        yield* addWorkspaceTokenRepositories(
+          yield* memberDb(owner),
+          workspaceId,
+          [sideName],
+          new Date(0),
+        );
         yield* connectAgentApiKeys(owner);
         yield* connectWorkspaceGitHub(workspaceId, installation);
         const deviceId = randomUUID();
@@ -1119,8 +1148,13 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const copies = onMac.agent.startedFrom?.copies ?? [];
         const branch = copies[0]?.branch;
         assert.ok(branch !== undefined);
-        const named = ["Acme/Relay", "Acme/Api"].map((repository) => ({ repository, branch }));
-        expect(copies).toHaveLength(2);
+
+        const named = ["Acme/Relay", "Acme/Api", sideName].map((repository) => ({
+          repository,
+          branch,
+        }));
+
+        expect(copies).toHaveLength(3);
         expect(copies).toEqual(expect.arrayContaining(named));
 
         expect(relay.sh(relay.remote, "git", "show", `${branch}:invites.ts`)).toBe(
@@ -1129,6 +1163,18 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         expect(api.sh(api.remote, "git", "show", `${branch}:mailer.ts`)).toBe(
           "export const from = 'b';",
         );
+        expect(onToken.sh(onToken.remote, "git", "show", `${branch}:invites.ts`)).toBe(
+          "export const ttl = 9;",
+        );
+
+        const basic = Buffer.from(
+          `${GITHUB_FIXTURE_MEMBER.LOGIN}:${GITHUB_FIXTURE_MEMBER.TOKEN}`,
+        ).toString("base64");
+
+        const handed = JSON.stringify(sandboxes.state.commands.map(({ ask: ran }) => ran));
+        expect(handed).toContain("/api/sandbox/git-proxy/");
+        expect(handed).not.toContain(GITHUB_FIXTURE_MEMBER.TOKEN);
+        expect(handed).not.toContain(basic);
         expect(site.sh(site.remote, "git", "branch", "--list", branch)).toBe("");
 
         const again = yield* continuedOnMac(onMac.agent.id);

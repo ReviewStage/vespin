@@ -663,7 +663,9 @@ export function handedOnOf(
   extras: readonly AgentRepositoryEntry[],
 ): readonly RepositoryBranch[] {
   const pushed = extras.filter((each) => each.headBranch !== null);
-  const known = [...copiedBranches(work), ...pushed];
+  const ownCopied = work.on === TAKEN_ON.COPY && work.copy.copied;
+  const own = ownCopied && source.repository !== null ? [{ repository: source.repository }] : [];
+  const known = [...copiedBranches(work), ...pushed, ...own];
 
   return (source.startedFrom?.copies ?? []).filter(
     (each) => !known.some(({ repository }) => sameRepository(repository, each.repository)),

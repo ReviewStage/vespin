@@ -1,23 +1,28 @@
 import { createHash } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, hasRepository, readAgentByKey } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
+import type { ConversationTarget } from "@repo/database/models/writer";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { type SandboxRegistry, scrubbedOutput, UP_STATUSES } from "@repo/sandbox";
 import { sameRepository } from "@repo/wire";
 import { Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { HostedEnvironment } from "../../environment.js";
 import { FAN_OUT } from "../../fan-out.js";
 import type { GitHubApp } from "../../github/github-app.js";
+import { repositoryMember } from "../../github/workspace-repository.js";
 import {
   agentSandboxOf,
   isRecordedSandbox,
   recordedSandboxRunning,
 } from "../agent-sandbox-open.js";
 import { agentUserCommand } from "../agent-user-command.js";
-import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
+import { boxGitEnv } from "../box-git-env.js";
+import { githubCommandEnv } from "../github-credential.js";
 import { ownFolderOf, repositoryFolderOf } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import type { BoxClaims } from "../sandbox-git-credential-token.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { workedRepositories } from "../worked-repositories.js";
 import { CODER } from "./bounds.js";
@@ -60,7 +65,9 @@ export interface SnapshotAsk<R> {
   readonly folder: string;
   readonly branch: string;
   readonly message: string;
-  readonly credential: Effect.Effect<RepositoryCredential, CheckoutRefused, R>;
+  readonly env: (
+    claims: BoxClaims,
+  ) => Effect.Effect<Record<string, string> | undefined, CheckoutRefused | StoreFailure, R>;
 }
 
 const UNCOPIED_PATHS: readonly string[] = [
@@ -150,7 +157,13 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
 
     if (source === undefined) return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
     const { sandboxes, running } = source;
-    const credential = yield* ask.credential;
+    const env = yield* ask.env({ session: ask.sessionId, ...running });
+
+    if (env === undefined) {
+      yield* Effect.logWarning("the source's work was not copied: its git proxy was not set up");
+
+      return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
+    }
 
     const ran = yield* sandboxes.run(
       running,
@@ -158,7 +171,7 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
         command: "sh",
         args: ["-c", SNAPSHOT_SCRIPT, "sh", ask.branch, ask.message],
         cwd: ask.folder,
-        env: githubCommandEnv(credential),
+        env,
       }),
     );
 
@@ -251,6 +264,29 @@ const besideWithWork = (userId: string, source: Agent, sessionId: string) =>
     ),
   );
 
+const pushEnv = Effect.fnUntraced(function* (
+  target: ConversationTarget,
+  source: Agent,
+  repository: string,
+  claims: BoxClaims,
+) {
+  const onMemberToken = (yield* repositoryMember(source, repository)) !== undefined;
+
+  if (onMemberToken) {
+    const hosted = yield* Effect.serviceOption(HostedEnvironment);
+
+    if (Option.isNone(hosted)) return undefined;
+
+    return yield* boxGitEnv(claims, source).pipe(
+      Effect.provideService(HostedEnvironment, hosted.value),
+    );
+  }
+
+  const minted = yield* agentRepositoryToken(target, source, repository);
+
+  return githubCommandEnv(repositoryCredentialOf(minted));
+});
+
 const TAKEN_UP = { CONTINUED: "continued", FORKED: "forked" } as const;
 
 function snapshotBranch(source: Agent, forked: boolean, idempotencyKey: string): string {
@@ -294,7 +330,7 @@ export const copySourceWork = /* @__PURE__ */ Effect.fn("web/copySourceWork")(fu
         folder,
         branch: snapshotBranch(source, forked, idempotencyKey),
         message: `Snapshot of ${source.title ?? source.model} for ${forked ? TAKEN_UP.FORKED : TAKEN_UP.CONTINUED} agent`,
-        credential: Effect.map(agentRepositoryToken(target, source, named), repositoryCredentialOf),
+        env: (claims) => pushEnv(target, source, named, claims),
       });
 
     const withWork = yield* besideWithWork(userId, source, sessionId);
