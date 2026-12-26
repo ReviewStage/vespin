@@ -1,12 +1,11 @@
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { describe, expect, it } from "vitest";
+import { MODEL_PROVIDER } from "./models-wire.js";
+import { planUsageMeters } from "./plan-usage-model.js";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_STATUS,
   type SubscriptionKeySummary,
-} from "@repo/features/provider-key-wire";
-import { PROGRESS_TONE } from "@repo/ui";
-import { describe, expect, it } from "vitest";
-import { planUsageMeters } from "./plan-usage.js";
+} from "./provider-key-wire.js";
 
 const NOW = Date.parse("2026-12-21T12:00:00Z");
 
@@ -29,17 +28,17 @@ const PLAN: SubscriptionKeySummary = {
 };
 
 describe("planUsageMeters", () => {
-  it("marks the cap on the windows it stops and turns a window past it to attention", () => {
-    const rows = planUsageMeters(PLAN, NOW)?.rows.map(({ label, stopAtPercent, tone }) => ({
+  it("marks the cap on the windows it stops and says which window is past it", () => {
+    const rows = planUsageMeters(PLAN, NOW)?.rows.map(({ label, stopAtPercent, full }) => ({
       label,
       stopAtPercent,
-      tone,
+      full,
     }));
 
     expect(rows).toEqual([
-      { label: "5-hour", stopAtPercent: 80, tone: PROGRESS_TONE.WORKING },
-      { label: "Weekly", stopAtPercent: 80, tone: PROGRESS_TONE.ATTENTION },
-      { label: "Weekly (Opus)", stopAtPercent: undefined, tone: PROGRESS_TONE.WORKING },
+      { label: "5-hour", stopAtPercent: 80, full: false },
+      { label: "Weekly", stopAtPercent: 80, full: true },
+      { label: "Weekly (Opus)", stopAtPercent: undefined, full: false },
     ]);
   });
 });

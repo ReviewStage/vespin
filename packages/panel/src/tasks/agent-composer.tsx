@@ -47,17 +47,10 @@ import { useIntegrationStatuses } from "../integration-statuses.js";
 import { PANEL_SPAN } from "../panel-spans.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { AgentModeControl } from "./agent-approvals.js";
-import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
-import { contextHint } from "./agent-context-model.js";
-import {
-  type ConnectFailure,
-  noteWhileOffline,
-  paidByOf,
-  planNameOf,
-  providerOf,
-} from "./agent-model.js";
+import type { AgentSpender } from "./agent-box.js";
+import { AgentContextRing, ContextRingIcon, USAGE_LABEL } from "./agent-context.js";
+import { type ConnectFailure, noteWhileOffline, providerOf } from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
-import { PayerValue, usePayerPlan } from "./agent-payer.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
 import { useWordsOf } from "./box-words.js";
 import { CONNECT_AN_AGENT } from "./connect-agent-banner.js";
@@ -158,6 +151,7 @@ export function AgentComposer({
   stoppable = status === AGENT_STATUS.RUNNING,
   steers = stoppable,
   composer,
+  spender,
   model,
   models,
   modelsFailed,
@@ -212,6 +206,7 @@ export function AgentComposer({
   stoppable?: boolean;
   steers?: boolean;
   composer: AgentComposerControl;
+  spender?: AgentSpender | undefined;
   model: AgentModelControl | undefined;
   models: readonly CatalogModel[] | undefined;
   modelsFailed: boolean;
@@ -266,23 +261,6 @@ export function AgentComposer({
 
   const runtime =
     model?.runtime ?? (provider === undefined ? undefined : harnessOfProvider(provider));
-
-  const paying = model === undefined ? payer : paidByOf(payer, usage, model.runtime);
-
-  const planName = planNameOf(
-    usePayerPlan(paying, payerSubscriptionId, (payer ?? usage?.payer) === undefined, owner),
-  );
-
-  const payerValue =
-    paying === undefined ? undefined : (
-      <PayerValue
-        payer={paying}
-        provider={provider}
-        usage={usage}
-        owner={owner}
-        planName={planName}
-      />
-    );
 
   const [contextOpen, setContextOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -657,7 +635,7 @@ export function AgentComposer({
             <AgentContextRing
               context={context}
               brief={brief}
-              payer={payerValue}
+              spending={{ usage, payer, payerSubscriptionId, spender, owner }}
               open={contextOpen}
               onOpenChange={box.handBack(setContextOpen)}
             />
@@ -671,7 +649,7 @@ export function AgentComposer({
                   press: OVERFLOW_PRESS.CONTEXT,
                   entries: [
                     {
-                      label: contextHint(context),
+                      label: USAGE_LABEL,
                       icon: <ContextRingIcon context={context} />,
                       onSelect: () => setContextOpen(true),
                     },
