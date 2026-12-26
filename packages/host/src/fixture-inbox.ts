@@ -199,7 +199,9 @@ import {
   type MessageSearchWireFilters,
   messageSearchFiltersSchema,
 } from "@repo/features/message-search-query";
+import { modelLabel } from "@repo/features/model-label";
 import {
+  AGENT_FALLBACK_CHOICE,
   MODEL_PROVIDER,
   MODEL_SPEED,
   MODEL_SPEED_SUFFIX,
@@ -517,7 +519,7 @@ function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]
   };
 }
 
-const MODEL = "anthropic/claude-opus-5.5";
+const MODEL = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.ANTHROPIC].model;
 
 const CODEX_MODEL = "openai/gpt-6.1-sol";
 
@@ -3508,7 +3510,7 @@ const INVITES_TRANSCRIPT = withQueued(
   fixtureAgentTranscript(INVITES_STARTED, DEAN, {
     id: AGENT.INVITES,
     title: "Build teammate invitations",
-    model: "anthropic/claude-opus-5.6",
+    model: MODEL,
   }),
 );
 
@@ -4791,13 +4793,13 @@ const MODELS: ModelsAnswer = {
   models: [
     {
       id: MODEL,
-      name: "Claude Opus 5.5",
+      name: `Claude ${modelLabel(MODEL)}`,
       provider: MODEL_PROVIDER.ANTHROPIC,
       efforts: ["low", "medium", "high", "xhigh", "max"],
     },
     {
       id: `${MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
-      name: "Claude Opus 5.5 Fast",
+      name: `Claude ${modelLabel(MODEL)} Fast`,
       provider: MODEL_PROVIDER.ANTHROPIC,
       efforts: ["low", "medium", "high", "xhigh", "max"],
     },

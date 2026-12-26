@@ -19,7 +19,9 @@ tags: [agents, messages]
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-undelivered
-- tapOn: "Not delivered.*"
+- tapOn:
+    containsChild:
+      text: "Not delivered"
 - assertVisible: "Try again"
 - assertVisible: "Edit"
 - assertVisible: "Delete"
@@ -28,7 +30,9 @@ tags: [agents, messages]
 - extendedWaitUntil:
     visible: "Not delivered.*"
     timeout: 5000
-- tapOn: "Not delivered.*"
+- tapOn:
+    containsChild:
+      text: "Not delivered"
 - tapOn: "Edit"
 - extendedWaitUntil:
     notVisible: "Not delivered.*"
@@ -44,7 +48,9 @@ tags: [agents, messages]
 - extendedWaitUntil:
     visible: "Not delivered.*"
     timeout: 5000
-- tapOn: "Not delivered.*"
+- tapOn:
+    containsChild:
+      text: "Not delivered"
 - tapOn: "Delete"
 - extendedWaitUntil:
     notVisible: "Not delivered.*"
