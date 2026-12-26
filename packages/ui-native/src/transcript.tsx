@@ -1940,6 +1940,7 @@ function ShownMediaView({
           key={row}
           source={source}
           label={shown.label}
+          caption={shown.caption}
           marks={shown.marks}
           onOpenElsewhere={onOpenElsewhere}
           onRetry={onRetry}
