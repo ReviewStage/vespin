@@ -53,13 +53,12 @@ import { SqlSchema } from "effect/sql";
 import { CODER } from "../agents/coder-host/bounds.js";
 import { agentFailureOf, statusOfStanding } from "../agents/coder-host/status.js";
 import { DAY_MS, TURN_FAILURE, TURN_STATUS } from "../core.js";
-import { isAdminRole } from "./admin-access.js";
 import { utcDay } from "./admin-activity-queries.js";
 import { dayStart, lastNDayKeys } from "./admin-metrics.js";
 import {
   AdminMetricsScopeSchema,
   AggregateColumnSchema,
-  findAccountFaces,
+  accountFacesById,
   keptByScope,
 } from "./admin-queries.js";
 import { ADMIN_ATTENTION_LIMIT, type AdminReliabilitySource } from "./admin-reliability.js";
@@ -583,15 +582,14 @@ const readAttention = /* @__PURE__ */ Effect.fn("web/readReliabilityAttention")(
 
   const ids = listed.map((row) => row.id);
 
-  const [accountRows, failedRows] = yield* Effect.all(
+  const [accountById, failedRows] = yield* Effect.all(
     [
-      findAccountFaces(ids),
+      accountFacesById(ids),
       findFailedAgentCounts({ ids, since: new Date(now - ADMIN_ATTENTION_AGENT_DAYS * DAY_MS) }),
     ],
     { concurrency: "unbounded" },
   );
 
-  const accountById = new Map(accountRows.map((row) => [row.id, row]));
   const failedById = new Map(failedRows.map((row) => [row.userId, row.value]));
 
   const accounts: AdminAttentionAccount[] = listed.flatMap((row) => {
@@ -601,11 +599,7 @@ const readAttention = /* @__PURE__ */ Effect.fn("web/readReliabilityAttention")(
 
     return [
       {
-        id: account.id,
-        name: account.name,
-        email: account.email,
-        image: account.image,
-        admin: isAdminRole(account.role),
+        ...account,
         brokenSince: row.brokenSince,
         problems: row.problems,
         failedAgents: failedById.get(row.id) ?? 0,

@@ -12,13 +12,13 @@ import type { AdminMetricsScope, AdminMetricsWindow } from "@repo/features/admin
 import { and, count, desc, eq, ilike, isNotNull, max, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { isAdminRole } from "./admin-access.js";
 import { meaningfulActions, utcDay } from "./admin-activity-queries.js";
 import { countSignInMethods, dayStart, lastNDayKeys } from "./admin-metrics.js";
 import {
   ACCOUNT_FACE_COLUMNS,
   ACCOUNT_FACE_FIELDS,
   AdminMetricsScopeSchema,
+  accountFace,
   CountRowSchema,
   countOf,
   findSignInLinks,
@@ -181,11 +181,7 @@ export function readAdminUsersSource(input: {
       total: countOf(total),
       signIn: { accounts: countOf(accounts), methods: countSignInMethods(links) },
       rows: rows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        email: row.email,
-        image: row.image,
-        admin: isAdminRole(row.role),
+        ...accountFace(row),
         createdAt: row.createdAt.getTime(),
         activeDays: row.activeDays ?? 0,
         lastActiveDay: row.lastActiveDay,

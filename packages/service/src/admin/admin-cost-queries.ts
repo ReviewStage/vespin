@@ -9,11 +9,7 @@ import { user } from "@repo/database/schemas/auth";
 import { conversations, turns } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import {
-  type AdminCost,
-  type AdminCostAccountInfo,
-  COST_SOURCE,
-} from "@repo/features/admin-cost-wire";
+import { type AdminCost, COST_SOURCE } from "@repo/features/admin-cost-wire";
 import type { AdminMetricsScope, AdminMetricsWindow } from "@repo/features/admin-wire";
 import { and, eq, gt, gte, isNotNull, lt, sql, sum } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -21,7 +17,6 @@ import { Effect, Option, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { DAY_MS } from "../core.js";
 import { ModelCatalog } from "../providers/model-catalog.js";
-import { isAdminRole } from "./admin-access.js";
 import { utcDay } from "./admin-activity-queries.js";
 import {
   type AdminCostSecondsRow,
@@ -35,7 +30,7 @@ import { dayStart } from "./admin-metrics.js";
 import {
   AdminMetricsScopeSchema,
   AggregateColumnSchema,
-  findAccountFaces,
+  accountFacesById,
   keptByScope,
   NullableAggregateColumnSchema,
 } from "./admin-queries.js";
@@ -302,20 +297,7 @@ export function readAdminCost(input: {
     const offered = Result.isSuccess(read) ? read.success : [];
     const priced = priceCostUsage(usage, offered);
     const ids = topCostAccountIds(priced, input.now, input.windowDays);
-    const rows = ids.length === 0 ? [] : yield* findAccountFaces(ids);
-
-    const accounts = new Map<string, AdminCostAccountInfo>(
-      rows.map((row) => [
-        row.id,
-        {
-          id: row.id,
-          name: row.name,
-          email: row.email,
-          image: row.image,
-          admin: isAdminRole(row.role),
-        },
-      ]),
-    );
+    const accounts = yield* accountFacesById(ids);
 
     return buildAdminCost({
       priced,
