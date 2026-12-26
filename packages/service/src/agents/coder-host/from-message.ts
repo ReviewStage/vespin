@@ -149,17 +149,12 @@ const severalOrigins = (
     ],
   );
 
-const ownOrInitiativeOrigins = (manager: Agent): CauseEffect<readonly CauseOrigin[]> =>
-  Effect.flatMap(inheritedOf(manager), (own) =>
-    own.length > 0 ? Effect.succeed(own) : initiativeOf(manager),
-  );
-
 const relayedOrigins = (manager: Agent, cause: TurnCause): CauseEffect<readonly CauseOrigin[]> => {
   switch (cause.kind) {
     case TURN_CAUSE.SEVERAL:
       return severalOrigins(manager, cause);
     case TURN_CAUSE.NONE:
-      return ownOrInitiativeOrigins(manager);
+      return Effect.flatMap(ownOrInitiative(manager), originsOfCause);
     case TURN_CAUSE.LINE:
     case TURN_CAUSE.CARRIED:
       return saidOrigins(manager, cause);

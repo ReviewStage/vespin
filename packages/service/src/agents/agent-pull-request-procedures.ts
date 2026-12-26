@@ -342,6 +342,10 @@ export function actionWrite(
   request: PullRequestActionRequest,
 ): (pullRequest: MemberPullRequest) => Effect.Effect<void, GitHubWriteFailure> {
   return ({ bearer, repository, number }) => {
+    if (request.action === PULL_REQUEST_ACTION.MERGE && request.bypass === true) {
+      return mergePullRequestPastRules(bearer, repository, number, request.method, request.headSha);
+    }
+
     switch (request.action) {
       case PULL_REQUEST_ACTION.REQUEST_REVIEW:
       case PULL_REQUEST_ACTION.REMOVE_REVIEW_REQUEST:
@@ -360,20 +364,6 @@ export function actionWrite(
           number,
           request.label,
           request.action === PULL_REQUEST_ACTION.ADD_LABEL,
-        );
-      case PULL_REQUEST_ACTION.MERGE:
-        if (request.bypass === true) {
-          return mergePullRequestPastRules(
-            bearer,
-            repository,
-            number,
-            request.method,
-            request.headSha,
-          );
-        }
-
-        return Effect.flatMap(pullRequestNodeId(bearer, repository, number), (id) =>
-          writeOf(request, bearer, id),
         );
       default:
         return Effect.flatMap(pullRequestNodeId(bearer, repository, number), (id) =>

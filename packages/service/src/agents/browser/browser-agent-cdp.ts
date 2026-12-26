@@ -76,16 +76,18 @@ export interface BrowserRunOptions<R = never> {
   readonly recorder: BrowserRecorder<R>;
 }
 
+type RecordingAction = Extract<
+  BrowserAgentAction,
+  {
+    readonly action:
+      | typeof BROWSER_AGENT_ACTION.RECORD
+      | typeof BROWSER_AGENT_ACTION.MARK
+      | typeof BROWSER_AGENT_ACTION.STOP_RECORDING;
+  }
+>;
+
 function recordingStep<R>(
-  action: Extract<
-    BrowserAgentAction,
-    {
-      readonly action:
-        | typeof BROWSER_AGENT_ACTION.RECORD
-        | typeof BROWSER_AGENT_ACTION.MARK
-        | typeof BROWSER_AGENT_ACTION.STOP_RECORDING;
-    }
-  >,
+  action: RecordingAction,
   recorder: BrowserRecorder<R>,
 ): Effect.Effect<BrowserAgentStep, ActionFailed, R> {
   const refused = (reason: string) => new ActionFailed({ reason });
@@ -132,7 +134,7 @@ const NAVIGATION_GRACE = Duration.millis(500);
 const CAPTURE_RETRY = Duration.millis(250);
 const CAPTURE_RETRIES = 8;
 
-const NAVIGATING_ACTIONS: ReadonlySet<BrowserAgentActionName> = new Set([
+export const NAVIGATING_ACTIONS: ReadonlySet<BrowserAgentActionName> = new Set([
   BROWSER_AGENT_ACTION.NAVIGATE,
   BROWSER_AGENT_ACTION.BACK,
   BROWSER_AGENT_ACTION.FORWARD,
@@ -608,15 +610,20 @@ function pressAt(page: Page, point: { readonly x: number; readonly y: number }) 
   );
 }
 
-function drawsRecordingPointer(page: Page) {
+function evaluated(page: Page, expression: string) {
   const method = "Runtime.evaluate";
 
-  const asked = page
-    .send(method, { expression: DRAWS_RECORDING_POINTER, returnByValue: true })
-    .pipe(Effect.flatMap((answer) => readEvaluated(method, answer)));
+  return page.send(method, { expression, returnByValue: true }).pipe(
+    Effect.flatMap((answer) => readEvaluated(method, answer)),
+    Effect.map(({ result }) => result.value),
+  );
+}
+
+function drawsRecordingPointer(page: Page) {
+  const asked = evaluated(page, DRAWS_RECORDING_POINTER);
 
   return Effect.map(Effect.timeoutOption(Effect.option(asked), CURSOR_REPORT_TIMEOUT), (answer) =>
-    Option.exists(Option.flatten(answer), ({ result }) => result.value === true),
+    Option.exists(Option.flatten(answer), (value) => value === true),
   );
 }
 
@@ -679,11 +686,8 @@ function assertUncovered(
 }
 
 function takesText(page: Page) {
-  const method = "Runtime.evaluate";
-
-  return page.send(method, { expression: TAKES_TEXT, returnByValue: true }).pipe(
-    Effect.flatMap((answer) => readEvaluated(method, answer)),
-    Effect.map(({ result }) => result.value !== false),
+  return evaluated(page, TAKES_TEXT).pipe(
+    Effect.map((value) => value !== false),
     Effect.orElseSucceed(() => true),
   );
 }
@@ -739,19 +743,14 @@ function reportPoint<R>(
 }
 
 function typingPointOf(page: Page, ref: string | undefined) {
-  const method = "Runtime.evaluate";
-
   const found: Effect.Effect<{ readonly x: number; readonly y: number }, unknown> =
     ref !== undefined
       ? pointOfRef(page, ref)
-      : page.send(method, { expression: FOCUSED_POINT, returnByValue: true }).pipe(
-          Effect.flatMap((answer) => readEvaluated(method, answer)),
-          Effect.flatMap(({ result }) => {
-            const point = readPoint(result.value ?? null);
+      : Effect.flatMap(evaluated(page, FOCUSED_POINT), (value) => {
+          const point = readPoint(value ?? null);
 
-            return Result.isSuccess(point) ? Effect.succeed(point.success) : Effect.fail("none");
-          }),
-        );
+          return Result.isSuccess(point) ? Effect.succeed(point.success) : Effect.fail("none");
+        });
 
   return Effect.map(
     Effect.timeoutOption(Effect.option(found), CURSOR_REPORT_TIMEOUT),
@@ -903,12 +902,7 @@ function scroll<R>(
 }
 
 function loaded(page: Page) {
-  const method = "Runtime.evaluate";
-
-  return page.send(method, { expression: "document.readyState", returnByValue: true }).pipe(
-    Effect.flatMap((answer) => readEvaluated(method, answer)),
-    Effect.map(({ result }) => result.value === "complete"),
-  );
+  return Effect.map(evaluated(page, "document.readyState"), (value) => value === "complete");
 }
 
 function waitUntil(check: Effect.Effect<boolean, CdpFailure>) {
@@ -1000,18 +994,8 @@ function screenshot(cdp: CdpSession, page: Page) {
       yield* page.send("Page.getLayoutMetrics"),
     );
 
-    const evaluated = yield* readEvaluated(
-      "Runtime.evaluate",
-      yield* page.send("Runtime.evaluate", {
-        expression: "window.devicePixelRatio",
-        returnByValue: true,
-      }),
-    );
-
-    const ratio =
-      Predicate.isNumber(evaluated.result.value) && evaluated.result.value > 0
-        ? evaluated.result.value
-        : 1;
+    const pixelRatio = yield* evaluated(page, "window.devicePixelRatio");
+    const ratio = Predicate.isNumber(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
 
     const view = metrics.cssVisualViewport;
 
@@ -1244,15 +1228,7 @@ function closeTab(cdp: CdpSession, pages: Pages, tab: string) {
   });
 }
 
-export function isRecordingAction(action: BrowserAgentAction): action is Extract<
-  BrowserAgentAction,
-  {
-    readonly action:
-      | typeof BROWSER_AGENT_ACTION.RECORD
-      | typeof BROWSER_AGENT_ACTION.MARK
-      | typeof BROWSER_AGENT_ACTION.STOP_RECORDING;
-  }
-> {
+export function isRecordingAction(action: BrowserAgentAction): action is RecordingAction {
   return (
     action.action === BROWSER_AGENT_ACTION.RECORD ||
     action.action === BROWSER_AGENT_ACTION.MARK ||

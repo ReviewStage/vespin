@@ -37,8 +37,7 @@ import {
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { cutText } from "@repo/wire";
-import { Clock, Context, Duration, Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { Clock, Duration, Effect, Option, Schema } from "effect";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -52,6 +51,7 @@ import {
   inboxWaitingCount,
   taskThreadMembers,
 } from "../inbox/inbox-store.js";
+import { outsideTransaction } from "../queues/in-process-delivery.js";
 import {
   APNS_DELIVERY,
   APNS_LIVE_ACTIVITY_EVENT,
@@ -747,13 +747,6 @@ function dueRecordedOn(
     return { dueAt, moved };
   });
 }
-
-const outsideTransaction = <A, E>(work: Effect.Effect<A, E, DatabaseServices>) =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
-      Context.omit(client.transactionService)(context),
-    ),
-  );
 
 const armedFor = (userId: string, dueAt: number) =>
   outsideTransaction(armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }));

@@ -15,26 +15,18 @@ import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted, Result } from "effect";
-import {
-  type AgentApiKey,
-  agentApiKeyOf,
-  apiKeyLookupOf,
-  keyEnvironmentOn,
-} from "../../accounts/own-api-key.js";
-import { HostedEnvironment } from "../../environment.js";
+import type { AgentApiKey } from "../../accounts/own-api-key.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
-import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import { PLAN_REFUSAL } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
-  keyReachOf,
   launchPayerOf,
   planStandsAhead,
   recordedPayer,
   subscriptionStanding,
 } from "./agent-runtime-choice.js";
-import { usableApiKey } from "./api-key-launch.js";
+import { usableAgentKey } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
@@ -70,28 +62,6 @@ function effortOf(effort: string): Effort | undefined {
 
 export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
-
-  const apiKeyCredential = Effect.fnUntraced(function* (
-    keyId: string | undefined,
-    agent: Pick<Agent, "deviceId" | "organizationId" | "kind" | "credentialSource"> &
-      SandboxedAgent,
-  ) {
-    const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
-
-    const key = yield* usableApiKey(
-      yield* agentApiKeyOf(
-        userId,
-        agent.organizationId,
-        PROVIDER_KEY_PROVIDER.ANTHROPIC,
-        environment,
-        yield* keyReachOf(userId, agent),
-        keyId,
-        apiKeyLookupOf(agent),
-      ),
-    );
-
-    return apiKeyLaunch(key);
-  });
 
   const planCredential = Effect.fnUntraced(function* (
     workspaceId: string,
@@ -211,7 +181,10 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return { ...ON_MACHINE_LOGIN, paidBy: turn };
 
         const credential = yield* turn.payer === AGENT_PAYER.API_KEY
-          ? apiKeyCredential(turn.subscriptionId, agent)
+          ? Effect.map(
+              usableAgentKey(userId, agent, PROVIDER_KEY_PROVIDER.ANTHROPIC, turn.subscriptionId),
+              apiKeyLaunch,
+            )
           : planCredential(agent.organizationId, turn.subscriptionId);
 
         return { ...credential, paidBy: turn };

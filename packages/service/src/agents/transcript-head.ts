@@ -8,7 +8,7 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import type { TranscriptHead } from "@repo/features/agent-transcript-live";
 import { AGENT_STATUS } from "@repo/features/agent-wire";
 import { agentName } from "@repo/features/model-label";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Struct } from "effect";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { agentStartOf, startedBlank } from "./coder-host/status.js";
 import {
@@ -26,28 +26,7 @@ export function pageSeenBy(page: TranscriptPage, reader: string, owner: string):
 }
 
 export function transcriptHeadOfPage(page: TranscriptPage, title: string | null): TranscriptHead {
-  return {
-    status: page.status,
-    ...(page.runStartedAt === undefined ? undefined : { runStartedAt: page.runStartedAt }),
-    ...(page.delegations === undefined ? undefined : { delegations: page.delegations }),
-    ...(page.subagentTitles === undefined ? undefined : { subagentTitles: page.subagentTitles }),
-    ...(page.subagents === undefined ? undefined : { subagents: page.subagents }),
-    title,
-    ...(page.failureReason === undefined ? undefined : { failureReason: page.failureReason }),
-    ...(page.hostLost === undefined ? undefined : { hostLost: page.hostLost }),
-    ...(page.hostAsleep === undefined ? undefined : { hostAsleep: page.hostAsleep }),
-    ...(page.usage === undefined ? undefined : { usage: page.usage }),
-    ...(page.payer === undefined ? undefined : { payer: page.payer }),
-    ...(page.payerSubscriptionId === undefined
-      ? undefined
-      : { payerSubscriptionId: page.payerSubscriptionId }),
-    ...(page.context === undefined ? undefined : { context: page.context }),
-    ...(page.queue === undefined ? undefined : { queue: page.queue }),
-    ...(page.launch === undefined ? undefined : { launch: page.launch }),
-    ...(page.launchUnstarted === undefined ? undefined : { launchUnstarted: page.launchUnstarted }),
-    ...(page.boot === undefined ? undefined : { boot: page.boot }),
-    ...(page.switchReach === undefined ? undefined : { switchReach: page.switchReach }),
-  };
+  return { ...Struct.omit(page, ["messages", "cursor"]), title };
 }
 
 const standingCallsOf = (userId: string, agentId: string) =>

@@ -312,7 +312,7 @@ export interface AgentMachineService {
   readonly onSession: (session: string) => Effect.Effect<SessionMachine, SandboxError>;
 }
 
-export interface RenderedComparison {
+interface RenderedComparison {
   readonly video: Uint8Array;
   readonly preview: Uint8Array | undefined;
 }

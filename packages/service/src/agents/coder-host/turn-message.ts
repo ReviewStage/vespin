@@ -15,7 +15,7 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { workingStyleFrom } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { matchWorkspaceMemories, memoriesRecalledBy } from "../../accounts/workspace-memories.js";
 import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -64,8 +64,10 @@ export interface CoderTurnMessage {
 
 const PREVIOUS_TURN_READ = 2;
 
-const readHanded = Schema.decodeUnknownResult(TurnHandedSchema);
-const writeHanded = Schema.encodeUnknownResult(TurnHandedSchema);
+const readHanded = Schema.decodeUnknownOption(TurnHandedSchema);
+
+export const handedValue: (handed: TurnHanded) => Option.Option<WireValue> =
+  Schema.encodeUnknownOption(TurnHandedSchema);
 
 const previousTurnStart = (target: ConversationTarget, turnId: string | undefined) =>
   Effect.map(
@@ -288,12 +290,9 @@ export function coderTurnMessage<R = never>(
 export function heldNativeTurnHanded(
   target: ConversationTarget,
 ): Effect.Effect<TurnHanded, StoreFailure, DatabaseServices> {
-  return Effect.map(readNativeHanded(target), (kept) => {
-    if (kept === null) return {};
-    const read = readHanded(kept);
-
-    return Result.isSuccess(read) ? read.success : {};
-  });
+  return Effect.map(readNativeHanded(target), (kept) =>
+    kept === null ? {} : Option.getOrElse(readHanded(kept), () => ({})),
+  );
 }
 
 export function readNativeTurnHanded(
@@ -309,32 +308,18 @@ export function readPendingTurnHanded(
   target: ConversationTarget,
   agentId: string,
 ): Effect.Effect<Option.Option<TurnHanded>, StoreFailure, DatabaseServices> {
-  return pendingRunnerHanded(target.userId, agentId).pipe(
-    Effect.map(
-      Option.flatMap((kept) => {
-        const read = readHanded(kept);
-
-        return Result.isSuccess(read) ? Option.some(read.success) : Option.none();
-      }),
-    ),
-  );
-}
-
-export function handedValue(handed: TurnHanded): Option.Option<WireValue> {
-  const written = writeHanded(handed);
-
-  return Result.isSuccess(written) ? Option.some(written.success) : Option.none();
+  return Effect.map(pendingRunnerHanded(target.userId, agentId), Option.flatMap(readHanded));
 }
 
 export function recordNativeTurnHanded(
   target: ConversationTarget,
   handed: TurnHanded,
 ): Effect.Effect<void, never, DatabaseServices> {
-  const written = writeHanded(handed);
+  const written = handedValue(handed);
 
-  if (Result.isFailure(written)) return Effect.void;
+  if (Option.isNone(written)) return Effect.void;
 
-  return recordNativeHanded(target, written.success).pipe(
+  return recordNativeHanded(target, written.value).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
@@ -372,8 +357,8 @@ export function landNativeTurnHandedValue(
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   const read = readHanded(kept);
 
-  return Result.isSuccess(read)
-    ? landNativeTurnHanded(target, read.success)
+  return Option.isSome(read)
+    ? landNativeTurnHanded(target, read.value)
     : recordNativeHanded(target, kept);
 }
 

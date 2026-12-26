@@ -31,14 +31,14 @@ const COPY_PREAMBLE = [
   'headers=(); for h in "$@"; do headers+=(-H "$h"); done',
   UPLOAD_FUNCTION,
   'deliver() { upload "$1" && stat -c %s -- "$1"; }',
-];
-
-const PHONE_VIDEO_SCRIPT = [
-  ...COPY_PREAMBLE,
   `[ -f "$src" ] && [ -r "$src" ] || exit ${PHONE_VIDEO_EXIT.NO_FILE}`,
   `command -v ffmpeg >/dev/null 2>&1 || exit ${PHONE_VIDEO_EXIT.NO_ENCODER}`,
   "out=$(mktemp -d) || exit 1",
   "trap 'rm -rf \"$out\"' EXIT",
+];
+
+const PHONE_VIDEO_SCRIPT = [
+  ...COPY_PREAMBLE,
   ...ENCODINGS.flatMap(({ crf, scale }) => [
     `timeout ${ENCODE_SECONDS} ffmpeg -nostdin -loglevel error -protocol_whitelist file -f matroska -i "file:$src" -map 0:v:0 -map "0:a:0?" -c:v libx264 -preset veryfast -crf ${crf} -pix_fmt yuv420p -vf "scale=${scale}" -c:a aac -b:a ${AUDIO_BITRATE} -movflags +faststart -f mp4 -y "$out/copy.mp4" || exit ${PHONE_VIDEO_EXIT.ENCODER}`,
     '[ "$(stat -c %s "$out/copy.mp4")" -le "$max" ] && { deliver "$out/copy.mp4"; exit $?; }',
@@ -48,10 +48,6 @@ const PHONE_VIDEO_SCRIPT = [
 
 const PHONE_AUDIO_SCRIPT = [
   ...COPY_PREAMBLE,
-  `[ -f "$src" ] && [ -r "$src" ] || exit ${PHONE_VIDEO_EXIT.NO_FILE}`,
-  `command -v ffmpeg >/dev/null 2>&1 || exit ${PHONE_VIDEO_EXIT.NO_ENCODER}`,
-  "out=$(mktemp -d) || exit 1",
-  "trap 'rm -rf \"$out\"' EXIT",
   ...AUDIO_ENCODINGS.flatMap((bitrate) => [
     `timeout ${ENCODE_SECONDS} ffmpeg -nostdin -loglevel error -protocol_whitelist file -f ogg -i "file:$src" -map 0:a:0 -vn -c:a aac -b:a ${bitrate} -movflags +faststart -f mp4 -y "$out/copy.m4a" || exit ${PHONE_VIDEO_EXIT.ENCODER}`,
     '[ "$(stat -c %s "$out/copy.m4a")" -le "$max" ] && { deliver "$out/copy.m4a"; exit $?; }',
@@ -59,39 +55,21 @@ const PHONE_AUDIO_SCRIPT = [
   `exit ${PHONE_VIDEO_EXIT.TOO_LARGE}`,
 ].join("\n");
 
-export function phoneVideoUploadAsk(path: string, upload: SandboxUpload): CommandAsk {
-  const parts = uploadCommandParts(upload);
+function copyUploadAsk(script: string, name: string) {
+  return (path: string, upload: SandboxUpload): CommandAsk => {
+    const parts = uploadCommandParts(upload);
 
-  return {
-    command: "bash",
-    args: [
-      "-c",
-      PHONE_VIDEO_SCRIPT,
-      PHONE_VIDEO_SCRIPT_NAME,
-      path,
-      String(MAX_MEDIA_FILE_BYTES),
-      ...parts.headers,
-    ],
-    env: parts.env,
+    return {
+      command: "bash",
+      args: ["-c", script, name, path, String(MAX_MEDIA_FILE_BYTES), ...parts.headers],
+      env: parts.env,
+    };
   };
 }
 
-export function phoneAudioUploadAsk(path: string, upload: SandboxUpload): CommandAsk {
-  const parts = uploadCommandParts(upload);
+export const phoneVideoUploadAsk = copyUploadAsk(PHONE_VIDEO_SCRIPT, PHONE_VIDEO_SCRIPT_NAME);
 
-  return {
-    command: "bash",
-    args: [
-      "-c",
-      PHONE_AUDIO_SCRIPT,
-      PHONE_AUDIO_SCRIPT_NAME,
-      path,
-      String(MAX_MEDIA_FILE_BYTES),
-      ...parts.headers,
-    ],
-    env: parts.env,
-  };
-}
+export const phoneAudioUploadAsk = copyUploadAsk(PHONE_AUDIO_SCRIPT, PHONE_AUDIO_SCRIPT_NAME);
 
 export function copyUploaded(run: Pick<CommandRun, "exitCode">): boolean {
   return run.exitCode === 0;
