@@ -276,41 +276,45 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
         const laterItems = inArray(laterItem.userId, [one.userId, two.userId]);
         const stamped = new Date("2026-11-13T02:00:00Z");
 
-        const rows = Effect.gen(function* () {
-          return [
-            ...(yield* db
-              .select({ holder: automation.organizationId, at: automation.updatedAt })
-              .from(automation)
-              .where(automations)),
-            ...(yield* db
-              .select({ holder: memory.organizationId, at: memory.updatedAt })
-              .from(memory)
-              .where(memories)),
-            ...(yield* db
-              .select({ holder: laterItem.userId, at: laterItem.completedAt })
-              .from(laterItem)
-              .where(laterItems)),
-          ];
+        const rows = Effect.all({
+          automations: db
+            .select({ holder: automation.organizationId, at: automation.updatedAt })
+            .from(automation)
+            .where(automations),
+          memories: db
+            .select({ holder: memory.organizationId, at: memory.updatedAt })
+            .from(memory)
+            .where(memories),
+          laterItems: db
+            .select({ holder: laterItem.userId, at: laterItem.completedAt })
+            .from(laterItem)
+            .where(laterItems),
         });
 
         const holders = new Set([one.workspaceId, one.userId]);
         const held = yield* rows;
-        expect(new Set(held.map(({ holder }) => holder)).size).toBe(4);
 
         yield* own.updateAutomations({ updatedAt: stamped }, automations);
         yield* own.updateMemories({ updatedAt: stamped }, memories);
         yield* own.updateLaterItems({ completedAt: stamped }, laterItems);
 
-        for (const { holder, at } of yield* rows) {
+        for (const { holder, at } of Object.values(yield* rows).flat()) {
           expect(at?.getTime() === stamped.getTime()).toBe(holders.has(holder));
         }
 
         yield* own.deleteAutomations(automations);
         yield* own.deleteMemories(memories);
         yield* own.deleteLaterItems(laterItems);
-        expect(new Set((yield* rows).map(({ holder }) => holder))).toEqual(
-          new Set([two.workspaceId, two.userId]),
-        );
+        const left = yield* rows;
+
+        for (const table of ["automations", "memories", "laterItems"] as const) {
+          const foreign = held[table].filter(({ holder }) => !holders.has(holder));
+
+          expect(foreign.length).toBeGreaterThan(0);
+          expect(held[table].length).toBeGreaterThan(foreign.length);
+          expect(left[table]).toHaveLength(foreign.length);
+          expect(left[table].some(({ holder }) => holders.has(holder))).toBe(false);
+        }
       }),
   );
 
