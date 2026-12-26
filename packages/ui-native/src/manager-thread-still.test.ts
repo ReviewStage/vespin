@@ -109,7 +109,9 @@ function listing(newest: number, oldest: number, replyCount: number): ManagerThr
     remindAt: null,
     remindThrough: null,
     root: { ...said(ROOT), agentId },
-    replies: replies(newest, oldest, ROOT).map((reply) => ({ ...reply, agentId })),
+    replies: replies(newest, oldest, ROOT)
+      .map((reply) => ({ ...reply, agentId }))
+      .toReversed(),
     askedEarlier: [],
   };
 }

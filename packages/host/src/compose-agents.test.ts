@@ -3739,7 +3739,7 @@ it.effect(
 );
 
 it.effect(
-  "a stored thread whose read is unanswered after a relaunch keeps its rows and says so",
+  "a stored thread whose read is unanswered after a relaunch keeps its rows and says so, through a reaction too",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-thread-");
@@ -3755,6 +3755,13 @@ it.effect(
       after.live.managerChatThread.refuse(OFFLINE);
       yield* after.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold(named);
       yield* settled;
+      vi.spyOn(after.client, "chatReact").mockReturnValue(Effect.succeed({ changed: true }));
+      yield* after.acts.AGENTS_CHAT_REACT({
+        agentId: AGENT_ID,
+        messageId: "message-3",
+        kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+        reacted: true,
+      });
       const thread = after.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"];
 
       assert.deepEqual(
@@ -3762,8 +3769,9 @@ it.effect(
           kept: thread?.kept,
           failed: thread?.failed,
           seqs: thread?.rows?.messages.map((message) => message.seq),
+          reacted: thread?.rows?.messages[0]?.reactions?.length,
         },
-        { kept: true, failed: true, seqs: [3, 2] },
+        { kept: true, failed: true, seqs: [3, 2], reacted: 1 },
       );
     }).pipe(Effect.provide(localPlatform)),
 );

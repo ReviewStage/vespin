@@ -25,6 +25,7 @@ import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-
 import { messageReactionsOf } from "@repo/features/message-reactions";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { isAgentGone } from "@repo/features/shown-agent-read";
 import type { AppManagerChat } from "@repo/host/app-state";
 import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -322,6 +323,10 @@ export function ManagerThread({
   const threadHeld = useManagerChatThread(id, named);
   const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
   const threadFailed = threadHeld.standing === HELD_STANDING.NEVER_FAILED;
+
+  const threadGone =
+    threadHeld.standing === HELD_STANDING.NEVER_FAILED && isAgentGone(threadHeld.cause);
+
   const threadUnanswered = useManagerChatThreadUnanswered(id, named);
   const retryThread = useManagerChatThreadRetry(id, named);
   const threadGaps = useThreadGaps(id, named);
@@ -329,8 +334,9 @@ export function ManagerThread({
   const threads = useManagerThreads(false).page?.threads;
 
   const heldThread = useMemo(
-    () => (threadLive ? undefined : heldThreadRead(id, named, kept?.messages, threads)),
-    [threadLive, id, named, kept?.messages, threads],
+    () =>
+      threadLive || threadGone ? undefined : heldThreadRead(id, named, kept?.messages, threads),
+    [threadLive, threadGone, id, named, kept?.messages, threads],
   );
 
   const landedRead = heldValue(threadHeld);
@@ -436,9 +442,9 @@ export function ManagerThread({
         : managerChatView(reacting.drawn(chatPage.messages), messages ?? [], {
             running,
             sending: chatPage.sending ?? [],
-            workAt: threadRead === undefined ? undefined : workAt,
+            workAt: drawnRead === undefined ? undefined : workAt,
           }),
-    [chatPage, reacting, messages, running, threadRead, workAt],
+    [chatPage, reacting, messages, running, drawnRead, workAt],
   );
 
   const threadReasons = useChatThreadReasons(id, chatView);

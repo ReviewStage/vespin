@@ -106,6 +106,14 @@ describe("heldThreadRead", () => {
     expect(held?.messages.map(({ id }) => id)).toEqual([later.id, REPLY.id]);
   });
 
+  it("holds the list's replies newest first, as a thread read does", () => {
+    const later = said(3, { threadRoot: ROOT.id });
+    const listed = [REPLY, later].map((reply) => ({ ...reply, agentId: MANAGER }));
+    const held = heldThreadRead(MANAGER, ROOT.id, undefined, [{ ...CARD, replies: listed }]);
+
+    expect(held?.messages.map(({ id }) => id)).toEqual([later.id, REPLY.id]);
+  });
+
   it("counts no note that settles an ask toward a whole thread", () => {
     const settling = said(5, { threadRoot: ROOT.id, settlesAsk: true });
     const listed = { ...CARD, replyCount: 2, replies: [{ ...REPLY, agentId: MANAGER }] };

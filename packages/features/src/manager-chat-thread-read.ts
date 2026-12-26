@@ -129,7 +129,7 @@ export function heldThreadRead(
   const messages = withThreadReplies(
     listed?.replies,
     chat?.filter((message) => message.threadRoot === rootId && message.settlesAsk !== true),
-  );
+  ).toSorted((one, other) => other.seq - one.seq);
 
   const counts = [listed?.replyCount, root.thread?.count].filter((count) => count !== undefined);
   const whole = counts.length > 0 && messages.length >= Math.max(...counts);
