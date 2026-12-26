@@ -1,10 +1,11 @@
 export interface CacheGenerations {
-  readonly claimCacheGeneration?: (collectionId: string) => Promise<{ readonly claimId: string }>;
-  readonly rotateCacheGeneration?: (
-    collectionId: string,
-    claimId: string,
-  ) => Promise<{ readonly claimId: string }>;
-  readonly releaseCacheGenerationClaim?: (claimId: string) => Promise<void>;
+  readonly claimCacheGeneration?:
+    | ((collectionId: string) => Promise<{ readonly claimId: string }>)
+    | undefined;
+  readonly rotateCacheGeneration?:
+    | ((collectionId: string, claimId: string) => Promise<{ readonly claimId: string }>)
+    | undefined;
+  readonly releaseCacheGenerationClaim?: ((claimId: string) => Promise<void>) | undefined;
   readonly settleCacheClaims?: () => Promise<void>;
 }
 

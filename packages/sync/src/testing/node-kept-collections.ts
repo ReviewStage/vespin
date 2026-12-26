@@ -84,21 +84,21 @@ export function nodeKeptCollections(file: string): NodeKeptCollections {
   database.exec("PRAGMA journal_mode = WAL");
   database.exec("PRAGMA synchronous = NORMAL");
 
-  const persistence = {
-    adapter: createSQLiteCorePersistenceAdapter({ driver: nodeDriver(database) }),
-    coordinator: new SingleProcessCoordinator(),
-  };
+  const driver = nodeDriver(database);
+  const coordinator = new SingleProcessCoordinator();
 
   return {
     keep: (stored) => (config) =>
       persistedCollectionOptions({
         ...config,
         id: stored.name,
-        schemaVersion: stored.version,
-        persistence,
+        persistence: {
+          adapter: createSQLiteCorePersistenceAdapter({ driver, schemaVersion: stored.version }),
+          coordinator,
+        },
         syncMode: "on-demand",
       }),
     close: async () => database.close(),
-    generations: persistence.adapter,
+    generations: createSQLiteCorePersistenceAdapter({ driver }),
   };
 }
