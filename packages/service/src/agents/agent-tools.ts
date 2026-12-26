@@ -292,7 +292,8 @@ export const AGENT_TOOL_REFUSAL = {
   STORE: "Not run: the agents could not be read just now. The call may be made again.",
 } as const;
 
-export const TASK_PRIORITY_WORDS = "none for a task no one has weighed yet.";
+export const TASK_PRIORITY_WORDS =
+  "How much the task matters; none for a task no one has weighed yet.";
 
 const NOT_NAMES = "never a commit-style line, a pull request title, or a ticket key";
 
@@ -877,7 +878,7 @@ const UPDATE_TASK_INPUT = Schema.Struct({
       "Whether it is pinned in the sidebar of the developer you work for.",
     ),
   ),
-  status: Schema.optionalKey(taskStatusSchema),
+  status: Schema.optionalKey(describeWire(taskStatusSchema, "Where the task now stands.")),
   priority: Schema.optionalKey(describeWire(taskPrioritySchema, TASK_PRIORITY_WORDS)),
   assignee: Schema.optionalKey(TASK_ASSIGNEE_INPUT),
   manager: Schema.optionalKey(TASK_MANAGER_INPUT),

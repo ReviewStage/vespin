@@ -235,7 +235,7 @@ type Door = (
   context: DoorContext,
 ) => Effect.Effect<WorkspaceMcpToolResult, StoreFailure, WorkspaceMcpToolServices>;
 
-export const LOADS_FIRST_FOR = {
+const LOADS_FIRST_FOR = {
   EVERY_AGENT: "every-agent",
   CODER: "coder",
   MANAGER: "manager",
