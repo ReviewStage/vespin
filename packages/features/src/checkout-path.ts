@@ -1,31 +1,52 @@
 export const CLOUD_CHECKOUT_PATH = "/workspace/repository";
 
-const CLOUD_CHECKOUT_ROOTS = [`${CLOUD_CHECKOUT_PATH}/`, `/data${CLOUD_CHECKOUT_PATH}/`] as const;
+const CLOUD_WORKSPACE_ROOTS = ["/workspace/", "/data/workspace/"] as const;
+
+const OLD_CHECKOUT = "repository/";
+
+function inCloudCheckout(path: string, repository: string | null): string | undefined {
+  const root = CLOUD_WORKSPACE_ROOTS.find((each) => path.startsWith(each));
+
+  if (root === undefined) return undefined;
+
+  return inCheckoutUnder(path.slice(root.length), repository);
+}
+
+function inCheckoutUnder(within: string, repository: string | null): string | undefined {
+  if (within.startsWith(OLD_CHECKOUT)) return within.slice(OLD_CHECKOUT.length);
+
+  if (repository === null) return undefined;
+  const own = `${repository}/`;
+
+  return within.toLowerCase().startsWith(own.toLowerCase()) ? within.slice(own.length) : undefined;
+}
 
 export const DEVICE_AGENT_FOLDER = {
   ROOT: ".vespin/agents",
   REPOSITORY: "repository",
 } as const;
 
-function inMacCheckout(path: string): string | undefined {
+function inMacCheckout(path: string, repository: string | null): string | undefined {
   const root = `/${DEVICE_AGENT_FOLDER.ROOT}/`;
   const at = path.indexOf(root);
 
   if (at < 0) return undefined;
   const agent = path.slice(at + root.length);
   const slash = agent.indexOf("/");
-  const checkout = `${DEVICE_AGENT_FOLDER.REPOSITORY}/`;
 
-  if (slash <= 0 || !agent.startsWith(checkout, slash + 1)) return undefined;
+  if (slash <= 0) return undefined;
 
-  return agent.slice(slash + 1 + checkout.length);
+  return inCheckoutUnder(agent.slice(slash + 1), repository);
 }
 
 function isNoStep(step: string): boolean {
   return step === "" || step === "." || step === "..";
 }
 
-export function checkoutRelativePath(written: string): string | undefined {
+export function checkoutRelativePath(
+  written: string,
+  repository: string | null,
+): string | undefined {
   const dotted = written.startsWith("./");
   const plain = dotted ? written.slice(2) : written;
   const absolute = !dotted && plain.startsWith("/");
@@ -34,7 +55,6 @@ export function checkoutRelativePath(written: string): string | undefined {
   if ((absolute ? steps.slice(1) : steps).some(isNoStep)) return undefined;
 
   if (!absolute) return plain;
-  const cloud = CLOUD_CHECKOUT_ROOTS.find((root) => plain.startsWith(root));
 
-  return cloud === undefined ? inMacCheckout(plain) : plain.slice(cloud.length);
+  return inCloudCheckout(plain, repository) ?? inMacCheckout(plain, repository);
 }

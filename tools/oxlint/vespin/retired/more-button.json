@@ -5,7 +5,7 @@
     {
       "glyph": "Ellipsis",
       "allow": [
-        "packages/ui/src/components/landing/landing-desktop.tsx",
+        "apps/web/src/landing/landing-desktop.tsx",
         "packages/ui/src/components/more-button/",
         "packages/ui/src/icons/glyph-registry.tsx",
         "packages/ui/src/icons/lucide-glyphs.tsx"
@@ -21,6 +21,7 @@
       "names": ["EllipsisIcon"],
       "allow": [
         "apps/catalog/src/examples/bar-items.tsx",
+        "apps/web/src/landing/landing-desktop.tsx",
         "packages/panel/src/desktop/desktop-sidebar.tsx",
         "packages/panel/src/desktop/mobile-bar.tsx"
       ]

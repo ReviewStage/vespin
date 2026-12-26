@@ -13,7 +13,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { SideBundles } from "../bundle-loader.js";
 import { descriptionEditor } from "../description-editor/index.js";
-import { settledWrites, settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settle, settledWrites, withQueryClient } from "../testing/copy-feedback.js";
 import { landedBundles, onSideBundles } from "../testing/side-bundles.js";
 import { PullRequestDescription } from "./pull-request-description.js";
 import { type PullRequestSource, PullRequestSourceProvider } from "./pull-request-source.js";
@@ -73,13 +73,6 @@ afterEach(async () => {
   document.body.replaceChildren();
   type = undefined;
 });
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
-}
 
 async function openPullRequest(account: string, write: PullRequestSource["write"]) {
   const container = document.body.appendChild(document.createElement("div"));

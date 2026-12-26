@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   addCustomMcpServer,
   listCustomMcpServers,
@@ -78,8 +79,8 @@ export function runDraftMcpServer(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const userId = callerUserId(call.caller);
-      const standing = yield* listCustomMcpServers(userId);
+      const db = yield* memberDb(callerUserId(call.caller));
+      const standing = yield* listCustomMcpServers(db);
 
       if (standing.some((each) => each.name === name))
         return agentToolRejected(DRAFT_REFUSAL.TAKEN);
@@ -92,9 +93,8 @@ export function runDraftMcpServer(
 
       if (!(yield* resolvesPublicly(url))) return agentToolRejected(DRAFT_REFUSAL.PRIVATE);
 
-      const kept = yield* addCustomMcpServer({
+      const kept = yield* addCustomMcpServer(db, {
         id: randomUUID(),
-        userId,
         name,
         url,
         auth: CUSTOM_MCP_AUTH.NONE,

@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type InstalledSkillWithFiles,
   sessionInstalledSkills,
@@ -45,7 +46,10 @@ export const installedSkills = /* @__PURE__ */ Effect.fn("web/installedSkills")(
   const read = Effect.gen(function* () {
     const workspace = yield* workspaceOf;
 
-    return yield* sessionInstalledSkills(target.userId, Option.getOrNull(workspace));
+    return yield* sessionInstalledSkills(
+      yield* memberDb(target.userId),
+      Option.getOrNull(workspace),
+    );
   });
 
   const installed = yield* read.pipe(

@@ -1,4 +1,4 @@
-import { isWireString } from "@repo/wire";
+import { Predicate } from "effect";
 import type { Element, ElementContent, ElementData, Root } from "hast";
 import { Fragment } from "react";
 import type { Components } from "streamdown";
@@ -51,7 +51,8 @@ function itemWords(node: ElementContent): string {
 
   if (node.type !== "element" || node.tagName === "ul" || node.tagName === "ol") return "";
 
-  if (node.tagName === "img") return isWireString(node.properties.alt) ? node.properties.alt : "";
+  if (node.tagName === "img")
+    return Predicate.isString(node.properties.alt) ? node.properties.alt : "";
 
   return node.children.map(itemWords).join("");
 }

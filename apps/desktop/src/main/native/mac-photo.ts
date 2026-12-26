@@ -1,17 +1,12 @@
 import path from "node:path";
-import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
-import { Duration, Effect, Layer, Option, Result } from "effect";
+import { NodeServices } from "@effect/platform-node";
+import { Duration, Effect, Option, Result } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { printed } from "./cli-install";
 
 const SIPS = "/usr/bin/sips";
 
 const ANSWER_WITHIN = Duration.seconds(20);
-
-const services = Layer.provideMerge(
-  NodeChildProcessSpawner.layer,
-  Layer.mergeAll(NodeFileSystem.layer, NodePath.layer),
-);
 
 export const photoAsJpeg = (photo: Uint8Array): Effect.Effect<Option.Option<Uint8Array>> =>
   Effect.scoped(
@@ -34,5 +29,5 @@ export const photoAsJpeg = (photo: Uint8Array): Effect.Effect<Option.Option<Uint
     }),
   ).pipe(
     Effect.catch(() => Effect.succeed(Option.none<Uint8Array>())),
-    Effect.provide(services),
+    Effect.provide(NodeServices.layer),
   );

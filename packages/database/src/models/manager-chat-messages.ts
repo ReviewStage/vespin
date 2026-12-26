@@ -844,10 +844,6 @@ const findOwnThread = SqlSchema.findAll({
       .for("update", { of: inboxMessage }),
 });
 
-function repeatOf(standing: string, given: string): boolean {
-  return standing.startsWith(given);
-}
-
 const insertedLine = Effect.fnUntraced(function* (
   db: MemberDatabase,
   manager: typeof ChatOfConversationSchema.Type,
@@ -999,7 +995,7 @@ const lineWritten = Effect.fnUntraced(function* (
   const [standing] = yield* findMessages({ db, agentId: manager.id, clientKey });
 
   if (standing !== undefined) {
-    if (repeatOf(standing.text, text)) {
+    if (standing.text.startsWith(text)) {
       return { status: MANAGER_CHAT_OUTCOME.DONE, message: standing, repeated: true } as const;
     }
 
@@ -1421,7 +1417,7 @@ function claimedRow(agentId: string, root: string, messageId: string) {
   );
 }
 
-const writeThreadSuggestion = SqlSchema.void({
+export const keepThreadReplySuggestion = SqlSchema.void({
   Request: Schema.Struct({
     agentId: Schema.String,
     root: Schema.String,
@@ -1460,7 +1456,7 @@ const writeThreadSuggestion = SqlSchema.void({
     ),
 });
 
-const releaseThreadSuggestion = SqlSchema.void({
+export const releaseThreadReplySuggestion = SqlSchema.void({
   Request: Schema.Struct({ agentId: Schema.String, root: Schema.String, messageId: Schema.String }),
   execute: ({ agentId, root, messageId }) =>
     Database.use((db) =>
@@ -1483,23 +1479,4 @@ export function claimThreadReplySuggestion(
   return Effect.map(claimThreadSuggestion({ agentId, root }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
-}
-
-export function keepThreadReplySuggestion(write: {
-  readonly agentId: string;
-  readonly root: string;
-  readonly messageId: string;
-  readonly readAt: Date;
-  readonly readText: string;
-  readonly suggestion: string;
-}): AgentStoreEffect<void> {
-  return writeThreadSuggestion(write);
-}
-
-export function releaseThreadReplySuggestion(release: {
-  readonly agentId: string;
-  readonly root: string;
-  readonly messageId: string;
-}): AgentStoreEffect<void> {
-  return releaseThreadSuggestion(release);
 }

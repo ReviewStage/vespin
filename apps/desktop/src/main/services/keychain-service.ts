@@ -14,8 +14,6 @@ export function createKeychainService(): KeychainService {
       isAvailable: () => safeStorage.isEncryptionAvailable(),
       encrypt: (plainText) => safeStorage.encryptString(plainText),
       decrypt: (cipherText) => safeStorage.decryptString(Buffer.from(cipherText)),
-      sealText: (plainText) => safeStorage.encryptString(plainText).toString("base64"),
-      openText: (sealedText) => safeStorage.decryptString(Buffer.from(sealedText, "base64")),
     },
     start: () => Effect.void,
     stop: () => Effect.void,

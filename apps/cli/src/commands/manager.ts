@@ -13,7 +13,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { memberNamed } from "../members.js";
-import { answer, CommandFailed, readInput } from "../output.js";
+import { answer, CommandFailed, readInput, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 import { cloudFlag, onFlag, runsOnOf } from "./agent.js";
@@ -70,10 +70,7 @@ const modelChoiceOf = Effect.fnUntraced(function* (
   }
 
   if (Option.isSome(model) || Option.isSome(effort)) {
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: "Name --model and --effort together, or neither for your default.",
-    });
+    return yield* usage("Name --model and --effort together, or neither for your default.");
   }
 
   const { hosted } = yield* session;
@@ -112,10 +109,9 @@ const privateToOf = Effect.fnUntraced(function* (
   named: readonly string[],
 ) {
   if (!isPrivate && named.length > 0) {
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: "--member names who else can open a private Manager; pass --private with it.",
-    });
+    return yield* usage(
+      "--member names who else can open a private Manager; pass --private with it.",
+    );
   }
 
   if (!isPrivate) return undefined;
@@ -188,10 +184,7 @@ const createCommand = Command.make(
       const draft = draftOf({ name, template, instructions });
 
       if (Option.isNone(draft.name)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "Name the Manager, or pass --template for the template's name.",
-        });
+        return yield* usage("Name the Manager, or pass --template for the template's name.");
       }
 
       const { workspace } = yield* resolveWorkspace;
@@ -217,11 +210,9 @@ const createCommand = Command.make(
       });
 
       if (Result.isFailure(request)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message:
-            "The name or the instructions are empty or too long, the model or effort is not valid, or --member names too many people.",
-        });
+        return yield* usage(
+          "The name or the instructions are empty or too long, the model or effort is not valid, or --member names too many people.",
+        );
       }
 
       const { hosted } = yield* session;

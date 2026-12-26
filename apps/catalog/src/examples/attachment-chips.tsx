@@ -10,10 +10,7 @@ import {
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-const PICTURE = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#7aa7f4"/><stop offset="1" stop-color="#3d5ac8"/></linearGradient></defs><rect width="64" height="48" fill="url(#g)"/><path d="M0 40l18-14 12 10 14-12 20 16v8H0z" fill="#fff8"/></svg>',
-)}`;
+import { PICTURE } from "./fixture-pictures";
 
 const PHONE_PICTURE = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 96"><rect width="45" height="96" fill="#f4efe6"/><rect x="4" y="10" width="26" height="4" rx="1" fill="#2b2b2b"/><rect x="4" y="22" width="37" height="18" rx="2" fill="#d9d2c5"/><rect x="4" y="46" width="37" height="22" rx="3" fill="#fff" stroke="#d9d2c5"/></svg>',
@@ -129,9 +126,8 @@ function AttachmentChips(): React.JSX.Element {
       <CatalogSection id="attachment-chip-busy" title="While sending">
         <AttachmentRow busy />
       </CatalogSection>
-      <CatalogSection id="attachment-chip-states" title="Still read, and failed">
+      <CatalogSection id="attachment-chip-states" title="Failed">
         <ul className="catalog-attachments" aria-label="Pictures the call answered">
-          <AttachmentChip name="dashboard.png" state={ATTACHMENT_CHIP_STATE.LOADING} />
           <AttachmentChip
             name="chart.png"
             icon={<ImageIcon />}

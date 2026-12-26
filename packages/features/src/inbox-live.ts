@@ -13,6 +13,7 @@ import {
 } from "./account-inbox-wire.js";
 import { fromMessageSchema } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
+import { groupedBy } from "./grouped-by.js";
 import {
   addressedToOf,
   INBOX_BOUNDS,
@@ -319,25 +320,6 @@ type InboxLiveMessage = typeof inboxLiveMessageSchema.Type;
 
 type InboxLiveFile = typeof inboxLiveFileSchema.Type;
 
-function groupedBy<Row>(
-  rows: readonly Row[],
-  keyOf: (row: Row) => string | null,
-): ReadonlyMap<string, readonly Row[]> {
-  const groups = new Map<string, Row[]>();
-
-  for (const row of rows) {
-    const key = keyOf(row);
-
-    if (key === null) continue;
-    const group = groups.get(key);
-
-    if (group === undefined) groups.set(key, [row]);
-    else group.push(row);
-  }
-
-  return groups;
-}
-
 function filesInOrder(files: readonly InboxLiveFile[] | undefined) {
   return (files ?? [])
     .toSorted((one, other) => (one.position ?? Infinity) - (other.position ?? Infinity))
@@ -540,7 +522,6 @@ export const INBOX_ITEMS_READ = liveRead({
     [INBOX_THREADS.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
     [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    recent: LIVE_PARAM.SERVED,
     threadsPaged: LIVE_PARAM.SERVED,
   },
   query: {
@@ -568,7 +549,6 @@ export const INBOX_OLDER_READ = liveRead({
     [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
     workspaceId: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    recent: LIVE_PARAM.SERVED,
     pageKeys: LIVE_PARAM.SERVED,
     pageNext: LIVE_PARAM.SERVED,
   },

@@ -19,7 +19,7 @@ import {
   type TaskStanding,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import { RENAME_FAILED_NOTE, repositoryPageUrl } from "@repo/features/tasks-model";
+import { RENAME_FAILED_NOTE } from "@repo/features/tasks-model";
 import {
   COMPLETED_WINDOW,
   mayHoldSettled,
@@ -37,22 +37,17 @@ import { loadingWords, REFRESH_FAILED_WORDS, readFailedWords, TERM } from "@repo
 import { taskKey } from "@repo/features/workspace-key";
 import {
   ANNOUNCE,
-  AVATAR_SIZE,
   BUTTON_SIZE,
   CARD_CORNER,
   CARD_ELEMENT,
-  CARD_HOVER,
   CARD_LOOK,
   CARD_PADDING,
+  CARD_PRESS_CORNER,
   CARD_PRESS_SELECTOR,
-  CARD_SHADOW,
   Card,
   CardPress,
   CHIP_LOOK,
-  CHIP_SIZE,
   CHOICE_BAR_LOOK,
-  Chip,
-  ChipName,
   ChoiceBar,
   CollectionPage,
   ERROR_STATE_PLACEMENT,
@@ -71,7 +66,6 @@ import {
   PAGE_WIDTH,
   PROGRESS_COUNT_LOOK,
   ProgressCount,
-  RepositoryPicture,
   reachedKey,
   SCROLL_GUTTER,
   SCROLL_OVERSCROLL,
@@ -82,15 +76,12 @@ import {
   SelectionRegion,
   Stack,
   selectionRun,
-  TASK_AGENTS_MARK_SIZE,
-  TaskPriorityMark,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  Time,
-  Tooltip,
+  TrayCard,
+  TrayCardHeader,
   useMinute,
   usePlaceKept,
   useRovingColumns,
@@ -98,7 +89,6 @@ import {
   useRowMenu,
   VisuallyHidden,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
@@ -116,23 +106,23 @@ import { useMutation } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { SquareKanbanIcon } from "lucide-react";
 import { memo, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { renameWrite } from "../rename-write.js";
-import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { openTaskInTab } from "../tasks/task-menu-items.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
-import { openRepositoryOnGitHub } from "../tasks/task-repository-menus.js";
 import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
-import { linkPressOf } from "../tasks/use-open-link.js";
 import { useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { Time } from "../time.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { rowMenu } from "./action-menu.js";
@@ -154,6 +144,7 @@ import {
   useTaskMenuItems,
   useTaskRowTab,
 } from "./task-actions.js";
+import { TASK_AGENTS_MARK_SIZE } from "./task-agents-mark.js";
 import { TaskRowStatus } from "./task-card.js";
 import {
   AssigneeChip,
@@ -185,7 +176,7 @@ const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
 const CARD_HANDLE = CARD_PRESS_SELECTOR;
 
-const CARD_ESTIMATE_PX = 64;
+const CARD_ESTIMATE_PX = 130;
 
 const CARD_GAP_PX = 6;
 
@@ -196,54 +187,20 @@ const COLUMN_TABS = "Columns";
 const BOARD =
   "tasks-board relative -me-collection-page-inset flex min-h-0 min-w-min flex-[1_1_0] gap-block-gap pe-collection-page-inset leading-[normal] [--carried-ground:var(--ui-color-surface)]";
 
-const BOARD_CARD =
-  "tasks-board-card group/board-card flex flex-col gap-item-gap pt-row-inset pr-row-inset pb-item-gap pl-list-inset";
+const BOARD_CARD = "tasks-board-card group/board-card";
 
-const BOARD_CARD_TITLE =
-  "tasks-board-card-title flex min-w-0 items-start gap-ui-4 [&>:last-child]:min-w-0 [&>:last-child]:flex-auto";
-
-const BOARD_NAME =
-  "tasks-board-name line-clamp-3 text-label font-ui-medium text-foreground wrap-anywhere";
+const BOARD_NAME = "tasks-board-name line-clamp-3";
 
 const BOARD_CARD_NOTE = "tasks-board-card-note text-caption text-danger";
 
 const BOARD_CARD_KEY =
-  "tasks-board-card-key flex ms-[calc(var(--spacing-select-box-inset)-var(--ui-space-4))] group-has-[.ui-card-press:hover]/board-card:invisible group-has-[.ui-card-press:focus-visible]/board-card:invisible group-has-[.ui-select-box:hover]/board-card:invisible group-has-[.ui-select-box[data-shown=true]]/board-card:invisible";
+  "tasks-board-card-key flex group-has-[.ui-card-press:hover]/board-card:invisible group-has-[.ui-card-press:focus-visible]/board-card:invisible group-has-[.ui-select-box:hover]/board-card:invisible group-has-[.ui-select-box[data-shown=true]]/board-card:invisible";
 
 const BOARD_CARD_FOOT =
   "tasks-board-card-foot pointer-events-none relative z-1 flex min-w-0 items-end gap-tight-gap";
 
 const BOARD_CARD_PILLS =
   "tasks-board-card-pills flex min-w-0 flex-auto flex-wrap items-center gap-ui-6 [&>:not(.task-agents-mark,.ui-progress-count)]:pointer-events-auto";
-
-function TaskBoardRepository({
-  repository,
-  label,
-  openGitHub,
-  pictures,
-}: {
-  repository: string;
-  label: string;
-  openGitHub: (url: string) => void;
-  pictures: boolean;
-}): React.JSX.Element {
-  return (
-    <Tooltip label={repository}>
-      <Chip
-        look={CHIP_LOOK.PILL}
-        size={CHIP_SIZE.COMPACT}
-        data-task-repository=""
-        href={repositoryPageUrl(repository)}
-        onClick={linkPressOf(openGitHub, repositoryPageUrl(repository))}
-      >
-        <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.GLYPH} />
-        <ChipName>
-          <ReplayPrivate>{label}</ReplayPrivate>
-        </ChipName>
-      </Chip>
-    </Tooltip>
-  );
-}
 
 const TaskBoardCard = memo(function TaskBoardCard({
   tasks,
@@ -252,18 +209,17 @@ const TaskBoardCard = memo(function TaskBoardCard({
   workspaceName,
   properties,
   managed,
-  repositoryName,
   waiting,
   subTasksFinished,
   subTasksTotal,
   chosen,
+  selected,
   onSelect,
   onStanding,
   place,
 }: {
   tasks: TaskRowTab;
   task: TaskSummary;
-  repositoryName: string | undefined;
   opened: OpenedTask | undefined;
   workspaceName: string;
   properties: readonly TaskProperty[];
@@ -272,13 +228,13 @@ const TaskBoardCard = memo(function TaskBoardCard({
   subTasksFinished: number;
   subTasksTotal: number;
   chosen: ChosenRows | undefined;
+  selected: boolean;
   onSelect: (taskId: string) => void;
   onStanding: (task: TaskSummary, standing: TaskStanding) => void;
   place: VirtualRowPlace;
 }): React.JSX.Element {
   const maker = useTaskMaker(task);
   const unread = useMarkedUnread(task.id);
-  const pictures = useRepositoryPictures();
   const renaming = useMutation(useTaskRename(tasks.typedNamesNow));
   const rename = useInlineRename(task.id, renameWrite(renaming, TASK_RENAME_TERMS));
   useAnnounceShown(ANNOUNCE.ALERT, rename.refused ? RENAME_FAILED_NOTE : "");
@@ -325,13 +281,10 @@ const TaskBoardCard = memo(function TaskBoardCard({
   const endedByKey = useRefocusAfterEdit(rename.editing, press);
 
   return (
-    <Card
-      as={CARD_ELEMENT.LI}
-      corner={CARD_CORNER.CONTROL}
-      padding={CARD_PADDING.NONE}
-      shadow={CARD_SHADOW.SOFT}
-      hover={CARD_HOVER.LIFT}
-      lit={menu.open}
+    <TrayCard
+      as="li"
+      interactive
+      selected={selected}
       className={BOARD_CARD}
       {...place}
       data-task-id={task.id}
@@ -372,47 +325,52 @@ const TaskBoardCard = memo(function TaskBoardCard({
           ) : null}
         </span>
       </span>
-      <span className={BOARD_CARD_TITLE}>
-        {drawn(TASK_PROPERTY.STATUS) ? (
-          <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
-        ) : null}
-        {rename.editing ? (
-          <span className="tasks-board-name flex overflow-visible text-label font-ui-medium text-foreground wrap-anywhere">
-            <InlineEdit
-              value={rename.asked ?? task.name}
-              label="Task name"
-              maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
-              editing
-              onEnd={(edit) => {
-                endedByKey(edit.byKey);
-                void rename.end(edit.value);
-              }}
-            />
-          </span>
-        ) : (
-          <CardPress
-            ref={press}
-            disabled={actions.deletion.busy}
-            selectKey={task.id}
-            selectBox={SELECT_BOX_PLACE.CARD_HEAD}
-            roving
-            onPress={() => {
-              menu.close(false);
-              onOpen();
-            }}
-            onOpenInTab={openTaskInTab(tasks.workspaces, task)}
-          >
-            <span id={nameId} className={BOARD_NAME}>
-              <ReplayPrivate>{task.name}</ReplayPrivate>
+      <TrayCardHeader
+        icon={
+          drawn(TASK_PROPERTY.STATUS) ? (
+            <StatusChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
+          ) : undefined
+        }
+        title={
+          rename.editing ? (
+            <span className="tasks-board-name flex overflow-visible">
+              <InlineEdit
+                value={rename.asked ?? task.name}
+                label="Task name"
+                maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
+                editing
+                onEnd={(edit) => {
+                  endedByKey(edit.byKey);
+                  void rename.end(edit.value);
+                }}
+              />
             </span>
-            {key === undefined || !drawn(TASK_PROPERTY.KEY) ? null : (
-              <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: "" }}>
-                <ReplayPrivate>{`, ${key}`}</ReplayPrivate>
-              </VisuallyHidden>
-            )}
-          </CardPress>
-        )}
-      </span>
+          ) : (
+            <CardPress
+              ref={press}
+              corner={CARD_PRESS_CORNER.TITLE}
+              disabled={actions.deletion.busy}
+              selectKey={task.id}
+              selectBox={SELECT_BOX_PLACE.CARD_HEAD}
+              roving
+              onPress={() => {
+                menu.close(false);
+                onOpen();
+              }}
+              onOpenInTab={openTaskInTab(tasks.workspaces, task)}
+            >
+              <span id={nameId} className={BOARD_NAME}>
+                <ReplayPrivate>{task.name}</ReplayPrivate>
+              </span>
+              {key === undefined || !drawn(TASK_PROPERTY.KEY) ? null : (
+                <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: "" }}>
+                  <ReplayPrivate>{`, ${key}`}</ReplayPrivate>
+                </VisuallyHidden>
+              )}
+            </CardPress>
+          )
+        }
+      />
       {rename.refused ? <span className={BOARD_CARD_NOTE}>{RENAME_FAILED_NOTE}</span> : null}
       <div className={BOARD_CARD_FOOT}>
         <div className={BOARD_CARD_PILLS}>
@@ -425,16 +383,6 @@ const TaskBoardCard = memo(function TaskBoardCard({
           {managerDrawn ? (
             <ManagerChip task={task} look={CHIP_LOOK.TOOLBAR} onStanding={setStanding} />
           ) : null}
-          {task.repository === null ||
-          repositoryName === undefined ||
-          !drawn(TASK_PROPERTY.REPOSITORY) ? null : (
-            <TaskBoardRepository
-              repository={task.repository}
-              label={repositoryName}
-              openGitHub={openRepositoryOnGitHub}
-              pictures={pictures}
-            />
-          )}
           {subTasksTotal === 0 ? null : (
             <ProgressCount
               done={subTasksFinished}
@@ -455,27 +403,26 @@ const TaskBoardCard = memo(function TaskBoardCard({
       </div>
       {menu.popup}
       {actions.dialog}
-    </Card>
+    </TrayCard>
   );
 });
 
 const boardQuickAddLine: QuickAddLine = ({ draft, pending, refused }) =>
   refused === undefined ? (
-    <Card
-      as={CARD_ELEMENT.LI}
-      corner={CARD_CORNER.CONTROL}
-      padding={CARD_PADDING.NONE}
-      shadow={CARD_SHADOW.SOFT}
+    <TrayCard
+      as="li"
       className={`${BOARD_CARD} tasks-board-draft`}
       data-quick-add={draft === undefined ? undefined : ""}
       data-pending={pending === undefined ? undefined : "true"}
     >
-      <span className={BOARD_CARD_TITLE}>
-        {draft?.status}
-        <span className={BOARD_NAME}>
-          <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
-        </span>
-      </span>
+      <TrayCardHeader
+        icon={draft?.status}
+        title={
+          <span className={BOARD_NAME}>
+            <ReplayPrivate>{draft?.title ?? pending}</ReplayPrivate>
+          </span>
+        }
+      />
       {draft === undefined ? null : (
         <div className={BOARD_CARD_FOOT}>
           <div className={BOARD_CARD_PILLS}>
@@ -484,7 +431,7 @@ const boardQuickAddLine: QuickAddLine = ({ draft, pending, refused }) =>
           </div>
         </div>
       )}
-    </Card>
+    </TrayCard>
   ) : (
     <li className={`tasks-board-draft-note ${BOARD_CARD_NOTE}`}>
       <ReplayPrivate>{refused}</ReplayPrivate>
@@ -599,6 +546,7 @@ function TaskBoardColumnView({
   waitingOn,
   subTasksOf,
   chosenOf,
+  selected,
   finding,
   holdRun,
   measured,
@@ -620,6 +568,7 @@ function TaskBoardColumnView({
   waitingOn: ReadonlyMap<string, number>;
   subTasksOf: ReadonlyMap<string, ChildTaskCount>;
   chosenOf: (taskId: string) => ChosenRows | undefined;
+  selected: ReadonlySet<string>;
   finding: boolean;
   holdRun: VirtualRuns["hold"];
   measured: Map<string, VirtualRowMeasurements> | undefined;
@@ -662,10 +611,6 @@ function TaskBoardColumnView({
       : properties;
 
   const cards = column.tasks;
-
-  const repositories = columns.flatMap((each) =>
-    each.tasks.map((task) => ({ repository: task.repository })),
-  );
 
   const keys = useMemo(() => cards.map(taskIdOf), [cards]);
   const run = useRef<VirtualRowsHandle>(null);
@@ -781,17 +726,13 @@ function TaskBoardColumnView({
                         task={task}
                         opened={opened?.task.id === task.id ? opened : undefined}
                         workspaceName={workspaceName}
-                        repositoryName={
-                          task.repository === null
-                            ? undefined
-                            : repositoryLabel(task.repository, repositories)
-                        }
                         properties={drawn(task)}
                         managed={managedIn(task)}
                         waiting={waitingOn.get(task.id) ?? 0}
                         subTasksFinished={subTasksOf.get(task.id)?.finished ?? 0}
                         subTasksTotal={subTasksOf.get(task.id)?.total ?? 0}
                         chosen={chosenOf(task.id)}
+                        selected={selected.has(task.id)}
                         onSelect={onSelect}
                         onStanding={onStanding}
                       />
@@ -983,6 +924,7 @@ export function TasksBoard({
               waitingOn={waitingOn}
               subTasksOf={subTasksOf}
               chosenOf={selection.chosenOf}
+              selected={selection.selected}
               finding={finding}
               holdRun={runs.hold}
               measured={frame.measured}

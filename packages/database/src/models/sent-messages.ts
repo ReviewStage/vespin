@@ -21,6 +21,7 @@ import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { Effect, Order, Schema } from "effect";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRows } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -178,12 +179,12 @@ function transcriptSentFiles(
 const newestFirst = Order.mapInput(Order.Number, (sent: SentMessage) => -sent.sentAt.getTime());
 
 export function listSentMessages(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   limit: number,
 ): Effect.Effect<readonly SentMessage[], StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const asked = { userId, workspaceId, limit };
+    const asked = { userId: db.userId, workspaceId, limit };
     const lines = yield* findSentLines(asked);
     const transcript = yield* findSentTranscriptLines(asked);
 

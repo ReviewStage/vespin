@@ -136,7 +136,7 @@ export function startThreadSuggestion(
     const { suggestionsOpenAiApiKey } = yield* HostedEnvironment;
 
     if (suggestionsOpenAiApiKey === undefined) return Option.none();
-    const on = yield* accountExperimentOn(userId, EXPERIMENT.SUGGESTED_REPLIES);
+    const on = yield* accountExperimentOn(yield* memberDb(userId), EXPERIMENT.SUGGESTED_REPLIES);
 
     if (!on) return Option.none();
     const readAt = new Date(yield* Clock.currentTimeMillis);

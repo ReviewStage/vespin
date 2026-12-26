@@ -1,4 +1,3 @@
-import { drawnDark, onDrawnThemeChange } from "@repo/ui/appearance";
 import {
   DIAGRAM_APPEARANCE,
   DIAGRAM_DRAWING,
@@ -8,8 +7,9 @@ import {
 } from "@repo/ui/diagram-contract";
 import { useQuery } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useSideBundles } from "./bundle-loader.js";
+import { useDrawnDark } from "./drawn-dark.js";
 
 const HELD_PICTURES = 64;
 
@@ -55,16 +55,8 @@ function drawnBy(
   return answer;
 }
 
-function appearanceNow(): DiagramAppearance {
-  return drawnDark() ? DIAGRAM_APPEARANCE.DARK : DIAGRAM_APPEARANCE.LIGHT;
-}
-
-function onAppearance(changed: () => void): () => void {
-  return onDrawnThemeChange(changed);
-}
-
 export function useAppearance(): DiagramAppearance {
-  return useSyncExternalStore(onAppearance, appearanceNow, appearanceNow);
+  return useDrawnDark() ? DIAGRAM_APPEARANCE.DARK : DIAGRAM_APPEARANCE.LIGHT;
 }
 
 type UseDrawingResult = {

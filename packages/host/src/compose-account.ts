@@ -297,7 +297,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
         });
         yield* settings.flushProductEvents;
 
-        return yield* refusedAs(SIGN_OUT_REFUSED)(session.signOut({ revokeRemote: true }));
+        return yield* refusedAs(SIGN_OUT_REFUSED)(session.signOut());
       }),
     ACCOUNT_DELETE: () =>
       Effect.gen(function* () {

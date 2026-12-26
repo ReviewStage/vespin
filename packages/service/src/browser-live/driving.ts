@@ -81,13 +81,6 @@ function readStanding(view: LiveView): Effect.Effect<Option.Option<boolean>> {
   });
 }
 
-function checkTab(view: LiveView): Effect.Effect<boolean> {
-  return Effect.map(
-    readStanding(view),
-    Option.getOrElse(() => true),
-  );
-}
-
 function tabTopics(view: LiveView): readonly SyncTopic[] {
   const { taskId } = view.reached.tab;
 
@@ -139,7 +132,7 @@ export function takeOver(view: LiveView, at: Date): Effect.Effect<void> {
 
     if (took) yield* Queue.offer(view.queues.inputs, { activate: true, move: false });
 
-    yield* checkTab(view);
+    yield* readStanding(view);
   });
 }
 
@@ -170,7 +163,7 @@ export function handBack(view: LiveView, at: Date): Effect.Effect<void> {
       );
     }
 
-    yield* checkTab(view);
+    yield* readStanding(view);
   });
 }
 
@@ -232,7 +225,7 @@ export function holding(view: LiveView, at: Date): Effect.Effect<boolean> {
     }
 
     yield* stopDriving(view);
-    yield* checkTab(view);
+    yield* readStanding(view);
 
     return false;
   });

@@ -23,6 +23,27 @@ function asksReader(row: InboxRow, readerId: string | undefined): boolean {
   );
 }
 
+function useManagerItems(agentId: string | undefined) {
+  const reach = useMemo(
+    (): InboxReach | undefined =>
+      agentId === undefined ? undefined : { kind: INBOX_REACH.AGENT, agentId },
+    [agentId],
+  );
+
+  const { groups: rawGroups, read } = useInboxGroupsRead(undefined, reach);
+  const groups = useSendsDrawnOnRows(rawGroups);
+
+  const items = useMemo(
+    () =>
+      agentId === undefined
+        ? []
+        : groups.flatMap((group) => group.items.filter((item) => item.agentId === agentId)),
+    [groups, agentId],
+  );
+
+  return { items, read };
+}
+
 export function useManagerAskRows(agentId: string | undefined): ReadonlyMap<string, InboxRow> {
   return useManagerAskRowsRead(agentId).rows;
 }
@@ -33,28 +54,19 @@ interface ManagerAskRowsRead {
 }
 
 function useManagerAskRowsRead(agentId: string | undefined): ManagerAskRowsRead {
-  const reach = useMemo(
-    (): InboxReach | undefined =>
-      agentId === undefined ? undefined : { kind: INBOX_REACH.AGENT, agentId },
-    [agentId],
-  );
-
-  const { groups: rawGroups, read } = useInboxGroupsRead(undefined, reach);
-  const groups = useSendsDrawnOnRows(rawGroups);
+  const { items, read } = useManagerItems(agentId);
 
   const rows = useMemo(() => {
     const byMessage = new Map<string, InboxRow>();
 
-    for (const group of reach === undefined ? [] : groups) {
-      for (const item of group.items) {
-        const message = item.agentId === agentId ? chatAskMessage(item) : undefined;
+    for (const item of items) {
+      const message = chatAskMessage(item);
 
-        if (message !== undefined) byMessage.set(message, item);
-      }
+      if (message !== undefined) byMessage.set(message, item);
     }
 
     return byMessage;
-  }, [groups, agentId, reach]);
+  }, [items]);
 
   return { rows, read };
 }
@@ -63,27 +75,14 @@ export function useAskingRows(
   agentId: string | undefined,
   readerId: string | undefined,
 ): ReadonlyMap<string, InboxRow> {
-  const reach = useMemo(
-    (): InboxReach | undefined =>
-      agentId === undefined ? undefined : { kind: INBOX_REACH.AGENT, agentId },
-    [agentId],
-  );
-
-  const { groups: rawGroups } = useInboxGroupsRead(undefined, reach);
-  const groups = useSendsDrawnOnRows(rawGroups);
+  const { items } = useManagerItems(agentId);
 
   return useMemo(
     () =>
       new Map(
-        (reach === undefined ? [] : groups).flatMap((group) =>
-          group.items.flatMap((item) =>
-            item.agentId === agentId && asksReader(item, readerId)
-              ? [[item.id, item] as const]
-              : [],
-          ),
-        ),
+        items.flatMap((item) => (asksReader(item, readerId) ? [[item.id, item] as const] : [])),
       ),
-    [groups, agentId, reach, readerId],
+    [items, readerId],
   );
 }
 

@@ -6,12 +6,13 @@ import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { HeldRead } from "@repo/host/held-read";
-import { LATER_MARK, type LaterMark, useMinute } from "@repo/ui";
+import { useMinute } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { laterQuery, useHeld } from "../live-reads.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { LATER_MARK, type LaterMark } from "./reminder-mark.js";
 
 const LATER_REFUSED = {
   PUT: "Couldn't put it in Later. Try again.",

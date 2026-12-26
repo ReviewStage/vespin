@@ -122,20 +122,22 @@ function awaitsOpenTurn() {
   return awaitsTurnIn(inArray(turns.status, [...TURN_UNFINISHED]));
 }
 
+function messageOfLine() {
+  return sql`${messages.clientId} = ${runnerLine.lineId}::text`;
+}
+
+function turnOfMessage() {
+  return eq(turns.id, sql`coalesce(${messages.turnId}, ${messages.awaitsTurnId})`);
+}
+
 function awaitsTurnIn(standing: SQL | undefined) {
   return exists(
     queryBuilder
       .select({ id: messages.id })
       .from(messages)
       .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))
-      .innerJoin(turns, eq(turns.id, sql`coalesce(${messages.turnId}, ${messages.awaitsTurnId})`))
-      .where(
-        and(
-          eq(agentTable.id, runnerLine.agentId),
-          sql`${messages.clientId} = ${runnerLine.lineId}::text`,
-          standing,
-        ),
-      ),
+      .innerJoin(turns, turnOfMessage())
+      .where(and(eq(agentTable.id, runnerLine.agentId), messageOfLine(), standing)),
   );
 }
 
@@ -214,24 +216,34 @@ const findLinesPast = SqlSchema.findAll({
     ),
 });
 
+const waitingSince = sql<Date>`greatest(${runnerLine.createdAt}, ${turns.queuedAt})`.mapWith(
+  runnerLine.createdAt,
+);
+
 const findWaiting = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  Result: Schema.Struct({ createdAt: Schema.Date }),
+  Result: Schema.Struct({ since: Schema.Date }),
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
       db
-        .select({ createdAt: runnerLine.createdAt })
+        .select({ since: waitingSince })
         .from(runnerLine)
+        .innerJoin(agentTable, eq(agentTable.id, runnerLine.agentId))
+        .innerJoin(
+          messages,
+          and(eq(messages.conversationId, agentTable.conversationId), messageOfLine()),
+        )
+        .innerJoin(turns, turnOfMessage())
         .where(
           and(
             eq(runnerLine.userId, userId),
             eq(runnerLine.agentId, agentId),
             isNotNull(runnerLine.lineId),
             isNull(runnerLine.acceptedAt),
-            awaitsOpenTurn(),
+            inArray(turns.status, [...TURN_UNFINISHED]),
           ),
         )
-        .orderBy(asc(runnerLine.createdAt))
+        .orderBy(asc(waitingSince))
         .limit(1),
     ),
 });
@@ -682,7 +694,7 @@ export function runnerLineWaitingSince(
 ): RunnerLineEffect<Option.Option<Date>> {
   return Effect.map(
     findWaiting({ userId, agentId }),
-    Option.map((row) => row.createdAt),
+    Option.map((row) => row.since),
   );
 }
 

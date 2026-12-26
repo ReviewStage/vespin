@@ -17,14 +17,9 @@ import { type IntegrationStatuses, useIntegrationStatuses } from "./integration-
 import { handState, holdIntegrations } from "./testing/app-state.js";
 import { advanceFakeTimers, withQueryClient } from "./testing/copy-feedback.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
 const SERVER = INTEGRATION_PROVIDER.LINEAR;
 
 afterEach(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.useRealTimers();
 });
 
@@ -41,7 +36,6 @@ function pending(): IntegrationStatusesAnswer {
 }
 
 test("a sign-in's deadline is handled once however many readers are mounted", async () => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   handState({});
   holdIntegrations(() => ({ rows: pending() }));
@@ -71,9 +65,9 @@ test("a sign-in's deadline is handled once however many readers are mounted", as
   expect(drawn.at(-1)?.signInOf(SERVER)?.kind).toBe(SIGN_IN.WAITING);
   drawn.length = 0;
 
-  globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
   await vi.advanceTimersByTimeAsync(Duration.toMillis("3 minutes"));
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  vi.unstubAllGlobals();
 
   expect(drawn.at(-1)?.signInOf(SERVER)?.kind).toBe(SIGN_IN.UNFINISHED);
   expect(new Set(drawn).size).toBe(1);

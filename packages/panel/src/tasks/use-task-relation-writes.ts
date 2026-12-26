@@ -9,7 +9,6 @@ import {
   type TaskBlockRequest,
   type TaskRelationChangeRequest,
 } from "@repo/features/task-wire";
-import { repositoryChangeFailureNote } from "@repo/features/tasks-model";
 import {
   TASK_CALL_FAILURE,
   type TasksBlockAnswer,
@@ -129,10 +128,6 @@ const RELATION_WRITE = {
 } as const;
 
 export interface TaskRelationWrites {
-  readonly onSetRepository: (
-    taskId: string,
-    repository: string | null,
-  ) => Promise<string | undefined>;
   readonly onSetTaskBlock: (taskId: string, block: TaskBlockRequest) => void;
   readonly onSetTaskParent: (taskId: string, parentTaskId: string | null) => void;
   readonly onRemoveTaskParent: (taskId: string) => void;
@@ -146,10 +141,6 @@ export interface TaskRelationWrites {
 
 export function useTaskRelationWrites(): TaskRelationWrites {
   const skipped = useStagedSkip();
-
-  const { mutateAsync: sendTaskRepository } = useMutation(
-    actMutation(ACT_KIND.TASKS_SET_REPOSITORY),
-  );
 
   const blockDoors = useTaskRowDoors(ACT_KIND.TASKS_BLOCK);
   const parentDoors = useTaskRowDoors(ACT_KIND.TASKS_SET_PARENT);
@@ -177,14 +168,6 @@ export function useTaskRelationWrites(): TaskRelationWrites {
   };
 
   return {
-    onSetRepository: (taskId, repository) => {
-      if (skipped()) return Promise.resolve(undefined);
-
-      return sendTaskRepository({ taskId, repository }).then(
-        (answer) => ("failure" in answer ? repositoryChangeFailureNote(answer.failure) : undefined),
-        (refused: Error) => refused.message,
-      );
-    },
     onSetTaskBlock: (taskId, block) =>
       askRelation(FAILURE_SURFACE.TASK_BLOCK, taskId, () => sendBlock({ taskId, block })),
     onSetTaskParent: (taskId, parentTaskId) =>

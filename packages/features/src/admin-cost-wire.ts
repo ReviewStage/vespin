@@ -1,4 +1,4 @@
-import type { AdminTrend, AdminWorkspaceOwner } from "./admin-answer-wire.js";
+import type { AdminAccountFace, AdminTrend } from "./admin-answer-wire.js";
 import type { AgentRuntime } from "./agent-wire.js";
 
 export const COST_SOURCE = {
@@ -21,7 +21,7 @@ export const SECONDS_PER_MINUTE = 60;
 
 export const ADMIN_COST_TOP_ACCOUNTS_LIMIT = 10;
 
-export type AdminCostAccountInfo = AdminWorkspaceOwner;
+export type AdminCostAccountInfo = AdminAccountFace;
 
 export interface AdminCostAccount extends AdminCostAccountInfo {
   spendUsd: number;

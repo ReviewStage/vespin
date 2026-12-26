@@ -1,7 +1,6 @@
 appId: dev.vespin.ios
 tags: [pull-requests]
 env:
-  FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
@@ -96,6 +95,12 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-viewed-counts
+- scrollUntilVisible:
+    element: "Conversation.*"
+    direction: DOWN
+    centerElement: true
+- assertVisible: "Files changed.*"
+- assertNotVisible: "Reviews\\b.*"
 - runFlow:
     when:
       true: ${SIDE_RAIL != 'true'}
@@ -141,15 +146,14 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-title-edited
 - assertVisible: "Reviewers"
-- assertNotVisible: "Reviews.*"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-reviewers
 - tapOn: "Reviewers"
 - assertVisible: "relay-review.*Commented"
-- assertVisible: "grace.*Approved"
+- assertVisible: "charleslpan.*Approved"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-reviewers-menu
-- tapOn: "grace.*Approved"
+- tapOn: "charleslpan.*Approved"
 - waitForAnimationToEnd
 - swipe:
     start: "75%, 35%"
@@ -369,7 +373,7 @@ env:
       ELEMENT: "src/invites/expiry.ts.*"
       ABOVE: "composer-field"
 - tapOn:
-    text: "grace"
+    text: "charleslpan"
     below: "Conversation.*"
 - repeat:
     times: 4
@@ -386,7 +390,7 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-conversation-open
 - longPressOn:
-    text: "grace"
+    text: "charleslpan"
     below: "Conversation.*"
 - tapOn: "Add reaction"
 - assertVisible: "Heart"
@@ -591,18 +595,7 @@ env:
 - scrollUntilVisible:
     element: "Send the invite email from the workspace.*"
     direction: UP
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "More"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "More"
-          index: -1
+- runFlow: subflows/more.yaml
 - assertVisible: "Open on GitHub"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-menu

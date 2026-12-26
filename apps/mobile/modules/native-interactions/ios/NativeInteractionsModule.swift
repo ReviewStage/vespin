@@ -165,6 +165,44 @@ public final class NativeInteractionsModule: Module {
       }
     }
 
+    View(MenuButtonView.self) {
+      Events("onPressPlace")
+
+      Prop("menu") { (view: MenuButtonView, menu: String) in
+        view.menu = menu
+      }
+
+      Prop("heard") { (view: MenuButtonView, heard: String) in
+        view.button.accessibilityLabel = heard
+      }
+
+      Prop("buttonId") { (view: MenuButtonView, id: String?) in
+        view.button.accessibilityIdentifier = id
+      }
+    }
+
+    View(DottedGlyphView.self) {
+      Prop("glyph") { (view: DottedGlyphView, glyph: String) in
+        view.glyph = glyph
+      }
+
+      Prop("ink") { (view: DottedGlyphView, ink: UIColor) in
+        view.ink = ink
+      }
+
+      Prop("dotInk") { (view: DottedGlyphView, ink: UIColor) in
+        view.dotInk = ink
+      }
+
+      Prop("dotSize") { (view: DottedGlyphView, size: Double) in
+        view.dotSize = CGFloat(size)
+      }
+
+      Prop("gap") { (view: DottedGlyphView, gap: Double) in
+        view.gap = CGFloat(gap)
+      }
+    }
+
     AsyncFunction("lowerKeyboard") { () -> Bool in
       let windows = UIApplication.shared.connectedScenes
         .compactMap { $0 as? UIWindowScene }

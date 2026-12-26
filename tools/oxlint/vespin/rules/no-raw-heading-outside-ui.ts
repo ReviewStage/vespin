@@ -3,13 +3,16 @@ import { defineRule } from "@oxlint/plugins";
 import { RAW_HEADING_ELEMENTS } from "../shared/heading-guard.ts";
 import { intrinsicTagOf } from "../shared/jsx.ts";
 import { isOutsideUi } from "../shared/press-guard.ts";
+import { repositoryPathOf } from "../shared/repository-path.ts";
+
+const LANDING_DIRECTORY = "apps/web/src/landing/";
 
 export const noRawHeadingOutsideUiRule = defineRule({
   meta: {
     type: "problem",
     docs: {
       description:
-        "Disallow intrinsic heading elements outside @repo/ui; headings go through Text.",
+        "Disallow intrinsic heading elements outside @repo/ui and the landing page, whose display type its own stylesheet sizes; headings go through Text.",
     },
     messages: {
       rawHeading:
@@ -19,7 +22,10 @@ export const noRawHeadingOutsideUiRule = defineRule({
   createOnce(context) {
     return {
       before() {
-        return isOutsideUi(context.filename);
+        return (
+          isOutsideUi(context.filename) &&
+          !repositoryPathOf(context.filename).startsWith(LANDING_DIRECTORY)
+        );
       },
       JSXOpeningElement(node) {
         const tag = intrinsicTagOf(node.name);

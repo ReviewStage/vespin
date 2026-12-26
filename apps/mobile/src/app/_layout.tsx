@@ -14,7 +14,6 @@ import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
-import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
 import { HostProvider } from "../host/host-provider.js";
@@ -29,7 +28,8 @@ import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
 import { AgentListProvider } from "../screens/dms-screens.js";
-import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
+import { PlaceListColumn } from "../screens/place-columns.js";
+import { SearchWordsProvider } from "../screens/search-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
@@ -48,6 +48,7 @@ import { useChipNames } from "../tasks/chip-names.js";
 import { useAppLinkStandings } from "../tasks/link-standings.js";
 import { SectionIconAsking } from "../tasks/section-icon-ask.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
+import { UnderOfflineStrip } from "../under-offline-strip.js";
 import { VoiceCallProvider } from "../voice-call.js";
 
 export { RootBoundary as ErrorBoundary } from "../screen-boundary.js";
@@ -102,9 +103,9 @@ function AppLayout() {
 
   return (
     <SectionIconAsking>
-      <PlacesHeldProvider>
+      <SearchWordsProvider>
         <AppSplitView placesStand={placesStand} />
-      </PlacesHeldProvider>
+      </SearchWordsProvider>
     </SectionIconAsking>
   );
 }
@@ -150,9 +151,7 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
         <SplitView.Column>
           {placesStand ? (
             <CoveredBySheets>
-              <FaceAsking>
-                <AppSidebarPane />
-              </FaceAsking>
+              <AppSidebarPane />
             </CoveredBySheets>
           ) : null}
         </SplitView.Column>
@@ -219,7 +218,9 @@ function RootLayout() {
           <InboxGroupsProvider>
             <ServiceReachedByPhone>
               <VoiceCallProvider>
-                <KeptScreens />
+                <UnderOfflineStrip>
+                  <KeptScreens />
+                </UnderOfflineStrip>
               </VoiceCallProvider>
             </ServiceReachedByPhone>
           </InboxGroupsProvider>

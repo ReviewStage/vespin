@@ -53,10 +53,6 @@
     min-height: var(--ui-control-height);
   }
 
-  .ui-note-line[data-fill] {
-    flex: 1;
-  }
-
   .ui-note-line[data-selectable] {
     -webkit-user-select: text;
     user-select: text;

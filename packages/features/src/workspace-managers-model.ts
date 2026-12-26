@@ -91,16 +91,12 @@ export function managerChoicesOf<Agent extends ListedManager>(
   return [...chiefs, ...workspaceManagersOf(listed, workspaceId)];
 }
 
+export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
 export function isChiefOfStaff(agent: {
   readonly managerRole?: AgentSummary["managerRole"] | null;
 }): boolean {
   return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
-}
-
-export function managerShownPrivate(
-  agent: Pick<AgentSummary, "isPrivate" | "managerRole">,
-): boolean {
-  return agent.isPrivate === true || isChiefOfStaff(agent);
 }
 
 export function managersFirst<Agent>(

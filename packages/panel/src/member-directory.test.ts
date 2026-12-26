@@ -1,6 +1,6 @@
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { ACTOR_KIND, accountActor, creatorActor, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { describe, expect, test } from "vitest";
+import { ACTOR_KIND, accountActor, creatorActor, SOMEONE_REASON } from "./actor-model.js";
 import { chatPersonSender } from "./member-directory.js";
 
 const NOBODY = { members: [], former: [] };

@@ -62,10 +62,8 @@ export interface SettingsComposer extends Composer {
   readonly acts: HostActTable<typeof SETTINGS_ACTS>;
   readonly store: SettingsStore;
   readonly recordProductEvent: RecordProductEvent;
-  emitSettingsSnapshot: (settings: SettingsUpdateResult["settings"], reporter?: string) => void;
   emitSettings: () => Effect.Effect<void>;
   readonly told: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
-  refusedSettings: (reason: string) => Effect.Effect<SettingsUpdateResult>;
   settingsWrite: (
     save: () => Effect.Effect<SettingsUpdateResult, PlatformError>,
     apply: (result: SettingsUpdateResult) => Effect.Effect<void>,
@@ -578,10 +576,8 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       acts,
       store,
       recordProductEvent,
-      emitSettingsSnapshot,
       emitSettings,
       told: PubSub.subscribe(toldPulses).pipe(Effect.map(Stream.fromSubscription)),
-      refusedSettings,
       settingsWrite,
       reconcileAccountPreferences,
       shownWorkspace,

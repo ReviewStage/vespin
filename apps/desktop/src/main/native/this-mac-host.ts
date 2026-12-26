@@ -18,6 +18,7 @@ import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 import { app } from "electron";
+import { printed } from "./cli-install";
 
 const LAUNCH_AGENTS = ["Library", "LaunchAgents"] as const;
 
@@ -77,34 +78,9 @@ const completed = (
   input?: string,
   env?: Readonly<Record<string, string>>,
 ) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const handle = yield* ChildProcess.make(command, [...args], {
-        stdin: input === undefined ? "ignore" : Stream.make(new TextEncoder().encode(input)),
-        ...(env === undefined ? undefined : { env: { ...env }, extendEnv: true }),
-      });
-
-      const [, said, code] = yield* Effect.all(
-        [
-          Stream.runDrain(handle.stdout),
-          Stream.mkString(Stream.decodeText(handle.stderr)),
-          handle.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-
-      return Number(code) === 0
-        ? Result.succeed<void>(undefined)
-        : Result.fail(said.trim() || `${command} ${args.join(" ")} exited ${Number(code)}`);
-    }),
-  ).pipe(
-    Effect.timeoutOption(INSTALL_WITHIN),
-    Effect.map(
-      Option.getOrElse(() =>
-        Result.fail<string>(`${command} did not answer in ${Duration.format(INSTALL_WITHIN)}`),
-      ),
-    ),
-    Effect.catch((failure) => Effect.succeed(Result.fail(`${command}: ${String(failure)}`))),
+  Effect.map(
+    printed(command, args, INSTALL_WITHIN, input, env),
+    Result.map((): void => undefined),
   );
 
 interface ThisMacHostFacts {
@@ -283,13 +259,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       yield* Effect.sync(() => app.setLoginItemSettings({ ...service, openAtLogin: true }));
       const now = yield* status;
 
-      if (
-        now !== THIS_MAC_AGENT_STATUS.ENABLED &&
-        now !== THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL
-      ) {
-        return Result.fail(`macOS did not register it: ${now}`);
-      }
-
+      if (!standsRegistered(now)) return Result.fail(`macOS did not register it: ${now}`);
       yield* Effect.ignore(Effect.try(() => writeFileSync(registeredFile, facts.appVersion)));
 
       return Result.succeed<void>(undefined);
@@ -299,13 +269,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       yield* Effect.ignore(Effect.try(() => rmSync(registeredFile, { force: true })));
       const now = yield* status;
 
-      if (
-        now === THIS_MAC_AGENT_STATUS.ENABLED ||
-        now === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL
-      ) {
-        return Result.fail(`macOS did not unregister it: ${now}`);
-      }
-
+      if (standsRegistered(now)) return Result.fail(`macOS did not unregister it: ${now}`);
       yield* agentJobGone;
 
       return yield* daemonExited;

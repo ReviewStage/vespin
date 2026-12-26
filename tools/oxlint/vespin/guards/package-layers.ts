@@ -1,10 +1,10 @@
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
 import type { ESTree } from "@oxlint/plugins";
 import { Schema } from "effect";
 
+import { gitFiles } from "../shared/git-files.ts";
 import {
   importedPackage,
   LAYERS_BASELINE_FILE,
@@ -39,15 +39,9 @@ const DEPENDENCY_FIELDS = [
 ] as const;
 
 function trackedFiles(root: string): readonly string[] {
-  const listed = spawnSync("git", ["ls-files", "-z", "--", "apps", "packages"], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
-  return listed.stdout
-    .split("\0")
-    .filter((file) => file !== "" && existsSync(path.join(root, file)));
+  return gitFiles(root, ["--", "apps", "packages"]).filter((file) =>
+    existsSync(path.join(root, file)),
+  );
 }
 
 function manifestEdges(root: string, manifest: string): readonly string[] {

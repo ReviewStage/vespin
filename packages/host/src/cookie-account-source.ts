@@ -532,23 +532,21 @@ const openCookieSession = /* @__PURE__ */ Effect.fnUntraced(function* (
       account = SIGNED_OUT;
       PubSub.publishUnsafe(changesPubSub, account);
     },
-    signOut: (options) =>
+    signOut: () =>
       Effect.gen(function* () {
-        if (options.revokeRemote) {
-          generation += 1;
+        generation += 1;
 
-          const answer = yield* send(authCall, {
-            method: HTTP_METHOD.POST,
-            path: AUTH_PATH.SIGN_OUT,
-            body: "{}",
-          });
+        const answer = yield* send(authCall, {
+          method: HTTP_METHOD.POST,
+          path: AUTH_PATH.SIGN_OUT,
+          body: "{}",
+        });
 
-          const ended =
-            callAnswered(answer) &&
-            (answer.response.ok || answer.response.status === HTTP_STATUS.UNAUTHORIZED);
+        const ended =
+          callAnswered(answer) &&
+          (answer.response.ok || answer.response.status === HTTP_STATUS.UNAUTHORIZED);
 
-          if (!ended) return yield* failed("Signing out of the browser session failed", answer);
-        }
+        if (!ended) return yield* failed("Signing out of the browser session failed", answer);
 
         yield* leave;
 

@@ -1031,9 +1031,6 @@ const savedWorkForgotten = (sessionId: string, savedAs: string, gone: SnapshotGo
     ),
   );
 
-const openedFromSaved = (of: AgentSandboxOf, snapshot: AgentSnapshotSource, savedAs: string) =>
-  createdFrom(of, { ...snapshot, snapshotId: savedAs });
-
 const savedSandboxRunning = (
   sessionId: string,
   standing: AgentSandbox,
@@ -1041,11 +1038,11 @@ const savedSandboxRunning = (
   Effect.gen(function* () {
     const of = yield* reopenedOf(sessionId, standing);
 
-    if (of.snapshot === undefined || of.savedAs === undefined) {
+    if (of.snapshot === undefined) {
       return yield* new SandboxUnavailable({ detail: SAVED_SANDBOX_MOVED });
     }
 
-    const { sandbox } = yield* openedFromSaved(of, of.snapshot, of.savedAs);
+    const { sandbox } = yield* createdFrom(of, of.snapshot);
 
     return { name: sandbox.name, running: sandbox.running };
   });
@@ -1084,7 +1081,7 @@ const openedOnce = (
   SandboxError,
   AgentImage | SandboxRegistry | DatabaseServices
 > => {
-  const { snapshot, savedAs } = of;
+  const { snapshot } = of;
 
   if (snapshot === undefined) {
     if (keepsNoSnapshots(of)) return createdFrom(of, OWN_IMAGE);
@@ -1101,7 +1098,7 @@ const openedOnce = (
     );
   }
 
-  return savedAs === undefined ? createdFrom(of, snapshot) : openedFromSaved(of, snapshot, savedAs);
+  return createdFrom(of, snapshot);
 };
 
 const openedWhenImageReady = (of: AgentSandboxOf, published: Ref.Ref<boolean>) =>

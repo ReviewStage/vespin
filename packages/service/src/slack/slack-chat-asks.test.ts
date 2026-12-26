@@ -73,7 +73,7 @@ it.each([
     ),
   },
 ])("leaves only an answered footer on the agent's settled $name", ({ item }) => {
-  expect(chatAskBlocks({ item }, NO_PLACE)).toEqual([
+  expect(chatAskBlocks(item, NO_PLACE)).toEqual([
     { type: "context", elements: [{ type: "mrkdwn", text: "Answered" }] },
   ]);
 });
@@ -91,7 +91,7 @@ it("draws an open Connect card as a button to the integration's own Settings pag
   );
 
   const item = { ...rest, status: INBOX_STATUS.OPEN, thread: thread.slice(0, 1) };
-  const blocks = chatAskBlocks({ item }, { link: undefined, workspace: "stage" });
+  const blocks = chatAskBlocks(item, { link: undefined, workspace: "stage" });
 
   expect(blocks).toContainEqual({
     type: "actions",
@@ -158,7 +158,7 @@ it("draws an open form as one input per field, each pick preset to and marked as
   );
 
   const item = { ...rest, status: INBOX_STATUS.OPEN, thread: thread.slice(0, 1) };
-  const blocks = chatAskBlocks({ item }, NO_PLACE);
+  const blocks = chatAskBlocks(item, NO_PLACE);
   const inputs = blocks.filter((block) => block["type"] === "input");
   const preset = { text: { type: "plain_text", text: "A pinned page · Recommended" }, value: "1" };
   const yes = { text: { type: "plain_text", text: "Yes · Recommended" }, value: "0" };
@@ -196,7 +196,7 @@ it("keeps a form too long for a Slack message as a list, its Yes/No recommendati
   );
 
   const item = { ...rest, status: INBOX_STATUS.OPEN, thread: thread.slice(0, 1) };
-  const blocks = chatAskBlocks({ item }, NO_PLACE);
+  const blocks = chatAskBlocks(item, NO_PLACE);
 
   expect(blocks.some((block) => block["type"] === "input")).toBe(false);
   expect(JSON.stringify(blocks)).toContain("• Page on-call too: Yes / **No** · Recommended");

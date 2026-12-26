@@ -16,7 +16,6 @@ const LAUNCH_ARGUMENT = {
   INBOX_LATE: "inboxLate",
   UNSENT_SENDS: "unsentSends",
   DUE_REMINDER: "dueReminder",
-  LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
   MANAGER_CHAT_LATE: "managerChatLate",
   LONG_LISTS: "longLists",
@@ -26,10 +25,12 @@ const LAUNCH_ARGUMENT = {
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   PULL_REQUEST_CHIPS: "pullRequestChips",
+  MACHINE_CHIPS: "machineChips",
   EMPTY_TASKS: "emptyTasks",
   NO_CHIEF_OF_STAFF: "noChiefOfStaff",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
+  OFFLINE: "offline",
   BUSY_ACCOUNT: "busyAccount",
   BUSY_ACCOUNT_ORIGIN: "busyAccountOrigin",
   BUSY_RENDER: "busyRender",
@@ -88,7 +89,7 @@ export interface FixtureScenario {
   readonly noChiefOfStaff: boolean;
   readonly dueReminder: boolean;
   readonly pullRequestChips: boolean;
-  readonly landThreads: boolean;
+  readonly machineChips: boolean;
   readonly landManagerChat: boolean;
   readonly managerChatLate: boolean;
   readonly longLists: boolean;
@@ -202,6 +203,10 @@ export function launchHoldsTasksRead(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.HOLD_TASKS_READ);
 }
 
+export function launchOffline(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.OFFLINE);
+}
+
 export function launchBusyAccount(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.BUSY_ACCOUNT);
 }
@@ -278,7 +283,7 @@ export function launchFixtureScenario(): FixtureScenario {
     noChiefOfStaff: launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF),
     dueReminder: launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER),
     pullRequestChips: launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS),
-    landThreads: launchSaysTrue(LAUNCH_ARGUMENT.LAND_THREADS),
+    machineChips: launchSaysTrue(LAUNCH_ARGUMENT.MACHINE_CHIPS),
     landManagerChat: launchSaysTrue(LAUNCH_ARGUMENT.LAND_MANAGER_CHAT),
     managerChatLate: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.MANAGER_CHAT_LATE),
     longLists: launchSaysTrue(LAUNCH_ARGUMENT.LONG_LISTS),

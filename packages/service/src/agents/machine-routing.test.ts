@@ -4,7 +4,6 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { followAgent, setAgentFollowerMachines } from "@repo/database/models/agent-follower-store";
-import { createAgent } from "@repo/database/models/agent-store";
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { markMachineListening } from "@repo/database/models/machine-command-store";
 import { makeManagerPrivate, makeManagerPublic } from "@repo/database/models/manager-member-store";
@@ -13,17 +12,16 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { agentFollower } from "@repo/database/schemas/agent-follower";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
+  openManagerAgent,
   openTaskAgent,
   openWorkspace,
   updateTask,
 } from "@repo/database/testing";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import {
   MACHINE_COMMAND_KIND,
@@ -33,7 +31,7 @@ import {
   type MachineCommandMode,
 } from "@repo/features/machine-command-wire";
 import { eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { defaultMachinesOf, MACHINE_ROUTE, type MachineRoute, routeOf } from "./machine-routing.js";
 import { runAgentListMachines } from "./machines-tool.js";
 
@@ -67,24 +65,10 @@ const openPeople = Effect.gen(function* () {
 });
 
 const openManager = (owner: string, workspace: string) =>
-  Effect.gen(function* () {
-    const started = yield* createAgent(owner, {
-      taskId: null,
-      workspaceId: workspace,
-      idempotencyKey: randomUUID(),
-      model: "anthropic/claude-opus-5.5",
-      effort: "high",
-      repository: null,
-      descriptionSnapshot: null,
-      prompt: null,
-      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-      kind: AGENT_KIND.MANAGER,
-    });
-
-    const { id, conversationId } = Option.getOrThrow(started).agent;
-
-    return { managerId: id, target: { userId: owner, conversationId } };
-  });
+  Effect.map(openManagerAgent(owner, workspace), ({ id, conversationId }) => ({
+    managerId: id,
+    target: { userId: owner, conversationId },
+  }));
 
 let joined = 0;
 
@@ -104,7 +88,7 @@ const openMachine = (
       db.update(device).set({ commandMode, createdAt }).where(eq(device.id, id)),
     );
 
-    if (online) yield* markMachineListening(userId, id);
+    if (online) yield* markMachineListening(yield* memberDb(userId), id);
 
     return id;
   });
@@ -284,7 +268,7 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         const { owner, agentId, target } = yield* openPeople;
         const laptop = yield* openMachine(owner, "Laptop", true);
         const studio = yield* openMachine(owner, "Studio", true);
-        yield* changeMachine(owner, studio, { makeDefault: true });
+        yield* changeMachine(yield* memberDb(owner), studio, { makeDefault: true });
         yield* setAgent(agentId, { deviceId: laptop });
 
         assert.equal(routedTo(yield* route(target, {})), laptop);
@@ -293,14 +277,18 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
           laptop,
         );
 
-        yield* changeMachine(owner, laptop, { commandMode: MACHINE_COMMAND_MODE.NEVER });
+        yield* changeMachine(yield* memberDb(owner), laptop, {
+          commandMode: MACHINE_COMMAND_MODE.NEVER,
+        });
         assert.equal(
           routedTo(yield* route(target, {})),
           studio,
           "its own machine that would refuse is passed over",
         );
 
-        yield* changeMachine(owner, laptop, { commandMode: MACHINE_COMMAND_MODE.ASK });
+        yield* changeMachine(yield* memberDb(owner), laptop, {
+          commandMode: MACHINE_COMMAND_MODE.ASK,
+        });
         yield* setAgent(agentId, { targetDeviceId: studio });
         assert.equal(routedTo(yield* route(target, {})), studio, "a member's pick wins");
       }),
@@ -358,9 +346,13 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
 
         yield* setAgent(managerId, { targetDeviceId: bens });
         const notFollowing = yield* route(target, {});
-        yield* followAgent(teammate, { agentId: managerId, followerId: teammate, machines: false });
+        yield* followAgent(yield* memberDb(teammate), {
+          agentId: managerId,
+          followerId: teammate,
+          machines: false,
+        });
         const switchedOff = yield* route(target, {});
-        yield* setAgentFollowerMachines(teammate, managerId, true);
+        yield* setAgentFollowerMachines(yield* memberDb(teammate), managerId, true);
         const following = yield* route(target, {});
         yield* setAgent(managerId, { targetDeviceId: eves });
         const outside = yield* route(target, {});
@@ -411,10 +403,10 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         );
 
         const open = yield* reached;
-        yield* makeManagerPrivate(owner, managerId);
+        yield* makeManagerPrivate(yield* memberDb(owner), managerId);
         const hidden = yield* reached;
         const ran = routedTo(yield* route(theirs, {}));
-        yield* makeManagerPublic(owner, managerId);
+        yield* makeManagerPublic(yield* memberDb(owner), managerId);
 
         assert.ok(open.every((ids) => ids.includes(studio)));
         assert.deepEqual(hidden, [[laptop], [laptop]]);

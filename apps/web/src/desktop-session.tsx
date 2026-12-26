@@ -4,17 +4,17 @@ import {
   desktopSessionReturnUrl,
 } from "@repo/features/desktop-session-wire";
 import { LANDING_TONE } from "@repo/features/landing-outcome";
-import { AuthMark, AuthPage, SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/ui";
+import { AuthMark } from "@repo/panel/auth-page/auth-mark";
+import { AuthPage } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { createAuthClient } from "better-auth/react";
 import { Schema } from "effect";
 import { useEffect, useRef } from "react";
 import { completeSiteSignIn, signInCountDeadline, startSiteAnalytics } from "./analytics";
 import { openAppFromMac } from "./open-app";
-import { useSocialSignIn } from "./sign-in-choices";
+import { SignInCard } from "./sign-in-choices";
 import "./styles.css";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { UNREPORTED } from "@repo/ui/reported-failure";
 import { mountPrerenderedPage } from "./mount-page";
 
 const authClient = createAuthClient();
@@ -78,7 +78,6 @@ function DesktopSession(): React.JSX.Element {
   const started = useRef(false);
   const handing = useMutation({ mutationFn: handOff });
   const view = handing.data ?? WORKING;
-  const signInChoices = useSocialSignIn(authClient);
 
   useEffect(() => {
     if (started.current) return;
@@ -87,20 +86,7 @@ function DesktopSession(): React.JSX.Element {
   }, [handing.mutate]);
 
   if (view.kind === VIEW.SIGN_IN) {
-    return (
-      <SocialSignInCard
-        title={view.title}
-        description={view.body}
-        error={
-          signInChoices.failed
-            ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER }
-            : undefined
-        }
-        lastUsed={signInChoices.lastUsed}
-        pending={signInChoices.pending}
-        onPress={signInChoices.begin}
-      />
-    );
+    return <SignInCard client={authClient} title={view.title} body={view.body} />;
   }
 
   return (

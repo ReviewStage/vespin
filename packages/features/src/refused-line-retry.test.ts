@@ -31,11 +31,10 @@ describe("retryOfLine", () => {
     });
   });
 
-  it("carries the comment, files, and draft clear, and steers a running turn", () => {
+  it("carries the comment and files, and steers a running turn", () => {
     const carried = {
       comment: { title: "Plan", words: "Split this step" },
       attachments: [{ name: "a.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "AAAA" }],
-      clearsDraft: { placeKey: "agent-1", updatedAt: 1 },
     };
 
     expect(retryOfLine({ ...LINE, ...carried }, { running: true })).toEqual({

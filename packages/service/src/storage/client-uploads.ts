@@ -7,7 +7,7 @@ import {
 } from "@repo/features/agent-wire";
 import { Clock, Config, Data, Effect, Option, type Redacted, Schema } from "effect";
 import { AUTH_SECRET_ENVIRONMENT } from "../auth/auth-deployment.js";
-import { signToken, verifyToken } from "../auth/signed-token.js";
+import { signToken, verifiedClaims } from "../auth/signed-token.js";
 import {
   type AttachmentUploads,
   type LandedUpload,
@@ -94,10 +94,9 @@ export function landedClientUpload(
   return Effect.gen(function* () {
     const key = yield* uploadKey;
     const now = yield* Clock.currentTimeMillis;
-    const signed = verifyToken(key, CLIENT_UPLOAD_PURPOSE, file.upload);
 
     const claims = Option.filter(
-      Schema.decodeUnknownOption(ClientUploadClaimsJson)(signed),
+      verifiedClaims(key, CLIENT_UPLOAD_PURPOSE, ClientUploadClaimsJson, file.upload),
       (read) => read.userId === userId && read.mediaType === file.mediaType && now < read.until,
     );
 

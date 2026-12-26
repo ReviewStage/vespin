@@ -4,11 +4,13 @@ import { and, countDistinct, eq, gte, isNotNull, lt, or, sql } from "drizzle-orm
 import { Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import type { WorkspaceDatabase } from "../core/scoped-db.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
+import { PRIMARY_REPOSITORY } from "./primary-repository.js";
 
 const TURN_SHARES = sql`jsonb_array_elements(case when jsonb_typeof(${turns.usage}->'byModel') = 'array' and jsonb_array_length(${turns.usage}->'byModel') > 0 then ${turns.usage}->'byModel' else jsonb_build_array(${turns.usage} || jsonb_build_object('model', ${turns.model}::text)) end)`;
 
@@ -55,7 +57,7 @@ const findTokenTotals = SqlSchema.findAll({
           agentId: sql<string>`${agentTable.id}`.as("agent_id"),
           source: TOKEN_SOURCE_SQL.as("source"),
           title: sql<string | null>`${agentTable.title}`.as("title"),
-          repository: sql<string | null>`${agentTable.repository}`.as("repository"),
+          repository: sql<string | null>`${PRIMARY_REPOSITORY}`.as("repository"),
           payer: sql<string | null>`coalesce(${turns.payer}, ${agentTable.payer})`.as("payer"),
           day: sql<string>`to_char(${turns.settledAt} at time zone 'UTC', 'YYYY-MM-DD')`.as("day"),
           fastRefused: sql<boolean>`${turns.fastRefused}`.as("fast_refused"),
@@ -121,10 +123,10 @@ const findTokenTotals = SqlSchema.findAll({
 });
 
 export function workspaceTokenTotals(
-  organizationId: string,
+  db: WorkspaceDatabase,
   from: Date,
   to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceTokenTotal[]> {
-  return findTokenTotals({ organizationId, member, from, to });
+  return findTokenTotals({ organizationId: db.workspace.id, member, from, to });
 }

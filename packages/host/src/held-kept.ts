@@ -210,6 +210,25 @@ export function keptHeld<Key, Rows, Kept>(
   };
 }
 
+const asIs = <Rows>(rows: Rows): Rows => rows;
+
+type HeldAsIsOptions<Key, Rows> = Omit<HeldKeptOptions<Key, Rows, Rows>, "keptOf" | "rowsOf">;
+
+export function keptAsIs<Key, Rows>(
+  store: HeldKeptStore,
+  options: HeldAsIsOptions<Key, Rows>,
+): HeldKept<Key, Rows>;
+export function keptAsIs<Key, Rows>(
+  store: HeldKeptStore | undefined,
+  options: HeldAsIsOptions<Key, Rows>,
+): HeldKeeping<Key, Rows>;
+export function keptAsIs<Key, Rows>(
+  store: HeldKeptStore | undefined,
+  options: HeldAsIsOptions<Key, Rows>,
+): HeldKeeping<Key, Rows> {
+  return keptHeld(store, { ...options, keptOf: asIs<Rows>, rowsOf: asIs<Rows> });
+}
+
 interface HeldKeptNestedOptions<Key, Rows> {
   readonly read: string;
   readonly version: number;
@@ -246,15 +265,13 @@ export function keptNested<Key, Rows>(
     });
 
   const byOuterOf = (over: HeldKeptStore) =>
-    keptHeld(over, {
+    keptAsIs(over, {
       read: options.read,
       version: options.version,
       entries: options.entries,
       characters: characters === undefined ? undefined : options.each * characters + 2,
       keyOf: (outer: string) => outer,
       schema: Schema.Record(Schema.String, options.schema),
-      keptOf: (answers: Readonly<Record<string, Rows>>) => answers,
-      rowsOf: (answers): Readonly<Record<string, Rows>> => answers,
     });
 
   const byOuter = byOuterOf(store);

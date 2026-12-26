@@ -1,11 +1,10 @@
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, APP_SHORTCUTS, commandKeys } from "@repo/settings/shortcuts";
 import {
   BackButton,
   dropBelow,
   IconButton,
   MoreButton,
   moreLabel,
-  NO_BACK_KEY,
   SearchIcon,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
@@ -73,33 +72,13 @@ export interface PhoneHeadSlots {
   corners?: ToolbarCorners | undefined;
 }
 
-export function phoneBar({
-  place,
-  start,
-  title,
-  titleStart,
-  titleEnd,
-  titleEdit,
-  titleReplayMasked,
-  pickUp,
-  tag,
-  end,
-  corners,
-}: PhoneHeadSlots): ToolbarProps {
+export function phoneBar({ start, end, ...slots }: PhoneHeadSlots): ToolbarProps {
   return {
+    ...slots,
     look: TOOLBAR_LOOK.PHONE,
-    corners,
-    place,
     start: TOOLBAR_INSET.COLUMN,
     end: TOOLBAR_INSET.COLUMN,
     lead: start,
-    title,
-    titleStart,
-    titleEnd,
-    titleEdit,
-    titleReplayMasked,
-    pickUp,
-    tag,
     actions: end,
   };
 }
@@ -115,7 +94,7 @@ export function PhoneHead(slots: PhoneHeadSlots): React.JSX.Element {
 
 export function PhoneBack({ back }: { back: TaskHeadBack }): React.JSX.Element {
   return (
-    <BackButton label={back.label} place={back.label} command={NO_BACK_KEY} onBack={back.onPress} />
+    <BackButton label={back.label} place={back.label} keys={undefined} onBack={back.onPress} />
   );
 }
 
@@ -138,7 +117,7 @@ export function PhoneFindButton(): React.JSX.Element {
   const { label } = APP_SHORTCUTS[APP_COMMAND.FIND];
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.FIND} fixedCopy>
+    <Tooltip label={label} keys={commandKeys(APP_COMMAND.FIND)} fixedCopy>
       <IconButton
         icon={<SearchIcon />}
         label={label}

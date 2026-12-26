@@ -1,21 +1,12 @@
-import { type Noun, noMatchWords } from "@repo/features/words";
-import {
-  type ShortcutChord,
-  WRITING_SHORTCUTS,
-  type WritingAction,
-  type WritingShortcut,
-} from "@repo/settings/shortcuts";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import { type ComboboxGroup, ComboboxList } from "../combobox/combobox.js";
 import { MENU_SURFACE_INSET, MenuSurface } from "../menu/menu-surface.js";
 import { Shortcut } from "../shortcut/shortcut.js";
-import { WritingGlyph } from "../writing-glyph/writing-glyph.js";
 
 const BLOCK_MENU_LABEL = "Blocks";
 
-const BLOCK: Noun = { one: "block", many: "blocks" };
-
-const BLOCK_MENU_EMPTY = noMatchWords(BLOCK);
+const BLOCK_MENU_EMPTY = "No blocks match";
 
 export const BLOCK_MENU_GROUP = {
   BASIC: "Basic",
@@ -31,7 +22,7 @@ export interface BlockMenuRow {
   readonly label: string;
   readonly icon: ReactNode;
   readonly markdown?: string | undefined;
-  readonly chord?: ShortcutChord | undefined;
+  readonly keys?: ShortcutKeys | undefined;
 }
 
 export interface BlockMenuGroup {
@@ -39,24 +30,12 @@ export interface BlockMenuGroup {
   readonly rows: readonly BlockMenuRow[];
 }
 
-export function writingRow(action: WritingAction): BlockMenuRow {
-  const shortcut: WritingShortcut = WRITING_SHORTCUTS[action];
-
-  return {
-    id: action,
-    label: shortcut.label,
-    icon: <WritingGlyph action={action} />,
-    markdown: shortcut.markdown,
-    chord: shortcut.chord,
-  };
-}
-
 function rowHint(row: BlockMenuRow): ReactNode {
   if (row.markdown !== undefined) {
     return <code className="ui-block-menu-markdown">{row.markdown}</code>;
   }
 
-  return row.chord === undefined ? undefined : <Shortcut chord={row.chord} />;
+  return row.keys === undefined ? undefined : <Shortcut keys={row.keys} />;
 }
 
 function listGroups(groups: readonly BlockMenuGroup[]): ComboboxGroup[] {
@@ -77,20 +56,18 @@ export function BlockMenu({
   active,
   onActiveChange,
   onChoose,
-  ref,
 }: {
   id: string;
   groups: readonly BlockMenuGroup[];
   active: number;
   onActiveChange: (active: number) => void;
   onChoose: (row: BlockMenuRow) => void;
-  ref?: Ref<HTMLDivElement> | undefined;
 }): React.JSX.Element {
   const shown = groups.filter((group) => group.rows.length > 0);
   const rows = shown.flatMap((group) => group.rows);
 
   return (
-    <MenuSurface ref={ref} className="ui-block-menu" inset={MENU_SURFACE_INSET.NONE}>
+    <MenuSurface className="ui-block-menu" inset={MENU_SURFACE_INSET.NONE}>
       <ComboboxList
         id={id}
         label={BLOCK_MENU_LABEL}

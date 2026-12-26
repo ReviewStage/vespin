@@ -8,6 +8,7 @@ import {
   parseKeyRing,
   rewrapGitHubToken,
   rewrapProviderKey,
+  rewrapWorkspaceProviderKey,
 } from "@repo/database/models/provider-key-seal";
 import {
   listEveryProviderKeyRow,
@@ -42,7 +43,18 @@ function rewrapProviderKeys(ring: KeyRing): TaskStoreEffect<ProviderKeyRewrap> {
         continue;
       }
 
-      const rewrapped = rewrapProviderKey(ring, row, row);
+      const rewrapped =
+        row.userId === null
+          ? rewrapWorkspaceProviderKey(
+              ring,
+              { organizationId: row.organizationId, provider: row.provider },
+              row,
+            )
+          : rewrapProviderKey(
+              ring,
+              { userId: row.userId, provider: row.provider, kind: row.kind },
+              row,
+            );
 
       if (Result.isFailure(rewrapped)) {
         counts.unreadable += 1;

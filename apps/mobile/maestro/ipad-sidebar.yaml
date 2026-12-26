@@ -71,7 +71,6 @@ onFlowComplete:
           visible: "Search tasks"
           timeout: 20000
       - assertVisible: "Weekly digest email"
-      - assertNotVisible: "No task selected"
       - assertNotVisible: "Clear the release backlog.*"
       - assertVisible:
           id: "place-row"
@@ -111,7 +110,6 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Runs.*"
           timeout: 20000
-      - assertNotVisible: "No automation selected"
       - waitForAnimationToEnd
       - takeScreenshot: ipad-sidebar-automations
       - scrollUntilVisible:

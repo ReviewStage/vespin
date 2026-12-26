@@ -11,6 +11,7 @@ import {
   type AgentMachinePlace,
   agentPlaceOf,
 } from "@repo/database/models/agent-place";
+import type { AgentRepositoryEntry } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   type AgentIdTaken,
@@ -18,6 +19,7 @@ import {
   type AgentStarted,
   createAgent,
   discardAgent,
+  type NewAgentRepository,
   readAgentByKey,
   readChosenIdHolder,
   readNewestAgentPlace,
@@ -27,7 +29,10 @@ import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { deviceReachedBy } from "@repo/database/models/device-store";
 import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
-import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
+import {
+  listAccountProviderKeyRows,
+  listWorkspaceProviderKeyRows,
+} from "@repo/database/models/provider-key-store";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import {
   assignUnassignedTaskCommitted,
@@ -36,6 +41,7 @@ import {
   type StoredTask,
 } from "@repo/database/models/task-store";
 import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
+import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import {
   automationLineMetadata,
   type ConversationTarget,
@@ -77,7 +83,7 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
-import type { GitHubAccess } from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerTemplate } from "@repo/features/manager-templates";
@@ -101,11 +107,12 @@ import {
   type SandboxProviderKey,
   type SlackLineMetadata,
   START_LINE_BRIEF,
-  type SuggestedBy,
+  sameRepository,
 } from "@repo/wire";
 import { Cause, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
+import { API_KEY_LOOKUP, type ApiKeyLookup } from "../../accounts/own-api-key.js";
 import { cloudStartGate } from "../../billing/billing-gate.js";
 import {
   recordServerEvent,
@@ -142,16 +149,18 @@ import {
   signInRefusalOf,
   validateModelChoice,
 } from "../../providers/model-catalog.js";
+import { macWorktreesFolder } from "../machine/device-machine.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
+import { startingCwd } from "../repository-folder.js";
 import {
   type AgentSessions,
   RUNTIME_REFUSAL,
   SESSION_SEND_OUTCOME,
-  type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { handedFilesOf } from "../uploaded-files.js";
+import { connectedRepositories } from "../workspace-drive.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -164,7 +173,7 @@ import {
   macProvidersOf,
   markedRunnable,
   modelRuntimeOf,
-  type PayerKind,
+  type ProviderPayers,
   placedRuntimeChoice,
   providerPayerKinds,
 } from "./agent-runtime-choice.js";
@@ -229,13 +238,11 @@ export type StartAsk = StartPlace & {
   readonly carried?: SlackLineMetadata | undefined;
   readonly summaryModel?: SummaryModelOf | undefined;
   readonly serverWords?: string | undefined;
-  readonly branch?: string | undefined;
-  readonly call?: boolean | undefined;
-  readonly reached?: StartReach | undefined;
+  readonly repository?: string | null | undefined;
+  readonly base?: StartBase | undefined;
   readonly landed?: StoredTask | undefined;
   readonly runsOn?: AgentRunsOnRequest | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
-  readonly suggestedBy?: SuggestedBy | undefined;
   readonly byTool?: boolean | undefined;
   readonly forTeammate?: boolean | undefined;
 };
@@ -244,9 +251,9 @@ export type KeptFiles = (
   target: ConversationTarget,
 ) => Effect.Effect<readonly HandedFile[], HostedRefusal, DatabaseServices>;
 
-export interface StartReach {
-  readonly repository: string;
-  readonly access: GitHubAccess;
+interface StartBase {
+  readonly repository?: string | undefined;
+  readonly branch: string;
 }
 
 export type StartServices =
@@ -271,7 +278,7 @@ export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   {
     readonly choices: AccountModelChoices;
-    readonly payers: ReadonlyMap<ModelProvider, readonly PayerKind[]>;
+    readonly payers: ReadonlyMap<ModelProvider, ProviderPayers>;
   },
   HostedRefusal,
   DatabaseServices | ModelCatalog
@@ -287,6 +294,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   workspaceId: string,
   cursorWanted: (stored: ModelChoice | undefined) => boolean = () => true,
   persistent = false,
+  lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
 ): Effect.fn.Return<
   {
     readonly choices: AccountModelChoices;
@@ -300,10 +308,25 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const catalog = yield* ModelCatalog;
 
+  const readKeys =
+    lookup === API_KEY_LOOKUP.ACCOUNT_ONLY
+      ? listAccountProviderKeyRows(userId, workspaceId)
+      : lookup === API_KEY_LOOKUP.WORKSPACE_ONLY
+        ? listWorkspaceProviderKeyRows(workspaceId)
+        : Effect.map(
+            Effect.all([
+              listAccountProviderKeyRows(userId, workspaceId),
+              listWorkspaceProviderKeyRows(workspaceId),
+            ]),
+            ([account, workspace]) => [...account, ...workspace],
+          );
+
   const { preferences, keys, read } = yield* Effect.all(
     {
-      preferences: hostedStoreOrUnavailable(readMemberPreferences(userId, workspaceId)),
-      keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId, workspaceId)),
+      preferences: hostedStoreOrUnavailable(
+        readMemberPreferences(yield* memberDb(userId), workspaceId),
+      ),
+      keys: hostedStoreOrUnavailable(readKeys),
       read: catalog.read,
     },
     { concurrency: READ_CONCURRENCY },
@@ -346,9 +369,10 @@ export const acceptedAgentChoice = (
   workspaceId: string,
   named: ModelChoice | undefined,
   persistent = false,
+  lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
 ) =>
   Effect.map(
-    acceptedChoiceRead(userId, workspaceId, named, persistent),
+    acceptedChoiceRead(userId, workspaceId, named, persistent, lookup),
     (accepted) => accepted.choice,
   );
 
@@ -357,6 +381,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   workspaceId: string,
   named: ModelChoice | undefined,
   persistent = false,
+  lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
 ): Effect.fn.Return<
   {
     readonly choice: ModelChoice;
@@ -374,6 +399,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     workspaceId,
     (stored) => runsOnCursor(named ?? stored),
     persistent,
+    lookup,
   );
 
   const unpaidDefault =
@@ -384,7 +410,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
 
   const read = unpaidDefault
-    ? yield* modelChoicesRead(userId, workspaceId, undefined, persistent)
+    ? yield* modelChoicesRead(userId, workspaceId, undefined, persistent, lookup)
     : first;
 
   const { choices, keys, permissionMode } = read;
@@ -402,7 +428,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const whole = read.complete
     ? read
-    : yield* modelChoicesRead(userId, workspaceId, undefined, persistent);
+    : yield* modelChoicesRead(userId, workspaceId, undefined, persistent, lookup);
 
   return yield* Effect.fail(
     choiceRefusedFor(whole.listed, whole.choices.offered, choice, validated.failure),
@@ -412,7 +438,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 interface StartLanding {
   readonly workspaceId: string;
   readonly repository: string | null;
-  readonly extraRepositories: readonly string[];
+  readonly taskRepository: string | null;
   readonly task: Task | undefined;
   readonly mover: string | undefined;
   readonly place: AgentPlace;
@@ -470,10 +496,10 @@ const confirmedBranch = Effect.fnUntraced(function* (
   if (head === undefined) return yield* Effect.fail(HOSTED_REFUSAL.BRANCH_NOT_FOUND);
 });
 
-const startBranchOf = Effect.fnUntraced(function* (
+const inheritedBranchOf = Effect.fnUntraced(function* (
   userId: string,
   ask: StartAsk,
-  inherited: string | null,
+  branch: string | null,
   landing: StartLanding,
   member: string | undefined,
 ): Effect.fn.Return<
@@ -481,21 +507,12 @@ const startBranchOf = Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
-  if (ask.branch !== undefined && landing.repository === null) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NO_REPOSITORY);
-  }
-
-  const branch = ask.branch ?? inherited ?? undefined;
-
-  if (branch === undefined || landing.repository === null) return undefined;
+  if (branch === null || landing.repository === null) return undefined;
   const made = yield* hostedStoreOrUnavailable(readAgentByKey(userId, ask.idempotencyKey));
 
   if (Option.isSome(made)) return branch;
-  const confirmed = confirmedBranch(landing.workspaceId, landing.repository, member, branch);
 
-  if (ask.branch !== undefined) return yield* Effect.as(confirmed, branch);
-
-  return yield* confirmed.pipe(
+  return yield* confirmedBranch(landing.workspaceId, landing.repository, member, branch).pipe(
     Effect.as<string | undefined>(branch),
     Effect.catch((refusal) =>
       refusal.error === HOSTED_REFUSAL.BRANCH_NOT_FOUND.error
@@ -524,10 +541,11 @@ const handedOf = Effect.fnUntraced(function* (
 const tasklessLandingOf = Effect.fnUntraced(function* (
   userId: string,
   place: StartPlace & WorkspaceWhere,
+  repository: string | null,
   fitter: ReplayFitter | undefined,
   noteFiles: NoteFiles | undefined,
 ): Effect.fn.Return<StartLanding, HostedRefusal, DatabaseServices> {
-  const { workspaceId, repository } = place;
+  const { workspaceId } = place;
 
   if (!(yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, workspaceId)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -536,7 +554,7 @@ const tasklessLandingOf = Effect.fnUntraced(function* (
   const landed = {
     workspaceId,
     repository,
-    extraRepositories: place.extraRepositories ?? [],
+    taskRepository: null,
     task: undefined,
     mover: undefined,
   };
@@ -579,11 +597,15 @@ const startWorkspaceOf = Effect.fnUntraced(function* (
 const landingOf = Effect.fnUntraced(function* (
   userId: string,
   place: StartPlace,
+  repository: string | null,
   fitter: ReplayFitter | undefined,
   noteFiles: NoteFiles | undefined,
   landed: StoredTask | undefined,
 ): Effect.fn.Return<StartLanding, HostedRefusal, DatabaseServices> {
-  if (place.taskId === null) return yield* tasklessLandingOf(userId, place, fitter, noteFiles);
+  if (place.taskId === null) {
+    return yield* tasklessLandingOf(userId, place, repository, fitter, noteFiles);
+  }
+
   const brief = fitter === undefined ? place.prompt : fitter.prompt;
 
   const read =
@@ -593,14 +615,15 @@ const landingOf = Effect.fnUntraced(function* (
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { task, ownerId } = read.value;
+  const taskRepository = task.repository ?? null;
   const mover = ownerId === userId ? userId : undefined;
 
   if (place.blank === true) {
     return {
       startedFrom: undefined,
       workspaceId: task.workspaceId,
-      repository: task.repository,
-      extraRepositories: [],
+      repository,
+      taskRepository,
       task,
       mover,
       place: { taskId: place.taskId, descriptionSnapshot: null, prompt: null },
@@ -615,8 +638,8 @@ const landingOf = Effect.fnUntraced(function* (
   return {
     startedFrom: handed.startedFrom,
     workspaceId: task.workspaceId,
-    repository: task.repository,
-    extraRepositories: [],
+    repository,
+    taskRepository,
     task,
     mover,
     place:
@@ -714,14 +737,11 @@ type Opening = { readonly sender: LineSender; readonly metadata: AwaitingLineMet
 
 function openingOf(
   agent: Agent,
-  ask: Pick<
-    StartAsk,
-    "automationId" | "automationOrigin" | "startedBy" | "carried" | "suggestedBy"
-  >,
+  ask: Pick<StartAsk, "automationId" | "automationOrigin" | "startedBy" | "carried">,
   brief: { readonly prompt: string | null },
   taken: TakeoverRules["startLine"],
 ): Opening {
-  const { automationId, automationOrigin, startedBy, carried, suggestedBy } = ask;
+  const { automationId, automationOrigin, startedBy, carried } = ask;
 
   if (automationOrigin !== undefined) {
     return {
@@ -748,7 +768,6 @@ function openingOf(
       ? {
           channel: MESSAGE_CHANNEL.START,
           brief: brief.prompt === null ? START_LINE_BRIEF.DESCRIPTION : START_LINE_BRIEF.PROMPT,
-          ...(suggestedBy === undefined ? undefined : { suggested_by: suggestedBy }),
         }
       : {
           channel: MESSAGE_CHANNEL.START,
@@ -942,7 +961,7 @@ const ownDeviceOf = Effect.fnUntraced(function* (
     );
   }
 
-  if (yield* hostedStoreOrUnavailable(hostRemoved(userId, device.id))) {
+  if (yield* hostedStoreOrUnavailable(hostRemoved(yield* memberDb(userId), device.id))) {
     return yield* Effect.fail(HOSTED_REFUSAL.DEVICE_REMOVED);
   }
 
@@ -999,33 +1018,119 @@ const startedAsOf = Effect.fnUntraced(function* (
   );
 });
 
-const extrasReached = Effect.fnUntraced(function* (
+const startingCwdOf = Effect.fnUntraced(function* (
+  userId: string,
   landing: StartLanding,
-  member: string | undefined,
+  source: Agent | undefined,
+  placed: SandboxedAgent & { readonly deviceId?: string | undefined },
+  agentId: string,
 ): Effect.fn.Return<
-  readonly { readonly repository: string }[],
+  string | undefined,
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
-  const { repository, extraRepositories, workspaceId } = landing;
+  const { repository, startedFrom, workspaceId } = landing;
 
-  if (extraRepositories.length === 0) return [];
+  const inSandbox = runsInSandbox(placed);
 
-  if (repository === null) return yield* Effect.fail(HOSTED_REFUSAL.NO_REPOSITORY);
-  const app = yield* GitHubApp;
+  if (inSandbox && source !== undefined && startedFrom?.snapshot !== undefined) {
+    return source.cwd ?? undefined;
+  }
 
-  const set = yield* githubReachOrRefusal(
-    app.repositorySetReach(workspaceId, [repository, ...extraRepositories], member),
+  const macFolder =
+    inSandbox || placed.deviceId === undefined
+      ? Option.none()
+      : yield* hostedStoreOrUnavailable(macWorktreesFolder(userId, placed.deviceId, agentId));
+
+  if (!inSandbox && Option.isNone(macFolder)) return undefined;
+
+  const connected = yield* githubReachOrRefusal(connectedRepositories({ workspaceId, userId }));
+
+  if (!inSandbox && repository === null && connected.length === 0) return undefined;
+
+  return startingCwd(repository, connected, Option.getOrUndefined(macFolder));
+});
+
+interface NamedBase {
+  readonly repository: string;
+  readonly branch: string;
+}
+
+const baseNamed = (
+  base: StartBase | undefined,
+  { taskRepository }: StartLanding,
+): Effect.Effect<NamedBase | undefined, HostedRefusal> => {
+  if (base === undefined) return Effect.succeed(undefined);
+  const repository = base.repository ?? taskRepository;
+
+  return repository === null
+    ? Effect.fail(HOSTED_REFUSAL.NO_REPOSITORY)
+    : Effect.succeed({ repository, branch: base.branch });
+};
+
+const baseReached = Effect.fnUntraced(function* (
+  { repository: named, branch }: NamedBase,
+  landing: StartLanding,
+  member: string | undefined,
+): Effect.fn.Return<
+  NewAgentRepository,
+  HostedRefusal,
+  DatabaseServices | HttpClient.HttpClient | GitHubApp
+> {
+  const { workspaceId, mover } = landing;
+  const { repository, access } = yield* workspaceRepository(workspaceId, named, member, mover);
+
+  if (access === GITHUB_ACCESS.TOKEN) {
+    const escapesTranscriptCheck = landing.repository !== null;
+
+    const listed =
+      member === undefined
+        ? []
+        : yield* hostedStoreOrUnavailable(
+            listWorkspaceTokenRepositories(yield* memberDb(member), workspaceId),
+          );
+
+    const agentReads = listed.some((each) => sameRepository(each.repository, repository.fullName));
+
+    if (escapesTranscriptCheck || !agentReads) {
+      return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+    }
+  }
+
+  yield* confirmedBranch(workspaceId, repository.fullName, member, branch);
+
+  return { repository: repository.fullName, baseBranch: branch };
+});
+
+const inheritedBases = Effect.fnUntraced(function* (
+  extras: readonly AgentRepositoryEntry[],
+  landing: StartLanding,
+  member: string | undefined,
+): Effect.fn.Return<
+  readonly NewAgentRepository[],
+  HostedRefusal,
+  DatabaseServices | HttpClient.HttpClient | GitHubApp
+> {
+  const kept = yield* Effect.forEach(extras, ({ repository, baseBranch }) =>
+    baseBranch === null
+      ? Effect.succeed([])
+      : baseReached({ repository, branch: baseBranch }, landing, member).pipe(
+          Effect.map((base) => [base]),
+          Effect.catch((refusal) =>
+            refusal.error === HOSTED_REFUSAL.BRANCH_NOT_FOUND.error ||
+            refusal.error === HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE.error
+              ? Effect.succeed([])
+              : Effect.fail(refusal),
+          ),
+        ),
   );
 
-  if (Result.isFailure(set)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
-
-  return set.success.slice(1).map((reached) => ({ repository: reached.fullName }));
+  return kept.flat();
 });
 
 export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* (
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,
@@ -1039,9 +1144,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   }
 
   if (startedAs !== userId) {
-    const { reached: _reached, ...asOwner } = ask;
-
-    return yield* startAgent(agentSessions, startedAs, { ...asOwner, forTeammate: true });
+    return yield* startAgent(agentSessions, startedAs, { ...ask, forTeammate: true });
   }
 
   const held = ask.id === undefined ? Option.none() : yield* startedUnderId(userId, ask.id, ask);
@@ -1055,7 +1158,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       agentId: taken.made.id,
       userId: taken.made.userId,
       workspaceId: taken.made.organizationId,
-      repository: taken.made.repository,
+      repository: taken.made.homeRepository,
       harness: undefined,
     });
 
@@ -1066,13 +1169,15 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   const inherited: Inherited = { from: taken.from, rules };
   const workspaceId = yield* startWorkspaceOf(userId, ask, ask.landed);
 
+  const repository = rules.source?.repository ?? ask.repository ?? null;
+
   const { read, landing } = yield* landedInheriting(
     userId,
     ask,
     inherited,
     acceptedChoiceRead(userId, workspaceId, rules.choice, true),
     modelRuntimeOf,
-    (fitter, noteFiles) => landingOf(userId, ask, fitter, noteFiles, ask.landed),
+    (fitter, noteFiles) => landingOf(userId, ask, repository, fitter, noteFiles, ask.landed),
   );
 
   const { keys, permissionMode } = read;
@@ -1085,13 +1190,36 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   > =
     landing.repository === null
       ? Effect.succeed(undefined)
-      : ask.reached !== undefined && ask.reached.repository === landing.repository
-        ? Effect.succeed(ask.reached)
-        : workspaceRepository(landing.workspaceId, landing.repository, member, landing.mover);
+      : workspaceRepository(landing.workspaceId, landing.repository, member, landing.mover);
 
-  const extras = extrasReached(landing, member);
+  const named = yield* baseNamed(ask.base, landing);
 
-  const branchOf = startBranchOf(userId, ask, rules.branch, landing, member);
+  const ownBranch =
+    named !== undefined && sameRepository(named.repository, landing.repository)
+      ? named.branch
+      : undefined;
+
+  const replayed =
+    named !== undefined &&
+    Option.isSome(yield* hostedStoreOrUnavailable(readAgentByKey(userId, ask.idempotencyKey)));
+
+  const base =
+    named === undefined
+      ? inheritedBases(taken.from?.told.extras ?? [], landing, member)
+      : ownBranch === undefined && !replayed
+        ? Effect.map(baseReached(named, landing, member), (reached) => [reached])
+        : Effect.succeed([]);
+
+  const branchOf =
+    ownBranch === undefined || landing.repository === null
+      ? inheritedBranchOf(userId, ask, rules.branch, landing, member)
+      : Effect.as(
+          replayed
+            ? Effect.void
+            : confirmedBranch(landing.workspaceId, landing.repository, member, ownBranch),
+          ownBranch,
+        );
+
   const brief = landing.place;
   const { words, serverWords } = rules.mentionWords(brief.prompt);
   const { attachments } = rules;
@@ -1110,7 +1238,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
         );
 
   const [[[reached, branch], extraRepositories]] = yield* bothInOrder(
-    bothInOrder(bothInOrder(reach, branchOf), extras),
+    bothInOrder(bothInOrder(reach, branchOf), base),
     mentions,
   );
 
@@ -1135,7 +1263,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     userId,
     where.asked,
     runtime.runtime,
-    landing.repository !== null,
+    landing.repository !== null || ask.kind !== AGENT_KIND.MANAGER,
   );
 
   if (!runsInSandbox(placed)) {
@@ -1146,6 +1274,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   }
 
   if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
+
+  const agentId = ask.id ?? randomUUID();
+
+  const cwd =
+    ask.kind === AGENT_KIND.MANAGER
+      ? undefined
+      : yield* startingCwdOf(userId, landing, rules.source, placed, agentId);
 
   const creating = createAgent(userId, {
     ...brief,
@@ -1162,7 +1297,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     managerTemplate: ask.managerTemplate,
     instructions: ask.instructions,
     privateTo: ask.privateTo,
-    id: ask.id,
+    id: agentId,
     idempotencyKey: ask.idempotencyKey,
     model: choice.model,
     effort: choice.effort,
@@ -1176,10 +1311,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     permissionMode: startingMode,
     githubAccess: reached?.access,
     startBranch: branch,
+    cwd,
     extraRepositories,
     disabledServers: rules.disabledServers ?? [],
     mentionedServers:
-      serverWords === undefined ? [] : mentionedServers(serverWords, landing.repository),
+      serverWords === undefined
+        ? []
+        : mentionedServers(serverWords, landing.task?.repository ?? landing.repository),
   });
 
   const { cause } = ask;
@@ -1200,7 +1338,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     agentId: agent.id,
     userId: agent.userId,
     workspaceId: agent.organizationId,
-    repository: agent.repository,
+    repository: agent.homeRepository,
     harness: runtime.runtime,
   });
 
@@ -1385,7 +1523,7 @@ export const requestedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,
@@ -1393,10 +1531,9 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   where: StartWhere,
   request: AgentStartRequest,
   summaryModel?: SummaryModelOf,
-  reached?: StartReach,
   landed?: StoredTask,
-  suggestedBy?: SuggestedBy,
   startedFor?: Agent,
+  repository?: string,
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
   const asked = request.note === "" ? undefined : request.note;
   const note = startedFor === undefined ? asked : managersAgentNote(startedFor, asked);
@@ -1428,19 +1565,16 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     },
     note,
     blank: request.blank,
-    call: request.call,
     runsOn: request.runsOn,
-    branch: request.branch,
+    base: request.branch === undefined ? undefined : { repository, branch: request.branch },
     title: request.title,
     permissionMode: request.permissionMode,
     summaryModel,
-    reached,
     landed,
-    suggestedBy,
     startedFor,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 
-  const summary = yield* summaryOf(userId, agent);
+  const summary = yield* summaryOf(yield* memberDb(userId), agent);
 
   return { agent: summary, created, ...(txid === undefined ? undefined : { txid }) };
 });

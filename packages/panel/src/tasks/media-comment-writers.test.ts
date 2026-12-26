@@ -70,12 +70,25 @@ afterEach(() => {
   root = undefined;
 });
 
-test("a Manager's and an agent's replies on a picture opened outside a task show their names and marks and open them", () => {
+function drawComments({
+  agents,
+  mediaSrc,
+  shownBy,
+  onOpenLink = () => undefined,
+  ...comments
+}: {
+  readonly agents: readonly AgentSummary[];
+  readonly threads: readonly DescriptionCommentThread[];
+  readonly mediaSrc?: string;
+  readonly shownBy?: string;
+  readonly open?: string;
+  readonly onOpen?: (thread: DescriptionCommentThread | undefined) => void;
+  readonly onOpenLink?: (link: ReadLink) => void;
+}): HTMLElement {
   const container = document.createElement("div");
   root = createRoot(container);
-  const opened: ReadLink[] = [];
   const following = taskListFollowing();
-  following.write(1, { tasks: [], taskAgents: [listedAgent(MANAGER), listedAgent(WRITER)] });
+  following.write(1, { tasks: [], taskAgents: agents.map((agent) => listedAgent(agent)) });
 
   act(() =>
     root?.render(
@@ -84,12 +97,13 @@ test("a Manager's and an agent's replies on a picture opened outside a task show
           collections: following.collections,
           children: createElement(
             OpenLinkProvider,
-            { value: (link: ReadLink) => opened.push(link) },
+            { value: onOpenLink },
             createElement(MediaComments, {
               control: {
                 taskId: undefined,
                 mediaId: "media-1",
-                threads: [THREAD],
+                ...(shownBy === undefined ? undefined : { shownBy }),
+                threads: comments.threads,
                 read: true,
                 failed: false,
                 onRetry: () => undefined,
@@ -98,16 +112,39 @@ test("a Manager's and an agent's replies on a picture opened outside a task show
                 act: () => Promise.resolve(true),
               },
               doors: { agents: undefined, me: "user-1" },
-              open: THREAD.id,
+              ...(mediaSrc === undefined ? undefined : { mediaSrc }),
+              open: comments.open,
               filter: COMMENTS_FILTER.OPEN,
               onFilter: () => undefined,
-              onOpen: () => undefined,
+              onOpen: comments.onOpen ?? (() => undefined),
             }),
           ),
         }),
       ),
     ),
   );
+
+  return container;
+}
+
+const ON_PICTURE: DescriptionCommentThread = {
+  ...THREAD,
+  quote: "Settings → Agents waiting.png",
+  media: {
+    id: "media-1",
+    region: { x: 0.15, y: 0.2, width: 0.5, height: 0.4 },
+  },
+};
+
+test("a Manager's and an agent's replies on a picture opened outside a task show their names and marks and open them", () => {
+  const opened: ReadLink[] = [];
+
+  const container = drawComments({
+    agents: [MANAGER, WRITER],
+    threads: [THREAD],
+    open: THREAD.id,
+    onOpenLink: (link) => opened.push(link),
+  });
 
   const names = [...container.querySelectorAll<HTMLElement>("[data-actor-ref]")];
   expect(names.map((name) => name.textContent)).toEqual(["Bug Fixer", "Report writer"]);
@@ -124,51 +161,16 @@ test("a Manager's and an agent's replies on a picture opened outside a task show
 });
 
 test("media comment headers render a cropped region thumbnail instead of the filename and use Show on image", () => {
-  const container = document.createElement("div");
-  root = createRoot(container);
-  const following = taskListFollowing();
-  following.write(1, { tasks: [], taskAgents: [listedAgent(WRITER)] });
   const focused: DescriptionCommentThread[] = [];
 
-  const thread: DescriptionCommentThread = {
-    ...THREAD,
-    quote: "Settings → Agents waiting.png",
-    media: {
-      id: "media-1",
-      region: { x: 0.15, y: 0.2, width: 0.5, height: 0.4 },
+  const container = drawComments({
+    agents: [WRITER],
+    threads: [ON_PICTURE],
+    mediaSrc: "data:image/png;base64,iVBORw0KGgo=",
+    onOpen: (next) => {
+      if (next !== undefined) focused.push(next);
     },
-  };
-
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
-          children: createElement(MediaComments, {
-            control: {
-              taskId: undefined,
-              mediaId: "media-1",
-              threads: [thread],
-              read: true,
-              failed: false,
-              onRetry: () => undefined,
-              notes: new Map(),
-              start: () => Promise.reject(new Error("No comment is started here.")),
-              act: () => Promise.resolve(true),
-            },
-            doors: { agents: undefined, me: "user-1" },
-            mediaSrc: "data:image/png;base64,iVBORw0KGgo=",
-            open: undefined,
-            filter: COMMENTS_FILTER.OPEN,
-            onFilter: () => undefined,
-            onOpen: (next) => {
-              if (next !== undefined) focused.push(next);
-            },
-          }),
-        }),
-      ),
-    ),
-  );
+  });
 
   expect(container.textContent).not.toContain("Settings → Agents waiting.png");
 
@@ -182,51 +184,11 @@ test("media comment headers render a cropped region thumbnail instead of the fil
   );
 
   act(() => thumbButton?.click());
-  expect(focused.map((each) => each.id)).toEqual([thread.id]);
+  expect(focused.map((each) => each.id)).toEqual([THREAD.id]);
 });
 
 test("media comments without mediaSrc omit the filename quote fallback", () => {
-  const container = document.createElement("div");
-  root = createRoot(container);
-  const following = taskListFollowing();
-  following.write(1, { tasks: [], taskAgents: [listedAgent(WRITER)] });
-
-  const thread: DescriptionCommentThread = {
-    ...THREAD,
-    quote: "Settings → Agents waiting.png",
-    media: {
-      id: "media-1",
-      region: { x: 0.15, y: 0.2, width: 0.5, height: 0.4 },
-    },
-  };
-
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
-          children: createElement(MediaComments, {
-            control: {
-              taskId: undefined,
-              mediaId: "media-1",
-              threads: [thread],
-              read: true,
-              failed: false,
-              onRetry: () => undefined,
-              notes: new Map(),
-              start: () => Promise.reject(new Error("No comment is started here.")),
-              act: () => Promise.resolve(true),
-            },
-            doors: { agents: undefined, me: "user-1" },
-            open: undefined,
-            filter: COMMENTS_FILTER.OPEN,
-            onFilter: () => undefined,
-            onOpen: () => undefined,
-          }),
-        }),
-      ),
-    ),
-  );
+  const container = drawComments({ agents: [WRITER], threads: [ON_PICTURE] });
 
   expect(container.textContent).not.toContain("Settings → Agents waiting.png");
 
@@ -240,42 +202,12 @@ test("media comments without mediaSrc omit the filename quote fallback", () => {
 });
 
 test("a reply on a picture names who gets it, and says when an archived agent won't", () => {
-  const container = document.createElement("div");
-  root = createRoot(container);
-  const following = taskListFollowing();
-  following.write(1, {
-    tasks: [],
-    taskAgents: [listedAgent(MANAGER), listedAgent({ ...WRITER, archivedAt: 5 })],
+  const container = drawComments({
+    agents: [MANAGER, { ...WRITER, archivedAt: 5 }],
+    threads: [THREAD],
+    shownBy: MANAGER.id,
+    open: THREAD.id,
   });
-
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
-          children: createElement(MediaComments, {
-            control: {
-              taskId: undefined,
-              mediaId: "media-1",
-              shownBy: MANAGER.id,
-              threads: [THREAD],
-              read: true,
-              failed: false,
-              onRetry: () => undefined,
-              notes: new Map(),
-              start: () => Promise.reject(new Error("No comment is started here.")),
-              act: () => Promise.resolve(true),
-            },
-            doors: { agents: undefined, me: "user-1" },
-            open: THREAD.id,
-            filter: COMMENTS_FILTER.OPEN,
-            onFilter: () => undefined,
-            onOpen: () => undefined,
-          }),
-        }),
-      ),
-    ),
-  );
 
   expect(container.querySelector("[data-comment-to]")?.textContent).toBe(
     "ToBug FixerReport writerArchived, won't get this",

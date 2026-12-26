@@ -210,6 +210,7 @@ body,
 .app-stage[data-capture="true"],
 body[data-capture="true"] {
   --ui-duration-shape: 0s;
+  --ui-duration-roll: 0s;
   --ui-duration-showcase: 0s;
   --ui-duration-exit: 0s;
   --ui-duration-quick: 0s;

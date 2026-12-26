@@ -19,20 +19,10 @@ import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
 
 export type ChatPin = (messageId: string, pinned: boolean) => void;
 
-function useOwnName(): string | undefined {
-  const { members, readerId } = useMemberDirectory();
-
-  return members?.find((member) => member.userId === readerId)?.name;
-}
-
-function useOwnId(): string | undefined {
-  return useMemberDirectory().readerId;
-}
-
 export function useChatPin(agentId: string): ChatPin {
   const client = useQueryClient();
-  const ownName = useOwnName();
-  const ownId = useOwnId();
+  const { members, readerId: ownId } = useMemberDirectory();
+  const ownName = members?.find((member) => member.userId === ownId)?.name;
 
   const { mutateAsync: pin } = useMutation(
     pressMutation(ACT_KIND.AGENTS_CHAT_PIN, {

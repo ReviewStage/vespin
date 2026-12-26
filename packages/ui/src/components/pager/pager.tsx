@@ -1,10 +1,10 @@
-import type { ShortcutChord } from "@repo/settings/shortcuts";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ChevronUpIcon,
 } from "../../icons/icons.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import { IconButton } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
@@ -48,7 +48,7 @@ function placeWords({ at, total, noun, within }: PagerPlace): string {
 export interface PagerStep {
   readonly label: string;
   readonly hint?: string | undefined;
-  readonly chord?: ShortcutChord | undefined;
+  readonly keys?: ShortcutKeys | undefined;
   readonly onStep: (() => void) | undefined;
 }
 
@@ -60,7 +60,7 @@ function PagerArrow({
   icon: React.JSX.Element;
 }): React.JSX.Element {
   return (
-    <Tooltip label={step.hint ?? step.label} chord={step.chord}>
+    <Tooltip label={step.hint ?? step.label} keys={step.keys}>
       <IconButton
         icon={icon}
         label={step.label}

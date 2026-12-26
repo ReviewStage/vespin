@@ -1,11 +1,16 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { exit } from "node:process";
-import { NodeServices } from "@effect/platform-node";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Console, Effect, Layer, Option } from "effect";
-import { CliConfig, CliOutput, Command, GlobalFlag, type HelpDoc } from "effect/cli";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { Effect, Option } from "effect";
+import { Command, type HelpDoc } from "effect/cli";
+import {
+  type CommandNode,
+  documentedPaths,
+  helpOf,
+  PROGRAM,
+  shownPath,
+} from "../src/command-help.js";
 import { COMMANDS } from "../src/commands/index.js";
 import { GLOBAL_FLAGS } from "../src/flags.js";
 import { MEMBER_MCP_CLI_PARITY } from "../src/mcp-parity.js";
@@ -17,7 +22,6 @@ const INDEX_PAGE = join(DOCS, "cli.mdx");
 const SCRIPT = "apps/cli/scripts/cli-docs.ts";
 const MODE = { WRITE: "--write", CHECK: "--check" } as const;
 const REGENERATE = "pnpm --filter @repo/vespin-cli docs:cli";
-const PROGRAM = "vespin";
 const SUBCOMMAND_USAGE = " <subcommand>";
 const INLINE_CODE = /(`[^`]*`)/u;
 const FLAG_NAME = /(?<![\w`-])(?:--[a-z][a-z-]*|-[A-Za-z])(?![\w-])/gu;
@@ -165,90 +169,10 @@ const NOTES = new Map([
   ["vespin task list", "Each task shows the Manager it is under."],
 ]);
 
-interface CommandNode {
-  readonly name: string;
-  readonly unlisted: boolean;
-  readonly examples: ReadonlyArray<{ readonly command: string }>;
-  readonly subcommands: ReadonlyArray<{ readonly commands: ReadonlyArray<CommandNode> }>;
-}
-
 const program = Command.make(PROGRAM).pipe(
   Command.withSubcommands(COMMANDS),
   Command.withGlobalFlags(GLOBAL_FLAGS),
 );
-
-const helpOf = Effect.fnUntraced(function* (path: readonly string[]) {
-  const shown: HelpDoc.HelpDoc[] = [];
-
-  const formatter = CliOutput.layer({
-    ...CliOutput.defaultFormatter({ colors: false }),
-    formatHelpDoc: (doc) => {
-      shown.push(doc);
-
-      return "";
-    },
-  });
-
-  yield* Command.runWith(program, { version: "" })([...path, "--help"]).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        NodeServices.layer,
-        FetchHttpClient.layer,
-        CliConfig.layer({ builtIns: [GlobalFlag.Help] }),
-        formatter,
-      ),
-    ),
-    Effect.provideService(Console.Console, { ...globalThis.console, log: () => undefined }),
-  );
-
-  const [doc] = shown;
-
-  if (doc === undefined) {
-    return yield* Effect.die(new Error(`${shownPath(path)} --help showed no help`));
-  }
-
-  return doc;
-});
-
-function shownPath(path: readonly string[]): string {
-  return [PROGRAM, ...path].join(" ");
-}
-
-function childrenOf(command: CommandNode): readonly CommandNode[] {
-  return command.subcommands.flatMap((group) => group.commands).filter((child) => !child.unlisted);
-}
-
-function runsItself(
-  command: CommandNode,
-  children: readonly CommandNode[],
-  path: readonly string[],
-): boolean {
-  if (children.length === 0) return true;
-
-  const shown = shownPath(path);
-  const names = new Set(children.map((child) => child.name));
-
-  return command.examples.some(({ command: line }) => {
-    if (line !== shown && !line.startsWith(`${shown} `)) return false;
-
-    const next = line.slice(shown.length).trim().split(" ")[0];
-
-    return next === undefined || !names.has(next);
-  });
-}
-
-function documentedPaths(
-  command: CommandNode,
-  above: readonly string[] = [],
-): readonly (readonly string[])[] {
-  const path = [...above, command.name];
-  const children = childrenOf(command);
-
-  return [
-    ...(runsItself(command, children, path) ? [path] : []),
-    ...children.flatMap((child) => documentedPaths(child, path)),
-  ];
-}
 
 function mdxProse(text: string): string {
   return text
@@ -322,7 +246,7 @@ const pageSource = Effect.fnUntraced(function* (
 ) {
   const sections = yield* Effect.forEach(
     [...pathsOf].flatMap(([name, paths]) => (page.commands.includes(name) ? paths : [])),
-    (path) => Effect.map(helpOf(path), (doc) => sectionOf(path, doc)),
+    (path) => Effect.map(helpOf(program, path), (doc) => sectionOf(path, doc)),
   );
 
   const head = `---\ntitle: "${page.title}"\ndescription: "${page.description}"\n---`;

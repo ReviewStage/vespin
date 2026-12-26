@@ -603,6 +603,32 @@ export function isTodos(
   );
 }
 
+function isNotice(part: AgentPart): boolean {
+  return (
+    part.kind === AGENT_PART.USAGE_LIMIT ||
+    part.kind === AGENT_PART.CONNECTION_LOST ||
+    part.kind === AGENT_PART.COMPACTED ||
+    part.kind === AGENT_PART.SESSION_CLEARED ||
+    part.kind === AGENT_PART.AGENT_MOVED ||
+    part.kind === AGENT_PART.GOAL ||
+    part.kind === AGENT_PART.FOLDER_FALLBACK
+  );
+}
+
+export function isUsageHold(part: AgentPart): boolean {
+  return (
+    part.kind === AGENT_PART.USAGE_LIMIT &&
+    part.notice.moved === undefined &&
+    part.notice.resetsAt !== null
+  );
+}
+
+export function holdsOnlyNotices(message: AgentTranscriptMessage): boolean {
+  const drawn = drawnParts(message);
+
+  return drawn.length > 0 && drawn.every(isNotice);
+}
+
 const AGENT_READING: RowReading<AgentPart> = {
   key: (part, index) => {
     if (part.kind === AGENT_PART.TOOL) return part.callId;
@@ -610,17 +636,7 @@ const AGENT_READING: RowReading<AgentPart> = {
     return part.kind === AGENT_PART.ARRIVED ? part.line.id : String(index);
   },
   part: (part) => {
-    if (
-      part.kind === AGENT_PART.USAGE_LIMIT ||
-      part.kind === AGENT_PART.CONNECTION_LOST ||
-      part.kind === AGENT_PART.COMPACTED ||
-      part.kind === AGENT_PART.SESSION_CLEARED ||
-      part.kind === AGENT_PART.AGENT_MOVED ||
-      part.kind === AGENT_PART.GOAL ||
-      part.kind === AGENT_PART.FOLDER_FALLBACK
-    ) {
-      return ROW_PART.NOTICE;
-    }
+    if (isNotice(part)) return ROW_PART.NOTICE;
 
     if (part.kind === AGENT_PART.TEXT) return ROW_PART.WORDS;
 
@@ -648,6 +664,7 @@ interface AgentTurnPlace {
   readonly workers?: ReadonlyMap<string, ToolPartState>;
   readonly arrived?: readonly AgentTranscriptMessage[];
   readonly delegated?: boolean;
+  readonly holdDocked?: boolean;
 }
 
 function runConnectionCalls(parts: readonly AgentPart[]): ReadonlySet<string> {
@@ -822,9 +839,14 @@ export function endTurnSummary(parts: readonly AgentPart[]): string | undefined 
 export function agentRows(
   message: AgentTranscriptMessage,
   moving: boolean,
-  { workers = NO_WORKERS, arrived = [], delegated = false }: AgentTurnPlace = {},
+  {
+    workers = NO_WORKERS,
+    arrived = [],
+    delegated = false,
+    holdDocked = false,
+  }: AgentTurnPlace = {},
 ): readonly TurnRow<AgentPart>[] {
-  const drawn = drawnParts(message, arrived);
+  const drawn = drawnParts(message, arrived).filter((part) => !holdDocked || !isUsageHold(part));
   const summary = moving ? undefined : endTurnSummary(drawn);
 
   const reply: AgentPart | undefined =

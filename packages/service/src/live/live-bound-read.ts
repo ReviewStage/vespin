@@ -13,7 +13,6 @@ import { HOSTED_REFUSAL, pathUuid } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON } from "./answer-span.js";
 import { liveDeltaParts } from "./live-delta-parts.js";
-import { LiveHold, liveHoldOf } from "./live-parts.js";
 import { liveCursorParts, liveQueryParts } from "./live-query-parts.js";
 import type { BoundLiveRead, PartOf } from "./live-read-binding.js";
 
@@ -92,10 +91,13 @@ function admittedBeside<Read extends AnyLiveRead>(
 }
 
 export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
-  const answered = Effect.fnUntraced(function* (
-    input: LiveReadInput<Read>,
-    context: { readonly userId: string; readonly request: Request },
-  ) {
+  return function* ({
+    input,
+    context,
+  }: {
+    readonly input: LiveReadInput<Read>;
+    readonly context: { readonly userId: string; readonly request: Request };
+  }) {
     // SAFETY: a read's query names each of its params and its mode's fields under their own keys, as text.
     const asked = input as Readonly<Record<string, string | undefined>>;
     const params: Record<string, string> = {};
@@ -132,10 +134,7 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
 
     const looked = admitted === undefined ? read : { ...read, topics: () => admitted };
 
-    const parts = boundParts(looked, bound, asked, context.request).pipe(
-      Effect.provideService(LiveHold, liveHoldOf(presentedClient(context.request.headers))),
-      Effect.result,
-    );
+    const parts = boundParts(looked, bound, asked, context.request).pipe(Effect.result);
 
     const [, partsRead] = yield* Effect.all(
       [admittedBeside(read, bound, asked, admitted !== undefined), parts],
@@ -155,15 +154,5 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
 
     // SAFETY: the sealed parts are the declaration's, and the fields beside them its `beside`, as its answer names them.
     return { ...sealed, ...beside } as LiveReadAnswer<Read>;
-  });
-
-  return function* ({
-    input,
-    context,
-  }: {
-    readonly input: LiveReadInput<Read>;
-    readonly context: { readonly userId: string; readonly request: Request };
-  }) {
-    return yield* answered(input, context);
   };
 }

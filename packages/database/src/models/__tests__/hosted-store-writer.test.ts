@@ -9,9 +9,7 @@ import {
   type RunStatus,
   type RunTurnOrigin,
   TOOL_CALL_SETTLEMENT,
-  type ToolCallSettlement,
   TURN_TRIGGER,
-  type TurnFailure,
   type TurnTrigger,
   toolPartType,
   UI_PART_STATE,
@@ -19,7 +17,6 @@ import {
 } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import {
-  ACTION_RESULT_STATUS,
   MESSAGE_AUTHOR,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
@@ -45,7 +42,6 @@ import { afterAll, expect, test } from "vitest";
 import { z } from "zod";
 import { Database } from "../../core/query.js";
 import { conversations } from "../../schemas/storage.js";
-import { CONVERSATION_KIND, type ConversationKind } from "../../storage-vocabulary.js";
 import {
   insertConversation,
   openHostedStoreTestDatabase,
@@ -63,11 +59,6 @@ import {
 
 const NOW = 1_800_000_000_000;
 
-type ToolRefusalStatus = Extract<
-  ToolCallSettlement,
-  { readonly state: typeof TOOL_CALL_SETTLEMENT.OUTPUT_ERROR }
->["status"];
-
 const database = await openHostedStoreTestDatabase({ at: NOW });
 
 afterAll(() => database.close());
@@ -83,27 +74,6 @@ const TOOLS: ToolSet = {
     inputSchema: z.object({ providerId: z.string(), providerSessionId: z.string() }),
     outputSchema: z.union([z.object({ lines: z.array(z.string()) }), UNKNOWN_OUTCOME]),
   }),
-  announce: tool({
-    description: "Says a briefing aloud.",
-    inputSchema: z.object({ text: z.string() }),
-    outputSchema: z.object({ status: z.string() }),
-  }),
-  send_session_message: tool({
-    description: "Sends a message to an observed session.",
-    inputSchema: z.object({
-      providerId: z.string(),
-      providerSessionId: z.string(),
-      text: z.string(),
-    }),
-    outputSchema: z.object({
-      status: z.enum([
-        ACTION_RESULT_STATUS.ACCEPTED,
-        UNKNOWN_ACTION_STATUS,
-        ACTION_RESULT_STATUS.REJECTED,
-      ]),
-      reason: z.string().optional(),
-    }),
-  }),
 };
 
 const TRANSCRIPT_INPUT = { providerId: "example", providerSessionId: "s-1" };
@@ -115,13 +85,10 @@ const TYPED_ASK: UserMessageMetadata = {
 
 const writer = await database.run(storeWriter({ tools: TOOLS }));
 
-async function conversation(
-  kind: ConversationKind = CONVERSATION_KIND.MAIN,
-): Promise<ConversationTarget> {
+async function conversation(): Promise<ConversationTarget> {
   const userId = await database.createUser();
-  const conversationId = await insertConversation(database.run, { userId, kind });
 
-  return { userId, conversationId };
+  return { userId, conversationId: await insertConversation(database.run, { userId }) };
 }
 
 class Stream {
@@ -172,20 +139,6 @@ class Stream {
     });
   }
 
-  toolFailed(callId: string, name: string, errorText: string, status: ToolRefusalStatus): RunEvent {
-    return this.event({
-      kind: RUN_EVENT.TOOL_CALL_SETTLED,
-      callId,
-      name,
-      settlement: {
-        state: TOOL_CALL_SETTLEMENT.OUTPUT_ERROR,
-        output: { status, reason: errorText },
-        errorText,
-        status,
-      },
-    });
-  }
-
   reasoning(itemId: string, summary: string): RunEvent {
     return this.event({
       kind: RUN_EVENT.REASONING_COMPLETED,
@@ -206,25 +159,13 @@ class Stream {
     });
   }
 
-  ended(
-    status: RunStatus,
-    options: {
-      failure?: TurnFailure;
-      failureDetail?: string;
-      responseIds?: readonly string[];
-      at?: number;
-    } = {},
-  ): RunEvent {
+  ended(status: RunStatus, responseIds: readonly string[] = []): RunEvent {
     return this.event({
       kind: RUN_EVENT.TURN_ENDED,
       status,
-      ...(options.failure !== undefined ? { failure: options.failure } : undefined),
-      ...(options.failureDetail !== undefined
-        ? { failureDetail: options.failureDetail }
-        : undefined),
       usage: { inputTokens: 120, outputTokens: 30, cachedInputTokens: 40, reasoningTokens: 10 },
-      responseIds: options.responseIds ?? [],
-      at: options.at ?? NOW + 1_000,
+      responseIds,
+      at: NOW + 1_000,
     });
   }
 }
@@ -295,7 +236,7 @@ function developerTurn(stream: Stream, askId: string, replyId: string): readonly
     stream.toolAnswered("call_1", "read_transcript", TRANSCRIPT_OUTPUT),
     stream.reasoning("rs_1", "Read the tail first."),
     stream.answered(replyId, REPLY_PARTS),
-    stream.ended(RUN_STATUS.SUCCEEDED, { responseIds: ["resp_1", "resp_2"] }),
+    stream.ended(RUN_STATUS.SUCCEEDED, ["resp_1", "resp_2"]),
   ];
 }
 

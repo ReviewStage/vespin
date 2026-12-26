@@ -32,15 +32,19 @@ export const cursorLogin = Effect.fnUntraced(function* (input: {
   const say = (line: string) => Effect.sync(() => input.say(line));
 
   if (pin === undefined) {
-    yield* say(`Cursor agents run on a Mac or in the cloud, so this machine keeps no Cursor.`);
+    yield* say(
+      `Grok Build agents run on a Mac or in the cloud, so this machine keeps no Grok Build.`,
+    );
 
     return CURSOR_LOGIN_EXIT.NO_CURSOR;
   }
 
-  const entry = yield* localAgentTool(input.stateRoot, pin, say("Fetching Cursor's SDK…"));
+  const entry = yield* localAgentTool(input.stateRoot, pin, say("Fetching Grok Build's SDK…"));
 
   if (Option.isNone(entry)) {
-    yield* say("Cursor's SDK couldn't be downloaded or didn't pass its check. Try again later.");
+    yield* say(
+      "Grok Build's SDK couldn't be downloaded or didn't pass its check. Try again later.",
+    );
 
     return CURSOR_LOGIN_EXIT.FAILED;
   }
@@ -48,7 +52,7 @@ export const cursorLogin = Effect.fnUntraced(function* (input: {
   const sdk = yield* cursorModuleAt(entry.value);
 
   if (Option.isNone(sdk)) {
-    yield* say("Cursor's SDK couldn't be loaded. Try again later.");
+    yield* say("Grok Build's SDK couldn't be loaded. Try again later.");
 
     return CURSOR_LOGIN_EXIT.FAILED;
   }
@@ -58,7 +62,7 @@ export const cursorLogin = Effect.fnUntraced(function* (input: {
 
   if (Option.isSome(standing) && standing.value.status === LOGGED_IN && !input.again) {
     yield* say(
-      `This Mac is already signed in to Cursor${asWhom(standing.value.email)}. Run it with --again to sign in as someone else.`,
+      `This Mac is already signed in to Grok Build${asWhom(standing.value.email)}. Run it with --again to sign in as someone else.`,
     );
 
     return CURSOR_LOGIN_EXIT.SIGNED_IN;
@@ -73,13 +77,13 @@ export const cursorLogin = Effect.fnUntraced(function* (input: {
   ).pipe(Effect.result);
 
   if (Result.isFailure(signedIn)) {
-    yield* say("Cursor's sign-in didn't finish. Run this again to try once more.");
+    yield* say("Grok Build's sign-in didn't finish. Run this again to try once more.");
 
     return CURSOR_LOGIN_EXIT.FAILED;
   }
 
   yield* say(
-    `Signed in to Cursor${asWhom(signedIn.success.email)}. Cursor agents can now run on this Mac.`,
+    `Signed in to Grok Build${asWhom(signedIn.success.email)}. Grok Build agents can now run on this Mac.`,
   );
 
   return CURSOR_LOGIN_EXIT.SIGNED_IN;

@@ -53,7 +53,11 @@ export function usePullRequestChapters(key: PullRequestKey): PullRequestChapters
     heldValue(read) ?? (read.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
   const [generated, setGenerated] = useState<
-    { readonly of: unknown; readonly answer: PullRequestChaptersAnswerView } | undefined
+    | {
+        readonly of: PullRequestChaptersAnswerView | undefined;
+        readonly answer: PullRequestChaptersAnswerView;
+      }
+    | undefined
   >(undefined);
 
   const [generating, setGenerating] = useState<number | undefined>(undefined);

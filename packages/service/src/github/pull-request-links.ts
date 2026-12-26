@@ -82,7 +82,7 @@ const pullRequestOfLink = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (Option.isNone(found)) return null;
-  const pull = found.value;
+  const { headSha: _headSha, baseSha: _baseSha, body: _body, ...pull } = found.value;
 
   const queued =
     pull.state === PULL_REQUEST_STATE.OPEN &&
@@ -90,27 +90,7 @@ const pullRequestOfLink = /* @__PURE__ */ Effect.fnUntraced(function* (
       Effect.catch(() => Effect.succeed(false)),
     ));
 
-  return {
-    number: pull.number,
-    title: pull.title,
-    url: pull.url,
-    state: pull.state,
-    additions: pull.additions,
-    deletions: pull.deletions,
-    changedFiles: pull.changedFiles,
-    headRef: pull.headRef,
-    ...(pull.author === undefined ? undefined : { author: pull.author }),
-    ...(pull.authorAvatarUrl === undefined ? undefined : { authorAvatarUrl: pull.authorAvatarUrl }),
-    ...(pull.authorBot === undefined ? undefined : { authorBot: pull.authorBot }),
-    ...(pull.openedAt === undefined ? undefined : { openedAt: pull.openedAt }),
-    ...(pull.mergedAt === undefined ? undefined : { mergedAt: pull.mergedAt }),
-    ...(pull.closedAt === undefined ? undefined : { closedAt: pull.closedAt }),
-    ...(pull.baseRef === undefined ? undefined : { baseRef: pull.baseRef }),
-    ...(pull.labels === undefined ? undefined : { labels: pull.labels }),
-    ...(pull.comments === undefined ? undefined : { comments: pull.comments }),
-    ...(pull.commits === undefined ? undefined : { commits: pull.commits }),
-    ...(queued ? { queued: true } : undefined),
-  };
+  return { ...pull, ...(queued ? { queued: true } : undefined) };
 });
 
 export class PullRequestLinks extends Context.Service<

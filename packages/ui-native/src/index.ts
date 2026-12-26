@@ -22,7 +22,6 @@ export {
   ASK_GLYPH,
   type AskAct,
   AskActs,
-  type AskStep,
   HeadedAsk,
   OpenAskCard,
   StepList,
@@ -154,6 +153,7 @@ export {
   type ComposerDictation,
   ComposerFoot,
   ComposerInCard,
+  ComposerInDeck,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -373,10 +373,8 @@ export {
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
-  ROW_AT_LOOK,
   type RowAction,
   type RowActionTone,
-  RowDisclosure,
   type RowFold,
   type RowSubmenu,
   type RowSwipe,
@@ -459,6 +457,8 @@ export {
   type SpeedRowChoice,
 } from "./model-choice-sheet.js";
 
+export { MarksInFront } from "./native-marks.js";
+
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
@@ -474,6 +474,8 @@ export {
 } from "./offer-tree.js";
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
+
+export { OfflineStrip } from "./offline-strip.js";
 
 export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 
@@ -610,7 +612,6 @@ export {
   runActionLead,
   sectionChoice,
   statusChoice,
-  taskChoice,
   taskLead,
   unassignedChoice,
 } from "./row-menu-model.js";
@@ -620,6 +621,7 @@ export { RowPickContext } from "./row-open.js";
 export {
   agentPreview,
   latestStep,
+  machinePreview,
   managerPreview,
   type PreviewAgent,
   type PreviewMessage,
@@ -690,9 +692,9 @@ export {
   cardChoice,
   cardFields,
   chatAnswerParts,
+  doSteps,
   type OptionMediaDoors,
   SettledAskCard,
-  stepOf,
 } from "./settled-ask.js";
 
 export {
@@ -740,10 +742,7 @@ export {
 export { StackSideInset, useStackSideInset } from "./stack-side-inset.js";
 
 export {
-  type ChipMenu,
-  type ChipMenuGroup,
   ConversationStartPage,
-  MENU_CHIP_LOOK,
   MenuChip,
 } from "./start-page.js";
 
@@ -767,10 +766,7 @@ export {
 } from "./swipe-card.js";
 
 export {
-  decideSwipeAxis,
-  SWIPE_AXIS_DECISION,
   SWIPE_AXIS_LOCK,
-  type SwipeAxisDecision,
   type SwipeAxisLock,
   type SwipeCardGestureState,
   swipeCardDragEnabled,
@@ -809,6 +805,7 @@ export {
   RelationRow,
   SectionMoreRow,
   TaskHead,
+  ThreadLinkRow,
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,

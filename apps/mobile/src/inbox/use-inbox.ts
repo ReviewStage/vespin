@@ -8,24 +8,19 @@ import { sizeLabel } from "@repo/features/attachment-model";
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { type InboxFields, type InboxRow, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import {
-  agentInboxGroups,
   INBOX_MEDIA,
   INBOX_SHOW,
   type InboxAnyHolder,
-  type InboxCounts,
   type InboxGroup,
   type InboxListed,
   type InboxMessageMedia,
-  type InboxPinnedRun,
   type InboxRun,
   type InboxShow,
   type InboxWhose,
   inboxAtNow,
-  inboxCounts,
   inboxGroup,
   inboxKeptSearchWordsOf,
   inboxList,
-  inboxPinnedRuns,
   inboxSearchWordsOf,
   inboxShownItems,
   isUnread,
@@ -102,13 +97,12 @@ import {
   useChosenInbox,
   useInboxGroupsRead,
   useInboxThreadRowRead,
-  useInboxWholeGroupsIn,
+  useWholeGroupsOf,
 } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
 import { refusedWords } from "./inbox-sends.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useInboxRunFolds } from "./inbox-view-choices.js";
-import { type InboxOlderPages, useInboxOlderPages } from "./use-inbox-older-pages.js";
 import { useInboxServiceSearch } from "./use-inbox-service-search.js";
 import { SETTLE, type SettledThread, useSendsDrawn, useSettleUndo } from "./use-thread-answer.js";
 
@@ -129,12 +123,9 @@ const CLOSE_WENT = {
 export interface InboxListing {
   readonly listed: readonly InboxListed<InboxAnyHolder>[];
   readonly shown: readonly InboxListed<InboxAnyHolder>[];
-  readonly runs: readonly InboxPinnedRun<InboxAnyHolder>[] | undefined;
   readonly held: HeldStanding;
-  readonly counts: InboxCounts;
   readonly readerId: string | undefined;
   readonly wordsOf: (row: InboxRow) => readonly string[];
-  readonly olderPages: InboxOlderPages | undefined;
   readonly searching: boolean;
 }
 
@@ -144,42 +135,14 @@ function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
 
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
-function holdsDrawn(
-  older: AppInboxItems | undefined,
-  drawn: readonly { readonly item: { readonly id: string } }[],
-): boolean {
-  if (older === undefined) return false;
-  const ids = new Set(drawn.map(({ item }) => item.id));
-
-  const lists = [
-    ...Object.values(older[INBOX_SCOPE_KIND.TASK]),
-    ...Object.values(older.agents ?? {}),
-  ];
-
-  return lists.some((items) => items.some(({ id }) => ids.has(id)));
-}
-
 export function useInboxListing(view: {
   readonly show: InboxShow;
   readonly search: string;
-  readonly chosen?: string | undefined;
   readonly pinnedFirst?: boolean | undefined;
   readonly whose?: InboxWhose | undefined;
-  readonly agent?: string | undefined;
-  readonly readsOlder?: boolean | undefined;
   readonly searchPlace?: InboxSearchPlace | undefined;
 }): InboxListing {
-  const reach = useMemo(
-    (): InboxReach =>
-      view.agent !== undefined
-        ? { kind: INBOX_REACH.AGENT, agentId: view.agent }
-        : view.show === INBOX_SHOW.ALL
-          ? INBOX_WHOLE
-          : view.chosen === undefined
-            ? INBOX_ATTENTION
-            : { kind: INBOX_REACH.ATTENTION, thread: view.chosen },
-    [view.agent, view.show, view.chosen],
-  );
+  const reach = view.show === INBOX_SHOW.ALL ? INBOX_WHOLE : INBOX_ATTENTION;
 
   const service = useInboxServiceSearch(
     view.searchPlace ?? INBOX_SEARCH_PLACE.INBOX,
@@ -189,30 +152,12 @@ export function useInboxListing(view: {
 
   const place = service.asks ? view.searchPlace : undefined;
 
-  const { groups: reached, listed: reachedListed, whole, read } = useChosenInbox(reach, place);
-
-  const { agent } = view;
-
-  const groups = useMemo(
-    () => (agent === undefined ? reached : agentInboxGroups(reached, agent)),
-    [reached, agent],
-  );
-
-  const listedGroups = useMemo(
-    () =>
-      reachedListed === reached
-        ? groups
-        : agent === undefined
-          ? reachedListed
-          : agentInboxGroups(reachedListed, agent),
-    [reachedListed, reached, groups, agent],
-  );
+  const { listed: groups, whole, read } = useChosenInbox(reach, place);
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const listsOlder = view.show === INBOX_SHOW.ALL && view.readsOlder === true;
 
   const held = useInboxStanding(read);
-  const { show, search, chosen, pinnedFirst = false, whose = MINE } = view;
+  const { show, search, pinnedFirst = false, whose = MINE } = view;
   const tokens = useMemo(() => searchTokens(search), [search]);
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
   const stored = told?.stored === true;
@@ -241,60 +186,32 @@ export function useInboxListing(view: {
   const folded = pinnedFirst ? folds.folded : NO_FOLDS;
   const [keep] = useState(answerKeeper<InboxListing>);
 
-  const { standing, list } = useMemo(() => {
-    const now = Date.now();
-    const standing = inboxAtNow(groups, now);
-    const listedStanding = listedGroups === groups ? standing : inboxAtNow(listedGroups, now);
+  const list = useMemo(
+    () =>
+      inboxList(inboxAtNow(groups, Date.now()), {
+        show,
+        chosen: undefined,
+        readerId,
+        whose,
+        search: { tokens, wordsOf },
+        pinnedFirst,
+        folded,
+      }),
+    [groups, wordsOf, readerId, show, search, pinnedFirst, whose, folded],
+  );
 
-    const list = inboxList(listedStanding, {
-      show,
-      chosen,
-      readerId,
-      whose,
-      search: { tokens, wordsOf },
-      pinnedFirst,
-      folded,
-    });
-
-    return { standing, list };
-  }, [groups, listedGroups, wordsOf, readerId, show, search, chosen, pinnedFirst, whose, folded]);
-
-  const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
-
-  const keptOlder = useMemo(() => {
-    const runs = inboxPinnedRuns(list);
-    const displayed = runs === undefined ? list.items : runs.flatMap((run) => run.items);
-
-    return holdsDrawn(olderHeld, displayed);
-  }, [olderHeld, list]);
-
-  const olderPaging = useInboxOlderPages(readerId, listsOlder && read, keptOlder);
-  const olderPages = listsOlder ? olderPaging : undefined;
-
-  const listing = useMemo(
+  return useMemo(
     () =>
       keep({
         listed: list.items,
-        shown: inboxShownItems(list, chosen),
-        runs: inboxPinnedRuns(list),
+        shown: inboxShownItems(list, undefined),
         held,
-        counts: inboxCounts(standing, readerId, whose),
         readerId,
         wordsOf,
-        olderPages,
         searching: service.searching,
       }),
-    [keep, list, standing, chosen, held, readerId, whose, wordsOf, olderPages, service.searching],
+    [keep, list, held, readerId, wordsOf, service.searching],
   );
-
-  const olderDrawn = olderPages?.onDrawn;
-  const drawsOlder = listing.listed.length > 0 || tokens.length > 0;
-
-  useEffect(() => {
-    olderDrawn?.(drawsOlder);
-  }, [olderDrawn, drawsOlder]);
-
-  return listing;
 }
 
 export interface InboxThreadHeld {
@@ -375,7 +292,7 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const keyedHolds = useMemo(() => listsThread(keyed.listed, id), [keyed.listed, id]);
   const ownHolds = useMemo(() => listsThread(own.listed, id), [own.listed, id]);
   const read = !ownHolds && keyedHolds ? keyed : own;
-  const wholeRead = useInboxWholeGroupsIn(undefined, reach);
+  const wholeRead = useWholeGroupsOf(undefined, reach);
   const messages = useThreadMessages(id);
   const stored = told?.stored === true;
   const olderWhole = id === undefined ? undefined : inboxOlderItem(older, id);

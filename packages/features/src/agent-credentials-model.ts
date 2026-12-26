@@ -74,12 +74,12 @@ export const HARNESS_INFO = {
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
     name: HARNESS_SPEC[RUNNER_HARNESS.CURSOR].shortName,
     mark: MODEL_PROVIDER.CURSOR,
-    keyName: "Cursor",
-    keyNoun: "a Cursor key",
+    keyName: "Grok Build",
+    keyNoun: "a Grok Build key",
     keyUrl: "https://cursor.com/dashboard/api",
-    keySite: "Cursor's dashboard",
+    keySite: "Grok Build's dashboard",
     keyExample: "grok_…",
-    keyLoss: "Cursor agents won't start without a Cursor API key.",
+    keyLoss: "Grok Build agents won't start without a Grok Build API key.",
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     name: HARNESS_SPEC[RUNNER_HARNESS.GEMINI].shortName,
@@ -128,6 +128,7 @@ export const CREDENTIAL_WORDS = {
   READ_FAILED: "Couldn't load your keys.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   ADD: "Add",
+  ADDING: "Adding",
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",
@@ -197,7 +198,7 @@ export const CREDENTIAL_WORDS = {
   GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
   GEMINI_FREE_TIER:
     "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
-  CURSOR_FREE_PLAN: "Paid Cursor plan required",
+  CURSOR_FREE_PLAN: "Paid Grok Build plan required",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
@@ -370,6 +371,15 @@ export function planProblemWords(
   return planDownWords(provider, plan);
 }
 
+export function apiKeyDetail(
+  key: Pick<ProviderKeySummary, "label" | "hint" | "baseUrl">,
+): string | undefined {
+  return (
+    key.baseUrl ??
+    (key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`)
+  );
+}
+
 export function keyLineWords(
   provider: CredentialProvider,
   key: ProviderKeySummary,
@@ -380,9 +390,7 @@ export function keyLineWords(
   switch (key.status) {
     case PROVIDER_KEY_STATUS.VERIFIED:
     case PROVIDER_KEY_STATUS.UNVERIFIED:
-      if (key.baseUrl !== undefined) return key.baseUrl;
-
-      return key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`;
+      return apiKeyDetail(key);
     case PROVIDER_KEY_STATUS.INVALID:
       return `${name} rejected this key.`;
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:

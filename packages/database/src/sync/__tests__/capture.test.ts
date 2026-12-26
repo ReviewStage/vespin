@@ -325,6 +325,25 @@ it.layer(getTestDB())("a task's reach", (it) => {
   );
 });
 
+it.layer(getTestDB())("a Manager's Everyone entry", (it) => {
+  it.effect("wakes its workspace, its own readers and its tasks' readers as it goes", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id, workspaceId } = yield* startTask(owner, { name: "Payroll" });
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      yield* sql`update task set manager_agent_id = ${manager.id} where id = ${id}`;
+
+      yield* expectTopicsFire(sql`delete from manager_everyone where agent_id = ${manager.id}`, [
+        [TOPIC.AGENT, manager.id],
+        [TOPIC.WORKSPACE, workspaceId],
+        [TOPIC.WORKSPACE_AUTOMATIONS, workspaceId],
+        [TOPIC.TASK, id],
+      ]);
+    }),
+  );
+});
+
 it.layer(getTestDB())("a task's description save", (it) => {
   it.effect("wakes the task's own readers and never its workspace's", () =>
     Effect.gen(function* () {

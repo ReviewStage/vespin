@@ -9,20 +9,14 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
-import {
-  ChannelMessage,
-  MessageFailedMark,
-  TEXT_ELEMENT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-} from "@repo/ui";
-import { ACTOR_KIND } from "@repo/ui/actor-model";
+import { MessageFailedMark, TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import type { ReactNode } from "react";
+import { ACTOR_KIND } from "../actor-model.js";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { failureShown } from "../failure-report.js";
 import { usePerson } from "../member-directory.js";
+import { ChannelMessage } from "./channel-message.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { SendingReplyWords, useReader } from "./inbox-message.js";
 import { useMessagesFromDevice } from "./thread-rows.js";

@@ -77,7 +77,8 @@ Fixture mode (`--fixture smoke`) signs in to nothing, answers every service
 read "unanswered", and stages only a few `--profile`s (`RUN_PROFILE` in
 `packages/host/src/app-state.ts`). Everything a picture needs
 beyond that is a throwaway patch, never committed, applied on the Mac to the
-release commit. Start from 0.12.0's, beside this file:
+release commit. Start from the `lived-in` profile and `@repo/demo`, with what
+stands beside this file:
 
 - `WORLD.md` is the world every release's pictures happen in: Stage building
   Vespin, drawn from `@repo/demo` and the `lived-in` fixture profile, and how
@@ -86,24 +87,15 @@ release commit. Start from 0.12.0's, beside this file:
   there.
 - `assets/` holds the Manager faces a Slack mockup draws, and the images the
   older patches embed.
-- `staging/shots/` is 0.12.0's `apps/desktop/src/renderer/shots/` module:
-  the shared world as data, one file per shot, and the machinery. Copy its
-  machinery into the release's checkout, adapt it to that release's types,
-  and replace its data with `WORLD.md`'s.
 - `staging/releases/` holds a table of each picture's profile, zoom, and crop,
   and the pages behind the mockups and cards. Its `README.md` gives the command
   that restores an earlier release's staging patch from git history, so any
   picture can be taken again exactly; redoing an old release starts from its
   patch.
-- `staging/hooks-0.12.0.patch` is the small set of hooks that module needs in
-  0.12.0's app files; it will not apply to another release as it stands, but
-  it says where each hook goes. Together on `6d47d20f` the two reproduce
-  0.12.0's staging exactly.
 
-Hand the Mac one patch: in a cloud worktree of the release commit, copy
-`staging/shots/` in, make the hooks, `git add -N .`, and `git diff` to
-`.context/shots/staging.patch`. The module's own `README.md` explains its
-design, which is, in short:
+Hand the Mac one patch: in a cloud worktree of the release commit, write the
+staging, `git add -N .`, and `git diff` to `.context/shots/staging.patch`.
+Where no existing profile draws a shot, stage it in a throwaway shot module:
 
 - One `--profile shot-<name>` per picture, each a `ShotSpec` in its own file
   under `renderer/shots/`, so agents can fill shots in parallel without

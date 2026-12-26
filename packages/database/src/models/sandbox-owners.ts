@@ -35,18 +35,6 @@ const insertOwner = SqlSchema.void({
     ),
 });
 
-const findOwner = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: OwnerSchema,
-  execute: (sandboxName) =>
-    Database.use((db) =>
-      db
-        .select(OWNER_COLUMNS)
-        .from(sandboxOwnerTable)
-        .where(eq(sandboxOwnerTable.sandboxName, sandboxName)),
-    ),
-});
-
 const findOwners = SqlSchema.findAll({
   Request: Schema.Array(Schema.String),
   Result: OwnerSchema,
@@ -105,10 +93,6 @@ export function recordAgentSandboxOwner(
       ? Effect.succeed(false)
       : Effect.as(insertOwner({ sandboxName, agentId, ...owner.value, createdAt }), true),
   );
-}
-
-export function sandboxOwner(sandboxName: string): AgentStoreEffect<Option.Option<SandboxOwner>> {
-  return findOwner(sandboxName);
 }
 
 export function sandboxOwnersNamed(

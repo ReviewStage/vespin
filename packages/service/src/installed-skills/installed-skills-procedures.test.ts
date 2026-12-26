@@ -5,7 +5,13 @@ import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { sessionInstalledSkills } from "@repo/database/models/installed-skill-store";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
+import {
+  asMember,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+  WORKSPACE_ROLE,
+} from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, installedSkillPath } from "@repo/features";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import {
@@ -27,7 +33,7 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, type Context, Effect, Layer, Option, Result, type Schema } from "effect";
+import { Clock, type Context, Effect, Layer, Result, type Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import {
@@ -38,6 +44,7 @@ import {
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import {
   connectWorkspaceGitHub,
   type FakeGitHub,
@@ -49,6 +56,7 @@ import {
   type SentToGitHub,
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import type { Answer } from "../testing/hosted-route.js";
 import { installedSkillsProcedures } from "./installed-skills-procedures.js";
 
 const ANALYTICS = recordingProductAnalytics();
@@ -282,11 +290,6 @@ function installationFor(repository: FakeRepository): InstallationFixture {
   };
 }
 
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
-
 const routes = (github: FakeGitHub) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<
@@ -308,12 +311,7 @@ const routes = (github: FakeGitHub) =>
 
     const handle = hostedFetchAsClient({
       installedSkills: installedSkillsProcedures({
-        resolveUserId: (incoming) =>
-          Effect.succeed(
-            Option.fromNullishOr(
-              incoming.headers.get("authorization")?.replace(/^Bearer /u, "") || undefined,
-            ),
-          ),
+        resolveUserId: sessionOfBearer,
       }),
     });
 
@@ -384,11 +382,14 @@ function sourcePreview(answer: Answer) {
 const FAKE_GITHUB_TOKEN = ["gh", "p_", "x".repeat(36)].join("");
 
 const storedText = (userId: string, id: string, path: string) =>
-  Effect.map(sessionInstalledSkills(userId, null), (skills) => {
-    const file = skills.find((one) => one.id === id)?.files.find((one) => one.path === path);
+  Effect.map(
+    asMember(userId, (db) => sessionInstalledSkills(db, null)),
+    (skills) => {
+      const file = skills.find((one) => one.id === id)?.files.find((one) => one.path === path);
 
-    return file === undefined ? undefined : new TextDecoder().decode(file.bytes);
-  });
+      return file === undefined ? undefined : new TextDecoder().decode(file.bytes);
+    },
+  );
 
 it.layer(getTestDB())("the installed skills routes", (it) => {
   it.effect(

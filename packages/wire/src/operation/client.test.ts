@@ -92,6 +92,27 @@ describe("operationClient", () => {
     expectTypeOf(client["notes.latest"]).parameters.toEqualTypeOf<[]>();
   });
 
+  it("sends what goes beside the input of a mutation that takes none", async () => {
+    const table = defineOperations([
+      mutation({ ...operations["notes.move"], name: "notes.clear", input: undefined }),
+    ]);
+
+    const sent: OperationSent[] = [];
+
+    const client = operationClient(table, (_operation, _input, options) => {
+      sent.push(options);
+
+      return Effect.succeed({ id: "note-1", at: AT, color: COLOR.RED });
+    });
+
+    await Effect.runPromise(client["notes.clear"](undefined, { idempotencyKey: "key-1" }));
+
+    expect(sent).toEqual([{ idempotencyKey: "key-1" }]);
+    expectTypeOf(client["notes.clear"]).parameters.toEqualTypeOf<
+      [input?: undefined, sent?: OperationSent]
+    >();
+  });
+
   it("reads a word a newer service added as the schema's tolerant reader does", async () => {
     const { client } = clientAnswering(
       Effect.succeed({ id: "note-1", at: AT, color: "ultraviolet" }),

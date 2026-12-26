@@ -8,7 +8,7 @@ import {
   Picker,
   SecureField,
   TextField,
-  type TextFieldRef,
+  Toggle,
   useNativeState,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -27,18 +27,18 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { longPasteIn } from "@repo/features/long-paste";
 import { useEffect, useRef } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
-import { forgetField, noteFieldFocus } from "./field-focus.js";
+import { noteFieldFocus, useTrackedField } from "./field-focus.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
-import { PickOption as PickedOption, PickedValue } from "./glyph-label.js";
+import { LookIcon, PickOption as PickedOption, PickedValue } from "./glyph-label.js";
 import { useHeldSelection } from "./held-selection.js";
 import { dropPictures, type TakeDroppedPictures } from "./interactions.js";
 import { replayPrivate } from "./replay-private.js";
 import { type ChoiceLook, MENU_ICON, markLook } from "./row-menu-model.js";
 import type { PickOption } from "./settings-form.js";
+import { Text } from "./text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
@@ -65,7 +65,6 @@ type WordsFieldProps = {
   readonly disabled?: boolean | undefined;
   readonly verbatim?: boolean | undefined;
   readonly look?: WordsLook | undefined;
-  readonly onLongPaste?: ((words: string) => boolean) | undefined;
   readonly maxLength?: number | undefined;
 };
 
@@ -80,21 +79,12 @@ export function WordsField({
   disabled = false,
   verbatim = false,
   look = WORDS_LOOK.ROW,
-  onLongPaste,
   maxLength,
 }: WordsFieldProps) {
   const colors = useColors();
   const text = useNativeState(words ?? initialWords);
   const shown = useRef(words ?? initialWords);
-  const field = useRef<TextFieldRef>(null);
-
-  useEffect(() => {
-    const drawn = field.current;
-
-    return () => {
-      if (drawn !== null) forgetField(drawn);
-    };
-  }, []);
+  const field = useTrackedField();
 
   useEffect(() => {
     if (words === undefined || words === shown.current) return;
@@ -103,10 +93,7 @@ export function WordsField({
   }, [words, text]);
 
   const type = (next: string) => {
-    const pasted = onLongPaste === undefined ? undefined : longPasteIn(shown.current, next);
-    const taken = pasted !== undefined && onLongPaste?.(pasted.words) === true;
-    const kept = taken ? pasted.kept : next;
-    const words = maxLength === undefined ? kept : kept.slice(0, maxLength);
+    const words = maxLength === undefined ? next : next.slice(0, maxLength);
     shown.current = words;
 
     if (words !== next) text.set(words);
@@ -218,6 +205,28 @@ type PickRowProps = {
   readonly disabled?: boolean | undefined;
 };
 
+function ActOption({
+  option,
+  on,
+  toneInk,
+  onPress,
+}: {
+  readonly option: PickOption;
+  readonly on: boolean;
+  readonly toneInk: (tone: StatusTone) => string;
+  readonly onPress: () => void;
+}) {
+  const look = optionLook(option);
+
+  return (
+    <Toggle isOn={on} onIsOnChange={onPress}>
+      <Text>{option.label}</Text>
+      {option.act === undefined ? null : <Text>{option.act}</Text>}
+      {look === undefined ? null : <LookIcon look={look} toneInk={toneInk} />}
+    </Toggle>
+  );
+}
+
 export function MenuPickRow({
   label,
   options,
@@ -258,17 +267,29 @@ export function MenuPickRow({
         }
         modifiers={[menuIndicator("hidden"), tint(colors.TEXT_MUTED), disabled(off)]}
       >
-        <Picker<string | null> label={label} {...picker} modifiers={[pickerStyle("inline")]}>
-          {options.map((option) => (
-            <PickedOption
+        {options.some((option) => option.act !== undefined) ? (
+          options.map((option) => (
+            <ActOption
               key={option.id}
-              label={option.label}
-              value={option.id}
-              look={optionLook(option)}
+              option={option}
+              on={option.id === picked}
               toneInk={toneInk}
+              onPress={() => onPick(option.id)}
             />
-          ))}
-        </Picker>
+          ))
+        ) : (
+          <Picker<string | null> label={label} {...picker} modifiers={[pickerStyle("inline")]}>
+            {options.map((option) => (
+              <PickedOption
+                key={option.id}
+                label={option.label}
+                value={option.id}
+                look={optionLook(option)}
+                toneInk={toneInk}
+              />
+            ))}
+          </Picker>
+        )}
       </Menu>
     </LabeledContent>
   );

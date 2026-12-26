@@ -835,14 +835,11 @@ interface SessionRekey {
   readonly keptProjects: readonly string[];
 }
 
-export interface SessionCopyBounds {
-  readonly rowsPerBatch: number;
-}
+const SESSION_COPY_ROWS = 1_000;
 
-const SESSION_COPY_BOUNDS: SessionCopyBounds = { rowsPerBatch: 1_000 };
-
-function clearedCopy(conversationId: string, rows: number): EntryEffect<void> {
+function clearedCopy(conversationId: string): EntryEffect<void> {
   return Effect.gen(function* () {
+    const rows = SESSION_COPY_ROWS;
     let deleted = rows;
 
     while (deleted >= rows) {
@@ -869,7 +866,6 @@ export function copySessionEntries(
   source: { readonly userId: string; readonly conversationId: string },
   conversationId: string,
   rekey?: SessionRekey,
-  bounds: SessionCopyBounds = SESSION_COPY_BOUNDS,
 ): EntryEffect<void> {
   const request = {
     sourceUserId: source.userId,
@@ -877,15 +873,13 @@ export function copySessionEntries(
     conversationId,
   };
 
-  const rows = bounds.rowsPerBatch;
-
   return Effect.gen(function* () {
-    yield* clearedCopy(conversationId, rows);
+    yield* clearedCopy(conversationId);
     yield* guardCopy(request);
     let after = 0;
 
     while (true) {
-      const { upTo } = yield* findCopyEnd({ ...request, after, rows });
+      const { upTo } = yield* findCopyEnd({ ...request, after, rows: SESSION_COPY_ROWS });
 
       if (upTo === null) break;
 

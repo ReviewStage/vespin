@@ -8,6 +8,7 @@ export const LAUNCH_STEP = {
   BOOTSTRAP: "bootstrap",
   CHECKOUT: "checkout",
   REPOSITORY_COPY_START: "repository copy start",
+  GIT_IDENTITY: "git identity",
   GITHUB_TOKEN: "github token",
   RUNNER_CHECK: "runner check",
   RUNNER_UPLOAD: "runner upload",

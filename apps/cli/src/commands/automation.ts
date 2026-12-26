@@ -21,7 +21,7 @@ import {
 } from "@repo/features/trigger-catalog";
 import { Effect, Option, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns, readInput } from "../output.js";
+import { answer, CommandFailed, columns, readInput, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
 import { resolveWorkspace } from "../workspace.js";
@@ -103,10 +103,6 @@ interface TriggerFlags {
   readonly branch: readonly string[];
   readonly sentry: Option.Option<SentryTriggerEvent>;
   readonly trigger: Option.Option<string>;
-}
-
-function usage(message: string): CommandFailed {
-  return new CommandFailed({ exit: CLI_EXIT.USAGE, message });
 }
 
 const triggerOf = Effect.fnUntraced(function* (flags: TriggerFlags) {

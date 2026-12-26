@@ -17,6 +17,7 @@ import {
 } from "@repo/features/automation-wire";
 import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { SLACK_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -24,6 +25,7 @@ import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import {
   automation,
   button,
+  layIntegrations,
   MADE_SECRET,
   mountPages,
   pick,
@@ -32,6 +34,7 @@ import {
   SWEEP,
   settle,
   type,
+  WORKSPACE,
   world,
   writePrompt,
 } from "../testing/automations-page.js";
@@ -453,4 +456,57 @@ test("an automation that runs once saves the day picked from the calendar, which
     "true",
     [expect.objectContaining({ at: expect.stringMatching(/^2026-11-27T/u) })],
   ]);
+});
+
+const slackOption = () =>
+  [...document.querySelectorAll<HTMLElement>("[role=option]")].find((each) =>
+    each.textContent?.startsWith("Slack"),
+  );
+
+test("picking Slack while the workspace hasn't connected it starts the install, again on a second pick, and connecting leaves the picked trigger standing", async () => {
+  const page = mountPages(
+    { kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id },
+    { ...WORKSPACE, role: WORKSPACE_ROLE.OWNER },
+  );
+
+  await settle();
+  act(() => button("Type").click());
+  expect(slackOption()?.textContent).toBe("SlackConnect");
+  act(() => slackOption()?.click());
+  await settle();
+  expect(world.slackInstalls).toEqual([WORKSPACE.id]);
+  expect(page.textContent).toContain("Slack isn't connected.");
+
+  pick(page, "Type", "Slack");
+  await settle();
+  expect(world.slackInstalls).toEqual([WORKSPACE.id, WORKSPACE.id]);
+
+  act(() => button("Connect").click());
+  await settle();
+  expect(world.slackInstalls).toHaveLength(3);
+
+  world.slackChannels = [];
+  act(() => layIntegrations(WORKSPACE.id));
+  await settle();
+  expect(page.textContent).not.toContain("Slack isn't connected.");
+
+  act(() => button("Type").click());
+  expect(slackOption()?.textContent).toBe("Slack");
+  act(() => slackOption()?.click());
+  await settle();
+  expect(world.slackInstalls).toHaveLength(3);
+});
+
+test("a member who can't connect Slack is told who can, and picking it installs nothing", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
+  await settle();
+
+  act(() => button("Type").click());
+  expect(slackOption()?.textContent).toBe("Slack");
+  act(() => slackOption()?.click());
+  await settle();
+
+  expect(page.textContent).toContain("An owner or admin needs to connect Slack to this workspace.");
+  expect(() => button("Connect")).toThrow();
+  expect(world.slackInstalls).toEqual([]);
 });

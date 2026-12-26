@@ -60,31 +60,11 @@ env:
     arguments:
       fixture: inbox
 - runFlow:
-    file: subflows/tab.yaml
+    file: subflows/search-open.yaml
     env:
-      TAB: Tasks
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-    commands:
-      - runFlow:
-          file: subflows/list-search.yaml
-- tapOn: "Search tasks"
-- inputText: "rounding"
-- assertVisible: "Ledger rounding"
-- tapOn: "Ledger rounding"
-- extendedWaitUntil:
-    visible: "Created"
-    timeout: 20000
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Fix ledger rounding"
-      BESIDE: ${FLOATING_TABS}
-- waitForAnimationToEnd
-- tapOn: "Fix ledger rounding"
-- extendedWaitUntil:
-    visible: "Rounding is settled: every total now rounds half-cents to even.*"
-    timeout: 10000
+      WORDS: "rounding"
+      TASK: "Ledger rounding"
+      AGENT: "Fix ledger rounding"
+      SAID: "Rounding is settled: every total now rounds half-cents to even.*"
 - assertNotVisible: "Where do totals round today\\?"
 - takeScreenshot: transcript-open-tapped

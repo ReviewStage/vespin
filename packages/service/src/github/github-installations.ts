@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
@@ -388,7 +389,7 @@ const mendStatus = SqlSchema.void({
 });
 
 export function createConnectIntent(
-  userId: string,
+  db: MemberDatabase,
   organizationId: string,
 ): Effect.Effect<string, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
@@ -396,7 +397,7 @@ export function createConnectIntent(
     const now = yield* DateTime.now;
     yield* insertIntent({
       stateHash: stateHashOf(state),
-      userId,
+      userId: db.userId,
       organizationId,
       expiresAt: DateTime.toDateUtc(DateTime.addDuration(now, INTENT_LIFETIME)),
       now: DateTime.toDateUtc(now),
@@ -531,7 +532,7 @@ export function linkInstallationAs(
 }
 
 export function moveInstallationsAs(
-  userId: string,
+  db: MemberDatabase,
   sourceOrganizationId: string,
   targetOrganizationId: string,
 ): Effect.Effect<MoveOutcome, StoreFailure, DatabaseServices> {
@@ -541,7 +542,7 @@ export function moveInstallationsAs(
 
   const moved = Effect.gen(function* () {
     const { first: sourceStanding, second: targetStanding } = yield* lockTwoMemberRoles(
-      userId,
+      db.userId,
       sourceOrganizationId,
       targetOrganizationId,
     );

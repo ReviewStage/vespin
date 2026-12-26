@@ -11,7 +11,6 @@ import {
   IdSource,
   RunMode,
   reporterLayer,
-  ShutdownSignal,
   StateRoot,
 } from "../effect/seams.js";
 import type { OpenExternal } from "../host-kernel.js";
@@ -43,7 +42,6 @@ export function machineOver(
         open: options.openExternal ?? (async () => undefined),
       }),
       reporterLayer(() => undefined),
-      Layer.succeed(ShutdownSignal, { notify: undefined }),
       NodeFileSystem.layer,
       NodePath.layer,
       options.service ?? noNetwork,

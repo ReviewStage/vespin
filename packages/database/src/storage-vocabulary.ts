@@ -27,13 +27,6 @@ export {
   messageSenderSchema,
 } from "@repo/features/agent-wire";
 
-export const VISIBILITY = {
-  PUBLIC: "public",
-  PRIVATE: "private",
-} as const;
-
-export type Visibility = (typeof VISIBILITY)[keyof typeof VISIBILITY];
-
 export const INVITATION_STATUS = {
   PENDING: "pending",
   ACCEPTED: "accepted",
