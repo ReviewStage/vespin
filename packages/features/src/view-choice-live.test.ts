@@ -1,7 +1,12 @@
 import type { WireValue } from "@repo/wire";
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LIST_DISPLAY, filteredFields, keptTasksDisplay } from "./tasks-page-model.js";
+import {
+  clearedField,
+  DEFAULT_LIST_DISPLAY,
+  keptTasksDisplay,
+  keptTasksFilter,
+} from "./tasks-page-model.js";
 import {
   NO_VIEW_CHOICE_BOOK,
   VIEW_CHOICE_MOVE_UP,
@@ -81,8 +86,9 @@ describe("a view kept by repository", () => {
 
     const FILTER = VIEW_CHOICE_KEY.TASKS_FILTER;
     const filters = kept(FILTER, { repository: ["acme/web"], priority: ["high"] });
-    const filter = Option.getOrThrow(viewChoiceOf(filters, FILTER, null));
+    const filter = keptTasksFilter(Option.getOrThrow(viewChoiceOf(filters, FILTER, null)));
 
-    expect(filteredFields(filter)).toEqual(["priority"]);
+    expect(filter).toEqual({ priority: ["high"] });
+    expect(clearedField(filter, "priority")).toEqual({});
   });
 });

@@ -47,6 +47,16 @@ export interface TasksFilter {
   readonly madeBy?: readonly TaskMaker[];
 }
 
+export type KeptTasksFilter = TasksFilter & {
+  readonly repository?: readonly (string | null)[];
+};
+
+export function keptTasksFilter(kept: KeptTasksFilter): TasksFilter {
+  const { repository: _retired, ...filter } = kept;
+
+  return filter;
+}
+
 export const TASK_MAKER = {
   PERSON: "person",
   AGENT: "agent",
