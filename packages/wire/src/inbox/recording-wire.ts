@@ -22,7 +22,7 @@ export const recordingMarkTextSchema = describeWire(
     Schema.isMaxLength(RECORDING_LIMITS.MARK_TEXT_MAX_CHARS),
     Schema.isPattern(/^[^\r\n]*$/u),
   ),
-  `One side's label in a before and after recording pair, such as "main" or "this PR".`,
+  `Short one-line label for the chapter or step, at most ${RECORDING_LIMITS.MARK_TEXT_MAX_CHARS} characters.`,
 );
 
 export const recordingMarkNoteSchema = describeWire(
@@ -58,7 +58,7 @@ export const recordingComparisonLabelSchema = describeWire(
     Schema.isMaxLength(RECORDING_LIMITS.COMPARISON_LABEL_MAX_CHARS),
     Schema.isPattern(/^[^\r\n]*$/u),
   ),
-  `Short label for one side of a before/after recording pair (e.g. "main" or "this PR"), at most ${RECORDING_LIMITS.COMPARISON_LABEL_MAX_CHARS} characters.`,
+  `One side's label in a before and after recording pair, such as "main" or "this PR".`,
 );
 
 export const recordingComparisonSchema = Schema.Struct({
