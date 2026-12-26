@@ -1,0 +1,28 @@
+appId: dev.vespin.ios
+tags: [manager-chat, agents]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-limit
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- scrollUntilVisible:
+    element: "Billing manager"
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: manager-usage-limit-row
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-limit
+      agent: 5d2e8f1a-7b3c-4f6d-9a28-4e6f0c1b8d57
+- extendedWaitUntil:
+    visible: "On it. I'll compare invoices first, then payouts."
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: manager-usage-limit
