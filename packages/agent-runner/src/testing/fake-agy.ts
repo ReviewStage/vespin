@@ -76,6 +76,7 @@ export interface FakeAgyScript {
   readonly listsOnSession?: boolean;
   readonly exitsOnSession?: boolean;
   readonly launcher?: boolean;
+  readonly recorded?: readonly RecordedLine[];
   readonly prompts: readonly FakePrompt[];
 }
 
@@ -141,6 +142,51 @@ const MessageSchema = Schema.Struct({
 export type FakeMessage = typeof MessageSchema.Type;
 
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(MessageSchema));
+
+const RecordedLineSchema = Schema.Struct({
+  phase: Schema.String,
+  direction: Schema.Literals(["client", "server", "runner"]),
+  message: Schema.Record(Schema.String, Schema.Json),
+});
+
+type RecordedLine = typeof RecordedLineSchema.Type;
+
+const decodeRecordedLine = Schema.decodeUnknownSync(Schema.fromJsonString(RecordedLineSchema));
+const decodeSent = Schema.decodeUnknownSync(MessageSchema);
+
+export function recordedGeminiSession(phase: string) {
+  const recorded = readFileSync(new URL("./gemini.jsonl", import.meta.url), "utf8")
+    .split("\n")
+    .filter((text) => text !== "")
+    .map((text) => decodeRecordedLine(text))
+    .filter((line) => line.phase === phase);
+
+  const opened = recorded.findIndex((line) => line.direction === "runner");
+
+  return {
+    script: { recorded, prompts: [] } satisfies FakeAgyScript,
+    sent: recorded.flatMap(({ direction, message }) =>
+      direction === "client" ? [decodeSent(message)] : [],
+    ),
+    posted: recorded
+      .slice(opened)
+      .flatMap(({ direction, message }) =>
+        direction === "runner" || (direction === "server" && message.method === "session/update")
+          ? [message]
+          : [],
+      ),
+  };
+}
+
+function recordedReplies(recorded: readonly RecordedLine[], answered: number) {
+  const starts = recorded.flatMap(({ direction }, index) =>
+    direction === "client" ? [index] : [],
+  );
+
+  return recorded
+    .slice(starts[answered] ?? recorded.length, starts[answered + 1])
+    .flatMap(({ direction, message }) => (direction === "server" ? [message] : []));
+}
 
 function initializeResult(images: boolean): Schema.Json {
   return {
@@ -539,6 +585,13 @@ export function fakeAgy(
       const take = (message: FakeMessage) =>
         Effect.gen(function* () {
           record.received.push(message);
+
+          if (script.recorded !== undefined) {
+            const replies = recordedReplies(script.recorded, record.received.length - 1);
+
+            return yield* Effect.forEach(replies, write, { discard: true });
+          }
+
           const { id, method } = message;
 
           if (method === undefined) {
