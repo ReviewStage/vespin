@@ -891,7 +891,7 @@ test("a plan whose usage was never read holds its place with a skeleton until th
     ),
   );
 
-  const pending = () => container.querySelectorAll('.ui-settings-row-usage [aria-busy="true"]');
+  const pending = () => container.querySelectorAll('[aria-busy="true"]');
 
   await vi.waitFor(() => expect(pending()).toHaveLength(2));
   expect(asked.toSorted()).toEqual([failed.id, heard.id]);
