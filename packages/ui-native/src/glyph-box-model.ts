@@ -4,7 +4,8 @@ const CATALOG_BOX_PER_FONT_SIZE = 1.17;
 
 const CATALOG_WIDTH_PER_FONT_SIZE = 1.05;
 
-const SYSTEM_BOX_PER_FONT_SIZE: ReadonlyMap<Glyph, number> = new Map([
+const BOX_PER_FONT_SIZE: ReadonlyMap<Glyph, number> = new Map([
+  [GLYPH.CHECK, CATALOG_WIDTH_PER_FONT_SIZE],
   [GLYPH.COPY, 1.41],
   [GLYPH.LINK, 1.26],
   [GLYPH.SHARE, 1.35],
@@ -14,10 +15,9 @@ const SYSTEM_BOX_PER_FONT_SIZE: ReadonlyMap<Glyph, number> = new Map([
 ]);
 
 export function glyphBox(glyph: Glyph, fontSize: number): number {
-  return (
-    fontSize *
-    (inCatalog(glyph) ? CATALOG_BOX_PER_FONT_SIZE : (SYSTEM_BOX_PER_FONT_SIZE.get(glyph) ?? 1))
-  );
+  const usual = inCatalog(glyph) ? CATALOG_BOX_PER_FONT_SIZE : 1;
+
+  return fontSize * (BOX_PER_FONT_SIZE.get(glyph) ?? usual);
 }
 
 export function glyphRoom(glyph: Glyph, fontSize: number): number {

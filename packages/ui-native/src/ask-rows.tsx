@@ -6,6 +6,7 @@ import { SELECTION_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useContext } from "react";
 import { PlatformColor, Pressable, StyleSheet, View } from "react-native";
+import { useAccessibilitySize } from "./accessibility.js";
 import type { AnswerField } from "./ask-card.js";
 import { useCardStyle } from "./card.js";
 import { GLYPH, type Glyph } from "./glyph.js";
@@ -27,10 +28,10 @@ const MARK_REACH = { top: ROW_INSET.VERTICAL, bottom: ROW_INSET.VERTICAL } as co
 const styles = StyleSheet.create({
   underEdge: { margin: -CARD_SIZE.EDGE },
   bare: { marginBottom: -ROW_INSET.VERTICAL },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: PlatformColor("separator") },
+  divider: { backgroundColor: PlatformColor("separator") },
   allSteps: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.ROW },
   step: { flexDirection: "row", alignItems: "flex-start", gap: GLYPH_GAP.ROW },
-  stepWords: { flex: 1 },
+  stepWords: { flexGrow: 1, flexShrink: 1 },
   field: { gap: SPACE.S1 },
   fieldLabel: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
   fieldValue: { fontSize: ROLE_SIZE.ROW_TITLE },
@@ -57,7 +58,9 @@ export function useAskRowStyle() {
 }
 
 function RowDivider({ inset }: { readonly inset: number }) {
-  return <View style={[styles.divider, { marginLeft: inset }]} />;
+  const height = useAccessibilitySize() ? CARD_SIZE.EDGE : StyleSheet.hairlineWidth;
+
+  return <View style={[styles.divider, { height, marginLeft: inset }]} />;
 }
 
 export function AskRowList({

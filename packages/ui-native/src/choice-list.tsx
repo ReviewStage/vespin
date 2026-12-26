@@ -24,7 +24,7 @@ const styles = StyleSheet.create({
   title: { fontSize: ROLE_SIZE.TIME, fontWeight: "500" },
   choice: { gap: SPACE.S1 },
   head: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.ROW },
-  words: { flex: 1 },
+  words: { flexGrow: 1, flexShrink: 1 },
   end: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.ROW },
 });
 
