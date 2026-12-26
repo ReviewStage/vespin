@@ -72,6 +72,10 @@
     cursor: default;
   }
 
+  button.ui-rb__btn:disabled:not([aria-busy="true"]) {
+    opacity: var(--ui-disabled-opacity);
+  }
+
   button.ui-rb__btn[aria-busy="true"] {
     cursor: progress;
   }
