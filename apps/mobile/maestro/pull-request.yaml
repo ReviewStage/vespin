@@ -1,7 +1,6 @@
 appId: dev.vespin.ios
 tags: [pull-requests]
 env:
-  FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
@@ -596,18 +595,7 @@ env:
 - scrollUntilVisible:
     element: "Send the invite email from the workspace.*"
     direction: UP
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "More"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "More"
-          index: -1
+- runFlow: subflows/more.yaml
 - assertVisible: "Open on GitHub"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-menu

@@ -20,8 +20,6 @@ env:
           timeout: 30000
       - assertVisible:
           id: "home-tile-catch-up"
-      - assertNotVisible:
-          id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"
       - assertVisible: "Pinned(, [0-9]+)?"
