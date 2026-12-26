@@ -1,10 +1,8 @@
-import { formatCount } from "@repo/features/number-format";
+import { formatCompact } from "@repo/features/number-format";
 import { andListParts } from "@repo/features/words";
-import { Fragment, type ReactNode } from "react";
-import { Badge } from "../badge/badge.js";
-import { CHIP_LOOK, CHIP_SIZE, Chip } from "../chip/chip.js";
+import { type ComponentPropsWithRef, Fragment, type ReactNode, useState } from "react";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
-import { GAP, Inline, LAYOUT_ELEMENT } from "../layout/layout.js";
+import { RollingNumber } from "../rolling-number/rolling-number.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const REACTIONS_WORDS = "Reactions";
@@ -55,6 +53,30 @@ function ReactionCard({ words }: { words: ReactionCardWords }): React.JSX.Elemen
   );
 }
 
+const COMPACT_FROM = 1000;
+
+function Count({ value }: { value: number }): React.JSX.Element {
+  return (
+    <span className="tabular-nums" aria-hidden="true">
+      {value < COMPACT_FROM ? <RollingNumber value={value} /> : formatCompact(value)}
+    </span>
+  );
+}
+
+export interface ReactionButtonProps
+  extends Omit<ComponentPropsWithRef<"button">, "children" | "className" | "style" | "type"> {
+  icon: ReactNode;
+  label: string;
+}
+
+export function ReactionButton({ icon, label, ...button }: ReactionButtonProps): React.JSX.Element {
+  return (
+    <button type="button" {...button} className="ui-rb__btn" aria-label={label}>
+      <span className="ui-rb__icon">{icon}</span>
+    </button>
+  );
+}
+
 export function ReactionChip({
   emoji,
   count,
@@ -65,51 +87,58 @@ export function ReactionChip({
   busy = false,
   disabled = false,
 }: ReactionChipProps): React.JSX.Element {
+  const [popped, setPopped] = useState(0);
+
   const face = (
     <>
-      <span className="font-emoji" aria-hidden="true">
+      <span
+        key={popped}
+        className="ui-rb__icon font-emoji"
+        data-pop={popped > 0 ? "" : undefined}
+        aria-hidden="true"
+      >
         {emoji}
       </span>
-      <span className="tabular-nums" aria-hidden="true">
-        {formatCount(count)}
-      </span>
+      <Count value={count} />
     </>
   );
 
   return (
-    <li>
-      <Tooltip label={label} card={card === undefined ? undefined : <ReactionCard words={card} />}>
-        {onPress === undefined ? (
-          <span className="flex" role="img" aria-label={label}>
-            <Badge lit={reacted}>{face}</Badge>
-          </span>
-        ) : (
-          <Chip
-            look={CHIP_LOOK.REACTION}
-            size={CHIP_SIZE.COMPACT}
-            aria-label={label}
-            aria-pressed={reacted}
-            busy={busy}
-            disabled={disabled}
-            onClick={onPress}
-          >
-            {face}
-          </Chip>
-        )}
-      </Tooltip>
-    </li>
+    <Tooltip label={label} card={card === undefined ? undefined : <ReactionCard words={card} />}>
+      {onPress === undefined ? (
+        <span
+          className="ui-rb__btn"
+          role="img"
+          aria-label={label}
+          data-reacted={reacted ? "" : undefined}
+        >
+          {face}
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="ui-rb__btn"
+          aria-pressed={reacted}
+          aria-label={label}
+          aria-busy={busy ? true : undefined}
+          disabled={disabled}
+          onClick={() => {
+            setPopped(popped + 1);
+            onPress();
+          }}
+        >
+          {face}
+        </button>
+      )}
+    </Tooltip>
   );
 }
 
 export function ReactionRow({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <Inline
-      as={LAYOUT_ELEMENT.UL}
-      gap={GAP.TIGHT}
-      className="ui-reactions"
-      aria-label={REACTIONS_WORDS}
-    >
+    // biome-ignore lint/a11y/useSemanticElements: a message's reactions are presses on it, not a form's fields, so they are no `<fieldset>`.
+    <div className="ui-rb" role="group" aria-label={REACTIONS_WORDS}>
       {children}
-    </Inline>
+    </div>
   );
 }
