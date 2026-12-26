@@ -11,6 +11,10 @@ public final class KeyboardDockModule: Module {
       Prop("bottomEdge") { (view: KeyboardDockView, value: Bool?) in
         view.bottomEdge = value ?? true
       }
+
+      Prop("dismissPadding") { (view: KeyboardDockView, value: Double?) in
+        view.keyboardLayoutGuide.keyboardDismissPadding = CGFloat(value ?? 0)
+      }
     }
 
     View(KeyboardDockScrollView.self) {
@@ -198,17 +202,8 @@ final class KeyboardDockView: ExpoView {
     barMoves = nil
     watchedBar = bar
     barMoves = bar?.observe(\.bounds, options: [.new]) { [weak self] _, _ in
-      MainActor.assumeIsolated {
-        self?.roomScroll()
-        self?.padDismissal()
-      }
+      MainActor.assumeIsolated { self?.roomScroll() }
     }
-    padDismissal()
-  }
-
-  private func padDismissal() {
-    let height = watchedBar?.bounds.height ?? 0
-    keyboardLayoutGuide.keyboardDismissPadding = max(0, height - safeAreaInsets.bottom)
   }
 
   private func roomScroll() {
@@ -253,7 +248,6 @@ final class KeyboardDockView: ExpoView {
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
     follow()
-    padDismissal()
   }
 
   private func standAsEdge() {
