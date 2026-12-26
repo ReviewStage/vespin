@@ -28,7 +28,7 @@ final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
 private final class ShareNavigationController: UINavigationController {
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    guard let page = topViewController?.viewIfLoaded else { return }
+    guard !isNavigationBarHidden, let page = topViewController?.viewIfLoaded else { return }
     ShareExtensionBridge.tellBarRoom(navigationBar.convert(navigationBar.bounds, to: page).maxY)
   }
 }
@@ -68,12 +68,19 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     ShareExtensionBridge.host = self
     ShareExtensionBridge.colorScheme = Self.colorScheme(of: UIScreen.main.traitCollection)
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
-      self.tellAppearance()
+      self.tellTraits()
     }
     let inputs = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
     suggestedConversationId = (extensionContext?.intent as? INSendMessageIntent)?.conversationIdentifier
     items = Task { await SharedItems.read(inputs) }
     standPage()
+  }
+
+  override func viewWillTransition(
+    to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator
+  ) {
+    super.viewWillTransition(to: size, with: coordinator)
+    coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.tellTraits() }
   }
 
   override func viewDidDisappear(_ animated: Bool) {
@@ -186,19 +193,20 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     )
   }
 
-  func setBar(title: String, close: String, back: String?) {
+  func setBar(title: String, close: String, back: String?, hidden: Bool) {
     page?.navigationItem.title = title
     closeItem.accessibilityLabel = close
     backItem.accessibilityLabel = back
     page?.navigationItem.leftBarButtonItem = back == nil ? closeItem : backItem
+    page?.navigationController?.setNavigationBarHidden(hidden, animated: false)
   }
 
   func drawn() {
     gate.drawn()
-    tellAppearance()
+    tellTraits()
   }
 
-  private func tellAppearance() {
+  private func tellTraits() {
     ShareExtensionBridge.colorScheme = Self.colorScheme(of: view.traitCollection)
     NotificationCenter.default.post(
       name: appearanceChanged, object: self, userInfo: [appearanceTraitsKey: view.traitCollection])
@@ -215,7 +223,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     tearDown()
   }
 
-  private func cancel() {
+  func cancel() {
     guard !ended else { return }
     ended = true
     extensionContext?.cancelRequest(

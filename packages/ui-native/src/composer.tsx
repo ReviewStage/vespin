@@ -36,7 +36,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { useWindowDimensions } from "react-native";
 import {
   useAccessibilitySize,
   useReduceMotion,
@@ -70,9 +69,9 @@ import type { BareMentionOffer, FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import type { NativeBareHighlight } from "./pill-field-native.js";
 import { replayPrivate } from "./replay-private.js";
+import { useShortWindow } from "./short-window.js";
 import { useColors } from "./tokens/colors.js";
 import { COMPOSER_SIZE, MARK_SIZE, PRESS_SIZE, ROUND_EDGE, SPACE } from "./tokens/space.js";
-import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
 
@@ -1086,11 +1085,11 @@ function PillEnd({
 }
 
 function useOneLine(props: ComposerProps): boolean {
-  const { height } = useWindowDimensions();
+  const short = useShortWindow();
   const box = props.look === COMPOSER_LOOK.BOX;
   const keyboard = useKeyboardHeight(box) > 0;
 
-  return box && keyboard && heightClass(height) === WINDOW_SIZE_CLASS.COMPACT;
+  return box && keyboard && short;
 }
 
 function FieldLine({
