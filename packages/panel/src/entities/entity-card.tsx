@@ -40,7 +40,6 @@ export interface EntityCardAt {
   readonly wordsWorkspaceId: string | undefined;
   readonly repository: string | undefined;
   readonly gone: string | undefined;
-  readonly threadRoot?: string | undefined;
 }
 
 type EntityCard<T> = (entity: T, at: EntityCardAt) => ReactNode;
@@ -138,7 +137,6 @@ const ENTITY_CARD: EntityCards = {
       agentId={message.agentId}
       messageId={message.messageId}
       workspace={at.workspace}
-      threadRoot={at.threadRoot}
       reading={reading(at)}
       fallback={<UnreadMessageCard glyph={at.glyph} name={at.name} />}
     />

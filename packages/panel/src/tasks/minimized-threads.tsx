@@ -29,54 +29,6 @@ function writersOf(threads: readonly ReviewThread[]) {
   return [...seen.values()];
 }
 
-function MinimizedChip({
-  label,
-  faces,
-  count,
-  resolved,
-  shown,
-  onShown,
-  above = false,
-  children,
-}: {
-  label: string;
-  faces: ReactNode;
-  count: number;
-  resolved?: boolean | undefined;
-  above?: boolean;
-  shown: boolean;
-  onShown: (shown: boolean) => void;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <Fold
-      className="diff-thread-chip-row flex flex-col gap-tight-gap"
-      data-above={above ? "" : undefined}
-      open={shown}
-      onOpenChange={onShown}
-    >
-      <Tooltip label={shown ? CHIP_WORDS.HIDE_HINT : CHIP_WORDS.SHOW_HINT} fixedCopy>
-        <DisclosureSummary look={DISCLOSURE_SUMMARY.CHIP} aria-label={label}>
-          {resolved === undefined ? null : resolved ? (
-            <CircleCheckIcon className="text-complete" aria-hidden="true" />
-          ) : (
-            <CircleIcon aria-hidden="true" />
-          )}
-          <span className="diff-thread-chip-faces inline-flex">{faces}</span>
-          {count}
-        </DisclosureSummary>
-      </Tooltip>
-      <FoldBody className="diff-thread-chip-threads flex flex-col gap-item-gap">
-        {children}
-      </FoldBody>
-    </Fold>
-  );
-}
-
-function chipPress(shown: boolean): string {
-  return shown ? CHIP_WORDS.HIDE : CHIP_WORDS.SHOW;
-}
-
 export function MinimizedThreads({
   threads,
   shown,
@@ -97,22 +49,34 @@ export function MinimizedThreads({
 
   const label = [
     `${CHIP_WORDS.comments(count)} by ${writers.map((writer) => actorName(writer)).join(", ")}`,
-    `${CHIP_WORDS.open(open)}, ${chipPress(shown)}`,
+    `${CHIP_WORDS.open(open)}, ${shown ? CHIP_WORDS.HIDE : CHIP_WORDS.SHOW}`,
   ].join(" · ");
 
   return (
-    <MinimizedChip
-      label={label}
-      faces={writers
-        .slice(0, CHIP_FACES)
-        .map((writer, at) => <ActorMark key={at} actor={writer} size={ACTOR_SIZE.MARK} tiled />)}
-      count={count}
-      resolved={open === 0}
-      shown={shown}
-      onShown={onShown}
-      above={above}
+    <Fold
+      className="diff-thread-chip-row flex flex-col gap-tight-gap"
+      data-above={above ? "" : undefined}
+      open={shown}
+      onOpenChange={onShown}
     >
-      {children}
-    </MinimizedChip>
+      <Tooltip label={shown ? CHIP_WORDS.HIDE_HINT : CHIP_WORDS.SHOW_HINT} fixedCopy>
+        <DisclosureSummary look={DISCLOSURE_SUMMARY.CHIP} aria-label={label}>
+          {open === 0 ? (
+            <CircleCheckIcon className="text-complete" aria-hidden="true" />
+          ) : (
+            <CircleIcon aria-hidden="true" />
+          )}
+          <span className="diff-thread-chip-faces inline-flex">
+            {writers.slice(0, CHIP_FACES).map((writer, at) => (
+              <ActorMark key={at} actor={writer} size={ACTOR_SIZE.MARK} tiled />
+            ))}
+          </span>
+          {count}
+        </DisclosureSummary>
+      </Tooltip>
+      <FoldBody className="diff-thread-chip-threads flex flex-col gap-item-gap">
+        {children}
+      </FoldBody>
+    </Fold>
   );
 }

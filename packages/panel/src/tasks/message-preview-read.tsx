@@ -37,17 +37,7 @@ type LinkedPreview =
 
 const REFUSED: LinkedPreview = { state: LINKED_PREVIEW.REFUSED };
 
-const QuoteHolder = createContext<LinkedMessageKey | undefined>(undefined);
-
-export function QuoteHolderOf({
-  holder,
-  children,
-}: {
-  holder: LinkedMessageKey;
-  children: ReactNode;
-}): ReactNode {
-  return <QuoteHolder value={holder}>{children}</QuoteHolder>;
-}
+export const QuoteHolder = createContext<LinkedMessageKey | undefined>(undefined);
 
 interface WithheldView {
   readonly quotable: readonly LinkedMessageKey[];

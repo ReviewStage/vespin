@@ -1,18 +1,12 @@
-import { useVirtualRuns, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
-import { type RefObject, useState } from "react";
+import { useState } from "react";
 
 export interface InboxRowPresses {
   readonly hold: (itemId: string) => React.RefCallback<HTMLElement>;
   readonly find: (itemId: string) => HTMLElement | undefined;
   readonly first: () => HTMLElement | undefined;
-  readonly itemOf: (element: EventTarget) => string | undefined;
-  readonly holdRun: (run: RefObject<VirtualRowsHandle | null>) => () => void;
-  readonly bringIn: (itemId: string, then: () => void) => boolean;
 }
 
 export function useInboxRowPresses(): InboxRowPresses {
-  const runs = useVirtualRuns();
-
   const [presses] = useState(() => {
     const held = new Map<string, HTMLElement>();
     const refs = new Map<string, React.RefCallback<HTMLElement>>();
@@ -48,9 +42,6 @@ export function useInboxRowPresses(): InboxRowPresses {
               : top,
           undefined,
         ),
-      itemOf: (element: EventTarget) => [...held].find(([, press]) => press === element)?.[0],
-      holdRun: runs.hold,
-      bringIn: runs.bringIn,
     };
   });
 

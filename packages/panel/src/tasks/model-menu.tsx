@@ -41,8 +41,6 @@ import {
   type MenuLastLine,
   type MenuRow,
   type PopoverAlign,
-  type PopoverBounds,
-  type PopoverWidth,
   SearchableMenu,
   Spinner,
 } from "@repo/ui";
@@ -133,8 +131,6 @@ export function settledChoice(
 export function ModelMenu(props: {
   id: string;
   align: PopoverAlign;
-  bounds?: PopoverBounds | undefined;
-  width?: PopoverWidth | undefined;
   models: readonly CatalogModel[] | undefined;
   failed: boolean;
   onRetry: () => void;
@@ -358,8 +354,6 @@ export function ModelMenu(props: {
       label="Model"
       placeholder={MODELS_SEARCH_PROMPT}
       align={props.align}
-      bounds={props.bounds}
-      width={props.width}
       rows={models === undefined ? [] : modelRows(models, chosen, props.grouped === true)}
       value={read?.base}
       note={modelsNote(models, props.failed === true, props.onRetry)}

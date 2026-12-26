@@ -282,28 +282,6 @@ function useOwnMac(
   return mac === undefined ? undefined : { id: mac.id, name: mac.name, owner };
 }
 
-function ConnectRow({
-  leading,
-  title,
-  description,
-  actions,
-}: {
-  leading: ReactNode;
-  title: ReactNode;
-  description?: ReactNode;
-  actions?: ReactNode;
-}): ReactNode {
-  return (
-    <SetupCard
-      label={MAC_CONNECT_WORDS.LABEL}
-      leading={leading}
-      title={title}
-      description={description}
-      actions={actions}
-    />
-  );
-}
-
 function MacConnectCard({
   owner,
   refused,
@@ -326,7 +304,8 @@ function MacConnectCard({
     const person = personActor(owner, members, readerId, former);
 
     return (
-      <ConnectRow
+      <SetupCard
+        label={MAC_CONNECT_WORDS.LABEL}
         leading={<GLYPH.DESKTOP />}
         title={
           <>
@@ -346,7 +325,8 @@ function MacConnectCard({
 
   if (mac !== undefined) {
     return (
-      <ConnectRow
+      <SetupCard
+        label={MAC_CONNECT_WORDS.LABEL}
         leading={<MachineGlyph machine={{ online: true }} />}
         title={
           <>
@@ -375,7 +355,8 @@ function MacConnectCard({
   const onMac = browserOnMac();
 
   return (
-    <ConnectRow
+    <SetupCard
+      label={MAC_CONNECT_WORDS.LABEL}
       leading={<GLYPH.DESKTOP />}
       title={
         <>

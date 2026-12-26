@@ -102,30 +102,6 @@ export function ReviewStanding({ state }: { state: ReviewState }): React.JSX.Ele
   );
 }
 
-function ReviewerPile({
-  reviewers,
-  drawn,
-}: {
-  reviewers: NonNullable<AgentChangesPeople["reviewers"]>;
-  drawn: number;
-}): React.JSX.Element {
-  const name = useNamer();
-
-  const faces: StackFace[] = reviewers.map(({ state }) => ({
-    says: REVIEW_WORDS[state],
-    badge: <FaceBadge state={state} />,
-  }));
-
-  return (
-    <ActorStack
-      actors={reviewers.map(({ by }) => name(by))}
-      faces={faces}
-      drawn={drawn}
-      label="Reviewers"
-    />
-  );
-}
-
 export function OpenedLine({
   person,
   opened,
@@ -164,5 +140,19 @@ export function HeaderReviewers({
 }: {
   reviewers: NonNullable<AgentChangesPeople["reviewers"]>;
 }): React.JSX.Element {
-  return <ReviewerPile reviewers={reviewers} drawn={HEADER_FACES} />;
+  const name = useNamer();
+
+  const faces: StackFace[] = reviewers.map(({ state }) => ({
+    says: REVIEW_WORDS[state],
+    badge: <FaceBadge state={state} />,
+  }));
+
+  return (
+    <ActorStack
+      actors={reviewers.map(({ by }) => name(by))}
+      faces={faces}
+      drawn={HEADER_FACES}
+      label="Reviewers"
+    />
+  );
 }

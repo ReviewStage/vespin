@@ -788,11 +788,9 @@ export function CloudBrowserPane({
     };
   };
 
-  const refusal = view.takeoverRefused
-    ? "Only whoever started this agent can drive its tab or note its page."
-    : view.stepRefused
-      ? `${(driver === null ? undefined : memberName(driver.userId)) ?? "A teammate"} is driving this tab. Wait until they hand it back.`
-      : undefined;
+  const refusal = view.stepRefused
+    ? `${(driver === null ? undefined : memberName(driver.userId)) ?? "A teammate"} is driving this tab. Wait until they hand it back.`
+    : undefined;
 
   const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : undefined);
   useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? standing.said : "");

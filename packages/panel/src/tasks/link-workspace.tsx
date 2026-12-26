@@ -1,6 +1,5 @@
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import type { ReactNode } from "react";
-import { WorkspaceRef } from "../desktop/workspace-ref.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { useMentionedReader } from "./mentioned-place.js";
@@ -55,8 +54,4 @@ export function useElsewhere(written: string | undefined): ElsewhereWorkspace | 
   if (named === undefined) return { id: written, name: written };
 
   return named.id === around ? undefined : named;
-}
-
-export function ElsewhereMark({ workspace }: { workspace: ElsewhereWorkspace }): ReactNode {
-  return <WorkspaceRef workspace={workspace} />;
 }

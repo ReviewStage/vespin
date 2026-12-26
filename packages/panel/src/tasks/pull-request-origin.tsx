@@ -242,12 +242,7 @@ function PullRequestOriginSection({
   const held = useOriginTrail(openerId);
 
   return held === undefined ? null : (
-    <OriginTrailSection
-      trail={held.trail}
-      workspaceId={held.workspaceId}
-      endedAt={openedAt}
-      endedWords={ORIGIN_WORDS.OPENED}
-    />
+    <OriginTrailSection trail={held.trail} workspaceId={held.workspaceId} endedAt={openedAt} />
   );
 }
 
@@ -485,13 +480,11 @@ function OriginLead({ root, chip }: { root: OriginRoot | undefined; chip: Chip }
 interface OriginLineProps {
   readonly trail: OriginTrail;
   readonly endedAt: number | undefined;
-  readonly endedWords: string;
 }
 
 function OriginBody({
   trail,
   endedAt,
-  endedWords,
   chips,
   from,
   message,
@@ -521,7 +514,7 @@ function OriginBody({
               <OriginStep step={step} chip={chips.chip} />
             </span>
           ))}
-          <Words>{endedWords}</Words>
+          <Words>{ORIGIN_WORDS.OPENED}</Words>
           {endedAt === undefined ? null : (
             <>
               <span aria-hidden="true">·</span>
@@ -546,11 +539,10 @@ function OriginTrailSection({
   trail,
   workspaceId,
   endedAt,
-  endedWords,
 }: OriginLineProps & { workspaceId: string }): React.JSX.Element {
   const chips = useChips(workspaceId);
   const { root } = trail;
-  const line = { trail, endedAt, endedWords, chips };
+  const line = { trail, endedAt, chips };
 
   return root?.kind === ORIGIN_ROOT.MESSAGE ? (
     <MessageOriginBody {...line} from={root.from} />

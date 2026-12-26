@@ -2,7 +2,7 @@ import type { InboxFields } from "@repo/features/inbox-digest";
 import { isUnread } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
-import type { MenuAction, MenuEntry } from "../desktop/action-menu.js";
+import type { MenuEntry } from "../desktop/action-menu.js";
 import {
   SHORTCUT_SUBJECT,
   type ShortcutSubject,
@@ -30,10 +30,7 @@ export interface InboxLaterDoors {
 }
 
 interface InboxItemActions {
-  readonly groups: (
-    lead?: readonly MenuAction[][],
-    trail?: readonly MenuAction[][],
-  ) => MenuEntry[][];
+  readonly groups: () => MenuEntry[][];
   readonly openInTab: (() => void) | undefined;
 }
 
@@ -60,9 +57,8 @@ export function useInboxItemActions<Item extends InboxFields>(
   const later = laterDoors?.laters(item);
   const onPick = laterDoors?.onPick;
 
-  const groups = (lead: readonly MenuAction[][] = [], trail: readonly MenuAction[][] = []) =>
+  const groups = () =>
     [
-      ...lead,
       links,
       [
         ...(read === undefined ? [] : [read]),
@@ -71,7 +67,6 @@ export function useInboxItemActions<Item extends InboxFields>(
           : [laterEntry(later, onPick === undefined ? undefined : () => onPick(item), subject)]),
         ...(resolve === undefined ? [] : [resolve]),
       ],
-      ...trail,
     ].filter((group) => group.length > 0);
 
   return { groups, openInTab };

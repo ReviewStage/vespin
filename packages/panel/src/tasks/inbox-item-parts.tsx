@@ -305,12 +305,8 @@ interface InboxItemEndProps {
   listed: InboxListed<InboxAnyHolder>;
   now?: number | undefined;
   readerId: string | undefined;
-  open?: boolean;
-  face?: boolean;
   standing?: boolean;
   needsYouSaid?: boolean;
-  before?: ReactNode;
-  after?: ReactNode;
 }
 
 export function InboxItemEnd(props: InboxItemEndProps): React.JSX.Element {
@@ -321,13 +317,9 @@ export function InboxItemMarks({
   listed,
   now,
   readerId,
-  open = false,
-  face = true,
   standing = true,
   needsYouSaid = true,
   drafted,
-  before,
-  after,
 }: InboxItemEndProps & {
   drafted: boolean;
 }): React.JSX.Element {
@@ -336,12 +328,11 @@ export function InboxItemMarks({
 
   return (
     <InboxRowMeta>
-      {before}
-      {starter === undefined || !face ? null : <ActorMark actor={starter} size={ACTOR_SIZE.MARK} />}
+      {starter === undefined ? null : <ActorMark actor={starter} size={ACTOR_SIZE.MARK} />}
       {starter === undefined || item.status !== INBOX_STATUS.OPEN ? null : (
         <VisuallyHidden>{waitingOn(starter)}</VisuallyHidden>
       )}
-      {drafted && !open ? <DraftMark /> : null}
+      {drafted ? <DraftMark /> : null}
       {needsYou && needsYouSaid ? <VisuallyHidden>{NEEDS_YOU.LABEL}</VisuallyHidden> : null}
       <TaskStatusChip holder={holder} drawn={standing} />
       {item.remindAt === undefined ? (
@@ -349,7 +340,6 @@ export function InboxItemMarks({
       ) : (
         <ReminderDue at={item.remindAt} now={now} />
       )}
-      {after}
     </InboxRowMeta>
   );
 }

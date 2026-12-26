@@ -32,7 +32,7 @@ import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { markedPictureFiles, useWordFiles, WordFilesContext } from "./file-chips.js";
 import { inboxFileChips } from "./inbox-model.js";
 import { InboxPicture, InboxPictureFiles, InboxPictureTile } from "./inbox-pictures.js";
-import { QuoteHolderOf } from "./message-preview-read.js";
+import { QuoteHolder } from "./message-preview-read.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
@@ -156,9 +156,9 @@ export function MessageWords({
   images: InboxImageReads;
 }): React.JSX.Element {
   return (
-    <QuoteHolderOf holder={{ agentId, messageId: words.message.id }}>
+    <QuoteHolder value={{ agentId, messageId: words.message.id }}>
       <MessageWordsOf {...words} />
-    </QuoteHolderOf>
+    </QuoteHolder>
   );
 }
 
