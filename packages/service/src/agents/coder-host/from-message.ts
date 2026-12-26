@@ -11,7 +11,7 @@ import {
   type TurnLine,
 } from "@repo/database/models/from-message";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
-import { latestTurnOf } from "@repo/database/models/message-reads";
+import { latestTurnOf, turnPeopleOf } from "@repo/database/models/message-reads";
 import {
   linkOrigins,
   type NewOrigin,
@@ -19,6 +19,7 @@ import {
   readAgentOriginsUngated,
   recordOrigin,
 } from "@repo/database/models/origins";
+import { turnAsker } from "@repo/database/models/turn-asker";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "@repo/database/origin-vocabulary";
 import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
@@ -99,6 +100,35 @@ const carriedOrInheritedOf = (agent: TurnHolder): CauseEffect<readonly CauseOrig
     return carried.length > 0
       ? carried.map(carriedAs(ORIGIN_LINK_HOW.INHERITED))
       : yield* inheritedOf(agent);
+  });
+
+export const soleAskerOf = (agent: Agent): CauseEffect<Option.Option<string>> =>
+  Effect.gen(function* () {
+    const { userId, conversationId } = agent;
+    const turnId = (yield* latestTurnOf(userId, conversationId))?.id;
+    const askers = new Set<string | null>();
+
+    if (turnId !== undefined) {
+      for (const person of yield* turnPeopleOf({ userId, conversationId }, turnId))
+        askers.add(person);
+      const caller = { userId, agentId: agent.id, conversationId };
+
+      for (const each of yield* findTurnCarriedOrigins(caller, turnId)) {
+        if (each.said !== null || each.requesterUserId !== null) askers.add(each.requesterUserId);
+      }
+    }
+
+    if (askers.size === 0 && agent.kind !== AGENT_KIND.MANAGER) {
+      for (const each of yield* inheritedOf(agent)) {
+        if (each.said !== null || each.requesterUserId != null)
+          askers.add(each.requesterUserId ?? null);
+      }
+    }
+
+    if (askers.size === 0) return Option.some(yield* turnAsker({ userId, conversationId }));
+    const [only] = askers;
+
+    return askers.size === 1 ? Option.fromNullishOr(only) : Option.none();
   });
 
 const initiativeOf = (manager: Agent) =>

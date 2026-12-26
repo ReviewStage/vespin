@@ -77,6 +77,7 @@ import {
   messageCursorNow,
   messageStandingNow,
   readMessageById,
+  turnPeopleOf,
   turnSendersOf,
 } from "../message-reads.js";
 import { nativeCallKeyOf } from "../native-call-keys.js";
@@ -420,6 +421,16 @@ it.layer(getTestDB())(
             [...(yield* turnSendersOf(owner.userId, owner.conversationId, turnId))],
             [MESSAGE_SENDER.SLACK],
           );
+          assert.deepEqual(
+            [
+              ...(yield* turnPeopleOf(
+                { userId: other.userId, conversationId: owner.conversationId },
+                turnId,
+              )),
+            ],
+            [],
+          );
+          assert.deepEqual([...(yield* turnPeopleOf(owner, turnId))], [null]);
         }),
       );
 

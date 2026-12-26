@@ -77,7 +77,10 @@ export const planUsageRead = /* @__PURE__ */ Effect.fnUntraced(function* (reach:
   const asked = yield* refreshStalePlanUsage(
     userId,
     stood.filter(
-      (row) => CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status) && usageDue(row, asking),
+      (row) =>
+        row.forAgents &&
+        CONNECTED_PROVIDER_KEY_STATUSES.includes(row.status) &&
+        usageDue(row, asking),
     ),
   );
 

@@ -28,6 +28,7 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -40,11 +41,13 @@ import {
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { turns } from "@repo/database/schemas/storage";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
@@ -52,8 +55,11 @@ import {
   joinWorkspace,
   madeChiefOfStaffInPlace,
   madeManagerInPlace,
+  openRunningTurn,
   openWorkspace,
   startTask,
+  type TestLineSender,
+  takeChatLine,
   updateTask,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
@@ -128,7 +134,7 @@ import {
   WORKING_STYLE,
 } from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import { THREAD_LINE_EVENT, type WireBoundaryInput, type WireValue } from "@repo/wire";
+import { THREAD_LINE_EVENT, TURN_STATUS, type WireBoundaryInput, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import {
@@ -3047,7 +3053,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const resetsAt = now + Duration.toMillis(Duration.hours(2));
         const heardAt = new Date(now - Duration.toMillis(Duration.hours(1)));
 
-        const savePlan = (userId: string, label: string) =>
+        const savePlan = (userId: string, label: string, forAgents = true) =>
           Effect.gen(function* () {
             const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
             const kind = PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
@@ -3067,6 +3073,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
               .update(accountProviderKey)
               .set({
                 accountEmail: `${label}@plans.test`,
+                forAgents,
                 usageWindows: [{ usedPercent: 40, windowMins: 300, resetsAt }],
                 usageHeardAt: heardAt,
                 stopAtPercent: 80,
@@ -3079,10 +3086,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         yield* savePlan(owner, "answered");
         yield* savePlan(owner, "unreachable");
+        yield* savePlan(owner, "withheld", false);
         yield* savePlan(other, "theirs");
 
         const network = recordingHttpClient((request) =>
-          request.authorization?.includes("-answered-") === true
+          request.authorization?.includes("-unreachable-") === false
             ? new Response("{}", {
                 status: HTTP_STATUS.OK,
                 headers: {
@@ -3125,6 +3133,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         ).toStrictEqual([
           plan("answered", 50, now),
           { ...plan("unreachable", 40, heardAt.getTime()), status: PROVIDER_KEY_STATUS.UNVERIFIED },
+          {
+            ...plan("withheld", 40, heardAt.getTime()),
+            status: PROVIDER_KEY_STATUS.UNVERIFIED,
+            forAgents: false,
+          },
         ]);
 
         const said = JSON.stringify(got);
@@ -3157,6 +3170,54 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         expect(yield* settings(manager, { action: "list" })).toMatchObject({
           settings: expect.arrayContaining([row, expect.objectContaining({ key: "soundWhen" })]),
         });
+
+        const seenIn = (caller: Agent, askers: readonly TestLineSender[]) =>
+          Effect.gen(function* () {
+            yield* db
+              .update(turns)
+              .set({ status: TURN_STATUS.SETTLED, startedAt: new Date(0), queuedAt: new Date(0) })
+              .where(eq(turns.conversationId, caller.conversationId));
+            yield* openRunningTurn(
+              { userId: caller.userId, conversationId: caller.conversationId },
+              askers,
+            );
+            const answered = yield* settings(caller, { action: "get", key });
+
+            return answered.status === ACTION_RESULT_STATUS.ACCEPTED
+              ? readPlans(answered).setting.value.flatMap((each) => each.label ?? [])
+              : answered.status;
+          });
+
+        const theirs = { member: other };
+        const own = { member: owner };
+
+        for (const caller of [agent, manager]) {
+          expect({
+            teammate: yield* seenIn(caller, [theirs]),
+            owner: yield* seenIn(caller, [own, own]),
+            joined: yield* seenIn(caller, [own, theirs]),
+            slackGuest: yield* seenIn(caller, [{ slack: "Hunter" }]),
+            nobody: yield* seenIn(caller, []),
+          }).toEqual({
+            teammate: ["theirs"],
+            owner: ["answered", "unreachable", "withheld"],
+            joined: ACTION_RESULT_STATUS.REJECTED,
+            slackGuest: ACTION_RESULT_STATUS.REJECTED,
+            nobody: ["answered", "unreachable", "withheld"],
+          });
+        }
+
+        yield* takeChatLine(manager, { member: other, chatId: "a1a1a1a1", turnId: null });
+
+        const asked = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "a1a1a1a1" },
+          requesterUserId: other,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+          { originId: asked, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+        expect(yield* seenIn(agent, [{ agent: manager.id }])).toEqual(["theirs"]);
 
         for (const caller of [agent, manager]) {
           const set = yield* settings(caller, { action: "set", key, value: true });

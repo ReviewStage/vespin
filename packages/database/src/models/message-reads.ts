@@ -66,6 +66,7 @@ import {
 } from "./columns.js";
 import { claimExpiredBefore } from "./dispatch-claim.js";
 import { HANDED_SWITCH_KEY } from "./handed-switch.js";
+import type { ConversationTarget } from "./writer.js";
 
 const MessageRoleSchema = Schema.Literals(Object.values(MESSAGE_ROLE));
 
@@ -856,11 +857,14 @@ const findTurnSenders = SqlSchema.findAll({
     userId: Schema.String,
     turnId: Schema.String,
   }),
-  Result: Schema.Struct({ sender: Schema.String }),
+  Result: Schema.Struct({ sender: Schema.String, senderUserId: Schema.NullOr(Schema.String) }),
   execute: ({ conversationId, userId, turnId }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ sender: sql<string>`${messages.sender}` })
+        .selectDistinct({
+          sender: sql<string>`${messages.sender}`,
+          senderUserId: messages.senderUserId,
+        })
         .from(messages)
         .where(
           and(
@@ -882,6 +886,23 @@ export function turnSendersOf(
   return Effect.map(
     findTurnSenders({ userId, conversationId, turnId }),
     (rows) => new Set(rows.map((row) => row.sender)),
+  );
+}
+
+export function turnPeopleOf(
+  target: ConversationTarget,
+  turnId: string,
+): Effect.Effect<ReadonlySet<string | null>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findTurnSenders({ ...target, turnId }),
+    (rows) =>
+      new Set(
+        rows
+          .filter(
+            (row) => row.sender === MESSAGE_SENDER.MEMBER || row.sender === MESSAGE_SENDER.SLACK,
+          )
+          .map((row) => row.senderUserId),
+      ),
   );
 }
 

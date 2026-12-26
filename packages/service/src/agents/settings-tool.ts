@@ -40,7 +40,7 @@ import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { isAgentDefaultKey } from "../accounts/agent-default-setting.js";
 import { planUsageRead } from "../accounts/plan-usage-setting.js";
 import {
@@ -61,6 +61,7 @@ import { githubIntegrationStatus } from "../integrations/github-integration.js";
 import { accountIntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
+import { soleAskerOf } from "./coder-host/from-message.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { turnThreadOf } from "./coder-host/manager-chat-row.js";
 import { type ChatSend, sentToUser } from "./coder-host/send-to-user-tool.js";
@@ -108,7 +109,7 @@ const SETTINGS_INPUT = Schema.Struct({
 const readInput = Schema.decodeUnknownResult(SETTINGS_INPUT);
 
 const PLAN_USAGE_WORDS =
-  `get ${SETTINGS_SEARCH_ROW.PLAN_USAGE} answers each plan and key the member connected in this ` +
+  `get ${SETTINGS_SEARCH_ROW.PLAN_USAGE} answers each plan and key the member who asked connected in this ` +
   "workspace: its status, whether agents may use it, the percent used of each window (300 " +
   "minutes is the 5-hour one, 10080 the 7-day one) with when it resets, the percent they stop " +
   "it at, and its reset credits. usageHeardAt says how old the numbers are. It is read-only.";
@@ -149,6 +150,10 @@ const SETTINGS_REFUSAL = {
     "Not posted: a reason names the integration, as Slack shows the reason without the card's title.",
   NO_MANAGER: "Not run: only a Manager changes settings.",
   CODER_KEY: `Not run: a coding agent reads only ${SETTINGS_SEARCH_ROW.PLAN_USAGE}; only a Manager reads or changes other settings.`,
+  NO_SOLE_ASKER:
+    "Not run: plan usage is answered only to the member who asks, and this turn was asked by " +
+    "several people, or by someone in Slack with no account here. Have the member ask again on " +
+    "their own, or open Settings › Agents.",
   UNAVAILABLE: "Not run: the setting could not be reached just now. The call may be made again.",
 } as const;
 
@@ -448,17 +453,26 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+const runPlanUsage = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+  setting: TieredSetting,
+) {
+  const asker = yield* hostedStoreOrUnavailable(soleAskerOf(agent));
+
+  if (Option.isNone(asker)) return agentToolRejected(SETTINGS_REFUSAL.NO_SOLE_ASKER);
+
+  const reach = { db: yield* memberDb(asker.value), workspaceId: agent.organizationId };
+
+  return {
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    setting: { ...settingRow(setting), value: yield* planUsageRead(reach) },
+  };
+});
+
 const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SettingReach,
   setting: TieredSetting,
 ) {
-  if (setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE) {
-    return {
-      status: ACTION_RESULT_STATUS.ACCEPTED,
-      setting: { ...settingRow(setting), value: yield* planUsageRead(reach) },
-    };
-  }
-
   const value = yield* settingRead(reach, setting);
   const choices = yield* settingChoices(reach, setting);
 
@@ -512,6 +526,10 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
 
     if (!offered(setting)) {
       return cantHere(setting, `${setting.label} is not offered to this account.`);
+    }
+
+    if (action === SETTINGS_ACTION.GET && setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE) {
+      return yield* runPlanUsage(agent, setting);
     }
 
     return action === SETTINGS_ACTION.GET

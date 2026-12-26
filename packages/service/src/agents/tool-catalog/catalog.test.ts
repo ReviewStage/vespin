@@ -242,6 +242,8 @@ describe("offeredTools", () => {
     const manager = standingWith([TOOL_GATE.MANAGER]);
 
     expect(offers(coder, AGENT_TOOL.SETTINGS)).toBe(true);
+    expect(offers(manager, AGENT_TOOL.SETTINGS)).toBe(true);
+    expect(offers(standingWith([TOOL_GATE.PRIVATE_MANAGER]), AGENT_TOOL.SETTINGS)).toBe(false);
     expect(listedTool(settings, coder).description).toMatch(/^Read the member's plan usage\./u);
     expect(listedTool(settings, manager).description).toMatch(/^Read and change the member's/u);
   });
