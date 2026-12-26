@@ -744,7 +744,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      service.writeGate = yield* Deferred.make<void>();
       const { call, listed, last, settled } = yield* subject(service);
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
@@ -780,7 +779,6 @@ it.effect(
 
       const service = fakeService([billing, invites]);
       service.memberships = [PERSONAL, ACME];
-      service.writeGate = yield* Deferred.make<void>();
       const { call, listed, last, settled } = yield* subject(service);
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
@@ -810,7 +808,6 @@ it.effect(
       };
 
       const service = fakeService([billing, invites]);
-      service.writeGate = yield* Deferred.make<void>();
       const { call, listed, last, settled } = yield* subject(service);
       yield* call("TASKS_REFRESH", undefined);
       yield* listed();
