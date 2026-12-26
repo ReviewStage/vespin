@@ -11,8 +11,8 @@ import { MEANINGFUL_ACTION, type MeaningfulAction } from "@repo/features/admin-o
 import {
   type AdminMetricsWindow,
   type AdminUserQuery,
+  adminId,
   adminMetricsWindow,
-  adminUserId,
 } from "@repo/features/admin-wire";
 import { Clock, Effect } from "effect";
 import { DAY_MS } from "../core.js";
@@ -157,7 +157,7 @@ export function handleAdminUser(
 ): Effect.Effect<AdminUserDetail, AdminRefusal, DatabaseServices> {
   const { query } = options;
 
-  const userId = adminUserId(query.id);
+  const userId = adminId(query.id);
 
   if (userId === undefined) return Effect.fail(ADMIN_REFUSAL.MISSING_USER_ID);
 

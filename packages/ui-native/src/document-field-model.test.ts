@@ -2,7 +2,7 @@ import {
   BLOCK_KIND,
   documentBlocks,
   INLINE_RUN,
-  writtenDocument,
+  writtenPieces,
 } from "@repo/features/document-blocks";
 import { describe, expect, it } from "vitest";
 import { editedBlocks, editedLines, type FieldLine, fieldLines } from "./document-field-model.js";
@@ -33,9 +33,9 @@ const DOCUMENT = [
 
 describe("editedBlocks", () => {
   it("tells a document laid in and left alone back as its same bytes", () => {
-    expect(writtenDocument(DOCUMENT, editedBlocks(fieldLines(documentBlocks(DOCUMENT))))).toBe(
-      DOCUMENT,
-    );
+    expect(
+      writtenPieces(DOCUMENT, editedBlocks(fieldLines(documentBlocks(DOCUMENT)))).join(""),
+    ).toBe(DOCUMENT);
   });
 
   it("lays a field's lines back out of the blocks they write, its edge spaces and empty paragraph kept", () => {
@@ -55,8 +55,8 @@ describe("editedBlocks", () => {
     const edited = editedBlocks(typed);
 
     expect(editedBlocks(editedLines(edited))).toEqual(edited);
-    expect(writtenDocument(markdown, editedBlocks(editedLines(edited)))).toBe(
-      writtenDocument(markdown, edited),
+    expect(writtenPieces(markdown, editedBlocks(editedLines(edited)))).toEqual(
+      writtenPieces(markdown, edited),
     );
   });
 });

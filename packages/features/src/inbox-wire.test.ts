@@ -17,7 +17,6 @@ import {
   inboxThreadSend,
   withAllSteps,
   withPicks,
-  withStep,
   withTick,
 } from "./inbox-draft.js";
 import { sentStamp } from "./inbox-list-model.js";
@@ -235,7 +234,7 @@ test("ticking every step of an answer that said not done edits it to done", () =
 test("Select all ticks every step, then clears them, and a checklist sends what is ticked", () => {
   const ask = { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN };
   const thread = [{ ...said(1), id: ASK_ID, ask }];
-  const some = withStep(ask, EMPTY_INBOX_DRAFT, 1);
+  const some = withTick(ask, EMPTY_INBOX_DRAFT, 1);
 
   expect(allStepsTicked(ask, EMPTY_INBOX_DRAFT)).toBe(ALL_STEPS.NONE);
   expect(allStepsTicked(ask, some)).toBe(ALL_STEPS.SOME);

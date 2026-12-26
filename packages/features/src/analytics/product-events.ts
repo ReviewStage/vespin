@@ -636,28 +636,8 @@ export const PRODUCT_MENTION_KIND = {
 
 export type ProductMentionKind = (typeof PRODUCT_MENTION_KIND)[keyof typeof PRODUCT_MENTION_KIND];
 
-const PRODUCT_MENTION_KIND_OF_OFFER = {
-  agent: PRODUCT_MENTION_KIND.AGENT,
-  task: PRODUCT_MENTION_KIND.TASK,
-  person: PRODUCT_MENTION_KIND.PERSON,
-  section: PRODUCT_MENTION_KIND.SECTION,
-  page: PRODUCT_MENTION_KIND.PAGE,
-  file: PRODUCT_MENTION_KIND.FILE,
-  folder: PRODUCT_MENTION_KIND.FOLDER,
-  thread: PRODUCT_MENTION_KIND.THREAD,
-  automation: PRODUCT_MENTION_KIND.AUTOMATION,
-  "pull-request": PRODUCT_MENTION_KIND.PULL_REQUEST,
-  skill: PRODUCT_MENTION_KIND.SKILL,
-  date: PRODUCT_MENTION_KIND.DATE,
-  machine: PRODUCT_MENTION_KIND.MACHINE,
-  app: PRODUCT_MENTION_KIND.APP,
-  computer: PRODUCT_MENTION_KIND.COMPUTER,
-  server: PRODUCT_MENTION_KIND.SERVER,
-  tool: PRODUCT_MENTION_KIND.TOOL,
-} as const satisfies Record<MentionOfferKind, ProductMentionKind>;
-
 export function productMentionKind(kind: MentionOfferKind): ProductMentionKind {
-  return PRODUCT_MENTION_KIND_OF_OFFER[kind];
+  return kind === "pull-request" ? PRODUCT_MENTION_KIND.PULL_REQUEST : kind;
 }
 
 export const PRODUCT_MENTION_SOURCE = {

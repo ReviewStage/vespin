@@ -368,11 +368,13 @@ function answersSetup(message: InboxMessage, thread: readonly InboxMessage[]): b
   );
 }
 
-function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<InboxItem, "key">>(
+export function chatThreadLinesWithQuiet<
+  Message extends ChatLaidMessage,
+  Item extends Pick<InboxItem, "key">,
+>(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
-  held: readonly ChatTwinRow[],
-  withQuiet: boolean,
+  held: readonly ChatTwinRow[] = messages,
 ): readonly ChatThreadLineWithQuiet<Message, Item>[] {
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
   const twins = chatTwinsOf(held);
@@ -424,7 +426,7 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
               ],
       );
 
-      const quieted = (withQuiet ? (quiet ?? []) : []).flatMap(
+      const quieted = (quiet ?? []).flatMap(
         (event): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
           (event.note !== undefined && drawnNotes.has(event.note.id)) ||
           (event.noteChatId !== undefined && at.has(event.noteChatId))
@@ -473,20 +475,9 @@ export function chatThreadLines<
   asks: readonly ChatThreadAsk<Item>[],
   held: readonly ChatTwinRow[] = messages,
 ): readonly ChatThreadLine<Message, Item>[] {
-  return laidThreadLines(messages, asks, held, false).filter(
+  return chatThreadLinesWithQuiet(messages, asks, held).filter(
     (line): line is ChatThreadLine<Message, Item> => !isQuietLine(line),
   );
-}
-
-export function chatThreadLinesWithQuiet<
-  Message extends ChatLaidMessage,
-  Item extends Pick<InboxItem, "key">,
->(
-  messages: readonly Message[],
-  asks: readonly ChatThreadAsk<Item>[],
-  held: readonly ChatTwinRow[] = messages,
-): readonly ChatThreadLineWithQuiet<Message, Item>[] {
-  return laidThreadLines(messages, asks, held, true);
 }
 
 export interface MergedChatThreadAsk {
@@ -921,17 +912,6 @@ export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAs
     : { kind: CHAT_ASK.OTHER, item, ask, waitsOn };
 }
 
-function latestAskHeld(
-  row: InboxRow,
-  kept: readonly InboxMessage[] | undefined,
-  held: (thread: readonly InboxMessage[]) => ReadonlyMap<string, InboxKnownAsk>,
-): InboxKnownAsk | undefined {
-  const thread = inboxRowThread(row.digest, kept);
-  const asked = thread.findLast((message) => message.ask !== undefined);
-
-  return asked === undefined ? undefined : held(thread).get(asked.id);
-}
-
 export const CHAT_ASK_SURFACE = {
   CHAT: "chat",
   THREAD: "thread",
@@ -944,9 +924,11 @@ export function chatSetAsideAsk(
   kept: readonly InboxMessage[] | undefined,
   surface: ChatAskSurface,
 ): InboxKnownAsk | undefined {
-  return surface === CHAT_ASK_SURFACE.THREAD
-    ? latestAskHeld(row, kept, inboxSetAsideAsks)
-    : undefined;
+  if (surface !== CHAT_ASK_SURFACE.THREAD) return undefined;
+  const thread = inboxRowThread(row.digest, kept);
+  const asked = thread.findLast((message) => message.ask !== undefined);
+
+  return asked === undefined ? undefined : inboxSetAsideAsks(thread).get(asked.id);
 }
 
 export interface ChatAskSeed {

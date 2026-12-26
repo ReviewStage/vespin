@@ -53,9 +53,7 @@ describe("reclaimSandboxTemps", () => {
     const kept = agedFile(pack, "pack-0123abcd.pack", STALE_AGE);
     const folder = agedDirectory(pack, "tmp_folder", STALE_AGE);
 
-    expect(reclaimSandboxTemps({ checkout }, NOW)).toEqual(
-      expect.arrayContaining([abandoned, abandonedIndex]),
-    );
+    reclaimSandboxTemps({ checkout }, NOW);
 
     expect(
       [abandoned, abandonedIndex, fetching, kept, folder].map((path) => existsSync(path)),
@@ -97,11 +95,7 @@ describe("reclaimSandboxTemps", () => {
     const staleAt = (NOW - STALE_AGE) / 1000;
     lutimesSync(debugLink, staleAt, staleAt);
 
-    const removed = reclaimSandboxTemps({ checkout, home }, NOW);
-
-    expect(removed).toEqual(
-      expect.arrayContaining([staleDebug, staleHistory, activeStaleFile, staleSnapshot, debugLink]),
-    );
+    reclaimSandboxTemps({ checkout, home }, NOW);
 
     expect(
       [
@@ -140,9 +134,7 @@ describe("reclaimSandboxTemps", () => {
     const shared = agedDirectory(temp, "shared", STALE_AGE);
     const unrelated = agedFile(temp, "other-tool.tmp", STALE_AGE);
 
-    const removed = reclaimSandboxTemps({ checkout, temp }, NOW);
-
-    expect(removed).toEqual(expect.arrayContaining([staleAgy, staleCodex, staleGif, staleCmp]));
+    reclaimSandboxTemps({ checkout, temp }, NOW);
 
     expect(
       [
@@ -173,9 +165,7 @@ describe("reclaimSandboxTemps", () => {
     symlinkSync(preservedTarget, resumeLink);
     const otherTemp = agedDirectory(temp, "other-resume-dir", FRESH_AGE);
 
-    const removed = reclaimSandboxTemps({ checkout, temp }, NOW);
-
-    expect(removed).toEqual(expect.arrayContaining([staleResume, freshResume, resumeLink]));
+    reclaimSandboxTemps({ checkout, temp }, NOW);
 
     expect(
       [staleResume, freshResume, resumeLink, preservedTarget, otherTemp].map((path) =>
@@ -187,6 +177,6 @@ describe("reclaimSandboxTemps", () => {
   it("does nothing when folders do not exist or are omitted", async (t) => {
     const checkout = await temporaryDirectory(t, "vespin-none-");
 
-    expect(reclaimSandboxTemps({ checkout, home: "", temp: "" }, NOW)).toEqual([]);
+    expect(() => reclaimSandboxTemps({ checkout, home: "", temp: "" }, NOW)).not.toThrow();
   });
 });
