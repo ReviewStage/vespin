@@ -27,10 +27,10 @@ import {
   type DescriptionCommentOutcome,
   type EntryPlace,
   type HeldHome,
-  inTransaction,
   movedOn,
   type StoredDescriptionCommentAction,
 } from "./comment-thread-writes.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import { findPicture, lockPicture, pictureReached, readCommentPicture } from "./media-comments.js";
 import { findPage, pageReached } from "./page-comments.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -140,7 +140,7 @@ export function actOnCommentThread(
   request: StoredDescriptionCommentAction,
   workspaceId?: string,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const place = isUuid(threadId)
         ? yield* threadReached(yield* memberDb(writer.userId), threadId, REACH.WRITE, workspaceId)
@@ -195,7 +195,7 @@ export function withdrawCommentThreadAsk(
   threadId: string,
   clientKey: string,
 ): TaskStoreEffect<void> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const withdrawn = yield* Database.use((db) =>
         db
@@ -322,7 +322,7 @@ export function markCommentThread(
   mark: ReadMark,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<CommentThreadReadMark>> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const home = yield* readCommentThreadHome(db, threadId, workspaceId);
 

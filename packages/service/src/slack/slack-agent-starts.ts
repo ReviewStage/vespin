@@ -196,7 +196,6 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
     agentId: managerId,
     userId,
     origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
-    startTs: addressed.ts,
   });
   yield* sendToAgent(
     bot,

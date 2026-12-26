@@ -37,7 +37,6 @@ import { memory } from "../../schemas/memory.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
-  blobKeyOf,
   createTask,
   getTestDB,
   joinWorkspace,
@@ -98,6 +97,7 @@ import {
   readCommentedPicture,
   readMediaCommentCounts,
   readMediaCommentThreads,
+  readMediaCopiesCommentThreads,
   startMediaCommentThread,
 } from "../media-comments.js";
 import { logMemoryRecalls, tallyMemoryRecalls } from "../memory-recall-store.js";
@@ -114,10 +114,8 @@ import {
 } from "../memory-store.js";
 import { deleteWorkspaceRows } from "../organization-store.js";
 import {
-  actOnPageCommentThread,
   pageCommentStamps,
   readPageCommentCounts,
-  readPageCommentThread,
   readPageCommentThreads,
   startPageCommentThread,
 } from "../page-comments.js";
@@ -181,7 +179,7 @@ it.layer(getTestDB())(
             const read = yield* readDescriptionAttachment(owner, taskId, id);
             assert.ok(Option.isSome(read));
             assert.equal(read.value.contentType, PICTURE_TYPE.PNG);
-            assert.equal(blobKeyOf(read.value.body), `attachments/${id}`);
+            assert.equal(read.value.body.blobKey, `attachments/${id}`);
             assert.ok(Option.isNone(yield* readDescriptionAttachment(outsider, taskId, id)));
             assert.equal(
               (yield* keepDescriptionAttachment(outsider, taskId, PICTURE)).status,
@@ -570,7 +568,7 @@ it.layer(getTestDB())(
             );
 
             assert.equal(kept.contentType, AGENT_ATTACHMENT_TYPE.TEXT);
-            assert.equal(blobKeyOf(kept.body), `attachments/${fileId}`);
+            assert.equal(kept.body.blobKey, `attachments/${fileId}`);
             assert.ok(
               Option.isNone(
                 yield* readDescriptionCommentFile(yield* memberDb(outsider), taskId, fileId),
@@ -1056,16 +1054,9 @@ it.layer(getTestDB())(
 
             expect(
               Option.isNone(
-                yield* readMediaCommentThreads(yield* memberDb(owner), shared, elsewhere),
+                yield* readMediaCopiesCommentThreads(yield* memberDb(owner), shared, elsewhere),
               ),
             ).toBe(true);
-            expect(
-              (yield* startMediaCommentThread(
-                member(owner),
-                commentOn(shared, "Wrong workspace."),
-                elsewhere,
-              )).status,
-            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_MEDIA);
             expect(
               Option.map(
                 yield* readCommentThread(yield* memberDb(owner), onHidden.id),
@@ -1381,7 +1372,7 @@ it.layer(getTestDB())(
             );
 
             const replied = threadOf(
-              yield* actOnPageCommentThread(member(owner), page, onPage.id, reply("Risk first.")),
+              yield* actOnCommentThread(member(owner), onPage.id, reply("Risk first.")),
             );
 
             expect(replied.entries.map((entry) => [entry.writer.by?.userId, entry.words])).toEqual([
@@ -1393,7 +1384,7 @@ it.layer(getTestDB())(
             ).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
             expect(
               Option.map(
-                yield* readPageCommentThread(yield* memberDb(teammate), page, onPage.id),
+                yield* readCommentThread(yield* memberDb(teammate), onPage.id),
                 (thread) => [thread.id, thread.entries.length],
               ),
             ).toEqual(Option.some([onPage.id, 2]));
@@ -1415,9 +1406,6 @@ it.layer(getTestDB())(
               Option.some({ taskId: null, workspaceId: workspace }),
             );
             expect(
-              (yield* actOnPageCommentThread(member(owner), other, onPage.id, resolve)).status,
-            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_THREAD);
-            expect(
               (yield* startPageCommentThread(member(owner), {
                 ...commentOn(page, "Not shown yet."),
                 page: { id: page, version: 2 },
@@ -1426,11 +1414,6 @@ it.layer(getTestDB())(
 
             expect(
               Option.isNone(yield* readPageCommentThreads(yield* memberDb(outsider), page)),
-            ).toBe(true);
-            expect(
-              Option.isNone(
-                yield* readPageCommentThread(yield* memberDb(outsider), page, onPage.id),
-              ),
             ).toBe(true);
             expect(yield* pageCommentStamps(yield* memberDb(outsider), page)).toEqual([]);
             expect(yield* readPageCommentCounts(yield* memberDb(outsider), [page])).toEqual({});
@@ -1446,9 +1429,6 @@ it.layer(getTestDB())(
             expect(
               (yield* startPageCommentThread(member(outsider), commentOn(page, "Let me in.")))
                 .status,
-            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
-            expect(
-              (yield* actOnPageCommentThread(member(outsider), page, onPage.id, resolve)).status,
             ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
             expect((yield* actOnCommentThread(member(outsider), onPage.id, resolve)).status).toBe(
               DESCRIPTION_COMMENT_OUTCOME.NO_THREAD,
@@ -1538,9 +1518,7 @@ it.layer(getTestDB())(
               Option.isNone(yield* readPageCommentThreads(yield* memberDb(teammate), page)),
             ).toBe(true);
             expect(
-              Option.isNone(
-                yield* readPageCommentThread(yield* memberDb(teammate), page, fromTask.id),
-              ),
+              Option.isNone(yield* readCommentThread(yield* memberDb(teammate), fromTask.id)),
             ).toBe(true);
             expect(yield* pageCommentStamps(yield* memberDb(teammate), page)).toEqual([]);
             expect(yield* readPageCommentCounts(yield* memberDb(teammate), [page])).toEqual({});
@@ -1551,9 +1529,9 @@ it.layer(getTestDB())(
               (yield* startPageCommentThread(member(teammate), commentOn(page, "Let me in.")))
                 .status,
             ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
-            expect(
-              (yield* actOnPageCommentThread(member(teammate), page, fromTask.id, resolve)).status,
-            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
+            expect((yield* actOnCommentThread(member(teammate), fromTask.id, resolve)).status).toBe(
+              DESCRIPTION_COMMENT_OUTCOME.NO_THREAD,
+            );
             expect((yield* actOnCommentThread(member(teammate), fromPage.id, resolve)).status).toBe(
               DESCRIPTION_COMMENT_OUTCOME.NO_THREAD,
             );
@@ -1588,9 +1566,8 @@ it.layer(getTestDB())(
               Option.some([thread.id]),
             );
             expect(
-              threadOf(
-                yield* actOnPageCommentThread(member(owner), page, thread.id, reply("Still here.")),
-              ).entries.length,
+              threadOf(yield* actOnCommentThread(member(owner), thread.id, reply("Still here.")))
+                .entries.length,
             ).toBe(2);
 
             const now = new Date();

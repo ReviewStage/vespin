@@ -33,10 +33,10 @@ import { countsBy, type DescriptionCommentWriterRef, threadsOf } from "./comment
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  inTransaction,
   type ThreadPlace,
   threadStarted,
 } from "./comment-thread-writes.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 const PictureAskSchema = Schema.Struct({ db: MemberDatabaseSchema, attachmentId: Schema.String });
@@ -113,7 +113,6 @@ const findPictureCommentCounts = SqlSchema.findAll({
   Request: Schema.Struct({
     db: MemberDatabaseSchema,
     attachmentIds: Schema.Array(Schema.String),
-    workspaceId: Schema.optional(Schema.String),
   }),
   Result: Schema.Struct({
     attachmentId: Schema.String,
@@ -121,7 +120,7 @@ const findPictureCommentCounts = SqlSchema.findAll({
     total: Schema.Number,
     unread: Schema.Number,
   }),
-  execute: ({ db, attachmentIds, workspaceId }) =>
+  execute: ({ db, attachmentIds }) =>
     Database.use((store) =>
       store
         .select({
@@ -137,7 +136,6 @@ const findPictureCommentCounts = SqlSchema.findAll({
           and(
             inArray(descriptionCommentThread.attachmentId, [...attachmentIds]),
             attachmentReadableBy(db.userId),
-            workspaceId === undefined ? undefined : eq(PICTURE_WORKSPACE, workspaceId),
           ),
         )
         .groupBy(attachment.id),
@@ -192,9 +190,8 @@ export function pictureReached(
 export function startMediaCommentThread(
   writer: DescriptionCommentWriterRef,
   request: StoredDescriptionCommentMediaStart,
-  workspaceId?: string,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const attachmentId = request.media.id;
 
@@ -202,7 +199,7 @@ export function startMediaCommentThread(
         isUuid(attachmentId)
           ? yield* lockPicture({ db: yield* memberDb(writer.userId), attachmentId })
           : Option.none(),
-        workspaceId,
+        undefined,
       );
 
       if (Option.isNone(picture)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_MEDIA } as const;
@@ -240,12 +237,11 @@ export function readCommentPicture(
 export function readMediaCommentThreads(
   db: MemberDatabase,
   attachmentId: string,
-  workspaceId?: string,
 ): TaskStoreEffect<Option.Option<readonly DescriptionCommentThread[]>> {
   return Effect.gen(function* () {
     const picture = pictureReached(
       isUuid(attachmentId) ? yield* findPicture({ db, attachmentId }) : Option.none(),
-      workspaceId,
+      undefined,
     );
 
     if (Option.isNone(picture)) return Option.none();
@@ -285,19 +281,13 @@ export function readMediaCopiesCommentThreads(
 export function readMediaCommentCounts(
   db: MemberDatabase,
   attachmentIds: readonly string[],
-  workspaceId?: string,
 ): TaskStoreEffect<Readonly<Record<string, DescriptionCommentMediaCount>>> {
   const asked = [...new Set(attachmentIds.filter(isUuid))];
 
   if (asked.length === 0) return Effect.succeed({});
 
-  return Effect.map(
-    findPictureCommentCounts({
-      db,
-      attachmentIds: asked,
-      ...(workspaceId === undefined ? undefined : { workspaceId }),
-    }),
-    (rows) => countsBy(rows, (row) => row.attachmentId),
+  return Effect.map(findPictureCommentCounts({ db, attachmentIds: asked }), (rows) =>
+    countsBy(rows, (row) => row.attachmentId),
   );
 }
 

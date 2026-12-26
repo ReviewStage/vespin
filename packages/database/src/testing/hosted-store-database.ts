@@ -14,7 +14,6 @@ export type HostedStoreTestRun = <A, E>(
 interface HostedStoreTestDatabase {
   readonly sql: Layer.Layer<DatabaseServices, QueryError>;
   readonly run: HostedStoreTestRun;
-  readonly anotherConnection: (() => Layer.Layer<DatabaseServices, QueryError>) | undefined;
   createUser(): Promise<string>;
   close(): Promise<void>;
 }
@@ -38,7 +37,6 @@ export async function openHostedStoreTestDatabase({
   return {
     sql: opened.sql,
     run,
-    anotherConnection: opened.anotherConnection,
     createUser() {
       const id = `user-${randomUUID()}`;
 
@@ -59,7 +57,6 @@ export async function openHostedStoreTestDatabase({
 
 interface OpenedDatabase {
   readonly sql: Layer.Layer<DatabaseServices, QueryError>;
-  readonly anotherConnection: HostedStoreTestDatabase["anotherConnection"];
   close(): Promise<void>;
 }
 
@@ -68,7 +65,6 @@ async function openPglite(): Promise<OpenedDatabase> {
 
   return {
     sql: sqlClientOverPglite(client),
-    anotherConnection: undefined,
     close: () => client.close(),
   };
 }
@@ -78,7 +74,6 @@ async function openNodePostgres(connectionString: string): Promise<OpenedDatabas
 
   return {
     sql: sqlClientOverUrl(clone.connectionString),
-    anotherConnection: () => sqlClientOverUrl(clone.connectionString),
     close: () => clone.drop(),
   };
 }

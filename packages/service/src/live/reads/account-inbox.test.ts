@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { createAgent, pinAgent } from "@repo/database/models/agent-store";
+import { createAgent, pinAgentCommitted } from "@repo/database/models/agent-store";
 import { user } from "@repo/database/schemas/auth";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -148,7 +148,7 @@ it.layer(getTestDB())(
             workspaceId: old.task.workspaceId,
           });
 
-          yield* pinAgent(yield* memberDb(reader), manager, true);
+          yield* pinAgentCommitted(yield* memberDb(reader), manager, true);
 
           assert.deepEqual(
             yield* askOutside(reader, CARRY),

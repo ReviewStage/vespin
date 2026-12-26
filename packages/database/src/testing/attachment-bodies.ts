@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AttachmentBody, StoredAttachment } from "../models/attachment-body.js";
-
-export function blobKeyOf(body: AttachmentBody): string {
-  return body.blobKey;
-}
+import type { StoredAttachment } from "../models/attachment-body.js";
 
 export function storedAttachmentOf(byteCount: number, phoneByteCount?: number): StoredAttachment {
   const id = randomUUID();

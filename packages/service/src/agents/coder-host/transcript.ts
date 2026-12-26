@@ -22,7 +22,6 @@ import {
   readAgentHeaderOfConversation,
   readAgentRouting,
   readDelegation,
-  untitledDelegationsSince,
 } from "@repo/database/models/agent-store";
 import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { latestDeviceAgentLaunch } from "@repo/database/models/device-agent-store";
@@ -770,14 +769,13 @@ export function titleMayLand(
   parent: ConversationTarget,
   childConversationId?: string,
 ): TitleAwaited {
+  if (childConversationId !== undefined) return NO_TITLE_AWAITED;
+
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const since = new Date(now - Duration.toMillis(CODER.TITLE_TIMEOUT));
-    const untitled = yield* untitledDelegationsSince(parent, since);
 
-    if (childConversationId !== undefined) return untitled.has(childConversationId);
-
-    return untitled.size > 0 || Option.isSome(yield* ownTitleWindow(parent, since));
+    return Option.isSome(yield* ownTitleWindow(parent, since));
   });
 }
 
@@ -789,28 +787,14 @@ export function titleWindowEdge(
   parent: ConversationTarget,
   childConversationId?: string,
 ): TitleEdge {
+  if (childConversationId !== undefined) return NO_TITLE_EDGE;
+
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const bound = Duration.toMillis(CODER.TITLE_TIMEOUT);
-    const since = new Date(now - bound);
-    const untitled = yield* untitledDelegationsSince(parent, since);
+    const opened = yield* ownTitleWindow(parent, new Date(now - bound));
 
-    const named = (child: string) =>
-      untitled.has(child) && (childConversationId === undefined || child === childConversationId);
-
-    const workers =
-      untitled.size === 0
-        ? []
-        : (yield* delegationsOf(parent)).filter((each) => named(each.childConversationId));
-
-    const own =
-      childConversationId === undefined ? yield* ownTitleWindow(parent, since) : Option.none();
-
-    const opened = [...workers.map((each) => each.createdAt), ...Option.toArray(own)];
-
-    if (opened.length === 0) return undefined;
-
-    return Math.max(...opened.map((at) => at.getTime())) + bound + 1;
+    return Option.isNone(opened) ? undefined : opened.value.getTime() + bound + 1;
   });
 }
 
