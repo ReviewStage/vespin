@@ -98,9 +98,11 @@ export { inboxOperations } from "./operations.js";
 export { INBOX_PATH } from "./paths.js";
 
 export {
+  RECORDING_FAILURE,
   RECORDING_LIMITS,
   RECORDING_MARK_KIND,
   type RecordingComparisonWire,
+  type RecordingFailure,
   recordingComparisonLabelSchema,
   recordingComparisonSchema,
   recordingMarkNoteSchema,

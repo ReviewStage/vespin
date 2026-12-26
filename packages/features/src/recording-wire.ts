@@ -9,9 +9,11 @@ import {
 import { Schema } from "effect";
 
 export {
+  RECORDING_FAILURE,
   RECORDING_LIMITS,
   RECORDING_MARK_KIND,
   type RecordingComparisonWire,
+  type RecordingFailure,
   recordingComparisonLabelSchema,
   recordingComparisonSchema,
   recordingMarkNoteSchema,
@@ -23,18 +25,6 @@ export const RECORDING_COMPARISON_LABEL = {
   BEFORE: "main",
   AFTER: "this PR",
 } as const;
-
-export const RECORDING_FAILURE = {
-  NONE: "none",
-  RUNNING: "running",
-  EMPTY: "empty",
-  ENCODER: "encoder",
-  TOO_LARGE: "too-large",
-  UNREACHABLE: "unreachable",
-  SLOW: "slow",
-} as const;
-
-export type RecordingFailure = (typeof RECORDING_FAILURE)[keyof typeof RECORDING_FAILURE];
 
 export const recordingCaptionSchema = describeWire(
   Schema.String.check(

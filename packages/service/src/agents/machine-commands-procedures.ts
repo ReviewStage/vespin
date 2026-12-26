@@ -13,6 +13,7 @@ import {
   markMachineListening,
   settleMachineCommand,
 } from "@repo/database/models/machine-command-store";
+import { hostedOperations } from "@repo/features/contract";
 import {
   COMPUTER_RECORDING_BOUNDS,
   machineCommandKindsRead,
@@ -26,6 +27,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { bearerOnlyMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { claimedMachineCommand, machineCommandsFor } from "./machine-command.js";
 
 export interface MachineCommandsProcedureSeams {
@@ -33,25 +35,25 @@ export interface MachineCommandsProcedureSeams {
 }
 
 export function machineCommandsProcedures(seams: MachineCommandsProcedureSeams) {
-  const machineCommands = hosted.machineCommands.use(bearerOnlyMiddleware(seams.resolveUserId));
+  const resource = hosted.machineCommands.use(bearerOnlyMiddleware(seams.resolveUserId));
 
-  return {
-    waiting: machineCommands.waiting.effect(function* ({ context, input }) {
+  return resource.router({
+    waiting: handle(hostedOperations["machineCommands.waiting"], function* ({ input, db }) {
       const kinds = machineCommandKindsRead(input.kinds);
-      const commands = yield* hostedStoreOrUnavailable(machineCommandsFor(context.db, kinds));
+      const commands = yield* hostedStoreOrUnavailable(machineCommandsFor(db, kinds));
 
       return { commands };
     }),
-    settle: machineCommands.settle.effect(function* ({ context, input }) {
+    settle: handle(hostedOperations["machineCommands.settle"], function* ({ input, db }) {
       const settled = yield* hostedStoreOrUnavailable(
-        settleMachineCommand(context.db, input.id, input.result),
+        settleMachineCommand(db, input.id, input.result),
       );
 
       if (!settled) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return { settled: true } as const;
     }),
-    recording: machineCommands.recording.effect(function* ({ context, input }) {
+    recording: handle(hostedOperations["machineCommands.recording"], function* ({ input, db }) {
       const bytes = Base64.decode(input.mp4);
 
       if (
@@ -63,70 +65,74 @@ export function machineCommandsProcedures(seams: MachineCommandsProcedureSeams) 
       }
 
       const kept = yield* hostedStoreOrUnavailable(
-        keepMachineCommandRecording(context.db, input.id, bytes.success),
+        keepMachineCommandRecording(db, input.id, bytes.success),
       );
 
       if (!kept) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return { kept: true } as const;
     }),
-    claim: machineCommands.claim.effect(function* ({ context, input }) {
+    claim: handle(hostedOperations["machineCommands.claim"], function* ({ input, db }) {
       const claimed = yield* hostedStoreOrUnavailable(
-        claimedMachineCommand(context.db, input.id, input.deviceId),
+        claimedMachineCommand(db, input.id, input.deviceId),
       );
 
       if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return { command: claimed.value };
     }),
-    listening: machineCommands.listening.effect(function* ({ context, input }) {
-      yield* hostedStoreOrUnavailable(
-        markMachineListening(context.db, input.deviceId, input.usage),
-      );
+    listening: handle(hostedOperations["machineCommands.listening"], function* ({ input, db }) {
+      yield* hostedStoreOrUnavailable(markMachineListening(db, input.deviceId, input.usage));
 
       return { listening: true } as const;
     }),
-    join: machineCommands.join.effect(function* ({ context, input }) {
-      const joined = yield* hostedStoreOrUnavailable(joinCommandDevice(context.db, input));
+    join: handle(hostedOperations["machineCommands.join"], function* ({ input, db }) {
+      const joined = yield* hostedStoreOrUnavailable(joinCommandDevice(db, input));
 
       if (Option.isNone(joined)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return { settings: joined.value };
     }),
-    saveDeviceSettings: machineCommands.saveDeviceSettings.effect(function* ({ context, input }) {
-      const saved = yield* hostedStoreOrUnavailable(
-        saveCommandDeviceSettings(context.db, input.deviceId, input.settings),
-      );
+    saveDeviceSettings: handle(
+      hostedOperations["machineCommands.saveDeviceSettings"],
+      function* ({ input, db }) {
+        const saved = yield* hostedStoreOrUnavailable(
+          saveCommandDeviceSettings(db, input.deviceId, input.settings),
+        );
 
-      if (!saved) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        if (!saved) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      return { saved: true } as const;
-    }),
-    saveDeviceAppLooks: machineCommands.saveDeviceAppLooks.effect(function* ({ context, input }) {
-      const saved = yield* hostedStoreOrUnavailable(
-        saveDeviceAppLooks(context.db, input.deviceId, input.looks),
-      );
+        return { saved: true } as const;
+      },
+    ),
+    saveDeviceAppLooks: handle(
+      hostedOperations["machineCommands.saveDeviceAppLooks"],
+      function* ({ input, db }) {
+        const saved = yield* hostedStoreOrUnavailable(
+          saveDeviceAppLooks(db, input.deviceId, input.looks),
+        );
 
-      if (!saved) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        if (!saved) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      return { saved: true } as const;
-    }),
-    ask: machineCommands.ask.effect(function* ({ context, input }) {
-      const { stands, answer } = yield* hostedStoreOrUnavailable(postMachineAsk(context.db, input));
+        return { saved: true } as const;
+      },
+    ),
+    ask: handle(hostedOperations["machineCommands.ask"], function* ({ input, db }) {
+      const { stands, answer } = yield* hostedStoreOrUnavailable(postMachineAsk(db, input));
 
       if (!stands) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return answer === undefined ? {} : { answer };
     }),
-    lapseAsk: machineCommands.lapseAsk.effect(function* ({ context, input }) {
-      const answer = yield* hostedStoreOrUnavailable(lapseMachineAsk(context.db, input.id));
+    lapseAsk: handle(hostedOperations["machineCommands.lapseAsk"], function* ({ input, db }) {
+      const answer = yield* hostedStoreOrUnavailable(lapseMachineAsk(db, input.id));
 
       return answer === undefined ? {} : { answer };
     }),
-    closeAsk: machineCommands.closeAsk.effect(function* ({ context, input }) {
-      yield* hostedStoreOrUnavailable(closeMachineAsk(context.db, input.id));
+    closeAsk: handle(hostedOperations["machineCommands.closeAsk"], function* ({ input, db }) {
+      yield* hostedStoreOrUnavailable(closeMachineAsk(db, input.id));
 
       return { closed: true } as const;
     }),
-  };
+  });
 }

@@ -1,11 +1,6 @@
-import { Schema } from "effect";
+import type { CheckoutIdentity } from "@repo/wire/device-agents";
 
-export const checkoutIdentitySchema = Schema.Struct({
-  name: Schema.String,
-  email: Schema.String,
-});
-
-export type CheckoutIdentity = typeof checkoutIdentitySchema.Type;
+export type { CheckoutIdentity } from "@repo/wire/device-agents";
 
 export const CHECKOUT_IDENTITY_VARIABLE = {
   NAME: "APP_GIT_NAME",

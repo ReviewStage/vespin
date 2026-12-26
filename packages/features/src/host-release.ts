@@ -1,3 +1,7 @@
+import { HOST_TARGET, type HostTarget } from "@repo/wire/device-agents";
+
+export { HOST_TARGET, type HostTarget } from "@repo/wire/device-agents";
+
 export const RELEASE_REPOSITORY = "ReviewStage/vespin";
 
 export const HOST_INSTALL_PATH = {
@@ -12,14 +16,6 @@ export const HOST_SMOLVM = {
   LIB: "lib",
   AGENT_ROOTFS: "agent-rootfs.tar",
 } as const;
-
-export const HOST_TARGET = {
-  LINUX_X64: "linux-x64",
-  LINUX_ARM64: "linux-arm64",
-  DARWIN_ARM64: "darwin-arm64",
-} as const;
-
-export type HostTarget = (typeof HOST_TARGET)[keyof typeof HOST_TARGET];
 
 export interface HostRelease {
   readonly VERSION: string;
