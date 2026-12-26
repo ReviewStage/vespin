@@ -75,7 +75,14 @@ function placed(file: string): PlacedFile {
 function openAt(openDatabase: OpenDatabase, file: string): LocalDatabaseConnection {
   const { name, folder } = placed(file);
   const database = openDatabase(name, undefined, folder);
-  database.execSync(WRITER_PRAGMAS);
+
+  try {
+    database.execSync(WRITER_PRAGMAS);
+  } catch (cause) {
+    database.closeSync();
+    throw cause;
+  }
+
   noteLaunchPhase(LAUNCH_PHASE.LOCAL);
 
   return {

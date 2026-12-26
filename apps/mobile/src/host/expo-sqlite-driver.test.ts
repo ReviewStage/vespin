@@ -386,6 +386,33 @@ it.live("a write waits out another connection's write lock instead of failing bu
   }),
 );
 
+it.effect("a local database whose settings are refused closes its connection", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+    let closed = 0;
+
+    const refusing: Parameters<typeof expoSqliteDriver>[0] = (name, options, directory) => {
+      const database = nodeOpenDatabase(name, options, directory);
+
+      return {
+        ...database,
+        execSync: () => {
+          throw new Error("refused");
+        },
+        closeSync: () => {
+          closed += 1;
+          database.closeSync();
+        },
+      };
+    };
+
+    const { open } = expoSqliteDriver(refusing, nodeOpenDatabaseAsync);
+
+    expect(() => open(`${root}/local.sqlite`)).toThrow("refused");
+    expect(closed).toBe(1);
+  }),
+);
+
 it.effect("a bigint past a double's range binds whole on both paths", () =>
   Effect.gen(function* () {
     const { root, readNow } = yield* openedKept;
