@@ -36,7 +36,7 @@ export const boxGitProxy = (claims: BoxClaims) =>
 export const seedGitProxy = (claims: SeedClaims) =>
   gitProxyUnder((key) => seedGitProxyToken(key, claims));
 
-export const boxProxiedRepositories = (claims: BoxClaims, agent: Agent) =>
+const boxProxiedRepositories = (claims: BoxClaims, agent: Agent) =>
   Effect.gen(function* () {
     const names = yield* proxiedRepositoryNames(agent);
 

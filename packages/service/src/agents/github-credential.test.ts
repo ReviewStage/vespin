@@ -14,6 +14,7 @@ import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
 import {
   type BoxHelper,
   boxRunnerEnv,
+  cloneConfigFile,
   GITHUB_SETUP_MODE,
   GITHUB_SETUP_SCRIPT,
   githubCredentialSetup,
@@ -186,6 +187,44 @@ it.effect(
         basic("beta_fixture"),
         `${PROXY_URL}Side/Held.git`,
         `Authorization: Bearer ${PROXY_TOKEN}`,
+      ]);
+    }),
+);
+
+it.effect(
+  "git reading a copy's credential file sends only the repository held on a member's token to the proxy, not an App repository whose name starts with its name",
+  (t) =>
+    Effect.promise(async () => {
+      const root = await temporaryDirectory(t, "git-copy-file-");
+      const config = join(root, "credentials.gitconfig");
+      const app = { kind: GITHUB_ACCESS.APP } as const;
+      const proxy = { url: PROXY_URL, token: Redacted.make(PROXY_TOKEN) };
+      const names = ["Acme/Api", "Acme/Api-docs", "Acme/Api.github.io"];
+
+      const written = cloneConfigFile([
+        { fullName: "Acme/Api", proxy },
+        { token: Redacted.make("docs_fixture"), fullName: "Acme/Api-docs", access: app },
+        { token: Redacted.make("site_fixture"), fullName: "Acme/Api.github.io", access: app },
+      ]);
+
+      await writeFile(config, Redacted.value(written));
+
+      const reached = await Promise.all(
+        names.map(async (name) => {
+          const { stdout } = await run(
+            "git",
+            ["ls-remote", "--get-url", `https://github.com/${name}.git`],
+            { env: { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_GLOBAL: config } },
+          );
+
+          return stdout.trim();
+        }),
+      );
+
+      expect(reached).toEqual([
+        `${PROXY_URL}Acme/Api.git`,
+        "https://github.com/Acme/Api-docs.git",
+        "https://github.com/Acme/Api.github.io.git",
       ]);
     }),
 );

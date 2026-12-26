@@ -201,6 +201,12 @@ function proxySections({ fullName, proxy }: ProxiedRepository): readonly ConfigS
   ];
 }
 
+function keptOnGitHub({ fullName }: AppCredential): ConfigSection {
+  const url = `${GITHUB_ORIGIN}${fullName}.git`;
+
+  return { name: "url", url, values: [["insteadOf", url]] };
+}
+
 function heldToRepository(credential: SandboxCredential): readonly ConfigSection[] {
   return isProxied(credential)
     ? proxySections(credential)
@@ -245,7 +251,10 @@ function configFile(sections: readonly ConfigSection[]): Redacted.Redacted<strin
 export function cloneConfigFile(
   credentials: readonly SandboxCredential[],
 ): Redacted.Redacted<string> {
-  return configFile(credentials.flatMap(heldToRepository));
+  return configFile([
+    ...credentials.flatMap(heldToRepository),
+    ...credentials.flatMap((each) => (isApp(each) ? [keptOnGitHub(each)] : [])),
+  ]);
 }
 
 export function includedConfigEnv(path: string) {
