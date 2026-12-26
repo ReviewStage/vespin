@@ -63,7 +63,7 @@ export const SETUP_ACT = {
 
 export type SetupAct = (typeof SETUP_ACT)[keyof typeof SETUP_ACT];
 
-export const SETUP_ACT_WORDS = {
+const SETUP_ACT_WORDS = {
   [SETUP_ACT.CONNECT]: "Connect",
   [SETUP_ACT.DOWNLOAD]: "Download",
   [SETUP_ACT.CHANGE]: "Change",
@@ -131,6 +131,8 @@ const SETUP_PRESS_WORDS = {
   CHANGED: "changed",
   DID: "did",
   UNHEARD: "no answer came back",
+  NOW: "Now:",
+  MAKE: "Make",
   OWN_EDITS: "with their own edits",
 } as const;
 
@@ -197,6 +199,8 @@ export interface SetupCardView {
   readonly account: string | undefined;
   readonly detail: string | undefined;
   readonly act: SetupAct | undefined;
+  readonly actLabel: string | undefined;
+  readonly to: InboxFieldValue | undefined;
   readonly quiet: boolean;
   readonly dismissable: boolean;
   readonly gear: boolean;
@@ -205,6 +209,7 @@ export interface SetupCardView {
 export interface SetupCardWords {
   readonly account?: string | undefined;
   readonly valueLabel?: ((key: string, value: InboxFieldValue) => string) | undefined;
+  readonly actLabel?: ((key: string, value: InboxFieldValue) => string | undefined) | undefined;
 }
 
 export interface SetupCardFacts {
@@ -262,12 +267,29 @@ function subjectOf(facts: SetupCardFacts, provider: IntegrationProvider | undefi
   return facts.card === SETUP_CARD.MAC ? SETUP_CARD_WORDS.YOUR_MAC : facts.title;
 }
 
-function changeWords(facts: SetupCardFacts, words: SetupCardWords): string | undefined {
+function changeActLabel(facts: SetupCardFacts, words: SetupCardWords): string | undefined {
   const { change, key } = facts;
 
-  return change === undefined
-    ? facts.detail
-    : `${valueWords(words, key, change.from)} → ${valueWords(words, key, change.to)}`;
+  if (facts.card !== SETUP_CARD.CONFIRM || change === undefined) return undefined;
+
+  return key === WORKSPACE_SETUP_KEY.MEMBER_ROLE
+    ? `${SETUP_PRESS_WORDS.MAKE} ${fieldValueWords(change.to)}`
+    : words.actLabel?.(key, change.to);
+}
+
+function changeWords(
+  facts: SetupCardFacts,
+  words: SetupCardWords,
+  actLabel: string | undefined,
+): string | undefined {
+  const { change, key } = facts;
+
+  if (change === undefined) return facts.detail;
+  const from = valueWords(words, key, change.from);
+
+  if (actLabel === undefined) return `${from} → ${valueWords(words, key, change.to)}`;
+
+  return from === "" ? undefined : `${SETUP_PRESS_WORDS.NOW} ${from}`;
 }
 
 function cardOf(
@@ -275,9 +297,19 @@ function cardOf(
   standing: SetupStanding,
   rest: Omit<
     SetupCardView,
-    "key" | "provider" | "standing" | "account" | "gear" | "named" | "facts" | "proposal"
+    | "key"
+    | "provider"
+    | "standing"
+    | "account"
+    | "gear"
+    | "named"
+    | "facts"
+    | "proposal"
+    | "actLabel"
+    | "to"
   > & {
     readonly account?: string | undefined;
+    readonly actLabel?: string | undefined;
   },
 ): SetupCardView {
   const open = standing === SETUP_STANDING.OPEN;
@@ -293,6 +325,8 @@ function cardOf(
     title: rest.title,
     detail: rest.detail,
     act: rest.act,
+    actLabel: rest.act === undefined ? undefined : (rest.actLabel ?? SETUP_ACT_WORDS[rest.act]),
+    to: facts.change?.to,
     quiet: rest.quiet,
     dismissable: rest.dismissable,
     gear: rest.act !== SETUP_ACT.OPEN_SETTINGS,
@@ -352,10 +386,13 @@ function openCard(facts: SetupCardFacts, words: SetupCardWords): SetupCardView {
     });
   }
 
+  const actLabel = changeActLabel(facts, words);
+
   return cardOf(facts, SETUP_STANDING.OPEN, {
     title: facts.title,
-    detail: facts.card === SETUP_CARD.CONFIRM ? changeWords(facts, words) : facts.detail,
+    detail: facts.card === SETUP_CARD.CONFIRM ? changeWords(facts, words, actLabel) : facts.detail,
     act: OPEN_ACT[facts.card],
+    actLabel,
     quiet: false,
     dismissable: true,
   });

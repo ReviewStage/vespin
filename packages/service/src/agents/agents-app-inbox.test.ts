@@ -23,6 +23,7 @@ import {
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { installSkill } from "@repo/database/models/installed-skill-store";
+import { commandMachinesOf } from "@repo/database/models/machine-command-store";
 import {
   readManagerChatThread,
   writeManagerChatMessage,
@@ -45,6 +46,7 @@ import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/ori
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
+import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { turns } from "@repo/database/schemas/storage";
@@ -170,6 +172,7 @@ import {
 } from "../inbox/inbox-store.js";
 import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
+import { confirmedSetupWrite } from "../inbox/setup-confirms.js";
 import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
@@ -2398,6 +2401,167 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         ).toMatchObject({ setting: { machines: [{ id, name: "Laptop", commandMode }] } });
       }
     }),
+  );
+
+  it.effect(
+    "Machine commands changes on one Mac, by its owner's Change alone, and another account neither reads nor changes it",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, manager, db, message, settings, run, ask } =
+          yield* managerOpened;
+
+        const key = SETTINGS_SEARCH_ROW.MACHINE_COMMANDS;
+        const { ASK, ALWAYS, NEVER } = MACHINE_COMMAND_MODE;
+        yield* joinWorkspace(task.workspaceId, other);
+
+        const machineOf = (userId: string, name: string, model?: string) =>
+          Effect.gen(function* () {
+            const id = randomUUID();
+            yield* registerDevice(userId, { id, name, ...DEVICE_LAYOUT });
+            yield* db
+              .update(device)
+              .set({ model: model ?? null })
+              .where(eq(device.id, id));
+            yield* saveCommandDeviceSettings(yield* memberDb(userId), id, {
+              commandMode: ASK,
+              alwaysAllowedApps: [],
+            });
+
+            return id;
+          });
+
+        const set = (machine?: string, value: string = ALWAYS) =>
+          settings(
+            machine === undefined
+              ? { action: "set", key, value }
+              : { action: "set", key, value, machine },
+          );
+
+        const without = yield* set();
+        const studio = yield* machineOf(owner, "Studio");
+        const theirs = yield* machineOf(other, "Theirs");
+        const already = yield* set(undefined, ASK);
+        const laptop = yield* machineOf(owner, "Laptop");
+        const unnamed = yield* set();
+        const reached = yield* set(theirs);
+        const untaken = yield* set(studio, "sometimes");
+
+        for (const refused of [without, unnamed, reached, untaken]) {
+          assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
+        }
+
+        assert.ok(
+          JSON.stringify(already).includes("Terminal commands on Studio is Ask every time"),
+        );
+        assert.ok(JSON.stringify(unnamed).includes(laptop));
+        assert.ok(!JSON.stringify([unnamed, reached]).includes("Theirs"));
+
+        const modes = Effect.map(commandMachinesOf([owner, other]), (machines) =>
+          Object.fromEntries(machines.map((each) => [each.name, each.commandMode])),
+        );
+
+        const openAsks = Effect.gen(function* () {
+          const items = yield* db
+            .select({ id: inboxItem.id })
+            .from(inboxItem)
+            .where(eq(inboxItem.agentId, manager.id));
+
+          const asks = yield* Effect.forEach(items, ({ id }) =>
+            Effect.map(
+              Effect.flatMap(memberDb(owner), (own) => readOpenAsk(own, id)),
+              (found) =>
+                Option.toArray(found).flatMap(({ id: askId, ask }) =>
+                  ask.type === INBOX_ASK.SETUP ? [{ itemId: id, askId, ask }] : [],
+                ),
+            ),
+          );
+
+          return asks.flat();
+        });
+
+        yield* set("studio");
+        yield* set(laptop);
+        const posted = yield* openAsks;
+        const card = posted.find(({ ask }) => ask.subject === studio) ?? assert.fail("no card");
+
+        assert.equal(posted.length, 2);
+        assert.equal(card.ask.title, "Terminal commands on Studio");
+        assert.deepEqual(card.ask.change, { from: ASK, to: ALWAYS });
+        assert.deepEqual(yield* modes, { Studio: ASK, Laptop: ASK, Theirs: ASK });
+
+        const press = (bearer: string) =>
+          message(
+            card.itemId,
+            {
+              text: "",
+              clientKey: randomUUID(),
+              answers: { ask: card.askId, reply: INBOX_REPLY.APPROVED },
+            },
+            bearer,
+          );
+
+        const pressedByOther = yield* press(other);
+        assert.notEqual(pressedByOther.status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(yield* modes, { Studio: ASK, Laptop: ASK, Theirs: ASK });
+
+        const confirmedByOther = yield* Effect.result(
+          run(
+            Effect.flatten(
+              confirmedSetupWrite(other, manager.id, card.ask, {
+                ask: card.askId,
+                reply: INBOX_REPLY.APPROVED,
+              }),
+            ),
+          ),
+        );
+
+        assert.ok(Result.isFailure(confirmedByOther));
+        assert.equal(confirmedByOther.failure.error, HOSTED_API_ERROR.NOT_FOUND);
+        assert.deepEqual(yield* modes, { Studio: ASK, Laptop: ASK, Theirs: ASK });
+
+        yield* set(studio, ALWAYS);
+        yield* set(studio, NEVER);
+        assert.equal((yield* press(owner)).status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(yield* modes, { Studio: ALWAYS, Laptop: ASK, Theirs: ASK });
+        assert.deepEqual(
+          new Set((yield* openAsks).map(({ ask }) => `${ask.subject} ${ask.change?.to}`)),
+          new Set([`${laptop} ${ALWAYS}`, `${studio} ${NEVER}`]),
+          "the applied mode's cards settle; the other Mac's and the other mode's still wait",
+        );
+
+        const changed = yield* ask(
+          request(HOSTED_SERVICE_PATH.MACHINE_CHANGE, owner, {
+            method: "POST",
+            body: { id: laptop, commandMode: ALWAYS },
+          }),
+        );
+
+        assert.equal(changed.status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(
+          (yield* openAsks).map(({ ask: open }) => open.subject),
+          [studio],
+          "a change in Settings settles that Mac's card alone",
+        );
+
+        const synced = yield* ask(
+          request(HOSTED_SERVICE_PATH.MACHINE_COMMAND_DEVICE_SETTINGS, owner, {
+            method: "POST",
+            body: { deviceId: studio, settings: { commandMode: NEVER, alwaysAllowedApps: [] } },
+          }),
+        );
+
+        assert.equal(synced.status, HOSTED_HTTP_STATUS.OK, "the Mac syncs a mode picked on it");
+        assert.deepEqual(yield* openAsks, []);
+
+        const twin = yield* machineOf(owner, "Laptop", "MacBook Air");
+        assert.equal((yield* set("laptop")).status, ACTION_RESULT_STATUS.REJECTED);
+        yield* set("Laptop · MacBook Air");
+        assert.equal(
+          (yield* openAsks).find(({ ask }) => ask.subject === twin)?.ask.title,
+          "Terminal commands on Laptop · MacBook Air",
+          "Macs of one name are told apart by model",
+        );
+      }),
   );
 
   it.effect("a hand-off card names the Settings place it opens and the Manager's workspace", () =>

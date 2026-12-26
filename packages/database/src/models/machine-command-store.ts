@@ -522,6 +522,7 @@ const findCommandMachines = SqlSchema.findAll({
     platform: Schema.Literals(Object.values(DEVICE_PLATFORM)),
     userId: Schema.String,
     ownerName: Schema.String,
+    model: Schema.NullOr(Schema.String),
     commandMode: Schema.NullOr(Schema.Literals(Object.values(MACHINE_COMMAND_MODE))),
     computerUse: Schema.NullOr(Schema.Boolean),
     isDefault: Schema.Boolean,
@@ -536,6 +537,7 @@ const findCommandMachines = SqlSchema.findAll({
           platform: device.platform,
           userId: device.userId,
           ownerName: user.name,
+          model: device.model,
           commandMode: device.commandMode,
           computerUse: device.computerUse,
           isDefault: isDefaultMachine,
@@ -636,6 +638,7 @@ export interface CommandMachine {
   readonly platform: DevicePlatform;
   readonly userId: string;
   readonly ownerName: string;
+  readonly model: string | null;
   readonly commandMode: MachineCommandMode | null;
   readonly computerUse: boolean | null;
   readonly isDefault: boolean;

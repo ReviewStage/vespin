@@ -68,7 +68,7 @@ import { readWorkspaceSentry } from "../triggers/sentry/sentry-installations.js"
 import { listWorkspaceEnvironment } from "../workspace-environment/workspace-environment.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
-import { setupCardPosted } from "./settings-tool.js";
+import { setupCardPosted, setupTitle } from "./settings-tool.js";
 
 type SetupServices =
   | DatabaseServices
@@ -183,14 +183,6 @@ const isInvitedEmail = Schema.is(workspaceInviteRequestSchema.fields.email);
 const isRepositoryName = Schema.is(githubRepositoryFullNameSchema);
 
 const decodeLabel = Schema.decodeUnknownOption(integrationRenameRequestSchema.fields.label);
-
-const TITLE_ELLIPSIS = "…";
-
-function titled(words: string): string {
-  return words.length <= INBOX_BOUNDS.MAX_TITLE_CHARS
-    ? words
-    : `${words.slice(0, INBOX_BOUNDS.MAX_TITLE_CHARS - TITLE_ELLIPSIS.length)}${TITLE_ELLIPSIS}`;
-}
 
 const isPhoto = Schema.is(workspacePhotoSetRequestSchema.fields.photo);
 
@@ -325,7 +317,7 @@ const invitationCard = Effect.fnUntraced(function* (
 
     return {
       key: WORKSPACE_SETUP_KEY.INVITE,
-      title: titled(email),
+      title: setupTitle(email),
       subject: email,
       detail: `As ${role === WORKSPACE_ROLE.ADMIN ? "an admin" : "a member"}; the invitation is emailed and expires in 48 hours.`,
       change: { from: "not invited", to: role },
@@ -341,7 +333,7 @@ const invitationCard = Effect.fnUntraced(function* (
 
   return {
     key: WORKSPACE_SETUP_KEY.INVITATION_CANCEL,
-    title: titled(`${invitation.email}'s invitation`),
+    title: setupTitle(`${invitation.email}'s invitation`),
     subject: invitation.id,
     detail: "Its accept link stops working.",
     change: { from: "invited", to: "canceled" },
@@ -551,7 +543,13 @@ function withDoneCard<A extends object>(work: SetupWork<A>, card: DoneCard): Set
 
   return Effect.map(work, (answer) => ({
     ...answer,
-    setup: { kind: SETUP_RESULT.DONE, key, title: titled(title), subject, change: { from, to } },
+    setup: {
+      kind: SETUP_RESULT.DONE,
+      key,
+      title: setupTitle(title),
+      subject,
+      change: { from, to },
+    },
   }));
 }
 

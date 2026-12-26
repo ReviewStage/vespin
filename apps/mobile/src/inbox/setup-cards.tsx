@@ -12,7 +12,6 @@ import {
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
   SETUP_ACT,
-  SETUP_ACT_WORDS,
   SETUP_CARD_WORDS,
   SETUP_PRESS,
   SETUP_STANDING,
@@ -28,11 +27,18 @@ import {
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { APP_SETTING_SCHEMA } from "@repo/settings";
-import { isPreferenceSettingKey, settingValueLabel } from "@repo/settings/setting-tiers";
+import { APP_SETTING_SCHEMA, isPermissionMode } from "@repo/settings";
+import {
+  isPreferenceSettingKey,
+  settingActLabel,
+  settingPlaceOf,
+  settingValueLabel,
+} from "@repo/settings/setting-tiers";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   GLYPH,
   INTEGRATION_MARK_ASSET,
+  PERMISSION_MODE_GLYPH,
   SetupCard,
   type SetupCardAct,
   type SetupCardMark,
@@ -48,6 +54,7 @@ import {
 import { connectWrite } from "../integrations/use-integrations-page.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { phonePage } from "../settings-pages.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { proposalEditRoute } from "./proposal-edit-route.js";
@@ -56,7 +63,7 @@ import { useInboxThread } from "./use-inbox.js";
 import { useSetupSettings } from "./use-setup-settings.js";
 import { type ThreadAnswer, useThreadAnswer } from "./use-thread-answer.js";
 
-const SETUP_WORDS = { valueLabel: settingValueLabel };
+const SETUP_WORDS = { valueLabel: settingValueLabel, actLabel: settingActLabel };
 
 const MUTED: ReadonlySet<SetupCardView["standing"]> = new Set([
   SETUP_STANDING.DECLINED,
@@ -93,7 +100,18 @@ function markOf(
 
   if (view.key === APP_SETTING_SCHEMA.workingStyle.field) return { glyph: GLYPH.MANAGER };
 
-  return { glyph: mac ? GLYPH.MAC : GLYPH.SETTINGS };
+  if (mac) return { glyph: GLYPH.MAC };
+
+  if (view.key === APP_SETTING_SCHEMA.agentPermissionMode.field && isPermissionMode(view.to)) {
+    return { glyph: PERMISSION_MODE_GLYPH[view.to] };
+  }
+
+  if (view.key === SETTINGS_SEARCH_ROW.MACHINE_COMMANDS) return { glyph: GLYPH.TERMINAL };
+
+  if (view.key === SETTINGS_SEARCH_ROW.AGENT_MODEL) return { glyph: GLYPH.MODELS };
+  const page = settingPlaceOf(view.key)?.link.page;
+
+  return { glyph: (page && phonePage(page)?.symbol) ?? GLYPH.SETTINGS };
 }
 
 function useSetupDoors(provider: IntegrationProvider | undefined) {
@@ -162,10 +180,10 @@ function DrawnSetupCard({
   readonly pending?: boolean | undefined;
 }) {
   const act: SetupCardAct | undefined =
-    view.act === undefined || onAct === undefined
+    view.actLabel === undefined || onAct === undefined
       ? undefined
       : {
-          label: SETUP_ACT_WORDS[view.act],
+          label: view.actLabel,
           quiet: view.quiet,
           disabled: pending === true,
           onPress: onAct,
