@@ -458,6 +458,7 @@ function queuedLineOf(line: SteerLine) {
       ...(line.serverWords === undefined ? undefined : { serverWords: line.serverWords }),
       ...(line.mentionWords === undefined ? undefined : { mentionWords: line.mentionWords }),
       ...(line.adopts === undefined ? undefined : { adopts: line.adopts }),
+      ...(line.waitsOutLimit === undefined ? undefined : { waitsOutLimit: line.waitsOutLimit }),
       ...(line.chat === undefined ? undefined : { chat: line.chat }),
     },
   };

@@ -5,7 +5,11 @@ import { RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
-import { agentQueueNow, queueSentLine } from "@repo/database/models/agent-queue-store";
+import {
+  agentQueueNow,
+  claimQueueHead,
+  queueSentLine,
+} from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   createAgent,
@@ -18,6 +22,7 @@ import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { user } from "@repo/database/schemas/auth";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -26,6 +31,7 @@ import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import {
@@ -68,6 +74,7 @@ import { runnerSandboxApi } from "../../testing/runner-sandbox-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
+import { sendClaimed } from "./agent-queue.js";
 import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { codexAdapter } from "./codex-sessions.js";
 import { geminiAdapter } from "./gemini-sessions.js";
@@ -691,12 +698,31 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         const refused = yield* Effect.flip(messaged("Which model are you on?"));
         assert.equal(refused.error, HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED);
 
-        const notices = ["The first worker is paused.", "The second worker is paused."];
+        const deliver = harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+        const heldInQueue = "The first worker is paused.";
+        const sentStraight = "The second worker is paused.";
+        const notices = [heldInQueue, sentStraight];
 
-        for (const text of notices) {
-          assert.equal((yield* messaged(text, true)).outcome, STEER_OUTCOME.SENT);
-          yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
-        }
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(agentBootTable).values({
+            agentId: agent.id,
+            phase: BOOT_PHASE.HANDING_OFF,
+            phaseAt: new Date(0),
+            deadlineAt: new Date(resetsAt),
+          }),
+        );
+
+        assert.equal((yield* messaged(heldInQueue, true)).outcome, STEER_OUTCOME.QUEUED);
+        const queued = Option.getOrThrow(yield* claimQueueHead(agent.id));
+
+        assert.equal(
+          yield* sendClaimed(routedSessions, agent, queued).pipe(Effect.provide(harnesses.reached)),
+          true,
+        );
+        yield* deliver;
+
+        assert.equal((yield* messaged(sentStraight, true)).outcome, STEER_OUTCOME.SENT);
+        yield* deliver;
 
         const unfinished = yield* Effect.flatMap(Database, (db) =>
           db
