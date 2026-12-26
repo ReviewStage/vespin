@@ -30,9 +30,7 @@ const SHARING: AgentSandboxService = {
   run: unused,
   stop: unused,
   resume: unused,
-  attach: unused,
   open: unused,
-  setCredential: unused,
   output: unused,
 };
 

@@ -34,7 +34,6 @@ import { reconciledBeforeWrite } from "./reconcile.js";
 import { handoffCounted, openedPlace, relaunched } from "./runner-boot.js";
 import { agentOf, type RunnerContext } from "./runner-context.js";
 import {
-  failedStatus,
   failureWords,
   launchRefusalsOf,
   launchRetriesFor,
@@ -247,10 +246,7 @@ const launchFailed =
     Effect.gen(function* () {
       const words = keptFailureWords(failureWords(failure));
 
-      const refused = refusedLineEnd({
-        status: failedStatus(failure),
-        ...launchRefusalsOf(failure),
-      })?.refused;
+      const refused = refusedLineEnd(launchRefusalsOf(failure))?.refused;
 
       const turnFailure =
         refused?.failure === TURN_FAILURE.PLAN_LIMIT

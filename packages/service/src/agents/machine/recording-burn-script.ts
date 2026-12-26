@@ -265,15 +265,9 @@ const computeLayout = (srcW, srcH, durationMs, list) => {
   const bounds = [...new Set([0, ...ordered.map((m) => Math.max(0, Math.min(durationMs, Math.round(m.timeMs)))), durationMs])].sort((a, b) => a - b);
   const intervals = [];
   for (let i = 0; i < bounds.length - 1; i += 1) {
-    if (bounds[i + 1] <= bounds[i]) continue;
     const ac = Math.max(hasChapters ? 0 : -1, activeAt(chapters, bounds[i]));
     const as = activeAt(steps, bounds[i]);
     intervals.push({ index: intervals.length, startMs: bounds[i], endMs: bounds[i + 1], activeChapterIndex: ac, activeStepIndex: as, rows: layoutRows(groups, ac, as, canvasHeight) });
-  }
-  if (intervals.length === 0) {
-    const ac = Math.max(hasChapters ? 0 : -1, activeAt(chapters, 0));
-    const as = activeAt(steps, 0);
-    intervals.push({ index: 0, startMs: 0, endMs: durationMs, activeChapterIndex: ac, activeStepIndex: as, rows: layoutRows(groups, ac, as, canvasHeight) });
   }
   return { canvasWidth, canvasHeight, videoWidth, videoHeight, railX: videoWidth, railWidth: L.RAIL_WIDTH, scrubberY: videoHeight, scrubberHeight, trackX, trackY, trackWidth, trackHeight: L.SCRUBBER_TRACK_HEIGHT, durationMs, hasChapters, segments, intervals };
 };
@@ -438,11 +432,7 @@ export function burnRecordingMp4UploadAsk(
   };
 }
 
-export function burnRecordingGifAsk(
-  path: string,
-  marks: readonly RecordingMark[],
-  maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
-): CommandAsk {
+export function burnRecordingGifAsk(path: string, marks: readonly RecordingMark[]): CommandAsk {
   return {
     command: "bash",
     args: [
@@ -452,7 +442,7 @@ export function burnRecordingGifAsk(
       "gif",
       path,
       JSON.stringify(marks),
-      String(maxBytes),
+      String(BURN_LAYOUT.GIF_MAX_BYTES),
       BURN_RENDERER_NODE_SOURCE,
     ],
   };
@@ -471,13 +461,12 @@ const GIF_TRAILER_BYTE = 0x3b;
 
 export function validBurnedGifBytes(
   bytes: Uint8Array | undefined,
-  maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
   expectedBytes?: number | undefined,
 ): Uint8Array | undefined {
   if (
     bytes === undefined ||
     bytes.byteLength === 0 ||
-    bytes.byteLength > maxBytes ||
+    bytes.byteLength > BURN_LAYOUT.GIF_MAX_BYTES ||
     (expectedBytes !== undefined && bytes.byteLength !== expectedBytes) ||
     !hasGifSignature(bytes) ||
     bytes[bytes.byteLength - 1] !== GIF_TRAILER_BYTE
@@ -488,14 +477,11 @@ export function validBurnedGifBytes(
   return bytes;
 }
 
-export function burnedGifOf(
-  run: Pick<CommandRun, "exitCode" | "stdout">,
-  maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
-): Uint8Array | undefined {
+export function burnedGifOf(run: Pick<CommandRun, "exitCode" | "stdout">): Uint8Array | undefined {
   if (run.exitCode !== 0) return undefined;
   const bytes = new Uint8Array(Buffer.from(run.stdout.trim(), "base64"));
 
-  return validBurnedGifBytes(bytes, maxBytes);
+  return validBurnedGifBytes(bytes);
 }
 
 const COMPARISON_BURN_NODE_SOURCE = `"use strict";
@@ -630,10 +616,8 @@ const activeCh = (ms) => { let a = paired.chapters.length > 0 ? paired.chapters[
 const activeSt = (ms) => { let a = -1, best = -1; for (const s of paired.steps) if (s.timeMs <= ms && s.timeMs >= best) { a = s.index; best = s.timeMs; } return a; };
 const intervals = [];
 for (let i = 0; i < bounds.length - 1; i += 1) {
-  if (bounds[i + 1] <= bounds[i]) continue;
   intervals.push({ index: intervals.length, startMs: bounds[i], endMs: bounds[i + 1], ac: activeCh(bounds[i]), as: activeSt(bounds[i]) });
 }
-if (intervals.length === 0) intervals.push({ index: 0, startMs: 0, endMs: durationMs, ac: activeCh(0), as: activeSt(0) });
 
 const beforeHeading = sideHeading("Before", beforeLabel);
 const afterHeading = sideHeading("After", afterLabel);

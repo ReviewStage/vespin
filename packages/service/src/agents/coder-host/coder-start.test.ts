@@ -1290,7 +1290,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           undefined,
           undefined,
           undefined,
-          undefined,
           manager,
         ).pipe(Effect.provide(services));
 

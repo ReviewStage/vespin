@@ -63,7 +63,6 @@ function copy(sandbox: SourceSandbox, credential: RepositoryCredential = CREDENT
     });
 
     return yield* snapshotSource({
-      userId: SOURCE_OWNER,
       sessionId: SESSION,
       folder: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       branch: BRANCH,

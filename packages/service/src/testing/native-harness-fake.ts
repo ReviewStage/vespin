@@ -15,7 +15,6 @@ import {
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
-  type SessionTurn,
 } from "../agents/sessions/agent-sessions.js";
 
 export type ScriptedSessions = Omit<AgentSessions, "boot"> &
@@ -30,9 +29,7 @@ export const bootedAtOnce: AgentSessions["boot"] = () =>
     up: Effect.succeed(MACHINE_UP.READY),
   } as const);
 
-export function openedOnBoot<Turn extends SessionTurn>(
-  sessions: Omit<AgentSessions<Turn>, "boot">,
-): AgentSessions<Turn> {
+export function openedOnBoot(sessions: Omit<AgentSessions, "boot">): AgentSessions {
   const booted = BOOTED;
 
   return {

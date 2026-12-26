@@ -141,7 +141,6 @@ import { authApp } from "../auth/auth-app.js";
 import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import {
   answerInboxAsk,
   editInboxMessage,
@@ -270,15 +269,10 @@ function managerCall(manager: Agent): AgentCall {
 }
 
 it.layer(getTestDB())("the developer's inbox", (it) => {
-  const openInbox = (
-    agentSessions = fakeAgentSessions(),
-    titleModel?: InboxTitleModelOf,
-    slack?: SlackWebApi,
-  ) =>
+  const openInbox = (agentSessions = fakeAgentSessions(), slack?: SlackWebApi) =>
     Effect.gen(function* () {
       const opened = yield* openTask({
         agentSessions,
-        ...(titleModel === undefined ? undefined : { titleModel }),
         ...(slack === undefined ? undefined : { slack }),
       });
 
@@ -290,19 +284,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const post = (value: ThreadPost, pictures?: Parameters<typeof postInboxThread>[2]) =>
         postInboxThread(owned, value, pictures).pipe(Effect.provide(opened.blobs.layer));
 
-      const read = (after?: string) =>
+      const read = () =>
         Effect.map(
-          opened.ask(
-            request(TASK_INBOX, opened.owner, {
-              id: opened.task.id,
-              ...(after === undefined ? undefined : { after }),
-            }),
-          ),
+          opened.ask(request(TASK_INBOX, opened.owner, { id: opened.task.id })),
           (answered) => readAnswer(inboxAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
         );
-
-      const answer = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
-        opened.ask(request(INBOX_ITEM, bearer, { method: "POST", id: itemId, body }));
 
       const close = (itemId: string, body: WireBoundaryInput, bearer = opened.owner) =>
         opened.ask(request(INBOX_CLOSE, bearer, { method: "POST", id: itemId, body }));
@@ -341,11 +327,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       return {
         ...opened,
         agent,
-        target,
-        sessionId,
         post,
         read,
-        answer,
         close,
         takeBack,
         waiting,
@@ -862,7 +845,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     slack?: SlackWebApi,
   ) =>
     Effect.gen(function* () {
-      const inbox = yield* openInbox(agentSessions, undefined, slack);
+      const inbox = yield* openInbox(agentSessions, slack);
       const { owner, agent, post } = inbox;
       const db = yield* Database;
 

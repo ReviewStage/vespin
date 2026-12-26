@@ -3,7 +3,7 @@ import { it } from "@effect/vitest";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { PRODUCT_EVENT } from "@repo/features/analytics";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { type Context, Effect, Layer, Option, Redacted } from "effect";
+import { type Context, Effect, Layer, Redacted } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -37,26 +37,15 @@ interface Bytes {
   readonly text: string;
 }
 
-function refused(status: number, error: string, upstreamStatus?: number): Bytes {
-  const body = upstreamStatus === undefined ? { error } : { error, upstreamStatus };
-
-  return { status, contentType: JSON_TYPE, cacheControl: null, text: JSON.stringify(body) };
+function refused(status: number, error: string): Bytes {
+  return { status, contentType: JSON_TYPE, cacheControl: null, text: JSON.stringify({ error }) };
 }
 
-function request(
-  init: { method?: string; userId?: string; body?: string; length?: number } = {},
-): Request {
-  const headers = new Headers({ "content-type": JSON_TYPE });
-
-  if (init.userId !== undefined) headers.set("authorization", `Bearer ${init.userId}`);
-
-  if (init.length !== undefined) headers.set("content-length", String(init.length));
-  const method = init.method ?? "POST";
-
+function request(body = BATCH): Request {
   return new Request(EVENTS, {
-    method,
-    headers,
-    ...(method === "GET" ? undefined : { body: init.body ?? BATCH }),
+    method: "POST",
+    headers: { "content-type": JSON_TYPE },
+    body,
   });
 }
 
@@ -76,7 +65,6 @@ function bytes(
   incoming: Request,
   environment: HostedEnvironmentValues,
   processor: Layer.Layer<HttpClient.HttpClient>,
-  resolved: { count: number } = { count: 0 },
 ) {
   return Effect.gen(function* () {
     const context = yield* Effect.context<HostedEnvironment>().pipe(
@@ -87,14 +75,7 @@ function bytes(
 
     const handle = hostedFetchAsClient({
       events: eventsProcedures({
-        resolveUserId: (asked) =>
-          Effect.sync(() => {
-            resolved.count += 1;
-
-            return Option.fromNullishOr(
-              asked.headers.get("authorization")?.match(/^Bearer (user-.+)$/u)?.[1],
-            );
-          }),
+        resolveUserId: () => Effect.succeedNone,
       }),
     });
 
@@ -118,7 +99,7 @@ it.effect("an unsigned caller is refused before its batch is read", () =>
 
     assert.deepEqual(yield* bytes(request(), RECORDING, posthog.layer), invalidToken);
     assert.deepEqual(
-      yield* bytes(request({ body: '{"events":"none"}' }), RECORDING, posthog.layer),
+      yield* bytes(request('{"events":"none"}'), RECORDING, posthog.layer),
       invalidToken,
     );
     assert.deepEqual(yield* bytes(request(), noHostedEnvironment, posthog.layer), invalidToken);

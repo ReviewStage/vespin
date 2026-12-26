@@ -48,16 +48,12 @@ const keptPublished = /* @__PURE__ */ Effect.fnUntraced(function* (userId: strin
 });
 
 export const pullRequestNumberOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  named: readonly string[],
+  named: string | undefined,
 ): Effect.fn.Return<number | undefined, HostedRefusal> {
-  if (named.length === 0) return undefined;
+  if (named === undefined) return undefined;
+  const read = readEither(githubPullRequestNumberSchema)(unparsedWire(Number(named)));
 
-  const read =
-    named.length === 1
-      ? readEither(githubPullRequestNumberSchema)(unparsedWire(Number(named[0])))
-      : undefined;
-
-  if (read === undefined || Result.isFailure(read)) {
+  if (Result.isFailure(read)) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 

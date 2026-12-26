@@ -31,9 +31,7 @@ export const GITHUB_FIXTURE = {
   SESSION_SECRET: "fixture-session-secret-of-enough-length",
 } as const;
 
-const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-
-export const GITHUB_APP_PUBLIC_KEY = publicKey;
+const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 
 export const GITHUB_APP_SETTINGS: GitHubAppSettings = {
   appId: GITHUB_FIXTURE.APP_ID,

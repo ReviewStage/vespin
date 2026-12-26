@@ -74,7 +74,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
     ),
   }),
   serve: Effect.fnUntraced(function* ({ userId, id, number }) {
-    const read = yield* pullRequestNumberOf([number]);
+    const read = yield* pullRequestNumberOf(number);
 
     if (read === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const { agent } = yield* reachedAgentById(yield* memberDb(userId), id);
@@ -117,7 +117,7 @@ export const repositoryPullRequestChaptersRead = bindLiveRead(
       ),
     }),
     serve: Effect.fnUntraced(function* ({ userId, workspaceId, repository, number }) {
-      const read = yield* pullRequestNumberOf([number]);
+      const read = yield* pullRequestNumberOf(number);
 
       if (read === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 

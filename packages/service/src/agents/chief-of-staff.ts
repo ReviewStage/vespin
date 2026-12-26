@@ -51,7 +51,6 @@ import { chiefOfStaffRoundArmed } from "./chief-of-staff-round-clock.js";
 import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 
 const MAKE_RETRY = {
   TIMES: 3,
@@ -217,7 +216,7 @@ export function chiefOfStaffEnsured(
             catchAllButInterrupt(checkInMade(membership, made.value), (cause) =>
               Effect.logWarning(`Chief of Staff's check-in not made: ${causeKind(cause)}`),
             ).pipe(Effect.andThen(chiefOfStaffRoundArmed(userId, made.value))),
-            introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
+            introduceMadeManager(routedSessions(userId), made.value, userId),
           ),
     ),
     (cause) => Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),

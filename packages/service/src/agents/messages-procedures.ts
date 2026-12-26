@@ -445,7 +445,6 @@ const agentProcedure = handle(hostedOperations["messages.agent"], function* ({ i
       ? yield* hostedStoreOrUnavailable(
           transcriptNow(
             target,
-            CODER_TOOL_SET,
             cursor,
             standing,
             agent,
@@ -457,7 +456,6 @@ const agentProcedure = handle(hostedOperations["messages.agent"], function* ({ i
           page: yield* hostedStoreOrUnavailable(
             transcriptPast(
               target,
-              CODER_TOOL_SET,
               cursor,
               standing,
               agent,
@@ -1015,7 +1013,6 @@ const agentWorkerProcedure = handle(
       ? yield* hostedStoreOrUnavailable(
           transcriptNow(
             worker,
-            CODER_TOOL_SET,
             cursor,
             started,
             undefined,
@@ -1027,7 +1024,6 @@ const agentWorkerProcedure = handle(
           page: yield* hostedStoreOrUnavailable(
             transcriptPast(
               worker,
-              CODER_TOOL_SET,
               cursor,
               started,
               undefined,
@@ -1083,7 +1079,7 @@ const agentNewestProcedure = handle(
 
     if (before !== undefined) {
       return olderAnswer(
-        yield* hostedStoreOrUnavailable(transcriptBefore(target, CODER_TOOL_SET, before)),
+        yield* hostedStoreOrUnavailable(transcriptBefore(target, before)),
         readsCut(input.parts),
       );
     }
@@ -1100,9 +1096,7 @@ const agentNewestProcedure = handle(
       );
 
     const newest = seenBy(
-      yield* hostedStoreOrUnavailable(
-        transcriptNewest(target, CODER_TOOL_SET, standing, afterRows, agent),
-      ),
+      yield* hostedStoreOrUnavailable(transcriptNewest(target, standing, afterRows, agent)),
       userId,
       agent,
     );
@@ -1156,7 +1150,7 @@ const agentWorkerNewestProcedure = handle(
 
     if (before !== undefined) {
       return olderAnswer(
-        yield* hostedStoreOrUnavailable(transcriptBefore(worker, CODER_TOOL_SET, before)),
+        yield* hostedStoreOrUnavailable(transcriptBefore(worker, before)),
         readsCut(input.parts),
       );
     }
@@ -1164,9 +1158,7 @@ const agentWorkerNewestProcedure = handle(
     const started = { createdAt: read.delegation.createdAt };
 
     const newest = yield* hostedStoreOrUnavailable(
-      transcriptNewest(worker, CODER_TOOL_SET, started, (gate) =>
-        gate(childTitlesOf(target, [conversationId])),
-      ),
+      transcriptNewest(worker, started, (gate) => gate(childTitlesOf(target, [conversationId]))),
     );
 
     const title = newest.afterRows.get(conversationId) ?? null;

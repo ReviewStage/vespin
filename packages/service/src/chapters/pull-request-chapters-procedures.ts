@@ -121,7 +121,7 @@ const subjectOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   named: string | undefined,
 ): Effect.fn.Return<Option.Option<ChaptersSubject>, HostedRefusal, ChaptersServices> {
-  const number = yield* pullRequestNumberOf(named === undefined ? [] : [named]);
+  const number = yield* pullRequestNumberOf(named);
   const asked = yield* askedPullRequest(userId, agent, number);
 
   if (asked === null || !hasRepository(agent)) return Option.none();
@@ -523,7 +523,7 @@ export function pullRequestChaptersProcedures(seams: PullRequestChaptersProcedur
   return signedIn.router({
     read: handle(hostedOperations["pullRequestChapters.read"], function* ({ input, db }) {
       const agent = yield* reachedAgent(db, input.id);
-      const number = yield* pullRequestNumberOf([input.number]);
+      const number = yield* pullRequestNumberOf(input.number);
 
       if (number === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 

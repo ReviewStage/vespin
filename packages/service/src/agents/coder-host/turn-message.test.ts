@@ -41,7 +41,6 @@ import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
-import { SESSION_TURN } from "../sessions/agent-sessions.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import {
   runReactChat,
@@ -397,7 +396,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
             coderTurnMessage(
               admitted,
               agent,
-              { kind: SESSION_TURN.TYPED, turnId, words: "Send the invitation email." },
+              { turnId, words: "Send the invitation email." },
               {},
               TURN_STARTS_AT,
             ),
@@ -466,7 +465,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
       coderTurnMessage(
         admitted,
         agent,
-        { kind: SESSION_TURN.TYPED, turnId: randomUUID(), words: "Go on.", fresh },
+        { turnId: randomUUID(), words: "Go on.", fresh },
         handed,
         TURN_STARTS_AT,
         held === undefined ? Effect.succeedNone : Effect.succeedSome(held),

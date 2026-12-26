@@ -29,7 +29,6 @@ import {
   type Context,
   Duration,
   Effect,
-  Latch,
   Layer,
   Option,
   Redacted,
@@ -46,11 +45,7 @@ import type { MessageReceivedPart } from "../agents/attached-files.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { NATIVE_SESSION_PREFIX } from "../agents/coder-host/native-runtime.js";
 import type { SummaryModelOf } from "../agents/coder-host/replay-summary.js";
-import {
-  type ApprovalLine,
-  RUNNER_ANSWER,
-  type RunnerAnswer,
-} from "../agents/coder-host/runtime-sessions.js";
+import { type ApprovalLine, RUNNER_ANSWER } from "../agents/coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { messagesProcedures } from "../agents/messages-procedures.js";
 import { type SandboxDeleteReach, sessionSandboxesLayer } from "../agents/session-sandboxes.js";
@@ -86,7 +81,7 @@ import { pullRequestLinksLayer } from "../github/pull-request-links.js";
 import { PULL_REQUEST_QUEUED_OPERATION } from "../github/pull-request-merging.js";
 import type { AfterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { type InboxTitleModelOf, inboxProcedures } from "../inbox/inbox-procedures.js";
+import { inboxProcedures } from "../inbox/inbox-procedures.js";
 import type { postInboxThread } from "../inbox/inbox-store.js";
 import { type MemberMcpAuth, memberMcpApp } from "../member-mcp/app.js";
 import { PageLinks } from "../pages/page-links.js";
@@ -244,12 +239,6 @@ interface Sent {
   readonly message: SessionMessage;
 }
 
-export type SendAnswer =
-  | typeof SESSION_SEND_OUTCOME.ACCEPTED
-  | typeof SESSION_SEND_OUTCOME.NOT_READY
-  | typeof SESSION_SEND_OUTCOME.RETIRED
-  | typeof SESSION_SEND_OUTCOME.FAILED;
-
 export function sessionCookieOf(userId: string): string {
   return `better-auth.session_token=${userId}`;
 }
@@ -263,23 +252,16 @@ const UNREACHED = { outcome: SESSION_SEND_OUTCOME.FAILED, status: 502 } as const
 export function fakeAgentSessions(
   options: {
     readonly reachable?: boolean;
-    readonly cancels?: boolean;
-    readonly sends?: SendAnswer;
-    readonly cancelsTogether?: number;
-    readonly resetSees?: Effect.Effect<boolean>;
-    readonly canceling?: Effect.Effect<void>;
-    readonly answers?: RunnerAnswer;
+    readonly sends?: typeof SESSION_SEND_OUTCOME.RETIRED;
     readonly refusing?: () => PlanRefusal | undefined;
   } = {},
 ) {
-  const together = Latch.makeUnsafe(options.cancelsTogether === undefined);
   const opened: Opened[] = [];
   const sent: Sent[] = [];
   const canceled: (readonly [string, string])[] = [];
   const canceledAs: string[] = [];
   const reset: string[] = [];
   const resetAs: string[] = [];
-  const resetSaw: boolean[] = [];
   const answered: (readonly [string, ApprovalLine])[] = [];
   let sessions = 0;
   let deliveries = 0;
@@ -306,11 +288,9 @@ export function fakeAgentSessions(
       }),
     answer: (sessionId, _conversationId, line) =>
       Effect.sync(() => {
-        const outcome = options.answers ?? RUNNER_ANSWER.WRITTEN;
+        answered.push([sessionId, line]);
 
-        if (outcome === RUNNER_ANSWER.WRITTEN) answered.push([sessionId, line]);
-
-        return outcome;
+        return RUNNER_ANSWER.WRITTEN;
       }),
     open: (message) =>
       Effect.sync(() => {
@@ -345,50 +325,33 @@ export function fakeAgentSessions(
 
         sent.push({ authorization, sessionId, message });
 
-        switch (options.sends ?? SESSION_SEND_OUTCOME.ACCEPTED) {
-          case SESSION_SEND_OUTCOME.ACCEPTED:
-            deliveries += 1;
+        if (options.sends === SESSION_SEND_OUTCOME.RETIRED) return { outcome: options.sends };
 
-            return {
-              outcome: SESSION_SEND_OUTCOME.ACCEPTED,
-              sessionId,
-              deliveryId: `delivery-${deliveries}`,
-            };
-          case SESSION_SEND_OUTCOME.NOT_READY:
-            return { outcome: SESSION_SEND_OUTCOME.NOT_READY };
-          case SESSION_SEND_OUTCOME.RETIRED:
-            return { outcome: SESSION_SEND_OUTCOME.RETIRED };
-          case SESSION_SEND_OUTCOME.FAILED:
-            return { outcome: SESSION_SEND_OUTCOME.FAILED, status: 500 };
-        }
+        deliveries += 1;
+
+        return {
+          outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+          sessionId,
+          deliveryId: `delivery-${deliveries}`,
+        };
       }),
     cancel: (sessionId, runtimeTurnId) =>
-      Effect.suspend(() => {
+      Effect.sync(() => {
         canceled.push([sessionId, runtimeTurnId]);
         canceledAs.push(authorization);
 
-        if (canceled.length >= (options.cancelsTogether ?? 0)) together.openUnsafe();
-
-        return Effect.as(
-          Effect.andThen(together.await, options.canceling ?? Effect.void),
-          options.cancels === false
-            ? { outcome: SESSION_CANCEL_OUTCOME.FAILED, status: 403 }
-            : { outcome: SESSION_CANCEL_OUTCOME.ACCEPTED },
-        );
+        return { outcome: SESSION_CANCEL_OUTCOME.ACCEPTED };
       }),
     reset: (sessionId) =>
-      Effect.flatMap(options.resetSees ?? Effect.succeed(true), (saw) =>
-        Effect.sync(() => {
-          reset.push(sessionId);
-          resetAs.push(authorization);
-          resetSaw.push(saw);
+      Effect.sync(() => {
+        reset.push(sessionId);
+        resetAs.push(authorization);
 
-          return { outcome: SESSION_RESET_OUTCOME.RESET };
-        }),
-      ),
+        return { outcome: SESSION_RESET_OUTCOME.RESET };
+      }),
   });
 
-  return { agentSessions, opened, sent, canceled, canceledAs, reset, resetAs, resetSaw, answered };
+  return { agentSessions, opened, sent, canceled, canceledAs, reset, resetAs, answered };
 }
 
 const NO_KEYS: HostedEnvironmentValues = {
@@ -443,7 +406,6 @@ export const standing = (
   agentSessions: ReturnType<typeof fakeAgentSessions>,
   summaryModel: SummaryModelOf = () => Effect.succeed(undefined),
   sessionSandboxes: SandboxDeleteReach["sessionSandboxes"] = sessionSandboxesLayer,
-  titleModel: InboxTitleModelOf = () => Effect.succeed(undefined),
   afterResponse: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
   slack?: SlackWebApi,
 ) =>
@@ -496,7 +458,7 @@ export const standing = (
       workspaces: yield* fakeWorkspaceSeams,
       summaryModel,
       sessionSandboxes,
-      titleModel,
+      titleModel: () => Effect.succeed(undefined),
       keepAwake: keepAwakeDetached,
     };
 
@@ -657,14 +619,11 @@ export function request(
     wait?: string;
     before?: string;
     parts?: string;
-    archived?: string | undefined;
     attachment?: string;
     picture?: string;
     src?: string;
     number?: string;
-    messageId?: string;
     cookie?: string;
-    accept?: string;
     fetchMode?: string;
   } = {},
 ): Request {
@@ -676,8 +635,6 @@ export function request(
   );
 
   if (init.id !== undefined && !named) url.searchParams.set("id", init.id);
-
-  if (init.archived !== undefined) url.searchParams.set("archived", init.archived);
 
   if (init.after !== undefined) url.searchParams.set("after", init.after);
 
@@ -696,13 +653,9 @@ export function request(
   if (init.src !== undefined) url.searchParams.set("src", init.src);
 
   if (init.number !== undefined) url.searchParams.set("number", init.number);
-
-  if (init.messageId !== undefined) url.searchParams.set("messageId", init.messageId);
   const headers = new Headers();
 
   if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
-
-  if (init.accept !== undefined) headers.set("accept", init.accept);
 
   if (init.fetchMode !== undefined) headers.set("sec-fetch-mode", init.fetchMode);
 
@@ -742,7 +695,6 @@ export const openTask = (
     readonly otherToken?: string | null;
     readonly summaryModel?: SummaryModelOf;
     readonly sessionSandboxes?: SandboxDeleteReach["sessionSandboxes"];
-    readonly titleModel?: InboxTitleModelOf;
     readonly afterResponse?: Layer.Layer<AfterResponse>;
     readonly slack?: SlackWebApi;
   } = {},
@@ -781,7 +733,6 @@ export const openTask = (
       agentSessions,
       options.summaryModel,
       options.sessionSandboxes,
-      options.titleModel,
       options.afterResponse,
       options.slack,
     );
@@ -952,8 +903,6 @@ export const startedAgent = (
 
     return { agent, target: { userId: owner, conversationId: stored.value.conversationId } };
   });
-
-export const startedAgentOf = startedAgent;
 
 export function startAs(
   bearer: string | undefined,

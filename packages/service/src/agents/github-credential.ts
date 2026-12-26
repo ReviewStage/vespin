@@ -64,7 +64,7 @@ export const GITHUB_SETUP_MODE = {
 
 type GitHubSetupMode = (typeof GITHUB_SETUP_MODE)[keyof typeof GITHUB_SETUP_MODE];
 
-export const GH_LOGIN_FAILED_EXIT = 3;
+const GH_LOGIN_FAILED_EXIT = 3;
 
 const HELPER_KEY = `credential.https://${GITHUB_HOST}.helper`;
 
@@ -116,7 +116,7 @@ export interface BoxHelper {
   readonly token: Redacted.Redacted<string>;
 }
 
-export interface GitHubCredentialSetup {
+interface GitHubCredentialSetup {
   readonly files: readonly GitHubCredentialFile[];
   readonly mode: GitHubSetupMode;
 }

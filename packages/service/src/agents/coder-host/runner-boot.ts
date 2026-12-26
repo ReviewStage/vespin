@@ -139,9 +139,6 @@ export const openedPlace = (
   layout: MachineLayout,
   first: RunnerMessage | undefined,
   paid: PaidLaunch,
-  queuedFirst?: OpenedLine,
-  sandboxOpened: Effect.Effect<void> = Effect.void,
-  path?: LaunchPath,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -194,7 +191,7 @@ export const openedPlace = (
                   first,
                   paid,
                   resumedSessionOf(ctx, agent, layout, ctx.harness.sessionsInPlace !== true),
-                  queuedFirst,
+                  undefined,
                   credentials,
                 ),
               ),
@@ -204,12 +201,7 @@ export const openedPlace = (
         },
         (opened, [skills, made]) =>
           Effect.andThen(
-            Effect.andThen(
-              Effect.logInfo(
-                `A ${HARNESS_SPEC[ctx.harness.harness].name} launch opened its sandbox`,
-              ),
-              sandboxOpened,
-            ),
+            Effect.logInfo(`A ${HARNESS_SPEC[ctx.harness.harness].name} launch opened its sandbox`),
             Effect.flatMap(
               Effect.flatMap(made, (ready) =>
                 noteFolded(ctx, agent, sessionId, ready, opened.sourceMissed),
@@ -221,7 +213,6 @@ export const openedPlace = (
                   {
                     name: opened.name,
                     running: opened.place,
-                    session: sessionId,
                     booted: opened.booted,
                   },
                   layout,
@@ -229,7 +220,7 @@ export const openedPlace = (
                   ready,
                   opened.finishCheckout,
                   Effect.succeed(opened.booted === true ? [] : skills),
-                  path ?? opened.path,
+                  opened.path,
                 ),
             ).pipe(Effect.tapError(() => discardedWhereAgentGone(ctx, agent, sessionId))),
           ).pipe(Effect.annotateLogs(runningLogId(opened.place.running))),
@@ -300,7 +291,6 @@ export const relaunched = <PE, PR>(
           {
             name: running.name,
             running,
-            session: sessionId,
             runnerDigests: place.runnerDigests,
           },
           layout,

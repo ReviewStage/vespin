@@ -57,7 +57,6 @@ import { type StartReach, startRequestedAgent } from "../agents/coder-host/start
 import { summaryOf } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { SandboxDeleteReach } from "../agents/session-sandboxes.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -190,14 +189,13 @@ const startedAgentOn = (
   const { task } = stored;
 
   return startRequestedAgent(
-    routedSessions<TypedTurn>(db.userId),
+    routedSessions(db.userId),
     db.userId,
     { taskId: task.id },
     agent,
     undefined,
     reached,
     stored,
-    undefined,
     manager,
   ).pipe(
     Effect.flatMap((started) =>

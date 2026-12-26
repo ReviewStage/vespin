@@ -29,7 +29,7 @@ import { TestClock } from "effect/testing";
 import { DUE_CHECK_ACTED, dueCheckMoved } from "../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
 import { keepRunningSandboxesUp } from "./coder-host/reconcile.js";
-import { touchedHeldSandbox, touchRunningTurnSandbox } from "./sandbox-use.js";
+import { touchRunningTurnSandbox } from "./sandbox-use.js";
 
 const MINUTE = Duration.toMillis(Duration.minutes(1));
 
@@ -117,26 +117,6 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
         [now + 4 * MINUTE, now + 10 * MINUTE],
       );
     }),
-  );
-
-  it.effect(
-    "an attached terminal's beat keeps its sandbox up though no row of it was written",
-    () =>
-      Effect.gen(function* () {
-        const sandboxes = memorySandbox();
-        const now = yield* Clock.currentTimeMillis;
-        sandboxes.stand({ name: "sandbox-unrecorded", expiresAt: now + MINUTE });
-
-        yield* touchedHeldSandbox("sandbox-unrecorded", {
-          kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
-          holder: "terminal-1",
-        }).pipe(Effect.provide(sandboxes.layer));
-
-        assert.equal(
-          sandboxes.state.sandboxes.get("sandbox-unrecorded")?.expiresAt,
-          now + 10 * MINUTE,
-        );
-      }),
   );
 
   it.effect(

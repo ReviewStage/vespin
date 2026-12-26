@@ -39,8 +39,6 @@ const classic = (tail: string) => `ghp_${"0".repeat(32)}${tail}`;
 const TOKEN = {
   GOOD: classic("good"),
   REFUSED: classic("rfsd"),
-  NO_REPO: classic("nrpo"),
-  OTHER: classic("othr"),
   FINE_GRAINED: `github_pat_${"0".repeat(30)}fine`,
 } as const;
 
@@ -50,25 +48,15 @@ const ENVIRONMENT: HostedEnvironmentValues = {
 };
 
 function github(token: string): Response {
-  const user = (id: number, scopes: string) =>
-    new Response(JSON.stringify({ id, login: `login-${id}` }), {
-      headers: {
-        "content-type": "application/json",
-        "x-oauth-scopes": scopes,
-        "github-authentication-token-expiration": EXPIRES,
-      },
-    });
+  if (token !== TOKEN.GOOD) return jsonResponse({}, HTTP_STATUS.UNAUTHORIZED);
 
-  switch (token) {
-    case TOKEN.GOOD:
-      return user(GITHUB_ID, "repo, workflow");
-    case TOKEN.NO_REPO:
-      return user(GITHUB_ID, "read:user");
-    case TOKEN.OTHER:
-      return user(GITHUB_ID + 1, "repo");
-    default:
-      return jsonResponse({}, HTTP_STATUS.UNAUTHORIZED);
-  }
+  return new Response(JSON.stringify({ id: GITHUB_ID, login: `login-${GITHUB_ID}` }), {
+    headers: {
+      "content-type": "application/json",
+      "x-oauth-scopes": "repo, workflow",
+      "github-authentication-token-expiration": EXPIRES,
+    },
+  });
 }
 
 function tokenRequest(
@@ -89,11 +77,7 @@ function tokenRequest(
 const openMembers = Effect.gen(function* () {
   const db = yield* Database;
   const owner = `user-${randomUUID()}`;
-
-  for (const id of [owner]) {
-    yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-  }
-
+  yield* db.insert(user).values({ id: owner, name: "Test User", email: `${owner}@app.test` });
   yield* db.insert(account).values({
     id: randomUUID(),
     accountId: String(GITHUB_ID),

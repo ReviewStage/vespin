@@ -11,7 +11,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
+import type { AgentSessions } from "../sessions/agent-sessions.js";
 import type { WorkCause } from "./from-message.js";
 import { introduceMadeManager } from "./manager-intro.js";
 import { type RequestedStart, type StartServices, startAgent } from "./start.js";
@@ -19,7 +19,7 @@ import { summaryOf } from "./stop.js";
 
 export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,

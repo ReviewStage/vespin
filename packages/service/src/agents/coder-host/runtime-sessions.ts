@@ -32,8 +32,6 @@ import {
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
   type SessionMessage,
-  type SessionTurn,
-  type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
 import { HANDOVER_REFUSAL } from "./bounds.js";
@@ -70,8 +68,7 @@ export type TurnHandover = (typeof TURN_HANDOVER)[keyof typeof TURN_HANDOVER];
 
 export const HALT_BEARER = { KEEP: "keep" } as const;
 
-export interface NativeSessions<Turn extends SessionTurn = SessionTurn>
-  extends AgentSessions<Turn> {
+export interface NativeSessions extends AgentSessions {
   readonly retune: (sessionId: string, conversationId: string) => Effect.Effect<RunnerChoice>;
   readonly answer: (
     sessionId: string,
@@ -90,16 +87,16 @@ export interface NativeSessions<Turn extends SessionTurn = SessionTurn>
   readonly warm: (sessionId: string, conversationId: string) => Effect.Effect<void>;
   readonly retry: (
     sessionId: string,
-    message: SessionMessage<Turn>,
+    message: SessionMessage,
     replayed?: boolean,
-  ) => ReturnType<AgentSessions<Turn>["send"]>;
+  ) => ReturnType<AgentSessions["send"]>;
 }
 
 export interface NativeAgentSessionsService {
   readonly sessions: (
     runtime: NativeRuntime,
     account: string,
-  ) => Option.Option<Effect.Effect<NativeSessions<SessionTurn>>>;
+  ) => Option.Option<Effect.Effect<NativeSessions>>;
 }
 
 export class NativeAgentSessions extends Context.Service<
@@ -132,35 +129,31 @@ const ENDED_ROUTE = { ended: true } as const;
 
 type Route = { readonly runtime: NativeRuntime; readonly starter: string } | typeof ENDED_ROUTE;
 
-export const routedSessions = <Turn extends SessionTurn>(
+export const routedSessions = (
   account: string,
-): Effect.Effect<AgentSessions<Turn>, never, DatabaseServices> =>
-  Effect.map(sessionsRouter, (route) => route<Turn>(account));
+): Effect.Effect<AgentSessions, never, DatabaseServices> =>
+  Effect.map(sessionsRouter, (route) => route(account));
 
 export type QueueSessions = (
   account: string,
-) => Effect.Effect<
-  AgentSessions<TypedTurn>,
-  HostedRefusal,
-  HttpClient.HttpClient | DatabaseServices
->;
+) => Effect.Effect<AgentSessions, HostedRefusal, HttpClient.HttpClient | DatabaseServices>;
 
-export type SessionsRouter = <Turn extends SessionTurn>(account: string) => AgentSessions<Turn>;
+export type SessionsRouter = (account: string) => AgentSessions;
 
 export const sessionsRouter: Effect.Effect<SessionsRouter, never, DatabaseServices> = Effect.gen(
   function* () {
     const store = yield* Effect.context<DatabaseServices>();
     const native = yield* Effect.serviceOption(NativeAgentSessions);
 
-    return <Turn extends SessionTurn>(account: string) => routed<Turn>(account, store, native);
+    return (account: string) => routed(account, store, native);
   },
 );
 
-function routed<Turn extends SessionTurn>(
+function routed(
   account: string,
   store: Context.Context<DatabaseServices>,
   native: Option.Option<NativeAgentSessionsService>,
-): AgentSessions<Turn> {
+): AgentSessions {
   const routeOf = (conversationId: string) =>
     Effect.gen(function* () {
       const agent = yield* readAgentHeaderOfConversation(account, conversationId);
@@ -200,7 +193,7 @@ function routed<Turn extends SessionTurn>(
       Effect.provideContext(store),
     );
 
-  const sessions: AgentSessions<Turn> = {
+  const sessions: AgentSessions = {
     boot: (conversationId, attempt) =>
       Effect.gen(function* () {
         const read = yield* routeOrUnread(conversationId);
@@ -471,7 +464,6 @@ function refusedWith(failure: TurnFailure, failureDetail: string): LineRefused {
 }
 
 export function refusedLineEnd(failed: {
-  readonly status: number;
   readonly runtimeRefusal?: RuntimeRefusal | undefined;
   readonly planRefusal?: PlanRefusal | undefined;
   readonly keyRefusal?: KeyRefusal | undefined;

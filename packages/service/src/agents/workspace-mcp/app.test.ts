@@ -163,7 +163,7 @@ const standingOver = (
 
     const web = HttpRouter.toWebHandler(
       workspaceMcpApp({
-        sandbox: () => ({ files: sandbox }),
+        sandbox: () => sandbox,
         browser,
         agentSandbox,
         desktop,

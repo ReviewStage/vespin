@@ -13,7 +13,6 @@ import { agentMember } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { recordedSandboxName } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
-import type { RepositoryCredential } from "./github-credential.js";
 import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import {
   COPY_HELD,
@@ -209,12 +208,6 @@ const copiesNeverStarted = (agentId: string, userId: string, sessionId: string) 
     ),
   );
 
-const credentialsKept = (
-  { api, place }: { readonly api: SandboxService; readonly place: SandboxRunning },
-  run: string,
-  credentials: readonly RepositoryCredential[],
-) => copyCredentialsWritten(api, place, run, credentials);
-
 const mintedFor = (workspaceId: string, repositories: readonly ConnectedRepository[]) =>
   Effect.map(credentialsOf(workspaceId, repositories), ({ reached, unreached }) => ({
     credentials: reached.map(({ token }) => ({
@@ -375,7 +368,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   yield* copiesStarted(api, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
     Effect.onError(() =>
       Effect.andThen(
-        credentialsKept(opened, run, []).pipe(
+        copyCredentialsWritten(opened.api, opened.place, run, []).pipe(
           Effect.catch((failure) =>
             Effect.logWarning(
               `an agent's unstarted repository copy kept its credentials: ${failure._tag}`,
@@ -431,7 +424,8 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
 
   const renewed = minted !== undefined && minted.unreached.length === 0;
 
-  if (renewed) yield* credentialsKept(opened, copy.run, minted.credentials);
+  if (renewed)
+    yield* copyCredentialsWritten(opened.api, opened.place, copy.run, minted.credentials);
 
   const progress = yield* copyProgress(api, place, copy.run);
   const recorded = new Set(copy.recorded);
@@ -508,7 +502,7 @@ const copyCredentialsCleared = (copy: AgentCopy) =>
     const opened = yield* runningSandbox(copy.sessionId);
 
     if (opened !== undefined && opened.place.running === copy.running) {
-      yield* credentialsKept(opened, copy.run, []);
+      yield* copyCredentialsWritten(opened.api, opened.place, copy.run, []);
     }
   });
 

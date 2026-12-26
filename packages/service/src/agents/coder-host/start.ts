@@ -104,7 +104,6 @@ import {
   type SandboxProviderKey,
   type SlackLineMetadata,
   START_LINE_BRIEF,
-  type SuggestedBy,
 } from "@repo/wire";
 import { Cause, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -155,7 +154,6 @@ import {
   type AgentSessions,
   RUNTIME_REFUSAL,
   SESSION_SEND_OUTCOME,
-  type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { handedFilesOf } from "../uploaded-files.js";
 import { connectedRepositories } from "../workspace-drive.js";
@@ -237,12 +235,10 @@ export type StartAsk = StartPlace & {
   readonly summaryModel?: SummaryModelOf | undefined;
   readonly serverWords?: string | undefined;
   readonly branch?: string | undefined;
-  readonly call?: boolean | undefined;
   readonly reached?: StartReach | undefined;
   readonly landed?: StoredTask | undefined;
   readonly runsOn?: AgentRunsOnRequest | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
-  readonly suggestedBy?: SuggestedBy | undefined;
   readonly byTool?: boolean | undefined;
   readonly forTeammate?: boolean | undefined;
 };
@@ -740,14 +736,11 @@ type Opening = { readonly sender: LineSender; readonly metadata: AwaitingLineMet
 
 function openingOf(
   agent: Agent,
-  ask: Pick<
-    StartAsk,
-    "automationId" | "automationOrigin" | "startedBy" | "carried" | "suggestedBy"
-  >,
+  ask: Pick<StartAsk, "automationId" | "automationOrigin" | "startedBy" | "carried">,
   brief: { readonly prompt: string | null },
   taken: TakeoverRules["startLine"],
 ): Opening {
-  const { automationId, automationOrigin, startedBy, carried, suggestedBy } = ask;
+  const { automationId, automationOrigin, startedBy, carried } = ask;
 
   if (automationOrigin !== undefined) {
     return {
@@ -774,7 +767,6 @@ function openingOf(
       ? {
           channel: MESSAGE_CHANNEL.START,
           brief: brief.prompt === null ? START_LINE_BRIEF.DESCRIPTION : START_LINE_BRIEF.PROMPT,
-          ...(suggestedBy === undefined ? undefined : { suggested_by: suggestedBy }),
         }
       : {
           channel: MESSAGE_CHANNEL.START,
@@ -1084,7 +1076,7 @@ const extrasReached = Effect.fnUntraced(function* (
 
 export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* (
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,
@@ -1452,7 +1444,7 @@ export const requestedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,
@@ -1462,7 +1454,6 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   summaryModel?: SummaryModelOf,
   reached?: StartReach,
   landed?: StoredTask,
-  suggestedBy?: SuggestedBy,
   startedFor?: Agent,
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
   const asked = request.note === "" ? undefined : request.note;
@@ -1495,7 +1486,6 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     },
     note,
     blank: request.blank,
-    call: request.call,
     runsOn: request.runsOn,
     branch: request.branch,
     title: request.title,
@@ -1503,7 +1493,6 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     summaryModel,
     reached,
     landed,
-    suggestedBy,
     startedFor,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 

@@ -40,6 +40,7 @@ import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { organization } from "@repo/database/schemas/auth";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
+import { runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
@@ -113,7 +114,6 @@ import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
 import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
-import { harnessTakesMode } from "./coder-host/permission-mode.js";
 import { agentPullRequestReach, repositoryPullRequestReach } from "./coder-host/published.js";
 import { productionSummaryModel, type SummaryModelOf } from "./coder-host/replay-summary.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
@@ -142,7 +142,6 @@ import {
   recordedTerminalOpened,
 } from "./sandbox-use.js";
 import type { SandboxDeleteReach } from "./session-sandboxes.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
@@ -565,7 +564,7 @@ const startProcedure = (deps: AgentsProcedureDeps) =>
     const taskId = yield* pathUuid(input.params.id);
 
     const started = yield* startRequestedAgent(
-      routedSessions<TypedTurn>(userId),
+      routedSessions(userId),
       userId,
       { taskId },
       input.body,
@@ -578,7 +577,7 @@ const startProcedure = (deps: AgentsProcedureDeps) =>
 const createManagerProcedure = handle(
   hostedOperations["agents.createManager"],
   function* ({ input, userId }) {
-    const started = yield* startManager(routedSessions<TypedTurn>(userId), userId, input);
+    const started = yield* startManager(routedSessions(userId), userId, input);
 
     yield* settleProposalAsk(userId, input.workspaceId, PROPOSAL_SETUP_KEY.MANAGER, input.proposal);
 
@@ -615,7 +614,7 @@ const startFromProcedure = (deps: AgentsProcedureDeps) =>
     const { agent: source } = yield* reachedAgentById(db, sourceId);
 
     const started = yield* startRequestedAgent(
-      routedSessions<TypedTurn>(userId),
+      routedSessions(userId),
       userId,
       placeOfAgent(source),
       input.body,
@@ -770,7 +769,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
         yield* hostedStoreOrUnavailable(nativeRouteOfReached(agent.conversationId)),
       );
 
-      if (!harnessTakesMode(route?.runtime, permissionMode)) {
+      if (!runtimeTakesMode(route?.runtime, permissionMode)) {
         return yield* Effect.fail(HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
       }
 
@@ -886,7 +885,7 @@ const turnChangesProcedure = handle(
 
 const changesProcedure = handle(hostedOperations["agents.changes"], function* ({ input, db }) {
   const { userId, agent } = yield* reachedAgentById(db, input.id);
-  const number = yield* pullRequestNumberOf(input.number === undefined ? [] : [input.number]);
+  const number = yield* pullRequestNumberOf(input.number);
   const pullRequest = yield* askedPullRequest(userId, agent, number);
 
   const [changes, otherPullRequests] = yield* Effect.all(
@@ -976,9 +975,10 @@ const terminalsProcedure = (deps: AgentsProcedureDeps) =>
 
 const openTerminalProcedure = (deps: AgentsProcedureDeps) =>
   handle(hostedOperations["agents.openTerminal"], function* ({ input, userId, db }) {
-    const { sessionId, agent, machine } = yield* reachedShellSession(db, input.params.id);
+    const { sessionId, agent } = yield* reachedShellSession(db, input.params.id);
 
-    if (machine !== AGENT_MACHINE.DEVICE) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+    if (agent.machine !== AGENT_MACHINE.DEVICE)
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
     const { title } = input.body;

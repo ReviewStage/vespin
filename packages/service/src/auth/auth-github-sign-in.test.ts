@@ -4,7 +4,7 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { Schema } from "effect";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import type { WireValue } from "../core.js";
-import { authDatabaseHooks, withAuthCounts } from "./auth-counts.js";
+import { authDatabaseHooks } from "./auth-counts.js";
 import { ACCOUNT_TOKEN_STORAGE, DISABLED_AUTH_PATHS, GITHUB_SIGN_IN } from "./auth-policy.js";
 
 const BASE_URL = "https://vespin.dev";
@@ -13,41 +13,20 @@ const APP_CLIENT_SECRET = "fixture-app-client-secret";
 const GITHUB_ACCOUNT_ID = "4242";
 const GITHUB_EMAIL = "octo@github.test";
 const NOW = new Date("2026-10-09T12:00:00.000Z");
-const HOUR_SECONDS = 60 * 60;
 
 const decodeStarted = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
 
-interface Grant {
-  readonly access_token: string;
-  readonly refresh_token?: string;
-  readonly expires_in?: number;
-  readonly refresh_token_expires_in?: number;
-  readonly scope: string;
-}
-
-const APP_GRANT = {
-  access_token: "ghu_app-token",
-  refresh_token: "ghr_app-refresh",
-  expires_in: 8 * HOUR_SECONDS,
-  refresh_token_expires_in: 180 * 24 * HOUR_SECONDS,
-  scope: "",
-} as const satisfies Grant;
-
-const exchanges: URLSearchParams[] = [];
-let grant: Grant = APP_GRANT;
+const GITHUB_TOKEN = "ghu_app-token";
 
 function json(body: WireValue): Response {
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 }
 
-async function fakeGitHub(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+async function fakeGitHub(input: string | URL | Request): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input);
 
   if (url.href === "https://github.com/login/oauth/access_token") {
-    const body = input instanceof Request ? await input.text() : String(init?.body ?? "");
-    exchanges.push(new URLSearchParams(body));
-
-    return json({ token_type: "bearer", ...grant });
+    return json({ token_type: "bearer", access_token: GITHUB_TOKEN, scope: "" });
   }
 
   if (url.href === "https://api.github.com/user") {
@@ -99,31 +78,23 @@ async function startSignIn(auth: Auth) {
   };
 }
 
-async function signInCounted(auth: Auth) {
+async function signIn(auth: Auth) {
   const { authorize, cookie } = await startSignIn(auth);
   const callback = new URL(`${BASE_URL}/api/auth/callback/github`);
   callback.searchParams.set("code", "github-code-under-test");
   callback.searchParams.set("state", authorize.searchParams.get("state") ?? "");
 
-  const { answer: landed, counts } = await withAuthCounts(() =>
-    auth.handler(new Request(callback, { headers: { cookie } })),
-  );
+  const landed = await auth.handler(new Request(callback, { headers: { cookie } }));
 
   assert.equal(landed.status, 302);
 
-  return { cookie: cookiesFrom(landed), counts };
-}
-
-async function signIn(auth: Auth) {
-  return (await signInCounted(auth)).cookie;
+  return cookiesFrom(landed);
 }
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   vi.stubGlobal("fetch", fakeGitHub);
-  exchanges.length = 0;
-  grant = APP_GRANT;
 });
 
 afterEach(() => {
@@ -145,6 +116,6 @@ test("the auth service hands no browser the GitHub token: the token endpoints ar
     );
 
     assert.equal(response.status, 404, path);
-    assert.equal((await response.text()).includes(APP_GRANT.access_token), false);
+    assert.equal((await response.text()).includes(GITHUB_TOKEN), false);
   }
 });
