@@ -522,15 +522,7 @@ function InboxReplyBody({
 }) {
   return (
     <>
-      {reply.stamp === undefined &&
-      reply.answered === undefined &&
-      reply.values === undefined ? null : (
-        <RowHost>
-          <HostedRoom width={width}>
-            <MessageAnswer message={reply} />
-          </HostedRoom>
-        </RowHost>
-      )}
+      <MessageAnswer message={reply} />
       <MessageMenu
         words={reply.words}
         at={at}
@@ -666,17 +658,13 @@ function ChannelSaid({
             const media = itemId === undefined ? undefined : drawing.chatAskMedia?.(itemId);
 
             const answered = (
-              <RowHost>
-                <HostedRoom width={width}>
-                  <MessageAnswer
-                    message={chatAnswerParts(
-                      item.answer,
-                      { repository: drawing.repository, openLink: drawing.onOpenLink },
-                      media?.doors,
-                    )}
-                  />
-                </HostedRoom>
-              </RowHost>
+              <MessageAnswer
+                message={chatAnswerParts(
+                  item.answer,
+                  { repository: drawing.repository, openLink: drawing.onOpenLink },
+                  media?.doors,
+                )}
+              />
             );
 
             return media?.scope === undefined ? answered : media.scope(answered);

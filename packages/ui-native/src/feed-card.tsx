@@ -109,7 +109,7 @@ import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
 import {
-  MessageAnswer,
+  HostedMessageAnswer,
   MessageBody,
   type ThreadDrawing,
   type ThreadMedia,
@@ -1090,7 +1090,7 @@ function FeedMessageRow({
     >
       {head ? writerHead : null}
       <HostedRoom width={room}>
-        <MessageAnswer
+        <HostedMessageAnswer
           message={{ stamp: message.stamp, answered: message.answered, values: message.values }}
         />
       </HostedRoom>

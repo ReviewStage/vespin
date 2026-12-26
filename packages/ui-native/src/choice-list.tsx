@@ -1,33 +1,32 @@
-import { Button, HStack, VStack } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
-import {
-  accessibilityAddTraits,
-  accessibilityLabel,
-  buttonStyle,
-  foregroundStyle,
-  frame,
-  padding,
-} from "@expo/ui/swift-ui/modifiers";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { linkLabels } from "@repo/features/mention-link";
-import { Pressable } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { AskRows, ROW_MARK, type RowMark, useAskRowPadding, useRowMarkWidth } from "./ask-card.js";
-import { RecommendedTag } from "./ask-recommended-tag.js";
-import { CHIP_SIZE } from "./button.js";
+import { NativeRecommendedTag } from "./ask-recommended-tag.js";
+import { AskRowList, useAskRowStyle } from "./ask-rows.js";
+import { ChoiceButtons } from "./choice-buttons.js";
 import { type ChoiceMedia, ChoiceMediaTiles } from "./choice-media.js";
-import { font } from "./font.js";
 import { BUZZ, buzz } from "./haptics.js";
-import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { markdownPlain } from "./markdown-model.js";
-import { OptionChips } from "./option-chips.js";
-import { PickedCheck } from "./picked-check.js";
+import { NativeText as Text } from "./native-text.js";
+import { NativePickedCheck } from "./picked-check.js";
+import { Press } from "./press.js";
 import { useSteppedBack } from "./stepped-back.js";
-import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { ROLE_SIZE } from "./tokens/type.js";
+
+const END_REACH = { top: ROW_INSET.VERTICAL, bottom: ROW_INSET.VERTICAL } as const;
+
+const styles = StyleSheet.create({
+  list: { gap: SPACE.S2 },
+  title: { fontSize: ROLE_SIZE.TIME, fontWeight: "500" },
+  choice: { gap: SPACE.S1 },
+  head: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.ROW },
+  words: { flex: 1 },
+  end: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.ROW },
+});
 
 export type Choice = {
   readonly label: string;
@@ -79,12 +78,6 @@ function fitsButton(choice: Choice, repository: string | null): boolean {
   );
 }
 
-function rowMarkOf(tagged: boolean, picked: boolean): RowMark {
-  if (tagged) return picked ? ROW_MARK.TAGGED_CHECK : ROW_MARK.TAG;
-
-  return picked ? ROW_MARK.CHECK : ROW_MARK.BARE;
-}
-
 function heardAs(choice: Choice, recommended: boolean): string {
   const detail = choice.detail === undefined ? undefined : linkLabels(choice.detail);
 
@@ -108,98 +101,63 @@ function ChoiceRow({
   readonly repository: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
 }) {
-  const rowPadding = useAskRowPadding();
+  const row = useAskRowStyle();
   const stacked = useAccessibilitySize();
   const stepped = useSteppedBack();
   const markSize = useScaledSize(MARK_SIZE.GLYPH);
-  const tag = recommended ? <RecommendedTag /> : null;
-  const endMark = useRowMarkWidth(rowMarkOf(recommended && !stacked, picked), markSize);
+  const tag = recommended ? <NativeRecommendedTag /> : null;
 
-  const heard = [
-    accessibilityLabel(heardAs(choice, recommended)),
-    ...(picked ? [accessibilityAddTraits(["isSelected"])] : []),
-  ];
+  const end = {
+    accessibilityLabel: heardAs(choice, recommended),
+    accessibilityState: { selected: picked },
+    style: [styles.end, { minWidth: markSize, minHeight: markSize }],
+  };
 
-  const end = (
+  const marks = (
     <>
       {stacked ? null : tag}
-      {picked ? <PickedCheck /> : null}
+      {picked ? <NativePickedCheck /> : null}
     </>
   );
 
-  const endPress =
-    onPress === undefined ? (
-      <HStack
-        spacing={GLYPH_GAP.ROW}
-        modifiers={[frame({ minWidth: markSize, minHeight: markSize }), endMark.measure, ...heard]}
-      >
-        {end}
-      </HStack>
-    ) : (
-      <Button onPress={onPress} modifiers={[buttonStyle("plain"), ...heard]}>
-        <HStack
-          spacing={GLYPH_GAP.ROW}
-          modifiers={[
-            frame({ minWidth: markSize, minHeight: markSize }),
-            endMark.measure,
-            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-          ]}
-        >
-          {end}
-        </HStack>
-      </Button>
-    );
-
-  const look = stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE;
-
   return (
-    <VStack
-      alignment="leading"
-      spacing={SPACE.S1}
-      modifiers={[
-        padding(rowPadding),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      ]}
-    >
-      <HStack spacing={GLYPH_GAP.ROW}>
-        <HostedRoomInset inset={rowPadding.horizontal * 2 + GLYPH_GAP.ROW + endMark.width}>
-          <HostedViews matchContents={{ vertical: true }}>
-            <Pressable accessible={false} onPress={onPress}>
-              <Markdown
-                words={choice.label}
-                look={look}
-                repository={repository}
-                onOpenLink={onOpenLink}
-              />
-            </Pressable>
-          </HostedViews>
-        </HostedRoomInset>
-        {endPress}
-      </HStack>
+    <View style={[styles.choice, row]}>
+      <View style={styles.head}>
+        <Pressable
+          accessible={false}
+          disabled={onPress === undefined}
+          onPress={onPress}
+          style={styles.words}
+        >
+          <Markdown
+            words={choice.label}
+            look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
+            repository={repository}
+            onOpenLink={onOpenLink}
+          />
+        </Pressable>
+        {onPress === undefined ? (
+          <View accessible {...end}>
+            {marks}
+          </View>
+        ) : (
+          <Press onPress={onPress} hitSlop={END_REACH} accessibilityRole="button" {...end}>
+            {marks}
+          </Press>
+        )}
+      </View>
       {choice.detail === undefined ? null : (
-        <HostedRoomInset inset={rowPadding.horizontal * 2}>
-          <HostedViews matchContents={{ vertical: true }}>
-            <Pressable accessible={false} onPress={onPress}>
-              <Markdown
-                words={choice.detail}
-                look={MARKDOWN_LOOK.LINE}
-                repository={repository}
-                onOpenLink={onOpenLink}
-              />
-            </Pressable>
-          </HostedViews>
-        </HostedRoomInset>
+        <Pressable accessible={false} disabled={onPress === undefined} onPress={onPress}>
+          <Markdown
+            words={choice.detail}
+            look={MARKDOWN_LOOK.LINE}
+            repository={repository}
+            onOpenLink={onOpenLink}
+          />
+        </Pressable>
       )}
       {stacked ? tag : null}
-    </VStack>
-  );
-}
-
-function ChoiceMediaBlock({ media }: { readonly media: readonly ChoiceMedia[] }) {
-  return (
-    <HostedViews matchContents={{ vertical: true }}>
-      <ChoiceMediaTiles media={media} />
-    </HostedViews>
+    </View>
   );
 }
 
@@ -233,20 +191,12 @@ export function ChoiceList(props: ChoiceListProps) {
         };
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
+    <View style={styles.list}>
       {title === undefined ? null : (
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
-            foregroundStyle(colors.TEXT_MUTED),
-          ]}
-        >
-          {title}
-        </Text>
+        <Text style={[styles.title, { color: colors.TEXT_MUTED }]}>{title}</Text>
       )}
       {buttons ? (
-        <OptionChips
-          size={CHIP_SIZE.BUTTON}
+        <ChoiceButtons
           options={choices.map((choice) => ({
             label: choice.label,
             recommended: recommended.includes(choice.label),
@@ -255,10 +205,10 @@ export function ChoiceList(props: ChoiceListProps) {
           }))}
         />
       ) : (
-        <AskRows marked={false} carded={onChange === undefined}>
+        <AskRowList marked={false} carded={onChange === undefined}>
           {[
             ...choices.map((choice) => (
-              <VStack key={choice.label} alignment="leading" spacing={0}>
+              <View key={choice.label}>
                 <ChoiceRow
                   choice={choice}
                   picked={picked.includes(choice.label)}
@@ -268,9 +218,9 @@ export function ChoiceList(props: ChoiceListProps) {
                   onOpenLink={onOpenLink}
                 />
                 {choice.media === undefined || choice.media.length === 0 ? null : (
-                  <ChoiceMediaBlock media={choice.media} />
+                  <ChoiceMediaTiles media={choice.media} />
                 )}
-              </VStack>
+              </View>
             )),
             ...(none === undefined
               ? []
@@ -293,8 +243,8 @@ export function ChoiceList(props: ChoiceListProps) {
                   />,
                 ]),
           ]}
-        </AskRows>
+        </AskRowList>
       )}
-    </VStack>
+    </View>
   );
 }
