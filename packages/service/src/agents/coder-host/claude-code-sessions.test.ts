@@ -56,7 +56,10 @@ import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
-import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
+import {
+  setInstallScript,
+  setRepositorySetup,
+} from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -107,6 +110,7 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
+import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   ImageNotReady,
   SANDBOX_LEASE_TTL,
@@ -1499,6 +1503,83 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           api.memory.state.sent.some((line) => line.includes(token)),
           false,
         );
+      }),
+  );
+
+  it.effect.each([
+    { repository: RELAY_FULL_NAME, listed: true, runs: [RELAY_FULL_NAME, "Acme/Api"] },
+    { repository: null, listed: true, runs: [RELAY_FULL_NAME, "Acme/Api"] },
+    { repository: RELAY_FULL_NAME, listed: false, runs: [RELAY_FULL_NAME] },
+  ])(
+    "an agent in $repository runs the setup of every repository its workspace connects, and of none it does not, and its own alone where GitHub lists none ($listed)",
+    ({ repository, listed, runs }) =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const relay = relayInstallation();
+
+        const installation = {
+          ...relay,
+          repositories: [...relay.repositories, { owner: "Acme", name: "Api" }],
+        };
+
+        const { agent, sessions } = yield* repositoryAgent(
+          api,
+          installation,
+          false,
+          savePlan,
+          Layer.succeed(AgentRepositoryCopies, {
+            inBackground: true,
+            started: () => Effect.succeed(true),
+          }),
+          api.sandboxLayer,
+          githubReaching([installation], undefined, {}, (sent) =>
+            !listed && new URL(sent.url).pathname === "/installation/repositories"
+              ? new Response("down", { status: 502 })
+              : undefined,
+          ),
+        );
+
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ repository, cwd: "/workspace" })
+            .where(eq(agentTable.id, agent.id)),
+        );
+
+        if (repository === null) {
+          yield* Database.use((db) =>
+            db.execute(sql`delete from agent_repository where agent_id = ${agent.id}`),
+          );
+        }
+
+        const managed = yield* workspaceDb(
+          agent.userId,
+          agent.organizationId,
+          WORKSPACE_ROLE.OWNER,
+        );
+
+        for (const name of [RELAY_FULL_NAME, "Acme/Api", "Acme/Gone"]) {
+          yield* setRepositorySetup(
+            managed,
+            name,
+            REPOSITORY_SCRIPT_KIND.SETUP,
+            `echo ${name}`,
+            new Date(0),
+          );
+        }
+
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Look around."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const scripts = api.memory.state.files
+          .filter(({ file }) => file.path.startsWith("/tmp/vespin-setup/setup-"))
+          .map(({ file }) => new TextDecoder().decode(file.contents));
+
+        const ran = [RELAY_FULL_NAME, "Acme/Api", "Acme/Gone"].filter((name) =>
+          scripts.some((script) => script.includes(`echo ${name}`)),
+        );
+
+        assert.deepEqual(ran, runs);
       }),
   );
 
@@ -3422,7 +3503,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a new repository agent with no seed, on a deployment that copies in the background, starts its runner without cloning and leaves its checkout and commit identity to that copy",
+    "a new repository agent with no seed, on a deployment that copies in the background, starts its runner without cloning, its commit identity on the whole sandbox, and leaves its checkout and that checkout's identity to that copy",
     () =>
       Effect.gen(function* () {
         const api = runnerSandboxApi();
@@ -3448,7 +3529,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         expect({
           cloned: api.runs.some(isClone),
-          identitySetNow: api.runs.some((run) => handsIdentity(run.env)),
+          identitySetAtBoot: api.runs
+            .filter((run) => handsIdentity(run.env))
+            .map((run) => run.args.some((arg) => arg.endsWith("/bootstrap.sh"))),
           identityAwaitsCheckout: api.commands.some(
             (command) =>
               handsIdentity(command.env) &&
@@ -3458,7 +3541,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           asked,
         }).toEqual({
           cloned: false,
-          identitySetNow: false,
+          identitySetAtBoot: [true],
           identityAwaitsCheckout: true,
           asked: [agent.id],
         });

@@ -1038,8 +1038,6 @@ const startingCwdOf = Effect.fnUntraced(function* (
 > {
   const { repository, startedFrom, workspaceId } = landing;
 
-  if (repository === null) return undefined;
-
   const inSandbox = runsInSandbox(placed);
 
   if (inSandbox && source !== undefined && startedFrom?.snapshot !== undefined) {
@@ -1055,7 +1053,9 @@ const startingCwdOf = Effect.fnUntraced(function* (
 
   const connected = yield* githubReachOrRefusal(connectedRepositories({ workspaceId, userId }));
 
-  return startingCwd(repository, connected.length, Option.getOrUndefined(macFolder));
+  if (!inSandbox && repository === null && connected.length === 0) return undefined;
+
+  return startingCwd(repository, connected, Option.getOrUndefined(macFolder));
 });
 
 const extrasReached = Effect.fnUntraced(function* (
@@ -1194,7 +1194,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     userId,
     where.asked,
     runtime.runtime,
-    landing.repository !== null,
+    landing.repository !== null || ask.kind !== AGENT_KIND.MANAGER,
   );
 
   if (!runsInSandbox(placed)) {

@@ -8,12 +8,7 @@ import {
   agentPlaceOf,
 } from "@repo/database/models/agent-place";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
-import {
-  type Agent,
-  hasRepository,
-  readAgent,
-  type WithRepository,
-} from "@repo/database/models/agent-store";
+import { type Agent, readAgent, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import {
   type DeviceAgentPin,
   deviceAgentLineQueuedAfter,
@@ -76,9 +71,15 @@ import { logWorkspaceReadFailure } from "../../github/github-refusal.js";
 import { heldUntil } from "../../http/held-read.js";
 import { SANDBOX_UPLOAD_SECONDS } from "../../storage/attachment-uploads.js";
 import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
-import { type CheckoutServices, launchCheckoutRead } from "../coder-host/checkout.js";
+import { CODER_REFUSAL } from "../coder-host/bounds.js";
+import {
+  CheckoutRefused,
+  type CheckoutServices,
+  launchCheckoutRead,
+} from "../coder-host/checkout.js";
+import { startsIn, workspaceRootOf } from "../repository-folder.js";
 import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
-import { connectedRepositories } from "../workspace-drive.js";
+import { connectedRepositories, workspaceFolderOf } from "../workspace-drive.js";
 import {
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
@@ -153,9 +154,9 @@ function macFolders(
     agent.id,
   );
 
-  if (agent.cwd === null || agent.repository === null) {
-    return { ...layout, cwd: layout.checkoutPath };
-  }
+  if (agent.cwd === null) return { ...layout, cwd: layout.checkoutPath };
+
+  if (agent.repository === null) return { ...layout, cwd: agent.cwd, checkoutPath: agent.cwd };
 
   return {
     ...layout,
@@ -314,7 +315,34 @@ const layoutOf = (
 const layoutOfPin = (ctx: DeviceMachineContext, pin: DeviceAgentPin) =>
   layoutOf(ctx, pin.userId, { ...pin, id: pin.agentId }, pinnedPlaceOf(pin));
 
-const besideRepositories = (agent: WithRepository<Agent>) =>
+const launchedRepository = (agent: Agent) =>
+  Effect.gen(function* () {
+    if (agent.repository !== null) return agent.repository;
+
+    if (!worksAcrossWorkspace(agent) || agent.cwd === null) return undefined;
+    const { cwd, userId, organizationId: workspaceId } = agent;
+
+    const connected = yield* connectedRepositories({ workspaceId, userId }).pipe(
+      Effect.tapError(logWorkspaceReadFailure),
+      Effect.mapError(() => new CheckoutRefused({ reason: CODER_REFUSAL.GITHUB_UNAVAILABLE })),
+    );
+
+    const names = connected.map(({ fullName }) => workspaceFolderOf(fullName)).toSorted();
+    const first = names.find((name) => startsIn(cwd, name)) ?? names[0];
+
+    return connected.find(({ fullName }) => workspaceFolderOf(fullName) === first)?.fullName;
+  });
+
+const launchedBranch = (agent: Agent, launched: string) =>
+  agent.repository !== null
+    ? Effect.succeed(agent.startBranch)
+    : Effect.map(
+        readAgentRepositories(agent.userId, agent.id),
+        (recorded) =>
+          recorded.find((each) => sameRepository(each.repository, launched))?.baseBranch ?? null,
+      );
+
+const besideRepositories = (agent: Agent, launched: string) =>
   Effect.gen(function* () {
     const { userId, organizationId: workspaceId } = agent;
 
@@ -324,7 +352,7 @@ const besideRepositories = (agent: WithRepository<Agent>) =>
     );
 
     return connected
-      .filter(({ fullName }) => !sameRepository(fullName, agent.repository))
+      .filter(({ fullName }) => !sameRepository(fullName, launched))
       .map(({ fullName }) => ({
         repository: fullName,
         branch:
@@ -617,30 +645,46 @@ const launchRunner = <A, E, R, EL, RL, ES = never, RS = never>(
     const read = Effect.gen(function* () {
       const agent = yield* stored(ctx, readAgent(pin.userId, pin.agentId));
 
-      if (Option.isNone(agent) || !hasRepository(agent.value))
-        return { agent, checkout: Exit.succeed(undefined), beside: [] };
+      const none = {
+        agent,
+        repository: undefined,
+        checkout: Exit.succeed(undefined),
+        beside: [],
+        startBranch: null,
+      };
+
+      if (Option.isNone(agent)) return none;
+      const launched = yield* Effect.exit(launchedRepository(agent.value));
+
+      if (Exit.isFailure(launched)) return { ...none, checkout: Exit.failCause(launched.cause) };
+      const repository = launched.value;
+
+      if (repository === undefined) return none;
       const target = { userId: pin.userId, conversationId: agent.value.conversationId };
       const keepsIdentity = yield* registered(ctx, pin, DEVICE_CAPABILITY.KEEPS_IDENTITY);
 
-      const [checkout, beside] = yield* Effect.all(
+      const [checkout, beside, startBranch] = yield* Effect.all(
         [
-          Effect.exit(launchCheckoutRead(target, agent.value, keepsIdentity)),
-          agent.value.cwd === null ? Effect.succeed([]) : besideRepositories(agent.value),
+          Effect.exit(launchCheckoutRead(target, agent.value, repository, keepsIdentity)),
+          agent.value.cwd === null
+            ? Effect.succeed([])
+            : besideRepositories(agent.value, repository),
+          stored(ctx, launchedBranch(agent.value, repository)),
         ],
         { concurrency: "unbounded" },
       );
 
-      return { agent, checkout, beside };
+      return { agent, repository, checkout, beside, startBranch };
     });
 
-    const [, ready, { agent, checkout, beside }, ring] = yield* Effect.all(
-      [launch.started ?? Effect.void, launch.ready, read, ctx.keyRing],
-      { concurrency: "unbounded" },
-    );
+    const [, ready, { agent, repository = null, checkout, beside, startBranch }, ring] =
+      yield* Effect.all([launch.started ?? Effect.void, launch.ready, read, ctx.keyRing], {
+        concurrency: "unbounded",
+      });
 
     if (Option.isNone(agent)) return yield* new LaunchRefused({ reason: "no agent" });
 
-    if (hasRepository(agent.value) && !(yield* signsInOwnGithub(ctx, pin))) {
+    if (repository !== null && !(yield* signsInOwnGithub(ctx, pin))) {
       yield* Effect.ignore(launch.abandon(ready));
 
       return yield* new LaunchRefused({ reason: "host predates its own github sign-in" });
@@ -660,10 +704,16 @@ const launchRunner = <A, E, R, EL, RL, ES = never, RS = never>(
         Redacted.make(encodeSecrets({ env: launch.env, stdin: lines ?? "" })),
       );
 
-      const { repository, startBranch } = agent.value;
+      const { cwd } = agent.value;
 
       const payload: DeviceAgentLaunchPayload = {
-        checkoutPath: layout.checkoutPath,
+        checkoutPath:
+          repository === null || cwd === null
+            ? layout.checkoutPath
+            : deviceAgentRepositoryPath(
+                workspaceRootOf(layout.checkoutPath, [repository]),
+                repository,
+              ),
         repository,
         startBranch,
         firstSequence: mark.firstSequence,
@@ -673,7 +723,7 @@ const launchRunner = <A, E, R, EL, RL, ES = never, RS = never>(
           defaultBranch: reads.defaultBranch,
         }),
         ...(repository !== null &&
-          agent.value.cwd !== null && {
+          cwd !== null && {
             workspace: {
               cwd: layout.cwd,
               repositories: [

@@ -13,7 +13,7 @@ import {
   pullRequestQueueStanding,
   type QueueStanding,
 } from "./pull-request-merging.js";
-import { agentMember, agentWorkspace } from "./workspace-repository.js";
+import { agentWorkspace, repositoryMember } from "./workspace-repository.js";
 
 const UNQUEUED_PULL_REQUEST = {
   RECHECK_AFTER: Duration.minutes(3),
@@ -79,7 +79,9 @@ const agentWriteToken = (pull: UnqueuedPullRequest, agent: Agent) =>
     if (Option.isNone(workspace)) return Option.none();
     const app = yield* GitHubApp;
 
-    return yield* app.repositoryWriteToken(workspace.value, pull.repository, agentMember(agent));
+    const member = yield* repositoryMember(agent, pull.repository);
+
+    return yield* app.repositoryWriteToken(workspace.value, pull.repository, member);
   });
 
 const enqueuedIfLeft = (pull: UnqueuedPullRequest) =>

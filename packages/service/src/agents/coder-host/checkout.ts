@@ -36,7 +36,8 @@ import {
 import { installationsOfWorkspace } from "../../github/github-installations.js";
 import { GITHUB_API_FAILURE_TAGS } from "../../github/github-refusal.js";
 import {
-  agentMember,
+  memberTokenRepositories,
+  repositoryMember,
   agentWorkspace as workspaceOfAgent,
 } from "../../github/workspace-repository.js";
 import {
@@ -110,7 +111,7 @@ export const agentRequesters = (agent: Agent) =>
 
 export const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(function* (
   agent: Agent,
-  repository: string,
+  repository: string | null,
 ): Effect.fn.Return<AgentAuthor, StoreFailure, CheckoutServices> {
   if (agent.githubAccess === GITHUB_ACCESS.TOKEN) return AGENT_AUTHOR.TOKEN;
   const { author, background } = yield* agentRequesters(agent);
@@ -120,10 +121,13 @@ export const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(funct
   if (appAuthors(yield* commitAuthorOf(author))) return AGENT_AUTHOR.APP_CHOSEN;
   const app = yield* GitHubApp;
 
-  return yield* app.userPusher(author, repository).pipe(
-    Effect.map((pusher) =>
-      Option.isSome(pusher) ? AGENT_AUTHOR.DEVELOPER : AGENT_AUTHOR.APP_NO_PUSH,
-    ),
+  const pushes =
+    repository === null
+      ? Effect.as(app.userToken(author), true)
+      : Effect.map(app.userPusher(author, repository), Option.isSome);
+
+  return yield* pushes.pipe(
+    Effect.map((may) => (may ? AGENT_AUTHOR.DEVELOPER : AGENT_AUTHOR.APP_NO_PUSH)),
     Effect.catchTag("GitHubSignInRequired", () => Effect.succeed(AGENT_AUTHOR.APP_UNLINKED)),
     Effect.catchTag(GITHUB_API_FAILURE_TAGS, (failure) =>
       Effect.succeed(
@@ -138,10 +142,12 @@ export const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(funct
 
 const agentAuthor = /* @__PURE__ */ Effect.fn("web/agentAuthor")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
+  agent: Agent,
 ): Effect.fn.Return<AgentAuthor, StoreFailure, CheckoutServices> {
   if (agent.author !== null) return agent.author;
   const read = yield* readAuthor(agent, agent.repository);
+
+  if (!hasRepository(agent)) return read;
   const settled = yield* settleAgentAuthor(target.userId, agent.id, read);
 
   return Option.getOrElse(settled, () => read);
@@ -182,7 +188,7 @@ const memberTrailer = Effect.fnUntraced(function* (userId: string) {
 
 const coAuthorOf = /* @__PURE__ */ Effect.fn("web/agentCoAuthorOf")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
+  agent: Agent,
   author: AgentAuthor,
   requester: string,
   choice: CommitAuthor,
@@ -227,7 +233,7 @@ const coRequesterTrailers = (target: ConversationTarget, coRequesters: readonly 
 
 export const agentAuthorship = /* @__PURE__ */ Effect.fn("web/agentAuthorship")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
+  agent: Agent,
 ): Effect.fn.Return<CommitAuthorship, never, CheckoutServices> {
   const unread = (what: string) => (failure: { readonly _tag: string }) =>
     Effect.logWarning(
@@ -285,17 +291,17 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
 
     if (asked === null) return yield* new CheckoutRefused({ reason: CODER_REFUSAL.NO_REPOSITORY });
 
-    const ownMember = sameRepository(asked, agent.repository) ? agentMember(agent) : undefined;
-
     const reached = yield* Effect.gen(function* () {
       const workspace = yield* agentWorkspace(target, agent);
 
       if (Option.isNone(workspace)) return Option.none();
 
+      const member = yield* repositoryMember(agent, asked);
+
       const mint =
         level === GIT_CREDENTIAL_ACCESS.READ ? app.repositoryReadToken : app.repositoryWriteToken;
 
-      return yield* mint(workspace.value, asked, ownMember);
+      return yield* mint(workspace.value, asked, member);
     }).pipe(Effect.mapError(refusedBy));
 
     if (Option.isNone(reached))
@@ -375,6 +381,20 @@ export const agentGitHubCredential = /* @__PURE__ */ Effect.fn("web/agentGitHubC
   },
 );
 
+export const proxiedGitHubCredential = /* @__PURE__ */ Effect.fn("web/proxiedGitHubCredential")(
+  function* (
+    target: ConversationTarget,
+    agent: Agent,
+    repository: string,
+  ): Effect.fn.Return<RepositoryCredential | undefined, CheckoutRefused, CheckoutServices> {
+    const member = yield* repositoryMember(agent, repository).pipe(Effect.mapError(refusedBy));
+
+    return member === undefined
+      ? yield* agentGitHubCredential(target, agent, GIT_CREDENTIAL_ACCESS.WRITE, repository)
+      : repositoryCredentialOf(yield* agentRepositoryToken(target, agent, repository));
+  },
+);
+
 export const agentGitHubCredentials = /* @__PURE__ */ Effect.fn("web/agentGitHubCredentials")(
   function* (
     agent: Agent,
@@ -416,9 +436,9 @@ export const agentGitHubCredentials = /* @__PURE__ */ Effect.fn("web/agentGitHub
 
 const commitIdentity = /* @__PURE__ */ Effect.fn("web/agentCommitIdentity")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
+  agent: Agent,
   author: AgentAuthor,
-  minted: MintedRepository,
+  minted: Pick<MintedRepository, "bearer" | "access">,
 ): Effect.fn.Return<CheckoutIdentity, CheckoutRefused, CheckoutServices> {
   const app = yield* GitHubApp;
 
@@ -429,13 +449,21 @@ const commitIdentity = /* @__PURE__ */ Effect.fn("web/agentCommitIdentity")(func
   if (author === AGENT_AUTHOR.DEVELOPER) {
     const pusher = yield* Effect.option(
       Effect.flatMap(agentRequesters(agent), (requesters) =>
-        app.userPusher(requesters.author, agent.repository),
+        hasRepository(agent)
+          ? Effect.map(
+              app.userPusher(requesters.author, agent.repository),
+              Option.map(({ user }) => user),
+            )
+          : Effect.map(
+              Effect.flatMap(app.userToken(requesters.author), app.tokenUser),
+              Option.some,
+            ),
       ),
     );
 
     const developer = Option.flatten(pusher);
 
-    if (Option.isSome(developer)) return identityOf(developer.value.user);
+    if (Option.isSome(developer)) return identityOf(developer.value);
     yield* Effect.logWarning(
       `The requester of conversation ${target.conversationId} no longer pushes to its repository; its commits are the App's`,
     );
@@ -448,8 +476,8 @@ const commitIdentity = /* @__PURE__ */ Effect.fn("web/agentCommitIdentity")(func
 
 const identityOn = (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
-  minted: MintedRepository,
+  agent: Agent,
+  minted: Pick<MintedRepository, "bearer" | "access">,
 ) =>
   Effect.flatMap(agentAuthor(target, agent), (author) =>
     commitIdentity(target, agent, author, minted),
@@ -592,6 +620,40 @@ export const agentCheckoutPlan = /* @__PURE__ */ Effect.fn("web/agentCheckoutPla
   };
 });
 
+export const workspaceCheckoutPlan = /* @__PURE__ */ Effect.fn("web/workspaceCheckoutPlan")(
+  function* (
+    target: ConversationTarget,
+    agent: Agent,
+  ): Effect.fn.Return<AgentCheckoutPlan | undefined, never, CheckoutServices> {
+    const app = yield* GitHubApp;
+
+    return yield* Effect.gen(function* () {
+      const minted = yield* app.workspaceReadToken(agent.organizationId);
+
+      if (Option.isSome(minted)) {
+        const { bearer } = minted.value;
+        const access = { kind: GITHUB_ACCESS.APP } as const;
+
+        return { identity: yield* identityOn(target, agent, { bearer, access }) };
+      }
+
+      const [onToken] = yield* memberTokenRepositories(agent);
+
+      if (onToken === undefined) return undefined;
+      const held = yield* agentRepositoryToken(target, agent, onToken, GIT_CREDENTIAL_ACCESS.READ);
+
+      return { identity: yield* identityOn(target, agent, held) };
+    }).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`an agent launched without its commit identity: ${failure._tag}`),
+          undefined,
+        ),
+      ),
+    );
+  },
+);
+
 export interface LaunchCheckoutRead {
   readonly identity: CheckoutIdentity;
   readonly defaultBranch: string;
@@ -599,14 +661,15 @@ export interface LaunchCheckoutRead {
 
 export const launchCheckoutRead = /* @__PURE__ */ Effect.fn("web/launchCheckoutRead")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
+  agent: Agent,
+  repository: string,
   keepsIdentity: boolean,
 ): Effect.fn.Return<
   LaunchCheckoutRead | undefined,
   CheckoutRefused | StoreFailure,
   CheckoutServices
 > {
-  const read = Effect.flatMap(agentRepositoryToken(target, agent), (minted) =>
+  const read = Effect.flatMap(agentRepositoryToken(target, agent, repository), (minted) =>
     Effect.map(identityOn(target, agent, minted), (identity) => ({
       identity,
       defaultBranch: minted.defaultBranch,

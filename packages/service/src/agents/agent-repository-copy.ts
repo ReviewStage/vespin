@@ -5,7 +5,9 @@ import {
 } from "@repo/database/models/agent-sandbox-holds";
 import { type Agent, hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { Sandbox, type SandboxRunning, type SandboxService, UP_STATUSES } from "@repo/sandbox";
+import { sameRepository } from "@repo/wire";
 import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { agentMember } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
@@ -31,6 +33,7 @@ import { copyFailedMarkOf, ownFolderOf } from "./repository-folder.js";
 import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { sessionPlacedSandbox } from "./sandbox-placement.js";
 import { touchAgentSandbox } from "./sandbox-use.js";
+import { savedSetups } from "./worked-repositories.js";
 import {
   type ConnectedRepository,
   connectedRepositories,
@@ -97,6 +100,10 @@ function landingFolderOf(copy: RepositoryCopy): string {
   return `${SANDBOX_PATH.WORKSPACE}/${copy.checkout?.into ?? copy.folder}`;
 }
 
+function folderPathOf(fullName: string): string {
+  return `${SANDBOX_PATH.WORKSPACE}/${workspaceFolderOf(fullName)}`;
+}
+
 interface AgentCopyRepository extends RepositoryCopy {
   readonly fullName: string;
   readonly member: string | undefined;
@@ -156,12 +163,26 @@ const extrasMissing = (
   userId: string,
   agent: Agent,
   held: { readonly folders: ReadonlySet<string> },
+  connected?: readonly ConnectedRepository[],
 ) =>
-  Effect.map(readAgentRepositories(userId, agent.id), (repositories) =>
-    besideOwn(agent.repository, repositories)
-      .map((each) => workspaceFolderOf(each.repository))
-      .filter((folder) => !held.folders.has(folder)),
-  );
+  Effect.gen(function* () {
+    const recorded = yield* readAgentRepositories(userId, agent.id);
+
+    const setUp = agent.kind === AGENT_KIND.MANAGER ? [] : yield* savedSetups(agent);
+
+    const beside = [
+      ...besideOwn(agent.repository, recorded),
+      ...setUp.filter(
+        ({ repository }) =>
+          !sameRepository(repository, agent.repository) &&
+          (connected?.some((each) => sameRepository(each.fullName, repository)) ?? true),
+      ),
+    ];
+
+    const folders = beside.map((each) => workspaceFolderOf(each.repository));
+
+    return [...new Set(folders)].filter((folder) => !held.folders.has(folder));
+  });
 
 const copiesNeverStarted = (agentId: string, userId: string, sessionId: string) =>
   Effect.gen(function* () {
@@ -177,7 +198,7 @@ const copiesNeverStarted = (agentId: string, userId: string, sessionId: string) 
       opened.api,
       opened.place,
       [
-        ...(held.checkoutAwaited ? [checkoutFolder] : []),
+        ...(held.checkoutAwaited && hasRepository(agent.value) ? [checkoutFolder] : []),
         ...extras.map((folder) => `${SANDBOX_PATH.WORKSPACE}/${folder}`),
       ],
       "the copy could not be started",
@@ -254,12 +275,18 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   );
 
   const checkout = hasRepository(agent.value) ? agent.value : undefined;
-  const own = checkout === undefined ? undefined : workspaceFolderOf(checkout.repository);
+  const inPlace = wanted.find((each) => folderPathOf(each.fullName) === checkoutFolder);
 
-  const ownEntry =
-    checkout !== undefined && runsInCloudSandbox(checkout) && held.checkoutAwaited
-      ? { fullName: checkout.repository, member: agentMember(checkout) }
-      : undefined;
+  const ownEntry = !held.checkoutAwaited
+    ? undefined
+    : checkout === undefined
+      ? inPlace
+      : runsInCloudSandbox(checkout)
+        ? { fullName: checkout.repository, member: agentMember(checkout) }
+        : undefined;
+
+  const ownName = checkout?.repository ?? ownEntry?.fullName;
+  const own = ownName === undefined ? undefined : workspaceFolderOf(ownName);
 
   const ownCopied = ownEntry === undefined ? [] : [ownEntry];
 
@@ -292,7 +319,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     const folder = workspaceFolderOf(token.repository.fullName);
     const { defaultBranch } = token.repository;
 
-    const into = each === ownEntry ? checkout : undefined;
+    const isOwn = each === ownEntry;
 
     return {
       folder,
@@ -300,12 +327,12 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
       branch: baseBranches.get(workspaceFolderOf(each.fullName)) ?? defaultBranch,
       fullName: each.fullName,
       member: each.member,
-      ...(into === undefined
+      ...(!isOwn
         ? undefined
         : {
             checkout: {
               into: inWorkspace(checkoutFolder),
-              recordedAs: into.repository,
+              recordedAs: each.fullName,
               fallback: defaultBranch,
             },
           }),
@@ -331,7 +358,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   }
 
   const copying = new Set(copies.map((each) => each.folder));
-  const extras = yield* extrasMissing(userId, agent.value, held);
+  const extras = yield* extrasMissing(userId, agent.value, held, wanted);
 
   yield* copiesFailedMarked(
     api,

@@ -30,7 +30,6 @@ import {
   pullRequestAuthorOf,
 } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
-import { sameRepository } from "@repo/wire";
 import { Clock, Data, Duration, Effect, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
@@ -55,7 +54,7 @@ import {
   pullRequestByNumber,
   pullRequestOfBranch,
 } from "../../github/pull-requests.js";
-import { agentMember, agentWorkspace } from "../../github/workspace-repository.js";
+import { agentWorkspace, repositoryMember } from "../../github/workspace-repository.js";
 import { CODER } from "./bounds.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./from-message.js";
 
@@ -167,14 +166,11 @@ export const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(func
 ): Effect.fn.Return<GitHubRepositoryToken, PublishedReadFailure, PublishedServices> {
   const workspace = yield* agentWorkspace(userId, agent);
   const app = yield* GitHubApp;
+  const member = yield* repositoryMember(agent, repository);
 
   const reached = Option.isNone(workspace)
     ? Option.none()
-    : yield* app.repositoryPullRequestToken(
-        workspace.value,
-        repository,
-        sameRepository(repository, agent.repository) ? agentMember(agent) : undefined,
-      );
+    : yield* app.repositoryPullRequestToken(workspace.value, repository, member);
 
   if (Option.isNone(reached)) {
     return yield* new RepositoryNotReachable({ repository });
@@ -183,11 +179,8 @@ export const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(func
   return reached.value;
 });
 
-export const agentPullRequestReach = (
-  userId: string,
-  agent: WithRepository<Agent>,
-  repository: string = agent.repository,
-) => repositoryPullRequestReach(userId, agent, repository);
+export const agentPullRequestReach = (userId: string, agent: WithRepository<Agent>) =>
+  repositoryPullRequestReach(userId, agent, agent.repository);
 
 const publishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,

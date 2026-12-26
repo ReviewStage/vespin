@@ -7,11 +7,23 @@ import { workspaceFolderOf } from "./workspace-drive.js";
 const { CHECKOUT, CHECKOUT_FAILED, COPIES_FAILED, WORKSPACE } = REPOSITORY_SANDBOX_CONTRACT.PATH;
 
 export function startingCwd(
-  repository: string,
-  workspaceRepositories: number,
+  repository: string | null,
+  connected: readonly { readonly fullName: string }[],
   root: string = WORKSPACE,
 ): string {
-  return workspaceRepositories > 1 ? root : `${root}/${workspaceFolderOf(repository)}`;
+  const only = repository ?? connected[0]?.fullName;
+
+  return only === undefined || connected.length > 1 ? root : `${root}/${workspaceFolderOf(only)}`;
+}
+
+export function startsIn(cwd: string, repository: string): boolean {
+  return cwd.endsWith(`/${workspaceFolderOf(repository)}`);
+}
+
+export function workspaceRootOf(cwd: string, repositories: readonly string[]): string {
+  const own = repositories.find((each) => startsIn(cwd, each));
+
+  return own === undefined ? cwd : cwd.slice(0, -`/${own}`.length);
 }
 
 export function agentCwdOf(agent: Pick<AgentFolders, "cwd">): string {

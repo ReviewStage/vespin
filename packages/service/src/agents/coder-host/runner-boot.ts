@@ -2,16 +2,13 @@ import { LAUNCH_PATH, type LaunchPath } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import { type Agent, hasRepository, readAgent } from "@repo/database/models/agent-store";
-import {
-  readInstallScript,
-  readRepositorySetup,
-} from "@repo/database/models/workspace-sandbox-script-store";
+import { readInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
-import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxFile } from "@repo/sandbox";
+import { sameRepository } from "@repo/wire";
 import { Deferred, Effect, Option } from "effect";
 import type { HostedEnvironment } from "../../environment.js";
 import {
@@ -20,11 +17,14 @@ import {
   type SERVER_HANDOFF_PATH,
 } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
+import { copiesInBackground } from "../agent-repository-copy.js";
 import type { MachineLayout, ResumedPlace, SandboxSetup } from "../machine/agent-machine.js";
 import { takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { repositoryFolderOf } from "../repository-folder.js";
 import { agentPlacedSandbox } from "../sandbox-placement.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
+import { savedSetups } from "../worked-repositories.js";
+import { connectedRepositories } from "../workspace-drive.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { runningLogId } from "./agent-log.js";
 import { agentRepositoryRead, type CheckoutServices } from "./checkout.js";
@@ -38,28 +38,46 @@ import { nativeSkills } from "./skills.js";
 
 const repositorySetupsOf = (userId: string, agent: Agent) =>
   Effect.gen(function* () {
-    const repositories = yield* readAgentRepositories(userId, agent.id);
+    const { organizationId: workspaceId } = agent;
 
-    const setups = yield* Effect.forEach(
-      repositories,
-      ({ repository }) =>
-        Effect.map(
-          readRepositorySetup(agent.organizationId, repository, REPOSITORY_SCRIPT_KIND.SETUP),
-          Option.map(({ script }) => ({
-            repository,
-            folder: repositoryFolderOf(agent, repository),
-            script,
-          })),
-        ),
+    const [recorded, copied, saved] = yield* Effect.all(
+      [readAgentRepositories(userId, agent.id), copiesInBackground, savedSetups(agent)],
       { concurrency: "unbounded" },
     );
 
-    return setups.flatMap(Option.toArray);
+    const connected = copied
+      ? yield* connectedRepositories({ workspaceId, userId: agent.userId }).pipe(
+          Effect.catch((failure) =>
+            Effect.as(
+              Effect.logWarning(
+                `an agent's boot runs its own repositories' setup alone: ${failure._tag}`,
+              ),
+              [],
+            ),
+          ),
+        )
+      : [];
+
+    const own = recorded.map(({ repository }) => repository);
+
+    const others = connected
+      .map(({ fullName }) => fullName)
+      .filter((fullName) => !own.some((each) => sameRepository(each, fullName)));
+
+    return [...own, ...others].flatMap((repository) =>
+      saved
+        .filter((setup) => sameRepository(setup.repository, repository))
+        .map(({ script }) => ({
+          repository,
+          folder: repositoryFolderOf(agent, repository),
+          script,
+        })),
+    );
   });
 
 function sandboxSetupOf(userId: string, agent: Agent, machine: AgentMachineKind) {
   return Effect.gen(function* () {
-    if (!takesWorkspaceSetup(agent, machine) || agent.repository === null) return undefined;
+    if (!takesWorkspaceSetup(agent, machine) || agent.kind === AGENT_KIND.MANAGER) return undefined;
 
     const [install, repositories] = yield* Effect.all(
       [readInstallScript(agent.organizationId), repositorySetupsOf(userId, agent)],
@@ -84,7 +102,7 @@ function sandboxSetupOf(userId: string, agent: Agent, machine: AgentMachineKind)
 }
 
 const cloudSetupOf = (userId: string, agent: Agent, machine: AgentMachineKind) =>
-  Effect.map(Effect.context<DatabaseServices | HostedEnvironment>(), (services) =>
+  Effect.map(Effect.context<CheckoutServices | HostedEnvironment>(), (services) =>
     Effect.provideContext(sandboxSetupOf(userId, agent, machine), services),
   );
 
