@@ -34,3 +34,21 @@ tags: [settings]
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - assertVisible: "Paste a Claude token"
+- scrollUntilVisible:
+    element: "Add a Gemini API key"
+- tapOn: "Add a Gemini API key"
+- waitForAnimationToEnd
+- assertVisible: "Gemini API key"
+- takeScreenshot: settings-agent-key-gemini
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Add a Grok Build API key"
+- takeScreenshot: settings-agent-keys-every-provider
+- tapOn: "Add a Grok Build API key"
+- waitForAnimationToEnd
+- assertVisible: "Grok Build API key"
+- takeScreenshot: settings-agent-key-grok-build
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- assertVisible: "Add a Grok Build API key"

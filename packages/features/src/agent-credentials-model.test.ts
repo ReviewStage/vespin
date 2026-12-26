@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { credentialsLine, keyLineWords } from "./agent-credentials-model.js";
-import { PROVIDER_KEY_PROVIDER, PROVIDER_KEY_STATUS } from "./provider-key-wire.js";
+import {
+  credentialsLine,
+  HARNESSES_DRAWN,
+  keepsPlan,
+  keyLineWords,
+  PLAN_DISCONNECT_WORDS,
+} from "./agent-credentials-model.js";
+import { PLAN_NAME, PROVIDER_KEY_PROVIDER, PROVIDER_KEY_STATUS } from "./provider-key-wire.js";
 
 const plan = (id: string, addedAt: number, email?: string) => ({
   id,
@@ -51,5 +57,13 @@ describe("keyLineWords", () => {
         0,
       ),
     ).toBe("Paid Grok Build plan required");
+  });
+});
+
+describe("PLAN_DISCONNECT_WORDS", () => {
+  it("names the provider's own plan when its disconnect fails", () => {
+    for (const provider of HARNESSES_DRAWN.filter(keepsPlan)) {
+      expect(PLAN_DISCONNECT_WORDS[provider].failed).toContain(PLAN_NAME[provider]);
+    }
   });
 });
