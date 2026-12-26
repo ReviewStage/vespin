@@ -25,6 +25,7 @@ import {
 } from "./agent-approval.js";
 import { AGENT_BOUNDS } from "./agent-bounds.js";
 import { agentStartRequestSchema, MAXIMUM_START_BODY_BYTES } from "./agent-start.js";
+import { AGENT_STATUS } from "./agent-status.js";
 import {
   AGENT_LIST_KIND,
   AGENT_LIST_QUERY,
@@ -229,8 +230,7 @@ export const agentOperations = [
     expose: {
       agentTool: {
         name: "list_agents",
-        description:
-          "List the agents of your workspace, on any task and started by any member, yourself left out: each with its id, title, model and effort, status (starting, running, completed, failed, cancelled; completed means idle between turns, an agent never sent a message included) and why where it failed, its branch, one line of what it last did, its task and whether that is yours, whether it is archived, whether it is private (isPrivate: a private Manager or an agent on its tasks, which only that Manager's members see), and a Manager's face. The agents that matter to you come first: the agent that started you and the agents you started, then those on your task, then the rest, the newest started first, at most 50 a page, with nextOffset where more stand. Failed covers a session that ended for good, which no message reaches again: tell the developer, or start a new agent to go on from its work. An agent still running long after its last activity may have lost its session; a message to it refused as ended for good settles it as failed.",
+        description: `List the agents of your workspace, on any task and started by any member, yourself left out: each with its id, title, model and effort, status (${Object.values(AGENT_STATUS).join(", ")}; completed means idle between turns, an agent never sent a message included) and why where it failed, its branch, one line of what it last did, its task and whether that is yours, whether it is archived, whether it is private (isPrivate: a private Manager or an agent on its tasks, which only that Manager's members see), and a Manager's face. The agents that matter to you come first: the agent that started you and the agents you started, then those on your task, then the rest, the newest started first, at most 50 a page, with nextOffset where more stand. Failed covers a session that ended for good, which no message reaches again: tell the developer, or start a new agent to go on from its work. An agent still running long after its last activity may have lost its session; a message to it refused as ended for good settles it as failed.`,
       },
     },
   }),
