@@ -66,11 +66,19 @@ function GuideIndex({ guides }: { readonly guides: readonly Guide[] }): React.JS
       lead={INDEX_DESCRIPTION}
       sections={PUBLIC_SECTIONS.RULED}
     >
-      {guides.map((guide) => (
-        <PublicSection key={guide.slug}>
-          <GuideEntry guide={guide} heading={TEXT_ELEMENT.H2} />
+      {guides.length === 0 ? (
+        <PublicSection>
+          <Text as={TEXT_ELEMENT.P} tone={TEXT_TONE.MUTED}>
+            No guides yet.
+          </Text>
         </PublicSection>
-      ))}
+      ) : (
+        guides.map((guide) => (
+          <PublicSection key={guide.slug}>
+            <GuideEntry guide={guide} heading={TEXT_ELEMENT.H2} />
+          </PublicSection>
+        ))
+      )}
     </PublicPage>
   );
 }
