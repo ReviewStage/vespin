@@ -4,8 +4,8 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  Card,
   ChannelMessage,
-  FeedCard,
   List,
   ListRow,
   NEW_ITEMS_TOWARD,
@@ -30,14 +30,15 @@ const PLACES = [
 
 const ADA_AVATAR = <Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />;
 
-function Card({ place }: { place: string }): React.JSX.Element {
+function ThreadCard({ place }: { place: string }): React.JSX.Element {
   return (
     <div data-place-key={place}>
-      <FeedCard place={place} onOpenPlace={() => {}}>
+      <Card>
+        <Text>{place}</Text>
         <ChannelMessage avatar={ADA_AVATAR} name="Ada Lovelace">
           <Text>Should this land before the release, or after it?</Text>
         </ChannelMessage>
-      </FeedCard>
+      </Card>
     </div>
   );
 }
@@ -60,7 +61,7 @@ function Feed(): React.JSX.Element {
         <div ref={scroller} className="catalog-new-above-scroller">
           <div className="catalog-new-above-cards">
             {places.map((place) => (
-              <Card key={place} place={place} />
+              <ThreadCard key={place} place={place} />
             ))}
           </div>
         </div>

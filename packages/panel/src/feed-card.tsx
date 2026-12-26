@@ -1,35 +1,35 @@
-import type { TaskStatus } from "@repo/features/task-wire";
-import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
-import { ICON_SIZE } from "../../icons/icon-size.js";
-import { TaskStatusMark } from "../../marks/task-marks.js";
-import { STATUS_TONE } from "../../status-tone.js";
-import { BUTTON_SIZE, IconButton } from "../button/button.js";
-import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import {
+  BUTTON_SIZE,
+  CARD_ELEMENT,
+  CARD_LOOK,
+  CARD_PADDING,
+  Card,
   DisclosureChevron,
-  pressOnBareGround,
+  type DropTargetHandlers,
+  GLYPH_INK,
+  GlyphSlot,
+  GROUND_PRESS_REACH,
+  GroundPress,
+  IconButton,
+  INLINE_REF_FIT,
+  INLINE_REF_LOOK,
+  InlineRef,
+  KeptShownWithin,
+  MetaReasonWords,
+  OneLine,
+  REMINDER_MARK_TONE,
+  ReminderMark,
+  Skeleton,
+  STATUS_TONE,
+  Tooltip,
   useDisclosureFound,
-} from "../disclosure/disclosure.js";
-import type { DropTargetHandlers } from "../drop-target/use-drop-target.js";
-import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
-import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
-import { KeptShownWithin } from "../kept-pane/kept-pane.js";
-import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
-import { MetaReasonWords } from "../meta-reason/meta-reason.js";
-import { OneLine } from "../one-line/one-line.js";
-import { Skeleton } from "../skeleton/skeleton.js";
-import { Tooltip } from "../tooltip/hint.js";
+} from "@repo/ui";
+import { ICON_SIZE } from "@repo/ui/icons";
+import { type ReactNode, type Ref, useState } from "react";
 
 export interface FeedCardReminder {
   readonly at?: number | undefined;
   readonly onRemove?: (() => void) | undefined;
-}
-
-export interface FeedCardStanding {
-  readonly status: TaskStatus;
-  readonly label: string;
-  readonly settled?: string | undefined;
 }
 
 export interface FeedCardFold {
@@ -39,22 +39,10 @@ export interface FeedCardFold {
 
 const NO_TOGGLE = (): void => undefined;
 
-export const FEED_CARD_FOLD_WORDS = {
+const FEED_CARD_FOLD_WORDS = {
   SHOW: "Show thread",
   HIDE: "Hide thread",
 } as const;
-
-export function StandingMark({ standing }: { standing: FeedCardStanding }): React.JSX.Element {
-  return (
-    <span
-      className="ui-feed-card-standing inline-grid size-ui-24 flex-none place-items-center [&>svg]:size-control-icon"
-      role="img"
-      aria-label={standing.label}
-    >
-      <TaskStatusMark status={standing.status} />
-    </span>
-  );
-}
 
 function FoldToggle({ fold }: { fold: FeedCardFold }): React.JSX.Element {
   const label = fold.open ? FEED_CARD_FOLD_WORDS.HIDE : FEED_CARD_FOLD_WORDS.SHOW;
@@ -72,25 +60,6 @@ function FoldToggle({ fold }: { fold: FeedCardFold }): React.JSX.Element {
       </Tooltip>
     </span>
   );
-}
-
-function foldPress(event: MouseEvent<HTMLElement>, toggle: () => void): void {
-  if (!pressOnBareGround(event)) return;
-
-  if (window.getSelection()?.isCollapsed === false) return;
-
-  event.stopPropagation();
-  toggle();
-}
-
-function cardPress(event: MouseEvent<HTMLElement>, onPress: () => void): void {
-  if (event.defaultPrevented) return;
-
-  if (!pressOnBareGround(event)) return;
-
-  if (window.getSelection()?.isCollapsed === false) return;
-
-  onPress();
 }
 
 export interface FeedCardDrop {
@@ -132,23 +101,20 @@ function FeedCardFrame({
       padding={CARD_PADDING.FLUSH}
       inert={inert}
     >
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the card's bare ground opens its subject for the pointer alone; controls inside hold the keyboard's. */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the card leaves to the control. */}
-      <div
+      <GroundPress
         className={`ui-feed-card relative isolate rounded-card ${washed ? "bg-attention-wash" : ""} ${onPress !== undefined && fold === undefined ? "cursor-press" : ""}`}
         aria-current={current ? "true" : undefined}
         data-folded={folded ? "true" : undefined}
-        onClick={onPress === undefined ? undefined : (event) => cardPress(event, onPress)}
+        onPress={onPress}
         {...(folded ? undefined : drop?.target)}
       >
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
-        <div
+        <GroundPress
           className={`ui-feed-card-head relative flex min-w-0 items-start gap-ui-8 px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card"} ${fold === undefined ? "" : "cursor-press"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
-          onClick={fold === undefined ? undefined : (event) => foldPress(event, fold.onToggle)}
+          reach={GROUND_PRESS_REACH.HELD}
+          onPress={fold?.onToggle}
         >
           {head}
-        </div>
+        </GroundPress>
         {drawn || kept ? (
           <div hidden={!drawn}>
             <div ref={body?.rest} className="ui-feed-card-rest">
@@ -165,7 +131,7 @@ function FeedCardFrame({
           />
         ) : null}
         {folded ? null : drop?.overlay}
-      </div>
+      </GroundPress>
     </Card>
   );
 }

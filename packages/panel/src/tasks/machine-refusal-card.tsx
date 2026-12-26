@@ -22,7 +22,6 @@ import {
   type ButtonSize,
   MacDownloadLink,
   NoticeCard,
-  SetupCard,
   STATUS_TONE,
 } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
@@ -40,6 +39,7 @@ import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import { machinesQuery, workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { SetupCard } from "../setup-card.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { OnMachine } from "./transcript-blocks.js";

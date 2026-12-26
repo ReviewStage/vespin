@@ -1,14 +1,15 @@
 import { untilText } from "@repo/features/time-format";
-import { cn } from "../../cn.js";
 import {
+  cn,
   PROGRESS_SIZE,
   PROGRESS_TONE,
   PROGRESS_WIDTH,
   Progress,
   type ProgressTone,
-} from "../progress/progress.js";
-import { TIME_LOOK, Time } from "../time/time.js";
-import { useMinute } from "../time/time-clock.js";
+  TIME_LOOK,
+  Time,
+  useMinute,
+} from "@repo/ui";
 
 export interface UsageMeterRow {
   readonly label: string;
@@ -130,5 +131,21 @@ export function UsageMeters({
       </div>
       {heard === undefined ? null : <span className="text-muted-foreground">{heard}</span>}
     </div>
+  );
+}
+
+export function SettingsRowUsage({
+  rows,
+  heard,
+  alignWith,
+}: {
+  rows: readonly UsageMeterRow[];
+  heard?: string | undefined;
+  alignWith?: readonly UsageMeterRow[] | undefined;
+}): React.JSX.Element {
+  return (
+    <span className="ui-settings-row-usage mt-ui-6 block">
+      <UsageMeters rows={rows} heard={heard} alignWith={alignWith} />
+    </span>
   );
 }

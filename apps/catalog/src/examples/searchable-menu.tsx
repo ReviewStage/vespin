@@ -18,6 +18,9 @@ import {
   type PopoverAlign,
   type PopoverSide,
   type PopoverWidth,
+  PROGRESS_SIZE,
+  PROGRESS_TONE,
+  Progress,
   ProviderMark,
   RectFloat,
   SEARCHABLE_MENU_LAYER,
@@ -26,18 +29,12 @@ import {
   Spinner,
   TEXT_LINK_LOOK,
   TextLink,
-  USAGE_METERS_WIDTH,
-  UsageMeters,
 } from "@repo/ui";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useEffect, useId, useRef, useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-const NOW = Date.now();
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
 
 const PLAN_LINE: MenuLastLine = {
   words: "Your Codex plan",
@@ -46,15 +43,7 @@ const PLAN_LINE: MenuLastLine = {
       Manage usage
     </TextLink>
   ),
-  below: (
-    <UsageMeters
-      width={USAGE_METERS_WIDTH.FILL}
-      rows={[
-        { label: "5-hour", usedPercent: 12, resetsAt: NOW + 4 * HOUR },
-        { label: "Weekly", usedPercent: 64, resetsAt: NOW + 5 * DAY },
-      ]}
-    />
-  ),
+  below: <Progress value={64} tone={PROGRESS_TONE.WORKING} size={PROGRESS_SIZE.THIN} />,
 };
 
 const REPOSITORIES: readonly MenuRow[] = [

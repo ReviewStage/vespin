@@ -27,7 +27,6 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   type DialogQuestion,
-  FeedCard,
   MetaReason,
   MetaReasonWords,
   STATUS_TONE,
@@ -50,6 +49,7 @@ import {
   useDraftWriter,
 } from "../composer-drafts.js";
 import { confirmFailure } from "../failure-report.js";
+import { FeedCard } from "../feed-card.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { useMessageActions } from "../tasks/chat-message-actions.js";

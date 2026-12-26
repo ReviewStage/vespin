@@ -102,7 +102,6 @@ import {
   SettingsRowMeter,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
-  SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
   Stack,
@@ -113,7 +112,6 @@ import {
   Text,
   TextField,
   Tooltip,
-  type UsageMeterRow,
   useConfirmDialog,
   useMenu,
   useMinute,
@@ -139,6 +137,7 @@ import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
+import { SettingsRowUsage, type UsageMeterRow } from "../usage-meters.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import {

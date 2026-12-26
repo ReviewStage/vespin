@@ -1,8 +1,6 @@
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import { Badge, MARK_PROVIDER, PROVIDER_MARK_SIZE, ProviderMark, TextLink } from "@repo/ui";
 import type { MouseEvent } from "react";
-import { MARK_PROVIDER, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
-import { Badge } from "../badge/badge.js";
-import { TextLink } from "../text-link/text-link.js";
 
 export function SlackThreadMark({
   href,
