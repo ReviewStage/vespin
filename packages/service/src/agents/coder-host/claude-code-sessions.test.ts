@@ -1659,6 +1659,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.deepEqual(yield* asked(), {
           outcome: SESSION_SEND_OUTCOME.FAILED,
+          provider: "anthropic",
           status: 422,
           runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED,
         });

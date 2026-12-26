@@ -792,6 +792,32 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
     return message;
   });
 
+const refusedTurnSettled = (
+  writer: StoreWriter,
+  turn: { readonly conversationId: string; readonly turnId: string },
+  refused: LineRefused["refused"] | undefined,
+) =>
+  Effect.gen(function* () {
+    const failureDetail = refused?.failureDetail ?? REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE;
+
+    const failure =
+      refused === undefined
+        ? TURN_FAILURE.SANDBOX
+        : refused.failure === TURN_FAILURE.PLAN_LIMIT
+          ? TURN_FAILURE.PLAN_LIMIT
+          : TURN_FAILURE.MODEL;
+
+    yield* Effect.logWarning(`a waiting turn was refused: ${failureDetail}`);
+    yield* settleRunnerLostTurns(
+      writer,
+      turn.conversationId,
+      yield* Clock.currentTimeMillis,
+      failureDetail,
+      new Set([turn.turnId]),
+      failure,
+    );
+  });
+
 export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function* (
   turn: {
     readonly userId: string;
@@ -826,6 +852,16 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   const message = yield* lostLineMessage(target, agent.value, first);
   const sessions = yield* reached.value;
   const sent = yield* sessions.retry(sessionId, message, replayed);
+
+  if (
+    sent.outcome === SESSION_SEND_OUTCOME.FAILED &&
+    (sent.planRefusal !== undefined || sent.keyRefusal !== undefined)
+  ) {
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* refusedTurnSettled(writer, turn, refusedLineEnd(sent)?.refused);
+
+    return false;
+  }
 
   if (sent.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return false;
 
@@ -862,32 +898,6 @@ export const handWaitedTurnsOn = (released: readonly WaitedTurn[]) =>
     { discard: true },
   );
 
-const refusedOnReturn = (
-  writer: StoreWriter,
-  turn: AwaitingRunner,
-  refused: LineRefused["refused"] | undefined,
-) =>
-  Effect.gen(function* () {
-    const failureDetail = refused?.failureDetail ?? REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE;
-
-    const failure =
-      refused === undefined
-        ? TURN_FAILURE.SANDBOX
-        : refused.failure === TURN_FAILURE.PLAN_LIMIT
-          ? TURN_FAILURE.PLAN_LIMIT
-          : TURN_FAILURE.MODEL;
-
-    yield* Effect.logWarning(`a returned device's waiting turn was refused: ${failureDetail}`);
-    yield* settleRunnerLostTurns(
-      writer,
-      turn.conversationId,
-      yield* Clock.currentTimeMillis,
-      failureDetail,
-      new Set([turn.turnId]),
-      failure,
-    );
-  });
-
 const waitingLinesHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
   sessionsFor: QueueSessions,
   turn: AwaitingRunner,
@@ -920,7 +930,7 @@ const waitingLinesHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
 
     if (index === 0) {
-      yield* refusedOnReturn(writer, turn, outcome.kept?.refused);
+      yield* refusedTurnSettled(writer, turn, outcome.kept?.refused);
 
       return false;
     }

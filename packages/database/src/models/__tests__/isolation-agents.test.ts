@@ -92,6 +92,7 @@ import {
   readVisibleAgentWorkspace,
   recordAgentNativeSession,
   recordAgentRunnerToken,
+  recordConversationRuntime,
   recordNativeHanded,
   taskNamesOf,
   updateAgentBranch,
@@ -733,7 +734,7 @@ it.layer(getTestDB())(
         );
 
         it.effect(
-          "an account outside the agent's workspace reads none of its routing and writes neither its session nor its bearer",
+          "an account outside the agent's workspace reads none of its routing and writes neither its session, its bearer, its runtime, nor its payer",
           () =>
             Effect.gen(function* () {
               const starter = yield* openAccount;
@@ -754,11 +755,18 @@ it.layer(getTestDB())(
               const read = yield* readAgentRouting(outsider, agent.id);
               const wroteSession = yield* recordAgentNativeSession(outsider, agent.id, "thread-2");
               const wroteToken = yield* recordAgentRunnerToken(outsider, agent.id, "digest-2");
+
+              const wroteRuntime = yield* recordConversationRuntime(
+                outsider,
+                agent.id,
+                CONVERSATION_RUNTIME.CLAUDE_CODE,
+              );
+
               const theirs = { userId: outsider, conversationId: agent.conversationId };
               yield* recordNativeHanded(theirs, { task: "task-key" });
 
               assert.ok(Option.isNone(read));
-              assert.deepEqual([wroteSession, wroteToken], [false, false]);
+              assert.deepEqual([wroteSession, wroteToken, wroteRuntime], [false, false, false]);
               assert.equal(yield* readNativeHanded(theirs), null);
               assert.deepEqual(yield* readNativeHanded(own), { spoken: true });
               assert.deepEqual(Option.getOrThrow(yield* readAgentRouting(starter, agent.id)), {
