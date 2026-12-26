@@ -39,6 +39,7 @@ import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
+import { managerEveryone } from "../schemas/manager-everyone.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { originLink } from "../schemas/origin.js";
@@ -113,7 +114,6 @@ export const taskSync = defineSyncTable(task, {
         task.userId,
         task.organizationId,
         task.managerAgentId,
-        task.visibility,
       ],
     },
   ],
@@ -173,6 +173,28 @@ export const managerMemberSync = defineSyncTable(managerMember, {
   log: LOG.EVERY,
 });
 
+export const managerEveryoneSync = defineSyncTable(managerEveryone, {
+  topics: [
+    { kind: TOPIC.AGENT, column: managerEveryone.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerEveryone.agentId,
+      topics: [
+        { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
+        { kind: TOPIC.WORKSPACE_AUTOMATIONS, column: agentTable.organizationId },
+      ],
+    },
+    {
+      through: task,
+      key: task.managerAgentId,
+      by: managerEveryone.agentId,
+      topics: [{ kind: TOPIC.TASK, column: task.id }],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
 export const agentSync = defineSyncTable(agentTable, {
   topics: [
     { kind: TOPIC.AGENT, column: agentTable.id },
@@ -196,7 +218,6 @@ export const agentSync = defineSyncTable(agentTable, {
         agentTable.taskId,
         agentTable.managerRole,
         agentTable.servesUserId,
-        agentTable.visibility,
       ],
     },
   ],
@@ -1049,6 +1070,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   managerChatPinSync,
   agentFollowerSync,
   managerMemberSync,
+  managerEveryoneSync,
   deviceAgentLineSync,
   deviceAgentRequestSync,
   sandboxRequestSync,

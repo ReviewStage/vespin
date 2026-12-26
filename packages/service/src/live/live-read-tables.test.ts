@@ -69,10 +69,6 @@ const UNWATCHED: readonly Unwatched[] = [
     because: "the read serves only an agent on no task, so its task's reach is never asked",
   },
   {
-    tables: ["manager_everyone"],
-    because: "a trigger writes it as its Manager's agent row changes, in the same transaction",
-  },
-  {
     tables: ["agent_repository"],
     because:
       "a trigger writes its first repository as the agent row changes, in the same transaction",
@@ -80,7 +76,7 @@ const UNWATCHED: readonly Unwatched[] = [
   {
     tables: ["agent"],
     reads: ["taskComments"],
-    because: "a Manager made private or public writes its tasks in the same transaction",
+    because: "a Manager made private or public writes manager_everyone, which wakes its tasks",
   },
   {
     tables: ["agent"],

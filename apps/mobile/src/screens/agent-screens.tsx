@@ -81,6 +81,7 @@ import {
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
+import type { StopAgentsWords } from "@repo/features/tasks-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
@@ -1380,9 +1381,8 @@ const AgentConversation = memo(function AgentConversation({
     });
 
   const [archiving, setArchiving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState<StopAgentsWords>();
   const [facePicking, setFacePicking] = useState(false);
-  const deleteQuestion = actions.deleteQuestion(title);
 
   const leave = () => {
     if (!navigation.isFocused()) return;
@@ -1808,18 +1808,18 @@ const AgentConversation = memo(function AgentConversation({
           onDismiss={() => setArchiving(false)}
         />
       ) : null}
-      {deleting ? (
+      {deleting !== undefined ? (
         <ConfirmAsk
-          title={deleteQuestion.title}
-          message={deleteQuestion.body}
-          act={deleteQuestion.verb}
+          title={deleting.title}
+          message={deleting.body}
+          act={deleting.verb}
           destructive
           presented
           onAct={() => {
-            setDeleting(false);
+            setDeleting(undefined);
             actions.remove(leave);
           }}
-          onDismiss={() => setDeleting(false)}
+          onDismiss={() => setDeleting(undefined)}
         />
       ) : null}
       <FaceSheet
@@ -2047,7 +2047,7 @@ const AgentConversation = memo(function AgentConversation({
                       label: MENU_WORDS.DELETE,
                       symbol: GLYPH.DELETE,
                       destructive: true,
-                      onPress: () => setDeleting(true),
+                      onPress: () => void actions.deleteQuestion(title).then(setDeleting),
                     },
                   ],
           },

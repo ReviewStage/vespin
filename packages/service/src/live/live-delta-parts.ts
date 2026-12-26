@@ -7,6 +7,7 @@ import {
   syncWindowOf,
 } from "@repo/database/models/sync-log";
 import { TOPIC } from "@repo/database/sync/notification";
+import { managerEveryoneSync } from "@repo/database/sync/tables";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
 import {
   LIVE_FIRST_PAGE,
@@ -266,7 +267,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           (row) =>
             row.reached &&
             whole.has(row.table) &&
-            row.topics.some(([kind, id]) => kind === TOPIC.ACCOUNT && accounts.has(id)),
+            (row.table === managerEveryoneSync.name ||
+              row.topics.some(([kind, id]) => kind === TOPIC.ACCOUNT && accounts.has(id))),
         ) || (yield* admissionLost(delta, params, window.rows));
 
       const because = wholeBecause({

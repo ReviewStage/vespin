@@ -1123,7 +1123,8 @@ export const DELETE_AGENT_TOOL = memberMcpTool({
     "Delete agent would: its transcript is deleted and its session ended, and nothing brings " +
     "it back. It stops nothing: an agent starting or running is refused, and " +
     `${MEMBER_MCP_TOOL.STOP_AGENT} stops it first. Its branch and pull request on ` +
-    "GitHub stay. A member's Chief of Staff is never deleted. Any member who can see an agent " +
+    "GitHub stay, and so do a Manager's tasks, which everyone in the workspace can then open, " +
+    "a private Manager's included. A member's Chief of Staff is never deleted. Any member who can see an agent " +
     "may delete it, as in the app. Delete only an " +
     "agent the member asked you to; to put one away and keep it, archive it with " +
     `${MEMBER_MCP_TOOL.UPDATE_AGENT}'s archived instead.`,
