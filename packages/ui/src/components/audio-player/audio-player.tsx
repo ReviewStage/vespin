@@ -1,5 +1,3 @@
-import { isAudioType } from "@repo/features/conversation-picture-wire";
-import { playheadText } from "@repo/features/time-format";
 import { useEffect, useId, useRef, useState } from "react";
 import { ExpandIcon, PauseIcon, PlayIcon } from "../../icons/lucide-glyphs.js";
 import { useMediaPlace } from "../../media-place.js";
@@ -19,9 +17,10 @@ import {
   setSpeed,
   toggleOf,
 } from "../media-controls/media-controls.js";
+import { playheadText } from "../media-controls/playhead-text.js";
 import { SLIDER_LENGTH, SLIDER_LOOK, Slider } from "../slider/slider.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { dataUrlBytes, dataUrlMediaType, useBlobUrl } from "../video-player/video-player.js";
+import { dataUrlBytes, useBlobUrl } from "../video-player/video-player.js";
 
 const AUDIO_LABEL = {
   CLIP: "Sound clip",
@@ -68,10 +67,6 @@ function keepWaveform(dataUrl: string, peaks: readonly number[]): void {
   const oldest = waveforms.keys().next().value;
 
   if (waveforms.size > WAVEFORMS_KEPT && oldest !== undefined) waveforms.delete(oldest);
-}
-
-export function isAudioDataUrl(dataUrl: string): boolean {
-  return isAudioType(dataUrlMediaType(dataUrl));
 }
 
 async function decodedWaveform(dataUrl: string): Promise<readonly number[]> {

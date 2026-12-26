@@ -113,13 +113,6 @@ import {
   useDisclosureState,
 } from "@repo/ui";
 import {
-  githubRedress,
-  INLINE_PICTURE,
-  inlinePictures,
-  pictureFor,
-  wholeRendering,
-} from "@repo/ui/github-html";
-import {
   AlarmClockCheckIcon,
   AlarmClockOffIcon,
   AppWindowMacIcon,
@@ -221,6 +214,13 @@ import {
 import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
+import {
+  githubRedress,
+  INLINE_PICTURE,
+  inlinePictures,
+  pictureFor,
+  wholeRendering,
+} from "../github-html.js";
 import { useThisMac } from "../machine-name.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";

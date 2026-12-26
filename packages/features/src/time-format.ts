@@ -326,6 +326,10 @@ export function formatDayTick(day: string): string {
   return UTC_DAY_TICK.format(new Date(`${day}T00:00:00.000Z`));
 }
 
+export function formatTooltipDay(day: string, partialDay: string | undefined): string {
+  return day === partialDay ? `${formatDayTick(day)} (so far today)` : formatDayTick(day);
+}
+
 export function formatDayHeading(day: string): string {
   return UTC_DAY_HEADING.format(new Date(`${day}T00:00:00.000Z`));
 }

@@ -1,5 +1,5 @@
-import { VERB } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
+import { TRY_AGAIN } from "../../action-words.js";
 import { AlertIcon, CheckIcon, RemoveIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
@@ -123,7 +123,7 @@ function ChipFace({
         ) : (
           <span className="ui-attachment-chip-retry inline-flex flex-none items-center gap-icon-gap-compact font-emphasis text-foreground [&>svg]:size-caption-glyph">
             <RetryIcon />
-            {VERB.TRY_AGAIN}
+            {TRY_AGAIN}
           </span>
         )}
       </>
@@ -250,7 +250,7 @@ export function AttachmentChip({
         <button
           type="button"
           className={`${FACE} ${FACE_PRESS}`}
-          aria-label={`${VERB.TRY_AGAIN}: ${name}`}
+          aria-label={`${TRY_AGAIN}: ${name}`}
           onClick={onRetry}
         >
           {face}

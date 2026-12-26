@@ -25,7 +25,6 @@ import {
   HoverCardRow,
   ProviderMark,
   RepositoryPicture,
-  Time,
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
@@ -44,6 +43,7 @@ import {
 import { useAutomation } from "../automation-directory.js";
 import { usePerson } from "../member-directory.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
+import { Time } from "../time.js";
 import { type ArchivedByReading, pullRequestNumberLabel } from "./agent-model.js";
 import { ModelLabel } from "./model-label.js";
 import { PullRequestMark } from "./pull-request-mark.js";

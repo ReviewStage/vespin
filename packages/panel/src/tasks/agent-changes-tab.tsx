@@ -16,6 +16,7 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
 import { REFRESH_FAILED_WORDS } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { shortcutKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
   Button,
@@ -1109,7 +1110,7 @@ function ViewedBox({
   return (
     <Tooltip
       label={viewed ? LIST_WORDS.UNMARK_VIEWED : LIST_WORDS.MARK_VIEWED}
-      chord={VIEWED_CHORD}
+      keys={shortcutKeys(VIEWED_CHORD)}
       fixedCopy
     >
       <span className="diff-list-viewed ml-auto flex flex-none items-center text-caption-inline text-muted-foreground">
@@ -1337,7 +1338,7 @@ function FoldAllButton({ list }: { list: ChangesList }): React.JSX.Element {
   const label = list.allCollapsed ? LIST_WORDS.EXPAND_ALL : LIST_WORDS.COLLAPSE_ALL;
 
   return (
-    <Tooltip label={label} chord={FOLD_CHORD.ALL}>
+    <Tooltip label={label} keys={shortcutKeys(FOLD_CHORD.ALL)}>
       <IconButton
         icon={
           list.allCollapsed ? (

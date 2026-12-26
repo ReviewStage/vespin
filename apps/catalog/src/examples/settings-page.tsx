@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BackButton,
   BUTTON_VARIANT,
@@ -34,7 +35,12 @@ function Page({ title, look }: { title: string; look?: ToolbarLook }): React.JSX
       look={look}
       lead={
         look === TOOLBAR_LOOK.PHONE ? (
-          <BackButton label="Settings" place="settings" onBack={() => undefined} />
+          <BackButton
+            label="Settings"
+            place="settings"
+            onBack={() => undefined}
+            keys={commandKeys(APP_COMMAND.BACK)}
+          />
         ) : undefined
       }
       actions={

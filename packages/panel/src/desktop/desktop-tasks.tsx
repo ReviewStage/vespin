@@ -30,7 +30,6 @@ import {
   Fill,
   NOT_FOUND_THING,
   NotFound,
-  PlaceholderScope,
   Skeleton,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
@@ -74,6 +73,7 @@ import { FindScope } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { useBackToOr } from "../places/narrow-backs.js";
 import { HERE } from "../places/pressed-address.js";
 import { useAutomationsDoor, useVersionHistoryDoor } from "../places/routed-doors.js";

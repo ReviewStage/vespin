@@ -196,7 +196,7 @@ function CodeCards(): React.JSX.Element {
         <SetupChangeCard
           glyph={<ScrollTextIcon />}
           title="Setup script"
-          chip={<SetupRepositoryChip repository="acme/relay" pictures={false} />}
+          chip={<SetupRepositoryChip repository="acme/relay" pictures={undefined} />}
           body={<SetupChangeBody>{SHORT}</SetupChangeBody>}
           copied={SHORT}
           onSettings={() => {}}

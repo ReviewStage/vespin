@@ -39,19 +39,19 @@ function Repositories(): React.JSX.Element {
                 key={repository ?? "none"}
                 repository={repository}
                 label={repository === null ? undefined : repositoryLabel(repository, VIEW)}
-                pictures={false}
+                pictures={undefined}
               />
             ))}
             <RepositoryName
               repository="acme/release-notifications-for-every-workspace"
-              pictures={false}
+              pictures={undefined}
             />
           </Stack>
         </div>
       </CatalogSection>
       <CatalogSection id="repository-glyphs" title="In a glyph's slot: picture, no repository">
         <Inline gap={GAP.CONTROL}>
-          <RepositoryPicture repository="acme/relay" pictures={false} />
+          <RepositoryPicture repository="acme/relay" pictures={undefined} />
           <NoRepositoryGlyph />
         </Inline>
       </CatalogSection>
@@ -60,8 +60,8 @@ function Repositories(): React.JSX.Element {
         title="A settings row's mark: picture, no repository"
       >
         <Inline gap={GAP.CONTROL}>
-          <RepositoryRowMark repository="acme/relay" pictures={false} />
-          <RepositoryRowMark repository={null} pictures={false} />
+          <RepositoryRowMark repository="acme/relay" pictures={undefined} />
+          <RepositoryRowMark repository={null} pictures={undefined} />
         </Inline>
       </CatalogSection>
       <CatalogSection id="repository-lines" title="A workspace's repositories, scrolling past six">
@@ -69,12 +69,12 @@ function Repositories(): React.JSX.Element {
           <RepositoryLines
             label="Repositories agents reach"
             repositories={REACHED}
-            pictures={false}
+            pictures={undefined}
           />
         </div>
       </CatalogSection>
       <CatalogSection id="repository-card" title="Card">
-        <RepositoryCard repository="acme/relay" pictures={false} />
+        <RepositoryCard repository="acme/relay" pictures={undefined} />
       </CatalogSection>
     </>
   );

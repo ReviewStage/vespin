@@ -21,7 +21,8 @@ import {
 } from "@repo/features/origin-trail-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { FACTS_LOOK, Fact, Facts, MessageQuoteCard, TIME_LOOK, Time, useMinute } from "@repo/ui";
+import { TIME_LOOK } from "@repo/features/time-look";
+import { FACTS_LOOK, Fact, Facts, MessageQuoteCard, useMinute } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import { useLiveQuery } from "@tanstack/react-db";
@@ -34,6 +35,7 @@ import {
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { usePersonDoor, usePreviewPerson } from "./message-author.js";
@@ -393,7 +395,7 @@ function OriginMessageCard({
           )
         }
         name={name}
-        at={message.createdAt}
+        time={<Time at={message.createdAt} look={TIME_LOOK.DAY} />}
         source={
           <>
             <Words>

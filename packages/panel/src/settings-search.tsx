@@ -31,10 +31,10 @@ import {
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
-  APP_SHORTCUTS,
   CHAPTERS_GROUP_TITLE,
   CHAPTERS_KEYS,
   CHAPTERS_SHORTCUTS,
+  commandKeys,
   FILES_CHANGED_GROUP_TITLE,
   FILES_CHANGED_KEYS_LISTED,
   FILES_CHANGED_SHORTCUTS,
@@ -51,7 +51,6 @@ import {
   type WritingShortcut,
 } from "@repo/settings/shortcuts";
 import {
-  commandKeyshortcuts,
   GAP,
   LAYOUT_ELEMENT,
   NAV_CURRENT,
@@ -577,8 +576,8 @@ export function SettingsSearchField({
         id={SETTINGS_SEARCH_INPUT_ID}
         label="Search settings"
         placeholder="Search"
-        keyShortcuts={find ? commandKeyshortcuts(APP_COMMAND.FIND) : undefined}
-        shortcut={find ? <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.FIND].chord} /> : undefined}
+        keyShortcuts={find ? commandKeys(APP_COMMAND.FIND).aria : undefined}
+        shortcut={find ? <Shortcut keys={commandKeys(APP_COMMAND.FIND)} /> : undefined}
         value={query}
         onChange={(next) => {
           setPlaced(false);

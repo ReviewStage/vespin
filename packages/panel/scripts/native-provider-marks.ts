@@ -9,9 +9,9 @@ import {
 } from "@repo/features/integration-wire";
 import { LINK_SITE_LIST, type LinkSite, linkSiteName } from "@repo/features/link-site";
 import { escapeHtmlText } from "@repo/features/text-escape";
+import { ProviderMark } from "@repo/ui";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ProviderMark } from "../src/marks/provider-mark.js";
 
 const OUT = fileURLToPath(new URL("../../ui-native/assets/provider-marks/", import.meta.url));
 
@@ -94,7 +94,7 @@ if (argv.includes("--check")) {
 
   if (drifted.length > 0) {
     console.error(
-      `error: the iOS app's integration and site marks no longer match @repo/ui's (${drifted.join(", ")}); run pnpm --dir packages/ui exec tsx scripts/native-provider-marks.ts`,
+      `error: the iOS app's integration and site marks no longer match @repo/ui's (${drifted.join(", ")}); run pnpm --dir packages/panel exec tsx --tsconfig ../../tsconfig.base.json scripts/native-provider-marks.ts`,
     );
     exit(1);
   }

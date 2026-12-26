@@ -1,5 +1,5 @@
-import type { CodeLines } from "@repo/features/tasks-view";
 import { Fragment, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import type { CodeLines } from "../../code-lines.js";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
 import { drawnLine } from "./code-card.js";

@@ -1,9 +1,9 @@
+import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/brand/markdown-alert";
 import { CHIP_REACH, type ChipReach, reachedChipName } from "@repo/features/chip-reach";
 import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
 import { dateDistance, dateWhole, readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
 import type { RecordingMark } from "@repo/features/recording-wire";

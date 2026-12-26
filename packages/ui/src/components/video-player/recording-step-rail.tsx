@@ -1,10 +1,3 @@
-import {
-  activeStepIndex,
-  groupRecordingMarks,
-  type IndexedRecordingStep,
-  recordingSteps,
-} from "@repo/features/recording-marks";
-import { playheadText } from "@repo/features/time-format";
 import { useMemo } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import {
@@ -24,13 +17,13 @@ import {
   ListRow,
 } from "../list-row/list-row.js";
 import { MARK_STRIP_LOOK, MarkStrip } from "../mark-strip/mark-strip.js";
+import { playheadText } from "../media-controls/playhead-text.js";
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import {
   chapterCommentCounts,
+  type IndexedRecordingStep,
   RECORDING_COMMENT_NOUN,
-  type RecordingMark,
-  type RecordingStepMark,
-  recordingChapters,
+  type RecordingMarkGroup,
 } from "./recording-marks.js";
 
 const NO_COMMENTS: readonly number[] = [];
@@ -52,7 +45,7 @@ function StepRows({
   onSeek,
 }: {
   label: string;
-  steps: readonly IndexedRecordingStep<RecordingStepMark>[];
+  steps: readonly IndexedRecordingStep[];
   active: number;
   onSeek: (timeMs: number) => void;
 }): React.JSX.Element {
@@ -80,7 +73,7 @@ function StepRows({
 }
 
 export function RecordingStepRail({
-  marks,
+  groups,
   currentTimeMs,
   onSeek,
   view = RECORDING_STEP_RAIL_VIEW.EXPANDED,
@@ -88,7 +81,7 @@ export function RecordingStepRail({
   label = RAIL_LABEL,
   commentTimesMs = NO_COMMENTS,
 }: {
-  marks: readonly RecordingMark[];
+  groups: readonly RecordingMarkGroup[];
   currentTimeMs: number;
   onSeek: (timeMs: number) => void;
   view?: RecordingStepRailView | undefined;
@@ -96,15 +89,18 @@ export function RecordingStepRail({
   label?: string | undefined;
   commentTimesMs?: readonly number[] | undefined;
 }): React.JSX.Element {
-  const steps = useMemo(() => recordingSteps(marks), [marks]);
-  const groups = useMemo(() => groupRecordingMarks(marks), [marks]);
+  const steps = useMemo(() => groups.flatMap((group) => group.steps), [groups]);
 
   const comments = useMemo(
-    () => chapterCommentCounts(recordingChapters(marks), commentTimesMs),
-    [marks, commentTimesMs],
+    () =>
+      chapterCommentCounts(
+        groups.flatMap((group) => (group.chapter === undefined ? [] : [group.chapter])),
+        commentTimesMs,
+      ),
+    [groups, commentTimesMs],
   );
 
-  const active = activeStepIndex(steps, currentTimeMs);
+  const active = steps.findLastIndex(({ step }) => step.timeMs <= currentTimeMs);
 
   if (view === RECORDING_STEP_RAIL_VIEW.COLLAPSED) {
     return (

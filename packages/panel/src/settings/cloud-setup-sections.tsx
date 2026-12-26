@@ -7,6 +7,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
 import { momentText } from "@repo/features/time-format";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords, noneYetWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
@@ -60,8 +61,6 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   TrashIcon,
   useConfirmDialog,
 } from "@repo/ui";
@@ -83,6 +82,7 @@ import { renameWrite } from "../rename-write.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { Time } from "../time.js";
 import { CloudRepositoriesSection } from "./cloud-repositories-section.js";
 import { CLOUD_SETUP_ASK, CLOUD_SETUP_ASK_WORDS, cloudSetupAskOf } from "./cloud-setup-brief.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";

@@ -1,5 +1,4 @@
 import {
-  AskDeadline,
   BUTTON_VARIANT,
   Button,
   CHOICE_LOOK,
@@ -16,6 +15,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { useRef, useState } from "react";
 import { AskNoteField, useAskNote } from "./ask-note.js";
+import { AskTimeLeft } from "./ask-time-left.js";
 
 const TITLE = "Run on this Mac?";
 
@@ -83,7 +83,7 @@ export function CommandAsk({
       initialFocus={deny}
       onDismiss={() => onDeny(undefined)}
       onExited={onExited}
-      actionsStart={<AskDeadline expiresAt={expiresAt} />}
+      actionsStart={<AskTimeLeft expiresAt={expiresAt} />}
       actions={
         <>
           <Button ref={deny} variant={BUTTON_VARIANT.QUIET} onClick={denied}>

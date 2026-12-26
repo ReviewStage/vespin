@@ -13,6 +13,7 @@ import {
   managerMemberRefusedNote,
   managerNotHandedOverNote,
 } from "@repo/features/manager-members-view";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -254,6 +255,7 @@ function AddPeople({
 
   return (
     <SearchPicker
+      search={ROW_SEARCH}
       label={WORDS.ADD}
       rows={isPrivate ? [everyone, ...rows] : rows}
       noMatch={FOLLOWING_WORDS.NO_MATCH}

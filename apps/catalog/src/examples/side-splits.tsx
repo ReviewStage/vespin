@@ -1,3 +1,4 @@
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
@@ -66,6 +67,7 @@ function SplitBox({
                     label="View"
                     place="the view"
                     onBack={close}
+                    keys={commandKeys(APP_COMMAND.BACK)}
                   />
                 ) : undefined
               }

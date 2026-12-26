@@ -9,7 +9,7 @@ type ChapterOf<Mark> = Extract<Mark, { readonly kind: typeof RECORDING_MARK_KIND
 
 type StepOf<Mark> = Extract<Mark, { readonly kind: typeof RECORDING_MARK_KIND.STEP }>;
 
-export interface IndexedRecordingStep<Step> {
+interface IndexedRecordingStep<Step> {
   readonly index: number;
   readonly step: Step;
 }

@@ -1,4 +1,5 @@
 import type { AdminDailyUsage, AdminTrend } from "@repo/features/admin-answer-wire";
+import { formatTooltipDay } from "@repo/features/time-format";
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
 import { seriesHasNoData } from "@repo/ui/daily-series";
@@ -33,6 +34,7 @@ export function UsageChart({
   return (
     <ChartFrame title={label} aside={<ChartTrend trend={trend} />}>
       <DailyBars
+        dayText={formatTooltipDay}
         config={USAGE_CHART}
         data={daily}
         series={[{ key: "calls", fill: "var(--color-calls)" }]}

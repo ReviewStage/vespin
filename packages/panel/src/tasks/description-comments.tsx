@@ -38,7 +38,7 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { playheadText } from "@repo/features/time-format";
 import { countWords, IRREVERSIBLE_WORDS, loadingWords, TERM } from "@repo/features/words";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -90,7 +90,6 @@ import {
   OVER_PANE_EDGE,
   OverPane,
   PaneBar,
-  PlaceholderScope,
   POPOVER_SIDE,
   pointCard,
   QuietWords,
@@ -107,7 +106,6 @@ import {
   TEXT_VARIANT,
   Text,
   TextButton,
-  Time,
   Tooltip,
   TrashIcon,
   useConfirmDialog,
@@ -165,12 +163,14 @@ import { confirmFailure, failureShown, unreadShown } from "../failure-report.js"
 import { useFindOpen } from "../find-in-tab.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { centerWithin } from "../scroll-within.js";
 import {
   useAgentPending,
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { attachmentChips } from "./attached-file-chips.js";
@@ -528,8 +528,7 @@ function WrittenComment({
       author={author}
       nameRef={nameRef}
       said={said}
-      at={at}
-      now={now}
+      time={<Time at={at} now={now} />}
       unread={unread ? COMMENT_WORDS.UNREAD : undefined}
       trailing={trailing}
     >
@@ -2687,7 +2686,11 @@ export function DescriptionCommentLayer({
         data-beside-cards={wide ? "" : undefined}
         style={{ top: wide ? hovered.top : hovered.middle }}
       >
-        <Tooltip label={COMMENT_WORDS.COMMENT} command={APP_COMMAND.COMMENT_ON_SELECTION} fixedCopy>
+        <Tooltip
+          label={COMMENT_WORDS.COMMENT}
+          keys={commandKeys(APP_COMMAND.COMMENT_ON_SELECTION)}
+          fixedCopy
+        >
           <IconButton
             keepFocus
             icon={<MessageSquarePlusIcon />}
@@ -2719,7 +2722,7 @@ export function DescriptionCommentLayer({
         <MenuSurface flow={MENU_SURFACE_FLOW.TOOLBAR} className="comment-bubble">
           <Tooltip
             label={COMMENT_WORDS.COMMENT}
-            command={APP_COMMAND.COMMENT_ON_SELECTION}
+            keys={commandKeys(APP_COMMAND.COMMENT_ON_SELECTION)}
             fixedCopy
           >
             <Button keepFocus icon={<MessageSquarePlusIcon />} onClick={bubble.start}>
@@ -3455,10 +3458,7 @@ const PAGE_TOP: FrameBox = { left: 0, top: 0, right: 0, bottom: 0 };
 const NO_PREVIEW_FILES: readonly Pick<FileChip, "name" | "mediaType">[] = [];
 
 interface PreviewEntry {
-  readonly head: Pick<
-    Parameters<typeof Comment>[0],
-    "author" | "nameRef" | "status" | "at" | "now"
-  >;
+  readonly head: Pick<Parameters<typeof Comment>[0], "author" | "nameRef" | "status" | "time">;
   readonly quote?: string | undefined;
   readonly words: string;
   readonly files?: readonly Pick<FileChip, "name" | "mediaType">[] | undefined;
@@ -3510,7 +3510,7 @@ function ThreadPreview({
 
   return (
     <PreviewComment
-      head={{ author, nameRef, at: first.at, now }}
+      head={{ author, nameRef, time: <Time at={first.at} now={now} /> }}
       quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS ? thread.quote : undefined}
       words={ownWordsOf(thread, first.words ?? "")}
       files={first.files}

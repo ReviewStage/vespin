@@ -1,3 +1,4 @@
+import { STATUS_TONE } from "@repo/brand/status-tone";
 import {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
@@ -9,10 +10,10 @@ import {
 } from "@repo/features/manager-templates";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { STATUS_TONE } from "@repo/features/status-tone";
 import { HarnessMark } from "@repo/panel/harness-mark";
 import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/panel/manager-face";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { Time } from "@repo/panel/time";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -48,7 +49,6 @@ import {
   TileColumnAction,
   TileColumnItem,
   TileColumnList,
-  Time,
   TitleSearch,
   WorkingMark,
   WorkspaceTilePress,
@@ -448,7 +448,7 @@ export function DesktopFrame({
 export function LandingSearch(): React.JSX.Element {
   return (
     <TitleSearch
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
+      shortcut={<Shortcut keys={commandKeys(APP_COMMAND.COMMAND_PALETTE)} />}
       onPress={still}
     >
       {`Search ${PRODUCT_NAME}`}

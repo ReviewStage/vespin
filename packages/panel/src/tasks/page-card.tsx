@@ -1,7 +1,7 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { PageLine, PagePlace, PageShower } from "@repo/features/page-wire";
-import { HoverCard, HoverCardHead, HoverCardSkeleton, PageThumb, Time, useMinute } from "@repo/ui";
+import { HoverCard, HoverCardHead, HoverCardSkeleton, PageThumb, useMinute } from "@repo/ui";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useRef } from "react";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
@@ -13,6 +13,7 @@ import {
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { agentActor } from "./agent-model.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";

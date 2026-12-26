@@ -1,5 +1,4 @@
 import { GEMINI_GRADIENT, GEMINI_PATH, GEMINI_VIEW_BOX } from "@repo/brand/provider-marks";
-import type { ModelProvider } from "@repo/features/models-wire";
 import React, { useId } from "react";
 
 void React;
@@ -9,7 +8,7 @@ export function GeminiSpark({
   provider,
 }: {
   readonly className: string;
-  readonly provider?: ModelProvider | undefined;
+  readonly provider?: string | undefined;
 }): React.JSX.Element {
   const gradient = useId();
 

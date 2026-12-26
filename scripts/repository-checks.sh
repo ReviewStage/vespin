@@ -41,7 +41,7 @@ node "$APP_REPO_ROOT/scripts/tsconfig-references.mjs" --check
 
 node "$APP_REPO_ROOT/packages/brand/scripts/generate-surface-shared.mjs" --check
 
-pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-provider-marks.ts --check
+pnpm --dir "$APP_REPO_ROOT/packages/panel" exec tsx --tsconfig ../../tsconfig.base.json scripts/native-provider-marks.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loop-frames.ts --check
 

@@ -13,12 +13,13 @@ import {
 } from "@repo/features/description-comment-wire";
 import type { CommentHolder } from "@repo/features/link-grammar";
 import { diagramAlt } from "@repo/features/mermaid-diagram";
+import { groupRecordingMarks } from "@repo/features/recording-marks";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
+import { recordingHasSound } from "@repo/features/video-signature";
+import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   AUDIO_PLAYER_PLACE,
   AudioPlayer,
-  BeforeAfterPlayer,
   Button,
   ButtonLink,
   CloseIcon,
@@ -89,6 +90,7 @@ import { PhoneHead, PlaceMore } from "../desktop/phone-head.js";
 import { useAppearance, useDrawing } from "../diagram-drawing.js";
 import { failureShown } from "../failure-report.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { RecordingComparisonPlayer } from "../recording-comparison-player.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
@@ -224,7 +226,7 @@ function HeaderButton({
   icon: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <Tooltip label={label} chord={chord}>
+    <Tooltip label={label} keys={shortcutKeys(chord)}>
       <IconButton
         icon={icon}
         label={label}
@@ -249,7 +251,7 @@ function WalkButton({
 }): React.JSX.Element {
   return (
     <span className="attachment-viewer-walk flex flex-none rounded-control bg-button-ground shadow-floating-edge [--ui-button-ground:var(--ui-color-well)]">
-      <Tooltip label={label} chord={chord}>
+      <Tooltip label={label} keys={shortcutKeys(chord)}>
         <IconButton icon={icon} label={label} onClick={onClick} />
       </Tooltip>
     </span>
@@ -450,6 +452,7 @@ function ViewerVideo({
   mediaComments?: ViewerMediaComments | undefined;
 }): React.JSX.Element {
   const uiMarks = useMemo(() => toUiRecordingMarks(file.marks), [file.marks]);
+  const groups = useMemo(() => groupRecordingMarks(uiMarks), [uiMarks]);
   const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
   const threads = mediaComments?.control.threads;
   const commentTimesMs = useMemo(() => openCommentTimesMs(threads), [threads]);
@@ -461,7 +464,7 @@ function ViewerVideo({
         className="attachment-viewer-body min-h-0 flex-auto flex flex-col overflow-hidden bg-surface"
         {...DIALOG_VEIL}
       >
-        <BeforeAfterPlayer
+        <RecordingComparisonPlayer
           beforeDataUrl={file.comparison.beforeUrl}
           afterDataUrl={file.url}
           label={file.alt ?? file.name}
@@ -524,6 +527,7 @@ function ViewerVideo({
         {...DIALOG_VEIL}
       >
         <VideoPlayer
+          hasSound={recordingHasSound}
           ref={player}
           dataUrl={file.url}
           label={file.alt ?? file.name}
@@ -547,6 +551,7 @@ function ViewerVideo({
     >
       <div className="attachment-viewer-video-stage grid grid-cols-1 min-h-0 min-w-0 flex-auto place-items-center overflow-hidden bg-veil">
         <VideoPlayer
+          hasSound={recordingHasSound}
           ref={player}
           dataUrl={file.url}
           label={file.alt ?? file.name}
@@ -568,7 +573,7 @@ function ViewerVideo({
         >
           <ReplayPrivate>
             <RecordingStepRail
-              marks={uiMarks}
+              groups={groups}
               currentTimeMs={timeMs}
               onSeek={seek}
               commentTimesMs={commentTimesMs}

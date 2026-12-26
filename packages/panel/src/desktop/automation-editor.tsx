@@ -69,7 +69,6 @@ import {
   type AutomationCreateParams,
   type AutomationView,
 } from "@repo/features/automation-view";
-
 import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -92,6 +91,7 @@ import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integr
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { clockTime, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
@@ -112,7 +112,7 @@ import { isChiefOfStaff, isManager, managersFirst } from "@repo/features/workspa
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BackButton,
   BUTTON_SIZE,
@@ -835,7 +835,14 @@ interface RunsControl {
 const AUTOMATIONS_PLACE_NAME = "automations";
 
 function AutomationsBack({ onBack }: { onBack: () => void }): React.JSX.Element {
-  return <BackButton label={AUTOMATIONS_PLACE} place={AUTOMATIONS_PLACE_NAME} onBack={onBack} />;
+  return (
+    <BackButton
+      label={AUTOMATIONS_PLACE}
+      place={AUTOMATIONS_PLACE_NAME}
+      onBack={onBack}
+      keys={commandKeys(APP_COMMAND.BACK)}
+    />
+  );
 }
 
 const RUNS_LABEL = "Runs";
@@ -963,7 +970,7 @@ function EditorToolbar({
         </>
       )}
       {runs.screen === undefined ? (
-        <Tooltip label={runsLabel} command={APP_COMMAND.TOGGLE_SIDE_PANEL} fixedCopy>
+        <Tooltip label={runsLabel} keys={commandKeys(APP_COMMAND.TOGGLE_SIDE_PANEL)} fixedCopy>
           <IconButton
             icon={<SidePanelIcon />}
             label={runsLabel}
@@ -1722,6 +1729,7 @@ function AgentRow({
           : otherRow(agent),
       ),
       words,
+      ROW_SEARCH,
     ).map((row) => row.id),
   );
 

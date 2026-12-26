@@ -8,19 +8,19 @@ import {
   workedForText,
   workingTime,
 } from "@repo/features/time-format";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   ANNOUNCE,
   cn,
   NOTE_LINE_LOOK,
   NoteLine,
-  TIME_LOOK,
-  Time,
   Tooltip,
   useAnnounce,
   useMinute,
   useSecond,
 } from "@repo/ui";
 import type { ReactNode } from "react";
+import { Time } from "../time.js";
 import { TurnCard } from "./turn-card.js";
 
 export function WorkingTime({

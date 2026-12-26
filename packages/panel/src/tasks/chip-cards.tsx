@@ -37,7 +37,6 @@ import {
   HoverCardNote,
   HoverCardRow,
   HoverCardRule,
-  Time,
   useMinute,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -74,6 +73,7 @@ import {
   usePerson,
 } from "../member-directory.js";
 import { useActorDoor } from "../person-door.js";
+import { Time } from "../time.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { agentActor, messageSender } from "./agent-model.js";
 import { chatFileChips } from "./chat-file-chips.js";

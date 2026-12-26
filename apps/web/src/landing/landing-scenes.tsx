@@ -10,6 +10,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dayRuleText } from "@repo/features/time-format";
 import { HarnessMark } from "@repo/panel/harness-mark";
 import { MANAGER_FACE_SIZE, ManagerFace, ManagerFaceNewSeat } from "@repo/panel/manager-face";
+import { Time } from "@repo/panel/time";
 import { THEME } from "@repo/settings";
 import {
   AVATAR_SIZE,
@@ -687,11 +688,14 @@ function SlackThread({ step }: { step: number }): React.JSX.Element {
           <ProviderMark provider={MARK_PROVIDER.SLACK} size={PROVIDER_MARK_SIZE.ICON} />
           {SLACK.CHANNEL}
         </span>
-        <Comment author={managerAuthor(MANAGER.CHIEF)} at={STORY_NOW - 30 * MINUTE} now={STORY_NOW}>
+        <Comment
+          author={managerAuthor(MANAGER.CHIEF)}
+          time={<Time at={STORY_NOW - 30 * MINUTE} now={STORY_NOW} />}
+        >
           <Text>{SLACK.CHECK_IN}</Text>
         </Comment>
         <StartsPart shown={step >= 1}>
-          <Comment author={member} at={STORY_NOW - 20 * MINUTE} now={STORY_NOW}>
+          <Comment author={member} time={<Time at={STORY_NOW - 20 * MINUTE} now={STORY_NOW} />}>
             <Text>{SLACK.REPLY}</Text>
             <StartsPart shown={step >= 2}>
               <span className="ui-landing-starts-reactions">
@@ -703,14 +707,16 @@ function SlackThread({ step }: { step: number }): React.JSX.Element {
         <StartsPart shown={step >= 3}>
           <Comment
             author={managerAuthor(MANAGER.CHIEF)}
-            at={STORY_NOW - 19 * MINUTE}
-            now={STORY_NOW}
+            time={<Time at={STORY_NOW - 19 * MINUTE} now={STORY_NOW} />}
           >
             <Text>{SLACK.ANSWER}</Text>
           </Comment>
         </StartsPart>
         <StartsPart shown={step >= 4}>
-          <Comment author={managerAuthor(MANAGER.BACKEND)} at={STORY_NOW} now={STORY_NOW}>
+          <Comment
+            author={managerAuthor(MANAGER.BACKEND)}
+            time={<Time at={STORY_NOW} now={STORY_NOW} />}
+          >
             <Text>{SLACK.MERGED}</Text>
           </Comment>
         </StartsPart>

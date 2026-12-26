@@ -31,7 +31,6 @@ import {
   HoverCardRule,
   INLINE_REF_LOOK,
   InlineRef,
-  Time,
   VisuallyHidden,
 } from "@repo/ui";
 import { CheckIcon, GLYPH, PenLineIcon, SquareCheckIcon } from "@repo/ui/icons";
@@ -43,6 +42,7 @@ import { HolderGlyph } from "../entities/holder-glyph.js";
 import { TaskStatusMark } from "../entities/task-marks.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { StateGlyph } from "../state-glyph.js";
+import { Time } from "../time.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { providerOf } from "./agent-model.js";
 import { AgentMarkRef, type AgentSubject, lineSubject } from "./agent-ref.js";

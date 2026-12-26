@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   Badge,
@@ -148,6 +149,7 @@ function Hung({
       </Button>
       {drawn.mounted && (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}
@@ -262,6 +264,7 @@ function Headed(): React.JSX.Element {
       {drawn.mounted &&
         (action === undefined ? (
           <SearchableMenu
+            search={ROW_SEARCH}
             key="actions"
             leaving={drawn.leaving}
             ref={drawn.ref}
@@ -277,6 +280,7 @@ function Headed(): React.JSX.Element {
           />
         ) : (
           <SearchableMenu
+            search={ROW_SEARCH}
             key={action}
             leaving={drawn.leaving}
             ref={drawn.ref}
@@ -315,6 +319,7 @@ function Embedded(): React.JSX.Element {
         width={POPOVER_WIDTH.NARROW}
       >
         <SearchableMenu
+          search={ROW_SEARCH}
           layer={SEARCHABLE_MENU_LAYER.EMBEDDED}
           id={menuId}
           label="Repository"
@@ -419,6 +424,7 @@ function PhoneSheet(): React.JSX.Element {
       </Button>
       {drawn.mounted && (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}
@@ -496,6 +502,7 @@ function Toggled({
       </Button>
       {drawn.mounted && (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}
@@ -627,6 +634,7 @@ function SearchableMenuExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="searchable-menu-picker" title="Opened from a search field">
         <SearchPicker
+          search={ROW_SEARCH}
           label="Add repositories"
           rows={REPOSITORIES}
           noMatch="No repositories match"

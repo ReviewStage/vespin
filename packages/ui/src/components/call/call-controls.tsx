@@ -1,4 +1,3 @@
-import { CALL_CONTROL_LABEL } from "@repo/features/voice-call-words";
 import { useEffect, useRef } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import {
@@ -10,6 +9,15 @@ import {
 import { useMotionHeld } from "../../use-motion-held.js";
 import { BUTTON_CORNERS, BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
+
+const CALL_CONTROL_LABEL = {
+  CALL: "Call",
+  MUTE_MICROPHONE: "Mute microphone",
+  UNMUTE_MICROPHONE: "Unmute microphone",
+  MUTE_SPEAKER: "Mute speaker",
+  UNMUTE_SPEAKER: "Unmute speaker",
+  END_CALL: "End call",
+} as const;
 
 export const CALL_DEVICE = {
   MICROPHONE: "microphone",

@@ -30,7 +30,7 @@ test("pressing the quoted words opens the message, and Show more unfolds them in
       createElement(MessageQuoteCard, {
         face: null,
         name: "Website Manager",
-        at: Date.UTC(2026, 11, 11, 13, 36),
+        time: "Dec 11",
         source: "Switch production domains",
         words: WORDS,
         onOpen: opened,
@@ -69,7 +69,7 @@ test("pressing the author's name opens the author, and the rest of the card stil
       createElement(MessageQuoteCard, {
         face: null,
         name: "Ada Lovelace",
-        at: Date.UTC(2026, 11, 11, 13, 36),
+        time: "Dec 11",
         source: "Chat with Launch Notes",
         words: WORDS,
         onOpen: opened,

@@ -1,6 +1,7 @@
 import { accountPictureAt } from "@repo/features/account-picture";
 import type { AdminUserDetail } from "@repo/features/admin-answer-wire";
 import { formatCount } from "@repo/features/number-format";
+import { SOCIAL_PROVIDER, SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
 import { formatDate, formatDayTick, formatInstant } from "@repo/features/time-format";
 import { readFailedWords } from "@repo/features/words";
 import {
@@ -25,7 +26,6 @@ import {
   Text,
 } from "@repo/ui";
 import { accountLabel } from "@repo/ui/account-initials";
-import { signInMethodLabel } from "@repo/ui/admin-format";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useState } from "react";
@@ -58,6 +58,14 @@ import { PageSkeleton } from "../chrome/page-skeleton.js";
 import { ADMIN_PAGE, ADMIN_PAGE_WORDS, ADMIN_TAB, accountReadQuery } from "../routing.js";
 import { AccountSandboxUsageSection } from "./account-sandbox-usage.js";
 import { AccountSupportSections } from "./account-support.js";
+
+function signInMethodLabel(providerId: string): string {
+  if (providerId === SOCIAL_PROVIDER.GITHUB) return SOCIAL_PROVIDER_LABEL[SOCIAL_PROVIDER.GITHUB];
+
+  if (providerId === SOCIAL_PROVIDER.GOOGLE) return SOCIAL_PROVIDER_LABEL[SOCIAL_PROVIDER.GOOGLE];
+
+  return providerId;
+}
 
 const ACCOUNT_ERROR = readFailedWords("this account");
 

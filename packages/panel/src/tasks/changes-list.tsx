@@ -14,6 +14,7 @@ import {
   filesChangedKeyFor,
   type ShortcutChord,
   shortcutAria,
+  shortcutKeys,
 } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -496,7 +497,7 @@ export function FileHead({
     chord?: ShortcutChord,
   ) =>
     near ? (
-      <Tooltip label={hint} chord={chord}>
+      <Tooltip label={hint} keys={shortcutKeys(chord)}>
         {part}
       </Tooltip>
     ) : (

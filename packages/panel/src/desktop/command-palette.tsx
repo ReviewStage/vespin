@@ -84,11 +84,13 @@ import {
   type AppCommand,
   appCommandLabel,
   commandForKey,
+  commandKeys,
   isKeyedCommand,
   type KeyedCommand,
   PALETTE_COMMANDS,
   SHORTCUT_KEY,
   type ShortcutChord,
+  shortcutKeys,
   shortcutLabel,
 } from "@repo/settings/shortcuts";
 import {
@@ -101,7 +103,6 @@ import {
   NOTE_LINE_LOOK,
   NoteLine,
   Shortcut,
-  Time,
   useMinute,
 } from "@repo/ui";
 import {
@@ -238,6 +239,7 @@ import { useOpenLocalTab, useShowShellTab } from "../tasks/use-terminal-session.
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useManagerChoices } from "../tasks/workspace-managers.js";
+import { Time } from "../time.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
@@ -1670,9 +1672,7 @@ function paletteItem(
             tokens={tokens}
           />
         )}
-        {row.command === undefined ? null : (
-          <Shortcut chord={APP_SHORTCUTS[row.command].chord} spoken />
-        )}
+        {row.command === undefined ? null : <Shortcut keys={commandKeys(row.command)} spoken />}
         {row.endMark}
       </>
     );
@@ -1744,7 +1744,7 @@ function PaletteFooter({ typed, runs }: { typed: boolean; runs: boolean }): Reac
           {hint.chords.map((chord, index) => (
             <Fragment key={chord.key.accelerator}>
               {index > 0 && chord.bare !== true ? " / " : null}
-              <Shortcut chord={chord} />
+              <Shortcut keys={shortcutKeys(chord)} />
             </Fragment>
           ))}{" "}
           {hint.label}

@@ -14,7 +14,7 @@ import {
   INLINE_DIFF,
   INLINE_DIFF_LABEL,
 } from "@repo/settings/diff-view";
-import { FILES_CHANGED_KEY, FILES_CHANGED_SHORTCUTS } from "@repo/settings/shortcuts";
+import { FILES_CHANGED_KEY, FILES_CHANGED_SHORTCUTS, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   AnchoredPopover,
   CHOICE_BAR_LOOK,
@@ -191,7 +191,7 @@ function LinesRows({ notes }: { notes: boolean }): React.JSX.Element {
           label="Minimize inline comments"
           detail={
             <span className="finger:hidden">
-              Or press <Shortcut chord={MINIMIZE_CHORD} spoken /> over the code
+              Or press <Shortcut keys={shortcutKeys(MINIMIZE_CHORD)} spoken /> over the code
             </span>
           }
           checked={settings.diffMinimizeComments}

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { MOTION_DELAY_MS } from "@repo/brand";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act, createElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
@@ -41,7 +40,7 @@ test("a hint of fixed product copy shows its words and shortcut in a replay", ()
   mount(
     createElement(Tooltip, {
       label: "New task",
-      command: APP_COMMAND.NEW_TASK,
+      keys: { glyphs: ["⌘", "N"], worded: false, aria: "Meta+N", matches: () => false },
       fixedCopy: true,
       children: createElement(IconButton, { icon: null, label: "New task" }),
     }),

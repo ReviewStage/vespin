@@ -1,4 +1,3 @@
-import { noMatchWords, TERM } from "@repo/features/words";
 import { Command } from "cmdk";
 import { Predicate } from "effect";
 import { memo, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
@@ -13,12 +12,14 @@ import {
   type ComboboxOption,
   ComboboxOptionItem,
 } from "../combobox/combobox.js";
-import { closesCard } from "../dialog/close-chord.js";
+import { useClosesCard } from "../dialog/close-chord.js";
 import { useHeldFocus } from "../dialog/held-focus.js";
 import { NoteLine } from "../note-line/note-line.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { TEXT_BUTTON_LINES, TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
 import { Tooltip } from "../tooltip/hint.js";
+
+const NO_RESULTS_MATCH = "No results match";
 
 export const COMMAND_PRESENTATION = {
   DIALOG: "dialog",
@@ -216,7 +217,7 @@ export function CommandDialog({
   onQueryChange,
   selected,
   onSelectedChange,
-  empty = noMatchWords(TERM.RESULT),
+  empty = NO_RESULTS_MATCH,
   band,
   foot,
   presentation = COMMAND_PRESENTATION.DIALOG,
@@ -226,6 +227,7 @@ export function CommandDialog({
   keepMounted = false,
 }: CommandDialogProps): React.JSX.Element {
   const page = presentation === COMMAND_PRESENTATION.PAGE;
+  const closesCard = useClosesCard();
   const field = useRef<HTMLInputElement | null>(null);
   const [drawn, setDrawn] = useState(false);
   useHeldFocus(field, open && drawn);

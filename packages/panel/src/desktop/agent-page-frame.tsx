@@ -17,7 +17,6 @@ import {
   IconButton,
   MoreButton,
   PaneBar,
-  PlaceholderScope,
   SKELETON_KIND,
   Skeleton,
   Toolbar,
@@ -26,6 +25,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";

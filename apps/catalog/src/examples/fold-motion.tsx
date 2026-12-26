@@ -62,7 +62,7 @@ function FoldingPage(): React.JSX.Element {
                 repositories={["mill", "store", "cards", "printer", "notes", "bernoulli"].map(
                   (name) => ({ repository: `analytical-engine/${name}` }),
                 )}
-                pictures={false}
+                pictures={undefined}
               />
             </SettingsFoldRow>
           }

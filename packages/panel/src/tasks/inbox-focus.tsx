@@ -14,7 +14,7 @@ import {
 import type { InboxRow } from "@repo/features/inbox-digest";
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, APP_SHORTCUTS, commandKeys } from "@repo/settings/shortcuts";
 import {
   CARD_FLING,
   CardStack,
@@ -314,7 +314,7 @@ function FocusDeck({
     {
       label: FOCUS_WORDS.SKIP,
       icon: <GLYPH.CARRY_ON />,
-      command: APP_COMMAND.NEXT_INBOX_ITEM,
+      keys: commandKeys(APP_COMMAND.NEXT_INBOX_ITEM),
       fling: CARD_FLING.BACK,
       onAct: () => forward?.(),
     },
@@ -324,7 +324,7 @@ function FocusDeck({
           {
             label: FOCUS_WORDS.DONE,
             icon: <GLYPH.DONE />,
-            command: APP_COMMAND.RESOLVE,
+            keys: commandKeys(APP_COMMAND.RESOLVE),
             primary: true,
             fling: CARD_FLING.ON,
             onAct: finish,

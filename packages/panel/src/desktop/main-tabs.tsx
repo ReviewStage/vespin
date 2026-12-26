@@ -11,7 +11,7 @@ import { machineAsksByAgent } from "@repo/features/machine-ask-live";
 import { TASK_BOUNDS, type TaskSummary } from "@repo/features/task-wire";
 import type { ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   DraftMark,
   FILL_ELEMENT,
@@ -556,7 +556,7 @@ function NewAgentButton({
   if (start === undefined) return null;
 
   return (
-    <Tooltip label={start.detail ?? start.label} command={APP_COMMAND.NEW_TAB} fixedCopy>
+    <Tooltip label={start.detail ?? start.label} keys={commandKeys(APP_COMMAND.NEW_TAB)} fixedCopy>
       <IconButton
         icon={<PlusIcon />}
         label={start.label}

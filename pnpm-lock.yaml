@@ -1648,6 +1648,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.4
+      hast-util-from-html:
+        specifier: 2.1.0
+        version: 2.1.0
       hast-util-to-html:
         specifier: 9.0.7
         version: 9.0.7
@@ -2026,15 +2029,6 @@ importers:
       '@repo/brand':
         specifier: workspace:*
         version: link:../brand
-      '@repo/features':
-        specifier: workspace:*
-        version: link:../features
-      '@repo/settings':
-        specifier: workspace:*
-        version: link:../settings
-      '@repo/wire':
-        specifier: workspace:*
-        version: link:../wire
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.2.18)(react@19.2.8)
@@ -2059,9 +2053,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.4
-      hast-util-from-html:
-        specifier: 2.1.0
-        version: 2.1.0
       lucide-react:
         specifier: 'catalog:'
         version: 1.53.0(@types/react@19.2.18)(react@19.2.8)
@@ -2135,6 +2126,9 @@ importers:
       '@expo/ui':
         specifier: 'catalog:'
         version: 58.0.27(patch_hash=ee18fe487fb71ea61a76e5e57a3131f9c2eed40053c92b5fed900752039fa671)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      '@repo/brand':
+        specifier: workspace:*
+        version: link:../brand
       '@repo/features':
         specifier: workspace:*
         version: link:../features

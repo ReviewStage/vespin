@@ -1,6 +1,6 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
-import { commandKeyshortcuts, NAV_CURRENT, type NavCount, NavItem, Shortcut } from "@repo/ui";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
+import { NAV_CURRENT, type NavCount, NavItem, Shortcut } from "@repo/ui";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 
 export function SidebarInboxRow({
@@ -25,8 +25,8 @@ export function SidebarInboxRow({
       count={count}
       unread={unread}
       aria-label={unread ? "Inbox, unread" : undefined}
-      aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.INBOX)}
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.INBOX].chord} />}
+      aria-keyshortcuts={commandKeys(APP_COMMAND.INBOX).aria}
+      shortcut={<Shortcut keys={commandKeys(APP_COMMAND.INBOX)} />}
       disabled={disabled}
       onClick={onOpen}
       onOpenInTab={onOpenInTab}

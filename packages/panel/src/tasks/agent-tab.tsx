@@ -108,6 +108,7 @@ import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskStatus } from "@repo/features/task-wire";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_BLOCK } from "@repo/features/tool-call-block";
 import {
   calledAgent,
@@ -180,7 +181,6 @@ import {
   MessageHead,
   MessageLine,
   OneLine,
-  PlaceholderScope,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -253,12 +253,14 @@ import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { useVoiceCall } from "../voice-call.js";
@@ -558,7 +560,11 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
       {reactions === undefined ? null : <AgentReactions reactions={reactions} />}
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
@@ -585,7 +591,11 @@ function GitHubLineRow({
       <GitHubLineCard line={line} words={messageWords(message)} sender={sender} />
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
@@ -1264,7 +1274,7 @@ function PlanCard({
         </Plan>
         <MessageLine
           sender={named ? sender : undefined}
-          at={sentAt}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
           wrap
           actions={<CopyMessageAction words={text} messageId={messageId} />}
         />
@@ -1825,7 +1835,7 @@ function AgentMessage({
               align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
               sender={received ? undefined : viaMarkOf(via)}
               status={status}
-              at={sentAt}
+              time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
               actions={copy}
             />
           </Message>

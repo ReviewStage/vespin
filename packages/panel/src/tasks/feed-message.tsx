@@ -28,9 +28,10 @@ import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-fac
 import type { MessageFileChip } from "@repo/features/message-files";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
+import { TIME_LOOK } from "@repo/features/time-look";
 import type { WriteVia } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import { MetaReasonWords, STATUS_TONE, TIME_LOOK, Time } from "@repo/ui";
+import { MetaReasonWords, STATUS_TONE } from "@repo/ui";
 import { type ComponentProps, type ReactNode, useCallback, useMemo } from "react";
 import { askAct } from "../act.js";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
@@ -38,6 +39,7 @@ import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
+import { Time } from "../time.js";
 import {
   type AgentPictureDoor,
   AgentPicturesProvider,

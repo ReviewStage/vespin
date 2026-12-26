@@ -9,10 +9,11 @@ import {
   SURFACE_PLATFORM,
   type SurfacePlaceholder,
 } from "@repo/features/surface-open";
-import { KeptPane, PlaceholderScope, Skeleton, SPINNER_MEANS, Spinner } from "@repo/ui";
+import { KeptPane, Skeleton, SPINNER_MEANS, Spinner } from "@repo/ui";
 import { act, createElement, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
+import { PlaceholderScope } from "./placeholder-scope.js";
 import { beginSurfaceOpen, endSurfaceOpen, noteSurfaceNavigation } from "./surface-open-span.js";
 import { recordedSpans } from "./testing/recorded-spans.js";
 

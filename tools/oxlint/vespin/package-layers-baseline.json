@@ -63,6 +63,5 @@
     "@repo/settings"
   ],
   "packages/settings": ["@repo/features"],
-  "packages/ui": ["@repo/features", "@repo/settings", "@repo/wire"],
   "packages/ui-native": ["@repo/features", "@repo/settings", "@repo/wire"]
 }

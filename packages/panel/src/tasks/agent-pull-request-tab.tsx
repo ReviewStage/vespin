@@ -49,6 +49,7 @@ import {
   FAILURE_SURFACE,
   type FailureSurface,
 } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
@@ -112,14 +113,11 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   Tooltip,
   useMenu,
   useMinute,
   useNearView,
 } from "@repo/ui";
-import { renderedAddresses, renderingText } from "@repo/ui/github-rendering";
 import {
   ExternalLinkIcon,
   GLYPH,
@@ -170,6 +168,7 @@ import {
 } from "../desktop/strip-tabs.js";
 import { failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
+import { renderedAddresses, renderingText } from "../github-rendering.js";
 import {
   type LiveReadHeld,
   repositoryPullRequestChecksQuery,
@@ -190,6 +189,7 @@ import {
   useShortcutTarget,
 } from "../shortcut-target.js";
 import { ShellRoomContext, usePhoneRoom } from "../stage-room.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
@@ -1305,8 +1305,7 @@ function EntryCard({
       <Comment
         author={commentAuthor(writer)}
         nameRef={<ActorRef actor={writer} nameOnly />}
-        at={entry.at}
-        now={now}
+        time={<Time at={entry.at} now={now} />}
         edited={
           <GitHubEdited
             body={editedBodyOf(entry, actorName(writer), entry.subject, entry.editedAt)}

@@ -1,12 +1,15 @@
 import { BILLING_RANGE_MAX_DAYS } from "@repo/features/billing-wire";
 import {
+  cappedRange,
   type DayRange,
   dayOf,
   lastDays,
   monthRange,
   previousMonth,
   rangeThrough,
+  steppedRange,
 } from "@repo/features/day-range";
+import { formatDayRange } from "@repo/features/time-format";
 import { DateRangePicker, type DateRangePreset } from "@repo/ui";
 
 const USAGE_RANGE = {
@@ -75,10 +78,13 @@ export function UsageRangePicker({
     <DateRangePicker
       label={WORDS.LABEL}
       value={range}
+      dates={formatDayRange(range.from, range.to)}
+      earlier={steppedRange(range, -1)}
+      later={rangeThrough(steppedRange(range, 1), today)}
       today={today}
       presets={presetsOf(today)}
       maxDays={BILLING_RANGE_MAX_DAYS}
-      onChange={onRange}
+      onChange={(picked) => onRange(cappedRange(picked, BILLING_RANGE_MAX_DAYS))}
     />
   );
 }

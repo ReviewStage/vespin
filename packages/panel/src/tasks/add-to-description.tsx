@@ -18,7 +18,7 @@ import {
   type TasksEditAnswer,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { isAudioDataUrl, isVideoDataUrl, STATUS_TONE } from "@repo/ui";
+import { STATUS_TONE } from "@repo/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { ImagePlusIcon } from "lucide-react";
@@ -27,6 +27,7 @@ import { type ActResult, type ActVariables, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { countAttachmentTooLarge } from "../attachment-too-large.js";
 import { encodeImage } from "../feedback-images.js";
+import { isAudioDataUrl, isVideoDataUrl } from "../media-data-url.js";
 import { keepPictureRead } from "../picture-query.js";
 import { useWorkingToast } from "../toast.js";
 import { pressWrite, type UndoWrite } from "../undo-stack.js";

@@ -15,7 +15,7 @@ import {
   settingsSubNamed,
   settingsSubTitle,
 } from "@repo/settings/settings-views";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
@@ -126,13 +126,22 @@ function SettingsPageRow({
 type SettingsHistory = NavigationHistory & Pick<WindowHistory, "away">;
 
 function ListBack({ onList }: { onList: () => void }): React.JSX.Element {
-  return <BackButton label={SETTINGS_LIST} place={SETTINGS_PLACE} onBack={onList} />;
+  return (
+    <BackButton
+      label={SETTINGS_LIST}
+      place={SETTINGS_PLACE}
+      onBack={onList}
+      keys={commandKeys(APP_COMMAND.BACK)}
+    />
+  );
 }
 
 function PageBack({ view, onBack }: { view: SettingsView; onBack: () => void }): React.JSX.Element {
   const { title } = settingsPageOf(view);
 
-  return <BackButton label={title} place={title} onBack={onBack} />;
+  return (
+    <BackButton label={title} place={title} onBack={onBack} keys={commandKeys(APP_COMMAND.BACK)} />
+  );
 }
 
 function ListHead({
@@ -149,7 +158,7 @@ function ListHead({
       look={room === SHELL_ROOM.NARROW ? BACK_BUTTON_LOOK.HEADER : BACK_BUTTON_LOOK.COLUMN}
       label="Back"
       place={awayPlaceOf(history.away, SETTINGS_EXIT_PLACE)}
-      command={APP_COMMAND.EXIT_SETTINGS}
+      keys={commandKeys(APP_COMMAND.EXIT_SETTINGS)}
       onBack={onExit}
     />
   );

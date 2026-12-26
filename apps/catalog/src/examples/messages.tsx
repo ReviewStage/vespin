@@ -1,3 +1,4 @@
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -27,6 +28,7 @@ import {
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { Time } from "./time";
 
 const SENT_AT = new Date(2026, 9, 14, 15, 42).getTime();
 
@@ -54,7 +56,11 @@ function Messages(): React.JSX.Element {
         <div className="catalog-frame">
           <MessageFrame revealActionsOnTap>
             <Text>Rerunning the spec on WebKit.</Text>
-            <MessageLine sender="Dean" at={SENT_AT} actions={COPY} />
+            <MessageLine
+              sender="Dean"
+              time={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+              actions={COPY}
+            />
           </MessageFrame>
         </div>
       </CatalogSection>
@@ -65,7 +71,7 @@ function Messages(): React.JSX.Element {
             <MessageLine
               align={MESSAGE_LINE_ALIGN.START}
               sender="Ada"
-              at={SENT_AT}
+              time={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
               actions={COPY}
             />
           </MessageFrame>
@@ -79,7 +85,11 @@ function Messages(): React.JSX.Element {
           <MessageFrame revealActionsOnTap>
             <MessageHead sender="Ada" />
             <Text>Which browser is it failing on?</Text>
-            <MessageLine align={MESSAGE_LINE_ALIGN.START} at={SENT_AT} actions={COPY} />
+            <MessageLine
+              align={MESSAGE_LINE_ALIGN.START}
+              time={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+              actions={COPY}
+            />
           </MessageFrame>
         </div>
       </CatalogSection>
@@ -99,7 +109,11 @@ function Messages(): React.JSX.Element {
               </SubjectLine>
             </MessageHead>
             <Text>Yes, a week.</Text>
-            <MessageLine align={MESSAGE_LINE_ALIGN.START} at={SENT_AT} actions={COPY} />
+            <MessageLine
+              align={MESSAGE_LINE_ALIGN.START}
+              time={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+              actions={COPY}
+            />
           </MessageFrame>
         </div>
       </CatalogSection>
@@ -134,7 +148,7 @@ function Messages(): React.JSX.Element {
                 failure={CATALOG_FAILURE}
               />
             </div>
-            <MessageLine status="Not delivered" at={SENT_AT} />
+            <MessageLine status="Not delivered" time={<Time at={SENT_AT} look={TIME_LOOK.DAY} />} />
           </MessageFrame>
         </div>
       </CatalogSection>
@@ -142,7 +156,7 @@ function Messages(): React.JSX.Element {
         <div className="catalog-frame">
           <MessageFrame revealActionsOnTap>
             <Text>Looks good, merging.</Text>
-            <MessageLine at={SENT_AT} actions={COPY} />
+            <MessageLine time={<Time at={SENT_AT} look={TIME_LOOK.DAY} />} actions={COPY} />
           </MessageFrame>
         </div>
       </CatalogSection>

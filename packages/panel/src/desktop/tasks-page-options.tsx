@@ -53,6 +53,7 @@ import {
   MENU_ITEM_MARK,
   NoRepositoryGlyph,
   RepositoryPicture,
+  type RepositoryPictures,
   ShowMoreRow,
   TextButton,
   Tooltip,
@@ -323,7 +324,7 @@ function fieldValues(
   filter: TasksFilter,
   reader: ReturnType<typeof useMemberDirectory>,
   managers: GroupedManagers,
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): readonly FieldValue[] {
   const held = new Set<string | null>([
     ...valueCounts(tasks, field).keys(),
@@ -471,7 +472,7 @@ function filterEntries(
   shared: boolean,
   reader: ReturnType<typeof useMemberDirectory>,
   managers: GroupedManagers,
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): MenuEntry[][] {
   const fields: MenuEntry[] = offeredFields(shared).map((field) => {
     const kept = filterValues(filter, field);
@@ -541,7 +542,7 @@ export function TasksFilterButton({
   onFilter: (filter: TasksFilter) => void;
   shared: boolean;
   asked?: { readonly ask: MenuAsk | undefined } | undefined;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
   const menu = useMenu(shown);
   useAskedMenu(menu.show, asked?.ask);
@@ -617,7 +618,7 @@ function filterLineEntries(
   const chips = fields.map((field) => {
     const kept = filterValues(filter, field);
 
-    const values = fieldValues(field, tasks, filter, reader, managers, false)
+    const values = fieldValues(field, tasks, filter, reader, managers, undefined)
       .filter((each) => kept.includes(each.value))
       .map((each) => ({
         value: each.value,

@@ -1,5 +1,4 @@
 import type { DialogRoot } from "@base-ui/react/dialog";
-import { shortcutMatches } from "@repo/settings/shortcuts";
 import {
   type ReactNode,
   type Ref,
@@ -31,7 +30,7 @@ import {
 } from "../card/card.js";
 import { EdgeClip } from "../edge-clip/edge-clip.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { closesCard } from "./close-chord.js";
+import { useClosesCard } from "./close-chord.js";
 import {
   DIALOG_ANSWERS,
   DIALOG_FOOT,
@@ -466,6 +465,7 @@ export function Dialog({
   expand,
   children,
 }: DialogProps): React.JSX.Element | null {
+  const closesCard = useClosesCard();
   const card = useRef<HTMLDivElement | null>(null);
   const pressedOn = useRef<EventTarget | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -567,12 +567,7 @@ export function Dialog({
     if (event.key === "Escape") return;
     const chorded = chordAct.current;
 
-    if (
-      chorded !== undefined &&
-      !still &&
-      !event.defaultPrevented &&
-      shortcutMatches(chorded.chord, event)
-    ) {
+    if (chorded !== undefined && !still && !event.defaultPrevented && chorded.keys.matches(event)) {
       event.preventDefault();
       chorded.press();
 

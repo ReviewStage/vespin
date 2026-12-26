@@ -21,10 +21,9 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { isRepositorySubPage, type SettingsSubPage } from "@repo/settings/settings-views";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
-  commandKeyshortcuts,
   GAP,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -112,10 +111,10 @@ function FilterField({ filter }: { filter: IntegrationsFilter }): React.JSX.Elem
         id={FILTER_INPUT_ID}
         label={FILTER_PLACEHOLDER}
         placeholder={FILTER_PLACEHOLDER}
-        keyShortcuts={commandKeyshortcuts(APP_COMMAND.FIND)}
+        keyShortcuts={commandKeys(APP_COMMAND.FIND).aria}
         value={query}
         onChange={onQueryChange}
-        shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.FIND].chord} />}
+        shortcut={<Shortcut keys={commandKeys(APP_COMMAND.FIND)} />}
         onClear={() => onQueryChange("")}
         onEscape={() => {
           if (query.length > 0) onQueryChange("");

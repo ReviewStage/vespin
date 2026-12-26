@@ -5,6 +5,7 @@ import {
   repliesWords,
   threadButtonWords,
 } from "@repo/features/manager-chat-view";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   ChevronRightIcon,
   type ContextMenuProps,
@@ -15,16 +16,16 @@ import {
   MetaReasonWords,
   OneLine,
   ThreadBar,
-  TIME_LOOK,
-  Time,
   withContextMenu,
   yieldingToInner,
 } from "@repo/ui";
 import { GLYPH, PencilLineIcon } from "@repo/ui/icons";
 import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { Time } from "../time.js";
 import { EditedMark, type EditHistory } from "./edit-history.js";
 import { LATER_MARK, type LaterMark, LaterMarkShown, ReminderGlyph } from "./reminder-mark.js";
+import { opensAsLink } from "./use-open-link.js";
 
 const SHOWN_ON_HOVER =
   "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100";
@@ -138,7 +139,7 @@ export function ChannelMessage({
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
-        {...withContextMenu<HTMLDivElement>(yieldingToInner(contextMenu), {})}
+        {...withContextMenu<HTMLDivElement>(yieldingToInner(contextMenu, opensAsLink), {})}
       >
         {joined ? null : settled !== undefined ? (
           <p className="ui-channel-message-head ui-channel-message-settled m-0 min-w-0 text-body text-muted-foreground">

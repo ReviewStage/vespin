@@ -23,6 +23,7 @@ import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import type { PullRequestMarked } from "@repo/features/pull-request-model";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskPullRequestLine } from "@repo/features/task-wire";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -35,7 +36,7 @@ import {
 import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   CloseIcon,
   CollapseIcon,
@@ -48,7 +49,6 @@ import {
   type MenuRow,
   NOT_FOUND_THING,
   NotFound,
-  PlaceholderScope,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
   RESIZE_EDGE_SIDE,
@@ -129,6 +129,7 @@ import { drawnVisibly, focusSeek } from "../focus-seek.js";
 import { panelTabPlace } from "../links-at-hand.js";
 import { pagesQuery, repositoryPullRequestPublishedQuery, useHeld } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { LINK_ROUTED_PLACE } from "../places/link-places.js";
 import { ADDRESS, type Address } from "../places/pressed-address.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
@@ -1632,6 +1633,7 @@ function ToggleOffers({
 
   const menu = (
     <SearchableMenu
+      search={ROW_SEARCH}
       leaving={drawn.leaving}
       ref={drawn.ref}
       id={menuId}
@@ -2324,7 +2326,7 @@ export const SidePanelToggle = memo(function SidePanelToggle({
   return (
     <>
       <div ref={setFullScreenRoom} className="contents" />
-      <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDE_PANEL} fixedCopy>
+      <Tooltip label={label} keys={commandKeys(APP_COMMAND.TOGGLE_SIDE_PANEL)} fixedCopy>
         <IconButton
           icon={closes || (open && inStrip) ? <CloseIcon /> : <SidePanelIcon />}
           label={label}
@@ -2348,7 +2350,7 @@ function FullScreenToggle({
   useAppCommand(APP_COMMAND.TOGGLE_FULL_SCREEN, onToggle);
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.TOGGLE_FULL_SCREEN} fixedCopy>
+    <Tooltip label={label} keys={commandKeys(APP_COMMAND.TOGGLE_FULL_SCREEN)} fixedCopy>
       <IconButton
         icon={fullScreen ? <CollapseIcon /> : <ExpandIcon />}
         label={label}
@@ -2757,7 +2759,7 @@ function SidePanelBody({
       switched={switched}
       close={
         !single || listing || tab === undefined ? undefined : (
-          <Tooltip label="Close" command={APP_COMMAND.CLOSE_TAB} fixedCopy>
+          <Tooltip label="Close" keys={commandKeys(APP_COMMAND.CLOSE_TAB)} fixedCopy>
             <IconButton
               icon={<CloseIcon />}
               label="Close"
