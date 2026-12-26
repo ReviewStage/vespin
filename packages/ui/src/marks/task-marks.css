@@ -31,10 +31,6 @@
     color: var(--ui-color-text-muted);
   }
 
-  .ui-task-priority-mark[data-priority="none"] {
-    color: var(--ui-color-text-muted);
-  }
-
   .ui-task-priority-mark [data-lit="false"] {
     opacity: 0.25;
   }

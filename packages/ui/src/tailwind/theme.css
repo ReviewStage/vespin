@@ -775,7 +775,6 @@
   --grid-template-columns-list-row: [leading-start] auto [leading-end text-start] minmax(0, 1fr)
     [text-end end-start] minmax(0, auto) [end-end acts-start] auto [acts-end more-start] auto
     [more-end];
-  --spacing-list-row-lead: calc(18ch + var(--ui-type-caption-size) + var(--ui-space-2));
   --text-tag-size: var(--ui-type-tag-size);
   --radius-inherit: inherit;
   --spacing-item-gap: var(--ui-item-gap);
@@ -884,6 +883,9 @@
   --container-public-page-lead: 34rem;
   --text-public-page-lead: 1.125rem;
   --text-public-page-lead--line-height: 1.75rem;
+  --leading-public-page-hero: var(--ui-display-hero-leading, var(--ui-type-title-leading));
+  --font-weight-public-page-hero: var(--ui-display-hero-weight, var(--ui-type-title-weight));
+  --tracking-public-page-hero: var(--ui-display-hero-tracking, normal);
   --z-index-public-page-banner: 40;
   --color-public-page-banner: color-mix(in srgb, var(--ui-color-ground) 85%, transparent);
   --blur-public-page-banner: 12px;

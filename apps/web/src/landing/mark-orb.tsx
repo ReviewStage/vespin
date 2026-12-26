@@ -1,6 +1,7 @@
 import { MARK_ART } from "@repo/brand";
+import { fitCanvas } from "@repo/ui/fit-canvas";
 import { useEffect, useRef } from "react";
-import { fitCanvas, paintLoop, roleChannels } from "../components/landing/landing-paint.js";
+import { paintLoop, roleChannels } from "./landing-paint";
 
 const TONE_ROLES = [
   "--ui-color-ground",

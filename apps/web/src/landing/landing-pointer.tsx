@@ -1,5 +1,5 @@
+import { cssCustomProperties } from "@repo/ui";
 import { type RefObject, useLayoutEffect, useState } from "react";
-import { cssCustomProperties } from "../../css.js";
 
 type Point = { readonly x: number; readonly y: number; readonly jump: boolean };
 

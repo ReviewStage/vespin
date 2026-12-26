@@ -273,7 +273,7 @@ function FeedCards(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="feed-card-edited"
-        title="An edited message: its (edited) mark lists every version, newest first, and a version opens its word diff against the one before it"
+        title="An edited message: its (edited) mark lists every version, newest first"
       >
         <div className="catalog-frame">
           <FeedCard
@@ -293,6 +293,7 @@ function FeedCards(): React.JSX.Element {
                   writtenAt: SENT_AT + 120_000,
                 },
                 onOpen: () => {},
+                renderBody: ({ version }) => version.text,
                 read: {
                   state: EDIT_HISTORY_READ.READ,
                   versions: [

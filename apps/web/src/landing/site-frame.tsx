@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { LandingWordmark } from "./landing-wordmark.js";
+import { LandingWordmark } from "./landing-wordmark";
 
 const FLOAT = { AFTER: 24, BEFORE: 4 } as const;
 

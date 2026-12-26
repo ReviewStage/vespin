@@ -939,6 +939,9 @@ importers:
       '@repo/agent-runner':
         specifier: workspace:*
         version: link:../../packages/agent-runner
+      '@repo/brand':
+        specifier: workspace:*
+        version: link:../../packages/brand
       '@repo/credentials':
         specifier: workspace:*
         version: link:../../packages/credentials

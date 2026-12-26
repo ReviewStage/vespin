@@ -211,18 +211,7 @@ function AvatarDisc({
   const look = { size, outline, glyph: glyph !== undefined, tiled, branded, edged, blank, hue };
 
   return (
-    <ShadcnAvatar
-      className={discClass(look)}
-      data-size={size}
-      data-outline={outline}
-      data-glyph={glyph === undefined ? undefined : "true"}
-      data-edged={edged ? "true" : undefined}
-      data-blank={blank ? "true" : undefined}
-      data-tiled={glyph !== undefined && tiled ? "true" : undefined}
-      data-branded={glyph !== undefined && branded ? "true" : undefined}
-      data-hue={hue}
-      {...named}
-    >
+    <ShadcnAvatar className={discClass(look)} {...named}>
       {shown || blank ? null : (
         <ShadcnAvatarFallback
           data-letter={glyph === undefined && letter !== "" ? letter : undefined}
@@ -271,8 +260,6 @@ export function UnassignedAvatar({
   return (
     <ShadcnAvatar
       className={`ui-avatar ${SIZE_CLASS[size]} rounded-full bg-transparent text-muted-foreground after:content-none leading-none`}
-      data-size={size}
-      data-unassigned="true"
       {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": UNASSIGNED_WORDS })}
     >
       <svg

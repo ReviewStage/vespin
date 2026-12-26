@@ -87,7 +87,6 @@ import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
 import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
 import { KEEP_FOCUS_EXAMPLE } from "./examples/keep-focus";
 import { LABELED_RULE_EXAMPLE } from "./examples/labeled-rule";
-import { LANDING_EXAMPLE } from "./examples/landing";
 import { LATER_ROWS_EXAMPLE } from "./examples/later-rows";
 import { LAYOUT_EXAMPLE } from "./examples/layout";
 import { LENGTH_COUNTERS_EXAMPLE } from "./examples/length-counters";
@@ -132,7 +131,6 @@ import { PROGRESS_EXAMPLE } from "./examples/progress";
 import { PROGRESS_RINGS_EXAMPLE } from "./examples/progress-rings";
 import { PROSE_EXAMPLE } from "./examples/prose";
 import { PROVIDER_BUTTONS_EXAMPLE } from "./examples/provider-buttons";
-import { PUBLIC_PAGE_EXAMPLE } from "./examples/public-page";
 import { REACTION_PICKER_EXAMPLE } from "./examples/reaction-picker";
 import { READABLE_CONTROLS_EXAMPLE } from "./examples/readable-controls";
 import { RECT_FLOAT_EXAMPLE } from "./examples/rect-float";
@@ -340,8 +338,6 @@ export const EXAMPLES: readonly Example[] = [
   PROSE_EXAMPLE,
   PROVIDER_BUTTONS_EXAMPLE,
   ROLLING_NUMBER_EXAMPLE,
-  PUBLIC_PAGE_EXAMPLE,
-  LANDING_EXAMPLE,
   SCROLL_AREA_EXAMPLE,
   SAVED_TICKS_EXAMPLE,
   SEARCH_FIELDS_EXAMPLE,

@@ -110,7 +110,6 @@ export const LIST_ROW_ACTIONS = {
 export type ListRowActions = (typeof LIST_ROW_ACTIONS)[keyof typeof LIST_ROW_ACTIONS];
 
 export const LIST_ROW_LEAD = {
-  DESCRIPTION: "description",
   INLINE: "inline",
   ABOVE: "above",
 } as const;
@@ -304,8 +303,6 @@ const CHEVRON_CLASS =
   "ui-list-row-chevron inline-flex flex-none text-muted-foreground transition-opacity duration-(--ui-duration-hover) ease-plain [&>svg]:size-ui-12";
 
 const LEAD_CLASS = {
-  [LIST_ROW_LEAD.DESCRIPTION]:
-    "ui-list-row-lead me-ui-4 inline-flex max-w-list-row-lead items-center gap-icon-gap-compact rounded-ui-6 bg-fill-strong px-ui-4 py-0 align-bottom text-muted-foreground",
   [LIST_ROW_LEAD.INLINE]:
     "ui-list-row-lead inline-flex max-w-full items-center gap-icon-gap-compact align-bottom text-muted-foreground",
   [LIST_ROW_LEAD.ABOVE]: "ui-list-row-lead flex min-w-0 items-center gap-icon-gap-regular",
@@ -592,7 +589,7 @@ export function ListRow({
   descriptionWraps = false,
   foot,
   lead,
-  leadAt = LIST_ROW_LEAD.DESCRIPTION,
+  leadAt = LIST_ROW_LEAD.INLINE,
   attachments,
   attachmentsOpen = false,
   meta,
@@ -872,9 +869,7 @@ export function ListRow({
             data-wrap={descriptionWraps ? "true" : undefined}
           >
             {above ? null : leadMark}
-            {leadAt === LIST_ROW_LEAD.INLINE && lead !== undefined && said(description)
-              ? LEAD_SEPARATOR
-              : null}
+            {!above && lead !== undefined && said(description) ? LEAD_SEPARATOR : null}
             <ReplayWords masked={descriptionReplayMasked}>
               {onPress === undefined ? (
                 description

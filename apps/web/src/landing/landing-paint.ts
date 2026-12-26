@@ -1,5 +1,5 @@
+import { motionHeld } from "@repo/ui";
 import { Predicate } from "effect";
-import { motionHeld } from "../../motion-timing.js";
 
 export function roleChannels(near: HTMLElement, role: string): readonly [number, number, number] {
   const probe = document.createElement("span");
@@ -42,17 +42,4 @@ export function paintLoop(canvas: HTMLCanvasElement, draw: (seconds: number) => 
     cancelAnimationFrame(frame);
     watch.disconnect();
   };
-}
-
-export function fitCanvas(canvas: HTMLCanvasElement): number {
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
-  const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
-  const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
-
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
-  }
-
-  return ratio;
 }

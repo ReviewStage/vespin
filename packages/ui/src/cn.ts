@@ -151,7 +151,6 @@ const ROWS_NAVIGATION = {
     "caption-leading",
     "disclosure-row",
     "item-gap",
-    "list-row-lead",
     "section-leading",
     "ui-32",
     "ui-48",
@@ -298,6 +297,8 @@ const TASK_SURFACES = {
 
 const PAGE_PATTERNS = {
   text: ["public-page-lead"],
+  "font-weight": ["public-page-hero"],
+  leading: ["public-page-hero"],
   spacing: [
     "field-least",
     "group-header-mark",
@@ -369,6 +370,7 @@ const merge = extendTailwindMerge({
         ...PANEL_WORK_COLUMN["font-weight"],
         ...FEEDBACK_DISPLAY["font-weight"],
         ...CONTENT_TEXT["font-weight"],
+        ...PAGE_PATTERNS["font-weight"],
       ],
       tracking: ["title", "figure", ...PANEL_SHELL.tracking, ...TASK_SURFACES.tracking],
       leading: [
@@ -377,6 +379,7 @@ const merge = extendTailwindMerge({
         ...FEEDBACK_DISPLAY.leading,
         ...CONTENT_TEXT.leading,
         ...ROWS_NAVIGATION.leading,
+        ...PAGE_PATTERNS.leading,
       ],
       spacing: [
         ...PANEL_PLACES.spacing,

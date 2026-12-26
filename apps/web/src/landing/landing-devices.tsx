@@ -1,5 +1,5 @@
+import { cssCustomProperties } from "@repo/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { cssCustomProperties } from "../../css.js";
 
 const SCREEN = {
   WINDOW: { WIDTH: 1280, HEIGHT: 800 },

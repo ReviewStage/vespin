@@ -204,6 +204,7 @@ function Comments(): React.JSX.Element {
                     by: "grace",
                   },
                   onOpen: () => {},
+                  renderBody: ({ version }) => version.text,
                   read: {
                     state: EDIT_HISTORY_READ.READ,
                     versions: [

@@ -10,7 +10,48 @@ import {
   managerViewsShown,
 } from "@repo/features/manager-overview-model";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
-import type { ReactNode } from "react";
+import {
+  AVATAR_SIZE,
+  Avatar,
+  Badge,
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
+  CallButton,
+  CHIP_LOOK,
+  CHOICE_BAR_LOOK,
+  CHOICE_BAR_SIZE,
+  ChannelMessage,
+  Chip,
+  ChipName,
+  ChoiceBar,
+  type ChoiceItem,
+  ComposerBody,
+  ComposerFoot,
+  ComposerFrame,
+  FeedCard,
+  GearIcon,
+  IconButton,
+  INLINE_REF_LOOK,
+  INLINE_REF_NAME,
+  InlineRef,
+  MicrophoneIcon,
+  MoreButton,
+  PlusIcon,
+  PRIVATE_WORD,
+  PrivateMark,
+  PULL_REQUEST_GLYPH,
+  TaskStatusMark,
+  TEXT_AREA_LOOK,
+  Text,
+  TextArea,
+  TIME_LOOK,
+  Time,
+  TOOLBAR_CORNERS,
+  TOOLBAR_INSET,
+  TOOLBAR_LOOK,
+  Toolbar,
+} from "@repo/ui";
 import {
   CheckIcon,
   CircleDashedIcon,
@@ -19,36 +60,10 @@ import {
   MessageSquareIcon,
   PlugIcon,
   Undo2Icon,
-} from "../../icons/icons.js";
-import { GearIcon, MicrophoneIcon, PlusIcon } from "../../icons/lucide-glyphs.js";
-import { PULL_REQUEST_GLYPH } from "../../marks/pull-request-glyph.js";
-import { TaskStatusMark } from "../../marks/task-marks.js";
-import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
-import { Badge } from "../badge/badge.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
-import { CallButton } from "../call/call-controls.js";
-import { CHIP_LOOK, Chip, ChipName } from "../chip/chip.js";
-import {
-  CHOICE_BAR_LOOK,
-  CHOICE_BAR_SIZE,
-  ChoiceBar,
-  type ChoiceItem,
-} from "../choice-bar/choice-bar.js";
-import { ComposerBody } from "../composer-frame/composer-body.js";
-import { ComposerFoot } from "../composer-frame/composer-foot.js";
-import { ComposerFrame } from "../composer-frame/composer-frame.js";
-import { FeedCard } from "../feed-card/feed-card.js";
-import { INLINE_REF_LOOK, INLINE_REF_NAME, InlineRef } from "../inline-ref/inline-ref.js";
-import { MANAGER_FACE_SIZE } from "../manager-face/manager-face.js";
-import { ChannelMessage } from "../message/channel-message.js";
-import { MoreButton } from "../more-button/more-button.js";
-import { PRIVATE_WORD, PrivateMark } from "../row-mark/row-mark.js";
-import { Text } from "../text/text.js";
-import { TEXT_AREA_LOOK, TextArea } from "../text-field/text-field.js";
-import { TIME_LOOK, Time } from "../time/time.js";
-import { Toolbar } from "../toolbar/toolbar.js";
-import { TOOLBAR_CORNERS, TOOLBAR_INSET, TOOLBAR_LOOK } from "../toolbar/toolbar-frame.js";
-import { TypingCaret } from "./landing-caret.js";
+} from "@repo/ui/icons";
+import { MANAGER_FACE_SIZE } from "@repo/ui/manager-face";
+import type { ReactNode } from "react";
+import { TypingCaret } from "./landing-caret";
 import {
   type LandingPerson,
   MANAGER,
@@ -56,8 +71,8 @@ import {
   ManagerMark,
   TEAM,
   useLandingMember,
-} from "./landing-desktop.js";
-import { MINUTE, STORY_NOW, still } from "./landing-story.js";
+} from "./landing-desktop";
+import { MINUTE, STORY_NOW, still } from "./landing-story";
 
 const SPEAKER = {
   MEMBER: "member",

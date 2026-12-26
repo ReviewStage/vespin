@@ -1,16 +1,16 @@
+import { GLYPH_INK, GlyphSlot } from "@repo/ui";
+import { ICON_SIZE } from "@repo/ui/icons";
 import { type ReactNode, useId } from "react";
-import { ICON_SIZE } from "../../icons/icons.js";
-import { MarkOrb } from "../../marks/mark-orb.js";
-import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { type LandingCast, LandingCastProvider } from "./landing-desktop.js";
-import { LANDING_FIELD, LandingField, type LandingFieldPattern } from "./landing-field.js";
-import { LandingHeroApp } from "./landing-hero.js";
-import { LANDING_SCENE, type LandingScene, LandingSceneView } from "./landing-scenes.js";
-import { SiteFrame, SiteRule } from "./site-frame.js";
+import { type LandingCast, LandingCastProvider } from "./landing-desktop";
+import { LANDING_FIELD, LandingField, type LandingFieldPattern } from "./landing-field";
+import { LandingHeroApp } from "./landing-hero";
+import { LANDING_SCENE, type LandingScene, LandingSceneView } from "./landing-scenes";
+import { MarkOrb } from "./mark-orb";
+import { SiteFrame, SiteRule } from "./site-frame";
 
-export type { LandingCast, LandingPerson } from "./landing-desktop.js";
+export type { LandingCast } from "./landing-desktop";
 
-export { SiteBarPages } from "./site-frame.js";
+export { SiteBarPages } from "./site-frame";
 
 export { LANDING_SCENE, type LandingScene };
 
@@ -27,12 +27,10 @@ export function LandingSection({
   title,
   lead,
   scene,
-  aside,
 }: {
   title: ReactNode;
   lead: ReactNode;
   scene: LandingScene;
-  aside?: ReactNode;
 }): React.JSX.Element {
   const titleId = `${useId()}title`;
   const field = SCENE_FIELD[scene];
@@ -53,28 +51,10 @@ export function LandingSection({
             {title}
           </h2>
           <p className="ui-landing-lead">{lead}</p>
-          {aside}
         </div>
         {stage}
       </div>
     </section>
-  );
-}
-
-export function LandingFacts({
-  facts,
-}: {
-  facts: readonly { readonly title: string; readonly detail: ReactNode }[];
-}): React.JSX.Element {
-  return (
-    <dl className="ui-landing-facts">
-      {facts.map((fact) => (
-        <div key={fact.title} className="ui-landing-fact">
-          <dt>{fact.title}</dt>
-          <dd>{fact.detail}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 

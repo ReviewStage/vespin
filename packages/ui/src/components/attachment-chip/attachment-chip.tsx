@@ -11,7 +11,7 @@ import { useFailureDetails } from "../failure-copy/failure-copy.js";
 import { FILE_TEXT_EXTENT, FileText } from "../file-text/file-text.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
-import { SPINNER_MEANS, SPINNER_SIZE, Spinner, SpinnerRing } from "../spinner/spinner.js";
+import { SpinnerRing } from "../spinner/spinner.js";
 import { Tooltip } from "../tooltip/hint.js";
 import {
   UPLOAD_COVER_SIZE,
@@ -22,7 +22,6 @@ import { UPLOAD_METER_PLACE, UploadMeter } from "../upload-cover/upload-meter.js
 
 export const ATTACHMENT_CHIP_STATE = {
   READY: "ready",
-  LOADING: "loading",
   UPLOADING: "uploading",
   FAILED: "failed",
 } as const;
@@ -69,16 +68,6 @@ function ChipFace({
   failure: string | undefined;
   retries: boolean;
 }): React.JSX.Element {
-  if (state === ATTACHMENT_CHIP_STATE.LOADING) {
-    return (
-      <Spinner
-        label={`Loading ${name}`}
-        size={SPINNER_SIZE.INLINE}
-        means={SPINNER_MEANS.PROGRESS}
-      />
-    );
-  }
-
   const uploading = state === ATTACHMENT_CHIP_STATE.UPLOADING;
   const drawn = state === ATTACHMENT_CHIP_STATE.READY || uploading || retries;
 
@@ -234,7 +223,6 @@ export function AttachmentChip({
 
   const thumbnail =
     picture ||
-    state === ATTACHMENT_CHIP_STATE.LOADING ||
     (state === ATTACHMENT_CHIP_STATE.FAILED &&
       !retries &&
       failure === undefined &&
@@ -244,7 +232,7 @@ export function AttachmentChip({
     image === undefined ? icon : <img className="rounded-ui-6 object-cover" src={image} alt="" />;
 
   const card = ready ? (
-    <HoverCard data-attachment-card="">
+    <HoverCard>
       <HoverCardHead glyph={glyph} name={name} sub={detail} />
       {peek === undefined ? null : (
         <FileText text={peek} label={name} extent={FILE_TEXT_EXTENT.PEEK} />
@@ -257,8 +245,6 @@ export function AttachmentChip({
       className={CHIP}
       data-image={thumbnail ? "true" : undefined}
       data-picture={picture ? "true" : undefined}
-      data-removable={onRemove === undefined ? undefined : "true"}
-      data-state={state}
     >
       {retries ? (
         <button

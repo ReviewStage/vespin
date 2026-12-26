@@ -46,7 +46,6 @@ import {
   List,
   ListRow,
   type MenuRow,
-  MenuRowList,
   NOT_FOUND_THING,
   NotFound,
   PlaceholderScope,
@@ -1449,10 +1448,7 @@ function PanelTabs({
 
   const activityList =
     activity?.slot && activity.onListed !== undefined
-      ? createPortal(
-          <ActivityList strip={strip} offers={offers} onListed={activity.onListed} />,
-          activity.slot,
-        )
+      ? createPortal(<ActivityList strip={strip} onListed={activity.onListed} />, activity.slot)
       : null;
 
   if (taskId === undefined) {
@@ -1533,17 +1529,11 @@ function PanelTabs({
 
 function ActivityList({
   strip,
-  offers,
   onListed,
 }: {
   strip: readonly DrawnTab[];
-  offers: readonly AddEntry[];
   onListed: (listed: boolean) => void;
 }): React.JSX.Element {
-  const more = offers.filter(
-    (entry) => entry.row.section !== undefined || !strip.some((each) => each.tab === entry.row.id),
-  );
-
   return (
     <ScrollArea size={SCROLL_SIZE.CONTENT}>
       <div className="side-panel-activity flex flex-col gap-section-gap px-column-inset py-row-inset">
@@ -1595,23 +1585,6 @@ function ActivityList({
               </RowHintOptions>
             ))}
           </List>
-        )}
-        {more.length === 0 ? null : (
-          <div className="side-panel-activity-more flex flex-col">
-            <div className="pb-ui-4 px-row-inset">
-              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                Open more
-              </Text>
-            </div>
-            <MenuRowList
-              label="Open a tab"
-              rows={more.map(entryRow)}
-              onPick={(id) => {
-                onListed(false);
-                more.find((entry) => entry.row.id === id)?.onPick();
-              }}
-            />
-          </div>
         )}
       </div>
     </ScrollArea>
