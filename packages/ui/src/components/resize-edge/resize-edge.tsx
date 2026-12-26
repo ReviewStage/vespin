@@ -31,6 +31,8 @@ const EDGE_DRAG = {
 
 const KEY_STEP = 16;
 
+const KEY_STEP_LARGE = 2 * KEY_STEP;
+
 const KEYS = {
   [RESIZE_EDGE_SIDE.LEFT]: { widens: "ArrowLeft", narrows: "ArrowRight" },
   [RESIZE_EDGE_SIDE.RIGHT]: { widens: "ArrowRight", narrows: "ArrowLeft" },
@@ -60,6 +62,7 @@ export interface ResizeEdgeHandle {
   greatest: number | undefined;
   roomOf: (edge: HTMLElement) => number | undefined;
   "data-side": ResizeEdgeSide;
+  "data-dragging": true | undefined;
   role: "separator";
   "aria-orientation": "vertical" | "horizontal";
   "aria-label": string;
@@ -146,16 +149,17 @@ function follow(drag: Drag, at: number, options: ResizeEdgeOptions): void {
 }
 
 function keyedWidth(
-  key: string,
+  { key, shiftKey }: { key: string; shiftKey: boolean },
   width: number,
   max: number,
   options: ResizeEdgeOptions,
 ): number | undefined {
   const { widens, narrows } = KEYS[options.side];
+  const step = shiftKey ? KEY_STEP_LARGE : KEY_STEP;
 
-  if (key === widens) return width + KEY_STEP;
+  if (key === widens) return width + step;
 
-  if (key === narrows) return width - KEY_STEP;
+  if (key === narrows) return width - step;
 
   if (key === "Home") return options.bounds.MIN;
 
@@ -167,6 +171,7 @@ function keyedWidth(
 export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
   const { bounds, width, onResize } = options;
   const latest = useRef(options);
+  const [dragging, setDragging] = useState(false);
   const drag = useRef<Drag | undefined>(undefined);
   const release = useRef<(() => void) | undefined>(undefined);
 
@@ -207,6 +212,7 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
     };
 
     drag.current = held;
+    setDragging(true);
     document.documentElement.setAttribute(
       EDGE_DRAG_ATTRIBUTE,
       across(options.side) ? EDGE_DRAG.ROW : EDGE_DRAG.COLUMN,
@@ -220,6 +226,7 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
       window.removeEventListener("pointercancel", end, true);
       document.documentElement.removeAttribute(EDGE_DRAG_ATTRIBUTE);
       drag.current = undefined;
+      setDragging(false);
       release.current = undefined;
     };
   };
@@ -234,6 +241,7 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
     greatest: bounds.MAX,
     roomOf,
     "data-side": options.side,
+    "data-dragging": dragging || undefined,
     role: "separator",
     "aria-orientation": across(options.side) ? "horizontal" : "vertical",
     "aria-label": options.label,
@@ -254,7 +262,7 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
       }
 
       const max = roomFor(event.currentTarget, options);
-      const asked = keyedWidth(event.key, Math.min(width, max), max, options);
+      const asked = keyedWidth(event, Math.min(width, max), max, options);
 
       if (asked === undefined) return;
       event.preventDefault();
@@ -287,5 +295,9 @@ export function ResizeEdge({ edge }: { edge: ResizeEdgeHandle }): React.JSX.Elem
     "aria-valuenow": Math.min(kept, valueMax ?? kept),
   };
 
-  return <div ref={measure} className="ui-resize-edge" {...drawn} {...range} />;
+  return (
+    <div ref={measure} className="ui-resize-edge" {...drawn} {...range}>
+      <span className="ui-resize-edge-grip" aria-hidden="true" />
+    </div>
+  );
 }

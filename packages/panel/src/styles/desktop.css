@@ -1074,28 +1074,6 @@ body,
   cursor: inherit;
 }
 
-@media (pointer: coarse) {
-  .ui-resize-edge::before {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 50%;
-    width: calc(2 * var(--column-inset));
-    transform: translateX(-50%);
-    content: "";
-  }
-
-  .ui-resize-edge[data-side="top"]::before {
-    top: 50%;
-    right: 0;
-    bottom: auto;
-    left: 0;
-    width: auto;
-    height: calc(2 * var(--column-inset));
-    transform: translateY(-50%);
-  }
-}
-
 .side-panel-bar {
   --ui-button-hover-fill: var(--ui-color-fill-hover);
 
@@ -1952,7 +1930,7 @@ body,
   > .desktop-task[data-panel-beside="true"]
   > .side-panel::after {
   position: absolute;
-  z-index: calc(var(--ui-z-menu) - 1);
+  z-index: calc(var(--ui-z-menu) - 2);
   top: calc(-1 * var(--frame-row-height));
   bottom: 0;
   left: 0;

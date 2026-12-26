@@ -303,7 +303,14 @@
   z-index: calc(var(--ui-z-menu) - 1);
   top: 0;
   left: 0;
-  transform: translateX(-50%);
+}
+
+.desktop-sidebar > .ui-resize-edge {
+  right: 0;
+}
+
+.desktop-shell > :is(.desktop-settings, .desktop-version-history) > * > .ui-resize-edge {
+  inset-block: calc(var(--sheet-gap) + var(--sheet-radius));
 }
 
 :where(:root):not([data-ui-room="narrow"])

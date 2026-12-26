@@ -392,14 +392,11 @@ export function AutomationRunsPanel({
 
   return (
     <div
-      className="automation-runs-pane relative flex min-h-0 max-w-automation-runs flex-none"
+      className="automation-runs-pane relative flex min-h-0 max-w-automation-runs flex-none border-l border-border"
       style={{ width: panel.width }}
     >
       <ResizeEdge edge={edge} />
-      <aside
-        className="automation-runs flex min-w-0 flex-1 flex-col border-l border-border"
-        aria-label="Runs"
-      >
+      <aside className="automation-runs flex min-w-0 flex-1 flex-col" aria-label="Runs">
         <RunsBody headed {...shown} />
       </aside>
     </div>
