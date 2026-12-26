@@ -8,7 +8,9 @@ source "$SCRIPT_DIRECTORY/lib/workspace.sh"
 app_require_node
 cd "$APP_REPO_ROOT"
 
-"$SCRIPT_DIRECTORY/repository-checks.sh"
+"$SCRIPT_DIRECTORY/repository-checks.sh" &
+repository_checks=$!
+trap 'wait "$repository_checks" || true' EXIT
 pnpm --filter @repo/database check:migrations
 migrations="$APP_REPO_ROOT/packages/database/migrations"
 migrations_before=$(ls "$migrations")
@@ -19,3 +21,5 @@ if [[ -n "$unmigrated" ]]; then
   echo "A schema module changed without its migration: run \`pnpm db:generate --name=<what it does>\` and commit the folder it writes." >&2
   exit 1
 fi
+trap - EXIT
+wait "$repository_checks"
