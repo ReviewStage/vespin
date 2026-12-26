@@ -38,6 +38,7 @@ import {
   contextWindowSchema,
   disabledServersSchema,
   hasWordsOrFiles,
+  MANAGER_ROLE,
   messageAttachmentsSchema,
   messageWordsSchema,
   startBrief,
@@ -767,6 +768,13 @@ export function agentWorksForPerson(
     : agent.worksFor.includes(userId);
 }
 
+export function closedToSome(agent: {
+  readonly isPrivate?: boolean | undefined;
+  readonly managerRole?: string | null | undefined;
+}): boolean {
+  return agent.isPrivate === true || agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
 export function listedAgentOfPage(page: AgentPage): ListedAgent {
   const {
     automationId,
@@ -774,8 +782,10 @@ export function listedAgentOfPage(page: AgentPage): ListedAgent {
     branch: _branch,
     repositories: _repositories,
     instructions: _instructions,
-    ...agent
+    ...rest
   } = page;
+
+  const agent = closedToSome(rest) ? { ...rest, isPrivate: true } : rest;
 
   return automationId === null ? agent : { ...agent, automationId };
 }

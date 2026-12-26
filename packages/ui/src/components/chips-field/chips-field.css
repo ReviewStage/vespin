@@ -66,8 +66,8 @@
     transition: background-color var(--ui-tag-hover-duration);
   }
   .ui-tag__chip:focus-visible {
-    outline: 2px solid var(--ui-tag-focus);
-    outline-offset: 2px;
+    outline: var(--ui-focus-ring-width) solid var(--ui-tag-focus);
+    outline-offset: 0;
   }
   .ui-tag__chip[data-armed] {
     background: var(--ui-tag-chip-armed);

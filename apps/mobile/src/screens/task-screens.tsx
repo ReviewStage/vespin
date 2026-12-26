@@ -149,11 +149,7 @@ import {
   VERB,
 } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import {
-  isChiefOfStaff,
-  managerChatUnread,
-  managerShownPrivate,
-} from "@repo/features/workspace-managers-model";
+import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -2732,7 +2728,7 @@ export function ManagerTaskRow({
         badged: among === MANAGER_ROW_AMONG.OTHERS,
         face,
         working: state === GLYPH_STATE.WORKING,
-        isPrivate: managerShownPrivate(agent),
+        isPrivate: agent.isPrivate,
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}

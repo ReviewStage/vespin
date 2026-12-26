@@ -28,7 +28,6 @@ export type AgentFollowersAnswerView = typeof agentFollowersAnswerViewSchema.Typ
 
 export const MANAGER_PEOPLE_WORDS = {
   ADD: "Add person",
-  SEARCH: "Find a person",
   OWNER_MACHINES: "Always on for the Manager's owner",
   MACHINES_UNREAD: "Couldn't load whether agents here may use your machines.",
 } as const;
