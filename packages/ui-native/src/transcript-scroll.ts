@@ -9,7 +9,7 @@ import {
   type ScrollEvent,
 } from "./transcript-scroll-model.js";
 
-export const REVEAL_POSITION = 0.35;
+export const REVEAL_TOP = 160;
 
 export function useTranscriptScroll<Item>({
   list,
@@ -58,19 +58,6 @@ export function useTranscriptScroll<Item>({
     [list],
   );
 
-  const revealedAt = useCallback(
-    (key: string) => {
-      const index = keysNow.current.indexOf(key);
-      const height = index < 0 ? undefined : list.current?.getLayout(index)?.height;
-      const windowHeight = list.current?.getWindowSize().height;
-
-      return height === undefined || windowHeight === undefined
-        ? undefined
-        : (windowHeight - height) * REVEAL_POSITION;
-    },
-    [list],
-  );
-
   const keepRowAt = useCallback(
     (key: string, at: number | undefined) => {
       const top = rowTop(key);
@@ -94,14 +81,44 @@ export function useTranscriptScroll<Item>({
 
         return;
       case SCROLL_INTENT.REVEAL:
-        keepRowAt(now.key, revealedAt(now.key));
+        keepRowAt(now.key, REVEAL_TOP);
 
         return;
       case SCROLL_INTENT.DRAGGED:
       case SCROLL_INTENT.FREE:
         return;
     }
-  }, [holdEnd, keepRowAt, revealedAt]);
+  }, [holdEnd, keepRowAt]);
+
+  const restsAtEnd = useCallback(
+    (key: string, foot: number) => {
+      const top = rowTop(key);
+      const first = list.current?.getFirstItemOffset();
+      const newest = list.current?.getLayout(keysNow.current.length - 1);
+      const windowHeight = list.current?.getWindowSize().height;
+
+      if (
+        top === undefined ||
+        first === undefined ||
+        newest === undefined ||
+        windowHeight === undefined
+      )
+        return false;
+
+      return top - REVEAL_TOP >= newest.y + first + newest.height + foot - windowHeight;
+    },
+    [list, rowTop],
+  );
+
+  const settleReveal = useCallback(
+    (foot: number) => {
+      const now = intent.current;
+
+      if (now.kind === SCROLL_INTENT.REVEAL && restsAtEnd(now.key, foot))
+        intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: 0 });
+    },
+    [intend, restsAtEnd],
+  );
 
   const holdRow = useCallback(
     (key: string) => {
@@ -129,6 +146,8 @@ export function useTranscriptScroll<Item>({
     holdEnd,
     holdRow,
     keepPlace,
+    settleReveal,
+    restsAtEnd,
     rowTop,
     toLatest,
   };

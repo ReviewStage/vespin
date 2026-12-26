@@ -1,5 +1,12 @@
-import { iosChatThreadRoute, iosRouteOnTab, iosTabOfGroup } from "./ios-app-links.js";
+import {
+  iosAppRouteOf,
+  iosCatchUpItemOf,
+  iosChatThreadRoute,
+  iosRouteOnTab,
+  iosTabOfGroup,
+} from "./ios-app-links.js";
 import { LATER_SUBJECT, type LaterRow } from "./later-wire.js";
+import { LINK_DESTINATION } from "./link-grammar.js";
 import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
 import { heldThreadRootOf, type ThreadRead, threadRootOf } from "./manager-chat-thread-read.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
@@ -106,6 +113,17 @@ export function inboxItemOfRoute(route: string): string | undefined {
   if (step === "" || step === CATCH_UP_STEP || step.includes("/")) return undefined;
 
   return decodeURIComponent(step);
+}
+
+export function heldCatchUpRoute(
+  route: string,
+  holds: (itemId: string) => boolean,
+): string | undefined {
+  const itemId = iosCatchUpItemOf(route);
+
+  if (itemId === undefined) return undefined;
+
+  return holds(itemId) ? route : iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId });
 }
 
 export function heldRouteOnTab(placed: string, held: string): string {

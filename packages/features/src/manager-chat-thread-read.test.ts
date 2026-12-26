@@ -6,7 +6,9 @@ import {
   heldThreadRead,
   openedEarlierOf,
   THREAD_ASK_SEAT,
+  THREAD_LANDING,
   threadAskSeat,
+  threadLandingOf,
   threadLineMessage,
 } from "./manager-chat-thread-read.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
@@ -177,5 +179,19 @@ describe("openedEarlierOf", () => {
       [REPLY.id, MANAGER],
       [later.id, MANAGER],
     ]);
+  });
+});
+
+describe("threadLandingOf", () => {
+  it("reveals a message as soon as it is drawn, before the thread's read lands", () => {
+    expect(threadLandingOf(true, undefined)).toEqual({ kind: THREAD_LANDING.REVEAL });
+  });
+
+  it("seeks a message in older replies only once the thread's read is live", () => {
+    expect(threadLandingOf(false, undefined)).toBeUndefined();
+    expect(threadLandingOf(false, { before: 12 })).toEqual({
+      kind: THREAD_LANDING.SEEK,
+      before: 12,
+    });
   });
 });

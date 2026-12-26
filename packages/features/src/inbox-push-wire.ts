@@ -5,6 +5,7 @@ import {
   iosCatchUpRoute,
   iosInboxMessageRoute,
 } from "./ios-app-links.js";
+import { CHAT_ASK_FOCUS, chatAskRoute, chatMessageThreadRoute } from "./ios-chat-ask-route.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 
 export const PUSH_KIND = {
@@ -43,6 +44,16 @@ const OPTION_PLACE = /^(?:0|[1-9]\d{0,2})$/u;
 
 const idSchema = EffectSchema.NonEmptyString;
 
+const chatPlaceFields = {
+  chatId: EffectSchema.optionalKey(idSchema),
+  threadRoot: EffectSchema.optionalKey(idSchema),
+};
+
+export type PushChatPlace = {
+  readonly chatId: string;
+  readonly threadRoot?: string;
+};
+
 const threadPushSchema = EffectSchema.Struct({
   kind: EffectSchema.Literals([PUSH_KIND.ASK, PUSH_KIND.POST]),
   itemId: idSchema,
@@ -54,6 +65,7 @@ const threadPushSchema = EffectSchema.Struct({
   ask: EffectSchema.optionalKey(EffectSchema.String),
   options: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   recommended: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  ...chatPlaceFields,
 });
 
 const runFailedPushSchema = EffectSchema.Struct({
@@ -61,7 +73,7 @@ const runFailedPushSchema = EffectSchema.Struct({
   agentId: idSchema,
   taskId: EffectSchema.optionalKey(idSchema),
   turnId: idSchema,
-  chatId: EffectSchema.optionalKey(idSchema),
+  ...chatPlaceFields,
 });
 
 const settledPushSchema = EffectSchema.Struct({
@@ -85,6 +97,7 @@ const chatReminderPushSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(PUSH_KIND.REMINDER),
   laterItemId: idSchema,
   agentId: idSchema,
+  ...chatPlaceFields,
   chatId: idSchema,
 });
 
@@ -169,8 +182,15 @@ export function inboxPushOfRequest(request: InboxPushRequest): InboxPush | undef
   return inboxPushOf(payload);
 }
 
-function chatMessageRoute(agentId: string, messageId: string): string | undefined {
-  return iosAppRouteOf({ kind: LINK_DESTINATION.MESSAGE, agentId, messageId });
+function chatMessageRoute(
+  agentId: string,
+  messageId: string,
+  threadRoot: string | undefined,
+): string | undefined {
+  return (
+    chatMessageThreadRoute(agentId, messageId, threadRoot) ??
+    iosAppRouteOf({ kind: LINK_DESTINATION.MESSAGE, agentId, messageId })
+  );
 }
 
 function routeOf(
@@ -188,12 +208,24 @@ function routeOf(
   if (push.kind === PUSH_KIND.RUN_FAILED) {
     return push.chatId === undefined
       ? iosAgentRoute(push.agentId)
-      : chatMessageRoute(push.agentId, push.chatId);
+      : chatMessageRoute(push.agentId, push.chatId, push.threadRoot);
   }
 
-  if ("chatId" in push) return chatMessageRoute(push.agentId, push.chatId);
+  if (push.kind === PUSH_KIND.REMINDER) {
+    return "chatId" in push
+      ? chatMessageRoute(push.agentId, push.chatId, push.threadRoot)
+      : iosInboxMessageRoute(push.itemId, push.messageId);
+  }
 
-  if (push.kind === PUSH_KIND.REMINDER) return iosInboxMessageRoute(push.itemId, push.messageId);
+  if (push.chatId !== undefined) {
+    const { agentId, chatId: message, threadRoot: root } = push;
+
+    return chatAskRoute(
+      push.itemId,
+      { agentId, message, root, placed: true },
+      CHAT_ASK_FOCUS.MESSAGE,
+    );
+  }
 
   if (push.kind === PUSH_KIND.ASK && press === undefined) return iosCatchUpRoute(push.itemId);
 

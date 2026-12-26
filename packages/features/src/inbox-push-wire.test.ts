@@ -71,6 +71,30 @@ describe("inboxPushResponseOf", () => {
       response: { route: "/inbox/catch-up?item=item-1" },
     },
     {
+      name: "a tap on an ask in a Manager chat's thread opens that thread at the ask",
+      request: pushed({ ...DECIDE, chatId: "chat-1", threadRoot: "root-1" }),
+      action: TAP,
+      response: { route: "/agents/agent-1/thread/root-1?message=chat-1&opened=item-1" },
+    },
+    {
+      name: "a tap on an ask at a Manager chat's top opens the thread it starts",
+      request: pushed({ ...DECIDE, chatId: "chat-1" }),
+      action: TAP,
+      response: { route: "/agents/agent-1/thread/chat-1?message=chat-1&opened=item-1" },
+    },
+    {
+      name: "a Manager's reply in a thread opens that thread at the reply",
+      request: pushed({ ...RUN_FAILED, chatId: "chat-3", threadRoot: "root-3" }),
+      action: TAP,
+      response: { route: "/agents/agent-3/thread/root-3?message=chat-3" },
+    },
+    {
+      name: "a reminder on a chat thread's reply opens that thread at the reply",
+      request: pushed({ ...CHAT_REMINDER, threadRoot: "root-5" }),
+      action: TAP,
+      response: { route: "/agents/agent-5/thread/root-5?message=chat-5" },
+    },
+    {
       name: "a decide's button sends the option at its place",
       request: pushed(DECIDE),
       action: { actionId: "1" },

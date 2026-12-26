@@ -16,8 +16,10 @@ import {
   missesHeldReplies,
   rootOfThreadRead,
   THREAD_ASK_SEAT,
+  THREAD_LANDING,
   threadAskSeat,
   threadGapsOf,
+  threadLandingOf,
   threadMessagesOf,
   withHeldReplies,
   withThreadReplies,
@@ -59,7 +61,6 @@ import {
   TRANSCRIPT_LOOK,
   TRY_AGAIN_WORDS,
   type TranscriptItem,
-  type TranscriptReveal,
   type TranscriptToggles,
   toggledAt,
   type UndeliveredLine,
@@ -610,22 +611,27 @@ export function ManagerThread({
   const rows = useKept(items ?? NO_ROWS, shareAppState);
 
   const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
-  const [reveal, setReveal] = useState<TranscriptReveal | undefined>(undefined);
 
-  useEffect(() => {
-    if (message === undefined || reveal !== undefined || !ready) return;
+  const [reveal, setReveal] = useState<
+    { readonly messageId: string; readonly serial: number } | undefined
+  >(undefined);
 
-    if (rows.some((item) => item.place.row === message))
-      setReveal({ messageId: message, serial: 1 });
-  }, [message, reveal, ready, rows]);
+  const revealed = reveal !== undefined && reveal.messageId === message;
 
-  const seekAt =
-    ready &&
-    message !== undefined &&
-    reveal === undefined &&
-    !rows.some((item) => item.place.row === message)
-      ? (threadRead?.gaps?.find((gap) => gap.above !== HELD_GAP)?.above ?? threadRead?.before)
-      : undefined;
+  if (message !== undefined && reveal !== undefined && !revealed && !released) setReleased(true);
+
+  const landing =
+    message === undefined || revealed
+      ? undefined
+      : threadLandingOf(
+          rows.some((item) => item.place.row === message),
+          threadLive ? threadRead : undefined,
+        );
+
+  if (message !== undefined && landing?.kind === THREAD_LANDING.REVEAL)
+    setReveal({ messageId: message, serial: (reveal?.serial ?? 0) + 1 });
+
+  const seekAt = landing?.kind === THREAD_LANDING.SEEK ? landing.before : undefined;
 
   const readGap = gapReads.onRead;
   useEffect(() => {
@@ -754,9 +760,10 @@ export function ManagerThread({
           failed: threadFailed,
           seeking:
             chatFaces === undefined ||
-            (seekAt !== undefined &&
-              message === ask.messageId &&
-              threadGaps.standing(seekAt) !== GAP_STANDING.FAILED),
+            (message === ask.messageId &&
+              (seekAt === undefined
+                ? !threadLive && !threadUnanswered
+                : threadGaps.standing(seekAt) !== GAP_STANDING.FAILED)),
         });
 
   const transcriptAsking =

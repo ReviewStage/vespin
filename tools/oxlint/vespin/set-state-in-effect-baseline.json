@@ -17,7 +17,6 @@
   "apps/mobile/src/screens/automation-editor-screens.tsx": 3,
   "apps/mobile/src/screens/catch-up-screens.tsx": 1,
   "apps/mobile/src/screens/dms-screens.tsx": 1,
-  "apps/mobile/src/screens/manager-thread-screens.tsx": 1,
   "apps/mobile/src/screens/pull-request-screens.tsx": 3,
   "apps/mobile/src/setup/use-setup-gate.ts": 1,
   "apps/mobile/src/sheet-stack.tsx": 1,

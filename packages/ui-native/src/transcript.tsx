@@ -175,7 +175,7 @@ import {
   type TranscriptPlace,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
-import { REVEAL_POSITION, useTranscriptScroll } from "./transcript-scroll.js";
+import { REVEAL_TOP, useTranscriptScroll } from "./transcript-scroll.js";
 import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
@@ -3067,7 +3067,7 @@ function LandedWash({ children }: { readonly children: ReactNode }) {
 
 const REVEAL_SETTLE_MS = 600;
 
-const OPEN_AT_REVEAL = { viewOffset: 0 } as const;
+const OPEN_AT_REVEAL = { viewOffset: -REVEAL_TOP } as const;
 
 export function AgentTranscript({
   items,
@@ -3149,6 +3149,8 @@ export function AgentTranscript({
     holdEnd,
     holdRow,
     keepPlace,
+    settleReveal,
+    restsAtEnd,
     rowTop,
     toLatest,
   } = useTranscriptScroll({ list, keys, opensAtEnd: reveal === undefined, reduceMotion });
@@ -3207,13 +3209,17 @@ export function AgentTranscript({
   const roomKnown = useDockRoomKnown();
   const measured = width > 0 && roomKnown;
   const hasRows = items.length > 0;
-  const [opensAtReveal, setOpensAtReveal] = useState<number | undefined>(undefined);
 
-  if (measured && hasRows && opensAtReveal === undefined) {
-    setOpensAtReveal(reveal === undefined ? -1 : revealedIndex(items, reveal));
+  const [opening, setOpening] = useState<
+    { readonly at: number; readonly reveal: TranscriptReveal | undefined } | undefined
+  >(undefined);
+
+  if (measured && hasRows && opening === undefined) {
+    setOpening({ at: reveal === undefined ? -1 : revealedIndex(items, reveal), reveal });
   }
 
-  const revealOpening = opensAtReveal ?? -1;
+  const revealOpening = opening?.at ?? -1;
+  const openedOn = revealOpening >= 0 ? opening?.reveal : undefined;
   const [placed, setPlaced] = useState(false);
 
   if (placed && !hasRows) setPlaced(false);
@@ -3324,9 +3330,10 @@ export function AgentTranscript({
 
   const onLoad = useCallback(() => {
     keepPlace();
+    settleReveal(footNow.current + CONTENT_EDGE);
     setPlaced(hasRows);
     lookForAsk();
-  }, [keepPlace, hasRows, lookForAsk]);
+  }, [keepPlace, settleReveal, hasRows, lookForAsk]);
 
   const onScrollBegin = useCallback(() => {
     intend({ kind: SCROLL_EVENT.READER_DRAGGED });
@@ -3416,15 +3423,16 @@ export function AgentTranscript({
       settled.current = false;
     } else setLanded({ key: itemKey(row), serial: reveal.serial });
 
-    const frame = wholeAtEnd
-      ? undefined
-      : requestAnimationFrame(() => {
-          void list.current?.scrollToIndex({
-            index,
-            viewPosition: REVEAL_POSITION,
-            animated: !reduceMotion,
+    const frame =
+      wholeAtEnd || reveal === openedOn
+        ? undefined
+        : requestAnimationFrame(() => {
+            const animated = !reduceMotion;
+
+            if (restsAtEnd(itemKey(row), footNow.current + CONTENT_EDGE))
+              void list.current?.scrollToEnd({ animated });
+            else void list.current?.scrollToIndex({ index, viewOffset: -REVEAL_TOP, animated });
           });
-        });
 
     const settling = setTimeout(focusSentTo, reduceMotion ? 0 : REVEAL_SETTLE_MS);
 
@@ -3432,7 +3440,7 @@ export function AgentTranscript({
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, intend]);
+  }, [reveal, openedOn, measured, reduceMotion, focusSentTo, rowTop, restsAtEnd, intend]);
 
   return (
     <SafeAreaView
