@@ -1,50 +1,10 @@
 import { HTTP_STATUS } from "@repo/wire";
+import { ADMIN_QUERY, ADMIN_ROUTE_PATH } from "@repo/wire/admin";
 import { Schema as EffectSchema } from "effect";
 
+export { ADMIN_ERROR, ADMIN_ROUTE_PATH, type AdminError } from "@repo/wire/admin";
+
 export const ADMIN_PAGE_PATH = "/admin";
-
-export const ADMIN_ROUTE_PATH = {
-  METRICS: "/api/admin/metrics",
-  COST: "/api/admin/cost",
-  BILLING: "/api/admin/billing",
-  USERS: "/api/admin/users",
-  USER: "/api/admin/user",
-  FAVORITE: "/api/admin/favorite",
-  DAY: "/api/admin/day",
-  WORKSPACES: "/api/admin/workspaces",
-  WORKSPACE: "/api/admin/workspace",
-  RELIABILITY: "/api/admin/reliability",
-  CATALOG: "/api/admin/catalog",
-} as const;
-
-export const ADMIN_ERROR = {
-  NOT_SIGNED_IN: "not-signed-in",
-  NOT_AUTHORIZED: "not-authorized",
-  METHOD_NOT_ALLOWED: "method-not-allowed",
-  MISSING_USER_ID: "missing-user-id",
-  INVALID_WINDOW: "invalid-window",
-  INVALID_SEARCH: "invalid-search",
-  INVALID_DAY: "invalid-day",
-  INVALID_MONTH: "invalid-month",
-  USER_NOT_FOUND: "user-not-found",
-  MISSING_WORKSPACE_ID: "missing-workspace-id",
-  WORKSPACE_NOT_FOUND: "workspace-not-found",
-  NOT_FOUND: "not-found",
-  UNAVAILABLE: "unavailable",
-} as const;
-
-export type AdminError = (typeof ADMIN_ERROR)[keyof typeof ADMIN_ERROR];
-
-export const ADMIN_QUERY = {
-  SCOPE: "scope",
-  WINDOW: "window",
-  SEARCH: "search",
-  KIND: "kind",
-  DAY: "date",
-  MONTH: "month",
-  USER_ID: "id",
-  WORKSPACE_ID: "id",
-} as const;
 
 export const ADMIN_HTTP_STATUS = {
   ...HTTP_STATUS,

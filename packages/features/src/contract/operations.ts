@@ -1,4 +1,5 @@
 import { accountOperations } from "@repo/wire/account";
+import { adminOperations } from "@repo/wire/admin";
 import { agentBrowserTabOperations } from "@repo/wire/agent-browser-tabs";
 import { agentEnvironmentOperations } from "@repo/wire/agent-environment";
 import { agentFollowerOperations } from "@repo/wire/agent-followers";
@@ -11,6 +12,7 @@ import { automationOperations } from "@repo/wire/automations";
 import { billingOperations } from "@repo/wire/billing";
 import { customMcpServerOperations } from "@repo/wire/custom-mcp-servers";
 import { descriptionCommentOperations } from "@repo/wire/description-comments";
+import { dictationOperations } from "@repo/wire/dictation";
 import { eventOperations } from "@repo/wire/events";
 import { githubOperations } from "@repo/wire/github";
 import { githubTokenOperations } from "@repo/wire/github-token";
@@ -36,6 +38,7 @@ import { pullRequestChapterOperations } from "@repo/wire/pull-request-chapters";
 import { pullRequestOperations } from "@repo/wire/pull-requests";
 import { pushDeviceOperations } from "@repo/wire/push-devices";
 import { repositoryPinOperations } from "@repo/wire/repository-pins";
+import { sentOperations } from "@repo/wire/sent";
 import { slackConfigTokenOperations } from "@repo/wire/slack-config-token";
 import { slackManagerAppOperations } from "@repo/wire/slack-manager-app";
 import { slackMemberTokenOperations } from "@repo/wire/slack-member-token";
@@ -44,6 +47,7 @@ import { taskFileOperations } from "@repo/wire/task-files";
 import { taskFollowerOperations } from "@repo/wire/task-followers";
 import { taskSectionOperations } from "@repo/wire/task-sections";
 import { taskOperations } from "@repo/wire/tasks";
+import { voiceOperations } from "@repo/wire/voice";
 import { workspaceEnvironmentOperations } from "@repo/wire/workspace-environment";
 import { workspaceGithubOperations } from "@repo/wire/workspace-github";
 import { workspaceInvitationOperations } from "@repo/wire/workspace-invitations";
@@ -107,6 +111,10 @@ type HostedOperations = OperationTable<
     ...typeof descriptionCommentOperations,
     ...typeof mediaCommentOperations,
     ...typeof pageCommentOperations,
+    ...typeof sentOperations,
+    ...typeof dictationOperations,
+    ...typeof voiceOperations,
+    ...typeof adminOperations,
   ]
 >;
 
@@ -160,6 +168,10 @@ export const hostedOperations: HostedOperations = defineOperations([
   ...descriptionCommentOperations,
   ...mediaCommentOperations,
   ...pageCommentOperations,
+  ...sentOperations,
+  ...dictationOperations,
+  ...voiceOperations,
+  ...adminOperations,
 ]);
 
 type DeclaredRefusals = (typeof declaredProcedure)["~orpc"]["errorMap"];

@@ -31,11 +31,8 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
-import { dictationContract } from "./contract/dictation.js";
 import { hostsContract } from "./contract/hosts.js";
 import { operationsContract } from "./contract/operations.js";
-import { sentContract } from "./contract/sent.js";
-import { voiceContract } from "./contract/voice.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE } from "./github-image.js";
@@ -125,11 +122,14 @@ import { voiceSessionRequestSchema } from "./voice-wire.js";
 
 const {
   account: accountContract,
+  dictation: dictationContract,
   inbox: inboxContract,
   liveActivities: liveActivitiesContract,
   messages: messagesContract,
   models: modelsContract,
   pushDevices: pushDevicesContract,
+  sent: sentContract,
+  voice: voiceContract,
 } = operationsContract;
 
 export const AGENT_RENAMES = {
