@@ -78,7 +78,6 @@ import {
   RunMode,
   reporterLayer,
   ServiceOrigin,
-  ShutdownSignal,
   SignInConsent,
   StateRoot,
   TerminalSocket,
@@ -94,10 +93,6 @@ import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
 import { onLandTasksRead } from "./land-tasks-read-link.js";
 import type { FixtureScenario } from "./launch-arguments.js";
-
-const LANDED_THREAD_EVERY = "8 seconds";
-
-const LANDED_THREADS = 12;
 
 const LANDED_CHAT_EVERY = "10 seconds";
 
@@ -231,7 +226,6 @@ function seamLayers(options: MobileHostOptions) {
       report(message);
       device.keepLine?.(message);
     }),
-    Layer.succeed(ShutdownSignal, { notify: undefined }),
     Layer.succeed(ServiceOrigin, SERVICE_ORIGIN),
     Layer.succeed(TerminalSocket, device.openSocket),
     device.localDatabaseDriver === undefined
@@ -343,7 +337,6 @@ const stagedFixture = (
   fixtureHost: Pick<
     typeof FixtureHost,
     | "stageFixture"
-    | "landThread"
     | "landManagerMessage"
     | "holdManagerChats"
     | "landManagerChats"
@@ -361,7 +354,7 @@ const stagedFixture = (
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      const { stageFixture, landThread, landManagerMessage } = fixtureHost;
+      const { stageFixture, landManagerMessage } = fixtureHost;
       const landRow = fixtureHost.landRows;
 
       const inboxStored =
@@ -424,15 +417,6 @@ const stagedFixture = (
           scenario.inboxLate
             ? Effect.andThen(Effect.delay(layReported, LATE_INBOX_AFTER), followed)
             : followed,
-        );
-      }
-
-      if (scenario.landThreads) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => landThread(state)).pipe(
-            Effect.delay(LANDED_THREAD_EVERY),
-            Effect.repeat({ times: LANDED_THREADS - 1 }),
-          ),
         );
       }
 

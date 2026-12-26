@@ -16,7 +16,6 @@ const LAUNCH_ARGUMENT = {
   INBOX_LATE: "inboxLate",
   UNSENT_SENDS: "unsentSends",
   DUE_REMINDER: "dueReminder",
-  LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
   MANAGER_CHAT_LATE: "managerChatLate",
   LONG_LISTS: "longLists",
@@ -90,7 +89,6 @@ export interface FixtureScenario {
   readonly dueReminder: boolean;
   readonly pullRequestChips: boolean;
   readonly machineChips: boolean;
-  readonly landThreads: boolean;
   readonly landManagerChat: boolean;
   readonly managerChatLate: boolean;
   readonly longLists: boolean;
@@ -281,7 +279,6 @@ export function launchFixtureScenario(): FixtureScenario {
     dueReminder: launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER),
     pullRequestChips: launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS),
     machineChips: launchSaysTrue(LAUNCH_ARGUMENT.MACHINE_CHIPS),
-    landThreads: launchSaysTrue(LAUNCH_ARGUMENT.LAND_THREADS),
     landManagerChat: launchSaysTrue(LAUNCH_ARGUMENT.LAND_MANAGER_CHAT),
     managerChatLate: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.MANAGER_CHAT_LATE),
     longLists: launchSaysTrue(LAUNCH_ARGUMENT.LONG_LISTS),

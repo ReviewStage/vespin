@@ -84,7 +84,6 @@ import {
   type KeptLater,
   type KeptQueues,
   type KeptViewChoices,
-  landedThreadsAppState,
   laterAppState,
   laterChangeKept,
   laterPutKept,
@@ -238,8 +237,6 @@ const LONG_LIST_AUTOMATIONS = [
   { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d09", name: "Review open drafts" },
   { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d10", name: "Post the release notes" },
 ] as const;
-
-const LANDED_THREADS = new WeakMap<object, number>();
 
 const RESET_CREDITS = new WeakSet<object>();
 
@@ -966,15 +963,12 @@ export function stageFixture(
   );
 
   const sendsKept = threadRemindersAppState(
-    landedThreadsAppState(
-      chatSentAppState(
-        sendsAppState(
-          streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
-          KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
-        ),
-        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+    chatSentAppState(
+      sendsAppState(
+        streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
+        KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
       ),
-      LANDED_THREADS.get(state) ?? 0,
+      KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
     ),
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
@@ -1097,11 +1091,6 @@ export function storedInboxLaid(
 ): void {
   if (STORED_LAID.has(state)) return;
   STORED_LAID.add(state);
-  stageFixture(state);
-}
-
-export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
-  LANDED_THREADS.set(state, (LANDED_THREADS.get(state) ?? 0) + 1);
   stageFixture(state);
 }
 

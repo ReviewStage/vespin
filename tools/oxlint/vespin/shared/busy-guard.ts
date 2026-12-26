@@ -16,7 +16,6 @@ export const BUSY_PROP = "busy";
 export const ACT_CALLS: ReadonlySet<string> = new Set([
   "pressAct",
   "askAct",
-  "askActResult",
   "press",
   "act",
   "updateSetting",

@@ -206,7 +206,6 @@ export interface HostVmsOptions {
 export type HostVms =
   | {
       readonly unavailable: DeviceVmsUnavailable;
-      readonly restarted: boolean;
       readonly serve: Stream.Stream<HostVmsServe>;
     }
   | {
@@ -215,7 +214,6 @@ export type HostVms =
       readonly seeds: string;
       readonly machines: string;
       readonly images: string;
-      readonly restarted: boolean;
       readonly serve: Stream.Stream<HostVmsServe>;
     };
 
@@ -571,7 +569,6 @@ const watched = (
 
 const stays = (unavailable: DeviceVmsUnavailable): HostVms => ({
   unavailable,
-  restarted: false,
   serve: Stream.make(UNANSWERED),
 });
 
@@ -631,7 +628,6 @@ export const hostVms = Effect.fnUntraced(function* (
           seeds: places.cacheDisks,
           machines: places.machines,
           images: places.images,
-          restarted,
           serve: SubscriptionRef.changes(serve),
         } satisfies HostVms;
       }),

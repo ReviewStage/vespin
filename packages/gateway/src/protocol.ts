@@ -1,7 +1,6 @@
 import { Effect, Schema } from "effect";
 
 export const GATEWAY_METHOD = {
-  SHUTDOWN: "gateway.shutdown",
   TASKS_RESYNC: "tasks.resync",
   TASKS_REGAINED: "tasks.regained",
   TASKS_PAGE: "tasks.page",

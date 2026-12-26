@@ -5,7 +5,6 @@ import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.
 import type {
   InstalledSkillCreateRequest,
   InstalledSkillDraftRequest,
-  InstalledSkillImportRequest,
   installedSkillRefusedDataSchema,
 } from "./installed-skill-route-wire.js";
 import {
@@ -112,16 +111,6 @@ export class HostedInstalledSkillClient {
   install(params: InstalledSkillInstallParams) {
     return Effect.map(
       hostedCall(this.#hosted.installedSkills.install, params, {
-        as: INSTALLED_SKILL_RENAMES,
-        deadline: HOSTED_DEADLINE.START,
-      }),
-      spelledBySkill,
-    );
-  }
-
-  importFolder(params: InstalledSkillImportRequest) {
-    return Effect.map(
-      hostedCall(this.#hosted.installedSkills.importFolder, params, {
         as: INSTALLED_SKILL_RENAMES,
         deadline: HOSTED_DEADLINE.START,
       }),

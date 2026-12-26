@@ -176,8 +176,6 @@ const PUBLISHED = {
 
 export const PROVIDER_KEY = "sk-ant-api03-synthetic-0000000000000000wxyz";
 
-const ADDED_COMMAND_ID = "4d2e6f8a-1b3c-4d5e-8f7a-9b0c1d2e3f4a";
-
 export const GITHUB_TOKEN = "synthetic-classic-token-0000000000wxyz";
 
 export const SAVED_TOKEN: GitHubTokenSummary = {
@@ -345,7 +343,6 @@ function fakeService() {
   let messageGate: Effect.Effect<void> = Effect.void;
   let removeAnswer: HostDoneAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeGate: Effect.Effect<void> = Effect.void;
-  let commandAddGate: Effect.Effect<void> = Effect.void;
 
   let presence: Effect.Effect<DevicePresenceAnswerView> = Effect.succeed({
     failure: AGENT_CALL_FAILURE.UNANSWERED,
@@ -1006,12 +1003,6 @@ function fakeService() {
 
         return { keys: [] };
       }),
-    setProviderKeyForAgents: (change) =>
-      Effect.sync(() => {
-        asked.push(`forAgents:${change.kind}:${String(change.forAgents)}`);
-
-        return { keys: [] };
-      }),
     useResetCredit: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     refreshPlanUsage: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     renameSubscription: (rename) =>
@@ -1053,16 +1044,6 @@ function fakeService() {
         return { token: null };
       }),
     readAllowedCommands: () => Effect.succeed({ commands: [] }),
-    addAllowedCommand: (prefix) =>
-      Effect.andThen(
-        Effect.sync(() => asked.push(`add-command:${prefix.join(" ")}`)),
-        Effect.as(commandAddGate, {
-          commands: [{ id: ADDED_COMMAND_ID, prefix, agentId: null, addedAt: NOW }],
-        }),
-      ),
-    editAllowedCommand: () => Effect.succeed({ commands: [] }),
-    removeAllowedCommand: () => Effect.succeed({ commands: [] }),
-
     forgetMemory: (forget) =>
       Effect.andThen(
         Effect.sync(() => {
@@ -1088,7 +1069,6 @@ function fakeService() {
     removeSlackConfigToken: () => Effect.succeed({ saved: false }),
     listSlackManagerApps: () => Effect.succeed({ managers: [] }),
     listSent: () => Effect.succeed({ messages: [] }),
-    createSlackManagerApp: () => Effect.succeed({ app: null, failure: "token_missing" }),
     slackManagerAppInstallUrl: () =>
       Effect.succeed({ url: "https://slack.com/oauth/v2/authorize" }),
     renameSlackManagerApp: () => Effect.succeed({ handle: null, failure: "token_missing" }),
@@ -1456,9 +1436,6 @@ function fakeService() {
     answerSaves: (answer: MemorySaveAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       saveAnswer = answer;
       saveGate = gate;
-    },
-    holdCommandAdds: (gate: Effect.Effect<void>) => {
-      commandAddGate = gate;
     },
     answerPresence: (next: DevicePresenceAnswerView) => {
       presence = Effect.succeed(next);
@@ -1915,7 +1892,6 @@ export function subject(
       answerRenames: service.answerRenames,
       answerSaves: service.answerSaves,
       answerPresence: service.answerPresence,
-      holdCommandAdds: service.holdCommandAdds,
       answerKeys: service.answerKeys,
       holdModels: service.holdModels,
       markKeys: service.markKeys,
@@ -1984,7 +1960,6 @@ export function subject(
       providerKeys: () => toldLive(LIVE_READ.PROVIDER_KEYS),
       hosts: () => toldLive(LIVE_READ.HOSTS),
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
-      allowedCommands: () => toldLive(LIVE_READ.ALLOWED_COMMANDS),
       memories: () => toldLive(LIVE_READ.MEMORIES),
       later: () => toldLive(LIVE_READ.LATER),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),

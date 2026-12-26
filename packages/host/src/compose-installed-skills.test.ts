@@ -72,7 +72,6 @@ const subject = Effect.gen(function* () {
     create: unanswered,
     preview: unanswered,
     install: unanswered,
-    importFolder: unanswered,
     remove: unanswered,
     update: (skillId, form) =>
       Effect.andThen(

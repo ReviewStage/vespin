@@ -591,7 +591,6 @@ describe("hostVms", () => {
           yield* Effect.ignore(smolvmHealth(places.socket));
         }
 
-        expect(vms.restarted).toBe(false);
         expect(seen).toEqual([
           { state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false },
           { state: SMOLVM_SERVE_STATE.UNANSWERED },

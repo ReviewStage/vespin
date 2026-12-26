@@ -41,7 +41,6 @@ import {
   RunMode,
   reporterLayer,
   ServiceOrigin,
-  ShutdownSignal,
   StateRoot,
 } from "../effect/seams.js";
 import { FirstDrawn } from "../first-drawn.js";
@@ -122,7 +121,6 @@ function seamLayers(options: ShellClientOptions) {
     Layer.succeed(IdSource, { create: () => crypto.randomUUID() }),
     Layer.succeed(ExternalOpener, { open: (url) => doors.openExternal(url) }),
     reporterLayer(report),
-    Layer.succeed(ShutdownSignal, { notify: undefined }),
     Layer.succeed(ServiceOrigin, serviceBaseUrl),
     options.store,
   );
