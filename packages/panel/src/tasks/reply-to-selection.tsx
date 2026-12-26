@@ -1,5 +1,5 @@
 import { replyOf } from "@repo/features/reply-quote";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   Button,
   MENU_SURFACE_FLOW,
@@ -280,7 +280,11 @@ export function ReplyPress({
         data-below={place.below ? "" : undefined}
         style={{ left: place.left, top: place.top - room.top }}
       >
-        <Tooltip label={REPLY_WORDS.REPLY} command={APP_COMMAND.REPLY_TO_SELECTION} fixedCopy>
+        <Tooltip
+          label={REPLY_WORDS.REPLY}
+          keys={commandKeys(APP_COMMAND.REPLY_TO_SELECTION)}
+          fixedCopy
+        >
           <Button
             icon={<ReplyIcon aria-hidden="true" />}
             keepFocus

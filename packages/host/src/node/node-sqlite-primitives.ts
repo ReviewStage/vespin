@@ -1,10 +1,4 @@
-import type { SQLInputValue } from "node:sqlite";
-import type { SqlitePrimitives, SqliteRow, SqliteValue } from "../kept-sqlite.js";
-
-function bound(params: readonly SqliteValue[]): SQLInputValue[] {
-  // SAFETY: null, a number, and text are each a value `node:sqlite` binds.
-  return params as SQLInputValue[];
-}
+import type { SqlitePrimitives, SqliteRow } from "../kept-sqlite.js";
 
 function readAs(rows: readonly unknown[]): readonly SqliteRow[] {
   // SAFETY: the kept collections' tables hold text, integers in a double's safe range, and null, which `node:sqlite` reads as text, numbers, and null.
@@ -39,9 +33,9 @@ export function nodeSqlitePrimitives(
     exec: async (sql) => {
       call(() => database.exec(sql));
     },
-    all: async (sql, params) => readAs(call(() => database.prepare(sql).all(...bound(params)))),
+    all: async (sql, params) => readAs(call(() => database.prepare(sql).all(...params))),
     run: async (sql, params) => {
-      call(() => database.prepare(sql).run(...bound(params)));
+      call(() => database.prepare(sql).run(...params));
     },
     close: async () => {
       call(() => database.close());

@@ -97,6 +97,7 @@ import {
   type CodexEffort,
   type CodexNotification,
   type ContentBlock,
+  checkoutOf,
   codexErrorKind,
   connectionLostFailure,
   GATEWAY_ENV,
@@ -263,6 +264,10 @@ const TurnsPageSchema = Schema.Struct({
 const decodeThreadAnswer = Schema.decodeUnknownOption(ThreadAnswerSchema);
 
 const PROVIDER_MISMATCH = /model\s*provider\s*mismatch/i;
+
+const FULL_ACCESS_FORBIDDEN =
+  /sandbox_mode`?: `?DangerFullAccess`? is not in the allowed set \[[^\]]*\bWorkspaceWrite\b/;
+
 const decodeTurnsPage = Schema.decodeUnknownOption(TurnsPageSchema);
 const decodeTurnAnswer = Schema.decodeUnknownOption(TurnAnswerSchema);
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
@@ -546,6 +551,10 @@ function providerMismatch(error: JsonRpcError): boolean {
   return PROVIDER_MISMATCH.test(`${error.detail} ${JSON.stringify(error.data ?? null)}`);
 }
 
+function fullAccessForbidden(error: JsonRpcError): boolean {
+  return FULL_ACCESS_FORBIDDEN.test(error.detail);
+}
+
 function userInput(content: readonly ResolvedContentBlock[]): UserInput[] {
   return content.map((block) =>
     block.type === "text"
@@ -570,7 +579,7 @@ interface CodexLaunch {
   goalWaits: number;
   readonly accepted: Set<string>;
   readonly auth: CodexAuth;
-  readonly permissions: CodexPermissions;
+  readonly permissions: { current: CodexPermissions };
   readonly approvals: Approvals;
   model: string;
   effort: CodexEffort | undefined;
@@ -603,7 +612,7 @@ interface ThreadSeen {
   readonly context: SessionContext;
   readonly signals: Queue.Queue<Signal>;
   readonly approvals: Approvals;
-  readonly asks: boolean;
+  readonly permissions: CodexLaunch["permissions"];
   threadId: string | undefined;
   readonly heard: { count: number };
 }
@@ -756,7 +765,9 @@ function listenerFor(
 
       if (request.method === METHOD.MCP_ELICITATION) return Effect.succeed(DECLINED_ELICITATION);
 
-      if (!seen.asks || !isApprovalMethod(request.method)) return undefined;
+      if (seen.permissions.current === FULL_ACCESS || !isApprovalMethod(request.method)) {
+        return undefined;
+      }
 
       return servedAsk(seen, asked, { ...request, method: request.method });
     },
@@ -864,13 +875,13 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
 
   const tokens = tokensOf(false);
 
-  const { permissions } = launch;
+  const permissions = launch.permissions.current;
 
   const seen: ThreadSeen = {
     context: launch.context,
     signals: launch.signals,
     approvals: launch.approvals,
-    asks: permissions !== FULL_ACCESS,
+    permissions: launch.permissions,
     threadId: opening.kind === HARNESS_OPENING.RESUME ? opening.session : undefined,
     heard: launch.heard,
   };
@@ -1067,20 +1078,33 @@ const startTurn = Effect.fn("agent-runner/startTurn")(function* (
   launch.open = true;
   const outgoing: Outgoing = { ...merged, snapshot };
 
-  const answer = decodeTurnAnswer(
-    yield* launch.server.request(METHOD.TURN_START, {
+  const request = Effect.suspend(() => {
+    const { approvalPolicy, approvalsReviewer, sandboxPolicy } = launch.permissions.current;
+
+    return launch.server.request(METHOD.TURN_START, {
       threadId: launch.threadId,
       clientUserMessageId: outgoing.clientId,
       input: [...outgoing.input],
       model: launch.model,
       effort: launch.effort ?? null,
-      approvalPolicy: launch.permissions.approvalPolicy,
-      ...(launch.permissions.approvalsReviewer === undefined
-        ? undefined
-        : { approvalsReviewer: launch.permissions.approvalsReviewer }),
-      sandboxPolicy: launch.permissions.sandboxPolicy,
+      approvalPolicy,
+      ...(approvalsReviewer === undefined ? undefined : { approvalsReviewer }),
+      sandboxPolicy,
       serviceTier: turnTierOf(launch),
-    }),
+    });
+  });
+
+  const answer = decodeTurnAnswer(
+    yield* request.pipe(
+      Effect.catchIf(fullAccessForbidden, () => {
+        launch.permissions.current = permissionsOf(PERMISSION_MODE.AUTO);
+
+        return Effect.andThen(
+          Effect.logWarning("agent-runner: Codex's policy forbids full access, so it runs in Auto"),
+          request,
+        );
+      }),
+    ),
   );
 
   if (Option.isNone(answer)) {
@@ -1695,7 +1719,7 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
 
   const heard = { count: 0 };
   const provider = providerOf(auth);
-  const permissions = permissionsOf(config.permissionMode);
+  const permissions = { current: permissionsOf(config.permissionMode) };
   const approvals = yield* openApprovals(context.sink);
 
   const opened = yield* openAppServer(
@@ -1790,9 +1814,9 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     snapshot: (lineId) =>
       config.agentId === undefined
         ? Effect.succeed(undefined)
-        : snapshots.take(config.cwd, config.agentId, lineId),
+        : snapshots.take(checkoutOf(config), config.agentId, lineId),
     opening: undefined,
-    filesSince: (from) => snapshots.summarize(config.cwd, from),
+    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
   };
 
   yield* forwardLines(context, signals);

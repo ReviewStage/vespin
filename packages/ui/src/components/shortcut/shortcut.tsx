@@ -1,35 +1,23 @@
-import {
-  COMMAND_KEY,
-  commandKeyNow,
-  type ShortcutChord,
-  shortcutAccelerator,
-  shortcutGlyphs,
-} from "@repo/settings/shortcuts";
 import { cn } from "../../cn.js";
+import type { ShownKeys } from "../../shortcut-keys.js";
 import { Kbd } from "../kbd/kbd.js";
 
-type ShortcutOf =
-  | { chord: ShortcutChord; accelerator?: never }
-  | { accelerator: string; chord?: never };
-
 export function Shortcut({
+  keys,
   className,
   spoken = false,
   value = false,
-  ...shown
-}: ShortcutOf & {
+}: {
+  keys: ShownKeys;
   className?: string;
   spoken?: boolean;
   value?: boolean;
 }): React.JSX.Element {
-  const accelerator =
-    shown.accelerator === undefined ? shortcutAccelerator(shown.chord) : shown.accelerator;
-
   return (
     <Kbd
-      keys={shortcutGlyphs(accelerator)}
+      keys={keys.glyphs}
       size={value ? "md" : "sm"}
-      platform={commandKeyNow() === COMMAND_KEY.CONTROL ? "other" : "mac"}
+      platform={keys.worded ? "other" : "mac"}
       className={cn("[.ui-kbd+&]:ms-ui-2", !value && "finger:hidden", className)}
       aria-hidden={spoken ? undefined : "true"}
     />

@@ -10,7 +10,7 @@ import { OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { mp4Bytes } from "@repo/wire/testing";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -23,10 +23,6 @@ import {
   useQueueEditing,
 } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const AGENT_ID = "3f6b2c1a-8d4e-4a7b-9c2d-1e5f6a7b8c9d";
 
@@ -42,10 +38,6 @@ const QUEUE: AgentQueue = {
 };
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

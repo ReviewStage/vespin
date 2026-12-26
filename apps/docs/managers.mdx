@@ -36,7 +36,7 @@ You can't rename, archive, or delete your Chief of Staff.
 - **Asks you.** It asks for decisions in its chat, and the ask also shows up in your Inbox. Answer in either place.
 - **Keeps memories.** It saves workspace memories like any agent, plus private memories only it recalls. See [Memory](/memory#managers).
 - **Runs commands on your machines.** See [Followers and machines](#followers-and-machines).
-- **Posts to Slack as itself.** With the Vespin bot connected, its Slack messages show its name and face. See [Slack](/slack).
+- **Posts to Slack as itself.** Add its own Slack app from the **Slack** row in its settings, and it posts, reacts, and hears replies in Slack under its own name and face. Without that app it does not post in Slack. See [Slack](/slack).
 
 To change an answer, choose **Edit** on it in the Manager's chat, then **Save**. The Manager is told what changed.
 
@@ -54,15 +54,19 @@ If the Manager doesn't name a machine, a command runs on the default machine of 
 
 ## Who can see and use a Manager
 
+**Access**, in the New Manager form, sets who can open the Manager from the start: everyone in the workspace, only you, or you and the people you add.
+
 **Sharing** in a Manager's settings lists who has access: everyone in the workspace, its owner, and the people added by name. A Chief of Staff has no Sharing settings and is only its member's.
 
 - **Add people**: search for a member, or for everyone in the workspace, which makes the Manager public.
 - **Remove access**: choose it from the menu beside a person. Beside everyone in the workspace, it makes the Manager private to its owner, the people added by name, and you.
-- **Hand over**: the owner chooses it beside a person on the list, who then owns the Manager. It runs on their subscriptions and API keys, and uses their connections of the same names.
+- **Hand over**: the owner chooses it beside a person on the list, who then owns the Manager. It runs on their subscriptions and API keys, and can use all of their connections. If the last owner had chosen which it can use, it uses only the new owner's connections of the same names.
 
 Anyone with access can add or remove people and make the Manager public or private. Nobody can remove the owner. The owner of a private Manager can leave it, and the member who has been on the list longest then owns it.
 
-A private Manager's environment variables and allowed connections stay when it's made public. Anyone with access to the Manager can then have it use them.
+**Connections** in a Manager's settings lists which of its owner's connections it and its agents can use. Only the owner can change them. It can use all of them until the owner turns one off; after that, a new connection stays off until the owner turns it on. When the owner of a private Manager leaves it, it can use all of the next owner's connections.
+
+Making a Manager public or private keeps its environment variables and the connections it can use. Anyone with access to the Manager can have it use them.
 
 Anyone with access can message a Manager that runs in the cloud. Only the owner can message a Manager that runs on their own machine.
 

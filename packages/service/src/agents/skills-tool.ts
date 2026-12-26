@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { INBOX_ASK, INBOX_BOUNDS, SETUP_CARD } from "@repo/features/inbox-wire";
 import {
@@ -198,13 +199,13 @@ const sourcePreview = /* @__PURE__ */ Effect.fnUntraced(function* (
   workspaceId: string,
   source: string,
 ) {
-  const preview = yield* previewSkillPaste(userId, { text: source, workspaceId });
+  const preview = yield* previewSkillPaste(yield* memberDb(userId), { text: source, workspaceId });
 
   return preview.kind === SKILL_PASTE_KIND.SOURCE ? preview : undefined;
 });
 
 const runList = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, workspaceId: string) {
-  const { skills } = yield* listSkills(userId, workspaceId);
+  const { skills } = yield* listSkills(yield* memberDb(userId), workspaceId);
 
   return { status: ACTION_RESULT_STATUS.ACCEPTED, skills: skills.map(rowOf) };
 });
@@ -214,11 +215,11 @@ const runRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   workspaceId: string,
   id: string,
 ) {
-  const { skills } = yield* listSkills(userId, workspaceId);
+  const { skills } = yield* listSkills(yield* memberDb(userId), workspaceId);
 
   if (!skills.some((skill) => skill.id === id)) return agentToolRejected(SKILLS_REFUSAL.NOT_FOUND);
 
-  const content = yield* readSkill(userId, id);
+  const content = yield* readSkill(yield* memberDb(userId), id);
   const shown = content.skillFile.slice(0, SKILL_FILE_SHOWN_CHARS);
   const leftOut = content.skillFile.length - shown.length;
 
@@ -275,7 +276,9 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const scope = input.scope ?? INSTALLED_SKILL_SCOPE.PERSONAL;
 
-  const scopeRefused = yield* Effect.match(checkedInstallScope(userId, workspaceId, scope), {
+  const scopeChecked = checkedInstallScope(yield* memberDb(userId), workspaceId, scope);
+
+  const scopeRefused = yield* Effect.match(scopeChecked, {
     onFailure: (refusal) => refusal,
     onSuccess: () => undefined,
   });
@@ -310,7 +313,7 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const names = chosen.success;
-  const { skills: installed } = yield* listSkills(userId, workspaceId);
+  const { skills: installed } = yield* listSkills(yield* memberDb(userId), workspaceId);
 
   const taken = names.filter((name) =>
     installed.some((skill) => skill.scope === scope && skill.name === name),
@@ -367,7 +370,7 @@ const runRemove = /* @__PURE__ */ Effect.fnUntraced(function* (
   id: string,
   sandbox: InboxSandboxDoor,
 ) {
-  const { skills } = yield* listSkills(userId, workspaceId);
+  const { skills } = yield* listSkills(yield* memberDb(userId), workspaceId);
   const skill = skills.find((each) => each.id === id);
 
   if (skill === undefined) return agentToolRejected(SKILLS_REFUSAL.NOT_FOUND);

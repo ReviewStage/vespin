@@ -1,5 +1,5 @@
 import { Schema as EffectSchema } from "effect";
-import { customMcpServersContract } from "./contract/custom-mcp-servers.js";
+import { operationsContract } from "./contract/operations.js";
 import {
   customMcpAddAnswerSchema,
   customMcpAddRequestSchema,
@@ -14,7 +14,7 @@ import { failureFactsSchema } from "./failure-facts.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 
 export const CUSTOM_MCP_CALL_FAILURE = {
-  ...failureSetOf(customMcpServersContract),
+  ...failureSetOf(operationsContract.customMcpServers),
   NOT_OPENED: "not-opened",
 } as const;
 
@@ -25,7 +25,7 @@ const failedViewSchema = EffectSchema.Struct({
 
 export type CustomMcpFailedView = typeof failedViewSchema.Type;
 
-export const customMcpServersViewSchema = answerView(customMcpServersContract.list);
+export const customMcpServersViewSchema = answerView(operationsContract.customMcpServers.list);
 
 export type CustomMcpServersView = typeof customMcpServersViewSchema.Type;
 

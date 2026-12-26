@@ -73,7 +73,7 @@ function useLaunchDrawn(): boolean {
   return (frontStood && (settled || waited)) || gaveUp;
 }
 
-export function useTabPrepared(shown: boolean, preparable: boolean) {
+export function useTabPrepared(shown: boolean, preparable: boolean, queue = waiting) {
   const drawn = useLaunchDrawn();
   const [prepared, prepare] = useState(false);
   const mounted = useRef(true);
@@ -103,44 +103,12 @@ export function useTabPrepared(shown: boolean, preparable: boolean) {
       prepare(true);
 
       return true;
-    });
-  }, [preparable, drawn, prepared, shown]);
+    }, queue);
+  }, [preparable, drawn, prepared, shown, queue]);
 
   return { prepared, onPrepared };
 }
 
 export function useLastPrepared(preparable: boolean) {
-  const drawn = useLaunchDrawn();
-  const [prepared, prepare] = useState(false);
-  const mounted = useRef(true);
-  const holding = useRef(false);
-
-  const onPrepared = useCallback(() => {
-    if (!holding.current) return;
-    holding.current = false;
-    finishPrepare();
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-      onPrepared();
-    };
-  }, [onPrepared]);
-
-  useEffect(() => {
-    if (!preparable || !drawn || prepared) return undefined;
-
-    return queuePrepare(() => {
-      if (!mounted.current) return false;
-      holding.current = true;
-      prepare(true);
-
-      return true;
-    }, waitingLast);
-  }, [preparable, drawn, prepared]);
-
-  return { prepared, onPrepared };
+  return useTabPrepared(false, preparable, waitingLast);
 }

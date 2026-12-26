@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   getTestDB,
   joinWorkspace,
+  openAccount,
   openManagerAgent,
   openWorkspace,
 } from "@repo/database/testing";
@@ -25,23 +24,10 @@ import { type Context, Effect, Option, Result } from "effect";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import type { Answer } from "../testing/hosted-route.js";
 import { agentPagesProcedures } from "./agent-pages-procedures.js";
 
 const ORIGIN = "https://app.test";
-
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
-
-const openAccount = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) =>
-    db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` }),
-  );
-
-  return id;
-});
 
 const answer = (bearers: ReadonlyMap<string, string>, request: Request) =>
   Effect.gen(function* () {

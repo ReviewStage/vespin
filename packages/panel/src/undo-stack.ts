@@ -314,20 +314,6 @@ function holdsEach<Fields extends object>(now: Fields, wanted: Fields): boolean 
   return true;
 }
 
-function dueRun<Change>(
-  changes: readonly Change[],
-  due: (change: Change) => boolean,
-  send: (change: Change) => Promise<UndoRun>,
-): Promise<UndoRun> {
-  const sent = changes.filter(due);
-
-  if (sent.length === 0) return Promise.resolve(CHANGED_RUN);
-
-  return Promise.all(sent.map(send)).then(
-    (runs) => runs.find((run) => run.ran === UNDO_RAN.REFUSED) ?? APPLIED_RUN,
-  );
-}
-
 function rowsRun<Rows, Fields extends object, Kind extends PortActKind>(
   write: RowWrite<Rows, Fields, Kind>,
   doors: RowDoors<Rows, Kind>,
@@ -478,7 +464,7 @@ export function pressWrite<Rows, Asked, Change, Kind extends PortActKind, Answer
   const change = write.read(doors.rows(), asked);
 
   if (change === undefined) return Promise.resolve(false);
-  const keep = keepWrite(write, doors, say);
+  const since = generation;
 
   return write.act(doors.send, change, doors.rows()).then((answer) => {
     const refusal = write.refused(answer);
@@ -493,22 +479,10 @@ export function pressWrite<Rows, Asked, Change, Kind extends PortActKind, Answer
       return false;
     }
 
-    keep(change);
+    if (since === generation) keptWrite(write, doors, change, say);
 
     return true;
   });
-}
-
-function keepWrite<Rows, Asked, Change, Kind extends PortActKind, Answer>(
-  write: UndoWrite<Rows, Asked, Change, Kind, Answer>,
-  doors: RowDoors<Rows, Kind>,
-  say: (notice: ToastNotice) => void = showToast,
-): (change: Change) => void {
-  const since = generation;
-
-  return (change) => {
-    if (since === generation) keptWrite(write, doors, change, say);
-  };
 }
 
 function keptWrite<Rows, Asked, Change, Kind extends PortActKind, Answer>(
@@ -521,12 +495,9 @@ function keptWrite<Rows, Asked, Change, Kind extends PortActKind, Answer>(
     due: (rows: Rows, change: Change) => boolean,
     send: (send: RowSend<Kind>, change: Change, rows: Rows) => Promise<Answer>,
   ) =>
-    dueRun(
-      [change],
-      (each) => due(doors.rows(), each),
-      (each) =>
-        send(doors.send, each, doors.rows()).then((answer) => answeredRun(write, each, answer)),
-    );
+    due(doors.rows(), change)
+      ? send(doors.send, change, doors.rows()).then((answer) => answeredRun(write, change, answer))
+      : Promise.resolve(CHANGED_RUN);
 
   const words = Predicate.isString(write.words) ? write.words : write.words(change);
 
@@ -652,16 +623,12 @@ export function pressLocal<Doors, Change>(
   const run = (
     due: (doors: Doors, change: Change) => boolean,
     make: (doors: Doors, change: Change) => void,
-  ) =>
-    dueRun(
-      [change],
-      (each) => due(doors(), each),
-      (each) => {
-        make(doors(), each);
+  ) => {
+    if (!due(doors(), change)) return Promise.resolve(CHANGED_RUN);
+    make(doors(), change);
 
-        return Promise.resolve(APPLIED_RUN);
-      },
-    );
+    return Promise.resolve(APPLIED_RUN);
+  };
 
   const toast = undoable({
     words: write.words,
@@ -671,11 +638,7 @@ export function pressLocal<Doors, Change>(
     subject,
   });
 
-  showToast({
-    ...toast,
-    glyph: write.glyph,
-    ...(subject === undefined ? undefined : { subject }),
-  });
+  showToast({ ...toast, glyph: write.glyph });
 }
 
 export interface TaskRows {

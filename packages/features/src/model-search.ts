@@ -253,18 +253,18 @@ export function unsearchedModels(
   const offered = offeredModels(models).map((each) => each.model);
   const cursor = offered.filter((model) => model.provider === MODEL_PROVIDER.CURSOR);
   const others = offered.filter((model) => model.provider !== MODEL_PROVIDER.CURSOR);
-  const leads = new Map<number, string>();
+  const featured = others.filter((model) => model.featured === true);
+  const led = new Set(featured.map((model) => model.provider));
+  const listed = [...featured];
 
-  for (const { id } of others) {
-    const family = familyRank(id);
-
-    if (family < LEAD_FAMILIES.length && !leads.has(family)) leads.set(family, id);
+  for (const model of others) {
+    if (led.has(model.provider)) continue;
+    led.add(model.provider);
+    listed.push(model);
   }
 
-  const listed = leads.size === 0 ? others.map((model) => model.id) : [...leads.values()];
-
   return new Set([
-    ...listed,
+    ...listed.map((model) => model.id),
     ...cursor.map((model) => model.id),
     ...(chosen === undefined ? [] : [chosen]),
   ]);

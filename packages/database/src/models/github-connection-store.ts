@@ -9,6 +9,7 @@ import { and, desc, eq, gt, lte } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { account } from "../schemas/auth.js";
 import { githubConnectIntent } from "../schemas/github-connect-intent.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -101,21 +102,21 @@ function usableAt(row: GitHubAccountTokens, now: Date): boolean {
   return row.refreshTokenExpiresAt === null || row.refreshTokenExpiresAt > now;
 }
 
-export function openGitHubConnectIntent(userId: string): TaskStoreEffect<string> {
+export function openGitHubConnectIntent(db: MemberDatabase): TaskStoreEffect<string> {
   return Effect.gen(function* () {
     const now = yield* DateTime.now;
     const id = randomBytes(INTENT_ID_BYTES).toString("base64url");
     const expiresAt = DateTime.toDate(DateTime.addDuration(now, GITHUB_CONNECT_INTENT_LIFETIME));
-    yield* deleteExpiredIntents({ userId, now: DateTime.toDate(now) });
-    yield* insertIntent({ id, userId, now: DateTime.toDate(now), expiresAt });
+    yield* deleteExpiredIntents({ userId: db.userId, now: DateTime.toDate(now) });
+    yield* insertIntent({ id, userId: db.userId, now: DateTime.toDate(now), expiresAt });
 
     return id;
   });
 }
 
 export function claimGitHubConnectIntent(
+  db: MemberDatabase,
   intentId: string,
-  userId: string,
 ): TaskStoreEffect<GitHubConnectClaim> {
   return Effect.gen(function* () {
     const now = DateTime.toDate(yield* DateTime.now);
@@ -123,16 +124,16 @@ export function claimGitHubConnectIntent(
 
     if (Option.isNone(standing)) return GITHUB_CONNECT_CLAIM.EXPIRED;
 
-    return standing.value.userId === userId
+    return standing.value.userId === db.userId
       ? GITHUB_CONNECT_CLAIM.CLAIMED
       : GITHUB_CONNECT_CLAIM.OTHER_ACCOUNT;
   });
 }
 
-export function githubConnection(userId: string): TaskStoreEffect<GitHubConnection> {
+export function githubConnection(db: MemberDatabase): TaskStoreEffect<GitHubConnection> {
   return Effect.gen(function* () {
     const now = DateTime.toDate(yield* DateTime.now);
-    const row = yield* findNewestGitHubAccount(userId);
+    const row = yield* findNewestGitHubAccount(db.userId);
 
     return { connected: Option.exists(row, (tokens) => usableAt(tokens, now)), login: null };
   });

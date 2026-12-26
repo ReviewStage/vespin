@@ -17,13 +17,9 @@ import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 export const MANAGER_THREADS_PAGE = 25;
 
 export const MANAGER_THREADS_CLAIMS = {
-  API_VERSION: 22,
-  ASKS_API_VERSION: 28,
   PINS_API_VERSION: 37,
-  LOADED: "1",
   ASKS: "2",
   PINS: "3",
-  UNSERVED: "",
 } as const;
 
 export const MANAGER_THREAD_REPLIES_SHOWN = 3;

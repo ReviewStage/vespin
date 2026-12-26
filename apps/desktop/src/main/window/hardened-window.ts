@@ -21,6 +21,27 @@ export function hardenedWebPreferences(input: {
   };
 }
 
+export function sidePanelOptions(input: {
+  preloadPath: string;
+  runMode: RunMode;
+}): Electron.BrowserWindowConstructorOptions {
+  return {
+    show: false,
+    type: "panel",
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hiddenInMissionControl: true,
+    alwaysOnTop: true,
+    webPreferences: hardenedWebPreferences(input),
+  };
+}
+
 export function refuseForeignNavigation(window: BrowserWindow, rendererUrl: string): void {
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, url) => {

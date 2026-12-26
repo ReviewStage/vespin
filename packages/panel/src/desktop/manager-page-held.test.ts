@@ -4,15 +4,11 @@ import assert from "node:assert/strict";
 import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeAll, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import type { ManagerStep } from "../places/task-step.js";
 import { handState, stateWith } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { ManagerPageHeld, ManagerPagesHeld, useManagerStep } from "./manager-page-held.js";
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 test.each([MANAGER_VIEW.INBOX, MANAGER_VIEW.CHAT_PINS])(
   "a step back to the %s tab stands the thread it had open beside it, or none",

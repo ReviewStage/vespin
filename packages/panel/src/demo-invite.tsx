@@ -1,5 +1,5 @@
-import { DemoInviteDialog } from "@repo/ui";
 import { useEffect, useSyncExternalStore } from "react";
+import { DemoInviteDialog } from "./demo-invite-dialog.js";
 import { DEMO_WEB_PATH, selectDemoRun } from "./demo-run.js";
 import { divertDangerToasts } from "./toast.js";
 import { selectFixtureStaged, useAppStateSlice } from "./use-app-state.js";

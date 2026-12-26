@@ -1,15 +1,20 @@
 import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
+import { hasConnectedProvider } from "@repo/features/provider-key-wire";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
+import { heldValue } from "@repo/host/held-read";
 import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PreferencesWorkspaceProvider, useProviderKeys } from "../account-choices.js";
+import { AgentConnectSection } from "../settings/agent-auth-section.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { GitHubSetup, useGitHubApprovalPending, useGitHubReached } from "./setup-github.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
 
 const STEP = {
   TEAM: 0,
-  GITHUB: 1,
+  AGENTS: 1,
+  GITHUB: 2,
 } as const;
 
 type Step = (typeof STEP)[keyof typeof STEP];
@@ -29,6 +34,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
   const [at, setAt] = useState<Step>(STEP.TEAM);
   const [made, setMade] = useState<string | undefined>(undefined);
   const github = useGitHubReached();
+  const keys = heldValue(useProviderKeys(at === STEP.AGENTS ? made : undefined).held);
   const approvalPending = useGitHubApprovalPending(made);
 
   const nameField = useRef<HTMLInputElement | null>(null);
@@ -45,7 +51,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
       onChooseWorkspace(workspaceId);
     },
     onDone: (failed) => {
-      if (failed.length === 0) setAt(STEP.GITHUB);
+      if (failed.length === 0) setAt(STEP.AGENTS);
     },
   });
 
@@ -66,11 +72,37 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
       leave();
     };
 
-    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keydown", onKey);
 
-    return () => window.removeEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey);
   }, [leave]);
   const exit = { label: made === undefined ? "Cancel" : "Close", onPress: leave };
+
+  if (at === STEP.AGENTS && made !== undefined) {
+    const next = () => setAt(STEP.GITHUB);
+    const connected = keys !== undefined && hasConnectedProvider(keys);
+
+    return (
+      <AuthPage
+        mark={<ProductMark />}
+        exit={exit}
+        title="Connect agents"
+        foot={
+          <AuthStepFoot
+            at={STEP.AGENTS + 1}
+            total={TOTAL}
+            onBack={() => setAt(STEP.TEAM)}
+            onSkip={connected ? undefined : next}
+            next={connected ? { label: "Continue", onPress: next } : undefined}
+          />
+        }
+      >
+        <PreferencesWorkspaceProvider value={made}>
+          <AgentConnectSection />
+        </PreferencesWorkspaceProvider>
+      </AuthPage>
+    );
+  }
 
   if (at === STEP.GITHUB && made !== undefined) {
     return (
@@ -82,7 +114,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
           <AuthStepFoot
             at={STEP.GITHUB + 1}
             total={TOTAL}
-            onBack={github.saving ? undefined : () => setAt(STEP.TEAM)}
+            onBack={github.saving ? undefined : () => setAt(STEP.AGENTS)}
             onSkip={github.ready || approvalPending ? undefined : leave}
             next={
               github.ready
@@ -109,9 +141,6 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
       mark={<ProductMark />}
       exit={exit}
       title={NEW_WORKSPACE_WORDS.TITLE}
-      description={
-        made === undefined ? "Tasks, agents, and repositories, shared with your team." : undefined
-      }
       foot={
         <AuthStepFoot
           at={STEP.TEAM + 1}

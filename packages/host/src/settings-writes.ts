@@ -1,6 +1,4 @@
 import type {
-  AllowedCommandsWriteAnswerView,
-  AllowedCommandWriteParams,
   GitHubTokenAnswerView,
   GitHubTokenSaveParams,
   ProviderKeyRemoveParams,
@@ -9,14 +7,13 @@ import type {
   SubscriptionLabelParams,
   SubscriptionOrderParams,
 } from "@repo/features/agent-view";
-import { samePrefix } from "@repo/features/allowed-command-model";
-import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import { GITHUB_TOKEN_STATUS, pastedTokenHint } from "@repo/features/github-token-wire";
 import type { McpClientsView } from "@repo/features/mcp-client-view";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import {
   gatewayTokenHint,
   PROVIDER_KEY_KIND,
+  PROVIDER_KEY_SCOPE,
   PROVIDER_KEY_STATUS,
   type ProviderKeySummary,
   pastedKeyHint,
@@ -49,8 +46,6 @@ export const GITHUB_TOKEN_KIND = fetchedKind<AppGitHubToken>();
 export const MCP_CLIENTS_KIND = fetchedKind<McpClientsAnswer>();
 
 const TOKEN_KEY = "token";
-
-const COMMANDS_KEY = "commands";
 
 export interface AskedAs<Input> {
   readonly input: Input;
@@ -133,6 +128,31 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
   };
 
   return (rows) => {
+    if (save.scope === PROVIDER_KEY_SCOPE.WORKSPACE) {
+      const workspaceKeys = rows.workspaceKeys ?? [];
+      const mine = workspaceKeys.filter((each) => each.provider === provider);
+
+      return {
+        ...rows,
+        workspaceKeys: placed(
+          workspaceKeys,
+          mine,
+          index(mine),
+          (was): AppSending<ProviderKeySummary> => {
+            const keptBaseUrl = (baseUrl === undefined ? was?.baseUrl : baseUrl) ?? undefined;
+
+            return {
+              ...base,
+              hint: keptBaseUrl === undefined ? hint : gatewayTokenHint(save.key),
+              id: was?.id ?? id,
+              position: was?.position ?? Math.max(-1, ...mine.map((row) => row.position ?? 0)) + 1,
+              ...(keptBaseUrl === undefined ? undefined : { baseUrl: keptBaseUrl }),
+            };
+          },
+        ),
+      };
+    }
+
     if (apiKey) {
       const mine = rows.keys.filter((each) => each.provider === provider);
 
@@ -175,6 +195,14 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
 
 function removedOver(removal: ProviderKeyRemoveParams): FetchedChange<AppProviderKeyList> {
   return (rows) => {
+    if (removal.scope === PROVIDER_KEY_SCOPE.WORKSPACE) {
+      const workspaceKeys = rows.workspaceKeys ?? [];
+      const mine = workspaceKeys.filter((each) => each.provider === removal.provider);
+      const gone = mine[targetOf(mine, removal.subscriptionId)];
+
+      return { ...rows, workspaceKeys: workspaceKeys.filter((each) => each !== gone) };
+    }
+
     if (removal.kind === undefined || removal.kind === PROVIDER_KEY_KIND.API_KEY) {
       const mine = rows.keys.filter((each) => each.provider === removal.provider);
       const gone = mine[targetOf(mine, removal.subscriptionId)];
@@ -349,56 +377,6 @@ export function githubTokenRemoved(
     keys: () => [TOKEN_KEY],
     change: () => () => ({ token: null }),
     send: () => Effect.map(send(), tokenAnswered),
-  };
-}
-
-function commandAdded(
-  commands: readonly AppSending<AllowedCommand>[],
-  prefix: readonly string[],
-  id: string,
-  at: number,
-): readonly AppSending<AllowedCommand>[] {
-  return commands.some((each) => samePrefix(each.prefix, prefix))
-    ? commands
-    : [...commands, { id, prefix, agentId: null, addedAt: at, sending: true }];
-}
-
-function commandsOver(
-  write: AllowedCommandWriteParams,
-  made: MadeNow,
-): FetchedChange<AppAllowedCommandList> {
-  const id = made.createId();
-  const at = made.now();
-
-  return ({ commands }) => {
-    if ("add" in write) return { commands: commandAdded(commands, write.add, id, at) };
-
-    if ("remove" in write) {
-      return { commands: commands.filter((each) => !samePrefix(each.prefix, write.remove)) };
-    }
-
-    return commands.some((each) => samePrefix(each.prefix, write.edit))
-      ? {
-          commands: commands.map((each) =>
-            samePrefix(each.prefix, write.edit) ? { ...each, prefix: write.to } : each,
-          ),
-        }
-      : { commands: commandAdded(commands, write.to, id, at) };
-  };
-}
-
-export function allowedCommandWritten(
-  send: (write: AllowedCommandWriteParams) => Effect.Effect<AllowedCommandsWriteAnswerView>,
-  made: MadeNow,
-): FetchedWrite<AppAllowedCommandList, AllowedCommandWriteParams, AllowedCommandsWriteAnswerView> {
-  return {
-    kind: ALLOWED_COMMANDS_KIND,
-    keys: () => [COMMANDS_KEY],
-    change: (write) => commandsOver(write, made),
-    send: (write) =>
-      Effect.map(send(write), (answer) =>
-        "failure" in answer ? { refused: answer } : { answer, txid: undefined },
-      ),
   };
 }
 

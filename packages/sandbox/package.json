@@ -12,6 +12,7 @@
   },
   "types": "./src/index.ts",
   "scripts": {
+    "smoke:native": "tsx scripts/native-smoke.ts",
     "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },

@@ -20,21 +20,6 @@ import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 
 type RoundsEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-export interface RoundState {
-  readonly agentId: string;
-  readonly userId: string;
-  readonly mode: RoundsMode;
-  readonly nextRoundAt: Date | null;
-  readonly lastRoundAt: Date | null;
-  readonly quietStreak: number;
-  readonly roundsToday: number;
-  readonly roundsDay: string | null;
-  readonly seenChangeAt: Date | null;
-  readonly pausedUntil: Date | null;
-}
-
-export type RoundStateChange = Partial<Omit<RoundState, "agentId" | "userId">>;
-
 export interface DueRound {
   readonly agentId: string;
   readonly userId: string;
@@ -55,6 +40,12 @@ const StoredRoundSchema = Schema.Struct({
 });
 
 type StoredRound = typeof StoredRoundSchema.Type;
+
+export interface RoundState extends Omit<StoredRound, "mode"> {
+  readonly mode: RoundsMode;
+}
+
+export type RoundStateChange = Partial<Omit<RoundState, "agentId" | "userId">>;
 
 const ChangeSchema = Schema.Struct({
   mode: Schema.optionalKey(Schema.Literals(Object.values(ROUNDS_MODE))),

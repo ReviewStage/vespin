@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { agentBootsOf, pauseQueueForStop } from "@repo/database/models/agent-boot-store";
 import {
@@ -93,25 +94,25 @@ export const standingsOf = (
 ) => hostedStoreOrUnavailable(standingsReached(conversationIds, booting));
 
 export const continuedByOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agentIds: readonly string[],
 ): Effect.fn.Return<
   (agentId: string) => readonly AgentStartedFromIt[],
   HostedRefusal,
   DatabaseServices
 > {
-  const continued = yield* hostedStoreOrUnavailable(continuationsOf(userId, agentIds));
+  const continued = yield* hostedStoreOrUnavailable(continuationsOf(db, agentIds));
 
   return (agentId) => continued.get(agentId) ?? [];
 });
 
 export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agent: Agent,
 ): Effect.fn.Return<AgentSummary, HostedRefusal, DatabaseServices> {
   const standing = yield* standingsOf([agent.conversationId], [agent]);
   const names = yield* hostedStoreOrUnavailable(readAccountNames(summaryAccounts(agent)));
-  const continuedBy = yield* continuedByOf(userId, [agent.id]);
+  const continuedBy = yield* continuedByOf(db, [agent.id]);
   const macs = yield* hostedStoreOrUnavailable(devicesNamed(summaryDevices([agent])));
 
   return agentSummary(

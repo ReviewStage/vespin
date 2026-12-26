@@ -7,7 +7,6 @@ import {
   SettingsFoldRow,
   SettingsRow,
   type SettingsRowAlign,
-  type SettingsRowControl,
   type SettingsRowControls,
   type SettingsRowIndent,
   type SettingsRowLead,
@@ -30,7 +29,6 @@ interface MenuRowWords {
   leading?: ReactNode;
   lead?: SettingsRowLead;
   control?: ReactNode;
-  describedControl?: (control: SettingsRowControl) => ReactNode;
   landed?: boolean;
   editing?: boolean;
   controls?: SettingsRowControls;
@@ -113,16 +111,7 @@ export function MenuRow({
             defaultOpen={row.fold.defaultOpen}
             actions={() => more}
             controls={row.controls}
-            control={
-              row.control === undefined && row.describedControl === undefined
-                ? undefined
-                : (control) => (
-                    <>
-                      {row.control}
-                      {row.describedControl?.(control)}
-                    </>
-                  )
-            }
+            control={row.control === undefined ? undefined : () => row.control}
           >
             {row.fold.body}
           </SettingsFoldRow>
@@ -147,12 +136,7 @@ export function MenuRow({
               </>
             )}
           >
-            {(control) => (
-              <>
-                {row.control}
-                {row.describedControl?.(control)}
-              </>
-            )}
+            {() => row.control}
           </SettingsRow>
         )}
       </div>

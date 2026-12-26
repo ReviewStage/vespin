@@ -4,7 +4,13 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import path from "node:path";
 import { temporaryDirectory } from "@repo/runtime/testing";
 import { test } from "vitest";
-import { agentSnapshotScript, agentWorktreeScript, cloneFolder } from "./open-on-mac.js";
+import {
+  agentSnapshotScript,
+  agentWorktreeScript,
+  cloneFolder,
+  mirrorPlatform,
+  worktreesRoot,
+} from "./open-on-mac.js";
 
 const GIT_ENVIRONMENT = {
   PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -218,6 +224,28 @@ test(
     run(scratch, shell, script("second"));
 
     assert.equal(git(agent("second"), ["rev-parse", "origin/trunk"]), landed);
+  },
+  GIT_DEADLINE,
+);
+
+test(
+  "making one repository's mirror leaves a sibling whose name ends in .making alone",
+  async (t) => {
+    const { scratch, origin, push, shell } = await fixture(t);
+    const base = push("first\n");
+    const platform = mirrorPlatform(scratch);
+    const mirrored = (name: string) => path.join(platform.folder, "agent/workspace/acme", name);
+
+    for (const name of ["app.making", "app"]) {
+      const repository = `acme/${name}`;
+      git(scratch, ["clone", "--quiet", origin, cloneFolder(worktreesRoot(scratch), repository)]);
+      const worktree = mirrored(name);
+      const script = platform.worktreeScript({ repository, worktree, base, prefetched: false });
+      assert.equal(runEnded(scratch, shell, script).code, 0);
+    }
+
+    assert.equal(git(mirrored("app.making"), ["rev-parse", "HEAD"]), base);
+    assert.equal(git(mirrored("app"), ["rev-parse", "HEAD"]), base);
   },
   GIT_DEADLINE,
 );

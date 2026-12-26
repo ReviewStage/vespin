@@ -14,8 +14,10 @@ import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import { HOSTED_REFUSAL, parseJsonBytes } from "../../http/http-effect.js";
 import {
   boundedSummary,
+  field,
   type HmacSignature,
   type NormalizedEvent,
+  present,
   readDelivery,
   type TriggerAttributes,
   type TriggerSource,
@@ -43,8 +45,6 @@ const LINEAR_ACTION = {
 } as const;
 
 const REPLAY_WINDOW = Duration.minutes(1);
-
-const SUMMARY_VALUE_CHARS = 512;
 
 const DESCRIPTION_CHARS = 1_500;
 
@@ -133,18 +133,6 @@ type CommentDelivery = typeof CommentDeliverySchema.Type;
 type Actor = typeof ActorSchema.Type;
 
 type Team = typeof TeamSchema.Type;
-
-function present(value: string | null | undefined): string | undefined {
-  const trimmed = value?.trim();
-
-  return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed;
-}
-
-function field(label: string, value: string | null | undefined): readonly string[] {
-  const text = present(value);
-
-  return text === undefined ? [] : [`${label}: ${text.slice(0, SUMMARY_VALUE_CHARS)}`];
-}
 
 function clipped(words: string, chars: number): string {
   const characters = Array.from(words);

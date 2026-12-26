@@ -2,18 +2,15 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { DIFF_LAYOUT } from "@repo/settings/diff-view";
 import { ERROR_STATE_PLACEMENT, ErrorState } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { DIFF_LOAD_FAILED, useSideBundles } from "../bundle-loader.js";
 import {
-  type DiffAnnotation,
   type DiffFileTexts,
   type DiffLook,
   type DiffSelection,
   type DiffViewHandle,
   type DiffViewProps,
   sameLook,
-  sameNotes,
 } from "../diff-view/contract.js";
 import { failureShown } from "../failure-report.js";
 import { useFileViewSettings } from "./file-view-settings.js";
@@ -59,30 +56,11 @@ function sameSelection(a: DiffSelection | undefined, b: DiffSelection | undefine
   return a.start === b.start && a.side === b.side && a.end === b.end && a.endSide === b.endSide;
 }
 
-export interface PierreDiffNote extends DiffAnnotation {
-  readonly content: ReactNode;
-}
-
-const NO_NOTES: readonly PierreDiffNote[] = [];
-
-function keptNote(held: Map<string, HTMLDivElement>, key: string): HTMLDivElement {
-  const kept = held.get(key);
-
-  if (kept !== undefined) return kept;
-  const element = document.createElement("div");
-  element.className = "diff-note";
-  held.set(key, element);
-
-  return element;
-}
-
 export function PierreDiff({
   patch,
   look,
   selected,
   excerpt = false,
-  notes = NO_NOTES,
-  pooled = false,
   whole,
   className,
 }: {
@@ -90,8 +68,6 @@ export function PierreDiff({
   look: DiffLook;
   selected?: DiffSelection | undefined;
   excerpt?: boolean;
-  notes?: readonly PierreDiffNote[];
-  pooled?: boolean;
   whole?: DiffFileTexts | undefined;
   className: string;
 }): React.JSX.Element {
@@ -101,18 +77,12 @@ export function PierreDiff({
   const module = loaded.data;
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<DiffViewHandle | undefined>(undefined);
-  const elements = useRef(new Map<string, HTMLDivElement>());
-  const renderAnnotation = useCallback((key: string) => keptNote(elements.current, key), []);
-  const annotations = notes.map(({ key, side, line }) => ({ key, side, line }));
 
   const props: DiffViewProps = {
     patch,
     look,
     selected,
     excerpt,
-    annotations,
-    renderAnnotation,
-    pooled,
     whole,
   };
 
@@ -142,8 +112,7 @@ export function PierreDiff({
       sameLook(was.look, look) &&
       sameSelection(was.selected, selected) &&
       was.excerpt === excerpt &&
-      was.whole === whole &&
-      sameNotes(was.annotations ?? NO_NOTES, annotations)
+      was.whole === whole
     ) {
       return;
     }
@@ -167,11 +136,5 @@ export function PierreDiff({
     );
   }
 
-  return (
-    <div ref={host} className={className} data-diff-layout={look.layout}>
-      {notes.map((note) =>
-        createPortal(note.content, keptNote(elements.current, note.key), note.key),
-      )}
-    </div>
-  );
+  return <div ref={host} className={className} data-diff-layout={look.layout} />;
 }

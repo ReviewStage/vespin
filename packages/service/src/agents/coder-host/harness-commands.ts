@@ -70,11 +70,7 @@ function codexCommandRoute(name: string): CommandRoute {
   return name === SLASH_COMMAND.GOAL ? COMMAND_ROUTE.GOAL : COMMAND_ROUTE.WORDS;
 }
 
-function cursorCommandRoute(name: string): CommandRoute {
-  return name === SLASH_COMMAND.COMPACT ? COMMAND_ROUTE.COMPACT : COMMAND_ROUTE.WORDS;
-}
-
-function geminiCommandRoute(name: string): CommandRoute {
+function compactCommandRoute(name: string): CommandRoute {
   return name === SLASH_COMMAND.COMPACT ? COMMAND_ROUTE.COMPACT : COMMAND_ROUTE.WORDS;
 }
 
@@ -97,8 +93,8 @@ export const HARNESS_COMMANDS = {
     heldAsWords: claudeCodeHeldAsWords,
   },
   [RUNNER_HARNESS.CODEX]: { commandRoute: codexCommandRoute },
-  [RUNNER_HARNESS.CURSOR]: { commandRoute: cursorCommandRoute },
-  [RUNNER_HARNESS.GEMINI]: { commandRoute: geminiCommandRoute },
+  [RUNNER_HARNESS.CURSOR]: { commandRoute: compactCommandRoute },
+  [RUNNER_HARNESS.GEMINI]: { commandRoute: compactCommandRoute },
 } as const satisfies Record<Harness, HarnessCommands>;
 
 export function commandRouteOf(

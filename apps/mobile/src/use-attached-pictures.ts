@@ -121,7 +121,7 @@ export function deleteSaved(uri: string) {
 
     if (file.exists) file.delete();
   } catch (error: unknown) {
-    console.error("A resized picture's file was not deleted.", error);
+    console.error("A picture's file was not deleted.", error);
   }
 }
 
@@ -324,18 +324,6 @@ function pictureRefusal(
   ).refusal;
 }
 
-function deleteDropped(uris: readonly string[]): void {
-  for (const uri of uris) {
-    try {
-      const file = new File(uri);
-
-      if (file.exists) file.delete();
-    } catch (error: unknown) {
-      console.error("A dropped picture's file was not deleted.", error);
-    }
-  }
-}
-
 function readDropped(
   uris: readonly string[],
   bounds: PictureBounds,
@@ -346,7 +334,7 @@ function readDropped(
         .then(jpegOf)
         .catch(() => undefined),
     ),
-  ).finally(() => deleteDropped(uris));
+  ).finally(() => uris.forEach(deleteSaved));
 }
 
 export interface AttachPresses {

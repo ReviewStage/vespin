@@ -34,7 +34,7 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
     configurationForMenuAtLocation location: CGPoint
   ) -> UIContextMenuConfiguration? {
     let built = treeUIMenu(menu) { [weak self] place in self?.onPressPlace(["path": place]) }
-    guard let built else { return nil }
+    guard built != nil || treeHasPreview(menu) else { return nil }
     InputWatch.menuBuilt()
     let json = menu
     let preview: UIContextMenuContentPreviewProvider? =

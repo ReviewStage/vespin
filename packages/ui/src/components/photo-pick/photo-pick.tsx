@@ -1,4 +1,3 @@
-import { PHOTO_WORDS } from "@repo/features/workspace-settings-words";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { CameraIcon, ImageUpIcon } from "../../icons/icons.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
@@ -11,6 +10,13 @@ import {
   UPLOAD_COVER_STATE,
   UploadCover,
 } from "../upload-cover/upload-cover.js";
+
+const PHOTO_WORDS = {
+  ADD: "Add photo",
+  CHANGE: "Change photo",
+  REPLACE: "Replace photo",
+  DELETE: "Delete photo",
+} as const;
 
 const TILE =
   "ui-photo-pick group/photo relative m-0 inline-flex size-avatar-card flex-none items-center justify-center overflow-hidden rounded-avatar-tile border-0 bg-transparent p-0 text-muted-foreground cursor-press disabled:cursor-default disabled:opacity-disabled data-[blank=true]:border data-[blank=true]:border-dashed data-[blank=true]:border-border-strong data-[blank=true]:bg-well [&_svg]:size-control-icon pointer-coarse:overflow-visible pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-[max(100%,var(--ui-touch-target))] pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";

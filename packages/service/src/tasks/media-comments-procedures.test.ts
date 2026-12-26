@@ -29,6 +29,7 @@ import { Clock, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { COMMENT_FILE_QUERY, COMMENT_FILE_ROUTE, commentFilesApp } from "./comment-files-app.js";
@@ -40,10 +41,7 @@ const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 const seams = {
-  resolveUserId: (incoming: Request) =>
-    Effect.succeed(
-      Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-    ),
+  resolveUserId: sessionOfBearer,
 };
 
 const procedures = mediaCommentsProcedures(seams);

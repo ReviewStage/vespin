@@ -14,7 +14,7 @@ import {
 import { liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { serve } from "../serve.js";
-import { ITEM_GATES } from "./scope-inbox.js";
+import { TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 export const laterServed = serve(
   hostedOperations["later.list"],
@@ -42,7 +42,7 @@ export const laterServed = serve(
     }),
   {
     scope: { of: LIVE_SCOPE.SELF },
-    reads: [laterItemSync, inboxItemSync, ...ITEM_GATES],
+    reads: [laterItemSync, inboxItemSync, ...TASK_ADMISSION_TABLES],
     topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
     delta: WHOLE_ON_MOVE,
     input: () => undefined,

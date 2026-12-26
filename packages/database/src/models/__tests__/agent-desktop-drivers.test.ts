@@ -3,6 +3,7 @@ import { it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import {
@@ -86,14 +87,17 @@ it.layer(getTestDB())("a desktop's driver", (it) => {
       yield* openWorkspace(stranger);
       yield* takeOverDesktop(conversationId, owner, after(HOLD_MS), TAKEN);
 
-      const seen = yield* readVisibleDesktop(owner, agentId);
+      const seen = yield* readVisibleDesktop(yield* memberDb(owner), agentId);
 
       assert.deepEqual(
         Option.map(seen, ({ agent, driver }) => ({ conversationId: agent.conversationId, driver })),
         Option.some({ conversationId, driver: { userId: owner, heldUntil: after(HOLD_MS) } }),
       );
 
-      assert.deepEqual(yield* readVisibleDesktop(stranger, agentId), Option.none());
+      assert.deepEqual(
+        yield* readVisibleDesktop(yield* memberDb(stranger), agentId),
+        Option.none(),
+      );
     }),
   );
 });

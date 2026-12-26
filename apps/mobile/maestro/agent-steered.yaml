@@ -16,8 +16,21 @@ env:
     commands:
       - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
-    visible: "The test invite went out on preview.*"
+    visible: "Merged main in, and the sender line still reads right."
     timeout: 30000
+- assertVisible: "Pull request #131 conflicts with main.*"
+- assertVisible:
+    text: "woke up"
+    rightOf: "Vespin"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-steered-vespin
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "5m wakeup"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - assertVisible: "Interrupted when the agent stopped answering.*"
 - assertNotVisible: "From Vespin: your previous turn.*"
 - assertVisible: "woke up"

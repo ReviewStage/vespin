@@ -2,7 +2,7 @@
 title: How Vespin isolates coding agents
 description: What a cloud agent's sandbox holds, what it can reach, and how long it lasts.
 published: 2026-11-13
-updated: 2026-12-09
+updated: 2026-12-25
 related: [where-vespin-agents-run, how-the-vespin-inbox-works]
 faq:
   - q: Can a cloud agent push straight to my default branch?
@@ -30,7 +30,7 @@ We tell agents to push to an `agent/…` branch, open a pull request, and not me
 | GitHub App token | Yes. Vespin writes a fresh one into the agent's home when it starts and with each message, for `git` and `gh`. It's scoped to the agent's repositories, with write access to contents and pull requests and read access to checks, and it expires within an hour, so a turn that runs longer can't push until the next message. |
 | GitHub personal access token | Yes, written the same way. `git` sends it only to the task's repository, but `gh` holds the whole token. |
 | Your Vespin sign-in | No |
-| Claude plan token, Anthropic, OpenAI, Cursor, or Gemini API key | Yes, in the agent's environment. |
+| Claude plan token, Anthropic, OpenAI, Grok Build, or Gemini API key | Yes, in the agent's environment. |
 | ChatGPT plan token | Yes |
 | Workspace environment variables | Yes |
 | Integrations | No. The agent reaches them through Vespin, with whatever access you granted. |

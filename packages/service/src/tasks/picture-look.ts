@@ -14,7 +14,7 @@ import {
   pictureMediaTypeSchema,
   pictureTypeSchema,
 } from "@repo/features/picture-wire";
-import { type UnparsedWireValue, unparsedWire } from "@repo/wire";
+import type { UnparsedWireValue } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
@@ -66,33 +66,28 @@ export type PdfWrite = (pdf: {
 
 const THREAD_ADDRESS = `${LINK_ORIGIN}/<workspace>/task/<task>/inbox/<thread>/files/<picture>`;
 
-const LOOK_WORDS = {
-  address: `The picture's address exactly as the description's or the thread's text writes it, inside its ![alt](address): ${LINK_ORIGIN}/<workspace>/task/<task>/files/<picture> in a description, or under /plan/ in place of /task/ for a picture written before the rename; ${THREAD_ADDRESS} in a thread's message.`,
-  tool: "See one of the pictures in a description of your workspace, your own task's or another's, or in a message of a thread",
-  pdf: " A PDF in your own task's description, written ![name.pdf](address) at a description picture's address, is not shown: it is written into your machine and the answer is `written` and its path, which you read with your own tools.",
-} as const;
-
 const ADDRESS = Schema.String.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(PICTURE_LOOK.MAX_ADDRESS_CHARS),
 );
 
-const LOOK_INPUT = Schema.Struct({ address: describeWire(ADDRESS, LOOK_WORDS.address) });
+const LOOK_INPUT = Schema.Struct({
+  address: describeWire(
+    ADDRESS,
+    `The picture's address exactly as the description's or the thread's text writes it, inside its ![alt](address): ${LINK_ORIGIN}/<workspace>/task/<task>/files/<picture> in a description, or under /plan/ in place of /task/ for a picture written before the rename; ${THREAD_ADDRESS} in a thread's message.`,
+  ),
+});
 
 const readInput = readEither(LOOK_INPUT);
 
-function lookWordsOf(words: { readonly tool: string; readonly pdf: string }): string {
-  return (
-    `${words.tool} ${AGENT_TOOL.READ_THREAD} reads, such as a screenshot or a mockup, by the address its text writes it at. ` +
-    'Every picture is written as ![alt text](address "caption"), and its alt text and caption ' +
-    "already say what it shows: look only when they do not tell you enough for what you are " +
-    `doing.${words.pdf}`
-  );
-}
-
 export const LOOK_AT_PICTURE_TOOL = {
   name: AGENT_TOOL.LOOK_AT_PICTURE,
-  description: lookWordsOf(LOOK_WORDS),
+  description:
+    "See one of the pictures in a description of your workspace, your own task's or another's, or in a message of a thread " +
+    `${AGENT_TOOL.READ_THREAD} reads, such as a screenshot or a mockup, by the address its text writes it at. ` +
+    'Every picture is written as ![alt text](address "caption"), and its alt text and caption ' +
+    "already say what it shows: look only when they do not tell you enough for what you are " +
+    "doing. A PDF in your own task's description, written ![name.pdf](address) at a description picture's address, is not shown: it is written into your machine and the answer is `written` and its path, which you read with your own tools.",
   inputSchema: LOOK_INPUT,
 } as const;
 
@@ -224,18 +219,4 @@ export function runLookAtThreadPicture(
       ),
     ),
   );
-}
-
-const LookedSchema = Schema.Struct({ status: Schema.Literal(PICTURE_LOOK_STATUS.LOOKED) });
-
-const isLookedStatus = Schema.is(LookedSchema);
-
-const isLooked = Schema.is(
-  Schema.Struct({ ...LookedSchema.fields, mediaType: pictureTypeSchema, image: Schema.String }),
-);
-
-export function lookNamedOnly(output: UnparsedWireValue): UnparsedWireValue {
-  return isLookedStatus(output) && !isLooked(output)
-    ? unparsedWire(pictureNotLooked(PICTURE_LOOK_REFUSAL.VIDEO))
-    : output;
 }

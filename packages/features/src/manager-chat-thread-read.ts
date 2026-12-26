@@ -70,6 +70,37 @@ export function withThreadReplies(
   return [...laid, ...replies].toSorted((one, other) => other.seq - one.seq);
 }
 
+export const THREAD_ASK_SEAT = {
+  THREAD: "thread",
+  COMPOSER: "composer",
+  READING: "reading",
+} as const;
+
+export type ThreadAskSeat = (typeof THREAD_ASK_SEAT)[keyof typeof THREAD_ASK_SEAT];
+
+export function threadAskSeat({
+  askedAt,
+  drawn,
+  read,
+  failed,
+  seeking,
+}: {
+  readonly askedAt: number;
+  readonly drawn: boolean;
+  readonly read: ThreadRead | undefined;
+  readonly failed: boolean;
+  readonly seeking: boolean;
+}): ThreadAskSeat {
+  if (drawn) return THREAD_ASK_SEAT.THREAD;
+
+  if (failed) return THREAD_ASK_SEAT.COMPOSER;
+
+  const readPastAsk =
+    threadMessagesOf(read)?.some((message) => message.createdAt >= askedAt) === true;
+
+  return readPastAsk && !seeking ? THREAD_ASK_SEAT.COMPOSER : THREAD_ASK_SEAT.READING;
+}
+
 export function threadGapsOf(
   thread: ThreadRead | undefined,
   rootSeq: number | undefined,
@@ -81,11 +112,59 @@ export function threadGapsOf(
   return [...gaps, { above: thread.before, below: rootSeq }];
 }
 
-export function anchoredThreadRead(
-  thread: ThreadRead,
-  anchor: string,
-  cursor: number,
+export const HELD_GAP = Number.MAX_SAFE_INTEGER;
+
+export function heldThreadRead(
+  agentId: string,
+  named: string,
+  chat: readonly ManagerChatLiveMessage[] | undefined,
+  threads: readonly ManagerThreadView[] | undefined,
 ): ThreadRead | undefined {
+  const rootId = heldThreadRootOf(chat, named) ?? named;
+  const listed = threads?.find((each) => each.agentId === agentId && each.rootId === rootId);
+  const root = chat?.find((message) => message.id === rootId) ?? listed?.root;
+
+  if (root === undefined) return undefined;
+
+  const messages = withThreadReplies(
+    listed?.replies,
+    chat?.filter((message) => message.threadRoot === rootId && message.settlesAsk !== true),
+  ).toSorted((one, other) => other.seq - one.seq);
+
+  const counts = [listed?.replyCount, root.thread?.count].filter((count) => count !== undefined);
+  const whole = counts.length > 0 && messages.length >= Math.max(...counts);
+
+  return whole ? { messages, root } : { messages, root, before: HELD_GAP };
+}
+
+export function withHeldReplies<Read extends ThreadRead>(
+  kept: Read,
+  held: ThreadRead | undefined,
+): Read {
+  const newest = kept.messages[0]?.seq ?? kept.root?.seq;
+
+  if (held === undefined || newest === undefined) return kept;
+  const fresh = held.messages.filter((message) => message.seq > newest);
+
+  if (fresh.length === 0) return kept;
+  const last = kept.messages.find((message) => message.settlesAsk !== true)?.id;
+
+  const joins =
+    held.before === undefined ||
+    (last !== undefined && held.messages.some((message) => message.id === last));
+
+  return {
+    ...kept,
+    messages: [...fresh, ...kept.messages],
+    gaps: joins ? kept.gaps : [{ above: HELD_GAP, below: newest }, ...(kept.gaps ?? NO_GAPS)],
+  };
+}
+
+export function missesHeldReplies(read: ThreadRead | undefined): boolean {
+  return read?.before === HELD_GAP || read?.gaps?.some((gap) => gap.above === HELD_GAP) === true;
+}
+
+export function anchoredThreadRead(thread: ThreadRead, anchor: string): ThreadRead | undefined {
   const at = thread.messages.find((message) => message.id === anchor)?.seq;
 
   if (at === undefined || !thread.messages.some((message) => message.seq < at)) return undefined;
@@ -93,7 +172,7 @@ export function anchoredThreadRead(
   return {
     ...thread,
     messages: thread.messages.filter((message) => message.seq >= at),
-    before: cursor,
+    before: HELD_GAP,
     gaps: (thread.gaps ?? NO_GAPS).filter((gap) => gap.below >= at),
   };
 }

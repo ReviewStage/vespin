@@ -2,19 +2,11 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { CALL_CARD_SURFACE, CallCard, type CallCardSurface } from "./call-card.js";
 import { CALL_SHARE_LABEL, CALL_SHARE_STATE, type CallShare } from "./call-controls.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
 const roots: Root[] = [];
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => {

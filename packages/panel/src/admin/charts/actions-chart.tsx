@@ -1,5 +1,6 @@
 import type { AdminUserActions } from "@repo/features/admin-answer-wire";
 import { MEANINGFUL_ACTION, type MeaningfulAction } from "@repo/features/admin-overview-vocabulary";
+import { formatTooltipDay } from "@repo/features/time-format";
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
 import { seriesHasNoData } from "@repo/ui/daily-series";
@@ -58,6 +59,7 @@ export function ActionsChart({
       legend={<SeriesLegend series={LEGEND_SERIES} />}
     >
       <DailyBars
+        dayText={formatTooltipDay}
         config={ACTIONS_CHART}
         data={actions.daily}
         series={KINDS.map((kind) => ({ key: kind, fill: ACTIONS_CHART[kind].color }))}

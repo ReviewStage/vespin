@@ -8,9 +8,7 @@ import {
   SETTINGS_ROW_CONTROLS,
   SettingsRow,
   type SettingsRowControl,
-  type SettingsRowDensity,
   type SettingsRowIndent,
-  type SettingsRowLead,
 } from "./settings-row.js";
 
 function OpenGlyph(): React.JSX.Element {
@@ -29,10 +27,7 @@ export function SettingsLinkRow({
   leading,
   adornment,
   error,
-  density,
   indent,
-  lead,
-  landed,
   onOpen,
   control,
 }: {
@@ -41,10 +36,7 @@ export function SettingsLinkRow({
   leading?: ReactNode;
   adornment?: ReactNode;
   error?: ShownError | undefined;
-  density?: SettingsRowDensity | undefined;
   indent?: SettingsRowIndent | undefined;
-  lead?: SettingsRowLead | undefined;
-  landed?: boolean | undefined;
   onOpen: () => void;
   control?: ((control: SettingsRowControl) => ReactNode) | undefined;
 }): React.JSX.Element {
@@ -55,10 +47,7 @@ export function SettingsLinkRow({
       leading={leading}
       adornment={adornment}
       error={error}
-      density={density}
       indent={indent}
-      lead={lead}
-      landed={landed}
       controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
       press={(ids) => (
         <CardPress

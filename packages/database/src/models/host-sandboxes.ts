@@ -8,7 +8,9 @@ import { readingUnknownAs, SANDBOX_PROVIDER } from "@repo/wire";
 import { and, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { DeviceDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { DeviceDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
 import {
@@ -229,19 +231,6 @@ const findNamed = SqlSchema.findOneOption({
     ),
 });
 
-const findOnDevice = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
-  Result: HostSandboxSchema,
-  execute: ({ userId, deviceId }) =>
-    Database.use((db) =>
-      db
-        .select(HOST_SANDBOX_COLUMNS)
-        .from(hostSandboxTable)
-        .where(and(eq(hostSandboxTable.userId, userId), eq(hostSandboxTable.deviceId, deviceId)))
-        .orderBy(hostSandboxTable.name),
-    ),
-});
-
 const HostSandboxWantedSchema = Schema.Struct({
   name: Schema.String,
   desiredState: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
@@ -250,26 +239,15 @@ const HostSandboxWantedSchema = Schema.Struct({
 export type HostSandboxWanted = typeof HostSandboxWantedSchema.Type;
 
 const findWantedOnDevice = SqlSchema.findAll({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    deviceId: Schema.String,
-    names: Schema.Array(Schema.String),
-  }),
+  Request: Schema.Struct({ db: DeviceDatabaseSchema, names: Schema.Array(Schema.String) }),
   Result: HostSandboxWantedSchema,
-  execute: ({ userId, deviceId, names }) =>
-    Database.use((db) =>
-      db
-        .select({ name: hostSandboxTable.name, desiredState: hostSandboxTable.desiredState })
-        .from(hostSandboxTable)
-        .where(
-          and(
-            eq(hostSandboxTable.userId, userId),
-            eq(hostSandboxTable.deviceId, deviceId),
-            inArray(hostSandboxTable.name, [...names]),
-          ),
-        )
-        .orderBy(hostSandboxTable.name),
-    ),
+  execute: ({ db, names }) =>
+    db
+      .selectHostSandboxes(
+        { name: hostSandboxTable.name, desiredState: hostSandboxTable.desiredState },
+        inArray(hostSandboxTable.name, [...names]),
+      )
+      .orderBy(hostSandboxTable.name),
 });
 
 const findTagged = SqlSchema.findAll({
@@ -553,19 +531,11 @@ export function idleHostSandboxes(
   return findIdle({ before, limit });
 }
 
-export function hostSandboxesOnDevice(
-  userId: string,
-  deviceId: string,
-): HostSandboxEffect<readonly HostSandbox[]> {
-  return findOnDevice({ userId, deviceId });
-}
-
 export function hostSandboxesWantedOn(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   names: readonly string[],
 ): HostSandboxEffect<readonly HostSandboxWanted[]> {
-  return names.length === 0 ? Effect.succeed([]) : findWantedOnDevice({ userId, deviceId, names });
+  return names.length === 0 ? Effect.succeed([]) : findWantedOnDevice({ db, names });
 }
 
 export function markHostSandboxesOnDeviceDeleted(

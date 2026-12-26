@@ -4,9 +4,11 @@ import { vercel } from "@computesdk/vercel";
 import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS } from "@repo/wire";
 import { Drive, DriveAPIError } from "@vercel/sandbox";
 import type { CreateInstanceOptions, Provider } from "computesdk";
-import { Config, Duration, Effect, Option, Redacted } from "effect";
+import { Config, Duration, Effect, Option, Redacted, Schema } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { instaboxProvider } from "./instabox-provider.js";
 import {
   instaboxSnapshotProgressOf,
   sailSnapshotProgressOf,
@@ -21,6 +23,7 @@ import {
   vercelSnapshotCreated,
 } from "./states.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
+import { type VercelProviderConfig, vercelProvider } from "./vercel-provider.js";
 
 const NOT_FOUND_STATUS = 404;
 
@@ -143,20 +146,68 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   snapshotExpiry: undefined,
 };
 
-const INSTABOX_API_KEY_CONFIG = "INSTABOX_API_KEY";
+export const NATIVE_PERCENT_CONFIG = {
+  VERCEL: "SANDBOX_NATIVE_VERCEL_PERCENT",
+  INSTABOX: "SANDBOX_NATIVE_INSTABOX_PERCENT",
+} as const;
 
-const instaboxConfigured = Effect.map(
-  Config.option(Config.Redacted(INSTABOX_API_KEY_CONFIG)),
-  Option.match({
-    onNone: () => false,
-    onSome: (key) => Redacted.value(key).trim().length > 0,
-  }),
-).pipe(Effect.orElseSucceed(() => false));
-
-export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.map(
-  instaboxConfigured,
-  (hasInstabox) =>
-    hasInstabox
-      ? [VERCEL_SANDBOX_ENTRY, SAIL_SANDBOX_ENTRY, INSTABOX_SANDBOX_ENTRY]
-      : [VERCEL_SANDBOX_ENTRY, SAIL_SANDBOX_ENTRY],
+const PercentSchema = Schema.NumberFromString.check(
+  Schema.isInt(),
+  Schema.isBetween({ minimum: 0, maximum: 100 }),
 );
+
+const nativePercent = (name: string) =>
+  Config.schema(PercentSchema, name).pipe(Config.withDefault(0));
+
+const named = (name: string) =>
+  Config.option(Config.Redacted(name)).pipe(
+    Effect.map(Option.filter((value) => Redacted.value(value).trim().length > 0)),
+  );
+
+const vercelAccess: Effect.Effect<VercelProviderConfig, Config.ConfigError> = Effect.gen(
+  function* () {
+    const token = yield* named("VERCEL_TOKEN");
+    const teamId = yield* named("VERCEL_TEAM_ID");
+    const projectId = yield* named("VERCEL_PROJECT_ID");
+
+    return Option.match(Option.all({ token, teamId, projectId }), {
+      onNone: () => ({}),
+      onSome: (held) => ({
+        credentials: {
+          token: held.token,
+          teamId: Redacted.value(held.teamId),
+          projectId: Redacted.value(held.projectId),
+        },
+      }),
+    });
+  },
+);
+
+export const cloudSandboxEntries: Effect.Effect<
+  readonly SandboxProviderEntry[],
+  Config.ConfigError
+> = Effect.gen(function* () {
+  const vercelConfig = yield* vercelAccess;
+  const client = yield* HttpClient.HttpClient;
+  const instaboxKey = yield* named("INSTABOX_API_KEY");
+
+  const vercelEntry: SandboxProviderEntry = {
+    ...VERCEL_SANDBOX_ENTRY,
+    native: {
+      percent: yield* nativePercent(NATIVE_PERCENT_CONFIG.VERCEL),
+      open: () => vercelProvider(vercelConfig),
+    },
+  };
+
+  if (Option.isNone(instaboxKey)) return [vercelEntry, SAIL_SANDBOX_ENTRY];
+
+  const instaboxEntry: SandboxProviderEntry = {
+    ...INSTABOX_SANDBOX_ENTRY,
+    native: {
+      percent: yield* nativePercent(NATIVE_PERCENT_CONFIG.INSTABOX),
+      open: (lifetime) => instaboxProvider({ apiKey: instaboxKey.value, client, lifetime }),
+    },
+  };
+
+  return [vercelEntry, SAIL_SANDBOX_ENTRY, instaboxEntry];
+}).pipe(Effect.provide(FetchHttpClient.layer));

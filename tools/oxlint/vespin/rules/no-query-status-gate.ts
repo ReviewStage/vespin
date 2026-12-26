@@ -5,7 +5,6 @@ import { keyName } from "../shared/jsx.ts";
 import {
   isLiveReadsSource,
   QUERY_HOOKS,
-  QUERY_STATUS_EXCEPTIONS,
   STATUS_FIELDS,
   watchesQueryStatus,
 } from "../shared/query-status-guard.ts";
@@ -19,22 +18,16 @@ export const noQueryStatusGateRule = defineRule({
         "Disallow drawing from a live read's loading status in the panel and the app roots: a held read draws only through `useHeld`.",
     },
     messages: {
-      gate: "`{{field}}` gates a draw on a live read's loading status, so the surface waits on the read instead of drawing what the host holds. Read it through `useHeld` (`packages/panel/src/live-reads.ts`), which answers what stands, kept or live, and draws Try again only where nothing was ever read; a file that must read the status goes in `tools/oxlint/vespin/query-status-exceptions.json` with its task and reason.",
-      staleException:
-        "This file no longer reads a live read's loading status, so `tools/oxlint/vespin/query-status-exceptions.json` lists it for nothing. Delete its row.",
+      gate: "`{{field}}` gates a draw on a live read's loading status, so the surface waits on the read instead of drawing what the host holds. Read it through `useHeld` (`packages/panel/src/live-reads.ts`), which answers what stands, kept or live, and draws Try again only where nothing was ever read.",
     },
   },
   createOnce(context) {
     let factories = new Set<string>();
     let liveArguments = new Set<string>();
     let results = new Set<string>();
-    let excepted = false;
-    let found = 0;
 
     const report = (node: ESTree.Node, field: string) => {
-      found += 1;
-
-      if (!excepted) context.report({ node, messageId: "gate", data: { field } });
+      context.report({ node, messageId: "gate", data: { field } });
     };
 
     const isFactoryCall = (node: ESTree.Node | null | undefined): boolean =>
@@ -71,8 +64,6 @@ export const noQueryStatusGateRule = defineRule({
         factories = new Set();
         liveArguments = new Set();
         results = new Set();
-        found = 0;
-        excepted = QUERY_STATUS_EXCEPTIONS[file] !== undefined;
 
         return TYPESCRIPT_SOURCE.test(file) && watchesQueryStatus(file);
       },
@@ -115,9 +106,6 @@ export const noQueryStatusGateRule = defineRule({
         const { object } = node;
 
         if (isLiveResult(object)) report(node, field);
-      },
-      "Program:exit"(program) {
-        if (excepted && found === 0) context.report({ node: program, messageId: "staleException" });
       },
     };
   },

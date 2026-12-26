@@ -3,25 +3,14 @@ tags: [settings]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-- extendedWaitUntil:
-    visible: "Chief of Staff|Weekly digest email"
-    timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
-- waitForAnimationToEnd
+- runFlow: subflows/open-settings.yaml
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - scrollUntilVisible:
           element:
-            id: "settings-about"
+            id: "settings-feedback"
           centerElement: true
 - runFlow:
     when:
@@ -29,15 +18,10 @@ env:
     commands:
       - scrollUntilVisible:
           element:
-            id: "settings-about"
+            id: "settings-feedback"
+- takeScreenshot: settings-feedback-row
 - tapOn:
-    id: "settings-about"
-- waitForAnimationToEnd
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Send feedback"
-- tapOn: "Send feedback"
+    id: "settings-feedback"
 - waitForAnimationToEnd
 - assertVisible: "Include my name and email"
 - assertVisible: "Dean Stratakos.*"
@@ -61,6 +45,5 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Email us"
-    direction: DOWN
+- assertVisible:
+    id: "settings-feedback"

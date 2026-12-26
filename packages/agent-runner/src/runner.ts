@@ -15,11 +15,11 @@ import {
   Stream,
 } from "effect";
 import { checkoutRefresher } from "./checkout-refresh.js";
-import { runCursor } from "./cursor.js";
 import { attachRunner, type EventSink, openEventSink } from "./events.js";
-import { runGemini } from "./gemini.js";
 import { claudeCodeAdapter } from "./harness/claude-code-adapter.js";
 import { codexAdapter } from "./harness/codex-adapter.js";
+import { cursorAdapter } from "./harness/cursor-adapter.js";
+import { geminiAdapter } from "./harness/gemini-adapter.js";
 import { type HarnessAdapter, type HarnessOpening, openingOf } from "./harness/harness-adapter.js";
 import {
   harnessEnvOf,
@@ -33,6 +33,7 @@ import {
 import { ended } from "./launch-loop.js";
 import { readLines } from "./lines.js";
 import {
+  checkoutOf,
   GATEWAY_CREDENTIALS,
   GATEWAY_ENV,
   InputLineSchema,
@@ -292,7 +293,7 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     const now = yield* Clock.currentTimeMillis;
     const temp = env.TMPDIR !== undefined && env.TMPDIR !== "" ? env.TMPDIR : tmpdir();
     yield* Effect.sync(() =>
-      reclaimSandboxTemps({ checkout: config.cwd, home: env.HOME, temp }, now),
+      reclaimSandboxTemps({ checkout: checkoutOf(config), home: env.HOME, temp }, now),
     );
   }
 
@@ -300,9 +301,12 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     config.harness === RUNNER_HARNESS.CODEX
       ? yield* runAdapter(codexAdapter, openingOf(config.threadId, config), { ...context, config })
       : config.harness === RUNNER_HARNESS.CURSOR
-        ? yield* runCursor({ ...context, config })
+        ? yield* runAdapter(cursorAdapter, openingOf(config.session, config), {
+            ...context,
+            config,
+          })
         : config.harness === RUNNER_HARNESS.GEMINI
-          ? yield* runGemini({ ...context, config })
+          ? yield* runAdapter(geminiAdapter, openingOf(config.session, {}), { ...context, config })
           : yield* runAdapter(claudeCodeAdapter, openingOf(config.resume, config), {
               ...context,
               config,

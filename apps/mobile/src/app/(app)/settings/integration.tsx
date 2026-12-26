@@ -18,14 +18,14 @@ import {
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect } from "react";
+import { Stack, useLocalSearchParams } from "expo-router";
 import {
   disconnectAsked,
   opensPage,
   rowLines,
   useIntegrations,
 } from "../../../integrations/use-integrations-page.js";
+import { useBackWhenGone } from "../../../workspace-people.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -35,7 +35,6 @@ const NO_BAR_TITLE = "";
 
 export default function IntegrationScreen() {
   const { connection = "" } = useLocalSearchParams<{ connection: string }>();
-  const router = useRouter();
   const { statuses, page, rows, asked, setAsked } = useIntegrations();
   const row = rows.find((each) => each.connection === connection);
 
@@ -46,9 +45,7 @@ export default function IntegrationScreen() {
 
   const gone = statuses.answer !== undefined && !shown;
 
-  useEffect(() => {
-    if (gone && router.canGoBack()) router.back();
-  }, [gone, router]);
+  useBackWhenGone(gone);
 
   const question = disconnectAsked(asked);
 

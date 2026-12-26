@@ -5,7 +5,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW } from "@repo/host/task-list-windows";
+import { windowRows } from "@repo/host/read-window";
 import {
   useToday,
   type WorkspaceMentionReads,
@@ -28,7 +28,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
-import { useAgentWindow, useWorkspaceTasks } from "./tasks/task-windows.js";
+import { useManagersRead, useWorkspaceAgents, useWorkspaceTasks } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
 interface MentionSourceStore {
@@ -65,9 +65,7 @@ export function usePeopleAndManagerMentions(
   const { step, workspaceName } = useMentionWorkspace(workspaceId);
   const members = useListedMembers(workspaceId);
 
-  const managers = useAgentWindow(
-    workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
-  );
+  const managers = windowRows(useManagersRead(workspaceId));
 
   const models = useModelCatalog()?.models;
 
@@ -100,11 +98,7 @@ function useWorkspaceMentionReads(
   const automations = useWorkspaceAutomations(workspaceId).rows;
   const machines = useMemberMachines(workspaceId);
 
-  const agents = useAgentWindow(
-    workspaceId === undefined
-      ? undefined
-      : { kind: AGENT_WINDOW.WORKSPACE, workspaceId, archived: false },
-  );
+  const agents = useWorkspaceAgents(workspaceId);
 
   const tasks = useWorkspaceTasks(workspaceId);
 

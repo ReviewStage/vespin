@@ -1,6 +1,6 @@
-const BROWSER_ADDRESS_MAX_CHARS = 2_048;
+export { BROWSER_SHOWN_MAX_CHARS } from "@repo/wire/agent-browser-tabs";
 
-export const BROWSER_SHOWN_MAX_CHARS = 8_192;
+const BROWSER_ADDRESS_MAX_CHARS = 2_048;
 
 const BROWSER_SCHEMES: ReadonlySet<string> = new Set(["http:", "https:"]);
 

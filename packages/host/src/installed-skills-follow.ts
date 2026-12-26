@@ -27,7 +27,7 @@ import {
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppInstalledSkills, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -52,14 +52,12 @@ const KEPT_SKILLS = 10;
 function keptSkills(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, readonly InstalledSkillSummary[]> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "installedSkills",
     version: 1,
     entries: KEPT_SKILLS,
     keyOf: (workspaceId: string) => workspaceId,
     schema: Schema.Array(installedSkillSummarySchema),
-    keptOf: (skills: readonly InstalledSkillSummary[]) => skills,
-    rowsOf: (skills): readonly InstalledSkillSummary[] => skills,
   });
 }
 

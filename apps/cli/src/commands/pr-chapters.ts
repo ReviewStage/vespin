@@ -1,6 +1,4 @@
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CLI_EXIT } from "@repo/features/cli-exit";
-import { cliPullRequestRefOf } from "@repo/features/cli-pull-request-ref";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { Chapter } from "@repo/features/pull-request-chapters";
@@ -9,11 +7,11 @@ import {
   PULL_REQUEST_CHAPTERS_STATE,
   type PullRequestChaptersAnswer,
 } from "@repo/features/pull-request-chapters-wire";
-import { Effect, Option } from "effect";
+import { Effect, type Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed } from "../output.js";
+import { answer } from "../output.js";
 import { askService, session } from "../session.js";
-import { resolveWorkspace } from "../workspace.js";
+import { agentNumberFlag, NAMED_BY, pullRequestNamed } from "./pr-view.js";
 
 const SHORT_SHA_CHARS = 7;
 
@@ -87,23 +85,10 @@ function answerLines(found: PullRequestChaptersAnswer): string[] {
 function chaptersOf(argument: string, number: Option.Option<number>, generate: boolean) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;
-    const ref = cliPullRequestRefOf(argument);
+    const named = yield* pullRequestNamed(argument, number);
 
-    if (ref !== undefined) {
-      if (Option.isSome(number)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "--number goes with an agent's id alone; a pull request's link names its own.",
-        });
-      }
-
-      const { workspace } = yield* resolveWorkspace;
-
-      const query = {
-        workspaceId: workspace.id,
-        repository: ref.repository,
-        number: String(ref.number),
-      };
+    if (named.by === NAMED_BY.REPOSITORY) {
+      const { query } = named;
 
       return generate
         ? yield* askService(
@@ -120,10 +105,10 @@ function chaptersOf(argument: string, number: Option.Option<number>, generate: b
           );
     }
 
-    const id = argument;
+    const { id, number: asked } = named;
 
     if (generate) {
-      const query = Option.isSome(number) ? { number: String(number.value) } : {};
+      const query = asked === undefined ? {} : { number: asked };
 
       return yield* askService(
         hosted.pullRequestChapters.generate,
@@ -133,14 +118,14 @@ function chaptersOf(argument: string, number: Option.Option<number>, generate: b
       );
     }
 
-    const found = Option.isSome(number)
-      ? number.value
-      : (yield* askService(
-          hosted.agentPullRequests.pullRequest,
-          { id },
-          HOSTED_DEADLINE.USUAL,
-          CHAPTERS_REFUSAL_WORDS,
-        )).pullRequest?.number;
+    const found =
+      asked ??
+      (yield* askService(
+        hosted.agentPullRequests.pullRequest,
+        { id },
+        HOSTED_DEADLINE.USUAL,
+        CHAPTERS_REFUSAL_WORDS,
+      )).pullRequest?.number;
 
     if (found === undefined) return { pullRequest: null };
 
@@ -161,10 +146,7 @@ export const chaptersCommand = Command.make(
         "The pull request, by its GitHub link or as owner/name#number, or an agent's id for its pull request",
       ),
     ),
-    number: Flag.Int("number").pipe(
-      Flag.optional,
-      Flag.withDescription("With an agent's id, another pull request of its repository"),
-    ),
+    number: agentNumberFlag,
     generate: Flag.Boolean("generate").pipe(
       Flag.withDefault(false),
       Flag.withDescription(

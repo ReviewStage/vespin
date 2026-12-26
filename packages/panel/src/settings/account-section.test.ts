@@ -9,9 +9,9 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { dayText } from "@repo/features/time-format";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
-import { act, createElement, Fragment } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { mountRoot } from "@repo/ui/testing/mount";
+import { act, type ComponentProps, createElement, Fragment } from "react";
+import { expect, test } from "vitest";
 import { installShownFailureReporter } from "../failure-report.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -33,54 +33,42 @@ const ADA: SignedIn = {
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
-afterEach(() => {
-  document.body.innerHTML = "";
-});
-
-type MountSectionResult = { container: HTMLElement; root: Root };
-
-function mountSection(onSignOut: () => Promise<void>): MountSectionResult {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(
-          Fragment,
-          null,
-          createElement(AccountSection, {
-            account: ADA,
-            onSignOut,
-          }),
-          createElement(ToastHost),
-        ),
+function mountSection(shown: Partial<ComponentProps<typeof AccountSection>> = {}) {
+  return mountRoot(
+    withQueryClient(
+      createElement(
+        Fragment,
+        null,
+        createElement(AccountSection, {
+          account: ADA,
+          onSignOut: () => Promise.resolve(),
+          ...shown,
+        }),
+        createElement(ToastHost),
       ),
     ),
   );
-
-  return { container, root };
 }
 
-const signOutButton = (within: ParentNode) =>
-  [...within.querySelectorAll("button")].find(
-    (candidate) => candidate.textContent === "Sign out",
-  ) ?? assert.fail("a Sign out button stands");
+const buttonNamed = (within: ParentNode, words: string) =>
+  [...within.querySelectorAll("button")].find((candidate) => candidate.textContent === words) ??
+  assert.fail(`a ${words} button stands`);
 
 test("Sign out signs the account out on the press, with no question first", async () => {
   let signOuts = 0;
 
-  const { container, root } = mountSection(() => {
-    signOuts += 1;
+  const { container } = mountSection({
+    onSignOut: () => {
+      signOuts += 1;
 
-    return Promise.resolve();
+      return Promise.resolve();
+    },
   });
 
-  await act(async () => signOutButton(container).click());
+  await act(async () => buttonNamed(container, "Sign out").click());
 
   assert.equal(signOuts, 1);
   assert.equal(document.querySelector('[role="alertdialog"], [role="dialog"]'), null);
-  act(() => root.unmount());
 });
 
 const workspaceOf = (name: string, role: Workspace["role"], memberCount: number): Workspace => ({
@@ -91,36 +79,20 @@ const workspaceOf = (name: string, role: Workspace["role"], memberCount: number)
   memberCount,
 });
 
-const deleteButton = (within: ParentNode, words = "Delete") =>
-  [...within.querySelectorAll("button")].find((candidate) => candidate.textContent === words) ??
-  assert.fail(`a ${words} button stands`);
-
 test("Delete account names the workspaces the account owns and is the only member of as going with it", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(AccountSection, {
-          account: ADA,
-          workspaces: [
-            workspaceOf("Ada", WORKSPACE_ROLE.OWNER, 1),
-            workspaceOf("Acme", WORKSPACE_ROLE.MEMBER, 3),
-          ],
-          workspacesRead: true,
-          onSignOut: () => Promise.resolve(),
-        }),
-      ),
-    ),
-  );
+  const { container } = mountSection({
+    workspaces: [
+      workspaceOf("Ada", WORKSPACE_ROLE.OWNER, 1),
+      workspaceOf("Acme", WORKSPACE_ROLE.MEMBER, 3),
+    ],
+    workspacesRead: true,
+  });
 
-  await act(async () => deleteButton(container).click());
+  await act(async () => buttonNamed(container, "Delete").click());
 
   const asked = document.body.textContent ?? "";
   assert.match(asked, /Also deleted, with everything in them: Ada\./u);
   assert.doesNotMatch(asked, /Acme/u);
-  act(() => root.unmount());
 });
 
 test("a GitHub token read the connection dropped is logged as unanswered, not raised as an issue", async () => {
@@ -152,12 +124,11 @@ test("a GitHub token read the connection dropped is logged as unanswered, not ra
     testQueryClientNow(),
   );
 
-  const { container, root } = mountSection(() => Promise.resolve());
+  const { container } = mountSection();
   await settleQueries();
 
   expect(container.textContent).toContain("Couldn't load the token.");
   expect(issues).toEqual([]);
-  act(() => root.unmount());
   uninstall();
 });
 
@@ -181,9 +152,8 @@ test("a GitHub token past its expiry says it expired", async () => {
     },
   });
 
-  const { container, root } = mountSection(() => Promise.resolve());
+  const { container } = mountSection();
   await settleQueries();
 
   expect(container.textContent).toContain(`Expired ${dayText(expiresAt)}`);
-  act(() => root.unmount());
 });

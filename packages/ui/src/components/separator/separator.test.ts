@@ -27,7 +27,19 @@ test("purely visual separators default to role=none and opt into role=separator 
 
   const defaultDoc = drawn(createElement(DocumentRule));
   const semanticDoc = drawn(createElement(DocumentRule, { decorative: false }));
-  const toolbar = drawn(createElement(FormatToolbar, { marks: [], onMark: () => {} }));
+
+  const toolbar = drawn(
+    createElement(FormatToolbar, {
+      choices: [
+        { action: "writing-bold", label: "Bold" },
+        { action: "writing-italic", label: "Italic" },
+      ],
+      link: { action: "writing-link", label: "Link" },
+      marks: [],
+      onMark: () => {},
+    }),
+  );
+
   const labeled = drawn(createElement(LabeledRule, null, "Today"));
 
   for (const rule of [...defaultSep, ...defaultDoc, ...toolbar]) {

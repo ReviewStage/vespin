@@ -33,23 +33,10 @@ const STANDS = {
 
 type Stands = (typeof STANDS)[keyof typeof STANDS];
 
-const SAYS = {
-  EXPIRED: "expired",
-  BEGINNING: "beginning",
-  RECONNECTING: "reconnecting",
-  FAILED: "failed",
-} as const;
-
-type Says = (typeof SAYS)[keyof typeof SAYS];
-
-const ACTION = {
-  RECONNECT: VERB.RECONNECT,
-} as const;
-
 interface Said {
   readonly server: NamedServer;
   readonly subject: string;
-  says: Says;
+  readonly reconnecting: boolean;
 }
 
 const holds = new Store(0);
@@ -103,23 +90,20 @@ export function useExpiredServerToasts(): void {
       return;
     }
 
-    const say = (server: NamedServer, says: Says, show: (subject: string) => void) => {
+    const say = (server: NamedServer, reconnecting: boolean, show: (subject: string) => void) => {
       const was = said.current.get(server.connection);
 
       if (was !== undefined) latest.current.withdraw(was.subject);
       const subject = crypto.randomUUID();
-      said.current.set(server.connection, { server, subject, says });
+      said.current.set(server.connection, { server, subject, reconnecting });
       show(subject);
     };
 
     const reconnect = (server: NamedServer) => {
       undismiss(server.connection);
-      const entry = said.current.get(server.connection);
-
-      if (entry !== undefined) entry.says = SAYS.BEGINNING;
       void latest.current.grant.begin(server.connection).then((outcome) => {
         if (outcome === GRANT_OUTCOME.BEGUN || latest.current.held) return;
-        say(server, SAYS.FAILED, (subject) =>
+        say(server, false, (subject) =>
           latest.current.toast({
             words:
               outcome === GRANT_OUTCOME.NOT_OPENED
@@ -146,19 +130,12 @@ export function useExpiredServerToasts(): void {
 
     const sayExpired = (server: NamedServer) => {
       if (kept.has(server.connection)) {
-        const was = said.current.get(server.connection);
-
-        if (was !== undefined) latest.current.withdraw(was.subject);
-        said.current.set(server.connection, {
-          server,
-          subject: crypto.randomUUID(),
-          says: SAYS.EXPIRED,
-        });
+        say(server, false, () => undefined);
 
         return;
       }
 
-      say(server, SAYS.EXPIRED, (subject) =>
+      say(server, false, (subject) =>
         latest.current.toast({
           words: `${INTEGRATION_NAME[server.provider]}'s sign-in expired`,
           tone: STATUS_TONE.ATTENTION,
@@ -166,7 +143,7 @@ export function useExpiredServerToasts(): void {
           subject,
           persists: true,
           action: {
-            label: ACTION.RECONNECT,
+            label: VERB.RECONNECT,
             onPress: () => reconnect(server),
           },
           onDismiss: () => dismiss(server.connection),
@@ -194,15 +171,15 @@ export function useExpiredServerToasts(): void {
         said.current.delete(connection);
 
         if (statuses.loaded) undismiss(connection);
-      } else if (stands === STANDS.RECONNECTING && entry.says !== SAYS.RECONNECTING) {
-        say(entry.server, SAYS.RECONNECTING, (subject) =>
+      } else if (stands === STANDS.RECONNECTING && !entry.reconnecting) {
+        say(entry.server, true, (subject) =>
           latest.current.toast({
             words: `Reconnecting ${INTEGRATION_NAME[entry.server.provider]}…`,
             tone: STATUS_TONE.WORKING,
             subject,
           }),
         );
-      } else if (stands === STANDS.EXPIRED && entry.says === SAYS.RECONNECTING) {
+      } else if (stands === STANDS.EXPIRED && entry.reconnecting) {
         sayExpired(entry.server);
       }
     }

@@ -1,16 +1,14 @@
 import type { CommandAsk } from "@repo/sandbox";
-import { AGENT_USER_SUDO, SUDO_PRESERVE_ENV } from "../agents/agent-user-command.js";
+import { agentUserCommand } from "../agents/agent-user-command.js";
 
 export function agentUserAsk(ask: CommandAsk): CommandAsk | undefined {
-  if (ask.command !== "sudo") return undefined;
+  const bare = agentUserCommand({ ...ask, command: "", args: [] });
+  const opening = [bare.command, ...bare.args.slice(0, -1)];
+  const words = [ask.command, ...ask.args];
 
-  if (AGENT_USER_SUDO.some((word, index) => ask.args[index] !== word)) return undefined;
+  if (opening.some((word, index) => words[index] !== word)) return undefined;
 
-  const rest = ask.args.slice(AGENT_USER_SUDO.length);
-  const kept = rest[0]?.startsWith(SUDO_PRESERVE_ENV) ? rest.slice(1) : rest;
-  const [separator, command, ...args] = kept;
+  const [command, ...args] = words.slice(opening.length);
 
-  if (separator !== "--" || command === undefined) return undefined;
-
-  return { ...ask, command, args };
+  return command === undefined ? undefined : { ...ask, command, args };
 }

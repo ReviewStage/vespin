@@ -59,6 +59,7 @@ import {
   PROVISION_FILE,
   type Provision,
 } from "./coder-host/agent-image.js";
+import { sudoLogCleared } from "./sandbox-credentials.js";
 import { leftBehindRecorded } from "./sandbox-left-behind.js";
 
 type BaseSnapshotBuildServices = DatabaseServices | Sandbox | SandboxRegistry | AgentImage;
@@ -279,6 +280,8 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
     });
 
     if (ran.exitCode !== 0) return yield* unprovisioned(ran);
+
+    yield* sudoLogCleared(api, running);
 
     return (yield* api.snapshot(running)).id;
   }).pipe(Effect.scoped);

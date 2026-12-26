@@ -1,17 +1,18 @@
-import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
-import { shareSendOf } from "@repo/features/ios-share-send";
+import { SHARE_PAGE_WORDS, type ShareOpenThread } from "@repo/features/ios-share-page-model";
+import { shareSendKeys, shareSendOf } from "@repo/features/ios-share-send";
 import { SHARE_DESTINATION_KIND } from "@repo/features/ios-share-wire";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useNavigation, useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
 import { useShareReact } from "../share/use-share-react.js";
 import { useShareSend } from "../share/use-share-send.js";
+import { useShareThread } from "../share/use-share-thread.js";
 import { useShareChats, useShareDestinations } from "../share-sheet.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
 import { useAttachedPictures } from "../use-attached-pictures.js";
@@ -23,11 +24,14 @@ export interface ShareDraftOpened {
   readonly destinations: readonly string[];
   readonly pictures: readonly string[] | undefined;
   readonly keys: ReadonlyMap<string, string>;
+  readonly thread: string | undefined;
 }
 
-interface KeyedWords {
-  readonly words: string;
-  readonly keys: Map<string, string>;
+function openedThread({
+  destinations: [to],
+  thread,
+}: ShareDraftOpened): ShareOpenThread | undefined {
+  return to === undefined || thread === undefined ? undefined : { to, root: thread };
 }
 
 export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }) {
@@ -46,26 +50,15 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const pictures = useAttachedPictures(setNote, draft.pictures);
   const field = usePillField(words, setWords, pictures);
 
-  const [firstKeyed] = useState<KeyedWords>(() => ({
-    words: draft.prompt,
-    keys: new Map(draft.keys),
-  }));
+  const [initialThread] = useState(() => openedThread(draft));
+  const thread = useShareThread(initialThread);
 
-  const keyed = useRef(firstKeyed);
+  const [keyOf] = useState(() =>
+    shareSendKeys(randomUUID, { words: draft.prompt, thread: draft.thread, keys: draft.keys }),
+  );
 
-  const keyOf = (to: string) => {
-    const kept = keyed.current.keys.get(to) ?? randomUUID();
-    keyed.current.keys.set(to, kept);
-
-    return kept;
-  };
-
-  const onSend = (to: string, sent: string) => {
+  const onSend = (to: string, sent: string, root: string | undefined) => {
     if (destinations === undefined || sending || pictures.opening) return false;
-
-    if (sent.trim() !== keyed.current.words.trim()) {
-      keyed.current = { words: sent, keys: new Map() };
-    }
 
     const all =
       destinations.chief === undefined
@@ -74,10 +67,11 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
 
     const share = shareSendOf({
       to,
+      thread: root,
       rows: all,
       text: sent,
       attachments: pictures.files ?? [],
-      keyOf,
+      keyOf: (place) => keyOf(sent, { to: place, thread: root }),
     });
 
     if (share === undefined) return false;
@@ -116,6 +110,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
       barRoom={barRoom}
       destinations={destinations}
       chats={chats}
+      {...thread}
       readerId={readerId}
       pictureOf={pictureOf}
       words={words}
@@ -124,6 +119,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
       holdsPictures={pictures.attached.length > 0}
       opening={false}
       initialPicks={draft.destinations}
+      initialThread={initialThread}
       note={note ?? pictures.refusal}
       onSend={onSend}
       onReact={react}

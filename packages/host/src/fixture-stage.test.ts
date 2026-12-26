@@ -1,6 +1,7 @@
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { type AppStateSnapshot, RUN_PROFILE } from "./app-state.js";
+import { selectAgentDefault, selectModels } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { inboxAppState } from "./fixture-inbox.js";
 import {
@@ -38,6 +39,14 @@ function inboxSnapshot(
   ]);
 }
 
+test("the Inbox fixture offers its new agent default in the model picker", () => {
+  const state = inboxSnapshot();
+  const choice = selectAgentDefault(FIXTURE_IDS.WORKSPACE)(state);
+  const catalog = selectModels(FIXTURE_IDS.WORKSPACE)(state)?.rows;
+
+  expect(catalog?.models.map(({ id }) => id)).toContain(choice?.model);
+});
+
 describe("fixtureStageNamed", () => {
   test("returns the typed stage for known names and undefined otherwise", () => {
     expect(fixtureStageNamed("thread-draft")).toBe(FIXTURE_STAGE.THREAD_DRAFT);
@@ -72,8 +81,4 @@ describe("applyFixtureStage", () => {
     expect(applyFixtureStage(state)).toBe(state);
     expect(stagedThreadDraft(state)).toBeUndefined();
   });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });

@@ -34,7 +34,7 @@ import {
 import { memoryFileSystem } from "@repo/host/testing/memory-file-system";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Clock, ConfigProvider, Deferred, Duration, Effect, Layer, Stream } from "effect";
+import { ConfigProvider, Deferred, Duration, Effect, Layer, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { type SystemErrorTag, systemError } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
@@ -73,8 +73,6 @@ const RUNNER = "/opt/vespin-host/node/bin/node";
 const CLIS = fakeClis();
 const IDENTITY = { name: "Ada Lovelace", email: "7001+ada@users.noreply.github.com" };
 
-const REACH_CHECK = "reach-check";
-
 const SSH_AGENT = "/private/tmp/com.apple.launchd.fixture/Listeners";
 
 const LAUNCH: DeviceAgentClaimedLine = {
@@ -105,10 +103,6 @@ const until = (holds: () => boolean) =>
 
 type Service = {
   held: Set<string>;
-  refusing: number;
-  refused: string[];
-  settleTakes: Duration.Input;
-  beatTakes: Duration.Input;
   release: DeviceAgentRelease | undefined;
 };
 
@@ -119,17 +113,10 @@ const followingDevice = (
       token: string | undefined,
     ) => Effect.Effect<DeviceAgentClaimedLine | { readonly claimed: false } | undefined>;
     readonly lines?: readonly DeviceAgentLine[];
-    readonly linesAfter?: Duration.Input;
     readonly runsUntilSignaled?: boolean;
-    readonly worktreeTakes?: Duration.Input;
-    readonly worktreeFails?: boolean;
     readonly removeFails?: SystemErrorTag;
-    readonly clock?: Clock.Clock;
+    readonly worktreeUnreadable?: boolean;
     readonly update?: LocalAgentsUpdate;
-    readonly writingTakes?: Duration.Input;
-    readonly signInUnreached?: boolean;
-    readonly worktreeStands?: boolean;
-    readonly switchedOn?: Stream.Stream<boolean>;
     readonly identityUnset?: boolean;
     readonly recordFails?: SystemErrorTag;
   } = {},
@@ -138,7 +125,24 @@ const followingDevice = (
     const links = new Map<string, string>();
     const removed: string[] = [];
 
+    const beside = new Map([
+      [LAYOUT.folder, ["acme"]],
+      [`${LAYOUT.folder}/acme`, ["api"]],
+    ]);
+
     const disk = memoryFileSystem({
+      ...(options.worktreeUnreadable === true && {
+        readDirectory: (path: string) => Effect.succeed(beside.get(path) ?? []),
+        readFileString: (path: string) =>
+          Effect.fail(
+            systemError({
+              _tag: path.startsWith(`${LAYOUT.folder}/acme/api`) ? "PermissionDenied" : "NotFound",
+              module: "FileSystem",
+              method: "readFileString",
+              pathOrDescriptor: path,
+            }),
+          ),
+      }),
       remove: (path) =>
         Effect.suspend(() => {
           removed.push(path);
@@ -154,24 +158,18 @@ const followingDevice = (
               )
             : Effect.void;
         }),
-      exists: (path) =>
-        Effect.succeed(options.worktreeStands === true && path === `${LAYOUT.checkoutPath}/.git`),
-      makeDirectory: (path) => {
-        if (options.recordFails !== undefined && path === `${STATE_ROOT}/runner-groups`) {
-          return Effect.fail(
-            systemError({
-              _tag: options.recordFails,
-              module: "FileSystem",
-              method: "makeDirectory",
-              pathOrDescriptor: path,
-            }),
-          );
-        }
-
-        return options.writingTakes !== undefined && path.startsWith(LAYOUT.folder)
-          ? Effect.sleep(options.writingTakes)
-          : Effect.void;
-      },
+      exists: () => Effect.succeed(false),
+      makeDirectory: (path) =>
+        options.recordFails !== undefined && path === `${STATE_ROOT}/runner-groups`
+          ? Effect.fail(
+              systemError({
+                _tag: options.recordFails,
+                module: "FileSystem",
+                method: "makeDirectory",
+                pathOrDescriptor: path,
+              }),
+            )
+          : Effect.void,
       writeFile: () => Effect.void,
       symlink: (target, path) => Effect.sync(() => void links.set(path, target)),
       realPath: (path) => Effect.succeed(path),
@@ -193,7 +191,6 @@ const followingDevice = (
         }),
     });
 
-    const { files } = disk;
     const worktreeBranches: (string | null)[] = [];
     let minted = 0;
     const signal = yield* Deferred.make<void>();
@@ -217,17 +214,8 @@ const followingDevice = (
       if (program === "/bin/bash" && args[0] === "-l")
         return { stdout: "/usr/bin:/bin", exitCode: 0 };
 
-      if (program === "/bin/bash" && args[1] === REACH_CHECK)
-        return { exitCode: options.signInUnreached === true ? 128 : 0 };
-
       if (program === "/bin/bash" && args[1] === CHECKOUT_IDENTITY_KEPT_SCRIPT)
         return { exitCode: options.identityUnset === true ? CHECKOUT_IDENTITY_EXIT.UNSET : 0 };
-
-      if (program === "/bin/bash" && args[1] === "exit 0")
-        return {
-          exitCode: options.worktreeFails === true ? 1 : 0,
-          after: options.worktreeTakes ?? Duration.zero,
-        };
 
       if (program === "/bin/bash") return { exitCode: 0 };
 
@@ -237,17 +225,12 @@ const followingDevice = (
     });
 
     const registered: DeviceAgentDevice[] = [];
-    const beats: number[] = [];
     const said: (DeviceAgentUpdate | undefined)[] = [];
     const reported: { line: string; attributes: ReportAttributes | undefined }[] = [];
     const settled: { id: string; exitCode?: number; unstarted?: string }[] = [];
 
     const service: Service = {
       held: new Set(),
-      refusing: 0,
-      refused: [],
-      settleTakes: Duration.zero,
-      beatTakes: Duration.zero,
       release: undefined,
     };
 
@@ -257,12 +240,10 @@ const followingDevice = (
       register: (_deviceId: string, device: DeviceAgentDevice) =>
         Effect.sync(() => registered.push(device)).pipe(Effect.as(true)),
       beat: (_deviceId: string, updating?: DeviceAgentUpdate) =>
-        Effect.gen(function* () {
-          beats.push(registered.length);
+        Effect.sync(() => {
           said.push(updating);
           const answer = { openLaunches: [...service.held] };
           const { release } = service;
-          yield* Effect.sleep(service.beatTakes);
 
           return release === undefined ? answer : { ...answer, release };
         }),
@@ -273,7 +254,7 @@ const followingDevice = (
               launched = true;
 
               return options.lines ?? [LAUNCH.line];
-            }).pipe(Effect.delay(options.linesAfter ?? Duration.zero)),
+            }),
       claimLine: (_deviceId: string, _id: string, token?: string) =>
         Effect.tap(
           options.claim === undefined ? Effect.succeed(LAUNCH) : options.claim(token),
@@ -290,26 +271,16 @@ const followingDevice = (
         ),
       lineStep: () => Effect.succeed(true),
       settleLine: (_deviceId: string, id: string, exitCode?: number, unstarted?: string) =>
-        Effect.andThen(
-          Effect.sleep(service.settleTakes),
-          Effect.sync(() => {
-            if (service.refusing > 0) {
-              service.refusing -= 1;
-              service.refused.push(id);
+        Effect.sync(() => {
+          service.held.delete(id);
+          settled.push({
+            id,
+            ...(exitCode === undefined ? undefined : { exitCode }),
+            ...(unstarted === undefined ? undefined : { unstarted }),
+          });
 
-              return false;
-            }
-
-            service.held.delete(id);
-            settled.push({
-              id,
-              ...(exitCode === undefined ? undefined : { exitCode }),
-              ...(unstarted === undefined ? undefined : { unstarted }),
-            });
-
-            return true;
-          }),
-        ),
+          return true;
+        }),
       requests: () => Effect.never,
       claimRequest: () => Effect.succeed({ claimed: false as const }),
       answerRequest: () => Effect.succeed(true),
@@ -350,12 +321,11 @@ const followingDevice = (
           return "exit 0";
         },
         snapshotScript: () => "exit 0",
-        repositoryReachedScript: () => REACH_CHECK,
+        isWorktreeOf: () => false,
+        repositoryReachedScript: () => "exit 0",
         freshFile: () => Effect.void,
       }),
     );
-
-    const clock = options.clock ?? (yield* Clock.Clock);
 
     const composer = yield* composeLocalAgents({
       kernel: {
@@ -363,21 +333,19 @@ const followingDevice = (
         createId: () => `claim-${++minted}`,
       },
       deviceId: "device-1",
-      switchedOn: options.switchedOn ?? Stream.make(true),
+      switchedOn: Stream.make(true),
       client,
       update: options.update,
-    }).pipe(Effect.provide(services), Effect.provideService(Clock.Clock, clock));
+    }).pipe(Effect.provide(services));
 
-    yield* composer.lifetime.pipe(Effect.provideService(Clock.Clock, clock));
+    yield* composer.lifetime;
 
     return {
       registered,
-      beats,
       said,
       spawned: spawner.spawned,
       settled,
       service,
-      files,
       reported,
       removed,
       worktreeBranches,
@@ -660,6 +628,36 @@ it.effect(
 
         assert.deepEqual(inside, [{ id: LINE_ID, exitCode: 0 }]);
         assert.deepEqual(outside, [{ id: GONE_LINE_ID, exitCode: 1 }]);
+      }).pipe(Effect.provide(NODE)),
+    ),
+);
+
+it.effect(
+  "a discard that cannot read one of the agent's worktrees removes nothing and says why",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const discard: DeviceAgentLine = {
+          id: LINE_ID,
+          agentId: AGENT_ID,
+          seq: 1,
+          kind: DEVICE_AGENT_LINE_KIND.DISCARD,
+          payload: {},
+        };
+
+        const { settled, removed, reported } = yield* followingDevice(() => Effect.void, {
+          lines: [discard],
+          claim: () => Effect.succeed({ line: discard }),
+          worktreeUnreadable: true,
+        });
+
+        yield* until(() => settled.length > 0);
+
+        assert.deepEqual(removed, []);
+        assert.deepEqual(
+          reported.map((each) => each.attributes),
+          [{ reason: "PermissionDenied" }],
+        );
       }).pipe(Effect.provide(NODE)),
     ),
 );

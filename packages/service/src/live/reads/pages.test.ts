@@ -5,13 +5,13 @@ import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
-import { user } from "@repo/database/schemas/auth";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   getTestDB,
   joinWorkspace,
+  openAccount,
   openChiefOfStaff,
   openManagerAgent,
   openWorkspace,
@@ -23,19 +23,8 @@ import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-
 import { pageLineOf, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { runLive } from "../../testing/live-statement.js";
 import { agentPagesServed, taskPagesRead, taskPagesServed } from "./pages.js";
-
-const openUser = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-
-  return userId;
-});
-
-const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
 const openAgent = (userId: string, place: { taskId: string }) =>
   Effect.map(
@@ -69,8 +58,8 @@ it.layer(getTestDB())("a task's pages followed live", (it) => {
     "answer what the held list answers as pages are shown and moved on, and nothing to a stranger",
     () =>
       Effect.gen(function* () {
-        const owner = yield* openUser;
-        const stranger = yield* openUser;
+        const owner = yield* openAccount;
+        const stranger = yield* openAccount;
         const task = yield* startTask(owner, { name: "Teammate invitations" });
         const other = yield* startTask(owner, { name: "Billing" });
 
@@ -129,9 +118,9 @@ it.layer(getTestDB())("a task's pages followed live", (it) => {
     "the held lists show a Manager's page on the Manager alone, a hidden task's pages to its workspace, and a Chief of Staff's to the member it serves",
     () =>
       Effect.gen(function* () {
-        const owner = yield* openUser;
-        const teammate = yield* openUser;
-        const outsider = yield* openUser;
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const outsider = yield* openAccount;
         const workspace = yield* openWorkspace(owner);
         yield* joinWorkspace(workspace, teammate);
         yield* openWorkspace(outsider);

@@ -1,37 +1,15 @@
 // @vitest-environment jsdom
 
 import { PICTURE_STATE } from "@repo/ui/picture-read";
+import { mount } from "@repo/ui/testing/mount";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { PictureBlock } from "./picture-block.js";
 import { keepPictureRead } from "./picture-query.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { AttachedFileChips } from "./tasks/attached-file-chips.js";
 import { InboxPicture, InboxPictures } from "./tasks/inbox-pictures.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
-
-function mount(element: React.ReactElement): HTMLElement {
-  const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return host;
-}
 
 function badgeIn(host: HTMLElement): HTMLButtonElement | undefined {
   return [...host.querySelectorAll("button")].find((button) =>

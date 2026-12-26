@@ -104,7 +104,6 @@ import {
   MirrorPlatform,
   PlatformMemoryWarnings,
   Reporter,
-  ShutdownSignal,
   TerminalSocket,
   ThisMacHost,
   type ThisMacHostSeam,
@@ -187,7 +186,6 @@ type HostAssemblyRequirements =
   | Reporter
   | Environment
   | AppIdentity
-  | ShutdownSignal
   | AccountSource
   | FileSystem.FileSystem
   | Path.Path
@@ -337,7 +335,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const kernel = yield* HostKernelTag;
     const identity = yield* AppIdentity;
     const hostService = yield* HostService;
-    const shutdownSignal = yield* ShutdownSignal;
     const { report } = yield* Reporter;
     const localDriver = yield* Effect.serviceOption(LocalDatabaseDriver);
     const localBackend = yield* Effect.serviceOption(LocalStoreBackend);
@@ -606,6 +603,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const taskHolds = yield* Deferred.make<TasksHeld>();
     const inboxAnswered = inboxAnswers();
 
+    const poolThreads = yield* heldPoolThreads({
+      messages,
+      gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
+      tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_THREAD_FOLLOW),
+    });
+
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
@@ -626,15 +629,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         history: (taskId) =>
           Effect.flatMap(Deferred.await(taskHolds), (held) => held.history(taskId)),
       },
+      repliesHeld: poolThreads.repliesHeld,
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
-    });
-
-    const poolThreads = yield* heldPoolThreads({
-      messages,
-      gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
-      tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_THREAD_FOLLOW),
     });
 
     const poolTurns = yield* heldPoolTurns({
@@ -1259,12 +1257,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const running = (name: HostConcern) => !isPlatformConcern(name) || platform.has(name);
 
     const bootstrapMethods: GatewayMethodTable = {
-      [GATEWAY_METHOD.SHUTDOWN]: () =>
-        Effect.sync(() => {
-          shutdownSignal.notify?.();
-
-          return { accepted: true };
-        }),
       [GATEWAY_METHOD.CLIENT_BOOTSTRAP]: () =>
         Effect.gen(function* () {
           const snapshot = yield* Effect.orDie(settings.store.snapshot());
@@ -1372,7 +1364,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       drain,
       accountInboxFollow: agents.accountInboxFollow,
       taskListMoves: tasks.taskListMoves,
-      readRollouts: served(agentClient.readRollouts()),
       queuedWrites: Effect.gen(function* () {
         if (backend === undefined || !kernel.runMode.requiresAccount) return 0;
         const signedInId = signedInAccountId(yield* Effect.orDie(settings.store.accountSnapshot()));

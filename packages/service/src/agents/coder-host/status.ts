@@ -22,6 +22,7 @@ import {
 import { agentTurnView, archivedByView } from "@repo/features/agent-turn-view";
 import {
   AGENT_BRIEF,
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
@@ -29,6 +30,7 @@ import {
   type AgentFailure,
   type AgentOrigin,
   type AgentPage,
+  type AgentRepository,
   type AgentStatus,
   type AgentSummary,
   type AgentTurn,
@@ -45,10 +47,10 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SandboxVcpus } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
-import { onPrivateSide } from "../answer-reach.js";
 import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
@@ -142,6 +144,11 @@ const LAUNCH_UNSTARTED_DETAIL = ", because of ";
 
 const DISK_FULL_WORDS: readonly string[] = ["ENOSPC", "no space left on device"];
 
+const CURSOR_SIGNED_OUT_DETAIL_BEFORE_RENAME = CURSOR_SIGNED_OUT_DETAIL.replace(
+  "Grok Build",
+  "Cursor",
+);
+
 const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
   [
     AGENT_FAILURE.GITHUB,
@@ -173,7 +180,14 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
     ],
   ],
   [AGENT_FAILURE.MODEL_NOT_IN_PLAN, [CODER_REFUSAL.MODEL_NOT_IN_PLAN]],
-  [AGENT_FAILURE.MACHINE_SIGN_IN, [CODER_REFUSAL.MACHINE_SIGNED_OUT, CURSOR_SIGNED_OUT_DETAIL]],
+  [
+    AGENT_FAILURE.MACHINE_SIGN_IN,
+    [
+      CODER_REFUSAL.MACHINE_SIGNED_OUT,
+      CURSOR_SIGNED_OUT_DETAIL,
+      CURSOR_SIGNED_OUT_DETAIL_BEFORE_RENAME,
+    ],
+  ],
   [AGENT_FAILURE.PLAN_MISSING, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.NONE]]],
   [AGENT_FAILURE.PLAN_SIGNED_OUT, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.SIGNED_OUT]]],
   [AGENT_FAILURE.PLAN_UNREADABLE, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.UNREADABLE]]],
@@ -426,8 +440,12 @@ function summaryFields(
     ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
       ? { managerRole: agent.managerRole }
       : undefined),
-    ...(agent.kind === AGENT_KIND.MANAGER && onPrivateSide(agent)
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.isPrivate && !isChiefOfStaff(agent)
       ? { isPrivate: true }
+      : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER &&
+    agent.credentialSource !== AGENT_CREDENTIAL_SOURCE.OWNER
+      ? { credentialSource: agent.credentialSource }
       : undefined),
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }
@@ -537,9 +555,9 @@ export function agentPage(
   standing: AgentTurnStanding,
   now: number,
   names: ReadonlyMap<string, string>,
-  continuedBy: readonly AgentStartedFromIt[] = [],
-  macs: ReadonlyMap<string, Device> = NO_MACS,
-  repositories: readonly string[] = agent.repository === null ? [] : [agent.repository],
+  continuedBy: readonly AgentStartedFromIt[],
+  macs: ReadonlyMap<string, Device>,
+  repositories: readonly AgentRepository[],
 ): AgentPage {
   const instructions = resolvedManagerInstructions(agent, names.get(agent.userId));
 
@@ -552,9 +570,14 @@ export function agentPage(
       ? undefined
       : { origin: originOf(agent.automationOrigin, names) }),
     workspaceId: agent.organizationId,
-    repository: agent.repository,
-    repositories,
-    ...(agent.branch === null ? undefined : { branch: agent.branch }),
+    repository: agent.homeRepository,
+    repositories: repositories.map((each) => each.repository),
+    repositoryBranches: repositories.map(({ repository, baseBranch, headBranch }) => ({
+      repository,
+      baseBranch,
+      headBranch,
+    })),
+    ...(agent.homeBranch === null ? undefined : { branch: agent.homeBranch }),
     ...(instructions !== null && instructions !== "" ? { instructions } : undefined),
   };
 }

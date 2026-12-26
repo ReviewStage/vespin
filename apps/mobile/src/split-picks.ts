@@ -1,21 +1,10 @@
+import { changeSignal } from "@repo/ui-native/held-value";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { SplitTab } from "./split-route.js";
 
 const picked = new Map<SplitTab, string>();
 
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function told(): void {
-  for (const listener of listeners) listener();
-}
+const changed = changeSignal();
 
 export function pickOf(tab: SplitTab): string | undefined {
   return picked.get(tab);
@@ -27,18 +16,18 @@ export function keepPick(tab: SplitTab, id: string | undefined): void {
   if (id === undefined) picked.delete(tab);
   else picked.set(tab, id);
 
-  told();
+  changed.tell();
 }
 
 export function useSplitPicked(tab: SplitTab): string | undefined {
-  return useSyncExternalStore(subscribe, () => picked.get(tab));
+  return useSyncExternalStore(changed.subscribe, () => picked.get(tab));
 }
 
 export function useSplitPicksSignOut(signedIn: boolean): void {
   useEffect(() => {
     if (signedIn) return;
     picked.clear();
-    told();
+    changed.tell();
   }, [signedIn]);
 }
 

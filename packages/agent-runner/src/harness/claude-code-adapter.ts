@@ -66,6 +66,7 @@ import {
   CLAUDE_CODE_UNASKED_TOOLS,
   type ClaudeCodeConfig,
   CONNECTION_LOST_DETAIL,
+  checkoutOf,
   connectionLostFailure,
   EFFORT,
   type Effort,
@@ -996,9 +997,9 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
     snapshot: (lineId) =>
       config.agentId === undefined
         ? Effect.succeed(undefined)
-        : snapshots.take(config.cwd, config.agentId, lineId),
+        : snapshots.take(checkoutOf(config), config.agentId, lineId),
     opening: yield* Ref.make<string | undefined>(undefined),
-    filesSince: (from) => snapshots.summarize(config.cwd, from),
+    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
     providerHost: provider.host,
     probeTarget: probeTargetOf(context.env, provider),
     reconnecting: yield* Ref.make<Reconnecting | undefined>(undefined),

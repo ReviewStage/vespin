@@ -55,7 +55,6 @@ import {
   type OutlineMarks,
   PaneBar,
   PaneBarActions,
-  PlaceholderScope,
   ResizeEdge,
   Skeleton,
   SkeletonRegion,
@@ -65,11 +64,6 @@ import {
   Text,
   Tooltip,
 } from "@repo/ui";
-import {
-  commentsHome,
-  type DescriptionCommentsControl,
-  openThread,
-} from "@repo/ui/description-comments";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -125,6 +119,7 @@ import {
   useFindSource,
 } from "../find-in-tab.js";
 import { openPageInBrowserItem } from "../open-in-browser-item.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useToast } from "../toast.js";
@@ -149,6 +144,11 @@ import {
   useCommentsEdge,
 } from "./comments-column.js";
 import type { PageComments } from "./description-comments.js";
+import {
+  commentsHome,
+  type DescriptionCommentsControl,
+  openThread,
+} from "./description-comments-control.js";
 import { useSaveText } from "./file-menu.js";
 import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";

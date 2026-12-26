@@ -193,7 +193,7 @@ const savedLater = (userId: string) =>
     const { messageId } = yield* chatted(userId);
     const subject = { kind: STORED_SUBJECT.MESSAGE, messageId };
 
-    return (yield* putLaterItem(userId, subject, null)).id;
+    return (yield* putLaterItem(yield* memberDb(userId), subject, null)).id;
   });
 
 const posted = (userId: string, needsReply = false) =>
@@ -632,8 +632,16 @@ it.layer(getTestDB())("a keyed write that leaves nothing written", (it) => {
         const { agentId, path, stands } = yield* posted(userId, true);
         const phone = recordingApnsSender();
         const device = { token: randomUUID(), environment: PUSH_ENVIRONMENT.PRODUCTION };
-        yield* registerPushDevice(userId, { ...device, bundleId: "dev.vespin.ios" });
-        yield* registerLiveActivityToken(userId, device, LIVE_ACTIVITY_TOKEN.START, randomUUID());
+        yield* registerPushDevice(yield* memberDb(userId), {
+          ...device,
+          bundleId: "dev.vespin.ios",
+        });
+        yield* registerLiveActivityToken(
+          yield* memberDb(userId),
+          device,
+          LIVE_ACTIVITY_TOKEN.START,
+          randomUUID(),
+        );
         const send = yield* sending(userId, phone.layer);
         const key = randomUUID();
 
@@ -694,14 +702,24 @@ it.layer(getTestDB())("a reminder on a Manager's thread that holds a waiting ask
 
       const phone = recordingApnsSender();
       const device = { token: randomUUID(), environment: PUSH_ENVIRONMENT.PRODUCTION };
-      yield* registerPushDevice(userId, { ...device, bundleId: "dev.vespin.ios" });
-      yield* registerLiveActivityToken(userId, device, LIVE_ACTIVITY_TOKEN.START, randomUUID());
+      yield* registerPushDevice(yield* memberDb(userId), { ...device, bundleId: "dev.vespin.ios" });
+      yield* registerLiveActivityToken(
+        yield* memberDb(userId),
+        device,
+        LIVE_ACTIVITY_TOKEN.START,
+        randomUUID(),
+      );
 
       yield* refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ASKED).pipe(
         Effect.provide(phone.layer),
       );
 
-      yield* registerLiveActivityToken(userId, device, LIVE_ACTIVITY_TOKEN.ACTIVITY, randomUUID());
+      yield* registerLiveActivityToken(
+        yield* memberDb(userId),
+        device,
+        LIVE_ACTIVITY_TOKEN.ACTIVITY,
+        randomUUID(),
+      );
 
       const send = yield* sending(userId, phone.layer);
 

@@ -4,7 +4,7 @@ import type { ReactElement, ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { font } from "./font.js";
 import { type Glyph, glyphImage, type MarkLayer } from "./glyph.js";
-import { type ChoiceLook, MENU_ICON, type MenuPhotoFile } from "./row-menu-model.js";
+import { type ChoiceLook, MENU_ICON, type MenuPhotoFile, pickedLook } from "./row-menu-model.js";
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
@@ -179,7 +179,7 @@ export function PickedValue({
       {look.kind === MENU_ICON.GLYPH ? (
         <GlyphImage glyph={look.glyph} color={look.tone === undefined ? ink : toneInk(look.tone)} />
       ) : (
-        <LookIcon look={look} toneInk={toneInk} />
+        <LookIcon look={pickedLook(look)} toneInk={toneInk} />
       )}
       {words}
     </HStack>

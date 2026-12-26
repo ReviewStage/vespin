@@ -18,6 +18,7 @@ import { TYPE_ROLE } from "./tokens/type.js";
 
 export interface FeedCardEarlier {
   readonly count: number;
+  readonly words?: string | undefined;
   readonly busy?: boolean | undefined;
   readonly failed?: boolean | undefined;
   readonly onOpen: () => void;
@@ -71,7 +72,7 @@ export function EarlierRepliesRow({ earlier }: { readonly earlier: FeedCardEarli
   }
 
   if (earlier.count <= 0) return null;
-  const words = moreRepliesWords(earlier.count);
+  const words = earlier.words ?? moreRepliesWords(earlier.count);
 
   return (
     <Button

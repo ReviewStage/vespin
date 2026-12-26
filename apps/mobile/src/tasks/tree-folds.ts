@@ -1,8 +1,4 @@
-import {
-  NO_REPOSITORY_KEY,
-  TASK_TREE_GROUP,
-  type TaskTreeGroup,
-} from "@repo/features/task-tree-model";
+import { TASK_TREE_GROUP, type TaskTreeGroup } from "@repo/features/task-tree-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
 import { openedBounded } from "@repo/features/view-choice-wire";
 import { useMemo, useState } from "react";
@@ -26,16 +22,11 @@ function pressed<Id>(id: Id, on: boolean): (ids: readonly Id[]) => readonly Id[]
   return (ids) => foldsPressed(ids, [{ id, on }]);
 }
 
-function repositoryOf(group: TaskTreeGroup): string | null {
-  return group.key === NO_REPOSITORY_KEY ? null : group.key;
-}
-
 export function useTreeHold(): TreeHold {
   const [pinned, changePinned] = useDeviceFold(FOLD.PINNED, false);
   const [following, changeFollowing] = useDeviceFold(FOLD.FOLLOWING, false);
   const [tasks, changeTasks] = useDeviceFold(FOLD.TASKS, false);
   const [sections, changeSections] = useDeviceFold(FOLD.SECTIONS, NONE);
-  const [groups, changeGroups] = useDeviceFold(FOLD.GROUPS, NONE);
   const [opened, changeOpened] = useDeviceFold(FOLD.OPENED, NONE);
   const [unreadFolded, setUnreadFolded] = useState(false);
   const openedSet = useMemo(() => new Set(opened), [opened]);
@@ -51,8 +42,6 @@ export function useTreeHold(): TreeHold {
         return following;
       case TASK_TREE_GROUP.SECTION:
         return sections.includes(group.key);
-      case TASK_TREE_GROUP.REPOSITORY:
-        return groups.includes(repositoryOf(group));
       case TASK_TREE_GROUP.ALL:
         return tasks;
     }
@@ -74,9 +63,6 @@ export function useTreeHold(): TreeHold {
         break;
       case TASK_TREE_GROUP.SECTION:
         changeSections(pressed(group.key, shut));
-        break;
-      case TASK_TREE_GROUP.REPOSITORY:
-        changeGroups(pressed(repositoryOf(group), shut));
         break;
       case TASK_TREE_GROUP.ALL:
         keepTasks(shut);

@@ -1,4 +1,4 @@
-import { labelFill, PROVIDER_COLOR } from "@repo/features/label-fill";
+import { labelFill, PROVIDER_COLOR } from "@repo/brand/label-fill";
 import { Predicate } from "effect";
 import type { CSSProperties, ReactNode } from "react";
 import { cssCustomProperties } from "../../css.js";

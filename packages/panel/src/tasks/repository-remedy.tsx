@@ -6,7 +6,6 @@ import { useOpenSettings } from "../open-settings.js";
 export interface RepositoryRemedyDoors {
   readonly openWorkspaceGitHub: (taskId: string) => void;
   readonly openGitHub: (url: string) => void;
-  readonly chooseRepository: (taskId: string) => void;
   readonly moveTask: (taskId: string, workspaceId: string) => Promise<boolean>;
   readonly openBilling: (taskId: string, manage: boolean) => void;
 }
@@ -14,7 +13,6 @@ export interface RepositoryRemedyDoors {
 const NO_DOORS: RepositoryRemedyDoors = {
   openWorkspaceGitHub: () => undefined,
   openGitHub: () => undefined,
-  chooseRepository: () => undefined,
   moveTask: () => Promise.resolve(false),
   openBilling: () => undefined,
 };
@@ -47,8 +45,6 @@ export function useRepositoryRemedy(): (
         return () => doors.openGitHub(failure.authorizeUrl);
       case FAILURE_REASON.CONNECT_AGENTS:
         return () => openSettings(agentKeyLink(failure.provider));
-      case FAILURE_REASON.CHOOSE_REPOSITORY:
-        return () => doors.chooseRepository(failure.taskId);
       case FAILURE_REASON.SET_UP_BILLING:
         return () => doors.openBilling(failure.taskId, false);
       case FAILURE_REASON.MANAGE_BILLING:

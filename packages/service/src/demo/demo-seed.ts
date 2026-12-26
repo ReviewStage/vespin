@@ -23,7 +23,6 @@ import {
   saveDescriptionText,
   type TaskAssigneeNotMember,
   type TaskManagerRefused,
-  type TaskTreeRepositoryLocked,
   updateTaskCommitted,
 } from "@repo/database/models/task-store";
 import { type WorkspaceSeams, workspaceSeams } from "@repo/database/models/workspace-seams";
@@ -163,7 +162,6 @@ type DemoSeedEffect<A> = Effect.Effect<
   | StoreFailure
   | TaskAssigneeNotMember
   | TaskManagerRefused
-  | TaskTreeRepositoryLocked
   | TaskBlockSelf
   | TaskBlockAcrossWorkspaces
   | TaskBlockCycle
@@ -912,7 +910,7 @@ function seedCredential(
     });
 
     const marked = yield* setProviderKeyForAgents(
-      owner.userId,
+      yield* memberDb(owner.userId),
       workspaceId,
       owner.provider,
       owner.kind,
@@ -931,7 +929,7 @@ export function demoHostSecret(): MintedSecret {
 
 function seedHost(host: DemoHost) {
   return Effect.gen(function* () {
-    const enrolled = yield* enrollOwnDevice(DEMO_DEAN.id, {
+    const enrolled = yield* enrollOwnDevice(yield* memberDb(DEMO_DEAN.id), {
       id: DEMO_HOST.id,
       version: HOST_VERSION.FLOOR,
       secretHash: host.secretHash,

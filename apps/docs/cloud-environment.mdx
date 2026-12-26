@@ -3,7 +3,7 @@ title: "Cloud environment"
 description: "Set the variables and scripts every cloud sandbox starts with"
 ---
 
-Each cloud agent works in its own sandbox: a Linux machine with a checkout of the task's repository. **Settings › Cloud environment** sets what every sandbox in the workspace starts with. Owners and admins edit it. Members can read the scripts, the variable names, and the values of config variables.
+Each cloud agent works in its own sandbox: a Linux machine with a checkout of every repository the workspace connects. **Settings › Cloud environment** sets what every sandbox in the workspace starts with. Owners and admins edit it. Members can read the scripts, the variable names, and the values of config variables.
 
 <Frame>
   <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/cloud-environment.756904570d82.png" alt="Settings, Cloud environment, beside Workspace, Memory, and Usage in the sidebar: Set up with agent, five variables with who changed each, the install script, and the repositories" />
@@ -17,9 +17,9 @@ The agent can read every value, so anything it prints can reach its model and tr
 
 ## Install software
 
-The install script runs as root in every new sandbox, before the repository's setup script. If the install script fails, the setup script is skipped.
+The install script runs as root in every new sandbox, before the repositories' setup scripts. If the install script fails, the setup scripts are skipped.
 
-If Vespin has to rebuild a sandbox's machine, the install script runs again, but the setup script runs only once per checkout. Install anything that lives outside `/workspace` here, such as system packages or Playwright's system libraries:
+If Vespin has to rebuild a sandbox's machine, the install script runs again, but a setup script that succeeded doesn't run again in the same checkout. Install anything that lives outside `/workspace` here, such as system packages or Playwright's system libraries:
 
 ```sh
 apt-get install -y postgresql-client
@@ -27,18 +27,20 @@ apt-get install -y postgresql-client
 
 ## Setup scripts
 
-A repository's setup script runs once in each agent's checkout, after the clone, with the workspace's variables set. Use it to install dependencies:
+A repository's setup script runs once in each agent's checkout of it, after the clone, with the workspace's variables set. Every connected repository's script runs, one after another. Use it to install dependencies:
 
 ```sh
 pnpm install
 cp .env.example .env
 ```
 
-The agent starts while the script runs. The output goes to `/tmp/vespin-setup.log`, which ends with `--- exit N` when the script finishes. The agent reads that log before it relies on the setup. A failed script stops at the failing command and runs again the next time the sandbox is made.
+The agent starts while the scripts run. Their output goes to `/tmp/vespin-setup.log`, which ends with `--- exit N` when the last one finishes. The agent reads that log before it relies on the setup. A failed script stops at the failing command and runs again the next time the sandbox is made.
 
 ## Run actions
 
 A run action is a named command for a repository, such as a dev server or a test suite. The **Run** button at the end of the agent's tab row runs the default action, or stops it while it runs. <kbd>⌘K</kbd> lists every action. In the Mac app, <kbd>⌥⌘R</kbd> runs the default.
+
+With several repositories, the menu groups actions by repository, and the button runs the first group's default. Each action runs in its own repository's folder.
 
 <Frame>
   <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/run-actions.b1aa0f106724.png" alt="The Run button reading Dev server, its menu open: Dev server marked Default with ⌥⌘R, Tests, Web fixture, Database studio, each with its command, and Edit run actions… at the foot" />
@@ -53,7 +55,7 @@ An action's output shows in a read-only Terminal tab beside the agent. Each acti
 | Base | Debian with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
 | Network | Open internet |
 | Size | 4 vCPUs and 8 GB of memory, unless **Settings › Cloud environment** offers a **Size** to choose |
-| Stops | After 5 minutes idle, or 24 hours after it starts. The next message starts it again, with the checkout and any unpushed work as they were. |
-| Deleted | After 7 days unused, with its checkout. Push work you want to keep. |
+| Stops | After 5 minutes idle, or 24 hours after it starts. The next message starts it again, with the checkouts and any unpushed work as they were. |
+| Deleted | After 7 days unused, with its checkouts. Push work you want to keep. |
 
 From a terminal, `vespin env` manages variables, and `vespin setup` manages setup scripts and run actions. See [Workspace](/cli/workspace).

@@ -37,7 +37,6 @@ import { turnStarted, turnUnstarted } from "@repo/database/models/turn-standing"
 import {
   hasOpenTurn,
   type LapsedTurn,
-  lapsedSince,
   lapsedTurnsOf,
   openTurnDeadline,
   overdueTurnDeadlines,
@@ -62,7 +61,7 @@ import {
   type DueCheckServices,
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
-import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
+import type { LateCatches } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
 import { RUNNER_ABSENCE, RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
@@ -495,7 +494,6 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
 
 const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function* (
   agent: ReconciledAgent,
-  late?: LateCatches,
 ) {
   return yield* Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -509,11 +507,7 @@ const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function*
       reapedHolding(agent, new Set(lapsed.map((turn) => turn.id))),
     );
 
-    const settled = Option.getOrElse(reaped, (): readonly string[] => []);
-
-    late?.add(lateAmong(lapsed.filter((turn) => settled.includes(turn.id)).map(lapsedSince), now));
-
-    return settled;
+    return Option.getOrElse(reaped, (): readonly string[] => []);
   }).pipe(Effect.annotateLogs(agentLogIds(agent)));
 });
 
@@ -572,14 +566,14 @@ export type BootFailureReport = (
   boot: FailedBoot,
 ) => Effect.Effect<void, never, DueCheckServices>;
 
-export type ImageAskedAgain = (
+export type BootAskedAgain = (
   agent: Agent,
   attempt: number,
 ) => Effect.Effect<boolean, StoreFailure, DueCheckServices>;
 
-const lapsedImageAskedAgain = (boot: AgentBootRow, askedAgain: ImageAskedAgain) =>
+const lapsedBootAskedAgain = (boot: AgentBootRow, askedAgain: BootAskedAgain) =>
   Effect.gen(function* () {
-    if (boot.step !== BOOT_STEP.IMAGE) return false;
+    if (boot.step !== BOOT_STEP.IMAGE && boot.step !== BOOT_STEP.SANDBOX_LIMIT) return false;
     const agent = yield* agentOfBoot(boot.agentId);
 
     return Option.isSome(agent) && (yield* askedAgain(agent.value, boot.attempt));
@@ -672,7 +666,7 @@ export const turnDeadlineChecks: DueCheckHandler = {
 
 export const agentBootChecks = (
   reported: BootFailureReport,
-  askedAgain: ImageAskedAgain,
+  askedAgain: BootAskedAgain,
 ): DueCheckHandler => ({
   handle: (agentId) =>
     Effect.gen(function* () {
@@ -680,7 +674,7 @@ export const agentBootChecks = (
 
       if ("answer" in before) return before.answer;
 
-      if (yield* lapsedImageAskedAgain(before.lapsed, askedAgain)) return DUE_CHECK_ACTED;
+      if (yield* lapsedBootAskedAgain(before.lapsed, askedAgain)) return DUE_CHECK_ACTED;
 
       if (yield* failedLapsedBoot(before.lapsed, new Date(before.now), reported)) {
         return DUE_CHECK_ACTED;

@@ -1,3 +1,4 @@
+import { formatTooltipDay } from "@repo/features/time-format";
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
 import { useState } from "react";
@@ -48,6 +49,7 @@ function DailyBarsExample(): React.JSX.Element {
       <CatalogSection id="daily-bars-one" title="One series, today faded">
         <div className="catalog-column">
           <DailyBars
+            dayText={formatTooltipDay}
             config={CALLS_CHART}
             data={CALLS}
             series={[{ key: "calls", fill: "var(--color-calls)" }]}
@@ -61,6 +63,7 @@ function DailyBarsExample(): React.JSX.Element {
       <CatalogSection id="daily-bars-stacked" title="Stacked, each column opening its day">
         <div className="catalog-column">
           <DailyBars
+            dayText={formatTooltipDay}
             config={STACKED_CHART}
             data={STACKED}
             series={STACK_SERIES}

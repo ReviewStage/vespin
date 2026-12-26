@@ -30,7 +30,6 @@ export interface OpenedLine {
   readonly line: InputLine;
   readonly handed: Option.Option<WireValue>;
   readonly taken: Effect.Effect<void, never, DatabaseServices>;
-  readonly files: readonly RunnerFile[];
 }
 
 interface CarriedLine {

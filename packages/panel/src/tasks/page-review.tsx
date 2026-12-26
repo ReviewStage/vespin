@@ -16,7 +16,6 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
-import { commentsHome, type DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useSelector } from "@tanstack/react-store";
@@ -25,6 +24,7 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { type AccountLines, keptLines } from "../composer-drafts.js";
 import { confirmFailure, failureShown } from "../failure-report.js";
 import { type LocalWrite, pressLocal } from "../undo-stack.js";
+import { commentsHome, type DescriptionCommentsControl } from "./description-comments-control.js";
 import { REVIEW_PANEL_WORDS, ReviewPress, type ReviewWords } from "./review-panel.js";
 
 export const PAGE_REVIEW_WORDS = {

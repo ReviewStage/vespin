@@ -1,0 +1,957 @@
+{
+  "generated": {
+    "task list": {
+      "operation": "tasks.list",
+      "output": "rows",
+      "handWrittenOnly": ["--mine", "--status", "--manager", "--words"]
+    },
+    "task view": {
+      "operation": "tasks.open",
+      "output": "json"
+    },
+    "task create": {
+      "operation": "tasks.create",
+      "output": "json",
+      "handWrittenOnly": ["<title>", "--file", "--start", "--prompt"],
+      "generatedOnly": ["--title"],
+      "changedForm": {
+        "--repo": ["-R string", "string"]
+      },
+      "helpNamesMissingFlags": ["--start", "--prompt"]
+    },
+    "task update": {
+      "operation": "tasks.update",
+      "output": "json",
+      "handWrittenOnly": [
+        "--parent",
+        "--blocked-by",
+        "--blocks",
+        "--remove-blocked-by",
+        "--remove-blocks",
+        "--section"
+      ],
+      "changedHelp": ["--priority", "--assignee"]
+    },
+    "task relate": {
+      "operation": "tasks.relation",
+      "output": "json",
+      "handWrittenOnly": ["--blocked-by", "--blocks", "--sub-task", "--parent"],
+      "generatedOnly": ["--other", "--to"],
+      "changedForm": {
+        "--from": ["choice", "choice, required"]
+      },
+      "changedHelp": ["--from"]
+    },
+    "task delete": {
+      "operation": "tasks.delete",
+      "output": "json",
+      "handWrittenOnly": ["--yes"]
+    },
+    "task follow": {
+      "operation": "taskFollowers.follow",
+      "output": "rows",
+      "handWrittenOnly": ["--member"]
+    },
+    "task unfollow": {
+      "operation": "taskFollowers.unfollow",
+      "output": "rows",
+      "handWrittenOnly": ["--member"]
+    },
+    "task cat": {
+      "operation": "taskFiles.file",
+      "output": "json",
+      "handWrittenOnly": ["<path>"],
+      "generatedOnly": ["--path"]
+    },
+    "task ls": {
+      "operation": "taskFiles.tree",
+      "output": "json",
+      "handWrittenOnly": ["<path>"],
+      "generatedOnly": ["--path"],
+      "changedForm": {
+        "--recursive": ["-r boolean", "boolean"]
+      }
+    },
+    "section list": {
+      "operation": "taskSections.list",
+      "output": "json"
+    },
+    "section create": {
+      "operation": "taskSections.write",
+      "output": "json",
+      "unsuppliedInputs": ["kind"],
+      "handWrittenOnly": ["<title>", "--emoji"],
+      "generatedOnly": ["--title"]
+    },
+    "description show": {
+      "operation": "tasks.descriptionRevision",
+      "output": "json",
+      "handWrittenOnly": ["--revision"],
+      "generatedOnly": ["<revision>"]
+    },
+    "description edit": {
+      "operation": "tasks.editDescription",
+      "output": "json",
+      "unsuppliedInputs": ["body.description"],
+      "handWrittenOnly": ["--file"]
+    },
+    "description history": {
+      "operation": "tasks.descriptionRevisions",
+      "output": "rows"
+    },
+    "description restore": {
+      "operation": "tasks.restoreDescription",
+      "output": "json"
+    },
+    "comment list": {
+      "operation": "descriptionComments.read",
+      "output": "rows",
+      "handWrittenOnly": ["--status"]
+    },
+    "comment add": {
+      "operation": "descriptionComments.start",
+      "output": "json",
+      "changedForm": {
+        "--on": ["string, required", "string"],
+        "--file": ["-F string, required", "string, required"]
+      }
+    },
+    "comment reply": {
+      "operation": "descriptionComments.act",
+      "output": "json",
+      "unsuppliedInputs": ["body.action"],
+      "changedForm": {
+        "--file": ["-F string, required", "string"]
+      }
+    },
+    "page list": {
+      "operation": "taskFiles.pages",
+      "output": "rows",
+      "handWrittenOnly": ["--task"],
+      "generatedOnly": ["<task>"]
+    },
+    "page show": {
+      "operation": "taskFiles.page",
+      "output": "json",
+      "handWrittenOnly": ["--task", "--version"],
+      "generatedOnly": ["<task>", "<version>"]
+    },
+    "agent start": {
+      "operation": "agents.start",
+      "output": "json",
+      "handWrittenOnly": ["--cloud", "--on", "--follow", "--wait"],
+      "changedForm": {
+        "--file": ["-F string", "string"]
+      }
+    },
+    "agent continue": {
+      "operation": "agents.startFrom",
+      "output": "json",
+      "handWrittenOnly": ["--at", "--cloud", "--on", "--follow", "--wait"],
+      "changedForm": {
+        "--file": ["-F string", "string"]
+      },
+      "helpNamesMissingFlags": ["--at"]
+    },
+    "agent list": {
+      "operation": "agents.listOfWorkspace",
+      "output": "rows",
+      "handWrittenOnly": ["<task>", "--pr", "--archived"],
+      "changedForm": {
+        "--repo": ["-R string", "string"]
+      },
+      "changedHelp": ["--started-by"]
+    },
+    "agent view": {
+      "operation": "agents.read",
+      "output": "json"
+    },
+    "agent logs": {
+      "operation": "messages.agentNewest",
+      "output": "json",
+      "handWrittenOnly": ["--follow", "--worker", "--call"],
+      "helpNamesMissingFlags": ["--worker", "--call", "--follow"]
+    },
+    "agent chat": {
+      "operation": "messages.chatRead",
+      "output": "rows",
+      "changedForm": {
+        "--limit": ["integer", "string"]
+      }
+    },
+    "agent send": {
+      "operation": "messages.send",
+      "output": "json",
+      "handWrittenOnly": ["--thread", "--queue", "--message-id"],
+      "changedForm": {
+        "--file": ["-F string, required", "string, required"]
+      },
+      "helpNamesMissingFlags": ["--thread"]
+    },
+    "agent queue resume": {
+      "operation": "messages.queue",
+      "output": "json",
+      "unsuppliedInputs": ["body.change"]
+    },
+    "agent stop": {
+      "operation": "agents.stop",
+      "output": "json"
+    },
+    "agent update": {
+      "operation": "agents.change",
+      "output": "json",
+      "handWrittenOnly": ["--unpin", "--unarchive"],
+      "changedForm": {
+        "--disabled-servers": ["string", "string, required"]
+      },
+      "changedHelp": ["--pin", "--archive", "--disabled-servers"]
+    },
+    "agent rewind": {
+      "operation": "agents.rewind",
+      "output": "json",
+      "handWrittenOnly": ["<message>"],
+      "generatedOnly": ["--message"]
+    },
+    "agent delete": {
+      "operation": "agents.delete",
+      "output": "json",
+      "handWrittenOnly": ["--yes"]
+    },
+    "agent wake": {
+      "operation": "agents.sandboxResume",
+      "output": "fields"
+    },
+    "agent diff": {
+      "operation": "agents.changes",
+      "output": "rows",
+      "handWrittenOnly": ["--stat"],
+      "changedForm": {
+        "--number": ["integer", "string"]
+      },
+      "helpNamesMissingFlags": ["--stat"]
+    },
+    "agent pr": {
+      "operation": "agentPullRequests.action",
+      "output": "json",
+      "handWrittenOnly": ["<change>", "--off"],
+      "generatedOnly": ["--change"],
+      "changedForm": {
+        "--number": ["integer", "string"]
+      },
+      "changedHelp": ["--method", "--head"]
+    },
+    "agent ports": {
+      "operation": "agentPorts.list",
+      "output": "rows"
+    },
+    "agent share": {
+      "operation": "agentPorts.share",
+      "output": "fields",
+      "handWrittenOnly": ["<port>", "--stop"],
+      "generatedOnly": ["--port"]
+    },
+    "agent tabs": {
+      "operation": "agentBrowserTabs.agentList",
+      "output": "rows"
+    },
+    "agent tabs open": {
+      "operation": "agentBrowserTabs.agentOpen",
+      "output": "json",
+      "handWrittenOnly": ["<address>"],
+      "generatedOnly": ["--address"]
+    },
+    "agent tabs take": {
+      "operation": "agentBrowserTabs.agentTakeOver",
+      "output": "json"
+    },
+    "agent tabs hand-back": {
+      "operation": "agentBrowserTabs.agentHandBack",
+      "output": "json"
+    },
+    "agent shells": {
+      "operation": "agents.terminals",
+      "output": "rows"
+    },
+    "agent run": {
+      "operation": "agents.runAction",
+      "output": "json",
+      "handWrittenOnly": ["--stop"],
+      "helpNamesMissingFlags": ["--stop"]
+    },
+    "manager create": {
+      "operation": "agents.createManager",
+      "output": "json",
+      "unsuppliedInputs": ["runsOn"],
+      "handWrittenOnly": ["<name>", "--template", "--private", "--cloud", "--on"],
+      "generatedOnly": ["--name"],
+      "changedForm": {
+        "--instructions": ["-F string", "string"],
+        "--model": ["string", "string, required"],
+        "--effort": ["string", "string, required"]
+      },
+      "changedHelp": ["--model", "--member"]
+    },
+    "manager make-private": {
+      "operation": "managerMembers.makePrivate",
+      "output": "rows",
+      "handWrittenOnly": ["--yes"]
+    },
+    "manager members": {
+      "operation": "managerMembers.list",
+      "output": "rows"
+    },
+    "manager members add": {
+      "operation": "managerMembers.add",
+      "output": "rows",
+      "handWrittenOnly": ["<member>"],
+      "generatedOnly": ["--member"]
+    },
+    "manager members remove": {
+      "operation": "managerMembers.remove",
+      "output": "rows",
+      "handWrittenOnly": ["--yes"]
+    },
+    "manager servers": {
+      "operation": "managerMembers.servers",
+      "output": "json"
+    },
+    "manager servers set": {
+      "operation": "managerMembers.allowServers",
+      "output": "json",
+      "handWrittenOnly": ["<servers>"],
+      "generatedOnly": ["--servers"]
+    },
+    "manager env": {
+      "operation": "agentEnvironment.list",
+      "output": "rows"
+    },
+    "manager env set": {
+      "operation": "agentEnvironment.save",
+      "output": "rows",
+      "unsuppliedInputs": ["body.secret", "body.variables"],
+      "handWrittenOnly": ["<name>"]
+    },
+    "manager env delete": {
+      "operation": "agentEnvironment.delete",
+      "output": "rows",
+      "handWrittenOnly": ["--yes"]
+    },
+    "pr view": {
+      "operation": "pullRequests.overviewPullRequest",
+      "output": "json",
+      "handWrittenOnly": ["<pr|agent>", "--checks", "--conversation", "--diff", "--stat"],
+      "generatedOnly": ["--repo"],
+      "changedForm": {
+        "--number": ["integer", "integer, required"]
+      },
+      "changedHelp": ["--number"]
+    },
+    "pr viewed": {
+      "operation": "pullRequests.action",
+      "output": "json",
+      "unsuppliedInputs": ["body.action"],
+      "handWrittenOnly": ["<pr|agent>", "<path>", "--unmark"],
+      "generatedOnly": ["--repo", "--path"],
+      "changedForm": {
+        "--number": ["integer", "integer, required"]
+      },
+      "changedHelp": ["--number"]
+    },
+    "pr chapters": {
+      "operation": "pullRequestChapters.repositoryRead",
+      "output": "json",
+      "handWrittenOnly": ["<pr|agent>", "--generate"],
+      "generatedOnly": ["--repo"],
+      "changedForm": {
+        "--number": ["integer", "integer, required"]
+      },
+      "changedHelp": ["--number"],
+      "helpNamesMissingFlags": ["--generate"]
+    },
+    "workspace list": {
+      "operation": "workspaces.list",
+      "output": "rows"
+    },
+    "workspace create": {
+      "operation": "workspaces.create",
+      "output": "json",
+      "handWrittenOnly": ["<name>"],
+      "generatedOnly": ["--name"]
+    },
+    "workspace members": {
+      "operation": "workspaces.members",
+      "output": "json"
+    },
+    "workspace remove": {
+      "operation": "workspaces.removeMember",
+      "output": "json",
+      "handWrittenOnly": ["<member>", "--yes"],
+      "generatedOnly": ["--member"]
+    },
+    "workspace role": {
+      "operation": "workspaces.changeRole",
+      "output": "json",
+      "handWrittenOnly": ["<member>", "<role>"],
+      "generatedOnly": ["--member", "--role"]
+    },
+    "workspace invitations": {
+      "operation": "workspaceInvitations.list",
+      "output": "rows"
+    },
+    "workspace invite": {
+      "operation": "workspaceInvitations.invite",
+      "output": "json",
+      "handWrittenOnly": ["<email>"],
+      "generatedOnly": ["--email"],
+      "changedForm": {
+        "--role": ["choice", "choice, required"]
+      }
+    },
+    "workspace uninvite": {
+      "operation": "workspaceInvitations.cancel",
+      "output": "rows",
+      "handWrittenOnly": ["<invitation>"],
+      "generatedOnly": ["--invitation"]
+    },
+    "workspace rename": {
+      "operation": "workspaces.rename",
+      "output": "json",
+      "handWrittenOnly": ["<name>"],
+      "generatedOnly": ["--name"]
+    },
+    "workspace slug": {
+      "operation": "workspaces.setSlug",
+      "output": "json",
+      "handWrittenOnly": ["<slug>"],
+      "generatedOnly": ["--slug"]
+    },
+    "workspace photo": {
+      "operation": "workspaces.setPhoto",
+      "output": "json",
+      "unsuppliedInputs": ["photo"],
+      "handWrittenOnly": ["<file>", "--remove"]
+    },
+    "workspace leave": {
+      "operation": "workspaces.leave",
+      "output": "fields",
+      "handWrittenOnly": ["--yes"]
+    },
+    "workspace transfer": {
+      "operation": "workspaces.transfer",
+      "output": "json",
+      "handWrittenOnly": ["<member>", "--yes"],
+      "generatedOnly": ["--member"]
+    },
+    "workspace delete": {
+      "operation": "workspaces.delete",
+      "output": "fields",
+      "handWrittenOnly": ["--yes"]
+    },
+    "env list": {
+      "operation": "workspaceEnvironment.list",
+      "output": "rows"
+    },
+    "env set": {
+      "operation": "workspaceEnvironment.put",
+      "output": "rows",
+      "unsuppliedInputs": ["value"],
+      "handWrittenOnly": ["<name>"],
+      "generatedOnly": ["--name"]
+    },
+    "env delete": {
+      "operation": "workspaceEnvironment.delete",
+      "output": "rows",
+      "handWrittenOnly": ["<name>", "--yes"],
+      "generatedOnly": ["--name"]
+    },
+    "github status": {
+      "operation": "github.connection",
+      "output": "fields"
+    },
+    "github token show": {
+      "operation": "githubToken.read",
+      "output": "json"
+    },
+    "github token set": {
+      "operation": "githubToken.save",
+      "output": "json",
+      "unsuppliedInputs": ["token"]
+    },
+    "github token remove": {
+      "operation": "githubToken.remove",
+      "output": "json",
+      "handWrittenOnly": ["--yes"],
+      "helpNamesMissingFlags": ["--yes"]
+    },
+    "repo list": {
+      "operation": "github.repositories",
+      "output": "json"
+    },
+    "repo add": {
+      "operation": "github.setTokenRepository",
+      "output": "rows",
+      "unsuppliedInputs": ["added"],
+      "handWrittenOnly": ["<repository>"],
+      "generatedOnly": ["--repository"]
+    },
+    "repo cat": {
+      "operation": "github.repositoryFile",
+      "output": "json",
+      "handWrittenOnly": ["<repository>", "<path>"],
+      "generatedOnly": ["--repository", "--path"]
+    },
+    "repo ls": {
+      "operation": "github.repositoryTree",
+      "output": "json",
+      "handWrittenOnly": ["<repository>", "<path>"],
+      "generatedOnly": ["--repository", "--path"],
+      "changedForm": {
+        "--recursive": ["-r boolean", "boolean"]
+      }
+    },
+    "repo skills": {
+      "operation": "github.repositorySkills",
+      "output": "json",
+      "handWrittenOnly": ["<repository>"],
+      "generatedOnly": ["--repository"]
+    },
+    "repo issue": {
+      "operation": "github.repositoryIssue",
+      "output": "json",
+      "handWrittenOnly": ["<repository>", "<number>"],
+      "generatedOnly": ["--repository", "--number"]
+    },
+    "repo pins": {
+      "operation": "repositoryPins.list",
+      "output": "rows"
+    },
+    "repo pin": {
+      "operation": "repositoryPins.set",
+      "output": "rows",
+      "unsuppliedInputs": ["pinned"],
+      "handWrittenOnly": ["<repository>"],
+      "generatedOnly": ["--repository"]
+    },
+    "setup show": {
+      "operation": "workspaceSandboxSetup.read",
+      "output": "json",
+      "handWrittenOnly": ["--repo"]
+    },
+    "setup edit": {
+      "operation": "workspaceSandboxSetup.putRepository",
+      "output": "json",
+      "changedForm": {
+        "--repo": ["string", "string, required"],
+        "--file": ["-F string, required", "string, required"]
+      }
+    },
+    "setup actions edit": {
+      "operation": "workspaceSandboxSetup.editRunAction",
+      "output": "json",
+      "handWrittenOnly": ["<action>", "--emoji", "--glyph", "--color", "--clear-icon"],
+      "generatedOnly": ["--action"],
+      "changedForm": {
+        "--repo": ["string", "string, required"]
+      }
+    },
+    "slack show": {
+      "operation": "workspaceSlackBot.read",
+      "output": "rows"
+    },
+    "slack set": {
+      "operation": "workspaceSlackBot.notifications",
+      "output": "rows",
+      "changedForm": {
+        "--notifications": ["choice, required", "boolean"]
+      },
+      "changedHelp": ["--notifications"]
+    },
+    "slack disconnect": {
+      "operation": "workspaceSlackBot.disconnect",
+      "output": "rows",
+      "handWrittenOnly": ["--yes"]
+    },
+    "inbox list": {
+      "operation": "inbox.account",
+      "output": "json",
+      "handWrittenOnly": ["--unread"]
+    },
+    "inbox view": {
+      "operation": "inbox.home",
+      "output": "fields"
+    },
+    "inbox answer": {
+      "operation": "inbox.answer",
+      "output": "json",
+      "unsuppliedInputs": ["body.revision", "body.reply"],
+      "handWrittenOnly": ["<answer>", "--input"]
+    },
+    "inbox reply": {
+      "operation": "inbox.message",
+      "output": "json",
+      "changedForm": {
+        "--input": ["-F string, required", "string, required"]
+      }
+    },
+    "inbox close": {
+      "operation": "inbox.close",
+      "output": "json",
+      "unsuppliedInputs": ["body.revision"],
+      "changedForm": {
+        "--input": ["-F string", "string"]
+      }
+    },
+    "inbox read": {
+      "operation": "inbox.markItemRead",
+      "output": "fields"
+    },
+    "inbox unread": {
+      "operation": "inbox.markItemUnread",
+      "output": "fields"
+    },
+    "inbox read-all": {
+      "operation": "inbox.markAllRead",
+      "output": "fields"
+    },
+    "inbox remind": {
+      "operation": "inbox.remindItem",
+      "output": "fields",
+      "unsuppliedInputs": ["body.until"],
+      "handWrittenOnly": ["<when>", "--clear"]
+    },
+    "inbox start": {
+      "operation": "inbox.start",
+      "output": "json",
+      "handWrittenOnly": ["<agent>"],
+      "generatedOnly": ["--agent"],
+      "changedForm": {
+        "--title": ["-t string", "string"],
+        "--input": ["-F string, required", "string, required"]
+      }
+    },
+    "later list": {
+      "operation": "later.list",
+      "output": "rows",
+      "handWrittenOnly": ["--filter"]
+    },
+    "later save": {
+      "operation": "later.put",
+      "output": "json",
+      "unsuppliedInputs": ["subject", "remindAt"],
+      "handWrittenOnly": ["<message>", "--thread", "--agent"]
+    },
+    "later done": {
+      "operation": "later.change",
+      "output": "json",
+      "handWrittenOnly": ["--undo"],
+      "generatedOnly": ["--completed"]
+    },
+    "later remove": {
+      "operation": "later.remove",
+      "output": "fields"
+    },
+    "memory list": {
+      "operation": "account.memories",
+      "output": "rows"
+    },
+    "memory search": {
+      "operation": "account.searchMemories",
+      "output": "rows",
+      "handWrittenOnly": ["<words>"],
+      "generatedOnly": ["--words"]
+    },
+    "memory save": {
+      "operation": "account.saveMemory",
+      "output": "json",
+      "handWrittenOnly": ["<text>", "--input"],
+      "generatedOnly": ["--text"]
+    },
+    "memory forget": {
+      "operation": "account.forgetMemory",
+      "output": "rows",
+      "handWrittenOnly": ["<memory>"],
+      "generatedOnly": ["--memory"]
+    },
+    "automation list": {
+      "operation": "automations.list",
+      "output": "rows"
+    },
+    "automation view": {
+      "operation": "automations.read",
+      "output": "json"
+    },
+    "automation create": {
+      "operation": "automations.create",
+      "output": "json",
+      "unsuppliedInputs": ["action"],
+      "handWrittenOnly": [
+        "<name>",
+        "--cron",
+        "--at",
+        "--timezone",
+        "--github",
+        "--label",
+        "--branch",
+        "--sentry",
+        "--prompt",
+        "--model",
+        "--effort"
+      ],
+      "generatedOnly": ["--name"],
+      "changedForm": {
+        "--trigger": ["string", "string, required"],
+        "--repository": ["-R string, required", "string, required"]
+      },
+      "changedHelp": ["--trigger"]
+    },
+    "automation update": {
+      "operation": "automations.change",
+      "output": "json",
+      "handWrittenOnly": [
+        "--disable",
+        "--cron",
+        "--at",
+        "--timezone",
+        "--github",
+        "--label",
+        "--branch",
+        "--sentry",
+        "--prompt",
+        "--model",
+        "--effort"
+      ],
+      "changedForm": {
+        "--repository": ["-R string, required", "string, required"]
+      },
+      "changedHelp": ["--enable", "--trigger"]
+    },
+    "automation run": {
+      "operation": "automations.run",
+      "output": "json"
+    },
+    "automation delete": {
+      "operation": "automations.remove",
+      "output": "fields"
+    },
+    "models": {
+      "operation": "models.list",
+      "output": "json"
+    },
+    "skills list": {
+      "operation": "installedSkills.list",
+      "output": "rows"
+    },
+    "skills view": {
+      "operation": "installedSkills.read",
+      "output": "rows",
+      "changedHelp": ["<skill>"]
+    },
+    "skills install": {
+      "operation": "installedSkills.install",
+      "output": "rows",
+      "handWrittenOnly": ["<source>", "--preview", "--yes"],
+      "generatedOnly": ["--source"],
+      "changedForm": {
+        "--scope": ["choice", "choice, required"]
+      }
+    },
+    "skills remove": {
+      "operation": "installedSkills.remove",
+      "output": "fields",
+      "handWrittenOnly": ["--yes"],
+      "changedHelp": ["<skill>"]
+    },
+    "integrations list": {
+      "operation": "integrations.statuses",
+      "output": "json"
+    },
+    "integrations connect": {
+      "operation": "integrations.connect",
+      "output": "fields",
+      "handWrittenOnly": ["--add", "--no-browser"],
+      "changedForm": {
+        "<provider>": ["choice, required", "string, required"]
+      }
+    },
+    "integrations tools": {
+      "operation": "integrations.tools",
+      "output": "json",
+      "handWrittenOnly": ["<connection>"],
+      "generatedOnly": ["<provider>", "--connection"]
+    },
+    "integrations rename": {
+      "operation": "integrations.rename",
+      "output": "json",
+      "handWrittenOnly": ["<connection>", "<label>"],
+      "generatedOnly": ["<provider>", "--connection", "--label"]
+    },
+    "integrations disconnect": {
+      "operation": "integrations.disconnect",
+      "output": "fields",
+      "handWrittenOnly": ["<connection>", "--yes"],
+      "generatedOnly": ["<provider>", "--connection"]
+    },
+    "sentry list": {
+      "operation": "workspaceSentry.installations",
+      "output": "rows"
+    },
+    "sentry disconnect": {
+      "operation": "workspaceSentry.disconnect",
+      "output": "rows",
+      "handWrittenOnly": ["<installation>", "--yes"],
+      "generatedOnly": ["--installation"]
+    },
+    "preferences": {
+      "operation": "account.preferences",
+      "output": "json"
+    },
+    "preferences set": {
+      "operation": "account.writePreferences",
+      "output": "json",
+      "handWrittenOnly": ["--model", "--effort", "--context-window"]
+    },
+    "keys list": {
+      "operation": "account.providerKeys",
+      "output": "json"
+    },
+    "keys set": {
+      "operation": "account.saveProviderKey",
+      "output": "json",
+      "unsuppliedInputs": ["key"],
+      "handWrittenOnly": ["<provider>", "--plan"],
+      "generatedOnly": ["--provider"],
+      "helpNamesMissingFlags": ["--plan"]
+    },
+    "keys remove": {
+      "operation": "account.removeProviderKey",
+      "output": "json",
+      "handWrittenOnly": ["<provider>", "--plan", "--yes"],
+      "generatedOnly": ["--provider"],
+      "helpNamesMissingFlags": ["--yes"]
+    },
+    "keys for-agents": {
+      "operation": "account.setProviderKeyForAgents",
+      "output": "json",
+      "unsuppliedInputs": ["kind", "forAgents"],
+      "handWrittenOnly": ["<provider>", "<on|off>"],
+      "generatedOnly": ["--provider"]
+    },
+    "mcp clients": {
+      "operation": "mcpClients.list",
+      "output": "rows"
+    },
+    "mcp revoke": {
+      "operation": "mcpClients.revoke",
+      "output": "rows",
+      "handWrittenOnly": ["<client>", "--yes"],
+      "generatedOnly": ["--client"]
+    },
+    "feedback": {
+      "operation": "account.sendFeedback",
+      "output": "json",
+      "handWrittenOnly": ["<text>", "--input"],
+      "generatedOnly": ["--text"]
+    }
+  },
+  "needsMoreOperations": {
+    "task view": ["agents.listOfTask", "inbox.task"],
+    "task update": ["tasks.parent", "tasks.block", "taskSections.write"],
+    "task follow": ["taskFollowers.add"],
+    "task unfollow": ["taskFollowers.remove"],
+    "description show": ["tasks.open"],
+    "description edit": ["tasks.open"],
+    "comment add": ["tasks.open"],
+    "page show": ["taskFiles.pages"],
+    "agent start": ["messages.agent"],
+    "agent continue": ["messages.agent"],
+    "agent list": ["agents.listOfTask"],
+    "agent view": ["agentPullRequests.pullRequest", "agentPullRequests.overviewChecks"],
+    "agent logs": [
+      "messages.agent",
+      "messages.agentPart",
+      "messages.agentWorkerNewest",
+      "messages.agentWorkerPart"
+    ],
+    "agent send": ["agents.read", "messages.chatSend", "messages.queue"],
+    "agent wake": ["agents.warm"],
+    "agent delete": ["agents.read", "managerMembers.list"],
+    "agent pr": ["agentPullRequests.overviewPullRequest"],
+    "agent ports": ["agentPorts.shared"],
+    "agent share": ["agentPorts.shared", "agentPorts.unshare"],
+    "agent run": ["agents.stopRunAction"],
+    "manager create": ["account.preferences"],
+    "manager make-private": ["agents.read"],
+    "manager members": ["agents.read", "workspaces.members"],
+    "manager members remove": ["agents.read", "managerMembers.list"],
+    "pr view": [
+      "pullRequests.pullRequest",
+      "pullRequests.overviewChecks",
+      "pullRequests.overviewConversation",
+      "pullRequests.changes",
+      "pullRequests.viewed",
+      "agentPullRequests.pullRequest",
+      "agentPullRequests.overviewPullRequest",
+      "agentPullRequests.overviewChecks",
+      "agentPullRequests.overviewConversation",
+      "agentPullRequests.viewed",
+      "agents.changes"
+    ],
+    "pr viewed": ["agentPullRequests.action"],
+    "pr chapters": [
+      "pullRequestChapters.repositoryGenerate",
+      "pullRequestChapters.read",
+      "pullRequestChapters.generate",
+      "agentPullRequests.pullRequest"
+    ],
+    "github token remove": ["githubToken.read"],
+    "repo list": ["github.tokenRepositories"],
+    "repo issue": ["github.repositoryPullRequest"],
+    "setup edit": ["workspaceSandboxSetup.putInstall"],
+    "setup actions edit": ["workspaceSandboxSetup.read"],
+    "inbox list": ["tasks.list"],
+    "inbox view": ["inbox.agent"],
+    "inbox answer": ["inbox.home", "inbox.message"],
+    "inbox close": ["inbox.home"],
+    "later save": ["later.list"],
+    "automation view": ["automations.runs"],
+    "automation update": ["automations.read"],
+    "models": ["account.preferences"],
+    "skills view": ["installedSkills.list"],
+    "skills install": ["installedSkills.preview"],
+    "skills remove": ["installedSkills.list"],
+    "keys remove": ["account.providerKeys"]
+  },
+  "handWritten": {
+    "runsOnTheMachine": [
+      "login",
+      "logout",
+      "version",
+      "update",
+      "workspace use",
+      "agent forward",
+      "agent checkout",
+      "mcp install",
+      "api"
+    ],
+    "sharesAnOperation": {
+      "section delete": "taskSections.write",
+      "comment resolve": "descriptionComments.act",
+      "comment reopen": "descriptionComments.act",
+      "agent queue": "messages.agentNewest",
+      "agent queue hold": "messages.queue",
+      "agent queue release": "messages.queue",
+      "agent queue edit": "messages.queue",
+      "agent queue delete": "messages.queue",
+      "agent queue reorder": "messages.queue",
+      "agent queue steer": "messages.queue",
+      "manager list": "agents.listOfWorkspace",
+      "repo remove": "github.setTokenRepository",
+      "repo unpin": "repositoryPins.set",
+      "setup actions": "workspaceSandboxSetup.read",
+      "setup actions add": "workspaceSandboxSetup.editRunAction",
+      "setup actions remove": "workspaceSandboxSetup.editRunAction",
+      "later remind": "later.put"
+    },
+    "spansOperations": ["whoami", "agent wait", "agent shell"]
+  }
+}

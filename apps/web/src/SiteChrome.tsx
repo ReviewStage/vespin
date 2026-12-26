@@ -10,8 +10,6 @@ import {
   MARK_PROVIDER,
   ProductMark,
   ProviderMark,
-  SiteBarPages,
-  SiteFootLinks,
   TEXT_LINK_CURRENT,
   TEXT_LINK_HEIGHT,
   TEXT_VARIANT,
@@ -19,6 +17,8 @@ import {
   type TextLinkCurrent,
 } from "@repo/ui";
 import { captureSiteEvent, SITE_EVENT } from "./analytics";
+import { SiteBarPages } from "./landing/landing-page";
+import { SiteFootLinks } from "./landing/site-foot";
 
 const DOCS_URL = "/docs";
 

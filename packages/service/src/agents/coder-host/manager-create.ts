@@ -15,6 +15,7 @@ import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
+import { API_KEY_LOOKUP } from "../../accounts/own-api-key.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { ModelChoiceRefused } from "../../providers/model-catalog.js";
 import {
@@ -130,7 +131,7 @@ const acceptedAgentChoiceOf = (
   workspaceId: string,
   named: ModelChoice | undefined,
 ) =>
-  acceptedAgentChoice(userId, workspaceId, named, true).pipe(
+  acceptedAgentChoice(userId, workspaceId, named, true, API_KEY_LOOKUP.ACCOUNT_ONLY).pipe(
     Effect.map((choice) => Result.succeed(choice)),
     Effect.catch((refusal) =>
       Effect.succeed(

@@ -11,11 +11,19 @@ public final class KeyboardDockModule: Module {
       Prop("bottomEdge") { (view: KeyboardDockView, value: Bool?) in
         view.bottomEdge = value ?? true
       }
+
+      Prop("dismissPadding") { (view: KeyboardDockView, value: Double?) in
+        view.keyboardLayoutGuide.keyboardDismissPadding = CGFloat(value ?? 0)
+      }
     }
 
     View(KeyboardDockScrollView.self) {
       Prop("follows") { (view: KeyboardDockScrollView, follows: Bool) in
         view.follows = follows
+      }
+
+      Prop("arrivals") { (view: KeyboardDockScrollView, arrivals: Int) in
+        view.arrivals = arrivals
       }
     }
 
@@ -55,6 +63,9 @@ private let edgeLookPause: TimeInterval = 0.5
 private let scrollViewDepth = 8
 
 private let endReach: CGFloat = 48
+
+private let glideDuration: TimeInterval = 0.35
+private let glideBounce: CGFloat = 0.1
 
 final class KeyboardDockView: ExpoView {
   let onOverlap = EventDispatcher()
@@ -168,8 +179,15 @@ final class KeyboardDockView: ExpoView {
     let wasEnd = old.height - scroller.bounds.height + scroller.contentInset.bottom
     guard wasEnd > -scroller.adjustedContentInset.top, scroller.contentOffset.y >= wasEnd - endReach else { return }
     let end = endOffset(of: scroller)
-    if end - scroller.contentOffset.y >= overlapStep {
-      scroller.contentOffset = CGPoint(x: scroller.contentOffset.x, y: end)
+    let distance = end - scroller.contentOffset.y
+    guard distance >= overlapStep else { return }
+    let place = { scroller.contentOffset = CGPoint(x: scroller.contentOffset.x, y: end) }
+    if roomer?.isArriving == true, distance <= scroller.bounds.height {
+      UIView.animate(
+        springDuration: glideDuration, bounce: glideBounce, options: [.allowUserInteraction, .beginFromCurrentState],
+        animations: place)
+    } else {
+      place()
     }
   }
 
@@ -238,10 +256,14 @@ final class KeyboardDockView: ExpoView {
     findEdge()
   }
 
-  private func findEdge() {
-    guard let bar = mounted.last, mounted.count > 1 else { return }
+  private var pages: ArraySlice<UIView> {
+    mounted.count > 1 ? mounted.dropLast() : mounted[...]
+  }
 
-    guard let scroller = mounted.dropLast().lazy.compactMap({ firstScrollView(in: $0) }).first else {
+  private func findEdge() {
+    let bar = mounted.count > 1 ? mounted.last : nil
+
+    guard let scroller = pages.lazy.compactMap({ firstScrollView(in: $0) }).first else {
       lookAgainSoon()
       return
     }
@@ -250,7 +272,7 @@ final class KeyboardDockView: ExpoView {
     edge.edge = .bottom
     edge.scrollView = scroller
     scroller.topEdgeEffect.style = .soft
-    if bottomEdge {
+    if bottomEdge, let bar {
       scroller.bottomEdgeEffect.style = .soft
       bar.addInteraction(edge)
     }
@@ -263,11 +285,10 @@ final class KeyboardDockView: ExpoView {
   }
 
   private func edgeStands() -> Bool {
-    guard let bar = mounted.last, mounted.count > 1, let held = edge.scrollView, held.window != nil else {
-      return false
-    }
+    guard let held = edge.scrollView, held.window != nil else { return false }
+    let bar = mounted.count > 1 ? mounted.last : nil
 
-    return (!bottomEdge || edge.view === bar) && mounted.dropLast().contains(where: { held.isDescendant(of: $0) })
+    return edge.view === (bottomEdge ? bar : nil) && pages.contains(where: { held.isDescendant(of: $0) })
   }
 
   private func keepEdge() {
@@ -279,7 +300,6 @@ final class KeyboardDockView: ExpoView {
   private func letEdgeGo() {
     guard let held = edge.scrollView else { return }
     held.bottomEdgeEffect.style = .automatic
-    held.topEdgeEffect.style = .automatic
     edge.view?.removeInteraction(edge)
     edge.scrollView = nil
     looksLeft = edgeLooks
@@ -340,6 +360,18 @@ private func endOffset(of scroller: UIScrollView) -> CGFloat {
 
 final class KeyboardDockScrollView: ExpoView {
   var follows = true
+
+  var arrivals = 0 {
+    didSet {
+      if arrivals > oldValue { arrivedAt = CACurrentMediaTime() }
+    }
+  }
+
+  private var arrivedAt: CFTimeInterval?
+
+  var isArriving: Bool {
+    arrivedAt.map { CACurrentMediaTime() - $0 < glideDuration } ?? false
+  }
 
   private weak var dock: KeyboardDockView?
 

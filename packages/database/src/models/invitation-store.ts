@@ -4,6 +4,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRow, findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { ManagedWorkspaceDatabase } from "../core/scoped-db.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { INVITATION_STATUS } from "../storage-vocabulary.js";
 import { WORKSPACE_NAME } from "./workspace-store.js";
@@ -26,7 +27,10 @@ const InvitationMadeSchema = Schema.Struct({
   expiresAt: Schema.Date,
 });
 
-export type InvitationMade = Omit<typeof InvitationMadeSchema.Type, "id">;
+export type InvitationMade = Omit<
+  typeof InvitationMadeSchema.Type,
+  "id" | "organizationId" | "inviterId"
+>;
 
 const INVITATION_COLUMNS = {
   id: invitation.id,
@@ -156,49 +160,61 @@ export function invitationOfId(
 }
 
 export function pendingWorkspaceInvitations(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   now: Date,
 ): InvitationStoreEffect<readonly InvitationRow[]> {
-  return findPending({ organizationId, now });
+  return findPending({ organizationId: db.workspace.id, now });
 }
 
 export function isWorkspaceMemberAddress(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   email: string,
 ): InvitationStoreEffect<boolean> {
-  return Effect.map(findMemberOfEmail({ organizationId, email }), Option.isSome);
+  return Effect.map(findMemberOfEmail({ organizationId: db.workspace.id, email }), Option.isSome);
 }
 
 export function workspaceMemberAddresses(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   emails: readonly string[],
 ): InvitationStoreEffect<readonly string[]> {
   if (emails.length === 0) return Effect.succeed([]);
 
-  return Effect.map(findMemberEmails({ organizationId, emails }), (rows) =>
+  return Effect.map(findMemberEmails({ organizationId: db.workspace.id, emails }), (rows) =>
     rows.map((row) => row.email.toLowerCase()),
   );
 }
 
+function invitationFrom(
+  db: ManagedWorkspaceDatabase,
+  made: InvitationMade,
+): typeof InvitationMadeSchema.Type {
+  return { ...made, id: randomUUID(), organizationId: db.workspace.id, inviterId: db.userId };
+}
+
 export function createWorkspaceInvitation(
+  db: ManagedWorkspaceDatabase,
   made: InvitationMade,
 ): InvitationStoreEffect<InvitationRow> {
-  return insertInvitation({ ...made, id: randomUUID() }).pipe(
+  return insertInvitation(invitationFrom(db, made)).pipe(
     Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
   );
 }
 
 export function createWorkspaceInvitations(
+  db: ManagedWorkspaceDatabase,
   made: readonly InvitationMade[],
 ): InvitationStoreEffect<readonly InvitationRow[]> {
   if (made.length === 0) return Effect.succeed([]);
 
-  return insertInvitations(made.map((one) => ({ ...one, id: randomUUID() })));
+  return insertInvitations(made.map((one) => invitationFrom(db, one)));
 }
 
 export function cancelWorkspaceInvitation(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   invitationId: string,
 ): InvitationStoreEffect<boolean> {
-  return Effect.map(updateCanceled({ organizationId, invitationId }), (rows) => rows.length > 0);
+  return Effect.map(
+    updateCanceled({ organizationId: db.workspace.id, invitationId }),
+    (rows) => rows.length > 0,
+  );
 }

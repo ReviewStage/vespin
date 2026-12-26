@@ -62,6 +62,7 @@ import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { CODER } from "./bounds.js";
 import {
   type AgentRepositoryRead,
+  agentGitHubCredentials,
   type CheckoutRefused,
   type CheckoutServices,
   launchGitHubCredential,
@@ -153,23 +154,26 @@ function launchFingerprint(
     .slice(0, FINGERPRINT_CHARS);
 }
 
-export const launchCredential = (
+export const launchCredentials = (
   ctx: RunnerContext,
   agent: Agent,
   repositoryToken?: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
 ) => {
   const target: ConversationTarget = { userId: ctx.userId, conversationId: agent.conversationId };
 
-  if (!runsInSandbox(agent)) return Effect.succeed(undefined);
+  if (!runsInSandbox(agent)) return Effect.succeed([]);
 
   if (repositoryToken === undefined || agent.githubAccess !== GITHUB_ACCESS.TOKEN) {
-    return launchGitHubCredential(target, agent);
+    return agentGitHubCredentials(agent, launchGitHubCredential(target, agent));
   }
 
-  return Effect.flatMap(repositoryToken, (read) =>
-    read === undefined
-      ? launchGitHubCredential(target, agent)
-      : Effect.succeed(repositoryCredentialOf(read)),
+  return agentGitHubCredentials(
+    agent,
+    Effect.flatMap(repositoryToken, (read) =>
+      read === undefined
+        ? launchGitHubCredential(target, agent)
+        : Effect.succeed(repositoryCredentialOf(read)),
+    ),
   );
 };
 
@@ -186,10 +190,10 @@ export const prepared = <FE, FR>(
   from: Effect.Effect<ResumedSession, FE, FR>,
   queuedFirst?: OpenedLine,
   github: Effect.Effect<
-    RepositoryCredential | undefined,
+    readonly RepositoryCredential[],
     CheckoutRefused,
     CheckoutServices
-  > = launchCredential(ctx, agent),
+  > = launchCredentials(ctx, agent),
 ) =>
   Effect.gen(function* () {
     const bearer = randomBytes(BEARER_BYTES).toString("base64url");
@@ -247,6 +251,7 @@ export const prepared = <FE, FR>(
         return {
           config: {
             ...config,
+            ...(layout.checkoutPath === layout.cwd ? undefined : { checkout: layout.checkoutPath }),
             eventsUrl: named(config.eventsUrl),
             picturesUrl: named(ctx.options.picturesUrl),
             ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
@@ -327,7 +332,6 @@ export const launch = <AE, AR>(
   place: {
     readonly name: MachineName;
     readonly running: MachinePlace;
-    readonly session: string;
     readonly runnerDigests?: RunnerDigests | undefined;
     readonly booted?: boolean | undefined;
   },
@@ -374,7 +378,7 @@ export const launch = <AE, AR>(
       [
         first === undefined
           ? Effect.void
-          : Effect.flatMap(filesWritten(ctx, place.running, first, made.opening?.files), (missed) =>
+          : Effect.flatMap(filesWritten(ctx, place.running, first), (missed) =>
               Ref.set(missedFiles, missed),
             ),
         layout.linesRead
@@ -384,7 +388,7 @@ export const launch = <AE, AR>(
         place.booted === true
           ? Effect.void
           : ctx.machine
-              .writeGitHubCredential(place.running, made.github)
+              .writeGitHubCredentials(place.running, made.github)
               .pipe(launchStepTimed(LAUNCH_STEP.GITHUB_TOKEN)),
       ],
       { concurrency: "unbounded", discard: true },
@@ -396,6 +400,7 @@ export const launch = <AE, AR>(
       agentId: agent.id,
       name: place.name,
       runnerDigests: place.runnerDigests,
+      layout,
       skills,
       started,
       ready,
@@ -424,7 +429,7 @@ export const launch = <AE, AR>(
             }
 
             yield* queued(ctx, agent, made.firstSequence, opened, {
-              files: [...(first?.files ?? []), ...(made.opening?.files ?? [])],
+              files: first?.files ?? [],
               handed: made.opening?.handed ?? Option.none(),
             });
 
@@ -458,7 +463,7 @@ export const launch = <AE, AR>(
           agentId: agent.id,
           userId: agent.userId,
           workspaceId: agent.organizationId,
-          repository: agent.repository,
+          repository: agent.homeRepository,
           harness: ctx.harness.harness,
         }),
         machine: place.running.machine,

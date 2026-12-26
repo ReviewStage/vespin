@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import { act, createElement, createRef, useId, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { MOTION_TOKEN } from "../../motion-timing.js";
+import { CloseKeysContext, type ShortcutKeys } from "../../shortcut-keys.js";
 import { holdExits } from "../../testing/held-exits.js";
 import { Announcer } from "../announcer/announcer.js";
 import {
@@ -83,11 +83,18 @@ function Owner({ heard, busy }: { heard: Heard; busy: boolean }): React.JSX.Elem
   );
 }
 
+const CLOSE_KEYS: ShortcutKeys = {
+  glyphs: ["⌘", "W"],
+  worded: false,
+  aria: "Meta+W",
+  matches: (event) => event.metaKey && event.key === "w",
+};
+
 function draw(element: React.ReactElement): void {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(element));
+  act(() => root.render(createElement(CloseKeysContext, { value: CLOSE_KEYS }, element)));
 }
 
 function button(name: string): HTMLButtonElement {
@@ -353,6 +360,13 @@ test("a dialog given a title and actions is named by its title, and what it hold
   expect(holds(field.current)).toBe(true);
 });
 
+const SAVE_KEYS: ShortcutKeys = {
+  glyphs: ["⌘", "↵"],
+  worded: false,
+  aria: "Meta+Enter",
+  matches: (event) => event.metaKey && event.key === "Enter",
+};
+
 function ChordOwner({
   disabled,
   onSave,
@@ -374,7 +388,7 @@ function ChordOwner({
         tone: DIALOG_TONE.PRIMARY,
         running: "Connecting…",
         disabled,
-        chord: { key: SHORTCUT_KEY.ENTER },
+        keys: SAVE_KEYS,
         onPress: onSave,
       },
     }),
@@ -403,7 +417,15 @@ test("an act given ⌘↵ is pressed by it from anywhere in the dialog, and not 
   draw(createElement(ChordOwner, { disabled: true, onSave: save }));
   key("Enter", { metaKey: true, cancelable: true });
   expect(saves).toBe(0);
-  act(() => roots[0]?.render(createElement(ChordOwner, { disabled: false, onSave: save })));
+  act(() =>
+    roots[0]?.render(
+      createElement(
+        CloseKeysContext,
+        { value: CLOSE_KEYS },
+        createElement(ChordOwner, { disabled: false, onSave: save }),
+      ),
+    ),
+  );
   key("Enter", { metaKey: true, cancelable: true });
   expect(saves).toBe(1);
   key("Enter", { cancelable: true });

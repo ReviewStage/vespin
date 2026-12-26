@@ -1,53 +1,44 @@
 // @vitest-environment jsdom
 
-import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BeforeAfterPlayer } from "./before-after-player.js";
+import { mount } from "../../testing/mount.js";
+import { BeforeAfterPlayer, type ComparedMarks } from "./before-after-player.js";
 import { VIDEO_PLAYER_PLACE } from "./video-player.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const SAMPLE_VIDEO_DATA_URL = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28y";
 
-const BEFORE_MARKS: readonly RecordingMark[] = [
-  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
-  { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open expired invite link" },
-  {
-    kind: RECORDING_MARK_KIND.STEP,
-    timeMs: 1_400,
-    text: "Click Accept invite",
-    note: "This invite has expired",
-  },
-];
+const OPEN_INVITE = { text: "Open invite", timeMs: 0 };
 
-const AFTER_MARKS: readonly RecordingMark[] = [
-  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
-  { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open expired invite link" },
-  {
-    kind: RECORDING_MARK_KIND.STEP,
-    timeMs: 1_200,
-    text: "Click Accept invite",
-    note: "Hunter Park joined Acme",
-  },
-];
-
-const roots: Root[] = [];
-
-function mount(element: React.ReactElement): HTMLDivElement {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return host;
-}
+const MARKS: ComparedMarks = {
+  chapters: [OPEN_INVITE],
+  groups: [
+    {
+      key: "0",
+      chapter: OPEN_INVITE,
+      steps: [
+        {
+          index: 0,
+          text: "Open expired invite link",
+          timeMs: 0,
+          beforeTimeMs: 0,
+          afterTimeMs: 0,
+          before: { kind: "no-note", text: "—" },
+          after: { kind: "no-note", text: "—" },
+        },
+        {
+          index: 1,
+          text: "Click Accept invite",
+          timeMs: 1_200,
+          beforeTimeMs: 1_400,
+          afterTimeMs: 1_200,
+          before: { kind: "note", text: "This invite has expired" },
+          after: { kind: "note", text: "Hunter Park joined Acme" },
+        },
+      ],
+    },
+  ],
+};
 
 describe("BeforeAfterPlayer", () => {
   beforeEach(() => {
@@ -56,8 +47,6 @@ describe("BeforeAfterPlayer", () => {
   });
 
   afterEach(() => {
-    for (const root of roots.splice(0)) act(() => root.unmount());
-    document.body.replaceChildren();
     vi.restoreAllMocks();
   });
 
@@ -69,8 +58,7 @@ describe("BeforeAfterPlayer", () => {
         label: "Invite acceptance flow",
         beforeLabel: "main",
         afterLabel: "this PR",
-        beforeMarks: BEFORE_MARKS,
-        afterMarks: AFTER_MARKS,
+        marks: MARKS,
         place: VIDEO_PLAYER_PLACE.VIEWER,
       }),
     );
@@ -113,8 +101,9 @@ describe("BeforeAfterPlayer", () => {
         beforeDataUrl: SAMPLE_VIDEO_DATA_URL,
         afterDataUrl: SAMPLE_VIDEO_DATA_URL,
         label: "Invite acceptance flow",
-        beforeMarks: BEFORE_MARKS,
-        afterMarks: AFTER_MARKS,
+        beforeLabel: "Before",
+        afterLabel: "After",
+        marks: MARKS,
         place: VIDEO_PLAYER_PLACE.INLINE,
         onExpand,
       }),
@@ -138,6 +127,9 @@ describe("BeforeAfterPlayer", () => {
       beforeDataUrl: SAMPLE_VIDEO_DATA_URL,
       afterDataUrl: SAMPLE_VIDEO_DATA_URL,
       label: "Invite acceptance flow",
+      beforeLabel: "Before",
+      afterLabel: "After",
+      marks: { chapters: [], groups: [] },
     };
 
     const viewer = mount(
@@ -172,8 +164,7 @@ describe("BeforeAfterPlayer", () => {
         label: "Invite acceptance flow",
         beforeLabel: "main",
         afterLabel: "this PR",
-        beforeMarks: BEFORE_MARKS,
-        afterMarks: AFTER_MARKS,
+        marks: MARKS,
         place: VIDEO_PLAYER_PLACE.VIEWER,
       }),
     );

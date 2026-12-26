@@ -122,6 +122,10 @@ export function moreRepliesWords(count: number): string {
   return countWords(count, { one: "more reply", many: "more replies" });
 }
 
+export function earlierMessagesWords(count: number): string {
+  return countWords(count, { one: "earlier message", many: "earlier messages" });
+}
+
 interface FeedStanding {
   readonly key: string;
   readonly activityAt: number;

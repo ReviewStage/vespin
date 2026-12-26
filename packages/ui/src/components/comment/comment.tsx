@@ -1,16 +1,8 @@
-import { createElement, type HTMLAttributes, type ReactNode, type Ref } from "react";
+import type { HTMLAttributes, ReactNode, Ref } from "react";
 import { drawsSomething } from "../../said.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarOutline } from "../avatar/avatar.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { TIME_LOOK, Time } from "../time/time.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
-
-export const COMMENT_ELEMENT = {
-  DIV: "div",
-  LI: "li",
-} as const;
-
-export type CommentElement = (typeof COMMENT_ELEMENT)[keyof typeof COMMENT_ELEMENT];
 
 export interface CommentAuthor {
   readonly name: string;
@@ -44,42 +36,15 @@ const TRAILING =
 
 const BODY = "ui-comment-body col-start-2 row-start-2 min-w-0 text-body";
 
-function Frame({
-  as: Element,
-  ref,
-  children,
-  ...attributes
-}: {
-  as: CommentElement;
-  ref?: Ref<HTMLElement> | undefined;
-  children: ReactNode;
-} & Omit<HTMLAttributes<HTMLElement>, "children" | "className" | "style">): React.JSX.Element {
-  return createElement(Element, { ...attributes, ref, className: FRAME }, children);
-}
-
-function FaceCell({ children }: { children: ReactNode }): React.JSX.Element {
-  return <span className={FACE}>{children}</span>;
-}
-
-function HeadLine({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className={HEAD}>{children}</div>;
-}
-
-function BodyCell({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className={BODY}>{children}</div>;
-}
-
 export function Comment({
   author,
   nameRef,
   said,
   status,
-  at,
-  now,
+  time,
   edited,
   unread,
   trailing,
-  as: Element = COMMENT_ELEMENT.DIV,
   ref,
   children,
   ...attributes
@@ -88,20 +53,18 @@ export function Comment({
   nameRef?: ReactNode;
   said?: string | undefined;
   status?: ReactNode;
-  at?: number | undefined;
-  now?: number | undefined;
+  time?: ReactNode;
   edited?: ReactNode;
   unread?: string | undefined;
   trailing?: ReactNode;
-  as?: CommentElement;
-  ref?: Ref<HTMLElement> | undefined;
+  ref?: Ref<HTMLDivElement> | undefined;
   children?: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, "children" | "className" | "style">): React.JSX.Element {
   const glyph = drawsSomething(author.glyph) ? author.glyph : undefined;
 
   return (
-    <Frame as={Element} ref={ref} {...attributes}>
-      <FaceCell>
+    <div {...attributes} ref={ref} className={FRAME}>
+      <span className={FACE}>
         {author.face ?? (
           <Avatar
             name={author.name}
@@ -114,8 +77,8 @@ export function Comment({
             decorative
           />
         )}
-      </FaceCell>
-      <HeadLine>
+      </span>
+      <div className={HEAD}>
         {said === undefined ? (
           <Text className={NAME} variant={TEXT_VARIANT.LABEL} as={TEXT_ELEMENT.SPAN} truncate>
             {nameRef ?? author.name}
@@ -129,14 +92,14 @@ export function Comment({
           </Text>
         )}
         {status === undefined ? null : <span className={STATUS}>{status}</span>}
-        {at === undefined ? null : (
+        {time === undefined ? null : (
           <Text
             className={TIME}
             variant={TEXT_VARIANT.CAPTION}
             tone={TEXT_TONE.MUTED}
             as={TEXT_ELEMENT.SPAN}
           >
-            <Time at={at} now={now} look={TIME_LOOK.SINCE} />
+            {time}
           </Text>
         )}
         {edited === undefined || edited === null ? null : (
@@ -156,8 +119,8 @@ export function Comment({
           </>
         )}
         {trailing === undefined ? null : <span className={TRAILING}>{trailing}</span>}
-      </HeadLine>
-      {children === undefined ? null : <BodyCell>{children}</BodyCell>}
-    </Frame>
+      </div>
+      {children === undefined ? null : <div className={BODY}>{children}</div>}
+    </div>
   );
 }

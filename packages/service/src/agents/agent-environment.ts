@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   listAgentVariables,
   removeAgentVariable,
@@ -22,11 +23,11 @@ import { visibleManager } from "./manager-members.js";
 
 export const listAgentEnvironment = Effect.fn("web/listAgentEnvironment")(function* (
   ring: KeyRing | undefined,
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const { organizationId } = yield* visibleManager(userId, managerId);
-  const listed = yield* hostedStoreOrUnavailable(listAgentVariables(userId, managerId));
+  const { organizationId } = yield* visibleManager(db, managerId);
+  const listed = yield* hostedStoreOrUnavailable(listAgentVariables(db, managerId));
 
   return {
     variables: listed.map((row) =>
@@ -39,11 +40,11 @@ export const listAgentEnvironment = Effect.fn("web/listAgentEnvironment")(functi
 
 export const saveAgentVariables = Effect.fn("web/saveAgentVariables")(function* (
   ring: KeyRing,
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
   request: AgentVariablesSaveRequest,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const { organizationId } = yield* visibleManager(userId, managerId);
+  const { organizationId } = yield* visibleManager(db, managerId);
 
   const variables = request.variables.map(({ name, value }) => ({
     name,
@@ -57,23 +58,23 @@ export const saveAgentVariables = Effect.fn("web/saveAgentVariables")(function* 
   const now = yield* DateTime.nowAsDate;
 
   const saved = yield* hostedStoreOrUnavailable(
-    setAgentVariables(userId, managerId, variables, request.secret, now),
+    setAgentVariables(db, managerId, variables, request.secret, now),
   );
 
   if (!saved) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  return yield* listAgentEnvironment(ring, userId, managerId);
+  return yield* listAgentEnvironment(ring, db, managerId);
 });
 
 export const deleteAgentVariable = Effect.fn("web/deleteAgentVariable")(function* (
   ring: KeyRing | undefined,
-  userId: string,
+  db: MemberDatabase,
   managerId: string,
   name: string,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  if (!(yield* hostedStoreOrUnavailable(removeAgentVariable(userId, managerId, name)))) {
+  if (!(yield* hostedStoreOrUnavailable(removeAgentVariable(db, managerId, name)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
-  return yield* listAgentEnvironment(ring, userId, managerId);
+  return yield* listAgentEnvironment(ring, db, managerId);
 });

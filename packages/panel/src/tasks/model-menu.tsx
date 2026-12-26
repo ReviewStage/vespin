@@ -31,22 +31,21 @@ import {
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   ErrorState,
   type FootRow,
-  HarnessMark,
   type MenuLastLine,
   type MenuRow,
   type PopoverAlign,
-  type PopoverBounds,
-  type PopoverWidth,
   SearchableMenu,
   Spinner,
 } from "@repo/ui";
 import { unreadShown } from "../failure-report.js";
+import { HarnessMark } from "../harness-mark.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import {
   type AgentModeControl,
@@ -133,8 +132,6 @@ export function settledChoice(
 export function ModelMenu(props: {
   id: string;
   align: PopoverAlign;
-  bounds?: PopoverBounds | undefined;
-  width?: PopoverWidth | undefined;
   models: readonly CatalogModel[] | undefined;
   failed: boolean;
   onRetry: () => void;
@@ -353,13 +350,12 @@ export function ModelMenu(props: {
 
   return (
     <SearchableMenu
+      search={ROW_SEARCH}
       replayUnmasked
       id={props.id}
       label="Model"
       placeholder={MODELS_SEARCH_PROMPT}
       align={props.align}
-      bounds={props.bounds}
-      width={props.width}
       rows={models === undefined ? [] : modelRows(models, chosen, props.grouped === true)}
       value={read?.base}
       note={modelsNote(models, props.failed === true, props.onRetry)}

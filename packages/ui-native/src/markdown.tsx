@@ -1,9 +1,9 @@
+import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/brand/markdown-alert";
 import { CHIP_REACH, type ChipReach, reachedChipName } from "@repo/features/chip-reach";
-import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
-import { readerZone } from "@repo/features/date-mention";
-import { entityWordHeard } from "@repo/features/entity-kind";
+import { CODE_ROW, type CodeRow, type FenceRow, fenceTitle } from "@repo/features/code-fence";
+import { dateDistance, dateWhole, readerZone } from "@repo/features/date-mention";
+import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
 import type { RecordingMark } from "@repo/features/recording-wire";
@@ -36,14 +36,20 @@ import {
 } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
-import { useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
+import {
+  NOTHING_OPENS,
+  useHoldPreview,
+  useLinkHoldMenu,
+  usePullRequestHoldPreview,
+} from "./chip-hold.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
-import { useChipNames } from "./chip-names.js";
+import { type ChipNamed, useChipNames } from "./chip-names.js";
 import { chipStanding } from "./chip-standing-model.js";
 import { type ChipWithin, chipWithin } from "./chip-within-model.js";
 import { closedChipMenu } from "./closed-chip-model.js";
 import { ContextMenu } from "./context-menu.js";
+import { COPY_BAR_PADDING, CopyPress } from "./copy-press.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
 import { type ExcerptRow, excerptGutter, excerptRowHeard } from "./diff-excerpt-model.js";
 import { DraftCard } from "./draft-card.js";
@@ -53,12 +59,19 @@ import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
 import {
   HeldMenu,
   PictureSetProvider,
+  useCopyWords,
   useKeptActs,
   useLeadActs,
   usePicturesView,
   usePictureView,
 } from "./held-menu.js";
 import { inlineChipDrop } from "./inline-chip-model.js";
+import {
+  INLINE_CODE_PAD,
+  INLINE_CODE_PAD_TRIM,
+  INLINE_CODE_SCALE,
+  inlineCodeWords,
+} from "./inline-code-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
 import { linkCardFacts } from "./link-card-model.js";
@@ -86,6 +99,7 @@ import { MediaBox } from "./media-box.js";
 import { MediaCaption } from "./media-caption.js";
 import { MediaFailed } from "./media-failed.js";
 import { COLUMN_BOUNDS, type MediaBounds, type MediaSize, mediaFrame } from "./media-frame.js";
+import { useMinuteWhile } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import {
   LoaderImage,
@@ -95,9 +109,10 @@ import {
   pictureUri,
   usePictureRef,
 } from "./picture-source.js";
-import { Press } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
+import { datePreview } from "./row-preview-model.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
@@ -184,8 +199,21 @@ const styles = StyleSheet.create({
     paddingVertical: SPACE_OFF_GRID.S2_5,
     overflow: "hidden",
   },
-  wellLines: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
-  wellTitle: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingBottom: SPACE.S1 },
+  codeCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS_OFF_GRID.BLOCK,
+    overflow: "hidden",
+  },
+  codeBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: SPACE_OFF_GRID.S2_5,
+    paddingVertical: COPY_BAR_PADDING,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  codeBarTitle: { flex: 1 },
+  codeCardLines: { padding: SPACE_OFF_GRID.S2_5 },
+  codeCardRows: { paddingVertical: SPACE_OFF_GRID.S2_5 },
   rows: { alignSelf: "flex-start", minWidth: "100%" },
   codeRow: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
   excerptRow: { flexDirection: "row", borderLeftWidth: MARK_SIZE.CHANGE_BAR },
@@ -300,24 +328,25 @@ function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
   }
 }
 
-type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & {
-  readonly mark?: ChipMark;
-  readonly reach: ChipReach;
-  readonly within: readonly ChipWithin[];
-};
+type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> &
+  Pick<ChipNamed, "owner" | "heardAfter" | "card"> & {
+    readonly mark?: ChipMark;
+    readonly reach: ChipReach;
+    readonly within: readonly ChipWithin[];
+  };
 
 function useNamedChip(chip: MarkdownChip, standing: LinkStanding | undefined): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
   const named = useChipNames(chip.of, workspace);
-  const { names: known, foundTaskId, mark } = named;
+  const { names: known, foundTaskId, mark, owner, heardAfter, card } = named;
   const reach = named.reach ?? CHIP_REACH.OPEN;
   const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
   const within = reach === CHIP_REACH.OPEN ? chipWithin(chip, known, standing) : [];
 
   const held =
     mark === undefined || reach !== CHIP_REACH.OPEN
-      ? { of, reach, within }
-      : { of, mark, reach, within };
+      ? { of, reach, within, owner, heardAfter, card }
+      : { of, mark, reach, within, owner, heardAfter, card };
 
   const live =
     known === undefined || chip.of === undefined
@@ -338,16 +367,50 @@ function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
   const standing = chipStanding(chip, read);
   const named = useNamedChip(chip, read);
   const closed = named.reach === CHIP_REACH.CLOSED;
-  const onPress = closed ? undefined : open(chip.target, drawing);
-  const name = standing?.name ?? named.name;
-  const menu = useChipMenu(chip.target, onPress, named.within, drawing);
+  const opens = named.card?.open;
 
-  const preview = usePullRequestHoldPreview({
+  const onPress = closed
+    ? undefined
+    : opens === undefined
+      ? open(chip.target, drawing)
+      : () => opens.onPress(drawing.openLink);
+
+  const name = standing?.name ?? named.name;
+  const linkMenu = useChipMenu(chip.target, onPress, named.within, drawing);
+
+  const menu =
+    opens === undefined || onPress === undefined
+      ? linkMenu
+      : [
+          [
+            {
+              label: opens.label,
+              symbol: opens.symbol,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress,
+            },
+          ],
+        ];
+
+  const date = chip.of?.kind === ENTITY_KIND.DATE ? chip.of : undefined;
+  const now = useMinuteWhile(date !== undefined);
+  const zone = readerZone();
+
+  const cardPreview = useHoldPreview(
+    date === undefined
+      ? named.card?.preview(name)
+      : datePreview({ whole: dateWhole(date, zone), distance: dateDistance(date, now, zone) }),
+    onPress ?? NOTHING_OPENS,
+  );
+
+  const pullRequestPreview = usePullRequestHoldPreview({
     page: chip.github,
     written: chip.written,
     standing: read,
     onOpen: onPress,
   });
+
+  const preview = pullRequestPreview ?? cardPreview;
 
   const mark =
     standing === undefined && named.of !== undefined && !closed
@@ -357,7 +420,8 @@ function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
   return {
     name,
     read,
-    heard: standing?.heard ?? named.heard,
+    heard: `${standing?.heard ?? named.heard}${named.heardAfter ?? ""}`,
+    owner: named.owner,
     closed,
     onPress,
     menuKey: chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href,
@@ -388,7 +452,7 @@ function MentionChip({
   readonly drawing: Drawing;
 }) {
   const { colors, fontScale, onNamed } = drawing;
-  const { name, heard, closed, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
+  const { name, heard, owner, closed, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
   const size = ROLE_SIZE.ROW_LINE;
   const markSize = size * fontScale;
 
@@ -411,6 +475,9 @@ function MentionChip({
           ]}
         >
           {lead(markSize)}
+          {owner === undefined ? null : (
+            <ChipMarkView mark={owner} size={markSize} colors={colors} />
+          )}
           <Text
             numberOfLines={1}
             style={{
@@ -581,20 +648,28 @@ function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing
 
     case MARKDOWN_RUN.CODE: {
       const look = markedLook(run.marked, drawing);
+      const size = drawing.lineSize * INLINE_CODE_SCALE;
+
+      const pad: TextStyle = {
+        letterSpacing: -size * INLINE_CODE_PAD_TRIM * drawing.fontScale,
+        textDecorationLine: "none",
+      };
 
       return (
         <Text
           style={[
             {
               fontFamily: MONOSPACE_FONT,
-              fontSize: ROLE_SIZE.ROW_LINE,
+              fontSize: size,
               backgroundColor: colors.FILL_STRONG,
             },
             look.style,
           ]}
           onPress={look.onPress}
         >
-          {run.text}
+          <Text style={pad}>{INLINE_CODE_PAD}</Text>
+          {inlineCodeWords(run.text)}
+          <Text style={pad}>{INLINE_CODE_PAD}</Text>
         </Text>
       );
     }
@@ -1191,35 +1266,44 @@ function gutterTint(kind: CodeRow, colors: BrandColors): string | undefined {
   return kind === CODE_ROW.REMOVED ? `${colors.DANGER}${GUTTER_TINT_ALPHA}` : undefined;
 }
 
+const COPY_CODE = "code";
+
 function CodeView({
   text,
-  title,
+  copied = text,
+  title = fenceTitle(""),
   rows,
   drawing,
 }: {
   readonly text: string;
+  readonly copied?: string | undefined;
   readonly title?: string | undefined;
   readonly rows?: readonly FenceRow[] | undefined;
   readonly drawing: Drawing;
 }) {
   const { colors } = drawing;
+  const copyWords = useCopyWords();
+  const edge = { borderColor: colors.CHIP_EDGE };
   const face = { fontFamily: MONOSPACE_FONT, fontSize: ROLE_SIZE.TIME, color: colors.TEXT };
 
   return (
-    <View style={[styles.well, { backgroundColor: colors.WELL }]}>
-      {title === undefined ? null : (
-        <Text style={[styles.wellTitle, { fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }]}>
+    <OwnPresses style={[styles.codeCard, edge, { backgroundColor: colors.WELL }]}>
+      <View style={[styles.codeBar, edge]}>
+        <Text style={[styles.codeBarTitle, { fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }]}>
           {title}
         </Text>
-      )}
+        {copyWords === undefined ? null : (
+          <CopyPress what={COPY_CODE} onCopy={(onCopied) => copyWords(copied, onCopied)} />
+        )}
+      </View>
       {rows === undefined ? (
-        <SidewaysScroll ground={colors.WELL} lines={styles.wellLines}>
+        <SidewaysScroll ground={colors.WELL} lines={styles.codeCardLines}>
           <Text selectable style={face}>
             {text}
           </Text>
         </SidewaysScroll>
       ) : (
-        <SidewaysScroll ground={colors.WELL}>
+        <SidewaysScroll ground={colors.WELL} lines={styles.codeCardRows}>
           <View style={styles.rows}>
             {rows.map((row, at) => (
               <Text
@@ -1233,7 +1317,7 @@ function CodeView({
           </View>
         </SidewaysScroll>
       )}
-    </View>
+    </OwnPresses>
   );
 }
 
@@ -1463,6 +1547,7 @@ function PictureBlock({
     <Video
       source={video.source}
       label={label}
+      caption={caption}
       marks={video.marks}
       onOpenElsewhere={video.onOpenElsewhere}
       onRetry={video.onRetry}
@@ -1620,7 +1705,15 @@ function BlockView({
     case MARKDOWN_BLOCK.TABLE:
       return <RecycledTableView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:
-      return <CodeView text={block.text} title={block.title} rows={block.rows} drawing={drawing} />;
+      return (
+        <CodeView
+          text={block.text}
+          copied={block.copied}
+          title={block.title}
+          rows={block.rows}
+          drawing={drawing}
+        />
+      );
     case MARKDOWN_BLOCK.DIAGRAM:
       return (
         <DiagramBlock
@@ -1637,7 +1730,11 @@ function BlockView({
         />
       );
     case MARKDOWN_BLOCK.DRAFT:
-      return <DraftCard draft={block.draft} onOpenLink={drawing.openLink} />;
+      return (
+        <OwnPresses>
+          <DraftCard draft={block.draft} onOpenLink={drawing.openLink} />
+        </OwnPresses>
+      );
     case MARKDOWN_BLOCK.RULE:
       return (
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.CHIP_EDGE }} />

@@ -12,15 +12,10 @@ import {
 } from "../harness/claude-code-adapter.js";
 import type { PermissionAsk, Step, StopReport } from "./recorded-stream.js";
 
-type EffortSetting = Parameters<ClaudeCodeSession["applyFlagSettings"]>[0]["effortLevel"];
-
 interface CliRecord {
   options: Options | undefined;
   readonly prompts: SDKUserMessage[];
   interrupts: number;
-  readonly models: (string | undefined)[];
-  readonly efforts: EffortSetting[];
-  readonly fastModes: (boolean | null | undefined)[];
   readonly permissions: (PermissionResult | null)[];
   closed: boolean;
 }
@@ -45,9 +40,6 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
     options: undefined,
     prompts: [],
     interrupts: 0,
-    models: [],
-    efforts: [],
-    fastModes: [],
     permissions: [],
     closed: false,
   };
@@ -159,18 +151,8 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
 
         return answer();
       },
-      setModel: (model) => {
-        record.models.push(model);
-
-        return answer();
-      },
-      applyFlagSettings: (settings) => {
-        if ("effortLevel" in settings) record.efforts.push(settings.effortLevel);
-
-        if ("fastMode" in settings) record.fastModes.push(settings.fastMode);
-
-        return answer();
-      },
+      setModel: answer,
+      applyFlagSettings: answer,
       close: () => {
         record.closed = true;
         Deferred.doneUnsafe(closing, Exit.void);

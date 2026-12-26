@@ -1,4 +1,3 @@
-import { type Baseline, readBaseline } from "./baseline.ts";
 import { UI_PACKAGE } from "./repository-path.ts";
 
 export const BUSY_BUTTONS: ReadonlySet<string> = new Set([
@@ -16,7 +15,6 @@ export const BUSY_PROP = "busy";
 export const ACT_CALLS: ReadonlySet<string> = new Set([
   "pressAct",
   "askAct",
-  "askActResult",
   "press",
   "act",
   "updateSetting",
@@ -31,5 +29,3 @@ const UI_MODULE = /^@repo\/ui(?:\/|$)/u;
 export function isUiModule(specifier: string, file: string): boolean {
   return UI_MODULE.test(specifier) || (file.startsWith(UI_PACKAGE) && specifier.startsWith("."));
 }
-
-export const BUSY_BASELINE: Baseline = readBaseline("busy-baseline.json");

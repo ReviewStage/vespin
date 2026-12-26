@@ -97,6 +97,7 @@ import type { AutomationProposal } from "@repo/features/setup-proposal-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
 import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/trigger-catalog";
 import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAgentDefault, selectWorkspaces } from "@repo/host/app-state-reads";
@@ -593,45 +594,23 @@ function choiceLead(choice: TriggerChoice) {
 
 function SlackSections({
   draft,
-  slackBot,
-  workspace,
   problems,
   onDraft,
 }: {
   readonly draft: AutomationDraft;
-  readonly slackBot: boolean | undefined;
-  readonly workspace: Workspace;
   readonly problems: DraftProblems;
   readonly onDraft: (patch: Partial<AutomationDraft>) => void;
 }) {
   const channels = integrationFiltersOf(draft.integrationTrigger).channel;
 
   return (
-    <>
-      {slackBot !== false ? null : (
-        <ListSection title={SLACK_WORDS.NOT_CONNECTED} footer={SLACK_WORDS.NOT_CONNECTED_DETAIL}>
-          <PushRow
-            label={SLACK_WORDS.OPEN_SETTINGS}
-            goes={PUSH_ROW_GOES.OUT}
-            onPress={() =>
-              openInSafari(
-                linkOf(
-                  { kind: LINK_DESTINATION.SETTINGS, page: SETTINGS_PAGE.WORKSPACE },
-                  workspace.slug ?? workspace.id,
-                ),
-              )
-            }
-          />
-        </ListSection>
-      )}
-      <FilterSection
-        title={SLACK_WORDS.CHANNELS}
-        detail={SLACK_WORDS.CHANNELS_DETAIL}
-        values={channels ?? []}
-        problem={filterAdmitted(channels) ? undefined : problems[DRAFT_FIELD.FILTERS]}
-        onValues={(channel) => onDraft(withIntegrationFilters(draft, { channel }))}
-      />
-    </>
+    <FilterSection
+      title={SLACK_WORDS.CHANNELS}
+      detail={SLACK_WORDS.CHANNELS_DETAIL}
+      values={channels ?? []}
+      problem={filterAdmitted(channels) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+      onValues={(channel) => onDraft(withIntegrationFilters(draft, { channel }))}
+    />
   );
 }
 
@@ -858,6 +837,7 @@ function EditorForm({
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const write = useWrite();
 
+  const [slackRefusal, setSlackRefusal] = useState<string | undefined>(undefined);
   const sentAtOnce = useRef(false);
 
   const [defaults] = useState<DraftDefaults>(() => ({
@@ -1008,6 +988,22 @@ function EditorForm({
   const linear = choice === TRIGGER_CHOICE.LINEAR;
   const events = slack ? SLACK_EVENTS : linear ? LINEAR_EVENTS : SENTRY_EVENTS;
 
+  const connectsSlack = slackBot === false && managesWorkspace(workspace);
+
+  const slackProblem =
+    !slack || slackBot !== false
+      ? undefined
+      : connectsSlack
+        ? (slackRefusal ?? SLACK_WORDS.NOT_CONNECTED)
+        : SLACK_WORDS.ASK_TO_CONNECT;
+
+  const connectSlack = () => {
+    setSlackRefusal(undefined);
+    void write(() => acts[ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]({ workspaceId: workspace.id }), {
+      inPlace: setSlackRefusal,
+    });
+  };
+
   const webhook = draft.triggerKind === AUTOMATION_TRIGGER.WEBHOOK;
   const github = draft.triggerKind === AUTOMATION_TRIGGER.GITHUB;
 
@@ -1108,6 +1104,7 @@ function EditorForm({
             title={AUTOMATION_EDITOR_SECTION.TRIGGER}
             footer={
               scheduleProblem ??
+              slackProblem ??
               (scheduled
                 ? nextRunsText(draft, new Date(now))
                 : github
@@ -1118,7 +1115,16 @@ function EditorForm({
                       : WEBHOOK_WORDS.SAVE_FIRST
                     : events.find((each) => each.value === draft.integrationTrigger.event)?.detail)
             }
-            footerTone={footerToneOf(scheduleProblem)}
+            footerTone={
+              scheduleProblem === undefined && slackProblem !== undefined
+                ? FOOTER_TONE.DANGER
+                : footerToneOf(scheduleProblem)
+            }
+            footerAct={
+              slack && connectsSlack
+                ? { label: SLACK_WORDS.CONNECT, heard: "Connect Slack", onPress: connectSlack }
+                : undefined
+            }
           >
             {triggers.length > 1 ? (
               <MenuPickRow
@@ -1127,12 +1133,19 @@ function EditorForm({
                   id: trigger.value,
                   label: trigger.label,
                   ...choiceLead(trigger.value),
+                  act:
+                    trigger.value === TRIGGER_CHOICE.SLACK && connectsSlack
+                      ? SLACK_WORDS.CONNECT
+                      : undefined,
                 }))}
                 picked={choice}
                 onPick={(id) => {
                   const picked = triggers.find((trigger) => trigger.value === id)?.value;
 
-                  if (picked !== undefined) edit(withTriggerChoice(draft, picked));
+                  if (picked === undefined) return;
+
+                  if (picked === TRIGGER_CHOICE.SLACK && connectsSlack) connectSlack();
+                  edit(withTriggerChoice(draft, picked));
                 }}
               />
             ) : null}
@@ -1165,13 +1178,7 @@ function EditorForm({
             )}
           </ListSection>
           {slack ? (
-            <SlackSections
-              draft={draft}
-              slackBot={slackBot}
-              workspace={workspace}
-              problems={shown}
-              onDraft={edit}
-            />
+            <SlackSections draft={draft} problems={shown} onDraft={edit} />
           ) : integration && !linear ? (
             <SentrySections
               draft={draft}

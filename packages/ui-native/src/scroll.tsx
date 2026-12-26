@@ -1,7 +1,7 @@
 import { ScrollView } from "@expo/ui/swift-ui";
 import type { ModifierConfig } from "@expo/ui/swift-ui/modifiers";
 import { createContext, type ReactNode, useContext } from "react";
-import { stackScrollEdge } from "./interactions.js";
+import { softTopEdge, stackScrollEdge } from "./interactions.js";
 
 export const SCROLL_BAR = {
   FOLLOWS: "follows",
@@ -33,8 +33,8 @@ export function Scroll({
     <ScrollView
       modifiers={
         bar === SCROLL_BAR.FOLLOWS
-          ? [...modifiers, stackScrollEdge({ inline: true })]
-          : [...modifiers]
+          ? [...modifiers, softTopEdge(), stackScrollEdge({ inline: true })]
+          : [...modifiers, softTopEdge()]
       }
     >
       {children}
