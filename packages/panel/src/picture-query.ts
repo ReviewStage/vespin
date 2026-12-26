@@ -56,9 +56,7 @@ export function heldUploadNow(owner: string, id: string): UploadedAttachment | u
   return heldUploads.get(owner)?.get(id);
 }
 
-export function forgetPictures(client: QueryClient): Promise<void> {
+export function forgetHeldUploads(): void {
   heldUploads.clear();
   forgetUploadPreviews();
-
-  return client.resetQueries({ queryKey: [QUERY_ROOT.PICTURE] });
 }
