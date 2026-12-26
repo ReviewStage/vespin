@@ -140,7 +140,8 @@ const webReplay = lazySessionReplay();
 
 export const captureWebEvent = webReplay.capture;
 
-function browserCommandKey(browser: SystemNaming = navigator): CommandKey {
+function browserCommandKey(): CommandKey {
+  const browser: SystemNaming = navigator;
   const system = browser.userAgentData?.platform ?? browser.platform;
 
   return /^(?:mac|iphone|ipad|ipod)/iu.test(system) ? COMMAND_KEY.META : COMMAND_KEY.CONTROL;
@@ -152,10 +153,10 @@ export function webPlatform(
     "recordSurfaceEvent" | "unsavedWork" | "unsavedDescriptionWords" | "askForNotifications"
   >,
   linkPlatform: LinkPlatform = browserLinkPlatform(),
-  commandKey: CommandKey = browserCommandKey(),
 ): AppPlatform {
-  const platform: AppPlatform = {
-    commandKey,
+  return {
+    ...shell,
+    commandKey: browserCommandKey(),
     browserTab: true,
     copyText,
     copyImage: copyPng,
@@ -166,7 +167,6 @@ export function webPlatform(
     assetBase: () => new URL(PANEL_ASSET_BASE, location.origin).href,
     onMenuCommand: () => ignore,
     onSwipeCommand: () => ignore,
-    recordSurfaceEvent: shell.recordSurfaceEvent,
     openGitHub: openGitHubTab,
     openWeb: openLink,
     openInTab: openAppLinkInTab,
@@ -177,14 +177,4 @@ export function webPlatform(
     ...(linkPlatform === LINK_PLATFORM.MAC ? { macAppLink } : undefined),
     ...(linkPlatform === LINK_PLATFORM.IOS ? { iosAppLink } : undefined),
   };
-
-  if (shell.unsavedWork !== undefined) platform.unsavedWork = shell.unsavedWork;
-
-  if (shell.unsavedDescriptionWords !== undefined)
-    platform.unsavedDescriptionWords = shell.unsavedDescriptionWords;
-
-  if (shell.askForNotifications !== undefined)
-    platform.askForNotifications = shell.askForNotifications;
-
-  return platform;
 }

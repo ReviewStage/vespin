@@ -22,8 +22,8 @@ export const NOTARY_SUBMISSION_STATUS = {
   REJECTED: "Rejected",
 };
 
-export const NOTARY_POLL_INTERVAL_MS = 30_000;
-export const NOTARY_POLL_TIMEOUT_MS = 20 * 60_000;
+const NOTARY_POLL_INTERVAL_MS = 30_000;
+const NOTARY_POLL_TIMEOUT_MS = 20 * 60_000;
 
 export function installerVolumeName(appName) {
   return `${appName} Installer`;
@@ -114,13 +114,8 @@ export function notaryLogArguments(submissionId, credentials) {
   return ["notarytool", "log", submissionId, ...notaryCredentialArguments(credentials)];
 }
 
-export async function awaitNotarizationDecision({
-  readStatus,
-  wait,
-  intervalMs = NOTARY_POLL_INTERVAL_MS,
-  timeoutMs = NOTARY_POLL_TIMEOUT_MS,
-}) {
-  for (let waited = 0; ; waited += intervalMs) {
+export async function awaitNotarizationDecision({ readStatus, wait }) {
+  for (let waited = 0; ; waited += NOTARY_POLL_INTERVAL_MS) {
     const status = readStatus();
 
     if (status === NOTARY_SUBMISSION_STATUS.ACCEPTED) {
@@ -134,31 +129,16 @@ export async function awaitNotarizationDecision({
       throw new Error(`Notarization failed with status: ${status}`);
     }
 
-    if (waited + intervalMs >= timeoutMs) {
+    if (waited + NOTARY_POLL_INTERVAL_MS >= NOTARY_POLL_TIMEOUT_MS) {
       throw new Error(
-        `Apple did not finish notarization within ${timeoutMs / 60_000} minutes; last status: ${status ?? "unknown"}`,
+        `Apple did not finish notarization within ${NOTARY_POLL_TIMEOUT_MS / 60_000} minutes; last status: ${status ?? "unknown"}`,
       );
     }
 
-    await wait(intervalMs);
+    await wait(NOTARY_POLL_INTERVAL_MS);
   }
 }
 
 export function stapleArguments(artifactPath) {
   return ["stapler", "staple", artifactPath];
-}
-
-export const STAPLE_ATTEMPTS = 6;
-export const STAPLE_RETRY_INTERVAL_MS = 30_000;
-
-export async function stapleWithRetry({ staple, wait, attempts, intervalMs }) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return staple();
-    } catch (error) {
-      if (attempt >= attempts) throw error;
-      process.stderr.write(`staple attempt ${attempt} of ${attempts} failed; retrying\n`);
-      await wait(intervalMs);
-    }
-  }
 }
