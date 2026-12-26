@@ -116,7 +116,7 @@ test("nothing on the envelope survives except what the allowlist names", () => {
   ).toEqual({ name: PRODUCT_EVENT.ACCOUNT_SIGN_IN, at: AT, properties: {} });
 });
 
-test("an experiment's switch is counted by its key, on or off, and whose choice it was, an older build's as the account's, and by nothing it does not list", () => {
+test("an experiment's switch is counted by its key, on or off, and whose choice it was, and by nothing it does not list", () => {
   const toggled = {
     [PRODUCT_EVENT_PROPERTY.EXPERIMENT]: PRODUCT_EXPERIMENT.QUIET_TASK_NUDGES,
     [PRODUCT_EVENT_PROPERTY.SETTING_VALUE]: PRODUCT_SETTING_VALUE.ON,
@@ -131,22 +131,15 @@ test("an experiment's switch is counted by its key, on or off, and whose choice 
     productEventFromWire({ name: PRODUCT_EVENT.EXPERIMENT_TOGGLE, at: AT, properties: workspace }),
     { name: PRODUCT_EVENT.EXPERIMENT_TOGGLE, at: AT, properties: workspace },
   );
-  assert.deepEqual(
+  assert.equal(
     productEventFromWire({ name: PRODUCT_EVENT.EXPERIMENT_TOGGLE, at: AT, properties: toggled }),
-    {
-      name: PRODUCT_EVENT.EXPERIMENT_TOGGLE,
-      at: AT,
-      properties: {
-        ...toggled,
-        [PRODUCT_EVENT_PROPERTY.EXPERIMENT_SCOPE]: PRODUCT_EXPERIMENT_SCOPE.ACCOUNT,
-      },
-    },
+    undefined,
   );
   assert.equal(
     productEventFromWire({
       name: PRODUCT_EVENT.EXPERIMENT_TOGGLE,
       at: AT,
-      properties: { ...toggled, [PRODUCT_EVENT_PROPERTY.EXPERIMENT]: "a feature nobody listed" },
+      properties: { ...workspace, [PRODUCT_EVENT_PROPERTY.EXPERIMENT]: "browser" },
     }),
     undefined,
   );

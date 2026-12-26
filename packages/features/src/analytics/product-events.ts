@@ -1,6 +1,6 @@
 import { isRecord, type UnparsedWireValue, type WireRecord } from "@repo/wire";
 import { APP_PANEL_TAB, APP_SETTING_ID, type AppPanelTab } from "@repo/wire/app-settings";
-import { Effect, Option, Record, Schema, SchemaGetter } from "effect";
+import { Option, Record, Schema, SchemaGetter } from "effect";
 import { readHostVersion } from "../host-wire.js";
 import type { MentionOfferKind } from "../mention-offer.js";
 import { MIRROR_FAILURE, MIRROR_STEP } from "../mirror-steps.js";
@@ -993,9 +993,7 @@ const loadMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LOAD_MS));
 
 const lagMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LAG_MS));
 
-const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE)).pipe(
-  Schema.withDecodingDefault(Effect.succeed(PRODUCT_EXPERIMENT_SCOPE.ACCOUNT)),
-);
+const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE));
 
 const BUILD_NUMBER_PATTERN = /^[1-9][0-9]{0,5}$/;
 
@@ -1399,26 +1397,6 @@ export const PRODUCT_EVENT_BATCH_LIMIT = 50;
 
 export const PRODUCT_EVENT_MAXIMUM_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-const RETIRED_PRODUCT_EVENT = {
-  PROVIDER_CONNECT: "provider:connect",
-  PROVIDER_DISCONNECT: "provider:disconnect",
-  CALENDAR_CONNECT: "calendar:connect",
-  CALENDAR_DISCONNECT: "calendar:disconnect",
-  SESSION_OBSERVE: "session:observe",
-  SESSION_ACTION_SEND: "session:action_send",
-  PANEL_OPEN: "panel:open",
-  INTRODUCTION_COMPLETE: "introduction:complete",
-  VOICE_ANNOUNCEMENT_SPEAK: "voice:announcement_speak",
-  VOICE_FIRST_ANNOUNCEMENT: "voice:first_announcement",
-  CONVERSATION_RATED: "conversation:rated",
-  VOICE_CALL_START: "voice:call_start",
-  VOICE_EXCHANGE: "voice:exchange",
-} as const;
-
-const isRetiredProductEvent = Schema.is(
-  Schema.Struct({ name: Schema.Literals(Object.values(RETIRED_PRODUCT_EVENT)) }),
-);
-
 function hasOptionalProperties(
   name: ProductEventName,
 ): name is keyof typeof PRODUCT_EVENT_OPTIONAL_PROPERTIES {
@@ -1495,9 +1473,7 @@ const decodeProductEvents = Schema.decodeUnknownOption(Schema.Array(productEvent
 
 export function productEventBatchFromWire(value: UnparsedWireValue): ProductEventBatch | undefined {
   return decodeProductEventBatch(value).pipe(
-    Option.flatMap(({ events }) =>
-      decodeProductEvents(events.filter((event) => !isRetiredProductEvent(event))),
-    ),
+    Option.flatMap(({ events }) => decodeProductEvents(events)),
     Option.getOrUndefined,
   );
 }
