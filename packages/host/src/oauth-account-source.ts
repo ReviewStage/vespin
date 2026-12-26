@@ -104,7 +104,7 @@ const openOAuthSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 
   const readStoredAccount = (): Effect.Effect<StoredAccount | undefined> =>
-    store.readAccount().pipe(Effect.orElseSucceed(() => undefined));
+    Effect.orDie(store.readAccount());
 
   const token: AccountToken = {
     readAccessToken: () =>
