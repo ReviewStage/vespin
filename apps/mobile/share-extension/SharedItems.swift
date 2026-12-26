@@ -20,14 +20,15 @@ enum SharedItems {
       if title == nil, let named = item.attributedTitle?.string, !named.isEmpty { title = named }
       for provider in item.attachments ?? [] {
         if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-          let url = await load(URL.self, from: provider, as: .url), !url.isFileURL
+          let url = await load(NSURL.self, from: provider, as: .url) as URL?, !url.isFileURL
         {
           links.append(url.absoluteString)
         }
         if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-          let text = await load(String.self, from: provider, as: .plainText)
+          !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+          let text = await load(NSString.self, from: provider, as: .plainText)
         {
-          texts.append(text)
+          texts.append(text as String)
         }
       }
     }
@@ -118,12 +119,19 @@ enum SharedItems {
     }
   }
 
-  private static func load<Value>(_: Value.Type, from provider: NSItemProvider, as type: UTType) async
-    -> Value?
-  {
-    await withCheckedContinuation { continuation in
+  private static func load<Value: NSItemProviderReading>(
+    _: Value.Type, from provider: NSItemProvider, as type: UTType
+  ) async -> Value? {
+    let item: Value? = await withCheckedContinuation { continuation in
       provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, _ in
         continuation.resume(returning: item as? Value)
+      }
+    }
+    if let item { return item }
+    guard provider.canLoadObject(ofClass: Value.self) else { return nil }
+    return await withCheckedContinuation { continuation in
+      _ = provider.loadObject(ofClass: Value.self) { object, _ in
+        continuation.resume(returning: object as? Value)
       }
     }
   }

@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
-import { sendShare, shareKeptNote } from "./ios-share-extension.js";
+import { sendShare, sharedField, shareKeptNote } from "./ios-share-extension.js";
 import { type ShareSend, shareSendKeys, shareSendOf } from "./ios-share-send.js";
 import {
   managerSuggestionDonationOf,
@@ -62,6 +62,19 @@ function sendTo(to: string, thread?: string): ShareSend {
 
   return send;
 }
+
+it("a picture shared with words fills the field with both, and one shared alone adds no words", () => {
+  const picture = { links: [], title: undefined, pictures: ["file:///shared-pictures/one.jpg"] };
+  const alone = sharedField({ ...picture, texts: [] });
+  const both = sharedField({ ...picture, texts: ["Is this the bug?", "Is this the bug?"] });
+
+  expect(alone.words).not.toContain("one.jpg");
+  expect(both).toEqual({
+    words: `Is this the bug?\n\n${alone.words}`,
+    pictures: alone.pictures,
+  });
+  expect(both.pictures).toHaveLength(1);
+});
 
 it.effect("a share the service took went, and one it refused did not", () =>
   Effect.gen(function* () {
