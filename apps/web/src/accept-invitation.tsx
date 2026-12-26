@@ -8,7 +8,6 @@ import {
   type WorkspaceInvitation,
 } from "@repo/features/workspace-invitation-wire";
 import { AuthMark, AuthWorkspaceMark } from "@repo/panel/auth-page/auth-mark";
-import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/panel/auth-page/social-sign-in";
 import { QUERY_ROOT } from "@repo/panel/query-keys";
 import { AuthPage, BUTTON_VARIANT, Button, ButtonLink } from "@repo/ui";
 import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-query";
@@ -19,12 +18,11 @@ import { captureSiteEvent, INVITATION_WAY, SITE_EVENT, startSiteAnalytics } from
 import { browserLinkPlatform } from "./link-platform";
 import { OPEN_APP } from "./open-app";
 import { SiteDownload, WEB_APP_URL } from "./SiteChrome";
-import { useSocialSignIn } from "./sign-in-choices";
+import { SignInCard } from "./sign-in-choices";
 import { browserClient } from "./web-browser-client";
 import "./styles.css";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { INVITED_ROLE_WORDS } from "@repo/features/workspace-settings-words";
-import { UNREPORTED } from "@repo/ui/reported-failure";
 import { mountPrerenderedPage } from "./mount-page";
 
 const authClient = createAuthClient({ plugins: [organizationClient()] });
@@ -339,21 +337,6 @@ function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
   );
 }
 
-function SignInCard({ title, body }: { title: string; body: string }): React.JSX.Element {
-  const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient);
-
-  return (
-    <SocialSignInCard
-      title={title}
-      description={body}
-      lastUsed={lastUsed}
-      pending={pending}
-      error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
-      onPress={begin}
-    />
-  );
-}
-
 function AcceptInvitation(): React.JSX.Element {
   const [query] = useState(() => invitationAcceptQuery(window.location.search));
   const [platform] = useState(browserLinkPlatform);
@@ -379,7 +362,7 @@ function AcceptInvitation(): React.JSX.Element {
   };
 
   if (view.kind === VIEW.SIGN_IN) {
-    return <SignInCard title={view.title} body={view.body} />;
+    return <SignInCard client={authClient} title={view.title} body={view.body} />;
   }
 
   return (

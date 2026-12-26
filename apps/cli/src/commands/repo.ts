@@ -5,12 +5,20 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   TASK_FILE_REFUSAL,
   TASK_SKILLS_INSTALLED,
-  TASK_TREE_ENTRY,
   type TaskFileRefusal,
 } from "@repo/features/task-wire";
 import { Effect, Option } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
-import { FILE_REFUSAL_WORDS, fileRefused } from "../file-refusal.js";
+import { Argument, Command } from "effect/cli";
+import {
+  commitFlag,
+  FILE_REFUSAL_WORDS,
+  fileAnswer,
+  filePathArgument,
+  fileRefused,
+  folderAnswer,
+  folderPathArgument,
+  recursiveFlag,
+} from "../file-refusal.js";
 import { answer, CommandFailed, columns, note } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
@@ -130,15 +138,8 @@ const catCommand = Command.make(
   "cat",
   {
     repository: repositoryArgument,
-    path: Argument.String("path").pipe(
-      Argument.withDescription("The file's path from the repository's root"),
-    ),
-    commit: Flag.String("commit").pipe(
-      Flag.withDescription(
-        "Read at this commit, by its full SHA, rather than the default branch's head",
-      ),
-      Flag.optional,
-    ),
+    path: filePathArgument,
+    commit: commitFlag,
   },
   ({ repository, path, commit }) =>
     Effect.gen(function* () {
@@ -155,14 +156,7 @@ const catCommand = Command.make(
         ...(Option.isSome(commit) ? { ref: commit.value } : undefined),
       });
 
-      if ("refusal" in read) return yield* fileRefused(read, REPOSITORY_REFUSAL_WORDS);
-
-      if (!("text" in read))
-        return yield* fileRefused(
-          { refusal: TASK_FILE_REFUSAL.NOT_TEXT },
-          REPOSITORY_REFUSAL_WORDS,
-        );
-      yield* answer({ json: read.text, lines: [read.text.text], ids: [read.text.path] });
+      yield* fileAnswer(read, REPOSITORY_REFUSAL_WORDS);
     }),
 ).pipe(
   Command.withDescription(
@@ -184,17 +178,8 @@ const lsCommand = Command.make(
   "ls",
   {
     repository: repositoryArgument,
-    path: Argument.String("path").pipe(
-      Argument.withDescription(
-        "The folder's path from the repository's root; the root where left out",
-      ),
-      Argument.optional,
-    ),
-    recursive: Flag.Boolean("recursive").pipe(
-      Flag.withAlias("r"),
-      Flag.withDefault(false),
-      Flag.withDescription("List everything under the folder, each by its path from it"),
-    ),
+    path: folderPathArgument,
+    recursive: recursiveFlag,
   },
   ({ repository, path, recursive }) =>
     Effect.gen(function* () {
@@ -208,15 +193,7 @@ const lsCommand = Command.make(
         ...(recursive ? { recursive: GITHUB_REPOSITORY_TREE_RECURSIVE } : undefined),
       });
 
-      if ("refusal" in listed) return yield* fileRefused(listed, REPOSITORY_REFUSAL_WORDS);
-      const { folder } = listed;
-
-      const names = folder.entries.map((entry) =>
-        entry.kind === TASK_TREE_ENTRY.FOLDER ? `${entry.name}/` : entry.name,
-      );
-
-      if (folder.truncated) yield* note("The folder holds more entries than one listing carries.");
-      yield* answer({ json: folder, lines: names, ids: names });
+      yield* folderAnswer(listed, REPOSITORY_REFUSAL_WORDS);
     }),
 ).pipe(
   Command.withDescription(

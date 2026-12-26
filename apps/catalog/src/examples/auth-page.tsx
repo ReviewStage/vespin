@@ -22,6 +22,7 @@ import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { addedChips } from "./added-chips";
 
 const OPEN_APP = { label: `Open ${PRODUCT_NAME}`, href: "#" } as const;
 
@@ -118,18 +119,7 @@ function TeamFields(): React.JSX.Element {
             placeholder="name@example.com"
             onAdd={(words) => {
               const named = new Set(inviteesOf(words).map((one) => one.email.toLowerCase()));
-              setChips((now) => [
-                ...now,
-                ...inviteesOf(words)
-                  .filter((one) => !now.some((chip) => chip.id === one.email.toLowerCase()))
-                  .map((one) => ({
-                    id: one.email.toLowerCase(),
-                    words: one.name ?? one.email,
-                    typed: one.typed,
-                    state: one.invitable ? EMAIL_CHIP_STATE.DRAFT : EMAIL_CHIP_STATE.BAD,
-                    reason: one.invitable ? undefined : "Not an email address",
-                  })),
-              ]);
+              setChips((now) => addedChips(now, words));
 
               return chips.flatMap((chip) => (named.has(chip.id) ? [chip.id] : []));
             }}

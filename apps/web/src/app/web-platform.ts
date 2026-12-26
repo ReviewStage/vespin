@@ -37,14 +37,14 @@ export function copyText(words: string): Promise<void> {
   return navigator.clipboard.writeText(words);
 }
 
+async function pngBlob(png: Promise<string>): Promise<Blob> {
+  const bytes = Uint8Array.from(atob(await png), (each) => each.charCodeAt(0));
+
+  return new Blob([bytes], { type: "image/png" });
+}
+
 export function copyPng(png: Promise<string>): Promise<void> {
-  const blob = png.then((base64) => {
-    const bytes = Uint8Array.from(atob(base64), (each) => each.charCodeAt(0));
-
-    return new Blob([bytes], { type: "image/png" });
-  });
-
-  return navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  return navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob(png) })]);
 }
 
 export function copyRichText({
@@ -63,13 +63,7 @@ export function copyRichText({
 
   if (png === undefined) return navigator.clipboard.write([new ClipboardItem(words)]);
 
-  const picture = png.then((base64) => {
-    const bytes = Uint8Array.from(atob(base64), (each) => each.charCodeAt(0));
-
-    return new Blob([bytes], { type: "image/png" });
-  });
-
-  return navigator.clipboard.write([new ClipboardItem({ ...words, "image/png": picture })]);
+  return navigator.clipboard.write([new ClipboardItem({ ...words, "image/png": pngBlob(png) })]);
 }
 
 export function openTab(url: string): void {

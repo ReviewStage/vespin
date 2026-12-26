@@ -1,6 +1,7 @@
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
+import { yesFlag } from "../flags.js";
 import { answer, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
@@ -47,9 +48,7 @@ const showCommand = Command.make("show", {}, () =>
     });
   }),
 ).pipe(
-  Command.withDescription(
-    "Show the workspace's Slack bot: its team and your notifications",
-  ),
+  Command.withDescription("Show the workspace's Slack bot: its team and your notifications"),
   Command.withExamples([
     { command: "vespin slack show", description: "The workspace's Slack bot" },
   ]),
@@ -88,11 +87,7 @@ const setCommand = Command.make(
 const disconnectCommand = Command.make(
   "disconnect",
   {
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Disconnect without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Disconnect"),
   },
   ({ yes }) =>
     Effect.gen(function* () {

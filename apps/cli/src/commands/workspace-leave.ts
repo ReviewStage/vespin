@@ -1,8 +1,9 @@
 import { HOSTED_API_ERROR } from "@repo/features";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { Effect } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
+import { Argument, Command } from "effect/cli";
 import { forgetWorkspace } from "../config-store.js";
+import { yesFlag } from "../flags.js";
 import { answer, columns, confirmOrYes, note } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
@@ -31,13 +32,6 @@ const forgetDefault = (origin: string, workspace: { id: string; slug?: string | 
     note(
       `${failed.message} The default workspace may still name it: choose another with vespin workspace use.`,
     ),
-  );
-
-const yesFlag = (doing: string) =>
-  Flag.Boolean("yes").pipe(
-    Flag.withAlias("y"),
-    Flag.withDefault(false),
-    Flag.withDescription(`${doing} without asking; required when stdin is not a terminal`),
   );
 
 export const workspaceLeaveCommand = Command.make("leave", { yes: yesFlag("Leave") }, ({ yes }) =>

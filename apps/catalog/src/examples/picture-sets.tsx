@@ -4,21 +4,18 @@ import {
   PictureSet,
   PictureSetTile,
   PictureStandIn,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
 } from "@repo/ui";
 import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
 import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { OpenedLine, screenshot } from "./fixture-pictures";
 
-function screenshot(width: number, height: number, from: string, to: string): PictureState {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${String(width)}" height="${String(height)}" viewBox="0 0 ${String(width)} ${String(height)}"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><rect x="8%" y="10%" width="40%" height="8%" rx="4" fill="#fff9"/><rect x="8%" y="26%" width="84%" height="56%" rx="6" fill="#fff5"/></svg>`;
-
-  return { kind: PICTURE_STATE.READY, url: `data:image/svg+xml,${encodeURIComponent(svg)}` };
-}
+const shown = (...drawn: Parameters<typeof screenshot>): PictureState => ({
+  kind: PICTURE_STATE.READY,
+  url: screenshot(...drawn),
+});
 
 const WIDE = { width: 1200, height: 720 } as const;
 const TALL = { width: 390, height: 700 } as const;
@@ -51,14 +48,6 @@ const MANY = Array.from({ length: 9 }, (_, at) => ({
   to: at % 2 === 0 ? "#c8603d" : "#5a3dc8",
 }));
 
-function OpenedLine({ opened }: { opened: number }): React.JSX.Element {
-  return (
-    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-      Opened {opened} {opened === 1 ? "time" : "times"}
-    </Text>
-  );
-}
-
 function PictureSets(): React.JSX.Element {
   const [opened, setOpened] = useState(0);
   const open = () => setOpened((was) => was + 1);
@@ -71,7 +60,7 @@ function PictureSets(): React.JSX.Element {
             {FEW.map((each) => (
               <PictureSetTile
                 key={each.words}
-                state={screenshot(each.size.width, each.size.height, each.from, each.to)}
+                state={shown(each.size.width, each.size.height, each.from, each.to)}
                 width={each.size.width}
                 height={each.size.height}
                 words={each.words}
@@ -91,7 +80,7 @@ function PictureSets(): React.JSX.Element {
             {MANY.slice(0, PICTURE_SET_SHOWN).map((each) => (
               <PictureSetTile
                 key={each.words}
-                state={screenshot(each.size.width, each.size.height, each.from, each.to)}
+                state={shown(each.size.width, each.size.height, each.from, each.to)}
                 width={each.size.width}
                 height={each.size.height}
                 words={each.words}
@@ -108,7 +97,7 @@ function PictureSets(): React.JSX.Element {
         <div className="catalog-column">
           <PictureSet label="Pictures the call answered" count={5} thumbnails>
             <PictureSetTile
-              state={screenshot(1280, 800, "#7aa7f4", "#3d5ac8")}
+              state={shown(1280, 800, "#7aa7f4", "#3d5ac8")}
               width={1280}
               height={800}
               words="screenshot-1"
@@ -145,14 +134,14 @@ function PictureSets(): React.JSX.Element {
         <div className="catalog-column">
           <PictureSet label="Pictures attached" count={2} thumbnails>
             <PictureSetTile
-              state={screenshot(1280, 800, "#7aa7f4", "#3d5ac8")}
+              state={shown(1280, 800, "#7aa7f4", "#3d5ac8")}
               width={1280}
               height={800}
               words="Members page"
               onOpen={open}
             />
             <PictureSetTile
-              state={screenshot(1280, 800, "#7af4b3", "#3dc87e")}
+              state={shown(1280, 800, "#7af4b3", "#3dc87e")}
               width={1280}
               height={800}
               words="Invite sent"

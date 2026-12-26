@@ -19,20 +19,22 @@ import { CatalogSection } from "../section";
 
 const openNowhere = (): void => undefined;
 
+const KEY_STEP: React.ComponentProps<typeof PasteSteps>["first"] = {
+  title: "Create an API key",
+  body: (done) => (
+    <OutsideLink href="https://example.com/keys" open={openNowhere} onOpened={done}>
+      Open the console
+    </OutsideLink>
+  ),
+};
+
 function PasteExample(): React.JSX.Element {
   const [value, setValue] = useState("");
   const [refused, setRefused] = useState(false);
 
   return (
     <PasteSteps
-      first={{
-        title: "Create an API key",
-        body: (done) => (
-          <OutsideLink href="https://example.com/keys" open={openNowhere} onOpened={done}>
-            Open the console
-          </OutsideLink>
-        ),
-      }}
+      first={KEY_STEP}
       label="Paste the key"
       placeholder="sk-…"
       error={refused ? inputProblem("That isn't a key. Check it and try again.") : undefined}
@@ -49,14 +51,7 @@ function PasteExample(): React.JSX.Element {
 function CheckedPasteExample(): React.JSX.Element {
   return (
     <PasteSteps
-      first={{
-        title: "Create an API key",
-        body: (done) => (
-          <OutsideLink href="https://example.com/keys" open={openNowhere} onOpened={done}>
-            Open the console
-          </OutsideLink>
-        ),
-      }}
+      first={KEY_STEP}
       label="Paste the key"
       placeholder="sk-…"
       busy

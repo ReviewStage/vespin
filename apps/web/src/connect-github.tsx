@@ -21,17 +21,15 @@ import {
 } from "@repo/features/landing-outcome";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { AuthMark } from "@repo/panel/auth-page/auth-mark";
-import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/panel/auth-page/social-sign-in";
 import { AuthPage, MARK_PROVIDER, TEXT_LINK_LOOK, TextLink } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { createAuthClient } from "better-auth/react";
 import { useEffect, useRef, useState } from "react";
 import { landingDescription, useConnectReturn } from "./connect-return";
-import { useSocialSignIn } from "./sign-in-choices";
+import { SignInCard } from "./sign-in-choices";
 import { browserClient } from "./web-browser-client";
 import "./styles.css";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { UNREPORTED } from "@repo/ui/reported-failure";
 import { mountPrerenderedPage } from "./mount-page";
 
 const authClient = createAuthClient();
@@ -142,7 +140,6 @@ function ConnectGitHub(): React.JSX.Element {
   const session = authClient.useSession();
   const started = useRef(false);
   const connecting = useMutation({ mutationFn: connect });
-  const signInChoices = useSocialSignIn(authClient);
   const view = viewOf(step, session.isPending || Boolean(session.data), connecting);
   const ended = view.kind === VIEW.SAID ? view.words : undefined;
 
@@ -160,20 +157,7 @@ function ConnectGitHub(): React.JSX.Element {
   }, [step, session.isPending, session.data, connecting.mutate]);
 
   if (view.kind === VIEW.SIGN_IN) {
-    return (
-      <SocialSignInCard
-        title={view.title}
-        description={view.body}
-        error={
-          signInChoices.failed
-            ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER }
-            : undefined
-        }
-        lastUsed={signInChoices.lastUsed}
-        pending={signInChoices.pending}
-        onPress={signInChoices.begin}
-      />
-    );
+    return <SignInCard client={authClient} title={view.title} body={view.body} />;
   }
 
   const retry = step.kind === CONNECT_STEP.FAILED ? step.retry : undefined;

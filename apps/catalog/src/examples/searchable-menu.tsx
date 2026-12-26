@@ -97,6 +97,32 @@ const SOUNDS: readonly MenuRow[] = [
   ...["Chime", "Done", "Knock"].map((label) => ({ id: label, label, section: "Simple" })),
 ];
 
+function useHungMenu() {
+  const [open, setOpen] = useState(false);
+  const drawn = useDisclosure(open);
+  const menuId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
+  const inside = (left: EventTarget | null) =>
+    left instanceof Node && root.current?.contains(left) === true;
+
+  const button = {
+    ref: trigger,
+    variant: BUTTON_VARIANT.OUTLINE,
+    "aria-haspopup": "dialog",
+    "aria-expanded": open,
+    "aria-controls": open ? menuId : undefined,
+  } as const;
+
+  return { open, setOpen, drawn, menuId, root, button, close, inside };
+}
+
 function Hung({
   label,
   align,
@@ -110,30 +136,14 @@ function Hung({
   width?: PopoverWidth;
   held: Held;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
+  const { open, setOpen, drawn, menuId, root, button, close, inside } = useHungMenu();
   const [chosen, setChosen] = useState<string | undefined>(held.chosen ?? "acme/app");
   const [effort, setEffort] = useState("high");
   const [approval, setApproval] = useState("ask");
-  const menuId = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
 
   return (
     <div className="catalog-anchor" ref={root}>
-      <Button
-        ref={trigger}
-        variant={BUTTON_VARIANT.OUTLINE}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen(!open)}
-      >
+      <Button {...button} onClick={() => setOpen(!open)}>
         {label}
       </Button>
       {drawn.mounted && (
@@ -193,7 +203,7 @@ function Hung({
           }}
           onClose={close}
           onLeave={(left) => {
-            if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
+            if (!inside(left)) setOpen(false);
           }}
         />
       )}
@@ -230,35 +240,23 @@ const ACTIONS: readonly MenuRow[] = [
 ];
 
 function Headed(): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const drawn = useDisclosure(open);
+  const { open, setOpen, drawn, menuId, root, button, close: shut, inside } = useHungMenu();
   const [action, setAction] = useState<string | undefined>(undefined);
-  const menuId = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
 
   const close = () => {
-    setOpen(false);
     setAction(undefined);
-    trigger.current?.focus();
+    shut();
   };
 
   const leave = (left: EventTarget | null) => {
-    if (!(left instanceof Node && root.current?.contains(left))) close();
+    if (!inside(left)) close();
   };
 
   const back = () => setAction(undefined);
 
   return (
     <div className="catalog-anchor" ref={root}>
-      <Button
-        ref={trigger}
-        variant={BUTTON_VARIANT.OUTLINE}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => (open ? close() : setOpen(true))}
-      >
+      <Button {...button} onClick={() => (open ? close() : setOpen(true))}>
         Repository action
       </Button>
       {drawn.mounted &&

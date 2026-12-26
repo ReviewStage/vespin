@@ -11,12 +11,6 @@ import { browserLinkPlatform } from "./link-platform";
 
 export const OPEN_APP = `Open ${PRODUCT_NAME}`;
 
-function openMacApp(platform: LinkPlatform): AuthAction | undefined {
-  return platform === LINK_PLATFORM.MAC
-    ? { label: OPEN_IN_MAC_APP, href: APP_HOME_LINK }
-    : undefined;
-}
-
 export function openNativeApp(platform: LinkPlatform): AuthAction | undefined {
   if (platform === LINK_PLATFORM.MAC) return { label: OPEN_IN_MAC_APP, href: APP_HOME_LINK };
 
@@ -26,5 +20,7 @@ export function openNativeApp(platform: LinkPlatform): AuthAction | undefined {
 }
 
 export function openAppFromMac(): AuthAction | undefined {
-  return openMacApp(browserLinkPlatform());
+  const platform = browserLinkPlatform();
+
+  return platform === LINK_PLATFORM.MAC ? openNativeApp(platform) : undefined;
 }

@@ -279,12 +279,7 @@ private func describeApp(_ request: [String: Any]) throws -> [String: Any] {
     guard let url = installedURL(name) else {
         throw HelperError(kind: ERROR_KIND.notFound, message: "No app named \(name) is running or installed.")
     }
-    let bundle = Bundle(url: url)
-    var described: [String: Any] = [
-        "name": FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""),
-        "refused": isRefused(bundle?.bundleIdentifier),
-    ]
-    if let bundleId = bundle?.bundleIdentifier { described["bundle_id"] = bundleId }
+    var described = describeInstalled(url)
     if let png = pngBase64(NSWorkspace.shared.icon(forFile: url.path), edge: ICON_EDGE) { described["icon_png"] = png }
     return ["app": described]
 }
