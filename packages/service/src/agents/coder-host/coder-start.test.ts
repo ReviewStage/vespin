@@ -826,7 +826,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a cloud agent works in its repository's folder where the workspace has that one alone, and in the folder holding them all where it has more",
+    "a new cloud agent starts in the old layout, whether its workspace has one repository or more",
     () =>
       Effect.gen(function* () {
         const installation: InstallationFixture = {
@@ -855,8 +855,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             ),
           );
 
-        expect(yield* cwdIn(one.owner, one.workspaceId)).toBe("/workspace/acme/relay");
-        expect(yield* cwdIn(owner, workspaceId)).toBe("/workspace");
+        expect(yield* cwdIn(one.owner, one.workspaceId)).toBeNull();
+        expect(yield* cwdIn(owner, workspaceId)).toBeNull();
       }),
   );
 

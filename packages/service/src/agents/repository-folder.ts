@@ -6,10 +6,6 @@ import { workspaceFolderOf } from "./workspace-drive.js";
 
 const { CHECKOUT, CHECKOUT_FAILED, COPIES_FAILED, WORKSPACE } = REPOSITORY_SANDBOX_CONTRACT.PATH;
 
-export function startingCwd(repository: string, workspaceRepositories: number): string {
-  return workspaceRepositories > 1 ? WORKSPACE : `${WORKSPACE}/${workspaceFolderOf(repository)}`;
-}
-
 export function agentCwdOf(agent: Pick<AgentFolders, "cwd">): string {
   return agent.cwd ?? CHECKOUT;
 }
