@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { CALL_FAULT } from "@repo/features";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
-import { APPROVAL_STATUS_OF_ANSWER } from "@repo/features/agent-approval-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import type { AgentFollowersAnswerView } from "@repo/features/agent-followers-view";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
@@ -13,13 +12,7 @@ import {
   type AgentMessageAnswerView,
   type AgentPageAnswerView,
   type AgentQueueAnswerView,
-  type DevicePresenceAnswerView,
-  type HostDoneAnswerView,
-  type ManagerChatEditAnswerView,
-  type ManagerChatReactAnswerView,
-  type MemoriesAnswerView,
   type MemorySaveAnswerView,
-  type SoundStateView,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
 import {
@@ -27,13 +20,11 @@ import {
   AGENT_STATUS,
   type AgentNewestAnswer,
   type AgentPage,
-  type AgentQueueChange,
   type AgentSummary,
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
-import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import {
@@ -44,7 +35,6 @@ import {
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
 import {
-  INBOX_IMAGE_TYPE,
   INBOX_MESSAGE_AUTHOR,
   INBOX_SETTLED_REASON,
   INBOX_STATUS,
@@ -109,7 +99,6 @@ import {
   type KeptModels,
   type PullRequestClient,
 } from "../compose-agents.js";
-import { type LoopStallsSeam, PlatformLoopStalls } from "../effect/seams.js";
 import { type HeldKeptStore, REACHES_ALL, type Reaches } from "../held-kept.js";
 import { INBOX_KEEPING, type InboxKeeping, type PlacedInboxItem } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
@@ -218,18 +207,16 @@ const SAID = {
   title: null,
 };
 
-type CommittedIn = { readonly txid?: string };
-
 const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown));
+
+const unasked = () => Effect.die("this suite asks no such call");
 
 function fakeService() {
   const asked: string[] = [];
-  const itemsAsked: (string | undefined)[] = [];
   const itemsPaged: boolean[] = [];
   const settledFromAsked: (string | undefined)[] = [];
   let settledSince = 0;
   let itemsGate: Effect.Effect<void> = Effect.void;
-  const queueChanges: AgentQueueChange[] = [];
   let scope: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined;
   let scopeBySync: ((sync: string) => Effect.Effect<unknown>) | undefined;
   let cursor = AGENT_CURSOR_START;
@@ -249,8 +236,6 @@ function fakeService() {
 
   let itemsLastPageGate: Effect.Effect<void> = Effect.void;
   const itemsBySync: ItemsBySync = { rows: new Map(), at: new Map(), messages: new Map() };
-  let itemsStalledAt: string | undefined;
-  const markKeys: (string | undefined)[] = [];
   let marksAnswered = true;
 
   const live = {
@@ -302,12 +287,10 @@ function fakeService() {
   >();
 
   let offeredModels: readonly CatalogModel[] = MODELS;
-  let modelsGate: Effect.Effect<void> = Effect.void;
   let keptKeys: readonly ProviderKeySummary[] = [KEPT];
   let pagesNow: readonly (TranscriptNowAnswer | { readonly failure: "unanswered" })[] = [];
   let pageGate: Effect.Effect<void> = Effect.void;
   let newestGate: Effect.Effect<void> = Effect.void;
-  let defaultGate: Effect.Effect<void> = Effect.void;
 
   let newestPage:
     | AgentNewestAnswer
@@ -315,13 +298,7 @@ function fakeService() {
     | typeof OFFLINE
     | undefined;
 
-  let startTxid: string | undefined;
-  let startsUnanswered = false;
   let writesUnanswered = false;
-  let committedIn: CommittedIn = {};
-  let changedFirst: InboxItem | undefined;
-  let sentTxid: string | undefined;
-  let changeGate: Effect.Effect<void> = Effect.void;
   let queueAnswer: AgentQueueAnswerView = { queue: { messages: [], revision: 1 } };
   let queueGate: Effect.Effect<void> = Effect.void;
   let followAnswer: AgentFollowersAnswerView = UNANSWERED_CALL;
@@ -330,23 +307,10 @@ function fakeService() {
   let messageSendGate: Effect.Effect<void> = Effect.void;
   let chatAnswer: AgentChatSendAnswerView | undefined;
   let agentPageAnswer: AgentPageAnswerView | undefined;
-  let agentPageGate: Effect.Effect<void> = Effect.void;
   let chatSendGate: Effect.Effect<void> = Effect.void;
-  let reactAnswer: ManagerChatReactAnswerView = { changed: true };
-  const editAnswer: ManagerChatEditAnswerView = { changed: true };
-  let forgetAnswer: MemoriesAnswerView = { memories: [] };
-  let forgetGate: Effect.Effect<void> = Effect.void;
-  let renameAnswer: SoundStateView = { sound: null };
-  let renameGate: Effect.Effect<void> = Effect.void;
   let saveAnswer: MemorySaveAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let saveGate: Effect.Effect<void> = Effect.void;
   let messageGate: Effect.Effect<void> = Effect.void;
-  let removeAnswer: HostDoneAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
-  let removeGate: Effect.Effect<void> = Effect.void;
-
-  let presence: Effect.Effect<DevicePresenceAnswerView> = Effect.succeed({
-    failure: AGENT_CALL_FAILURE.UNANSWERED,
-  });
 
   const scopeLive = (poll: boolean | undefined, after: string | undefined) =>
     Effect.suspend((): Effect.Effect<unknown> => {
@@ -439,7 +403,6 @@ function fakeService() {
     page: string | undefined,
   ) =>
     Effect.suspend((): Effect.Effect<unknown> => {
-      itemsAsked.push(sync);
       itemsPaged.push(paged);
 
       if (sync === "") asked.push(`account-items-live:${userId}`);
@@ -454,10 +417,7 @@ function fakeService() {
 
       if (sync === undefined) return Effect.succeed(live.items.first());
 
-      const settled = (answer: ItemsAnswer) =>
-        itemsStalledAt ?? answer.queries.stamps.digest ?? "0";
-
-      const stalled = () => itemsStalledAt !== undefined;
+      const settled = (answer: ItemsAnswer) => answer.queries.stamps.digest ?? "0";
 
       if (sync === "" || !itemsBySync.at.has(sync)) {
         const whole = live.items.first();
@@ -465,14 +425,12 @@ function fakeService() {
         return Effect.succeed(
           "failure" in whole
             ? whole
-            : bySyncId(whole, undefined, settled(whole), itemsBySync, stalled(), paged),
+            : bySyncId(whole, undefined, settled(whole), itemsBySync, paged),
         );
       }
 
       return Effect.map(live.items.poll(sync), (answer) =>
-        "failure" in answer
-          ? answer
-          : bySyncId(answer, sync, settled(answer), itemsBySync, stalled(), paged),
+        "failure" in answer ? answer : bySyncId(answer, sync, settled(answer), itemsBySync, paged),
       );
     });
 
@@ -480,26 +438,10 @@ function fakeService() {
     models: () =>
       Effect.andThen(
         Effect.sync(() => void asked.push("models")),
-        Effect.andThen(
-          modelsGate,
-          Effect.sync(() => ({ models: offeredModels })),
-        ),
+        Effect.sync(() => ({ models: offeredModels })),
       ),
-    writeDefault: (choice) =>
-      Effect.andThen(
-        Effect.suspend(() => defaultGate),
-        Effect.sync(() => {
-          asked.push(`default:${choice.model}:${choice.effort}`);
-
-          return { choice };
-        }),
-      ),
-    writeChaptersProvider: (provider) =>
-      Effect.sync(() => {
-        asked.push(`chapters-provider:${provider}`);
-
-        return { provider };
-      }),
+    writeDefault: unasked,
+    writeChaptersProvider: unasked,
     // SAFETY: each declared read the client is asked for answers its own script's rows, as its declaration's answer.
     liveRead: ((
       read: { readonly name: string },
@@ -635,21 +577,12 @@ function fakeService() {
         }
       })) as AgentClient["liveRead"],
     devicePresence: () =>
-      Effect.suspend(() => {
+      Effect.sync(() => {
         asked.push("presence");
 
-        return presence;
+        return { failure: AGENT_CALL_FAILURE.UNANSWERED };
       }),
-    removeHost: (id) =>
-      Effect.andThen(
-        Effect.sync(() => {
-          asked.push(`remove-host:${id}`);
-        }),
-        Effect.andThen(
-          Effect.suspend(() => removeGate),
-          Effect.sync(() => removeAnswer),
-        ),
-      ),
+    removeHost: unasked,
     changeMachine: () => Effect.succeed({ failure: "unanswered" }),
     removeMachine: () => Effect.succeed({ failure: "unanswered" }),
     answerMachineAsk: () => Effect.succeed({ failure: "unanswered" }),
@@ -658,45 +591,18 @@ function fakeService() {
     readHostPairing: () => Effect.succeed({ failure: "unanswered" }),
     approveHostPairing: () => Effect.succeed({ failure: "unanswered" }),
     denyHostPairing: () => Effect.succeed({ failure: "unanswered" }),
-    list: (taskId, includeArchived) =>
-      Effect.sync(() => {
-        asked.push(includeArchived === true ? `list:${taskId}:archived` : `list:${taskId}`);
-
-        return { agents: [AGENT] };
-      }),
-    listWorkspace: ({ workspaceId, repository }) =>
-      Effect.sync(() => {
-        asked.push(`workspace:${workspaceId}:${repository ?? "any"}`);
-
-        return { agents: [AGENT] };
-      }),
+    list: unasked,
+    listWorkspace: unasked,
     start: (taskId, request) =>
       Effect.sync((): AgentAgentAnswer => {
         asked.push(`start:${taskId}:${request.idempotencyKey}:${request.model ?? "default"}`);
 
-        if (startsUnanswered) {
-          return {
-            failure: AGENT_CALL_FAILURE.UNANSWERED,
-            cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
-          };
-        }
-
         const agent = { ...AGENT, status: AGENT_STATUS.STARTING };
 
-        return startTxid === undefined ? { agent } : { agent, txid: startTxid };
+        return { agent };
       }),
-    startFrom: (request) =>
-      Effect.sync(() => {
-        asked.push(`start-from:${request.from?.agentId}:${request.idempotencyKey}`);
-
-        return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
-      }),
-    createManager: (request) =>
-      Effect.sync(() => {
-        asked.push(`create-manager:${request.workspaceId}:${request.idempotencyKey}`);
-
-        return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
-      }),
+    startFrom: unasked,
+    createManager: unasked,
     attachmentUpload: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     messagesNow: (agentId, after, callId) =>
       Effect.andThen(
@@ -748,48 +654,13 @@ function fakeService() {
 
         return { changed: true };
       }),
-    chatReact: (agentId, messageId, request) =>
-      Effect.sync(() => {
-        asked.push(`chatReact:${agentId}:${messageId}:${request.kind}:${request.reacted}`);
-
-        return reactAnswer;
-      }),
-    chatEdit: (agentId, messageId, request) =>
-      Effect.sync(() => {
-        asked.push(`chatEdit:${agentId}:${messageId}:${request.text}`);
-
-        return editAnswer;
-      }),
-    chatVersions: (agentId, messageId) =>
-      Effect.sync(() => {
-        asked.push(`chatVersions:${agentId}:${messageId}`);
-
-        return { versions: [] };
-      }),
-    chatSent: (agentId, messageId) =>
-      Effect.sync(() => {
-        asked.push(`chatSent:${agentId}:${messageId}`);
-
-        return { unsent: true as const };
-      }),
-    chatSuggest: (agentId, threadRoot) =>
-      Effect.sync(() => {
-        asked.push(`chatSuggest:${agentId}:${threadRoot}`);
-
-        return { started: false };
-      }),
-    messagePreview: (agentId, messageId) =>
-      Effect.sync(() => {
-        asked.push(`messagePreview:${agentId}:${messageId}`);
-
-        return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-      }),
-    chatThreadDelete: (agentId, messageId) =>
-      Effect.sync(() => {
-        asked.push(`chatThreadDelete:${agentId}:${messageId}`);
-
-        return { deleted: true };
-      }),
+    chatReact: unasked,
+    chatEdit: unasked,
+    chatVersions: unasked,
+    chatSent: unasked,
+    chatSuggest: unasked,
+    messagePreview: unasked,
+    chatThreadDelete: unasked,
     chatSend: (agentId, request) =>
       Effect.andThen(
         Effect.suspend(() => chatSendGate),
@@ -810,45 +681,15 @@ function fakeService() {
 
           if (messageAnswer !== undefined) return messageAnswer;
 
-          return sentTxid === undefined ? { agent: AGENT } : { agent: AGENT, txid: sentTxid };
+          return { agent: AGENT };
         }),
       ),
-    choose: (agentId, choice) =>
-      Effect.map(changeGate, () => {
-        asked.push(`choose:${agentId}:${choice.model}:${choice.effort}`);
-
-        return { agent: { ...AGENT, ...choice } };
-      }),
-    rename: (agentId, request) =>
-      Effect.map(changeGate, () => {
-        asked.push(`rename:${agentId}:${request.title}`);
-
-        return { agent: { ...AGENT, title: request.title } };
-      }),
-    switchServers: (agentId, request) =>
-      Effect.map(changeGate, () => {
-        asked.push(`servers:${agentId}:${request.disabledServers.join(",")}`);
-
-        return { agent: { ...AGENT, disabledServers: request.disabledServers } };
-      }),
-    choosePermissionMode: (agentId, request) =>
-      Effect.map(changeGate, () => {
-        asked.push(`permissionMode:${agentId}:${request.permissionMode}`);
-
-        return { agent: { ...AGENT, permissionMode: request.permissionMode } };
-      }),
-    changeFace: (agentId, request) =>
-      Effect.map(changeGate, () => {
-        asked.push(`face:${agentId}:${request.face.character}:${request.face.color}`);
-
-        return { agent: { ...AGENT, face: request.face } };
-      }),
-    changeManager: (agentId, request) =>
-      Effect.map(changeGate, () => {
-        asked.push(`manager:${agentId}`);
-
-        return { agent: { ...AGENT, ...("credentialSource" in request ? request : undefined) } };
-      }),
+    choose: unasked,
+    rename: unasked,
+    switchServers: unasked,
+    choosePermissionMode: unasked,
+    changeFace: unasked,
+    changeManager: unasked,
     followers: () => Effect.succeed(UNANSWERED_CALL),
     viewers: () => Effect.succeed(UNANSWERED_CALL),
     members: () => Effect.succeed(UNANSWERED_CALL),
@@ -870,100 +711,49 @@ function fakeService() {
       }),
     setFollowerMachines: () => Effect.succeed(UNANSWERED_CALL),
     changeFollower: () => Effect.succeed(UNANSWERED_CALL),
-    answerApproval: (agentId, approvalId, request) =>
-      Effect.map(changeGate, () => {
-        asked.push(`answerApproval:${agentId}:${approvalId}:${request.answer}`);
-
-        return { approval: { id: approvalId, status: APPROVAL_STATUS_OF_ANSWER[request.answer] } };
-      }),
+    answerApproval: unasked,
     changeQueue: (agentId, change) =>
       Effect.andThen(
         Effect.suspend(() => queueGate),
         Effect.sync(() => {
           asked.push(`queue:${agentId}:${change.change}`);
-          queueChanges.push(change);
 
           return queueAnswer;
         }),
       ),
-    stop: (agentId) =>
-      Effect.sync(() => {
-        asked.push(`stop:${agentId}`);
-
-        return { agent: { ...AGENT, status: AGENT_STATUS.CANCELED } };
-      }),
+    stop: unasked,
     rewind: (agentId, messageId) =>
       Effect.sync(() => {
         asked.push(`rewind:${agentId}:${messageId}`);
 
         return { agent: AGENT };
       }),
-    clear: (agentId) =>
-      Effect.sync(() => {
-        asked.push(`clear:${agentId}`);
-
-        return { agent: AGENT };
-      }),
-    resetSandbox: (agentId) =>
-      Effect.sync(() => {
-        asked.push(`resetSandbox:${agentId}`);
-
-        return { agent: AGENT };
-      }),
+    clear: unasked,
+    resetSandbox: unasked,
     warm: () => Effect.succeed({ warm: true as const }),
     runAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     stopRunAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    boot: (agentId) =>
-      Effect.sync(() => {
-        asked.push(`boot:${agentId}`);
-
-        return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
-      }),
+    boot: unasked,
     delete: (agentId) =>
-      Effect.map(changeGate, () => {
+      Effect.sync(() => {
         asked.push(`delete:${agentId}`);
 
         return { deleted: true as const, txid: "9102" };
       }),
-    archive: (agentId, request) =>
-      Effect.map(changeGate, () => {
-        asked.push(`archive:${agentId}:${String(request.archived)}`);
-
-        return { agent: { ...AGENT, archivedAt: 1_800_000_120_000 } };
-      }),
-    pin: (agentId, request) =>
-      Effect.sync(() => {
-        asked.push(`pin:${agentId}:${String(request.pinned)}`);
-
-        return { agent: AGENT };
-      }),
+    archive: unasked,
+    pin: unasked,
     markRead: (agentId, readMark) =>
       Effect.sync(() => {
         asked.push(`markRead:${agentId}:${readMark}`);
 
         return { agent: AGENT };
       }),
-    remindThread: (agentId, thread, { until, messageId }) =>
-      Effect.sync(() => {
-        asked.push(
-          `remindThread:${agentId}:${thread}:${until ?? "none"}${messageId === undefined ? "" : `:${messageId}`}`,
-        );
-
-        return { thread, remindAt: until };
-      }),
-    doneThread: (agentId, thread, done) =>
-      Effect.sync(() => {
-        asked.push(`doneThread:${agentId}:${thread}:${done}`);
-
-        return { thread, doneThrough: done ? 0 : null };
-      }),
+    remindThread: unasked,
+    doneThread: unasked,
     agent: (agentId) =>
       Effect.andThen(
         Effect.sync(() => void asked.push(`page:${agentId}`)),
-        Effect.andThen(
-          Effect.suspend(() => agentPageGate),
-          Effect.sync(() => agentPageAnswer ?? { agent: PAGE }),
-        ),
+        Effect.sync(() => agentPageAnswer ?? { agent: PAGE }),
       ),
     pullRequest: (agentId) =>
       Effect.sync(() => {
@@ -973,12 +763,7 @@ function fakeService() {
       }),
     workspaceTools: () => Effect.die("no Vespin tools read in this suite"),
     setDefaultMachine: () => Effect.die("no default machine set in this suite"),
-    githubImage: (agentId, src) =>
-      Effect.sync(() => {
-        asked.push(`github-image:${agentId}:${src}`);
-
-        return { contentType: GITHUB_IMAGE_TYPE.PNG, base64: "iVBORw0KGgo=" };
-      }),
+    githubImage: unasked,
     readProviderKeys: () =>
       Effect.sync(() => {
         asked.push("keys");
@@ -991,12 +776,7 @@ function fakeService() {
 
         return { keys: [KEPT] };
       }),
-    copyProviderKeys: (copy) =>
-      Effect.sync(() => {
-        asked.push(`copy:${copy.sourceWorkspaceId}:${copy.workspaceId}`);
-
-        return { keys: [KEPT] };
-      }),
+    copyProviderKeys: unasked,
     removeProviderKey: (removal) =>
       Effect.sync(() => {
         asked.push(`remove:${removal.provider}`);
@@ -1005,19 +785,9 @@ function fakeService() {
       }),
     useResetCredit: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     refreshPlanUsage: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    renameSubscription: (rename) =>
-      Effect.sync(() => {
-        asked.push(`rename:${rename.subscriptionId}`);
-
-        return { keys: [] };
-      }),
+    renameSubscription: unasked,
     setSubscriptionStopAt: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    reorderSubscriptions: (order) =>
-      Effect.sync(() => {
-        asked.push(`reorder:${order.subscriptionIds.join(",")}`);
-
-        return { keys: [] };
-      }),
+    reorderSubscriptions: unasked,
     startChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     cancelChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
@@ -1044,16 +814,7 @@ function fakeService() {
         return { token: null };
       }),
     readAllowedCommands: () => Effect.succeed({ commands: [] }),
-    forgetMemory: (forget) =>
-      Effect.andThen(
-        Effect.sync(() => {
-          asked.push(`forget:${forget.workspaceId}:${forget.id}`);
-        }),
-        Effect.andThen(
-          Effect.suspend(() => forgetGate),
-          Effect.sync(() => forgetAnswer),
-        ),
-      ),
+    forgetMemory: unasked,
     saveMemory: (save) =>
       Effect.andThen(
         Effect.sync(() => {
@@ -1077,11 +838,7 @@ function fakeService() {
     disconnectSlackMemberToken: () => Effect.succeed({ connected: false }),
     readSound: () => Effect.succeed({ clip: null }),
     addSound: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    renameSound: () =>
-      Effect.andThen(
-        Effect.suspend(() => renameGate),
-        Effect.sync(() => renameAnswer),
-      ),
+    renameSound: unasked,
     removeSound: () => Effect.succeed({ sound: null }),
     chooseSound: ({ slot }) => Effect.succeed({ slot, id: null }),
     writeViewChoice: () => Effect.succeed({}),
@@ -1096,35 +853,14 @@ function fakeService() {
     registerLiveActivityStartToken: () => Effect.succeed({ done: true as const }),
     registerLiveActivityToken: () => Effect.succeed({ done: true as const }),
     endLiveActivity: () => Effect.succeed({ done: true as const }),
-    transcribeDictation: (clip) =>
-      Effect.sync(() => {
-        asked.push(`transcribe:${clip.audio}:${clip.keywords.join(",")}`);
-
-        return { text: "Run the tests" };
-      }),
+    transcribeDictation: unasked,
     openVoiceSession: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    inboxAttachment: (itemId, attachmentId) =>
-      Effect.sync(() => {
-        asked.push(`attachment:${itemId}:${attachmentId}`);
-
-        return { contentType: INBOX_IMAGE_TYPE.PNG, base64: "iVBORw0KGgo=" };
-      }),
-    agentPicture: (agentId, pictureId, callId) =>
-      Effect.sync(() => {
-        asked.push(`picture:${agentId}:${pictureId}:${callId ?? ""}`);
-
-        return { contentType: INBOX_IMAGE_TYPE.PNG, base64: "iVBORw0KGgo=" };
-      }),
-    agentPart: (agentId, messageId, index, callId) =>
-      Effect.sync(() => {
-        asked.push(`part:${agentId}:${messageId}:${index}:${callId ?? ""}`);
-
-        return { part: { type: "reasoning", text: "Whole." } };
-      }),
-    markInboxItemRead: (itemId, key) =>
+    inboxAttachment: unasked,
+    agentPicture: unasked,
+    agentPart: unasked,
+    markInboxItemRead: (itemId) =>
       Effect.sync(() => {
         asked.push(`inbox-read:${itemId}`);
-        markKeys.push(key);
 
         if (!marksAnswered) {
           return {
@@ -1133,25 +869,20 @@ function fakeService() {
           };
         }
 
-        return { id: itemId, unread: false, ...committedIn };
+        return { id: itemId, unread: false };
       }),
-    inboxItemHome: (itemId) =>
-      Effect.sync(() => {
-        asked.push(`inbox-home:${itemId}`);
-
-        return { agentId: ITEM.agentId, taskId: TASK_ID, workspaceId: "workspace-1" };
-      }),
+    inboxItemHome: unasked,
     markInboxItemUnread: (itemId) =>
       Effect.sync(() => {
         asked.push(`inbox-unread:${itemId}`);
 
-        return { id: itemId, unread: true, ...committedIn };
+        return { id: itemId, unread: true };
       }),
     markInboxItemReadMark: (itemId, { readMark, unreadFrom }) =>
       Effect.sync(() => {
         asked.push(`inbox-read-mark:${itemId}:${readMark}:${unreadFrom ?? ""}`);
 
-        return { id: itemId, unread: readMark === READ_MARK.UNREAD, ...committedIn };
+        return { id: itemId, unread: readMark === READ_MARK.UNREAD };
       }),
     remindInboxItem: (itemId, { until, messageId }) =>
       Effect.sync(() => {
@@ -1166,13 +897,13 @@ function fakeService() {
           };
         }
 
-        return { id: itemId, unread: false, ...committedIn };
+        return { id: itemId, unread: false };
       }),
     markInboxRead: (request) =>
       Effect.sync(() => {
         asked.push(`inbox-read-all:${request?.workspaceId ?? ""}`);
 
-        return { marked: 2, ...committedIn };
+        return { marked: 2 };
       }),
     messageInbox: (itemId, request) =>
       Effect.map(
@@ -1208,7 +939,6 @@ function fakeService() {
                 },
               ],
             },
-            ...committedIn,
           };
         },
       ),
@@ -1252,8 +982,6 @@ function fakeService() {
             };
           }
 
-          if (changedFirst !== undefined) return { item: changedFirst, taken: false };
-
           return {
             item: {
               ...ITEM,
@@ -1261,7 +989,6 @@ function fakeService() {
               closedBy: { userId: "u1", name: "Dana" },
             },
             taken: true,
-            ...committedIn,
           };
         }),
       ),
@@ -1295,13 +1022,11 @@ function fakeService() {
   return {
     client,
     asked,
-    itemsAsked,
     itemsPaged,
     settledFromAsked,
     answerSettledSince: (at: number) => {
       settledSince = at;
     },
-    queueChanges,
     live,
     sealTranscript: (
       next: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | typeof OFFLINE | undefined,
@@ -1314,24 +1039,14 @@ function fakeService() {
     holdPages: (gate: Effect.Effect<void>) => {
       pageGate = gate;
     },
-    holdDefault: (gate: Effect.Effect<void>) => {
-      defaultGate = gate;
-    },
     holdNewest: (gate: Effect.Effect<void>) => {
       newestGate = gate;
     },
     pageNewest: (page: AgentNewestAnswer | { readonly failure: "unanswered" } | typeof OFFLINE) => {
       newestPage = page;
     },
-    sendTxid: (txid: string | undefined) => {
-      sentTxid = txid;
-    },
-    markKeys,
     answerMarks: (answers: boolean) => {
       marksAnswered = answers;
-    },
-    holdChanges: (gate: Effect.Effect<void>) => {
-      changeGate = gate;
     },
     holdMessages: (gate: Effect.Effect<void>) => {
       messageGate = gate;
@@ -1340,18 +1055,12 @@ function fakeService() {
       messageAnswer = answer;
       messageSendGate = gate;
     },
-    holdAgentPage: (gate: Effect.Effect<void>) => {
-      agentPageGate = gate;
-    },
     answerAgentPage: (answer: AgentPageAnswerView | undefined) => {
       agentPageAnswer = answer;
     },
     answerChat: (answer: AgentChatSendAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       chatAnswer = answer;
       chatSendGate = gate;
-    },
-    answerReact: (answer: ManagerChatReactAnswerView) => {
-      reactAnswer = answer;
     },
     answerFollow: (answer: AgentFollowersAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       followAnswer = answer;
@@ -1366,12 +1075,6 @@ function fakeService() {
     },
     answerScopeBySync: (answer: (sync: string) => Effect.Effect<unknown>) => {
       scopeBySync = answer;
-    },
-    commitIn: (txid: string | undefined) => {
-      committedIn = txid === undefined ? {} : { txid };
-    },
-    changeFirst: (item: InboxItem) => {
-      changedFirst = item;
     },
     sealAccount: (next: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined) => {
       accountLive = next;
@@ -1408,47 +1111,16 @@ function fakeService() {
       itemsPages = pages;
       itemsLastPageGate = lastPageGate;
     },
-    stallItems: () => {
-      const first = live.items.first();
-      itemsStalledAt = "failure" in first ? undefined : first.queries.stamps.digest;
-    },
-    startCommits: (txid: string | undefined) => {
-      startTxid = txid;
-    },
-    leaveStartsUnanswered: (unanswered: boolean) => {
-      startsUnanswered = unanswered;
-    },
     leaveWritesUnanswered: (unanswered: boolean) => {
       writesUnanswered = unanswered;
-    },
-    answerRemoves: (answer: HostDoneAnswerView, gate: Effect.Effect<void> = Effect.void) => {
-      removeAnswer = answer;
-      removeGate = gate;
-    },
-    answerForgets: (answer: MemoriesAnswerView, gate: Effect.Effect<void> = Effect.void) => {
-      forgetAnswer = answer;
-      forgetGate = gate;
-    },
-    answerRenames: (answer: SoundStateView, gate: Effect.Effect<void> = Effect.void) => {
-      renameAnswer = answer;
-      renameGate = gate;
     },
     answerSaves: (answer: MemorySaveAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       saveAnswer = answer;
       saveGate = gate;
     },
-    answerPresence: (next: DevicePresenceAnswerView) => {
-      presence = Effect.succeed(next);
-    },
-    holdModels: (gate: Effect.Effect<void>) => {
-      modelsGate = gate;
-    },
     answerKeys: (keys: readonly ProviderKeySummary[], models: readonly CatalogModel[]) => {
       keptKeys = keys;
       offeredModels = models;
-    },
-    failPresence: () => {
-      presence = Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED });
     },
   };
 }
@@ -1519,7 +1191,6 @@ function bySyncId(
   past: string | undefined,
   next: string,
   items: ItemsBySync,
-  heldBack: boolean,
   paged = false,
 ): ItemsAnswer {
   for (const row of answer.queries.items.rows ?? []) {
@@ -1568,7 +1239,7 @@ function bySyncId(
   const part = (query: SealedLiveQueryWire, rows: readonly unknown[]): SealedLiveQueryWire => ({
     ...query,
     ...(query.rows === undefined ? undefined : { rows }),
-    sync: { ...(past === undefined ? undefined : { past }), next, ...(heldBack && { heldBack }) },
+    sync: { ...(past === undefined ? undefined : { past }), next },
     ...(gone.length !== 0 && { gone }),
   });
 
@@ -1715,7 +1386,6 @@ const NO_PREFERENCE_WORKSPACE: AgentsDependencies["preferenceWorkspace"] = {
 export function subject(
   options: {
     signedIn?: boolean;
-    sendsNetwork?: boolean;
     accountId?: () => string | undefined;
     listed?: (txid: string | undefined) => Effect.Effect<void>;
     agentListed?: (
@@ -1725,17 +1395,13 @@ export function subject(
     reaches?: Reaches;
     itemHome?: (row: PlacedInboxItem) => string | undefined;
     taskListMoves?: Effect.Effect<Stream.Stream<unknown>, never, Scope.Scope>;
-    repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: () => InboxKeeping;
     inboxKeepingKnown?: Effect.Effect<void>;
     messagesOn?: () => boolean;
     turns?: AgentsDependencies["turns"];
     keptWords?: KeptWords;
-    keptModels?: KeptModels;
     held?: HeldKeptStore;
-    readableOutside?: () => boolean;
-    stalls?: LoopStallsSeam;
     pullRequests?: Partial<PullRequestClient>;
     agentClient?: Partial<AgentClient>;
     keysWorkspace?: AccountAsksDependencies["keysWorkspace"];
@@ -1747,7 +1413,7 @@ export function subject(
     const toldLive = (read: LiveRead) => tellingsOf(events, read);
 
     const kernel = {
-      runMode: { sendsNetwork: options.sendsNetwork ?? true },
+      runMode: { sendsNetwork: true },
       emit: recordingEmit((kind, payload) =>
         events.push({ kind, payload, asked: service.asked.length }),
       ),
@@ -1768,9 +1434,8 @@ export function subject(
     const focus = yield* windowFocus;
     const pool = options.pool ?? (yield* entityPool());
     const coldDrawn: TaskListLiveRows[] = [];
-    const readableOutside = options.readableOutside ?? (() => true);
 
-    const composing = composeAgents({
+    const composer = yield* composeAgents({
       kernel,
       inboxKeeping: options.inboxKeeping ?? (() => INBOX_KEEPING.WHOLE),
       inboxKeepingKnown: options.inboxKeepingKnown ?? Effect.void,
@@ -1778,7 +1443,7 @@ export function subject(
       messagesStood: Effect.void,
       turns: options.turns ?? NO_TURNS,
       keptWords: options.keptWords ?? keptWordsInMemory(),
-      keptModels: options.keptModels ?? NO_KEPT_MODELS,
+      keptModels: NO_KEPT_MODELS,
       reader: () => undefined,
       retryInboxRows: Effect.void,
       accountSettingsMoved: Effect.void,
@@ -1811,19 +1476,12 @@ export function subject(
       reaches: options.reaches ?? REACHES_ALL,
       itemHome: options.itemHome ?? (() => undefined),
       taskListMoves: options.taskListMoves ?? Effect.succeed(Stream.empty),
-      coldMarked: () =>
-        readableOutside()
-          ? (rows) =>
-              Effect.sync(() => {
-                coldDrawn.push(rows);
-              })
-          : undefined,
+      coldMarked: () => (rows) =>
+        Effect.sync(() => {
+          coldDrawn.push(rows);
+        }),
       pool,
     }).pipe(Effect.provide(noNetwork));
-
-    const composer = yield* options.stalls === undefined
-      ? composing
-      : Effect.provideService(composing, PlatformLoopStalls, options.stalls);
 
     const accountAsks = yield* composeAccountAsks({
       kernel,
@@ -1836,9 +1494,7 @@ export function subject(
       keysWorkspace: options.keysWorkspace ?? SHOWN_KEYS_WORKSPACE,
       modelsMoved: composer.modelsMoved,
       member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
-      ...(options.repositoriesMoved === undefined
-        ? undefined
-        : { repositoriesMoved: options.repositoriesMoved }),
+      repositoriesMoved: Effect.void,
     }).pipe(Effect.provide(noNetwork));
 
     const transcripts = (
@@ -1869,64 +1525,15 @@ export function subject(
     const acts: SubjectActs = { ...composer.acts, ...accountAsks.acts };
 
     return {
+      ...service,
       accountInboxFollow: composer.accountInboxFollow,
-      focus,
       acts,
-      client: service.client,
       queueable: composer.queueable(),
       refused: composer.refused,
       transcripts,
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>
         transcripts(transcript).map((each) => each.rows),
-      asked: service.asked,
-      itemsAsked: service.itemsAsked,
-      itemsPaged: service.itemsPaged,
-      settledFromAsked: service.settledFromAsked,
-      answerSettledSince: service.answerSettledSince,
-      queueChanges: service.queueChanges,
-      startCommits: service.startCommits,
-      leaveStartsUnanswered: service.leaveStartsUnanswered,
-      leaveWritesUnanswered: service.leaveWritesUnanswered,
-      answerRemoves: service.answerRemoves,
-      answerForgets: service.answerForgets,
-      answerRenames: service.answerRenames,
-      answerSaves: service.answerSaves,
-      answerPresence: service.answerPresence,
-      answerKeys: service.answerKeys,
-      holdModels: service.holdModels,
-      markKeys: service.markKeys,
-      answerMarks: service.answerMarks,
-      failPresence: service.failPresence,
-      sealTranscript: service.sealTranscript,
-      pageNow: service.pageNow,
-      holdPages: service.holdPages,
-      holdNewest: service.holdNewest,
-      holdDefault: service.holdDefault,
-      pageNewest: service.pageNewest,
-      sendTxid: service.sendTxid,
-      holdChanges: service.holdChanges,
-      holdMessages: service.holdMessages,
-      answerQueue: service.answerQueue,
-      answerFollow: service.answerFollow,
-      answerMessage: service.answerMessage,
-      answerChat: service.answerChat,
-      answerAgentPage: service.answerAgentPage,
-      holdAgentPage: service.holdAgentPage,
-      answerReact: service.answerReact,
-      sealScope: service.sealScope,
-      answerScopeBySync: service.answerScopeBySync,
-      sealAccount: service.sealAccount,
-      sealItems: service.sealItems,
-      gateItems: service.gateItems,
-      pageItems: service.pageItems,
-      answerOlder: service.answerOlder,
-      answerSearch: service.answerSearch,
-      answerMessageSearch: service.answerMessageSearch,
       coldDrawn,
-      stallItems: service.stallItems,
-      commitIn: service.commitIn,
-      changeFirst: service.changeFirst,
-      live: service.live,
       accountInboxes: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED ? [event.payload] : [],
@@ -1934,10 +1541,6 @@ export function subject(
       olderItems: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_OLDER_CHANGED ? [event.payload] : [],
-        ),
-      foundItems: () =>
-        events.flatMap((event) =>
-          event.kind === GATEWAY_EVENT.INBOX_FOUND_CHANGED ? [event.payload] : [],
         ),
       inboxStarts: () =>
         events.flatMap((event) =>
@@ -1953,18 +1556,11 @@ export function subject(
           event.kind === GATEWAY_EVENT.INBOX_ITEMS_CHANGED ? [event.payload] : [],
         ),
       models: () => toldLive(LIVE_READ.MODELS),
-      preferences: () =>
-        events.flatMap((event) =>
-          event.kind === GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED ? [event.payload] : [],
-        ),
       providerKeys: () => toldLive(LIVE_READ.PROVIDER_KEYS),
-      hosts: () => toldLive(LIVE_READ.HOSTS),
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
       memories: () => toldLive(LIVE_READ.MEMORIES),
       later: () => toldLive(LIVE_READ.LATER),
-      beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
-      origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.
@@ -1980,7 +1576,6 @@ export function subject(
       transcriptReads: () =>
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
-      shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
       pullRequestParts: <Read extends PullRequestPartRead>(read: Read) =>
         // SAFETY: the held parts are the host's own, told as built.
         toldLive(read).map((held) => held as AppState[Read]),

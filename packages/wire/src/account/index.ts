@@ -7,8 +7,6 @@ export {
   ALLOWED_COMMAND_QUERY,
   type AllowedCommand,
   type AllowedCommandsAnswer,
-  allowedCommandAddRequestSchema,
-  allowedCommandEditRequestSchema,
   allowedCommandsAnswerSchema,
 } from "./allowed-commands-wire.js";
 
@@ -79,7 +77,6 @@ export {
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,

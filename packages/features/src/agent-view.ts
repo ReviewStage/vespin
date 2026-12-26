@@ -78,7 +78,6 @@ import {
   modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,
@@ -504,10 +503,6 @@ export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
 
 export type ProviderKeyRemoveParams = typeof providerKeyRemoveParamsSchema.Type;
 
-export const providerKeyForAgentsParamsSchema = inWorkspace(providerKeyForAgentsRequestSchema);
-
-export type ProviderKeyForAgentsParams = typeof providerKeyForAgentsParamsSchema.Type;
-
 export const providerKeyResetCreditParamsSchema = inWorkspace(providerKeyResetCreditRequestSchema);
 
 export type ProviderKeyResetCreditParams = typeof providerKeyResetCreditParamsSchema.Type;
@@ -587,12 +582,6 @@ export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerView
 export const slackManagerAppListParamsSchema = slackManagerAppListRequestSchema;
 
 export type SlackManagerAppListParams = typeof slackManagerAppListParamsSchema.Type;
-
-export const slackManagerAppCreateAnswerViewSchema = answerView(
-  operationsContract.slackManagerApp.create,
-);
-
-export type SlackManagerAppCreateAnswerView = typeof slackManagerAppCreateAnswerViewSchema.Type;
 
 export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
   operationsContract.slackManagerApp.installUrl,
