@@ -64,22 +64,32 @@ it.layer(SUITE)("a private Manager's variables", (it) => {
         const { owner, admin, creator, invited, manager } = yield* openTeam;
         const request = { secret: true, variables: [SECRET] };
 
-        const saved = yield* saveAgentVariables(ring, creator, manager.id, request);
+        const saved = yield* saveAgentVariables(
+          ring,
+          yield* memberDb(creator),
+          manager.id,
+          request,
+        );
+
         expect(saved.variables).toMatchObject([{ name: SECRET.name, secret: true }]);
-        expect(yield* listAgentEnvironment(ring, invited, manager.id)).toEqual(saved);
+        expect(yield* listAgentEnvironment(ring, yield* memberDb(invited), manager.id)).toEqual(
+          saved,
+        );
         expect(JSON.stringify(saved)).not.toContain(SECRET.value);
 
         for (const userId of [owner, admin]) {
           for (const asked of [
-            listAgentEnvironment(ring, userId, manager.id),
-            saveAgentVariables(ring, userId, manager.id, request),
-            deleteAgentVariable(ring, userId, manager.id, SECRET.name),
+            listAgentEnvironment(ring, yield* memberDb(userId), manager.id),
+            saveAgentVariables(ring, yield* memberDb(userId), manager.id, request),
+            deleteAgentVariable(ring, yield* memberDb(userId), manager.id, SECRET.name),
           ]) {
             expect(yield* Effect.flip(asked)).toEqual(HOSTED_REFUSAL.NOT_FOUND);
           }
         }
 
-        expect(yield* deleteAgentVariable(ring, invited, manager.id, SECRET.name)).toEqual({
+        expect(
+          yield* deleteAgentVariable(ring, yield* memberDb(invited), manager.id, SECRET.name),
+        ).toEqual({
           variables: [],
         });
       }),
@@ -91,10 +101,15 @@ it.layer(SUITE)("a private Manager's variables", (it) => {
       const own = yield* agentOf(creator, manager.id);
 
       for (const value of ["", "a1b2c3d", "correct_horse_battery"]) {
-        const { variables } = yield* saveAgentVariables(ring, creator, manager.id, {
-          secret: true,
-          variables: [{ name: "WEAK", value }],
-        });
+        const { variables } = yield* saveAgentVariables(
+          ring,
+          yield* memberDb(creator),
+          manager.id,
+          {
+            secret: true,
+            variables: [{ name: "WEAK", value }],
+          },
+        );
 
         expect(variables).toMatchObject([{ name: "WEAK", secret: true }]);
         expect(variables[0]).not.toHaveProperty("value");
@@ -111,11 +126,15 @@ it.layer(SUITE)("a private Manager's variables", (it) => {
       const { creator, invited, manager } = yield* openTeam;
 
       const saved = (secret: boolean, name: string, value: string) =>
-        saveAgentVariables(ring, creator, manager.id, { secret, variables: [{ name, value }] });
+        Effect.flatMap(memberDb(creator), (db) =>
+          saveAgentVariables(ring, db, manager.id, { secret, variables: [{ name, value }] }),
+        );
 
       yield* saved(false, "LOG_LEVEL", "debug");
       yield* saved(false, SHARED.name, SHARED.value);
-      expect((yield* listAgentEnvironment(ring, invited, manager.id)).variables).toMatchObject([
+      expect(
+        (yield* listAgentEnvironment(ring, yield* memberDb(invited), manager.id)).variables,
+      ).toMatchObject([
         { name: "LOG_LEVEL", secret: false, value: "debug" },
         { ...SHARED, secret: false },
       ]);
@@ -153,7 +172,10 @@ it.layer(SUITE)("a private Manager's variables", (it) => {
       const coder = yield* openTaskAgent(creator, workspace, task.id);
       const own = yield* agentOf(creator, manager.id);
       const before = yield* environmentStampsOf(own, AGENT_MACHINE.VERCEL);
-      yield* saveAgentVariables(ring, creator, manager.id, { secret: true, variables: [SECRET] });
+      yield* saveAgentVariables(ring, yield* memberDb(creator), manager.id, {
+        secret: true,
+        variables: [SECRET],
+      });
 
       expect(yield* agentEnvironmentOf(own, AGENT_MACHINE.VERCEL)).toEqual({
         [SHARED.name]: SHARED.value,

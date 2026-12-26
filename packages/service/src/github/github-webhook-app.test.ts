@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
 import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
@@ -1941,7 +1942,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
         const manager = yield* openManagerAgent(owner, task.workspaceId);
         yield* updateTask(owner, task.id, { managerAgentId: manager.id });
-        yield* archiveAgent(owner, agent.id, true);
+        yield* archiveAgent(yield* memberDb(owner), agent.id, true);
         const now = yield* Clock.currentTimeMillis;
 
         const failWake = yield* agentWakeOf(
@@ -2026,7 +2027,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
         const manager = yield* openManagerAgent(owner, task.workspaceId);
         yield* updateTask(owner, task.id, { managerAgentId: manager.id });
-        yield* archiveAgent(owner, agent.id, true);
+        yield* archiveAgent(yield* memberDb(owner), agent.id, true);
         const now = yield* Clock.currentTimeMillis;
 
         const failWake = yield* agentWakeOf(
@@ -2431,7 +2432,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
         expect(recorded).toHaveLength(1);
         recorded.length = 0;
-        yield* archiveAgent(owner, extraAgent.id, true);
+        yield* archiveAgent(yield* memberDb(owner), extraAgent.id, true);
         yield* sendRecorded(
           github,
           delivery(
@@ -2492,7 +2493,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(recorded).toHaveLength(1);
         recorded.length = 0;
 
-        yield* archiveAgent(owner, agent.id, true);
+        yield* archiveAgent(yield* memberDb(owner), agent.id, true);
 
         yield* sendRecorded(
           github,

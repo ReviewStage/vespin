@@ -737,7 +737,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         );
         yield* TestClock.adjust(Duration.minutes(1));
 
-        yield* changedAgent(maker, manager, { title: "Ship desk" });
+        yield* changedAgent(yield* memberDb(maker), manager, { title: "Ship desk" });
 
         assert.deepEqual(shownOn(sender.sent, managerNames).slice(1), [
           [APNS_LIVE_ACTIVITY_EVENT.UPDATE, ["Ship desk"]],
@@ -859,7 +859,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       yield* archivedAgent(
         deploymentSandboxDeletes,
         storeWriter({ tools: CODER_TOOL_SET }),
-        owner,
+        yield* memberDb(owner),
         Option.getOrThrow(yield* readAgent(owner, idle.id)),
         true,
         { by: AGENT_ARCHIVER.MEMBER, userId: owner },

@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { BrowserTabsPlace } from "@repo/features/agent-browser-tab-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, type Layer } from "effect";
@@ -33,8 +34,8 @@ const taskPlace = (taskId: string): BrowserTabsPlace => ({ taskId });
 
 const agentPlace = (agentId: string): BrowserTabsPlace => ({ agentId });
 
-const hostedOpen = (userId: string, open: Parameters<typeof openAgentBrowserTab>[1]) =>
-  openAgentBrowserTab(userId, open).pipe(
+const hostedOpen = (db: MemberDatabase, open: Parameters<typeof openAgentBrowserTab>[1]) =>
+  openAgentBrowserTab(db, open).pipe(
     Effect.catchTag("BrowserUnsupported", () => Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR)),
   );
 
@@ -43,16 +44,16 @@ export function agentBrowserTabsProcedures(seams: AgentBrowserTabsProcedureSeams
 
   return {
     agentList: member.agentList.effect(function* ({ input, context }) {
-      return yield* listAgentBrowserTabs(context.userId, agentPlace(yield* pathUuid(input.id)));
+      return yield* listAgentBrowserTabs(context.db, agentPlace(yield* pathUuid(input.id)));
     }),
     list: member.list.effect(function* ({ input, context }) {
-      return yield* listAgentBrowserTabs(context.userId, taskPlace(yield* pathUuid(input.id)));
+      return yield* listAgentBrowserTabs(context.db, taskPlace(yield* pathUuid(input.id)));
     }),
     agentOpen: member.agentOpen.effect(function* ({ input, context }) {
       const agentId = yield* pathUuid(input.params.id);
 
       return yield* Effect.provide(
-        hostedOpen(context.userId, { agentId, address: input.body.address }),
+        hostedOpen(context.db, { agentId, address: input.body.address }),
         seams.agentBrowser,
       );
     }),
@@ -60,29 +61,29 @@ export function agentBrowserTabsProcedures(seams: AgentBrowserTabsProcedureSeams
       const taskId = yield* pathUuid(input.params.id);
 
       return yield* Effect.provide(
-        hostedOpen(context.userId, { ...input.body, taskId }),
+        hostedOpen(context.db, { ...input.body, taskId }),
         seams.agentBrowser,
       );
     }),
     agentTakeOver: member.agentTakeOver.effect(function* ({ input, context }) {
       const { place, tabId } = yield* tabPath(input, agentPlace);
 
-      return yield* takeOverAgentBrowserTab(context.userId, place, tabId);
+      return yield* takeOverAgentBrowserTab(context.db, place, tabId);
     }),
     takeOver: member.takeOver.effect(function* ({ input, context }) {
       const { place, tabId } = yield* tabPath(input, taskPlace);
 
-      return yield* takeOverAgentBrowserTab(context.userId, place, tabId);
+      return yield* takeOverAgentBrowserTab(context.db, place, tabId);
     }),
     agentHandBack: member.agentHandBack.effect(function* ({ input, context }) {
       const { place, tabId } = yield* tabPath(input, agentPlace);
 
-      return yield* handBackAgentBrowserTab(context.userId, place, tabId);
+      return yield* handBackAgentBrowserTab(context.db, place, tabId);
     }),
     handBack: member.handBack.effect(function* ({ input, context }) {
       const { place, tabId } = yield* tabPath(input, taskPlace);
 
-      return yield* handBackAgentBrowserTab(context.userId, place, tabId);
+      return yield* handBackAgentBrowserTab(context.db, place, tabId);
     }),
   };
 }

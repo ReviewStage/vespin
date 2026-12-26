@@ -96,7 +96,7 @@ export const setManagerServersAsMember = (agentId: string, allowedServers: reado
 
 export const listManagerVariablesAsMember = (agentId: string) =>
   managerAsMember(READ_REFUSAL, (db) =>
-    Effect.map(listAgentEnvironment(undefined, db.userId, agentId), ({ variables }) => ({
+    Effect.map(listAgentEnvironment(undefined, db, agentId), ({ variables }) => ({
       agentId,
       variables: variables.map(({ value: _value, ...variable }) => variable),
     })),

@@ -802,13 +802,15 @@ const stoppedSource = (
   );
 
 const archivedSource = (userId: string, source: Agent, archivedBy: StoredArchive) =>
-  archivedAgent(
-    deploymentSandboxDeletes,
-    storeWriter({ tools: CODER_TOOL_SET }),
-    userId,
-    source,
-    true,
-    archivedBy,
+  Effect.flatMap(memberDb(userId), (db) =>
+    archivedAgent(
+      deploymentSandboxDeletes,
+      storeWriter({ tools: CODER_TOOL_SET }),
+      db,
+      source,
+      true,
+      archivedBy,
+    ),
   ).pipe(
     Effect.asVoid,
     Effect.catch((refusal) =>

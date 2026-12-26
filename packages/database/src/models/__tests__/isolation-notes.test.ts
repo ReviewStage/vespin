@@ -1575,7 +1575,7 @@ it.layer(getTestDB())(
               yield* startPageCommentThread(member(teammate), commentOn(page, "Why this order?")),
             );
 
-            const deleted = yield* deleteAgent(owner, manager.id, {
+            const deleted = yield* deleteAgent(yield* memberDb(owner), manager.id, {
               standsStopped: () => Effect.succeed(true),
               beforeDelete: () => Effect.void,
             });

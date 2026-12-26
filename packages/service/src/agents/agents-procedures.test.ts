@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   adoptedSessionSandbox,
   sessionSandboxOf,
@@ -375,7 +376,7 @@ it.layer(SUITE)("the workspace agents list", (it) => {
         const workspaceId = yield* openWorkspace(owner);
         const manager = yield* openManagerAgent(owner, workspaceId);
         yield* updateManagerInstructionsCommitted(
-          owner,
+          yield* memberDb(owner),
           manager.id,
           "## You own billing: invoices and Stripe.\nShip weekly.",
         );

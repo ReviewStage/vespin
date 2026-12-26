@@ -1,5 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   type AgentArchiveCommitted,
@@ -132,7 +132,7 @@ function settingsMoved(agent: Agent, choice: ModelChoice) {
 }
 
 const writtenChanges = (
-  userId: string,
+  db: MemberDatabase,
   agent: Agent,
   changes: AgentChanges,
   choice?: ModelChoice,
@@ -151,44 +151,44 @@ const writtenChanges = (
 
         if (choice !== undefined) {
           yield* choiceStandsOnHarness(agent, choice);
-          last = yield* kept(yield* updateAgentChoiceCommitted(userId, agent.id, choice));
+          last = yield* kept(yield* updateAgentChoiceCommitted(db, agent.id, choice));
         }
 
         if (title !== undefined) {
           last = yield* kept(
-            yield* renameAgentCommitted(userId, agent.id, title.length === 0 ? null : title),
+            yield* renameAgentCommitted(db, agent.id, title.length === 0 ? null : title),
           );
         }
 
         if (pinned !== undefined) {
-          last = yield* kept(yield* pinAgentCommitted(userId, agent.id, pinned, position));
+          last = yield* kept(yield* pinAgentCommitted(db, agent.id, pinned, position));
         }
 
         if (disabledServers !== undefined) {
-          last = yield* kept(yield* updateAgentServersCommitted(userId, agent.id, disabledServers));
+          last = yield* kept(yield* updateAgentServersCommitted(db, agent.id, disabledServers));
         }
 
         if (permissionMode !== undefined) {
           last = yield* kept(
-            yield* updateAgentPermissionModeCommitted(userId, agent.id, permissionMode),
+            yield* updateAgentPermissionModeCommitted(db, agent.id, permissionMode),
           );
         }
 
         if (face !== undefined) {
-          last = yield* kept(yield* updateManagerFaceCommitted(userId, agent.id, face));
+          last = yield* kept(yield* updateManagerFaceCommitted(db, agent.id, face));
         }
 
         if (instructions !== undefined) {
           const stored =
             instructions.length === 0 ? (isChiefOfStaff(agent) ? "" : null) : instructions;
 
-          last = yield* kept(yield* updateManagerInstructionsCommitted(userId, agent.id, stored));
+          last = yield* kept(yield* updateManagerInstructionsCommitted(db, agent.id, stored));
         }
 
         if (credentialSource !== undefined) {
           last = yield* kept(
             yield* updateManagerCredentialSourceCommitted({
-              userId,
+              db,
               agentId: agent.id,
               credentialSource,
             }),
@@ -214,8 +214,13 @@ const liveActivitiesShowingRefreshed = (agent: Agent) =>
       : Effect.void,
   );
 
-const changesOrGone = (userId: string, agent: Agent, changes: AgentChanges, choice?: ModelChoice) =>
-  writtenChanges(userId, agent, changes, choice).pipe(
+const changesOrGone = (
+  db: MemberDatabase,
+  agent: Agent,
+  changes: AgentChanges,
+  choice?: ModelChoice,
+) =>
+  writtenChanges(db, agent, changes, choice).pipe(
     Effect.map(Option.some),
     Effect.catchTag("AgentChangeLost", () => Effect.succeed(Option.none<AgentCommitted>())),
     Effect.tap((written) =>
@@ -225,8 +230,8 @@ const changesOrGone = (userId: string, agent: Agent, changes: AgentChanges, choi
     ),
   );
 
-export const changedAgent = (userId: string, agent: Agent, changes: AgentChanges) =>
-  Effect.tap(changesOrGone(userId, agent, changes), (changed) =>
+export const changedAgent = (db: MemberDatabase, agent: Agent, changes: AgentChanges) =>
+  Effect.tap(changesOrGone(db, agent, changes), (changed) =>
     Option.isSome(changed) && changes.permissionMode !== undefined
       ? queuedTurnRepublished({ userId: agent.userId, conversationId: agent.conversationId }).pipe(
           Effect.catch((failure) =>
@@ -263,12 +268,12 @@ export const choiceRouteOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const pickedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agent: Agent,
   choice: ModelChoice,
   changes: AgentChanges,
 ) {
-  const written = yield* changesOrGone(userId, agent, changes, choice);
+  const written = yield* changesOrGone(db, agent, changes, choice);
 
   if (Option.isNone(written)) return written;
   yield* runnerChoiceApplied(written.value.agent);
@@ -276,7 +281,7 @@ const pickedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   for (const changed of settingsMoved(agent, choice)) {
     yield* recordServerEvent(
       SERVER_EVENT.AGENT_SETTINGS_CHANGE,
-      { userId, workspaceId: agent.organizationId },
+      { userId: db.userId, workspaceId: agent.organizationId },
       { changed },
     );
   }
@@ -285,7 +290,7 @@ const pickedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
-  account: string,
+  db: MemberDatabase,
   agent: Agent,
   choice: ModelChoice,
   changes: AgentChanges = {},
@@ -293,12 +298,12 @@ export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
   const route = yield* choiceRouteOf(agent, choice);
 
   if (route.kind === CHOICE_ROUTE.PICK) {
-    return yield* pickedChoice(account, agent, choice, changes);
+    return yield* pickedChoice(db, agent, choice, changes);
   }
 
-  const switched = yield* switchedAgent(account, agent, choice, resumedWithQueue(agent));
+  const switched = yield* switchedAgent(db.userId, agent, choice, resumedWithQueue(agent));
 
-  return yield* changedAgent(account, switched, changes);
+  return yield* changedAgent(db, switched, changes);
 });
 
 export function hostedChange<A, R>(
@@ -321,17 +326,17 @@ export function hostedChange<A, R>(
 export const archivedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   writer: Effect.Effect<StoreWriter>,
-  userId: string,
+  db: MemberDatabase,
   agent: Agent,
   archived: boolean,
   archivedBy: StoredArchive,
 ) {
   if (archived && isChiefOfStaff(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  if (archived) yield* stoppedForGood(writer, userId, agent);
+  if (archived) yield* stoppedForGood(writer, db.userId, agent);
 
   const written: Option.Option<AgentArchiveCommitted> = yield* hostedStoreOrUnavailable(
-    archiveAgentCommitted(userId, agent.id, archived, archivedBy),
+    archiveAgentCommitted(db, agent.id, archived, archivedBy),
   );
 
   if (!archived || Option.isNone(written)) return written;
@@ -342,7 +347,7 @@ export const archivedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (written.value.archivedNow) {
     yield* recordServerEvent(
       SERVER_EVENT.AGENT_ARCHIVE,
-      { userId, workspaceId: agent.organizationId },
+      { userId: db.userId, workspaceId: agent.organizationId },
       { agent_kind: agent.kind },
     );
   }

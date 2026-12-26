@@ -1,12 +1,13 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentDesktopDriver } from "../schemas/agent-desktop-driver.js";
 import { InstantColumnSchema } from "./columns.js";
-import { agentVisibleTo } from "./workspace-store.js";
 
 type DesktopEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -34,11 +35,11 @@ const HoldSchema = Schema.Struct({
 const HeldSchema = Schema.Struct({ conversationId: Schema.String });
 
 const findVisibleDesktop = findRowOption({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .select({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String }),
+  execute: ({ db, agentId }) =>
+    db
+      .selectAgents(
+        {
           id: agentTable.id,
           userId: agentTable.userId,
           conversationId: agentTable.conversationId,
@@ -47,14 +48,13 @@ const findVisibleDesktop = findRowOption({
           createdAt: agentTable.createdAt,
           driverUserId: agentDesktopDriver.driverUserId,
           heldUntil: agentDesktopDriver.heldUntil,
-        })
-        .from(agentTable)
-        .leftJoin(
-          agentDesktopDriver,
-          eq(agentDesktopDriver.conversationId, agentTable.conversationId),
-        )
-        .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId))),
-    ),
+        },
+        eq(agentTable.id, agentId),
+      )
+      .leftJoin(
+        agentDesktopDriver,
+        eq(agentDesktopDriver.conversationId, agentTable.conversationId),
+      ),
 });
 
 const findDriver = SqlSchema.findOneOption({
@@ -144,10 +144,10 @@ function visibleOf(row: VisibleDesktopRow): VisibleDesktop {
 }
 
 export function readVisibleDesktop(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
 ): DesktopEffect<Option.Option<VisibleDesktop>> {
-  return Effect.map(findVisibleDesktop({ userId, agentId }), Option.map(visibleOf));
+  return Effect.map(findVisibleDesktop({ db, agentId }), Option.map(visibleOf));
 }
 
 export function desktopDriverOf(

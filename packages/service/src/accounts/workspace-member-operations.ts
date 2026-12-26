@@ -1,5 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { MemberDatabase, WorkspaceDatabase } from "@repo/database/core/scoped-db";
+import {
+  type MemberDatabase,
+  memberDb,
+  type WorkspaceDatabase,
+} from "@repo/database/core/scoped-db";
 import { listAgentsOfLeaver } from "@repo/database/models/agent-store";
 import {
   handOverWorkspace,
@@ -84,11 +88,13 @@ const leaverAgentsStopped = Effect.fn("web/leaverAgentsStopped")(function* (
       (agent) => agent.kind === AGENT_KIND.MANAGER && !isChiefOfStaff(agent) && !agent.isPrivate,
     ),
     (manager) =>
-      archivedAgent(deploymentSandboxDeletes, STOPPER, leaverId, manager, true, {
-        by: AGENT_ARCHIVER.APP,
-        userId: leaverId,
-        reason: LEAVER_MANAGER_ARCHIVE_REASON,
-      }).pipe(
+      Effect.flatMap(memberDb(leaverId), (db) =>
+        archivedAgent(deploymentSandboxDeletes, STOPPER, db, manager, true, {
+          by: AGENT_ARCHIVER.APP,
+          userId: leaverId,
+          reason: LEAVER_MANAGER_ARCHIVE_REASON,
+        }),
+      ).pipe(
         Effect.catch((refusal) =>
           Effect.logWarning(`a removed member's Manager was not archived: ${refusal.error}`),
         ),

@@ -18,17 +18,17 @@ export function agentEnvironmentProcedures(seams: AgentEnvironmentProcedureSeams
     list: signedIn.list.effect(function* ({ input, context }) {
       return yield* listAgentEnvironment(
         yield* keyRingIfHeld,
-        context.userId,
+        context.db,
         yield* pathUuid(input.id),
       );
     }),
-    save: keyed.save.effect(function* ({ input, context: { userId, ring } }) {
-      return yield* saveAgentVariables(ring, userId, yield* pathUuid(input.params.id), input.body);
+    save: keyed.save.effect(function* ({ input, context: { db, ring } }) {
+      return yield* saveAgentVariables(ring, db, yield* pathUuid(input.params.id), input.body);
     }),
     delete: signedIn.delete.effect(function* ({ input, context }) {
       return yield* deleteAgentVariable(
         yield* keyRingIfHeld,
-        context.userId,
+        context.db,
         yield* pathUuid(input.id),
         input.name,
       );

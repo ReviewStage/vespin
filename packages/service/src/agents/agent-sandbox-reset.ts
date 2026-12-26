@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { runningTurnIds, settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { forgetAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import {
@@ -82,17 +83,17 @@ const openTurnsCanceled = (writer: StoreWriter, agent: Agent) =>
 
 export const resetAgentSandboxById = /* @__PURE__ */ Effect.fn("web/resetAgentSandbox")(function* (
   writer: Effect.Effect<StoreWriter>,
-  account: string,
+  db: MemberDatabase,
   id: string,
 ): Effect.fn.Return<AgentSummary, HostedRefusal, DatabaseServices | SandboxRegistry> {
-  const { userId, agent, target } = yield* reachedAgentById(account, id);
+  const { agent, target } = yield* reachedAgentById(db, id);
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   if (!runsInCloudSandbox(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
-  if (sessionId === undefined) return yield* summaryOf(userId, agent);
+  if (sessionId === undefined) return yield* summaryOf(db, agent);
 
   yield* Effect.gen(function* () {
     yield* evictSessionClaim(sessionId);
@@ -120,5 +121,5 @@ export const resetAgentSandboxById = /* @__PURE__ */ Effect.fn("web/resetAgentSa
     Effect.annotateLogs(agentLogIds(agent, sessionId)),
   );
 
-  return yield* summaryOf(userId, agent);
+  return yield* summaryOf(db, agent);
 });

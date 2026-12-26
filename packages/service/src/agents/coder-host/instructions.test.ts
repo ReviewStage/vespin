@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   archiveAgent,
@@ -284,7 +285,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         );
 
         const customizedChief = Option.getOrThrow(
-          yield* changedAgent(userId, chief, { instructions: "Focus on reliability." }),
+          yield* changedAgent(yield* memberDb(userId), chief, {
+            instructions: "Focus on reliability.",
+          }),
         ).agent;
 
         expect(yield* renderFor(customizedChief, "Ada")).toContain(
@@ -292,7 +295,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         );
 
         const clearedChief = Option.getOrThrow(
-          yield* changedAgent(userId, customizedChief, { instructions: "" }),
+          yield* changedAgent(yield* memberDb(userId), customizedChief, { instructions: "" }),
         ).agent;
 
         expect(yield* renderFor(clearedChief, "Ada")).not.toContain("<instructions>");
@@ -320,7 +323,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         );
 
         const customizedTemplate = Option.getOrThrow(
-          yield* changedAgent(userId, templated, { instructions: "Own billing APIs." }),
+          yield* changedAgent(yield* memberDb(userId), templated, {
+            instructions: "Own billing APIs.",
+          }),
         ).agent;
 
         expect(customizedTemplate.managerTemplate).toBeNull();
@@ -465,7 +470,11 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         yield* joinWorkspace(workspaceId, ben);
 
         const named = (userId: string, manager: Agent, title: string, instructions: string) =>
-          Effect.asVoid(changedAgent(userId, manager, { title, instructions }));
+          Effect.asVoid(
+            Effect.flatMap(memberDb(userId), (db) =>
+              changedAgent(db, manager, { title, instructions }),
+            ),
+          );
 
         const shared = yield* openManagerAgent(ada, workspaceId);
         yield* named(ada, shared, "frontend", "# You own the **web UI**.\n\n- Reuse components.");
@@ -477,7 +486,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         yield* named(ben, both, "qa", "");
         yield* joinManager(both.id, ada);
         const archived = yield* openManagerAgent(ada, workspaceId);
-        yield* archiveAgent(ada, archived.id, true);
+        yield* archiveAgent(yield* memberDb(ada), archived.id, true);
         const elsewhere = yield* openManagerAgent(ada);
 
         const adasChief = yield* openChiefOfStaff(ada, workspaceId);

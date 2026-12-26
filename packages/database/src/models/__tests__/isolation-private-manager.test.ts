@@ -157,7 +157,9 @@ const openPrivateWork = Effect.gen(function* () {
 const SEALED = { keyVersion: 1, sealedDataKey: "sealed-key", sealedValue: "sealed-value" };
 
 const savedBy = (userId: string, managerId: string, name = "BANK_TOKEN") =>
-  setAgentVariables(userId, managerId, [{ name, sealed: SEALED }], true, new Date(0));
+  Effect.flatMap(memberDb(userId), (db) =>
+    setAgentVariables(db, managerId, [{ name, sealed: SEALED }], true, new Date(0)),
+  );
 
 const storedNames = (managerId: string) =>
   Effect.map(
@@ -288,7 +290,9 @@ it.layer(getTestDB())(
           const stranger = yield* openAccount;
           yield* openWorkspace(stranger);
           expect(yield* countManagerTasks(manager.id)).toBe(1);
-          expect(Option.isSome(yield* deleteAgent(creator, manager.id, removed))).toBe(true);
+          expect(
+            Option.isSome(yield* deleteAgent(yield* memberDb(creator), manager.id, removed)),
+          ).toBe(true);
 
           for (const userId of [...members, ...others]) {
             expect(Option.isSome(yield* readTask(yield* memberDb(userId), task.id))).toBe(true);
@@ -553,15 +557,21 @@ it.layer(getTestDB())(
           expect(yield* savedBy(invited, manager.id)).toBe(true);
 
           for (const userId of others) {
-            expect(yield* listAgentVariables(userId, manager.id)).toEqual([]);
+            expect(yield* listAgentVariables(yield* memberDb(userId), manager.id)).toEqual([]);
             expect(yield* savedBy(userId, manager.id, "PLANTED")).toBe(false);
-            expect(yield* removeAgentVariable(userId, manager.id, "BANK_TOKEN")).toBe(false);
+            expect(
+              yield* removeAgentVariable(yield* memberDb(userId), manager.id, "BANK_TOKEN"),
+            ).toBe(false);
           }
 
-          expect((yield* listAgentVariables(creator, manager.id)).map(({ name }) => name)).toEqual([
-            "BANK_TOKEN",
-          ]);
-          expect(yield* removeAgentVariable(creator, manager.id, "BANK_TOKEN")).toBe(true);
+          expect(
+            (yield* listAgentVariables(yield* memberDb(creator), manager.id)).map(
+              ({ name }) => name,
+            ),
+          ).toEqual(["BANK_TOKEN"]);
+          expect(
+            yield* removeAgentVariable(yield* memberDb(creator), manager.id, "BANK_TOKEN"),
+          ).toBe(true);
           expect(yield* storedNames(manager.id)).toEqual([]);
         }),
       );
@@ -577,8 +587,8 @@ it.layer(getTestDB())(
           const chief = yield* openChiefOfStaff(owner, workspace);
 
           expect(yield* savedBy(teammate, shared.id)).toBe(true);
-          expect(yield* listAgentVariables(owner, shared.id)).toHaveLength(1);
-          expect(yield* listAgentVariables(stranger, shared.id)).toEqual([]);
+          expect(yield* listAgentVariables(yield* memberDb(owner), shared.id)).toHaveLength(1);
+          expect(yield* listAgentVariables(yield* memberDb(stranger), shared.id)).toEqual([]);
           expect(yield* savedBy(stranger, shared.id, "PLANTED")).toBe(false);
           expect(yield* savedBy(owner, chief.id)).toBe(false);
         }),
@@ -1115,7 +1125,7 @@ it.layer(getTestDB())(
               expect(yield* reads(userId)).toEqual([false, false]);
             }
 
-            yield* deleteAgent(creator, manager.id, removed);
+            yield* deleteAgent(yield* memberDb(creator), manager.id, removed);
 
             for (const userId of [...members, ...others]) {
               expect(yield* reads(userId)).toEqual([false, true]);

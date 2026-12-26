@@ -418,7 +418,11 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
       .update(agentTable)
       .set({ title: `${mark} manager` })
       .where(eq(agentTable.id, manager.id));
-    yield* followAgent(userId, { agentId: manager.id, followerId: teammateId, machines: false });
+    yield* followAgent(yield* memberDb(userId), {
+      agentId: manager.id,
+      followerId: teammateId,
+      machines: false,
+    });
     const chatId = randomUUID();
     const replyId = randomUUID();
 

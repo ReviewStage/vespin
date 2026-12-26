@@ -537,7 +537,7 @@ const sendProcedure = (deps: MessagesProcedureDeps) =>
         retry === true,
       );
 
-      const summary = yield* summaryOf(context.userId, agent);
+      const summary = yield* summaryOf(context.db, agent);
 
       if (outcome === STEER_OUTCOME.QUEUED) {
         return { agent: summary, queued: yield* hostedStoreOrUnavailable(queueOnPage(agent.id)) };
@@ -629,7 +629,7 @@ const chatSendProcedure = (deps: MessagesProcedureDeps) =>
         );
       }
 
-      const summary = yield* summaryOf(context.userId, agent);
+      const summary = yield* summaryOf(context.db, agent);
 
       if (outcome === STEER_OUTCOME.QUEUED) {
         const queued = yield* hostedStoreOrUnavailable(queueOnPage(agent.id));

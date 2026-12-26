@@ -1409,7 +1409,11 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           }),
         ).agent.id;
 
-        yield* followAgent(dana, { agentId: manager, followerId: ben, machines: true });
+        yield* followAgent(yield* memberDb(dana), {
+          agentId: manager,
+          followerId: ben,
+          machines: true,
+        });
         const started = yield* startTask(dana, { name: "Teammate invitations" });
         const coder = yield* openTaskAgent(dana, started.workspaceId, started.id);
         const path = "/api/live/agent-followers";
@@ -1430,7 +1434,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           },
           { owner: [dana], followers: [{ userId: ben, machines: true }] },
         );
-        assert.deepEqual(yield* listAgentFollowersAsked(ben, manager), {
+        assert.deepEqual(yield* listAgentFollowersAsked(yield* memberDb(ben), manager), {
           agentId: manager,
           followers: [
             { userId: dana, owner: true, machines: true },
@@ -1447,15 +1451,18 @@ it.layer(getTestDB())("a task's live reads", (it) => {
             body: { error: HOSTED_API_ERROR.NOT_FOUND },
           });
           assert.deepEqual(
-            yield* Effect.flip(listAgentFollowersAsked(refused.bearer, refused.taskId)),
+            yield* Effect.flip(
+              listAgentFollowersAsked(yield* memberDb(refused.bearer), refused.taskId),
+            ),
             HOSTED_REFUSAL.NOT_FOUND,
           );
         }
 
         yield* leaveWorkspace(workspaceId, ben);
-        assert.deepEqual((yield* listAgentFollowersAsked(dana, manager)).followers, [
-          { userId: dana, owner: true, machines: true },
-        ]);
+        assert.deepEqual(
+          (yield* listAgentFollowersAsked(yield* memberDb(dana), manager)).followers,
+          [{ userId: dana, owner: true, machines: true }],
+        );
       }),
   );
 });
@@ -1653,7 +1660,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         });
 
         const { agent } = Option.getOrThrow(started);
-        yield* renameAgent(owner, agent.id, "Invite flow");
+        yield* renameAgent(yield* memberDb(owner), agent.id, "Invite flow");
 
         const headOf = (asked: ReturnType<typeof askTranscript>) =>
           Effect.map(
@@ -3384,7 +3391,7 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         assert.ok(past !== undefined);
 
         const elis = yield* openChiefOfStaff(eli, workspaceId);
-        yield* renameAgent(eli, elis.id, "Eli's own");
+        yield* renameAgent(yield* memberDb(eli), elis.id, "Eli's own");
         yield* startTurn(dana, danas.id);
         yield* startTurn(eli, elis.id);
         const moved = yield* askTasks(dana, past);
@@ -6112,7 +6119,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         const claimedPast = claimed.messages.sync?.next;
         assert.ok(claimedPast !== undefined);
 
-        yield* renameAgent(dana, agentId, "Release Manager");
+        yield* renameAgent(yield* memberDb(dana), agentId, "Release Manager");
         const renamed = yield* askMovedMessages(dana, query, claimedPast);
         assert.deepEqual(chatRowOf(renamed.messages, root).reactorNames, ["Release Manager"]);
       }),
@@ -6439,13 +6446,21 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         yield* joinWorkspace(workspaceId, ben);
         yield* joinWorkspace(workspaceId, eli);
         const manager = yield* openManagerAgent(dana, workspaceId);
-        yield* followAgent(dana, { agentId: manager.id, followerId: ben, machines: false });
+        yield* followAgent(yield* memberDb(dana), {
+          agentId: manager.id,
+          followerId: ben,
+          machines: false,
+        });
         const path = `/api/live/agent-followers?id=${manager.id}`;
         const before = yield* askParts(AGENT_FOLLOWERS_READ, dana, path, "");
         assert.deepEqual(keysOf(before.followers, "userId"), [ben]);
 
-        yield* followAgent(dana, { agentId: manager.id, followerId: eli, machines: true });
-        yield* unfollowAgent(dana, manager.id, ben);
+        yield* followAgent(yield* memberDb(dana), {
+          agentId: manager.id,
+          followerId: eli,
+          machines: true,
+        });
+        yield* unfollowAgent(yield* memberDb(dana), manager.id, ben);
         const moved = yield* askParts(AGENT_FOLLOWERS_READ, dana, path, sinceOf(before.followers));
 
         assert.deepEqual(deltaOf(moved.followers, "userId"), {
