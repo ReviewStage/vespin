@@ -52,7 +52,7 @@ import { contextHint } from "./agent-context-model.js";
 import {
   type ConnectFailure,
   noteWhileOffline,
-  paidByOf,
+  payingOf,
   planNameOf,
   providerOf,
 } from "./agent-model.js";
@@ -267,16 +267,21 @@ export function AgentComposer({
   const runtime =
     model?.runtime ?? (provider === undefined ? undefined : harnessOfProvider(provider));
 
-  const paying = model === undefined ? payer : paidByOf(payer, usage, model.runtime);
+  const paying = payingOf({
+    recorded: model === undefined ? payer : (payer ?? usage?.payer),
+    subscriptionId: payerSubscriptionId,
+    runtime: model?.runtime,
+    provider,
+  });
 
   const planName = planNameOf(
-    usePayerPlan(paying, payerSubscriptionId, (payer ?? usage?.payer) === undefined, owner),
+    usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner),
   );
 
   const payerValue =
-    paying === undefined ? undefined : (
+    paying.payer === undefined ? undefined : (
       <PayerValue
-        payer={paying}
+        payer={paying.payer}
         provider={provider}
         usage={usage}
         owner={owner}

@@ -1,3 +1,4 @@
+import type { Harness } from "@repo/agent-runner/protocol";
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
@@ -16,6 +17,7 @@ import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-
 import {
   AGENT_ARCHIVER,
   AGENT_PAYER,
+  AGENT_RUNTIME,
   AGENT_SENDER,
   AGENT_STATUS,
   type AgentArchivedBy,
@@ -29,7 +31,6 @@ import {
   type AgentSummary,
   type AgentTranscriptMessage,
   type AgentTurn,
-  type AgentUsage,
   CONTEXT_WINDOW,
   isUploadedAttachment,
   type MessageAttachment,
@@ -38,7 +39,12 @@ import {
 } from "@repo/features/agent-wire";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
-import { HARNESS_SPEC, harnessOfProvider, planPayerOf } from "@repo/features/harness-spec";
+import {
+  HARNESS_SPEC,
+  harnessOfProvider,
+  planPayerOf,
+  planPayerOfHarness,
+} from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
@@ -461,12 +467,44 @@ export function unrunnableModel(
   return model === undefined ? undefined : modelConnectFailure(model);
 }
 
-export function paidByOf(
-  payer: AgentPayer | undefined,
-  usage: AgentUsage | undefined,
-  runtime: AgentRuntime | undefined,
-): AgentPayer | undefined {
-  return payer ?? usage?.payer ?? planPayerOf(runtime);
+export interface Paying {
+  readonly payer: AgentPayer | undefined;
+  readonly subscriptionId: string | undefined;
+  readonly next: boolean;
+}
+
+function paysFor(payer: AgentPayer, harness: Harness, runtime: AgentRuntime | undefined): boolean {
+  if (planPayer(payer)) return planPayerOfHarness(harness) === payer;
+
+  if (payer !== AGENT_PAYER.API_KEY) return true;
+
+  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED || runtime === harness;
+}
+
+export function payingOf({
+  recorded,
+  subscriptionId,
+  runtime,
+  provider,
+}: {
+  readonly recorded: AgentPayer | undefined;
+  readonly subscriptionId: string | undefined;
+  readonly runtime: AgentRuntime | undefined;
+  readonly provider: ModelProvider | undefined;
+}): Paying {
+  const harness = provider === undefined ? undefined : harnessOfProvider(provider);
+
+  if (recorded !== undefined && (harness === undefined || paysFor(recorded, harness, runtime)))
+    return { payer: recorded, subscriptionId, next: false };
+
+  const unrouted =
+    recorded === undefined && (runtime === undefined || runtime === AGENT_RUNTIME.RETIRED);
+
+  return {
+    payer: unrouted || harness === undefined ? planPayerOf(runtime) : planPayerOfHarness(harness),
+    subscriptionId: undefined,
+    next: true,
+  };
 }
 
 export function noteWhileOffline<Note extends Failure & { readonly cause?: unknown }>(

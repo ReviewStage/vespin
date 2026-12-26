@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+  type SubscriptionKeySummary,
+} from "@repo/features/provider-key-wire";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
+import { signedInAs, stateWith } from "../testing/app-state.js";
+import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
+import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { inShown, inShownWorkspace } from "../testing/shown-workspace.js";
+import { AgentModelChip } from "./agent-model-chip.js";
+
+const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
+
+const PLAN = {
+  position: 0,
+  hint: "…41d0",
+  addedAt: 0,
+  statusAt: 0,
+  status: PROVIDER_KEY_STATUS.VERIFIED,
+  forAgents: true,
+} as const;
+
+const CLAUDE_PLAN: SubscriptionKeySummary = {
+  ...PLAN,
+  id: "plan-claude",
+  label: "Claude Max",
+  provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+  kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+  usageWindows: [{ usedPercent: 12, windowMins: 300 }],
+};
+
+const CODEX_PLAN: SubscriptionKeySummary = {
+  ...PLAN,
+  id: "plan-codex",
+  label: "ChatGPT Pro",
+  provider: PROVIDER_KEY_PROVIDER.OPENAI,
+  kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  usageWindows: [{ usedPercent: 73, windowMins: 300 }],
+};
+
+let root: Root | undefined;
+
+beforeEach(() => {
+  fakeAppPlatform(QUIET_PANEL);
+  installScrollIntoView();
+  writeAppState(
+    stateWith(
+      {},
+      {
+        account: signedInAs(ACCOUNT).account,
+        [LIVE_READ.PROVIDER_KEYS]: {
+          [ACCOUNT.id]: inShown({ rows: { keys: [], subscriptions: [CLAUDE_PLAN, CODEX_PLAN] } }),
+        },
+      },
+    ),
+  );
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+});
+
+function openedOn(model: string, payer: AgentPayer) {
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  act(() =>
+    root?.render(
+      withQueryClient(
+        inShownWorkspace(
+          createElement(AgentModelChip, {
+            model: {
+              choice: { model, effort: "high" },
+              note: undefined,
+              choose: () => undefined,
+              runtime: RUNNER_HARNESS.CODEX,
+            },
+            models: [],
+            modelsFailed: false,
+            readModels: () => undefined,
+            usage: undefined,
+            payer,
+            payerSubscriptionId: CODEX_PLAN.id,
+          }),
+        ),
+      ),
+    ),
+  );
+  act(() => host.querySelector("button")?.click());
+
+  return {
+    words: document.body.textContent,
+    marks: [...document.body.querySelectorAll("[data-provider]")].map((mark) =>
+      mark.getAttribute("data-provider"),
+    ),
+  };
+}
+
+test("a Codex agent's menu shows the Codex plan that pays for it", () => {
+  const menu = openedOn("openai/gpt-5.6", AGENT_PAYER.CHATGPT_SUBSCRIPTION);
+
+  expect(menu.marks).toEqual([MODEL_PROVIDER.OPENAI]);
+  expect(menu.words).toContain("Your Codex plan (ChatGPT Pro)");
+  expect(menu.words).toContain("73%");
+});
+
+test.each([AGENT_PAYER.CHATGPT_SUBSCRIPTION, AGENT_PAYER.API_KEY])(
+  "a model picked on another provider moves the logo, plan, and usage together off %s before a send",
+  (payer) => {
+    const menu = openedOn("anthropic/claude-opus-5.6", payer);
+
+    expect(menu.marks).toEqual([MODEL_PROVIDER.ANTHROPIC]);
+    expect(menu.words).toContain("Your Claude plan (Claude Max)");
+    expect(menu.words).toContain("12%");
+    expect(menu.words).not.toContain("Codex");
+    expect(menu.words).not.toContain("Manage usage");
+  },
+);
+
+test("a Mac's sign-in still pays once another provider's model is picked", () => {
+  const menu = openedOn("anthropic/claude-opus-5.6", AGENT_PAYER.MAC_SIGN_IN);
+
+  expect(menu.words).toContain("Your Mac's sign-in");
+});
