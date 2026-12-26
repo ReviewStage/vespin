@@ -11,7 +11,6 @@ import {
   hasAgentOnBranches,
   hasAgentOnHead,
   hasAgentOnPullRequest,
-  hasRepository,
   listAgentsOnBranches,
   listAgentsOnHead,
   listAgentsOnPullRequest,
@@ -54,7 +53,7 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { Array as Arr, Clock, Duration, Effect, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { agentPullRequestReach } from "../agents/coder-host/published.js";
+import { repositoryPullRequestReach } from "../agents/coder-host/published.js";
 import { statusOfStanding } from "../agents/coder-host/status.js";
 import { STEER_OUTCOME, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -893,7 +892,10 @@ function outsideWordsFor(
 
   if (byId === undefined) return Effect.succeed(true);
 
-  return Effect.map(linkedGitHubUserIds(userId), (linked) => !linked.includes(byId));
+  return Effect.map(
+    Effect.flatMap(memberDb(userId), linkedGitHubUserIds),
+    (linked) => !linked.includes(byId),
+  );
 }
 
 function inlineCommentsOf(
@@ -904,14 +906,14 @@ function inlineCommentsOf(
   never,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
-  if (wake.kind !== AGENT_WAKE.REVIEW || !hasRepository(told.agent)) {
+  if (wake.kind !== AGENT_WAKE.REVIEW) {
     return Effect.succeed(Option.some([]));
   }
 
   const { reviewId, pullRequest } = wake;
   const { repository } = told.on;
 
-  return agentPullRequestReach(told.userId, told.agent, repository).pipe(
+  return repositoryPullRequestReach(told.userId, told.agent, repository).pipe(
     Effect.flatMap(({ bearer }) => reviewLineComments(bearer, repository, pullRequest, reviewId)),
     Effect.map(Option.some),
     Effect.catch((failure) =>
@@ -954,13 +956,13 @@ function renderingOfWake(
 > {
   const body = renderedBodyOf(wake);
 
-  if (body === undefined || !hasRepository(told.agent)) {
+  if (body === undefined) {
     return Effect.succeed(Option.none());
   }
 
   const { repository } = told.on;
 
-  return agentPullRequestReach(told.userId, told.agent, repository).pipe(
+  return repositoryPullRequestReach(told.userId, told.agent, repository).pipe(
     Effect.flatMap(({ bearer }) => renderedBody(bearer, repository, body)),
     Effect.catch((failure) =>
       Effect.as(
@@ -1014,10 +1016,9 @@ function headChecksFor(
   sha: string,
   settle: (reached: GitHubRepositoryToken, checks: HeadChecks) => HeadChecksRead = keepHeadChecks,
 ): Effect.Effect<Option.Option<HeadChecks>, never, WakeServices> {
-  if (!hasRepository(told.agent)) return Effect.succeed(Option.none());
   const { repository } = told.on;
 
-  return agentPullRequestReach(told.userId, told.agent, repository).pipe(
+  return repositoryPullRequestReach(told.userId, told.agent, repository).pipe(
     Effect.flatMap((reached) =>
       Effect.flatMap(headChecksOf(reached.bearer, repository, sha), (checks) =>
         settle(reached, checks),
@@ -1071,7 +1072,7 @@ const onOpenTask = ({ userId, agent: { taskId } }: OwnedAgent) =>
 
 const starterTakes = (wake: AgentWake, { agent }: OwnedAgent) =>
   Effect.map(
-    readAccountPreferences(agent.userId),
+    Effect.flatMap(memberDb(agent.userId), readAccountPreferences),
     (row) =>
       !githubWakesOffFrom(row?.preferences.githubWakesOff).includes(PREFERENCE_OF_WAKE[wake.kind]),
   );
@@ -1305,27 +1306,30 @@ function openPullRequestOn(
   StoreFailure,
   DatabaseServices
 > {
-  return Effect.map(readAgentPullRequests(owned.userId, owned.agent.id), (rows) => {
-    const repo = wake.repository.toLowerCase();
+  return Effect.map(
+    Effect.flatMap(memberDb(owned.userId), (db) => readAgentPullRequests(db, owned.agent.id)),
+    (rows) => {
+      const repo = wake.repository.toLowerCase();
 
-    const candidates = rows.filter(
-      ({ repository, headBranch, pullRequest }) =>
-        repository.toLowerCase() === repo &&
-        wake.branches.includes(headBranch) &&
-        pullRequest.headSha === wake.sha &&
-        (pullRequest.state === PULL_REQUEST_STATE.OPEN ||
-          pullRequest.state === PULL_REQUEST_STATE.DRAFT),
-    );
+      const candidates = rows.filter(
+        ({ repository, headBranch, pullRequest }) =>
+          repository.toLowerCase() === repo &&
+          wake.branches.includes(headBranch) &&
+          pullRequest.headSha === wake.sha &&
+          (pullRequest.state === PULL_REQUEST_STATE.OPEN ||
+            pullRequest.state === PULL_REQUEST_STATE.DRAFT),
+      );
 
-    const row =
-      candidates.find(({ pullRequest }) => pullRequest.number === wake.pullRequest) ??
-      candidates[0];
+      const row =
+        candidates.find(({ pullRequest }) => pullRequest.number === wake.pullRequest) ??
+        candidates[0];
 
-    return Option.map(Option.fromUndefinedOr(row), ({ pullRequest }) => ({
-      number: pullRequest.number,
-      url: pullRequest.url,
-    }));
-  });
+      return Option.map(Option.fromUndefinedOr(row), ({ pullRequest }) => ({
+        number: pullRequest.number,
+        url: pullRequest.url,
+      }));
+    },
+  );
 }
 
 function redPullRequestText(
@@ -1517,7 +1521,9 @@ function pullRequestNumberOf(
 ): Effect.Effect<number | undefined, never, DatabaseServices> {
   if (wake.pullRequest !== undefined) return Effect.succeed(wake.pullRequest);
 
-  return readAgentPullRequests(told.userId, told.agent.id).pipe(
+  return Effect.flatMap(memberDb(told.userId), (db) =>
+    readAgentPullRequests(db, told.agent.id),
+  ).pipe(
     Effect.map((rows) => {
       const repo = told.on.repository.toLowerCase();
 
@@ -1543,7 +1549,7 @@ function autoMergeHoldFor(
   wake: ChecksCompletedWake,
   told: OwnedAgent | undefined,
 ): Effect.Effect<AutoMergeHold, never, WakeServices> {
-  if (told === undefined || !hasRepository(told.agent)) return Effect.succeed(UNHELD);
+  if (told === undefined) return Effect.succeed(UNHELD);
   const { agent, userId, on } = told;
   const { repository } = on;
 
@@ -1551,7 +1557,7 @@ function autoMergeHoldFor(
     const number = yield* pullRequestNumberOf(wake, told);
 
     if (number === undefined) return UNHELD;
-    const { bearer } = yield* agentPullRequestReach(userId, agent, repository);
+    const { bearer } = yield* repositoryPullRequestReach(userId, agent, repository);
     const hold = yield* pullRequestAutoMergeHold(bearer, repository, number);
     const leftUnqueued = hold.armed && !hold.queued && hold.unresolvedThreads === 0;
 

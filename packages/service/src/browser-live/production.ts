@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   handBackBrowserTab,
   noteBrowserTabPage,
@@ -54,7 +55,8 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
     const desktop = sandboxDesktopOver(image, placing);
 
     const tab: BrowserLiveDependencies = {
-      readTab: (userId, place, tabId) => run(readBrowserTab(userId, place, tabId)),
+      readTab: (userId, place, tabId) =>
+        run(Effect.flatMap(memberDb(userId), (db) => readBrowserTab(db, place, tabId))),
       sessionOf: (conversationId) =>
         run(
           Effect.map(standingSessionsNamed([conversationId]), ([session]) =>
@@ -69,10 +71,17 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
           ),
       },
       takeOver: (tabId, userId, heldUntil, now) =>
-        run(takeOverBrowserTab(tabId, userId, heldUntil, now)),
+        run(
+          Effect.flatMap(memberDb(userId), (db) => takeOverBrowserTab(db, tabId, heldUntil, now)),
+        ),
       renew: (tabId, userId, heldUntil, now) =>
-        run(renewBrowserTabTakeover(tabId, userId, heldUntil, now)),
-      handBack: (tabId, userId) => run(handBackBrowserTab(tabId, userId)),
+        run(
+          Effect.flatMap(memberDb(userId), (db) =>
+            renewBrowserTabTakeover(db, tabId, heldUntil, now),
+          ),
+        ),
+      handBack: (tabId, userId) =>
+        run(Effect.flatMap(memberDb(userId), (db) => handBackBrowserTab(db, tabId))),
       letGo: () => Effect.void,
       counted: (userId, agentId, tool) =>
         run(
@@ -113,7 +122,8 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
     return {
       tab,
       desktop: desktopLiveDependencies(tab, {
-        readDesktop: (userId, agentId) => run(readVisibleDesktop(userId, agentId)),
+        readDesktop: (userId, agentId) =>
+          run(Effect.flatMap(memberDb(userId), (db) => readVisibleDesktop(db, agentId))),
         connect: (sessionId) => connectDesktopLive(image, placing, desktop, sessionId),
         takeOver: (conversationId, userId, heldUntil, now) =>
           run(takeOverDesktop(conversationId, userId, heldUntil, now)),

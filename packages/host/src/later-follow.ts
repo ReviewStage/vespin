@@ -19,7 +19,7 @@ import {
 } from "@repo/sync";
 import { Effect, Equal, Predicate, Schema, type Scope } from "effect";
 import { type AppLater, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -30,14 +30,12 @@ const keptLaterSchema = Schema.Array(LATER_READ.parts.items.row);
 type LaterSend<Params, Answer> = (params: Params, key: string | undefined) => Effect.Effect<Answer>;
 
 function keptLater(store: HeldKeptStore | undefined): HeldKeeping<string, readonly LaterLiveRow[]> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "later",
     version: 1,
     entries: KEPT_ACCOUNTS,
     keyOf: (userId: string) => userId,
     schema: keptLaterSchema,
-    keptOf: (rows: readonly LaterLiveRow[]) => rows,
-    rowsOf: (rows) => rows,
   });
 }
 

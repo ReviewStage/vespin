@@ -18,15 +18,14 @@ import {
   buttonStyle,
   foregroundStyle,
   frame,
-  labelStyle,
   lineLimit,
   listRowBackground,
   listRowSeparator,
   menuIndicator,
   menuStyle,
-  tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { identityLetter, WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
+import { identityLetter } from "@repo/brand/identity";
+import { WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
 import { memo } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
@@ -291,25 +290,13 @@ export const BarLeadTitle = memo(function BarLeadTitle({ title }: { readonly tit
   );
 });
 
-export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
-  compose,
-  ...props
-}: WorkspaceSwitcherProps & {
-  readonly compose?: SwitcherAction | undefined;
-}) {
-  const colors = useColors();
-
+export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow(
+  props: WorkspaceSwitcherProps,
+) {
   return (
     <HStack modifiers={[listRowBackground("clear"), listRowSeparator("hidden")]}>
       <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.NAMED} />
       <Spacer />
-      {compose === undefined ? null : (
-        <SwiftUIButton
-          {...actContent(compose.label, compose.symbol)}
-          onPress={compose.onPress}
-          modifiers={[labelStyle("iconOnly"), buttonStyle("borderless"), tint(colors.ACCENT)]}
-        />
-      )}
     </HStack>
   );
 });

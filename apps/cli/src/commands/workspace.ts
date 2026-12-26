@@ -3,7 +3,7 @@ import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
 import { Argument, Command } from "effect/cli";
 import { configuredWorkspace, keepWorkspace } from "../config-store.js";
-import { answer, CommandFailed } from "../output.js";
+import { answer, CommandFailed, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { createCommand } from "./workspace-create.js";
 import {
@@ -78,13 +78,12 @@ const useCommand = Command.make(
       const chosen = workspaceOfSlug(workspaces, workspace);
 
       if (chosen === undefined) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: [
+        return yield* usage(
+          [
             `${workspace} is none of your workspaces. Your workspaces:`,
             ...workspaces.map(({ id, slug, name }) => `  ${slug ?? id}  ${name}`),
           ].join("\n"),
-        });
+        );
       }
 
       yield* Effect.mapError(keepWorkspace(origin, chosen.id), configFailed);

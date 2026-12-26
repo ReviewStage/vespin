@@ -34,7 +34,7 @@ import { providerKeyRejected } from "./provider-key-rejected.js";
 
 const DEVICE_CODE_LIFETIME = Duration.minutes(15);
 
-const POLL_INTERVAL_SECONDS = { DEFAULT: 5, MIN: 1 } as const;
+const DEFAULT_POLL_SECONDS = 5;
 
 const PENDING_STATUSES: ReadonlySet<number> = new Set([
   HTTP_STATUS.FORBIDDEN,
@@ -78,11 +78,9 @@ interface ChatGptDevicePoll {
 function intervalOf(interval: string | number | undefined): number {
   const seconds = Predicate.isString(interval) ? Number(interval.trim()) : interval;
 
-  if (seconds === undefined || !Number.isInteger(seconds) || seconds <= 0) {
-    return POLL_INTERVAL_SECONDS.DEFAULT;
-  }
-
-  return Math.max(seconds, POLL_INTERVAL_SECONDS.MIN);
+  return seconds === undefined || !Number.isInteger(seconds) || seconds <= 0
+    ? DEFAULT_POLL_SECONDS
+    : seconds;
 }
 
 const succeeded = (status: number) =>

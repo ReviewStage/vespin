@@ -43,7 +43,7 @@ import {
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
   agentsControl,
@@ -124,13 +124,6 @@ const ASKED: InboxItem = {
 };
 
 const roots: Root[] = [];
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
-}
 
 async function openChief(asks: readonly InboxItem[] = []) {
   const sent: string[] = [];

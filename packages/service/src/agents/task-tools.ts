@@ -11,7 +11,6 @@ import { turnMemberAsker } from "@repo/database/models/turn-asker";
 import { isManagerMember, isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   DESCRIPTION_ACTOR,
@@ -50,18 +49,11 @@ import {
   isYourTaskOf,
   NAME_WORDS,
   orStoreRefusal,
-  repositoryRefusalWords,
   TASK_PRIORITY_WORDS,
   taskStandingOf,
   textChunkFrom,
 } from "./agent-tools.js";
-import {
-  answerableTaskIds,
-  onPrivateSide,
-  privateToAnother,
-  taskWriteRefusal,
-  viewerOf,
-} from "./answer-reach.js";
+import { answerableTaskIds, privateToAnother, taskWriteRefusal, viewerOf } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import {
   causeOfCall,
@@ -221,8 +213,7 @@ export function runReadTask(
 
 export const CREATE_TASK_REFUSAL = {
   UNREADABLE:
-    `Not made: give a name of at most ${TASK_BOUNDS.MAX_NAME_CHARS} characters, a repository as ` +
-    `owner/name or null for none, a brief of at most ` +
+    `Not made: give a name of at most ${TASK_BOUNDS.MAX_NAME_CHARS} characters, a brief of at most ` +
     `${TASK_BOUNDS.MAX_BRIEF_CHARS} characters or none, a description of at most ` +
     `${TASK_BOUNDS.MAX_BODY_CHARS} characters or none, a status ` +
     `(${Object.values(TASK_STATUS).join(", ")}), a priority ` +
@@ -230,9 +221,6 @@ export const CREATE_TASK_REFUSAL = {
     "mention link or none, a manager as a Manager's agent mention link or none, a parent task " +
     `by the id ${AGENT_TOOL.LIST_TASKS} answered or its key, ` +
     "or none, and subTaskIds, blockedBy, and blocks as lists of such ids or keys, or none.",
-  NO_REPOSITORY:
-    "Not made: repository is required for a task with no parentTaskId or subTaskIds; give the " +
-    "repository its agents work in as owner/name, or null for none.",
   NO_STATUS:
     "Not made: status is required; give where the task stands, one of " +
     `${Object.values(TASK_STATUS).join(", ")}, such as ${TASK_STATUS.TODO} for work to start ` +
@@ -248,15 +236,9 @@ export const CREATE_TASK_REFUSAL = {
   PRIVATE_MANAGER:
     "Not made: a task you make stands under your own private Manager; leave manager out.",
   NO_PARENT: `Not made: no task of your workspace has that id to be its parent; ${AGENT_TOOL.LIST_TASKS} names them.`,
-  PARENT_REPOSITORY:
-    "Not made: a child task always works in its parent's repository; leave repository out to " +
-    "take the parent's, or make it with no parent to work in another.",
   NO_RELATED:
     "Not made: a task named in subTaskIds, blockedBy, or blocks is no task of your workspace, so " +
     `it is none you can join to this one; ${AGENT_TOOL.LIST_TASKS} names them.`,
-  CHILD_REPOSITORY:
-    "Not made: a task always works in its sub-tasks' repository; leave repository out to take " +
-    "theirs, and name in subTaskIds only tasks that work in one repository.",
   PARENT_HELD:
     "Not made: a task named in subTaskIds has a parent already, which a new task never takes " +
     "the place of; give that parent as parentTaskId to make the new task its sibling, or leave " +
@@ -279,18 +261,10 @@ export const CREATE_TASK_REFUSAL = {
   STORE: "Not run: the task could not be saved just now. The call may be made again.",
 } as const;
 
-const CREATE_TASK_FIELDS_BEFORE = {
+const CREATE_TASK_INPUT = Schema.Struct({
   name: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
     `The task's name, as the developer would name it in the sidebar: ${NAME_WORDS.TASK}.`,
-  ),
-  repository: Schema.optionalKey(
-    describeWire(
-      Schema.NullOr(githubRepositoryFullNameSchema),
-      "The GitHub repository its agents work in, as owner/name, which the workspace's GitHub " +
-        "installation must reach, or null for none; required, but left out where you give a " +
-        "parentTaskId or subTaskIds, whose repository it takes.",
-    ),
   ),
   brief: Schema.optionalKey(
     describeWire(
@@ -299,9 +273,14 @@ const CREATE_TASK_FIELDS_BEFORE = {
         "it; their words where they gave them, left out otherwise.",
     ),
   ),
-};
-
-const CREATE_TASK_FIELDS_AFTER = {
+  description: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS)),
+      "The description's body to start it with, as Markdown under its sections' ## headings, without " +
+        "the # title, which the task's name is; an agent started on it with no prompt is handed " +
+        "it. Left out, it starts empty.",
+    ),
+  ),
   status: describeWire(
     taskStatusSchema,
     "Where the task stands: todo for work to start, backlog for work filed for later.",
@@ -313,15 +292,14 @@ const CREATE_TASK_FIELDS_AFTER = {
     describeWire(
       TASK_REF_INPUT,
       `The task to make it a child of, by ${TASK_REF_WORDS}: a task of ` +
-        "your workspace, whose repository it works in. Left out, it stands at the top.",
+        "your workspace. Left out, it stands at the top.",
     ),
   ),
   subTaskIds: Schema.optionalKey(
     describeWire(
       TASK_IDS,
       `Its sub-tasks (the tasks it is the parent of), each by ${TASK_REF_WORDS}, ` +
-        "each a task of your workspace with no parent yet, working in one repository " +
-        "with it, which it takes, so leave repository out. Left out, it has none.",
+        "each a task of your workspace with no parent yet. Left out, it has none.",
     ),
   ),
   blockedBy: Schema.optionalKey(
@@ -339,19 +317,6 @@ const CREATE_TASK_FIELDS_AFTER = {
         "a task of your workspace. Left out, none waits on it.",
     ),
   ),
-};
-
-const CREATE_TASK_INPUT = Schema.Struct({
-  ...CREATE_TASK_FIELDS_BEFORE,
-  description: Schema.optionalKey(
-    describeWire(
-      Schema.String.check(Schema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS)),
-      "The description's body to start it with, as Markdown under its sections' ## headings, without " +
-        "the # title, which the task's name is; an agent started on it with no prompt is handed " +
-        "it. Left out, it starts empty.",
-    ),
-  ),
-  ...CREATE_TASK_FIELDS_AFTER,
   fromMessage: FROM_MESSAGE_INPUT,
 });
 
@@ -367,7 +332,7 @@ export const CREATE_TASK_TOOL = {
   name: AGENT_TOOL.CREATE_TASK,
   description:
     "Make a task in your workspace for the developer you work for, as the sidebar's New task " +
-    "would: owned by them, on the repository named, " +
+    "would: owned by them, " +
     "with their brief and a description to start from where given, and no agent on it, for work that " +
     "should stand as a task of its own where the developer asked for one, or, as a Manager, for " +
     "work you start; " +
@@ -375,8 +340,8 @@ export const CREATE_TASK_TOOL = {
     "Give it a status, a priority, and an assignee where the developer said them. A task a " +
     "Manager makes is under that Manager unless it names another manager, or null for none; a " +
     "sub-task naming none takes its parent's. Its parent, " +
-    "sub-tasks, and blocks are all written in the same call: a child always works in its parent's " +
-    "repository, and a child that waits on a sibling takes a parentTaskId and a blockedBy. " +
+    "sub-tasks, and blocks are all written in the same call: " +
+    "a child that waits on a sibling takes a parentTaskId and a blockedBy. " +
     REUSE_FIRST_WORDS,
   inputSchema: CREATE_TASK_INPUT,
 } as const;
@@ -498,19 +463,12 @@ const madeRefusal =
       | TaskCreateRelationRefused
       | StoreFailure,
   ): Effect.Effect<string, StoreFailure> => {
-    if (!("_tag" in failure)) return Effect.succeed(repositoryRefusalWords(failure));
+    if (!("_tag" in failure)) return Effect.succeed(CREATE_TASK_REFUSAL.STORE);
 
     return Match.value(failure).pipe(
       Match.tag("TaskAssigneeNotMember", () => Effect.succeed(CREATE_TASK_REFUSAL.NOT_MEMBER)),
       Match.tag("TaskManagerRefused", () => Effect.succeed(CREATE_TASK_REFUSAL.NOT_MANAGER)),
       Match.tag("TaskParentHeld", () => Effect.succeed(CREATE_TASK_REFUSAL.PARENT_HELD)),
-      Match.tag("TaskParentRepositoryDiffers", () =>
-        Effect.succeed(
-          parentNamed
-            ? CREATE_TASK_REFUSAL.PARENT_REPOSITORY
-            : CREATE_TASK_REFUSAL.CHILD_REPOSITORY,
-        ),
-      ),
       Match.tag("TaskParentCycle", "TaskBlockCycle", () =>
         Effect.succeed(CREATE_TASK_REFUSAL.RELATION_CYCLE),
       ),
@@ -539,10 +497,10 @@ const managerAskedOf = (
   Effect.gen(function* () {
     const agent = callerAgent(call.caller);
 
-    if (agent !== undefined && onPrivateSide(agent)) {
-      const { privateManagerId } = agent;
+    const privateManagerId = agent?.privateManagerId ?? null;
 
-      return privateManagerId === null || (named ?? privateManagerId) !== privateManagerId
+    if (privateManagerId !== null) {
+      return (named ?? privateManagerId) !== privateManagerId
         ? Result.fail(CREATE_TASK_REFUSAL.PRIVATE_MANAGER)
         : Result.succeed(privateManagerId);
     }
@@ -598,15 +556,6 @@ export function runCreateTask(
 
   if (Result.isFailure(asked)) {
     return Effect.succeed(agentToolRejected(CREATE_TASK_REFUSAL.UNREADABLE));
-  }
-
-  const { repository } = asked.success;
-
-  const inTree =
-    asked.success.parentTaskId !== undefined || (asked.success.subTaskIds ?? []).length > 0;
-
-  if (repository === undefined && !inTree) {
-    return Effect.succeed(agentToolRejected(CREATE_TASK_REFUSAL.NO_REPOSITORY));
   }
 
   const { name, brief, description, status, priority, assignee, manager } = asked.success;
@@ -682,7 +631,6 @@ export function runCreateTask(
           id,
           organizationId: workspace.value,
           name,
-          ...(repository === undefined ? undefined : { repository }),
           ...(brief === undefined ? undefined : { brief }),
           status,
           ...(priority === undefined ? undefined : { priority }),

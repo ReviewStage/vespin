@@ -41,28 +41,8 @@ const DEFAULT_SETTINGS: FileViewSettings = {
   diffMinimizeComments: APP_SETTING_DEFAULTS.diffMinimizeComments,
 };
 
-function settingsOf(view: AppSettingsView | undefined): FileViewSettings {
-  if (view === undefined) return DEFAULT_SETTINGS;
-
-  return {
-    lineNumbers: view.lineNumbers,
-    wordWrap: view.wordWrap,
-    diffLayout: view.diffLayout,
-    diffIndicators: view.diffIndicators,
-    inlineDiff: view.inlineDiff,
-    diffBackgrounds: view.diffBackgrounds,
-    diffDarkTheme: view.diffDarkTheme,
-    diffLightTheme: view.diffLightTheme,
-    diffFont: view.diffFont,
-    diffFontSize: view.diffFontSize,
-    diffLineHeight: view.diffLineHeight,
-    diffLigatures: view.diffLigatures,
-    diffMinimizeComments: view.diffMinimizeComments,
-  };
-}
-
 const selectStoredFileView = (state: AppStateSnapshot): FileViewSettings =>
-  settingsOf(selectAppSettingsView(state));
+  selectAppSettingsView(state) ?? DEFAULT_SETTINGS;
 
 export interface FileViewSettingsControl {
   readonly settings: FileViewSettings;

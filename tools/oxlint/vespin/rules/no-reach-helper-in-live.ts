@@ -1,5 +1,6 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
+import { moduleName } from "../shared/jsx.ts";
 
 import { isSpecifierOf, repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 import { isTestFile } from "../shared/test-guard.ts";
@@ -14,10 +15,6 @@ const REACH_HELPERS: ReadonlySet<string> = new Set([
   "agentReachableBy",
   "itemVisibleTo",
 ]);
-
-function nameOf(name: ESTree.ModuleExportName): string {
-  return name.type === "Identifier" ? name.name : String(name.value);
-}
 
 export const noReachHelperInLiveRule = defineRule({
   meta: {
@@ -50,7 +47,8 @@ export const noReachHelperInLiveRule = defineRule({
       },
       ImportDeclaration(node) {
         for (const specifier of node.specifiers) {
-          if (specifier.type === "ImportSpecifier") check(specifier, nameOf(specifier.imported));
+          if (specifier.type === "ImportSpecifier")
+            check(specifier, moduleName(specifier.imported));
           else if (
             specifier.type === "ImportNamespaceSpecifier" &&
             isReachModule(node.source.value)
@@ -60,7 +58,7 @@ export const noReachHelperInLiveRule = defineRule({
       },
       ExportNamedDeclaration(node) {
         if (node.source === null) return;
-        for (const specifier of node.specifiers) check(specifier, nameOf(specifier.local));
+        for (const specifier of node.specifiers) check(specifier, moduleName(specifier.local));
       },
       ExportAllDeclaration(node) {
         if (isReachModule(node.source.value)) report(node, node.source.value);

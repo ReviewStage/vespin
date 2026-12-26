@@ -38,8 +38,8 @@ tags: [search]
 - assertVisible: "(Type, )?Messages"
 - assertVisible: "(From, )?From"
 - assertVisible: "\\d+ results?"
-- assertVisible: "Release manager · thread"
-- assertVisible: "Dean Stratakos · thread"
+- assertVisible: "Release manager"
+- assertVisible: "Dean Stratakos"
 - takeScreenshot: search-messages-scope
 - tapOn: "(From, )?From"
 - extendedWaitUntil:
@@ -81,7 +81,7 @@ tags: [search]
 - extendedWaitUntil:
     visible: "(Sort, )?Best match"
     timeout: 10000
-- tapOn: "Dean Stratakos · thread"
+- tapOn: "Dean Stratakos"
 - extendedWaitUntil:
     visible: "On it\\. The invitations agent.*"
     timeout: 20000

@@ -73,6 +73,20 @@ const releaseOne = SqlSchema.void({
     ),
 });
 
+const evictOne = SqlSchema.void({
+  Request: Schema.String,
+  execute: (sessionId) =>
+    Database.use((db) =>
+      db.delete(sessionClaimTable).where(eq(sessionClaimTable.sessionId, sessionId)),
+    ),
+});
+
+export function evictSessionClaim(
+  sessionId: string,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return evictOne(sessionId);
+}
+
 const heldUntilFrom = (now: number) => new Date(now + Duration.toMillis(SESSION_CLAIM.HOLD));
 
 const claimedNow = (sessionId: string, holder: string) =>

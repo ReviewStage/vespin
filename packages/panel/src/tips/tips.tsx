@@ -7,6 +7,7 @@ import {
   type AppCommand,
   COMMAND_KEY,
   commandKeyNow,
+  commandKeys,
   type KeyedCommand,
   shortcutAccelerator,
   shortcutGlyphs,
@@ -43,8 +44,7 @@ export const TIP_WORDS: Readonly<Record<Tip, TipWords>> = {
   [TIP.COMMAND_PALETTE]: {
     title: () => (
       <>
-        Go anywhere with{" "}
-        <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} spoken />
+        Go anywhere with <Shortcut keys={commandKeys(APP_COMMAND.COMMAND_PALETTE)} spoken />
       </>
     ),
     line: () => "Jump to any task, agent, page, or setting.",

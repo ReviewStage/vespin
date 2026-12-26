@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import type { LiveStatement } from "@repo/database/core/live-statement";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { COMMENT_READS_SINCE } from "@repo/database/models/comment-thread-reads";
 import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
@@ -31,8 +30,8 @@ import {
 } from "@repo/features/description-comment-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { runLive } from "../../testing/live-statement.js";
 import { mediaCommentsRead } from "./media-comments.js";
 
 const member = (userId: string): DescriptionCommentWriterRef => ({
@@ -70,9 +69,6 @@ const startedOn = (userId: string, mediaId: string, words: string) =>
       return outcome.answer.thread.id;
     },
   );
-
-const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
 const liveThreadsOf = (userId: string, id: string) =>
   Effect.gen(function* () {

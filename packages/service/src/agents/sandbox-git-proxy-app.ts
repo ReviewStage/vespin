@@ -1,7 +1,12 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { Agent } from "@repo/database/models/agent-store";
+import {
+  type BaseDriveWorkspace,
+  workspaceDriveOwner,
+} from "@repo/database/models/base-drive-repositories";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import type { SandboxRegistry } from "@repo/sandbox";
-import { HTTP_METHOD } from "@repo/wire";
+import { type SandboxError, SandboxRegistry, UP_STATUSES } from "@repo/sandbox";
+import { HTTP_METHOD, SANDBOX_PROVIDER } from "@repo/wire";
 import { Cause, Duration, Effect, ErrorReporter, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -16,10 +21,21 @@ import {
 import { createRateBrake, type RateBrake } from "../http/rate-brake.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { CODER_REFUSAL } from "./coder-host/bounds.js";
-import { agentGitHubCredential, CheckoutRefused } from "./coder-host/checkout.js";
+import {
+  CheckoutRefused,
+  copiedRepositoryCredential,
+  proxiedGitHubCredential,
+} from "./coder-host/checkout.js";
 import { GIT_CREDENTIAL_ACCESS, type RepositoryCredential } from "./github-credential.js";
+import { hostVmSandbox } from "./machine/host-sandbox.js";
 import { boxAgent } from "./sandbox-git-credential-app.js";
-import { boxGitCredentialKey, boxGitProxyClaims } from "./sandbox-git-credential-token.js";
+import {
+  type BoxClaims,
+  boxGitCredentialKey,
+  boxGitProxyClaims,
+  type SeedClaims,
+  seedGitProxyClaims,
+} from "./sandbox-git-credential-token.js";
 import { inspectReceivePack } from "./sandbox-git-push-guard.js";
 import {
   type OversizedPushIds,
@@ -273,6 +289,43 @@ function noteOversizedPush(headers: Headers, ids: OversizedPushIds) {
   );
 }
 
+const seedBuilderOwner = ({ workspaceId, provider, name, running }: SeedClaims) =>
+  Effect.gen(function* () {
+    const registry = yield* SandboxRegistry;
+
+    const api = yield* provider === SANDBOX_PROVIDER.HOST
+      ? hostVmSandbox
+      : registry.cloud(provider);
+
+    const standing = yield* api.get(name);
+
+    return standing !== undefined &&
+      UP_STATUSES.has(standing.status) &&
+      standing.running === running
+      ? yield* workspaceDriveOwner(workspaceId)
+      : Option.none();
+  });
+
+const callerStanding = Effect.fnUntraced(function* (
+  claims: BoxClaims | undefined,
+  seed: SeedClaims | undefined,
+): Effect.fn.Return<
+  Option.Option<
+    | { readonly agent: Agent; readonly builder: undefined }
+    | { readonly agent: undefined; readonly builder: BaseDriveWorkspace }
+  >,
+  SandboxError | StoreFailure,
+  DatabaseServices | SandboxRegistry
+> {
+  if (claims !== undefined) {
+    return Option.map(yield* boxAgent(claims), (agent) => ({ agent, builder: undefined }));
+  }
+
+  if (seed === undefined) return Option.none();
+
+  return Option.map(yield* seedBuilderOwner(seed), (builder) => ({ agent: undefined, builder }));
+});
+
 const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(function* (
   brake: RateBrake,
   upstream: typeof fetch,
@@ -292,10 +345,13 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
   const bearer = presentedBearer(request);
   const claims = bearer === undefined ? undefined : boxGitProxyClaims(key.value, bearer);
+  const seed = bearer === undefined ? undefined : seedGitProxyClaims(key.value, bearer);
 
-  if (claims === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+  const caller = claims?.session ?? seed?.name;
 
-  if (!(yield* brake.check(claims.session))) {
+  if (caller === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+
+  if (!(yield* brake.check(caller))) {
     return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
   }
 
@@ -303,15 +359,20 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
 
   if ("refusal" in parsed) return yield* Effect.fail(parsed.refusal);
   const { target } = parsed;
+  const repository = `${target.owner}/${target.repo}`;
 
-  const agent = yield* boxAgent(claims).pipe(
+  const found = yield* callerStanding(claims, seed).pipe(
     Effect.tapError((failure) =>
       Effect.logWarning(`a sandbox's git proxy ask was not read: ${failure._tag}`),
     ),
     Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
   );
 
-  if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+  if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+  const { agent, builder } = found.value;
+  const reads = target.suffix.endsWith(GIT_SERVICE.UPLOAD_PACK);
+
+  if (builder !== undefined && !reads) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   const inspection =
     target.suffix === GIT_SERVICE.RECEIVE_PACK
@@ -320,12 +381,12 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
 
   if (inspection.kind === "malformed") return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  if (target.suffix === GIT_SERVICE.RECEIVE_PACK) {
+  if (agent !== undefined && target.suffix === GIT_SERVICE.RECEIVE_PACK) {
     yield* noteOversizedPush(request.headers, {
-      agentId: agent.value.id,
-      conversationId: agent.value.conversationId,
-      userId: agent.value.userId,
-      repository: `${target.owner}/${target.repo}`,
+      agentId: agent.id,
+      conversationId: agent.conversationId,
+      userId: agent.userId,
+      repository,
     });
   }
 
@@ -335,15 +396,18 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
     return HttpServerResponse.fromWeb(inspection.response);
   }
 
-  const conversation = { userId: agent.value.userId, conversationId: agent.value.conversationId };
+  const credential =
+    agent === undefined
+      ? copiedRepositoryCredential(builder, repository)
+      : proxiedGitHubCredential(
+          { userId: agent.userId, conversationId: agent.conversationId },
+          agent,
+          repository,
+          reads ? GIT_CREDENTIAL_ACCESS.READ : GIT_CREDENTIAL_ACCESS.WRITE,
+        );
 
   const minted = yield* hostedStoreOrUnavailable(
-    agentGitHubCredential(
-      conversation,
-      agent.value,
-      GIT_CREDENTIAL_ACCESS.WRITE,
-      target.owner,
-    ).pipe(Effect.catchTag("CheckoutRefused", (refused) => Effect.succeed(refused))),
+    credential.pipe(Effect.catchTag("CheckoutRefused", (refused) => Effect.succeed(refused))),
   );
 
   if (minted instanceof CheckoutRefused && minted.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE) {

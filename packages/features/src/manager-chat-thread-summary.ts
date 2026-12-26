@@ -5,6 +5,7 @@ import {
   type ChatThreadReplies,
   chatThreadReplies,
   chatThreadSummaryReplies,
+  distinctRepliers,
 } from "./manager-chat-ask.js";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -99,12 +100,6 @@ export function fresherThreadSummary(
     : { ...summary, ...fresh };
 }
 
-function replierKey(replier: ChatThreadReplier): string {
-  return replier.kind === MANAGER_CHAT_AUTHOR.AGENT
-    ? MANAGER_CHAT_AUTHOR.AGENT
-    : (replier.userId ?? replier.name);
-}
-
 function pendingRepliesOf(
   replies: readonly CountedReply[],
   sending: readonly PendingThreadReply[] | undefined,
@@ -140,21 +135,15 @@ function withPendingReplies(
   pending: readonly PendingThreadReply[],
 ): ChatThreadReplies {
   if (pending.length === 0) return base;
-  const seen = new Set(base.repliers.map(replierKey));
-  const repliers: ChatThreadReplier[] = [...base.repliers];
 
-  for (const message of pending) {
+  const senders = pending.flatMap((message): ChatThreadReplier[] => {
     const userId = message.sentBy ?? null;
     const name = message.authorName ?? "";
 
-    if (userId === null && name === "") continue;
-    const replier: ChatThreadReplier = { kind: MANAGER_CHAT_AUTHOR.PERSON, userId, name };
-    const who = replierKey(replier);
-
-    if (seen.has(who)) continue;
-    seen.add(who);
-    repliers.push(replier);
-  }
+    return userId === null && name === ""
+      ? []
+      : [{ kind: MANAGER_CHAT_AUTHOR.PERSON, userId, name }];
+  });
 
   const latest = [
     ...(base.lastAt === undefined ? [] : [base.lastAt]),
@@ -164,7 +153,7 @@ function withPendingReplies(
   return {
     count: base.count + pending.length,
     lastAt: latest.length === 0 ? undefined : Math.max(...latest),
-    repliers,
+    repliers: distinctRepliers([...base.repliers, ...senders]),
   };
 }
 

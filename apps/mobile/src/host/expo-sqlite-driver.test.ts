@@ -12,6 +12,7 @@ import {
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { LocalDatabaseDriver, openLocalDatabase } from "@repo/host/local-database";
@@ -49,6 +50,8 @@ function nodeAsyncConnection(file: string) {
 
       return { lastInsertRowId: Number(ran.lastInsertRowid), changes: Number(ran.changes) };
     },
+    getAllSync: (source: string, params: SQLiteBindParams) =>
+      database.prepare(source).all(...nodeValues(listed(params))),
     closeAsync: async () => database.close(),
   };
 }
@@ -245,6 +248,228 @@ it.effect(
 
       expect({ whileAway, claimed }).toEqual({ whileAway: 0, claimed: "claimed" });
     }),
+);
+
+type OpenAsync = Parameters<typeof expoSqliteDriver>[1];
+
+type AsyncConnection = Awaited<ReturnType<OpenAsync>>;
+
+const openedKept = Effect.gen(function* () {
+  const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+  const connections: { readonly own: boolean; readonly database: AsyncConnection }[] = [];
+
+  const recorded: OpenAsync = async (name, options, directory) => {
+    const database = await nodeOpenDatabaseAsync(name, options, directory);
+    connections.push({ own: options?.useNewConnection === true, database });
+
+    return database;
+  };
+
+  const { collections, words } = expoSqliteDriver(nodeOpenDatabase, recorded);
+  assert.ok(collections !== undefined && words !== undefined);
+  const file = `${root}/collections.sqlite`;
+
+  const kept = yield* Effect.acquireRelease(
+    Effect.promise(() => collections.open(file)),
+    (database) => Effect.promise(() => database.close()),
+  );
+
+  const { readNow, parking, generations } = kept;
+  assert.ok(readNow !== undefined && parking !== undefined);
+  assert.ok(generations !== undefined);
+
+  return {
+    root,
+    file,
+    connections,
+    words,
+    readNow,
+    parking,
+    generations,
+  };
+});
+
+function settingsOf({ own, database }: { own: boolean; database: AsyncConnection }) {
+  const setting = (name: string) =>
+    Object.values(database.getAllSync(`PRAGMA ${name}`, [])[0] ?? {})[0];
+
+  return {
+    own,
+    journal: setting("journal_mode"),
+    synchronous: setting("synchronous"),
+    busy: setting("busy_timeout"),
+    readOnly: setting("query_only"),
+  };
+}
+
+const WRITER = { own: false, journal: "wal", synchronous: 1, busy: 5000, readOnly: 0 };
+
+const READER = { own: true, journal: "wal", synchronous: 2, busy: 50, readOnly: 1 };
+
+it.effect(
+  "the kept collections open in WAL with a writer and a reader of their own, and a reopen in front sets both again",
+  () =>
+    Effect.gen(function* () {
+      const { root, connections, words, parking } = yield* openedKept;
+      const opened = connections.map(settingsOf);
+      yield* Effect.promise(() => parking.park());
+      yield* Effect.promise(() => parking.resume());
+      const reopened = connections.slice(2).map(settingsOf);
+      const wordsKept = yield* Effect.promise(() => words(`${root}/words.sqlite`));
+      const wordsOpened = connections.slice(4).map(settingsOf);
+      yield* Effect.promise(() => wordsKept.close());
+
+      expect({ opened, reopened, wordsOpened }).toEqual({
+        opened: [WRITER, READER],
+        reopened: [WRITER, READER],
+        wordsOpened: [WRITER],
+      });
+    }),
+);
+
+it.effect(
+  "a synchronous read answers the last committed rows while an async write is open, and nothing while the store is closed in the background",
+  () =>
+    Effect.gen(function* () {
+      const { connections, readNow, parking } = yield* openedKept;
+      const [writer] = connections;
+      assert.ok(writer !== undefined);
+      const { execAsync, runAsync } = writer.database;
+      const read = () => readNow("SELECT id FROM kept WHERE id > ? ORDER BY id", [0])?.length;
+      yield* Effect.promise(() => execAsync("CREATE TABLE kept (id INTEGER PRIMARY KEY)"));
+      yield* Effect.promise(() => runAsync("INSERT INTO kept VALUES (?)", [1]));
+      yield* Effect.promise(() => execAsync("BEGIN IMMEDIATE"));
+      yield* Effect.promise(() => runAsync("INSERT INTO kept VALUES (?)", [2]));
+      const whileWriting = read();
+      yield* Effect.promise(() => execAsync("COMMIT"));
+      const committed = read();
+      yield* Effect.promise(() => parking.park());
+      const whileAway = read();
+      yield* Effect.promise(() => parking.resume());
+
+      expect({ whileWriting, committed, whileAway, inFront: read() }).toEqual({
+        whileWriting: 1,
+        committed: 2,
+        whileAway: undefined,
+        inFront: 2,
+      });
+    }),
+);
+
+const HOLDS_WRITE_LOCK = `
+const { DatabaseSync } = require("node:sqlite");
+const { parentPort, workerData } = require("node:worker_threads");
+const database = new DatabaseSync(workerData);
+database.exec("BEGIN IMMEDIATE");
+parentPort.postMessage("held");
+setTimeout(() => { database.exec("COMMIT"); database.close(); }, 200);
+`;
+
+it.live("a write waits out another connection's write lock instead of failing busy", () =>
+  Effect.gen(function* () {
+    const { file, generations } = yield* openedKept;
+    assert.ok(generations.claimCacheGeneration !== undefined);
+
+    yield* Effect.promise(
+      () =>
+        new Promise((held, failed) => {
+          const worker = new Worker(HOLDS_WRITE_LOCK, { eval: true, workerData: file });
+          worker.once("message", held);
+          worker.once("error", failed);
+        }),
+    );
+
+    const impatient = new DatabaseSync(file);
+    expect(() => impatient.exec("BEGIN IMMEDIATE")).toThrow("locked");
+    impatient.close();
+    const claiming = generations.claimCacheGeneration("inboxThread");
+    const claimed = yield* Effect.promise(() => claiming);
+
+    expect(claimed.claimId.length).toBeGreaterThan(0);
+  }),
+);
+
+it.effect("a local database whose settings are refused closes its connection", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+    let closed = 0;
+
+    const refusing: Parameters<typeof expoSqliteDriver>[0] = (name, options, directory) => {
+      const database = nodeOpenDatabase(name, options, directory);
+
+      return {
+        ...database,
+        execSync: () => {
+          throw new Error("refused");
+        },
+        closeSync: () => {
+          closed += 1;
+          database.closeSync();
+        },
+      };
+    };
+
+    const { open } = expoSqliteDriver(refusing, nodeOpenDatabaseAsync);
+
+    expect(() => open(`${root}/local.sqlite`)).toThrow("refused");
+    expect(closed).toBe(1);
+  }),
+);
+
+it.effect("a kept store whose file is no database closes its connection as its open fails", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+    const file = `${root}/collections.sqlite`;
+    writeFileSync(file, "not a database".repeat(100));
+    let open = 0;
+
+    const counted: OpenAsync = async (name, options, directory) => {
+      const database = await nodeOpenDatabaseAsync(name, options, directory);
+      open += 1;
+
+      return {
+        ...database,
+        closeAsync: async () => {
+          open -= 1;
+          await database.closeAsync();
+        },
+      };
+    };
+
+    const { collections } = expoSqliteDriver(nodeOpenDatabase, counted);
+    assert.ok(collections !== undefined);
+
+    const opened = yield* Effect.promise(() =>
+      collections.open(file).then(
+        () => "opened",
+        () => "failed",
+      ),
+    );
+
+    expect({ opened, open }).toEqual({ opened: "failed", open: 0 });
+  }),
+);
+
+it.effect("a bigint past a double's range binds whole on both paths", () =>
+  Effect.gen(function* () {
+    const { root, readNow } = yield* openedKept;
+    const whole = 9_223_372_036_854_775_807n;
+    const { open } = expoSqliteDriver(nodeOpenDatabase, nodeOpenDatabaseAsync);
+    const database = open(`${root}/whole.sqlite`);
+    database.exec("CREATE TABLE whole (id INTEGER PRIMARY KEY)");
+    database.prepare("INSERT INTO whole VALUES (?)").run(whole);
+
+    const written = database
+      .prepare("SELECT CAST(id AS TEXT) AS id FROM whole WHERE id = ?")
+      .all(whole);
+
+    database.close();
+
+    expect({ written, read: readNow("SELECT CAST(? AS TEXT) AS id", [whole]) }).toEqual({
+      written: [{ id: String(whole) }],
+      read: [{ id: String(whole) }],
+    });
+  }),
 );
 
 replicaStorageContract(

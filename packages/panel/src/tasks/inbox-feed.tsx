@@ -126,27 +126,18 @@ import { HELD_STANDING } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
-  ChannelMessage,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FeedCard,
-  type FeedCardFold,
-  FeedCardSkeleton,
   GROUP_LOOK,
   GroupHeader,
   GroupSectionBody,
-  HarnessMark,
   IconButton,
   KEPT_SCROLL,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
-  NewMessagesRule,
-  newMessagesStandingOf,
-  PlaceholderScope,
   QuietWords,
-  SCROLL_ANCHOR,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -157,7 +148,6 @@ import {
   useNearView,
   useNewAbove,
   usePlaceKept,
-  withinReach,
 } from "@repo/ui";
 import {
   Conversation,
@@ -211,9 +201,12 @@ import {
 } from "../desktop/pages-on-demand.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
+import { FeedCard, type FeedCardFold, FeedCardSkeleton } from "../feed-card.js";
 import { useFindOpen } from "../find-in-tab.js";
+import { HarnessMark } from "../harness-mark.js";
 import { chatSlackAuthor } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { centerWithin, scrollerOf, topWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
@@ -232,9 +225,10 @@ import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js"
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerThreadTabSkeleton } from "./agent-tab-skeleton.js";
+import { ChannelMessage, NewMessagesRule, newMessagesStandingOf } from "./channel-message.js";
 import { type ChatMarks, useMessageActions } from "./chat-message-actions.js";
 import { useChatRowActions } from "./chat-row-actions.js";
-import { PaneDropOverlay, PaneTakers, usePaneDrop } from "./drop-pane.js";
+import { PaneDropOverlay, PaneHandedDrops, PaneTakers, usePaneDrop } from "./drop-pane.js";
 import { EarlierFold } from "./earlier-fold.js";
 import {
   AskResolvedMessage,
@@ -255,7 +249,6 @@ import {
   useFeedViewReads,
   useViewedCard,
 } from "./feed-view-reads.js";
-import { useHandedDrops } from "./handed-drops.js";
 import {
   type HeldReply,
   HeldReplyMessage,
@@ -311,6 +304,7 @@ import { PrivateLock } from "./private-name.js";
 import { usePlaceSkills } from "./repository-skills.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
+import { SlackUnsentLine } from "./slack-unsent-line.js";
 import { useFeedTitle } from "./stored-title.js";
 import {
   AgentPlaceMentions,
@@ -1625,7 +1619,6 @@ function TaskThreadCard({
   const inboxes = useContext(ItemInboxesContext);
   const pane = usePaneDrop();
   const reach = useRef<HTMLDivElement>(null);
-  useHandedDrops(entry.key, (drop) => inReach(reach.current) && pane.take(drop), pane.open);
   usePlaceName(entry.key, place);
 
   const drafted: ItemDrafted =
@@ -1671,6 +1664,7 @@ function TaskThreadCard({
       settled={settled}
       fold={fold}
     >
+      <PaneHandedDrops to={entry.key} pane={pane} reach={reach} />
       <PaneTakers pane={pane}>
         <div ref={reach} className="contents">
           <CardOptionKeys current={current}>
@@ -1846,6 +1840,14 @@ function ThreadMessageLine({
       actions={actions}
       under={
         <>
+          <SlackUnsentLine
+            message={message}
+            manager={{
+              agentId: thread.agentId,
+              name: manager === undefined ? thread.root.authorName : agentName(manager, models),
+            }}
+            readerId={readerId}
+          />
           <ChatMessageAsk messageId={message.id} />
           <ChatReactions
             message={message}
@@ -2006,7 +2008,6 @@ function ManagerThreadCard({
   const head = useCardHead(entry, doors);
   const pane = usePaneDrop();
   const reach = useRef<HTMLDivElement>(null);
-  useHandedDrops(entry.key, (drop) => inReach(reach.current) && pane.take(drop), pane.open);
 
   const { chat, threadPage, threadOnDevice, pooledThread, threadRead } = useManagerChatReads(
     entry.thread.agentId,
@@ -2374,6 +2375,7 @@ function ManagerThreadCard({
         )
       }
     >
+      <PaneHandedDrops to={entry.key} pane={pane} reach={reach} />
       <PaneTakers pane={pane}>
         <div ref={reach} className="contents">
           <CardOptionKeys current={current}>
@@ -2611,10 +2613,6 @@ export function InboxFocusCard({
   doors: CardDoors;
 }): React.JSX.Element {
   return <FeedEntryCard entry={card} whole={whole} doors={doors} near />;
-}
-
-function inReach(element: HTMLElement | null): boolean {
-  return element !== null && withinReach(element);
 }
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
@@ -3752,7 +3750,6 @@ function OpenedFeed({
     keys: countedKeys,
     narrowing,
     holding: centering,
-    anchor: SCROLL_ANCHOR.HELD,
     keeping: {
       from,
       onKeep: (place) => {

@@ -1,4 +1,8 @@
-import { type Agent, forgetAgentPublishedRead } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  forgetAgentPublishedRead,
+  type WithHomeRepository,
+} from "@repo/database/models/agent-store";
 import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentAuthor, AgentPullRequest } from "@repo/features/agent-wire";
 import { githubPullRequestNumberSchema } from "@repo/features/github-repositories-wire";
@@ -20,6 +24,14 @@ export interface PullRequestSubject {
   readonly organizationId: string;
   readonly repository: string;
   readonly author: AgentAuthor | null;
+}
+
+export function homeSubjectOf(agent: WithHomeRepository<Agent>): PullRequestSubject {
+  return {
+    organizationId: agent.organizationId,
+    repository: agent.homeRepository,
+    author: agent.author,
+  };
 }
 
 type GitHubAskFailure = GitHubWorkspaceReadFailure | { readonly _tag: "RepositoryNotReachable" };
@@ -48,16 +60,12 @@ const keptPublished = /* @__PURE__ */ Effect.fnUntraced(function* (userId: strin
 });
 
 export const pullRequestNumberOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  named: readonly string[],
+  named: string | undefined,
 ): Effect.fn.Return<number | undefined, HostedRefusal> {
-  if (named.length === 0) return undefined;
+  if (named === undefined) return undefined;
+  const read = readEither(githubPullRequestNumberSchema)(unparsedWire(Number(named)));
 
-  const read =
-    named.length === 1
-      ? readEither(githubPullRequestNumberSchema)(unparsedWire(Number(named[0])))
-      : undefined;
-
-  if (read === undefined || Result.isFailure(read)) {
+  if (Result.isFailure(read)) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 

@@ -4,8 +4,7 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import Bottleneck from "bottleneck";
 import { Effect, Layer, Redacted } from "effect";
 import { GitHub } from "./github.js";
-import { type GitHubHold, GitHubHoldStore } from "./github-hold-store.js";
-import type { GitHubRateScope } from "./github-identity.js";
+import { GitHubHoldStore } from "./github-hold-store.js";
 
 const REPOSITORY = { owner: "octo", repo: "hello" } as const;
 
@@ -15,35 +14,14 @@ const { privateKey } = generateKeyPairSync("rsa", {
   publicKeyEncoding: { type: "spki", format: "pem" },
 });
 
-function memoryHoldStore(): Layer.Layer<GitHubHoldStore> {
-  const holds = new Map<string, GitHubHold>();
-  const keyOf = (scope: GitHubRateScope) => JSON.stringify(scope);
-
-  return Layer.succeed(
-    GitHubHoldStore,
-    GitHubHoldStore.of({
-      read: (scope) => Effect.sync(() => holds.get(keyOf(scope))),
-      hold: (scope, now, waits) =>
-        Effect.sync(() => {
-          const standing = holds.get(keyOf(scope));
-          const holding = standing !== undefined && standing.heldUntil > now;
-          const strikes = (standing?.strikes ?? 0) + (holding ? 0 : 1);
-          const wait = waits[Math.min(strikes, waits.length) - 1] ?? waits[0];
-          const until = Math.max(standing?.heldUntil.getTime() ?? 0, now.getTime() + wait);
-          const hold = { heldUntil: new Date(until), strikes };
-          holds.set(keyOf(scope), hold);
-
-          return hold;
-        }),
-      lift: (scope, now) =>
-        Effect.sync(() => {
-          const standing = holds.get(keyOf(scope));
-
-          if (standing !== undefined && standing.heldUntil <= now) holds.delete(keyOf(scope));
-        }),
-    }),
-  );
-}
+const emptyHoldStore = Layer.succeed(
+  GitHubHoldStore,
+  GitHubHoldStore.of({
+    read: () => Effect.succeed(undefined),
+    hold: () => Effect.die(new Error("this test meets no rate limit")),
+    lift: () => Effect.void,
+  }),
+);
 
 function layerAnswering(answer: (url: string) => Response) {
   return GitHub.layer({
@@ -51,7 +29,7 @@ function layerAnswering(answer: (url: string) => Response) {
     privateKey: Redacted.make(privateKey),
     userAgent: "github-module-test",
     throttleGroups: { write: new Bottleneck.Group({ maxConcurrent: 1 }) },
-  }).pipe(Layer.provide(Layer.mergeAll(fakeHttpClientLayer(answer), memoryHoldStore())));
+  }).pipe(Layer.provide(Layer.mergeAll(fakeHttpClientLayer(answer), emptyHoldStore)));
 }
 
 describe("GitHub", () => {

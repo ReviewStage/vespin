@@ -1,4 +1,3 @@
-import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -81,7 +80,6 @@ function summary(costs: readonly number[]) {
   return {
     median: round(median(timed)),
     p95: round(p95(timed)),
-    mean: round(timed.reduce((sum, cost) => sum + cost, 0) / timed.length),
   };
 }
 
@@ -226,8 +224,6 @@ const result = await Effect.runPromise(
   program.pipe(Effect.scoped, Effect.provide(TestClock.layer())),
 );
 
-const line = JSON.stringify({ mode, agents: agentCount, plans: SEED.PLANS, ...result });
-
-if (process.env.OUT !== undefined) appendFileSync(process.env.OUT, `${line}\n`);
-
-process.stdout.write(`${line}\n`);
+process.stdout.write(
+  `${JSON.stringify({ mode, agents: agentCount, plans: SEED.PLANS, ...result })}\n`,
+);

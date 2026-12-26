@@ -143,6 +143,13 @@ export async function settleQueries(between?: () => Promise<void>): Promise<void
   }
 }
 
+export async function settle(): Promise<void> {
+  await act(async () => {
+    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+}
+
 const FAKE_NOTIFY_STEP_MILLIS = 1;
 
 export async function advanceFakeTimers(millis: number): Promise<void> {

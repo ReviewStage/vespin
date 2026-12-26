@@ -15,10 +15,6 @@ import type { PersonAgent } from "@repo/features/person-page-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { countWords, type Noun, TERM } from "@repo/features/words";
 import {
-  CARD_LOOK,
-  CARD_PADDING,
-  Card,
-  CheckGlyph,
   DETAIL_PAGE_INSET,
   DetailPage,
   FailedMark,
@@ -34,25 +30,21 @@ import {
   ShowMoreRow,
   STATUS_TONE,
   Stack,
-  TASK_ROW_CELL,
-  TASK_ROW_EDGES,
-  TaskRowGlyph,
-  TaskRowLine,
-  TaskRows,
-  Time,
+  TrayCard,
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
-import { actorName, personActor } from "@repo/ui/actor-model";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
+import { actorName, personActor } from "../actor-model.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import { CheckGlyph } from "../tasks/check-glyph.js";
 import { inboxLineGlyph } from "../tasks/inbox-item-parts.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { ReviewBadge } from "../tasks/pull-request-people.js";
@@ -66,6 +58,7 @@ import {
   useAgentsOf,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
+import { Time } from "../time.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
 import {
   agentProgress,
@@ -75,6 +68,7 @@ import {
 } from "./agent-progress-model.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { RecentTasks } from "./recent-tasks.js";
+import { TASK_ROW_CELL, TASK_ROW_EDGES, TaskRowGlyph, TaskRowLine, TaskRows } from "./task-row.js";
 
 const OVERVIEW = "Overview";
 
@@ -95,9 +89,9 @@ const DONE_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.DONE];
 
 function OverviewSection(props: ComponentProps<typeof PersonSectionFrame>): React.JSX.Element {
   return (
-    <Card look={CARD_LOOK.SURFACE} padding={CARD_PADDING.SNUG}>
+    <TrayCard>
       <PersonSectionFrame {...props} />
-    </Card>
+    </TrayCard>
   );
 }
 

@@ -72,7 +72,7 @@ const sharedPageOf = ({ manager, organizationId, sharedAt }: PageSharer, address
     const { userId } = manager;
     const viewer = sharedAbroad(agentViewer(manager));
 
-    if (viewer.side.onPrivateSide) return Option.none<LinkedPage>();
+    if (viewer.side.privateManagerId !== null) return Option.none<LinkedPage>();
     const named = yield* ownerNamed(userId, address);
 
     if (Option.isNone(named)) return Option.none<LinkedPage>();

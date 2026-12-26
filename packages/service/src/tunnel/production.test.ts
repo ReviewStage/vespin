@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
 import { readGitHubTokenRow } from "@repo/database/models/github-token-store";
@@ -12,6 +13,7 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
@@ -21,7 +23,7 @@ import { HostedEnvironment } from "../environment.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
-import { tunnelDependencies } from "./production.js";
+import { bridgeIn, tunnelDependencies } from "./production.js";
 
 const REPOSITORY = "acme/api";
 
@@ -46,10 +48,10 @@ it.layer(SUITE)("the tunnel's reach", (it) => {
         const workspace = yield* openWorkspace(starter);
         yield* openWorkspace(outsider);
         yield* joinWorkspace(workspace, reader);
-        const sealed = (yield* readGitHubTokenRow(reader))?.sealedToken ?? "";
+        const sealed = (yield* readGitHubTokenRow(yield* memberDb(reader)))?.sealedToken ?? "";
 
         yield* recordRepositoryReads(
-          reader,
+          yield* memberDb(reader),
           sealed,
           [{ repository: REPOSITORY, readable: true }],
           yield* DateTime.nowAsDate,
@@ -73,4 +75,13 @@ it.layer(SUITE)("the tunnel's reach", (it) => {
         assert.ok(Option.isSome(yield* reach(reader, own)));
       }),
   );
+});
+
+it("a client that reads a whole workspace gets one only where the agent starts in it", () => {
+  const reads = { kind: TUNNEL_KIND.MIRROR, workspace: true };
+  const released = { kind: TUNNEL_KIND.MIRROR, workspace: false };
+
+  assert.deepEqual(bridgeIn("/workspace", reads), reads);
+  assert.deepEqual(bridgeIn("/workspace/acme/api", reads), released);
+  assert.deepEqual(bridgeIn("/workspace", released), released);
 });

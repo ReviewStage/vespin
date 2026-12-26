@@ -6,9 +6,9 @@ import {
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { BUTTON_LOOK, Button } from "./button.js";
+import { BUTTON_LOOK } from "./button.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
-import { InlineHost } from "./inline-host.js";
+import { NativeButton } from "./native-button.js";
 import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -60,16 +60,14 @@ export function TurnEndLine({
         </Text>
       </View>
       {press === undefined || onPress === undefined ? null : (
-        <InlineHost matchContents>
-          <Button
-            key={press.busy ? TRYING_AGAIN_LABEL : press.label}
-            label={press.busy ? TRYING_AGAIN_LABEL : press.label}
-            symbol={PRESS_GLYPH[press.kind]}
-            look={BUTTON_LOOK.BORDERED}
-            disabled={press.busy}
-            onPress={() => onPress(press)}
-          />
-        </InlineHost>
+        <NativeButton
+          key={press.busy ? TRYING_AGAIN_LABEL : press.label}
+          label={press.busy ? TRYING_AGAIN_LABEL : press.label}
+          symbol={PRESS_GLYPH[press.kind]}
+          look={BUTTON_LOOK.BORDERED}
+          disabled={press.busy}
+          onPress={() => onPress(press)}
+        />
       )}
     </View>
   );

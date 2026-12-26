@@ -22,7 +22,7 @@ import type {
   GraphqlVariable,
 } from "@repo/github";
 import { repositoryParts } from "@repo/wire";
-import { Data, Effect, Match, Schema } from "effect";
+import { Data, Effect, Match, Schema, Struct } from "effect";
 import type { GitHubBearer } from "./github-app.js";
 import { TASK_TICK, tickTaskItem } from "./task-items.js";
 
@@ -782,12 +782,7 @@ const TickSubjectSchema = Schema.Struct({
 });
 
 const TICK_MUTATIONS: ReadonlyMap<string, string> = new Map([
-  [
-    "PullRequest",
-    `mutation($id: ID!, $body: String!) {
-  updatePullRequest(input: { pullRequestId: $id, body: $body }) { pullRequest { id } }
-}`,
-  ],
+  ["PullRequest", DESCRIPTION_MUTATION],
   [
     "IssueComment",
     `mutation($id: ID!, $body: String!) {
@@ -800,12 +795,7 @@ const TICK_MUTATIONS: ReadonlyMap<string, string> = new Map([
   updatePullRequestReview(input: { pullRequestReviewId: $id, body: $body }) { pullRequestReview { id } }
 }`,
   ],
-  [
-    "PullRequestReviewComment",
-    `mutation($id: ID!, $body: String!) {
-  updatePullRequestReviewComment(input: { pullRequestReviewCommentId: $id, body: $body }) { pullRequestReviewComment { id } }
-}`,
-  ],
+  ["PullRequestReviewComment", EDIT_REVIEW_COMMENT_MUTATION],
 ]);
 
 const TASK_GONE = "Those task items changed on GitHub. Reload to see them as they stand.";
@@ -886,12 +876,6 @@ const GRAPHQL_VIEWED_STATE = {
   DISMISSED: FILE_VIEWED_STATE.DISMISSED,
 } as const satisfies Record<string, FileViewedState>;
 
-const GRAPHQL_VIEWED_STATES = [
-  "VIEWED",
-  "UNVIEWED",
-  "DISMISSED",
-] as const satisfies readonly (keyof typeof GRAPHQL_VIEWED_STATE)[];
-
 const ViewedPageSchema = Schema.Struct({
   repository: Schema.NullOr(
     Schema.Struct({
@@ -902,7 +886,7 @@ const ViewedPageSchema = Schema.Struct({
               nodes: Schema.Array(
                 Schema.Struct({
                   path: Schema.String,
-                  viewerViewedState: Schema.Literals(GRAPHQL_VIEWED_STATES),
+                  viewerViewedState: Schema.Literals(Struct.keys(GRAPHQL_VIEWED_STATE)),
                 }),
               ),
               pageInfo: Schema.Struct({

@@ -15,6 +15,7 @@ import { importBoundaryRule } from "./rules/import-boundary.ts";
 import { liveQueryThroughWindowRule } from "./rules/live-query-through-window.ts";
 import { nativeSizeOnScaleRule } from "./rules/native-size-on-scale.ts";
 import { noArrayIsArrayRule } from "./rules/no-array-is-array.ts";
+import { noAwaitBeforeNavRule } from "./rules/no-await-before-nav.ts";
 import { noBrowserFormValidationRule } from "./rules/no-browser-form-validation.ts";
 import { noCommentsRule } from "./rules/no-comments.ts";
 import { noDirectViewStorageRule } from "./rules/no-direct-view-storage.ts";
@@ -39,6 +40,7 @@ import { noReducedMotionQueryRule } from "./rules/no-reduced-motion-query.ts";
 import { noShadcnFocusRingRule } from "./rules/no-shadcn-focus-ring.ts";
 import { noShortcutFlagRule } from "./rules/no-shortcut-flag.ts";
 import { noSourceReadInTestRule } from "./rules/no-source-read-in-test.ts";
+import { noUnseededDetailReadRule } from "./rules/no-unseeded-detail-read.ts";
 import { oneMessageBodyRule } from "./rules/one-message-body.ts";
 import { oneMessageBoxRule } from "./rules/one-message-box.ts";
 import { overlayThroughHelperRule } from "./rules/overlay-through-helper.ts";
@@ -73,6 +75,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "live-query-through-window": liveQueryThroughWindowRule,
     "native-size-on-scale": nativeSizeOnScaleRule,
     "no-array-is-array": noArrayIsArrayRule,
+    "no-await-before-nav": noAwaitBeforeNavRule,
     "no-browser-form-validation": noBrowserFormValidationRule,
     "no-comments": noCommentsRule,
     "no-direct-view-storage": noDirectViewStorageRule,
@@ -96,6 +99,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-shadcn-focus-ring": noShadcnFocusRingRule,
     "no-shortcut-flag": noShortcutFlagRule,
     "no-source-read-in-test": noSourceReadInTestRule,
+    "no-unseeded-detail-read": noUnseededDetailReadRule,
     "one-message-body": oneMessageBodyRule,
     "one-message-box": oneMessageBoxRule,
     retired: retiredRule,

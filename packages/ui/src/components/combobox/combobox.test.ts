@@ -4,34 +4,17 @@ import assert from "node:assert/strict";
 import { MOTION_DELAY_MS } from "@repo/brand";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { ComboboxListBox, ComboboxOptionItem } from "../../index.js";
 import { Announcer } from "../announcer/announcer.js";
 import { ComboboxList, type ComboboxOption, comboboxOptionId } from "./combobox.js";
 import { useComboboxField } from "./use-combobox-field.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
-
-class StandInResizeObserver {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-
-beforeEach(() => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
-});
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
-  vi.unstubAllGlobals();
 });
 
 const FRUIT = ["Apple", "Apricot", "Banana", "Cherry"];

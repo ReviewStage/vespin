@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { recordScriptRun } from "@repo/database/models/workspace-sandbox-script-run-store";
-import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
   joinWorkspace,
+  openAccount,
   openManagerAgent,
   openWorkspace,
   WORKSPACE_ROLE,
@@ -38,20 +37,13 @@ function actionsOf(setup: WorkspaceSandboxSetupAnswer) {
   }));
 }
 
-const signedUp = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) => db.insert(user).values({ id, name: id, email: `${id}@app.test` }));
-
-  return id;
-});
-
 const openWithActions = (labels: readonly string[]) =>
   Effect.gen(function* () {
-    const owner = yield* signedUp;
+    const owner = yield* openAccount;
     const workspaceId = yield* openWorkspace(owner);
 
     const saved = yield* saveRunActions(
-      owner,
+      yield* memberDb(owner),
       workspaceId,
       RELAY,
       labels.map((label) => ({ label, command: `pnpm ${label.toLowerCase()}` })),
@@ -78,22 +70,29 @@ it.layer(getTestDB())("an edit of one run action", (it) => {
           Array.from({ length: 20 }, (_, index) => `Action ${index}`),
         );
 
-        const member = yield* signedUp;
+        const member = yield* openAccount;
         yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
         const elsewhere = yield* openWithActions(["Theirs"]);
         const change = { workspaceId, repository: RELAY, actionId: idAt(0), label: "Renamed" };
 
         const refusals = yield* Effect.forEach(
           [
-            editRunAction(member, workspaceId, change),
-            editRunAction(elsewhere.owner, workspaceId, change),
-            editRunAction(elsewhere.owner, elsewhere.workspaceId, {
+            editRunAction(yield* memberDb(member), workspaceId, change),
+            editRunAction(yield* memberDb(elsewhere.owner), workspaceId, change),
+            editRunAction(yield* memberDb(elsewhere.owner), elsewhere.workspaceId, {
               ...change,
               workspaceId: elsewhere.workspaceId,
             }),
-            editRunAction(owner, workspaceId, { ...change, actionId: elsewhere.idAt(0) }),
-            editRunAction(owner, workspaceId, { workspaceId, repository: RELAY, label: "Lint" }),
-            editRunAction(owner, workspaceId, {
+            editRunAction(yield* memberDb(owner), workspaceId, {
+              ...change,
+              actionId: elsewhere.idAt(0),
+            }),
+            editRunAction(yield* memberDb(owner), workspaceId, {
+              workspaceId,
+              repository: RELAY,
+              label: "Lint",
+            }),
+            editRunAction(yield* memberDb(owner), workspaceId, {
               workspaceId,
               repository: RELAY,
               label: "Lint",
@@ -114,47 +113,41 @@ it.layer(getTestDB())("an edit of one run action", (it) => {
             HOSTED_REFUSAL.INVALID_REQUEST,
           ],
         );
-        const standing = actionsOf(yield* readSandboxSetup(owner, workspaceId));
+        const standing = actionsOf(yield* readSandboxSetup(yield* memberDb(owner), workspaceId));
         assert.equal(standing.length, 20);
         assert.equal(standing[0]?.label, "Action 0");
         assert.deepEqual(
-          actionsOf(yield* readSandboxSetup(elsewhere.owner, elsewhere.workspaceId)).map(
-            ({ label }) => label,
-          ),
+          actionsOf(
+            yield* readSandboxSetup(yield* memberDb(elsewhere.owner), elsewhere.workspaceId),
+          ).map(({ label }) => label),
           ["Theirs"],
         );
       }),
   );
 
-  it.effect(
-    "reads the setup when a script's last run came from an agent on no task, and omits that run when taskless runs are not admitted",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* signedUp;
-        const workspaceId = yield* openWorkspace(owner);
-        yield* saveInstallScript(owner, workspaceId, "apt-get update");
-        const manager = yield* openManagerAgent(owner, workspaceId);
-        const ranAt = new Date("2026-12-11T22:55:00Z");
+  it.effect("reads the setup when a script's last run came from an agent on no task", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      yield* saveInstallScript(yield* memberDb(owner), workspaceId, "apt-get update");
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const ranAt = new Date("2026-12-11T22:55:00Z");
 
-        yield* recordScriptRun({
-          organizationId: workspaceId,
-          script: CLOUD_SETUP_SCRIPT.INSTALL,
-          repository: null,
-          agentId: manager.id,
-          exitCode: 0,
-          ranAt,
-        });
+      yield* recordScriptRun({
+        organizationId: workspaceId,
+        script: CLOUD_SETUP_SCRIPT.INSTALL,
+        repository: null,
+        agentId: manager.id,
+        exitCode: 0,
+        ranAt,
+      });
 
-        const withTaskless = yield* readSandboxSetup(owner, workspaceId);
-        expect(withTaskless.install?.lastRun).toEqual({
-          ranAt: ranAt.getTime(),
-          exitCode: 0,
-          agent: { id: manager.id, taskId: null, name: "Opus 5.5" },
-        });
-
-        const withoutTaskless = yield* readSandboxSetup(owner, workspaceId, false);
-        expect(withoutTaskless.install?.script).toBe("apt-get update");
-        expect(withoutTaskless.install?.lastRun).toBeUndefined();
-      }),
+      const setup = yield* readSandboxSetup(yield* memberDb(owner), workspaceId);
+      expect(setup.install?.lastRun).toEqual({
+        ranAt: ranAt.getTime(),
+        exitCode: 0,
+        agent: { id: manager.id, taskId: null, name: "Opus 5.5" },
+      });
+    }),
   );
 });

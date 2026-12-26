@@ -45,7 +45,6 @@ import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { hasEnded } from "../machine/sandbox-state.js";
 import { onSessionSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { recordedSandboxStopped } from "../sandbox-use.js";
-import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { CODER } from "./bounds.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { answerApproval, retuneRunner } from "./runner-answer.js";
@@ -73,10 +72,10 @@ export type {
 
 export { runnerContent } from "./runner-message.js";
 
-export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
+export const runnerSessions = (
   harness: LaunchAdapter,
   options: RunnerSessionsOptions,
-): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
+): Effect.Effect<NativeSessions, never, RunnerServices> =>
   Effect.gen(function* () {
     const ctx: RunnerContext = {
       harness,
@@ -86,9 +85,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       services: yield* Effect.context<RunnerServices>(),
     };
 
-    const sessions: NativeSessions<Turn> = {
+    const sessions: NativeSessions = {
       open: (message) => openSession(ctx, message),
-      boot: (conversationId) => bootSession(ctx, conversationId),
+      boot: (conversationId, attempt) => bootSession(ctx, conversationId, attempt),
       send: (sessionId, message) => sendToSession(ctx, sessionId, message),
       retry: (sessionId, message, replayed) => retrySend(ctx, sessionId, message, replayed),
       cancel: (sessionId, turnId) => cancelTurn(ctx, sessionId, turnId),
@@ -119,7 +118,7 @@ const runnerMayBeAtWork = (agentId: string) =>
 
     if (Option.isNone(standing)) return false;
 
-    if (standing.value.endedAt === null) return true;
+    if (!standing.value.ended) return true;
 
     return yield* hasOpenTurn(standing.value.conversationId);
   });

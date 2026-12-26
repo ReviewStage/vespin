@@ -10,10 +10,6 @@ import {
   PaginationSteps,
   Prose,
   ProviderMark,
-  PUBLIC_PAGE_WIDTH,
-  PUBLIC_SECTIONS,
-  PublicPage,
-  PublicSection,
   TEXT_ELEMENT,
   TEXT_FONT,
   TEXT_LINK_LOOK,
@@ -30,6 +26,12 @@ import {
   changelogReleasePath,
   type Release,
 } from "./changelog-releases";
+import {
+  PUBLIC_PAGE_WIDTH,
+  PUBLIC_SECTIONS,
+  PublicPage,
+  PublicSection,
+} from "./landing/public-page";
 import { SITE_PAGE, SiteBarDownload, SiteFooterLinks, SiteNavigation } from "./SiteChrome";
 
 export const RELEASES: readonly Release[] = releases;

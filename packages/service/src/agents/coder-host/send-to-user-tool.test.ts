@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
+import { keepConversationPictures } from "@repo/database/models/conversation-pictures";
 import {
   MANAGER_CHAT_OUTCOME,
   readManagerChatMessageByKey,
@@ -24,6 +24,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { origin, originLink } from "@repo/database/schemas/origin";
 import { messages } from "@repo/database/schemas/storage";
 import {
@@ -34,13 +35,16 @@ import {
 import {
   createTask,
   getTestDB,
+  joinWorkspace,
+  openAgentOnOwnTask,
   openChiefOfStaff,
+  openManagerAgent,
   openPrivateManager,
   openPrivateTask,
   openRunningTurn,
-  openWorkspace,
   takeAutomationLine,
   takeChatLine,
+  takeRelayedLine,
 } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -74,7 +78,6 @@ import { agentInboxItemOfKey, memberAgentInboxItems } from "../../inbox/inbox-st
 import { AGENT_WAIT_OUTCOME, runWaitForAgent } from "../../member-mcp/wait.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
-import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -85,10 +88,11 @@ import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
+import { sandboxWith } from "../../testing/sandbox-files.js";
 import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { keptHandedImages } from "../attached-files.js";
-import { CODER } from "./bounds.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { spokenLineChat } from "./manager-chat-line.js";
 import { runEditChat } from "./manager-chat-tools.js";
@@ -97,26 +101,11 @@ import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SCREENSHOT_PATH = "shots/form.png";
 
+const NEW_QUIET = { thread_ts: "new", intent: MANAGER_CHAT_INTENT.QUIET } as const;
+
 const NO_SLACK = slackBotOver(() => Effect.die("Slack was called"));
 
-const sandboxWithScreenshot: InboxSandboxDoor = () =>
-  Promise.resolve({
-    checkout: CODER.CHECKOUT_PATH,
-    readFile: ({ path }: { path: string }) => {
-      if (path !== posix.resolve(CODER.CHECKOUT_PATH, SCREENSHOT_PATH)) {
-        return Promise.resolve(null);
-      }
-
-      return Promise.resolve(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(pngBytes(4, 3));
-            controller.close();
-          },
-        }),
-      );
-    },
-  });
+const sandboxWithScreenshot = sandboxWith({ [SCREENSHOT_PATH]: pngBytes(4, 3) });
 
 const selfUploadingSandbox =
   (store: MemoryBlobStore, bytes = pngBytes(4, 3)): InboxSandboxDoor =>
@@ -147,7 +136,7 @@ const burningSandbox =
     };
 
     return Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: () => Promise.resolve(null),
       writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
       selfUpload: {
@@ -164,19 +153,25 @@ const burningSandbox =
     });
   };
 
-const unlandedSandbox =
-  (whole: Uint8Array, read: Uint8Array): InboxSandboxDoor =>
+const sandboxHolding =
+  (bytes: Uint8Array): InboxSandboxDoor =>
   async () => ({
     ...(await sandboxWithScreenshot()),
     readFile: () =>
       Promise.resolve(
         new ReadableStream<Uint8Array>({
           start(controller) {
-            controller.enqueue(read);
+            controller.enqueue(bytes);
             controller.close();
           },
         }),
       ),
+  });
+
+const unlandedSandbox =
+  (whole: Uint8Array, read: Uint8Array): InboxSandboxDoor =>
+  async () => ({
+    ...(await sandboxHolding(read)()),
     selfUpload: {
       probe: (_path, headBytes) =>
         Promise.resolve({ size: whole.byteLength, head: whole.subarray(0, headBytes) }),
@@ -202,26 +197,7 @@ const copyRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     });
   });
 
-const openManager = Effect.gen(function* () {
-  const userId = yield* openGithubUser();
-
-  const started = yield* createAgent(userId, {
-    taskId: null,
-    workspaceId: yield* openWorkspace(userId),
-    idempotencyKey: randomUUID(),
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    descriptionSnapshot: null,
-    prompt: null,
-    repository: null,
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-    kind: AGENT_KIND.MANAGER,
-  });
-
-  const agent: Agent = Option.getOrThrow(started).agent;
-
-  return agent;
-});
+const openManager = Effect.flatMap(openGithubUser(), (userId) => openManagerAgent(userId));
 
 const callOf = (caller: Agent, clientKey: string): AgentCall => {
   const agentSessions = fakeAgentSessions().agentSessions("deployment");
@@ -282,6 +258,7 @@ const mirroredSlackThread = (manager: Agent) =>
       organizationId: manager.organizationId,
       teamId: "T0001",
       teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId: manager.userId,
     });
     yield* recordSlackAgentThread({
@@ -358,7 +335,7 @@ const keptRecording = (worker: Agent, bytes: Uint8Array, marks: readonly Recordi
     const blobKey = `kept/${randomUUID()}.webm`;
     blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.WEBM, etag: '"1"' });
 
-    const kept = yield* keepStoredPictures(
+    const kept = yield* keepConversationPictures(
       { userId: worker.userId, conversationId: worker.conversationId },
       [
         {
@@ -406,7 +383,7 @@ const pictureShownBy = (worker: Agent) =>
     const blobKey = `kept/${randomUUID()}.png`;
     blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.PNG, etag: '"1"' });
 
-    const kept = yield* keepStoredPictures(
+    const kept = yield* keepConversationPictures(
       { userId: worker.userId, conversationId: worker.conversationId },
       [
         {
@@ -432,7 +409,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
       const posted = yield* runSendToUser(
         callOf(manager, randomUUID()),
-        unparsedWire({ text: `Before.\n\n![The form](${SCREENSHOT_PATH} "The form")\n\nAfter.` }),
+        unparsedWire({
+          ...NEW_QUIET,
+          text: `Before.\n\n![The form](${SCREENSHOT_PATH} "The form")\n\nAfter.`,
+        }),
         sandboxWithScreenshot,
       ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
@@ -458,7 +438,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
       const posted = yield* runSendToUser(
         callOf(manager, randomUUID()),
-        unparsedWire({ text: WITH_SCREENSHOT, thread_ts: MIRRORED_ROOT }),
+        unparsedWire({ ...NEW_QUIET, text: WITH_SCREENSHOT, thread_ts: MIRRORED_ROOT }),
         sandboxWithScreenshot,
       ).pipe(Effect.provideService(SlackBot, slack.bot));
 
@@ -486,6 +466,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
           unparsedWire({
+            ...NEW_QUIET,
             text: `The invite flow.\n\n![The flow](${id})`,
             thread_ts: MIRRORED_ROOT,
           }),
@@ -517,6 +498,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         const posted = yield* runSendToUser(
           callOf(chief, randomUUID()),
           unparsedWire({
+            ...NEW_QUIET,
             text: `All three.\n\n![Flow](${flow})\n\n![Own](${own})\n\n![Open](${open})`,
             thread_ts: MIRRORED_ROOT,
           }),
@@ -548,6 +530,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
           unparsedWire({
+            ...NEW_QUIET,
             text: `Both flows.\n\n![One](${one})\n\n![Other](${other})`,
             thread_ts: MIRRORED_ROOT,
           }),
@@ -569,7 +552,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
-          unparsedWire({ text: WITH_SCREENSHOT }),
+          unparsedWire({ ...NEW_QUIET, text: WITH_SCREENSHOT }),
           selfUploadingSandbox(store),
         ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(store.layer));
 
@@ -585,7 +568,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
       const posted = yield* runSendToUser(
         callOf(manager, randomUUID()),
-        unparsedWire({ text: WITH_SCREENSHOT }),
+        unparsedWire({ ...NEW_QUIET, text: WITH_SCREENSHOT }),
         selfUploadingSandbox(store, mp4Padded(m4aBytes(), 10_000_000)),
       ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(store.layer));
 
@@ -611,7 +594,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
-          unparsedWire({ text: WITH_SCREENSHOT }),
+          unparsedWire({ ...NEW_QUIET, text: WITH_SCREENSHOT }),
           unlandedSandbox(clip, clip.subarray(0, 1_000_000)),
         ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
@@ -634,20 +617,20 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
         const emptied: InboxSandboxDoor = () =>
           Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
+            checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
             readFile: () => Promise.resolve(null),
             writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
           });
 
         const first = yield* runSendToUser(
           call,
-          unparsedWire({ text: WITH_SCREENSHOT }),
+          unparsedWire({ ...NEW_QUIET, text: WITH_SCREENSHOT }),
           sandboxWithScreenshot,
         ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
         const retry = yield* runSendToUser(
           call,
-          unparsedWire({ text: WITH_SCREENSHOT }),
+          unparsedWire({ ...NEW_QUIET, text: WITH_SCREENSHOT }),
           emptied,
         ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
@@ -666,7 +649,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
-          unparsedWire({ text: `The form.\n\n![Before](1a2b3c4d)\n\n![After](5e6f7a8b)` }),
+          unparsedWire({
+            ...NEW_QUIET,
+            text: `The form.\n\n![Before](1a2b3c4d)\n\n![After](5e6f7a8b)`,
+          }),
           sandboxWithScreenshot,
         ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
@@ -708,7 +694,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
-          unparsedWire({ text: WITH_SCREENSHOT }),
+          unparsedWire({ ...NEW_QUIET, text: WITH_SCREENSHOT }),
           selfUploadingSandbox(store, m4aBytes()),
         ).pipe(Effect.provideService(SlackBot, NO_SLACK), copyRefused, Effect.provide(store.layer));
 
@@ -738,9 +724,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 });
 
 const asked = (manager: Agent, fields: Record<string, WireBoundaryInput>) =>
-  runSendToUser(callOf(manager, randomUUID()), unparsedWire(fields), sandboxWithScreenshot).pipe(
-    Effect.provideService(SlackBot, NO_SLACK),
-  );
+  runSendToUser(
+    callOf(manager, randomUUID()),
+    unparsedWire({ ...NEW_QUIET, ...fields }),
+    sandboxWithScreenshot,
+  ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
 const QUEUE_ASK = {
   type: INBOX_ASK.DECIDE,
@@ -777,24 +765,9 @@ const sentWith = (
   text: string,
   sandbox: InboxSandboxDoor = sandboxWithScreenshot,
 ) =>
-  runSendToUser(callOf(manager, randomUUID()), unparsedWire({ text }), sandbox).pipe(
+  runSendToUser(callOf(manager, randomUUID()), unparsedWire({ ...NEW_QUIET, text }), sandbox).pipe(
     Effect.provideService(SlackBot, NO_SLACK),
   );
-
-const sandboxHolding =
-  (bytes: Uint8Array): InboxSandboxDoor =>
-  async () => ({
-    ...(await sandboxWithScreenshot()),
-    readFile: () =>
-      Promise.resolve(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(bytes);
-            controller.close();
-          },
-        }),
-      ),
-  });
 
 const shownPicture = (manager: Agent) => Effect.flatMap(workerOf(manager), pictureShownBy);
 
@@ -1104,6 +1077,53 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
 });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
+  it.effect(
+    "a shared Manager sends the ask and result of a worker's reply to the requesting member",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const requester = yield* openGithubUser();
+        yield* joinWorkspace(manager.organizationId, requester);
+        const worker = yield* openAgentOnOwnTask(manager.userId, manager.organizationId);
+        const chatId = "a1a1a1a1";
+        yield* takeChatLine(manager, { member: requester, chatId, turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId },
+          requesterUserId: requester,
+        });
+
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeRelayedLine(target, { sender: worker, turnId, origins: [originId] });
+
+        const question = yield* asked(manager, { text: "Which queue?", ask: QUEUE_ASK });
+
+        const item = Option.getOrThrow(
+          yield* agentInboxItemOfKey(
+            { userId: manager.userId, agentId: manager.id },
+            String(question.message_id),
+          ),
+        );
+
+        const result = yield* asked(manager, {
+          text: "The queue drains again.",
+          intent: MANAGER_CHAT_INTENT.RESULT,
+        });
+
+        const [row] = yield* Database.use((db) =>
+          db
+            .select({ notice: agentTable.notice })
+            .from(agentTable)
+            .where(eq(agentTable.id, manager.id)),
+        );
+
+        expect(item.fromMessage?.chatId).toBe(chatId);
+        expect([item.waitsOn?.userId, row?.notice?.to]).toEqual([requester, requester]);
+        expect(row?.notice?.messageId).toBe(result.message_id);
+      }),
+  );
+
   it.effect.each([
     {
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -1123,7 +1143,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
 
     return Effect.gen(function* () {
       const manager = yield* openManager;
-      yield* registerPushDevice(manager.userId, {
+      yield* registerPushDevice(yield* memberDb(manager.userId), {
         token: randomUUID().replaceAll("-", "").repeat(2),
         environment: PUSH_ENVIRONMENT.SANDBOX,
         bundleId: "dev.vespin.ios",
@@ -1168,11 +1188,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
   it.effect(
-    "a message keeps the intent it names, one naming none keeps none, and one with an ask is an ask whatever it names",
+    "a message keeps the intent it names, and one with an ask is an ask whatever it names",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
-        const plain = yield* asked(manager, { text: "Looking into the queue now." });
 
         const result = yield* asked(manager, {
           text: "The queue drains again.",
@@ -1191,9 +1210,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
           })).map((line) => [line.id, line.intent]),
         );
 
-        expect(
-          [plain, result, question].map((sent) => intents.get(String(sent.message_id))),
-        ).toEqual([null, MANAGER_CHAT_INTENT.RESULT, MANAGER_CHAT_INTENT.ASK]);
+        expect([result, question].map((sent) => intents.get(String(sent.message_id)))).toEqual([
+          MANAGER_CHAT_INTENT.RESULT,
+          MANAGER_CHAT_INTENT.ASK,
+        ]);
       }),
   );
 
@@ -1329,6 +1349,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         const posted = yield* runSendToUser(
           callOf(manager, randomUUID()),
           unparsedWire({
+            ...NEW_QUIET,
             text: WITH_SCREENSHOT,
             ask: {
               type: INBOX_ASK.DECIDE,
@@ -1377,25 +1398,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         const manager = yield* openManager;
         const named = randomUUID();
 
-        const holding =
-          (bytes: Uint8Array): InboxSandboxDoor =>
-          async () => ({
-            ...(await sandboxWithScreenshot()),
-            readFile: () =>
-              Promise.resolve(
-                new ReadableStream<Uint8Array>({
-                  start(controller) {
-                    controller.enqueue(bytes);
-                    controller.close();
-                  },
-                }),
-              ),
-          });
-
         const postedWith = (door: InboxSandboxDoor) =>
           runSendToUser(
             callOf(manager, randomUUID()),
             unparsedWire({
+              ...NEW_QUIET,
               text: "Ship the new form?",
               ask: {
                 type: INBOX_ASK.DECIDE,
@@ -1408,10 +1415,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
             door,
           ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
-        const posted = yield* postedWith(holding(pngBytes(4, 3)));
+        const posted = yield* postedWith(sandboxHolding(pngBytes(4, 3)));
         expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
 
-        const notes = yield* postedWith(holding(new TextEncoder().encode("plain notes")));
+        const notes = yield* postedWith(sandboxHolding(new TextEncoder().encode("plain notes")));
         expect(notes.status, JSON.stringify(notes)).toBe(ACTION_RESULT_STATUS.REJECTED);
         expect(String(notes.reason)).toContain("is not a PNG, JPEG, or WebP image");
       }),
@@ -1529,7 +1536,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         const target = { userId: manager.userId, conversationId: manager.conversationId };
 
         const auto = Option.getOrThrow(
-          yield* createAutomation(manager.userId, {
+          yield* createAutomation(yield* memberDb(manager.userId), {
             organizationId: manager.organizationId,
             name: "Nightly check",
             trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
@@ -1684,11 +1691,152 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         expect(item.fromMessage?.chatId).toBe("a1a1a1a1");
       }),
   );
+
+  it.effect.each([{ via: "directly" }, { via: "through a worker's relay" }])(
+    "an ask in a thread one member started goes to the member whose reply there is the turn's only cause, $via",
+    ({ via }) =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const replier = yield* openGithubUser();
+        yield* joinWorkspace(manager.organizationId, replier);
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+        const rootId = "a1a1a1a1";
+        const replyId = "b2b2b2b2";
+        const relayed = via !== "directly";
+        yield* takeChatLine(manager, { member: manager.userId, chatId: rootId, turnId: null });
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeChatLine(manager, {
+          member: replier,
+          chatId: replyId,
+          turnId: relayed ? null : turnId,
+        });
+
+        if (relayed) {
+          const worker = yield* openAgentOnOwnTask(manager.userId, manager.organizationId);
+
+          const originId = yield* recordOrigin({
+            source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: replyId },
+            requesterUserId: replier,
+          });
+
+          yield* takeRelayedLine(target, { sender: worker, turnId, origins: [originId] });
+        }
+
+        yield* Database.use((db) =>
+          db
+            .update(inboxMessage)
+            .set({ threadRoot: rootId })
+            .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, replyId))),
+        );
+
+        const sent = yield* asked(manager, {
+          text: "Which queue?",
+          thread_ts: rootId,
+          ask: QUEUE_ASK,
+        });
+
+        const item = Option.getOrThrow(
+          yield* agentInboxItemOfKey(
+            { userId: manager.userId, agentId: manager.id },
+            String(sent.message_id),
+          ),
+        );
+
+        expect([item.waitsOn?.userId, item.fromMessage?.chatId]).toEqual([replier, replyId]);
+      }),
+  );
+});
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts and intent", (it) => {
+  const PLACE =
+    'thread_ts is required: pass "<parent_message_id>" to reply in that message\'s thread, or "new" to start a new topic at the top of your chat.';
+
+  const INTENT =
+    'intent is required without an ask: pass one of "answer", "result", "alert", "quiet".';
+
+  it.effect.each([
+    { name: "neither", fields: {}, reason: `Not sent: ${PLACE} ${INTENT}` },
+    { name: "no thread_ts", fields: { intent: "answer" }, reason: `Not sent: ${PLACE}` },
+    {
+      name: "a blank thread_ts",
+      fields: { thread_ts: " ", intent: "answer" },
+      reason: `Not sent: ${PLACE}`,
+    },
+    {
+      name: "no thread_ts on an ask",
+      fields: { ask: QUEUE_ASK },
+      reason: `Not sent: ${PLACE}`,
+    },
+    { name: "no intent", fields: { thread_ts: "new" }, reason: `Not sent: ${INTENT}` },
+    {
+      name: "the ask intent without an ask",
+      fields: { thread_ts: "new", intent: "ask" },
+      reason: `Not sent: ${INTENT}`,
+    },
+  ])("a call with $name is refused with the values to pass, and writes no chat line", (each) =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+
+      const sent = yield* runSendToUser(
+        callOf(manager, randomUUID()),
+        unparsedWire({ text: "Which queue?", ...each.fields }),
+        sandboxWithScreenshot,
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+      expect(sent).toMatchObject({ status: ACTION_RESULT_STATUS.REJECTED, reason: each.reason });
+      expect(
+        yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+      ).toEqual([]);
+    }),
+  );
+
+  it.effect(
+    '"new" starts a topic at the top even where the turn and fromMessage name a member message, whose id replies in its thread',
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+        const chatId = "a1a1a1a1";
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeChatLine(manager, { member: manager.userId, chatId, turnId });
+
+        const said = (fields: Record<string, WireBoundaryInput>) =>
+          runSendToUser(
+            callOf(manager, randomUUID()),
+            unparsedWire({ text: "Which queue?", fromMessage: chatId, ...fields }),
+            sandboxWithScreenshot,
+          ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        const topic = yield* said({ thread_ts: "new", intent: "answer" });
+        const reply = yield* said({ thread_ts: chatId, intent: "answer" });
+        const bareAsk = yield* said({ thread_ts: "new", ask: QUEUE_ASK });
+        const namedAsk = yield* said({ thread_ts: "new", intent: "ask", ask: REGION_ASK });
+
+        expect(
+          [topic, reply, bareAsk, namedAsk].map((sent) => [sent.status, sent.thread_ts]),
+        ).toEqual([
+          [ACTION_RESULT_STATUS.ACCEPTED, null],
+          [ACTION_RESULT_STATUS.ACCEPTED, chatId],
+          [ACTION_RESULT_STATUS.ACCEPTED, null],
+          [ACTION_RESULT_STATUS.ACCEPTED, null],
+        ]);
+
+        const lines = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
+
+        const intents = new Map(lines.map((line) => [line.id, line.intent]));
+        expect([bareAsk, namedAsk].map((sent) => intents.get(String(sent.message_id)))).toEqual([
+          MANAGER_CHAT_INTENT.ASK,
+          MANAGER_CHAT_INTENT.ASK,
+        ]);
+      }),
+  );
 });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (it) => {
   it.effect(
-    "a call's lines share one thread rooted at the voice's opening line, with its request and the Manager's reply in it, while a turn the call did not cause answers at the top",
+    "a call's lines share one thread rooted at the voice's opening line, with its request and the Manager's reply in it, while one passing new starts a topic at the top",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
@@ -1740,8 +1888,17 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
             ),
         );
 
-        const reply = yield* sentWith(manager, "It ships once CI is green.");
-        const firstAsk = yield* asked(manager, { text: "Which queue?", ask: QUEUE_ASK });
+        const reply = yield* asked(manager, {
+          text: "It ships once CI is green.",
+          thread_ts: String(root),
+        });
+
+        const firstAsk = yield* asked(manager, {
+          text: "Which queue?",
+          thread_ts: String(root),
+          ask: QUEUE_ASK,
+        });
+
         const secondAsk = yield* asked(manager, { text: "Which region?", ask: REGION_ASK });
         const stranger = yield* openGithubUser();
 

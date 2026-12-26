@@ -26,7 +26,7 @@ import {
   type RowKind,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Effect, Equal, Schema, type Scope } from "effect";
+import { Effect, Equal, Order, Schema, type Scope } from "effect";
 import { KEPT_LIST } from "./kept-lists.js";
 import { confirmationOf, type TxWait } from "./live-follow.js";
 import { callKey, TASK_QUEUED_WRITE, untaken, type WriteAnswers } from "./queued-writes.js";
@@ -56,26 +56,24 @@ function sectionsAfter(writes: readonly TaskSectionWrite[], at: number): Section
 
 const NO_SECTIONS: TaskSections = { sections: [], entries: [], agentEntries: [] };
 
-function byCodeUnit(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 function sectionsInOrder({ sections, entries, agentEntries }: TaskSections): TaskSections {
   return {
     sections: sections.toSorted(
-      (a: TaskSection, b) => a.createdAt - b.createdAt || byCodeUnit(a.id, b.id),
+      (a: TaskSection, b) => a.createdAt - b.createdAt || Order.String(a.id, b.id),
     ),
     entries: entries.toSorted(
-      (a: TaskSectionEntry, b) => a.addedAt - b.addedAt || byCodeUnit(a.taskId, b.taskId),
+      (a: TaskSectionEntry, b) => a.addedAt - b.addedAt || Order.String(a.taskId, b.taskId),
     ),
     agentEntries: agentEntries.toSorted(
-      (a: AgentSectionEntry, b) => a.addedAt - b.addedAt || byCodeUnit(a.agentId, b.agentId),
+      (a: AgentSectionEntry, b) => a.addedAt - b.addedAt || Order.String(a.agentId, b.agentId),
     ),
   };
 }
 
 function pinsInOrder(pins: readonly RepositoryPin[]): readonly RepositoryPin[] {
-  return pins.toSorted((a, b) => b.pinnedAt - a.pinnedAt || byCodeUnit(a.repository, b.repository));
+  return pins.toSorted(
+    (a, b) => b.pinnedAt - a.pinnedAt || Order.String(a.repository, b.repository),
+  );
 }
 
 export interface SidebarDependencies {

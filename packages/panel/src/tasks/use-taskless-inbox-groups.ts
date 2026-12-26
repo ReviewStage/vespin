@@ -1,5 +1,5 @@
 import type { AgentPageAnswerView } from "@repo/features/agent-view";
-import type { ListedAgent } from "@repo/features/agent-wire";
+import { type ListedAgent, listedAgentOfPage } from "@repo/features/agent-wire";
 import { inboxRowsOf } from "@repo/features/inbox-digest";
 import {
   agentHolder,
@@ -95,7 +95,9 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
 function answeredAgents(
   reads: readonly { readonly data?: AgentPageAnswerView | undefined }[],
 ): readonly NamedSource[] {
-  return reads.flatMap(({ data }) => (data === undefined || "failure" in data ? [] : [data.agent]));
+  return reads.flatMap(({ data }) =>
+    data === undefined || "failure" in data ? [] : [listedAgentOfPage(data.agent)],
+  );
 }
 
 function anyPending(reads: readonly { readonly isPending: boolean }[]): boolean {

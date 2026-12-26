@@ -7,7 +7,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, type PoolRowsKey } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
@@ -20,10 +20,6 @@ import {
 import { messageRow, THREADS_MANAGER, threadRow } from "../testing/manager-threads.js";
 import { type PinnedThreads, usePinnedThreads } from "./use-pinned-threads.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
 type Message = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
 type Listed = PoolKindRows[typeof POOL_KIND.MANAGER_THREAD];
@@ -31,10 +27,6 @@ type Listed = PoolKindRows[typeof POOL_KIND.MANAGER_THREAD];
 const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

@@ -7,7 +7,7 @@ import { loadingWords, type SignInFailure } from "@repo/features/words";
 import { shareAppState } from "@repo/host/app-state-reads";
 import { SETUP_GATE } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
@@ -23,7 +23,6 @@ import {
   PAGE_FRAME,
   PANE_PIN_ELEMENT,
   PanePin,
-  PlaceholderScope,
   ScrollArea,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -61,7 +60,6 @@ import { flushSync } from "react-dom";
 import { ACTOR_SIZE, actorMarkWidth } from "../actor-ref.js";
 import { useAdminView } from "../admin/admin-route.js";
 import { AdminCollectionPage, AdminPlaceFrameProvider } from "../admin/chrome/page-header.js";
-import type { AdminView } from "../admin/routing.js";
 import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallCardDock } from "../call/standing-call.js";
@@ -71,7 +69,8 @@ import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
-import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
+import { leaveWindowSpan, notePlacePage, PANEL_SPAN, PRESS_PAGE } from "../panel-spans.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import {
   useAdminDoor,
   useAutomationsDoor,
@@ -97,7 +96,7 @@ import { isOverviewTab } from "../tasks/task-tab-model.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
-import { selectAdminAccess, selectAdminAccessPending, useAppStateSlice } from "../use-app-state.js";
+import { selectAdminAccess, useAppStateSlice } from "../use-app-state.js";
 import { usePersonRoute } from "../workspace-routes.js";
 import { ADMIN_TITLE, adminFrame } from "./admin-frame.js";
 import { AgentPageLoading } from "./agent-page-frame.js";
@@ -132,42 +131,6 @@ import { useWindowTitle } from "./window-title.js";
 
 const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
 
-function TasksLoading(): React.JSX.Element {
-  return (
-    <CollectionPage
-      frame={PAGE_FRAME.TOOLBAR}
-      label="Tasks"
-      toolbar={<Toolbar title="Tasks" />}
-      state={COLLECTION_STATE.LOADING}
-      loadingLabel="Loading tasks"
-    />
-  );
-}
-
-function AdminLoading({
-  room,
-  view,
-  onOpen,
-  onBack,
-}: {
-  room: ShellRoom;
-  view: AdminView;
-  onOpen: (view: AdminView) => void;
-  onBack: (view: AdminView) => void;
-}): React.JSX.Element {
-  return (
-    <AdminPlaceFrameProvider value={adminFrame(room, view, onOpen, onBack)}>
-      <AdminCollectionPage
-        title={ADMIN_TITLE}
-        controls={null}
-        filters={undefined}
-        state={COLLECTION_STATE.LOADING}
-        loadingLabel={loadingWords("the dashboard")}
-      />
-    </AdminPlaceFrameProvider>
-  );
-}
-
 const TASKS_EXIT_PLACE = "tasks";
 
 const HISTORY_EXIT_PLACE = "description";
@@ -197,7 +160,7 @@ function VersionHistoryLoading({
       look={narrow ? BACK_BUTTON_LOOK.HEADER : BACK_BUTTON_LOOK.COLUMN}
       label="Back"
       place={place}
-      command={APP_COMMAND.EXIT_VERSION_HISTORY}
+      keys={commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY)}
       onBack={onExit}
     />
   );
@@ -218,7 +181,14 @@ function VersionHistoryLoading({
         {narrow ? (
           <PhoneHead
             place="version"
-            start={<BackButton label="Versions" place="versions" onBack={onList} />}
+            start={
+              <BackButton
+                label="Versions"
+                place="versions"
+                onBack={onList}
+                keys={commandKeys(APP_COMMAND.BACK)}
+              />
+            }
             title={null}
             end={null}
           />
@@ -227,23 +197,6 @@ function VersionHistoryLoading({
         )}
       </section>
     </div>
-  );
-}
-
-function AutomationsLoading({ room }: { room: ShellRoom }): React.JSX.Element {
-  return (
-    <CollectionPage
-      frame={PAGE_FRAME.TOOLBAR}
-      label="Automations"
-      toolbar={
-        <AutomationsToolbar>
-          <AutomationsActsSkeleton />
-        </AutomationsToolbar>
-      }
-      state={COLLECTION_STATE.LOADING}
-      loadingLabel={READING_AUTOMATIONS}
-      skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
-    />
   );
 }
 
@@ -294,7 +247,7 @@ function SettingsLoading({
               <BackButton
                 label="Back"
                 place={place}
-                command={APP_COMMAND.EXIT_SETTINGS}
+                keys={commandKeys(APP_COMMAND.EXIT_SETTINGS)}
                 onBack={onExit}
               />
             }
@@ -311,7 +264,14 @@ function SettingsLoading({
           sections={SETTINGS_SKELETON}
           {...(narrow
             ? {
-                lead: <BackButton label="Settings" place="settings" onBack={onList} />,
+                lead: (
+                  <BackButton
+                    label="Settings"
+                    place="settings"
+                    onBack={onList}
+                    keys={commandKeys(APP_COMMAND.BACK)}
+                  />
+                ),
                 look: TOOLBAR_LOOK.PHONE,
               }
             : {})}
@@ -337,7 +297,7 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
   useAppCommand(APP_COMMAND.TOGGLE_SIDEBAR, sidebar.onToggle);
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDEBAR} fixedCopy>
+    <Tooltip label={label} keys={commandKeys(APP_COMMAND.TOGGLE_SIDEBAR)} fixedCopy>
       <IconButton
         icon={<SidebarIcon />}
         label={label}
@@ -448,7 +408,6 @@ function useFocusHandedBack(held: RefObject<Holder | undefined>): void {
 
 function usePlaceCommands(
   pastGate: boolean,
-  _tab: AppPanelTab,
   onTabChange: (tab: AppPanelTab) => void,
   tasks: TasksControl,
   settings: SettingsPanelProps,
@@ -670,7 +629,7 @@ function KeptPage({
   );
 }
 
-const KEPT_PAGES = 3;
+const KEPT_PAGES = 8;
 
 const KEPT_PAGE = {
   TASK: "task",
@@ -836,6 +795,21 @@ function usePaintedPlace(shown: KeptPlace | undefined): KeptPlace | undefined {
   return painted;
 }
 
+function useNotedPage(shown: KeptPlace | undefined, kept: PagesKept): void {
+  const last = useRef<KeptPlace | undefined>(undefined);
+  const standing = useRef<readonly KeptPlace[]>([]);
+
+  useLayoutEffect(() => {
+    if (shown !== undefined && !samePlace(last.current, shown)) {
+      const held = standing.current.some((place) => samePlace(place, shown));
+      notePlacePage(held ? PRESS_PAGE.HELD : PRESS_PAGE.COLD);
+    }
+
+    last.current = shown;
+    standing.current = kept.places();
+  });
+}
+
 function usePressedWhileBehind(
   active: KeptPlace | undefined,
   behind: boolean,
@@ -859,6 +833,7 @@ function KeptPages(): React.JSX.Element {
   const [kept] = useState(() => new PagesKept());
   kept.readBy(tasks.me);
   const { active, shown, settled } = useKeptPlaces(tasks, kept);
+  useNotedPage(shown, kept);
   const painted = usePaintedPlace(shown);
   const revealed = active !== undefined && samePlace(shown, active);
   const caughtUp = active !== undefined && settled && samePlace(painted, active);
@@ -943,11 +918,9 @@ interface ShellPlacesInput {
   readonly away: { readonly label: string; readonly onPress: () => void };
   readonly descriptionToggle: boolean;
   readonly taskDrawn: boolean;
-  readonly standingIn: boolean;
   readonly inboxKept: boolean;
   readonly tasksPagesHeld: TasksPagesHeld;
   readonly adminAccess: boolean;
-  readonly adminPending: boolean;
   readonly setToggleRoom: ReturnType<typeof usePanelToggleRoom>;
   readonly focusHolder: RefObject<Holder | undefined>;
 }
@@ -1026,15 +999,12 @@ export function DesktopShell({
   const founding = !gated && !updateNeeded && newWorkspace.open;
   usePlaceCommands(
     !gated && (updateNeeded || setup === SETUP_GATE.NONE) && !founding,
-    tab,
     onTabChange,
     tasks,
     settings,
     history,
   );
   const adminAccess = useAppStateSlice(selectAdminAccess) === true;
-
-  const adminPending = useAppStateSlice(selectAdminAccessPending) ?? true;
 
   const { region } = tasks;
 
@@ -1210,11 +1180,9 @@ export function DesktopShell({
     away,
     descriptionToggle,
     taskDrawn,
-    standingIn,
     inboxKept,
     tasksPagesHeld,
     adminAccess,
-    adminPending,
     setToggleRoom,
     focusHolder,
   };
@@ -1488,13 +1456,34 @@ export function BoardRouteLoading(): React.JSX.Element | null {
 
   if (mobileBarShown(room, tasks, bar)) return null;
 
-  return <TasksLoading />;
+  return (
+    <CollectionPage
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Tasks"
+      toolbar={<Toolbar title="Tasks" />}
+      state={COLLECTION_STATE.LOADING}
+      loadingLabel="Loading tasks"
+    />
+  );
 }
 
 export function AutomationsRouteLoading(): React.JSX.Element {
   const { room } = useShellPlaces();
 
-  return <AutomationsLoading room={room} />;
+  return (
+    <CollectionPage
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Automations"
+      toolbar={
+        <AutomationsToolbar>
+          <AutomationsActsSkeleton />
+        </AutomationsToolbar>
+      }
+      state={COLLECTION_STATE.LOADING}
+      loadingLabel={READING_AUTOMATIONS}
+      skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
+    />
+  );
 }
 
 export function PersonRouteLoading(): React.JSX.Element {
@@ -1512,7 +1501,17 @@ export function AdminRouteLoading(): React.JSX.Element {
   const admin = useAdminDoor(tasks);
   const view = useAdminView();
 
-  return <AdminLoading room={room} view={view} onOpen={admin.open} onBack={admin.back} />;
+  return (
+    <AdminPlaceFrameProvider value={adminFrame(room, view, admin.open, admin.back)}>
+      <AdminCollectionPage
+        title={ADMIN_TITLE}
+        controls={null}
+        filters={undefined}
+        state={COLLECTION_STATE.LOADING}
+        loadingLabel={loadingWords("the dashboard")}
+      />
+    </AdminPlaceFrameProvider>
+  );
 }
 
 export function SettingsFrame({

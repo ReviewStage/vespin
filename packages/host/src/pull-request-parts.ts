@@ -17,7 +17,7 @@ import {
   type ListedAgent,
   OVERVIEW_BOUNDS,
 } from "@repo/features/agent-wire";
-import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   type PullRequestMoved,
   pullRequestMovedOfLive,
@@ -61,12 +61,13 @@ import {
   HELD_KEPT_CHARACTERS_EACH,
   type HeldKept,
   type HeldKeptStore,
+  keptAsIs,
   keptHeld,
   keptWhile,
   NOT_STORED,
 } from "./held-kept.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
-import { pushedFailure, pushLive } from "./live-push.js";
+import { accountSeal, pushLive } from "./live-push.js";
 import {
   conversationJoined,
   conversationJoins,
@@ -484,14 +485,12 @@ function keptParts(store: HeldKeptStore) {
 export function keptAgentPublished(
   store: HeldKeptStore,
 ): HeldKept<string, AgentPullRequestAnswerView> {
-  const kept = keptHeld(store, {
+  const kept = keptAsIs(store, {
     read: KEPT_AGENT_PUBLISHED_READ,
     version: 1,
     entries: KEPT_AGENT_PUBLISHED,
     keyOf: (agentId: string) => agentId,
     schema: agentPullRequestAnswerSchema,
-    keptOf: (answer: Answered<AgentPullRequestAnswerView>) => answer,
-    rowsOf: (answer: Answered<AgentPullRequestAnswerView>) => answer,
   });
 
   return {
@@ -955,25 +954,21 @@ export function repositoryPullRequestParts(
       Option.getOrElse(MutableHashMap.get(holders, key), () => 0);
 
     const followMoved = (key: RepositoryPullRequestKey): Effect.Effect<void> => {
-      const userId = dependencies.moved.accountId();
-      const stands = () => gate() && dependencies.moved.accountId() === userId;
       const named = (other: RepositoryPullRequestKey) => Equal.equals(other, key);
       let last: PullRequestMoved | null | undefined;
 
+      const seal = accountSeal(
+        { accountId: dependencies.moved.accountId, gate },
+        (userId, poll, after) =>
+          Effect.tap(dependencies.moved.seal(key, poll, userId, after), (sealed) =>
+            "failure" in sealed && isDenied(sealed)
+              ? refusals.refuse(key, sealed.failure)
+              : Effect.void,
+          ),
+      );
+
       return pushLive({
-        seal: (poll, after) =>
-          gate() && userId !== undefined
-            ? dependencies.moved.seal(key, poll, userId, after).pipe(
-                Effect.tap((sealed) =>
-                  "failure" in sealed && isDenied(sealed)
-                    ? refusals.refuse(key, sealed.failure)
-                    : Effect.void,
-                ),
-                Effect.map((sealed) =>
-                  "failure" in sealed ? pushedFailure(sealed, stands()) : sealed,
-                ),
-              )
-            : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+        seal,
         rows: REPOSITORY_PULL_REQUEST_MOVED_READ.rows,
         decode: (parts) => pullRequestMovedOfLive(parts.moved),
         publish: (now) =>

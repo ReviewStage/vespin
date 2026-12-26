@@ -1,10 +1,7 @@
 import type { AgentCopy } from "@repo/service/agents/agent-repository-copy";
 import { getWorkflowMetadata, sleep } from "workflow";
+import { pollDelay } from "./poll-delay.js";
 import { workflowSteps } from "./workflow-steps.js";
-
-function pollDelay(poll: number): number {
-  return Math.min(30, 5 + 5 * poll) * 1000;
-}
 
 async function agentCopyStarted(
   agentId: string,

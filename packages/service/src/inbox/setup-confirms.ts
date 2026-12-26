@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   INBOX_ASK,
@@ -6,6 +7,7 @@ import {
   type InboxAsk,
 } from "@repo/features/inbox-wire";
 import { Effect, Option } from "effect";
+import { MACHINE_COMMANDS_CONFIRMS } from "../accounts/machine-commands-setting.js";
 import { confirmedSettingWrite } from "../accounts/setting-writes.js";
 import { WORKSPACE_SETUP_CONFIRMS } from "../accounts/workspace-setup-confirms.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
@@ -17,6 +19,7 @@ const CONFIRMS: ReadonlyMap<string, SetupConfirm> = new Map([
   ...SKILL_CONFIRMS,
   ...WORKSPACE_SETUP_CONFIRMS,
   ...PROPOSAL_CONFIRMS,
+  ...MACHINE_COMMANDS_CONFIRMS,
 ]);
 
 export const confirmedSetupWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -32,7 +35,7 @@ export const confirmedSetupWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
   const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId));
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const reach = { userId, workspaceId: agent.value.organizationId };
+  const reach = { db: yield* memberDb(userId), workspaceId: agent.value.organizationId };
   const confirm = CONFIRMS.get(ask.key);
 
   const write: SetupConfirmWrite =

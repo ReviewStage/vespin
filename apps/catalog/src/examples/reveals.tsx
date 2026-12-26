@@ -24,10 +24,6 @@ const TRIGGERS = [
   { value: TRIGGER.WEBHOOK, label: "Webhook" },
 ] as const;
 
-function Line({ label, description }: { label: string; description: string }) {
-  return <SettingsRow label={label} description={description} />;
-}
-
 function Reveals(): React.JSX.Element {
   const [quiet, setQuiet] = useState(false);
   const [trigger, setTrigger] = useState<Trigger>(TRIGGER.SCHEDULE);
@@ -46,10 +42,10 @@ function Reveals(): React.JSX.Element {
           )}
         </SettingsRow>
         <Reveal shown={quiet}>
-          <Line label="From" description="10:00 PM" />
-          <Line label="Until" description="7:00 AM" />
+          <SettingsRow label="From" description="10:00 PM" />
+          <SettingsRow label="Until" description="7:00 AM" />
         </Reveal>
-        <Line label="Sound" description="A chime as each one lands." />
+        <SettingsRow label="Sound" description="A chime as each one lands." />
       </SettingsSection>
       <SettingsSection title="Trigger">
         <SettingsRow label="Type">
@@ -67,11 +63,11 @@ function Reveals(): React.JSX.Element {
           {(value) =>
             value === TRIGGER.SCHEDULE ? (
               <>
-                <Line label="Repeats" description="Every weekday." />
-                <Line label="Time" description="9:00 AM" />
+                <SettingsRow label="Repeats" description="Every weekday." />
+                <SettingsRow label="Time" description="9:00 AM" />
               </>
             ) : (
-              <Line label="Address" description="Shown once it is made." />
+              <SettingsRow label="Address" description="Shown once it is made." />
             )
           }
         </RevealChoice>

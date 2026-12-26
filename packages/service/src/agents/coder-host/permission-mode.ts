@@ -1,5 +1,6 @@
 import { type Harness, PERMISSION_MODE, type PermissionMode } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listAllowedCommands } from "@repo/database/models/account-allowed-commands";
 import type { Agent } from "@repo/database/models/agent-store";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
@@ -60,7 +61,7 @@ export function launchAllowedCommands(
 > {
   if (mode === undefined) return Effect.succeed(undefined);
 
-  return Effect.map(listAllowedCommands(agent.userId), (rows) =>
+  return Effect.map(Effect.flatMap(memberDb(agent.userId), listAllowedCommands), (rows) =>
     rows.length === 0 ? undefined : { allowedCommands: rows.map((row) => row.prefix) },
   );
 }
@@ -73,11 +74,4 @@ export function startingPermissionMode(
   const mode = automated ? undefined : chosen;
 
   return mode === undefined ? AGENT_PERMISSION_MODE.FULL_ACCESS : modeTakenOn(runtime, mode);
-}
-
-export function harnessTakesMode(
-  runtime: ConversationRuntime | undefined,
-  mode: AgentPermissionMode,
-): boolean {
-  return runtimeTakesMode(runtime, mode);
 }

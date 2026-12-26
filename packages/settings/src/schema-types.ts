@@ -49,13 +49,6 @@ export const SETTING_TIER = {
 
 export type SettingTier = (typeof SETTING_TIER)[keyof typeof SETTING_TIER];
 
-export const SETTING_ROWS = {
-  SCHEMA: "schema",
-  BESPOKE: "bespoke",
-} as const;
-
-type SettingRows = (typeof SETTING_ROWS)[keyof typeof SETTING_ROWS];
-
 export type StoredSettingValue = string | number | boolean | undefined;
 
 export type AppSettingReader = (field: string) => StoredSettingValue;
@@ -105,11 +98,8 @@ export interface AppSettingSchemaEntry<
   readonly section: SettingSection;
   readonly order: number;
   readonly tier?: SettingTier | undefined;
-  readonly rows: SettingRows;
   readonly ids: readonly Id[];
-  readonly describe: (
-    settings: AppSettingReader,
-  ) => DescribedSetting | readonly DescribedSetting[] | undefined;
+  readonly describe: (settings: AppSettingReader) => DescribedSetting | undefined;
   readonly visible?: ((view: SettingsVisibility) => boolean) | undefined;
   readonly control?: SettingControl<Value> | undefined;
   readonly analytics?: { readonly value: (value: StoredSettingValue) => ProductSettingValue };

@@ -20,6 +20,7 @@ import {
   padding,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { NEW_ITEMS_TOWARD, type NewItemsToward } from "@repo/brand/new-below";
 import {
   type HeldRows,
   type NewAboveCount,
@@ -43,13 +44,6 @@ const NO_KEYS: readonly string[] = [];
 function newWords(count: number): string {
   return `${count} new`;
 }
-
-export const NEW_ITEMS_TOWARD = {
-  UP: "up",
-  DOWN: "down",
-} as const;
-
-export type NewItemsToward = (typeof NEW_ITEMS_TOWARD)[keyof typeof NEW_ITEMS_TOWARD];
 
 function jumpLabel(count: number): string {
   return `Jump to ${count} new`;

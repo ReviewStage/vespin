@@ -74,10 +74,6 @@ export const SEARCH_SCOPE_TITLE = {
   [SEARCH_SCOPE.PEOPLE]: SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE],
 } as const satisfies Record<SearchScope, string>;
 
-export function sectionScope(section: SearchSection): SearchScope | undefined {
-  return Object.values(SEARCH_SCOPE).find((scope) => scope === section);
-}
-
 const SCOPE_ROWS = {
   ALL: 5,
   KIND: 50,

@@ -10,6 +10,7 @@ import {
   CHECKOUT_IDENTITY_SCRIPT,
   type CheckoutIdentity,
   checkoutIdentityEnv,
+  SANDBOX_IDENTITY_SCRIPT,
 } from "./checkout-identity.js";
 
 const GIT_ENVIRONMENT = {
@@ -149,3 +150,24 @@ test(
   },
   GIT_DEADLINE,
 );
+
+test("a sandbox's identity is on a commit in every repository in it", {
+  timeout: GIT_DEADLINE,
+}, async (t) => {
+  const scratch = await temporaryDirectory(t, "sandbox-identity-");
+  const env = { GIT_CONFIG_GLOBAL: path.join(scratch, "gitconfig") };
+  execFileSync("/bin/bash", ["-c", SANDBOX_IDENTITY_SCRIPT], {
+    cwd: scratch,
+    env: { ...GIT_ENVIRONMENT, ...env, ...checkoutIdentityEnv(ADA) },
+  });
+
+  const authors = ["relay", "api"].map((name) => {
+    const folder = path.join(scratch, name);
+    git(scratch, ["init", "--quiet", folder], env);
+    git(folder, ["commit", "--quiet", "--allow-empty", "-m", "work"], env);
+
+    return git(folder, ["log", "-1", "--format=%an <%ae>"], env);
+  });
+
+  assert.deepEqual(authors, [named(ADA), named(ADA)]);
+});

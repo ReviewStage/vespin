@@ -7,7 +7,15 @@ import {
 } from "@repo/features/task-section-wire";
 import { describe, expect, it, test } from "vitest";
 import { GLYPH, runActionGlyph } from "./glyph.js";
-import { CHOICE_MARK, choiceLook, MENU_ICON, runActionLead, saysUnder } from "./row-menu-model.js";
+import {
+  CHOICE_MARK,
+  choiceLook,
+  MENU_ICON,
+  markLook,
+  pickedLook,
+  runActionLead,
+  saysUnder,
+} from "./row-menu-model.js";
 import { LUCIDE_SYMBOL } from "./tokens/lucide-symbols.js";
 
 describe("saysUnder", () => {
@@ -31,6 +39,17 @@ describe("saysUnder", () => {
     expect(
       saysUnder({ mark: { kind: CHOICE_MARK.INTEGRATION, provider: INTEGRATION_PROVIDER.GITHUB } }),
     ).toBe(false);
+  });
+});
+
+describe("pickedLook", () => {
+  it("sizes a picked integration's logo, so it can't fill its row", () => {
+    const slack = markLook({
+      kind: CHOICE_MARK.INTEGRATION,
+      provider: INTEGRATION_PROVIDER.SLACK,
+    });
+
+    expect(pickedLook(slack)).toMatchObject({ kind: MENU_ICON.MARK, sized: true });
   });
 });
 

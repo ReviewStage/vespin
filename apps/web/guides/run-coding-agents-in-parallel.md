@@ -2,7 +2,7 @@
 title: The best tools to run multiple coding agents in parallel
 description: The apps and cloud services that run several Claude Code, Codex, or other coding agents at once, and what each costs.
 published: 2026-11-12
-updated: 2026-12-22
+updated: 2026-12-25
 faq:
   - q: Can I run Claude Code and Codex at the same time?
     a: Yes. Most of the local apps on this page run both, each in its own worktree. In the cloud, Warp and Vespin run both, and GitHub Copilot can hand a task to either while that feature is in preview. Claude Code on the web and Codex cloud run only their own agent.
@@ -31,17 +31,17 @@ That's enough for two agents. Past three or four, the hard part is no longer the
 
 ## Apps that run agents on your machine
 
-These apps make the worktrees for you and show every agent in one window. [Conductor](https://conductor.build) runs Claude Code, Codex, Cursor, and OpenCode on a Mac, and it's [free for now](https://www.conductor.build/docs/faq). It's also [joining Meta](https://www.conductor.build/announcement). If you'd rather stay in the terminal, [Claude Squad](https://github.com/smtg-ai/claude-squad) runs each agent in its own tmux session. [Paradev](https://paradev.com/), which used to be called Superset, runs most CLI agents, and its [Team plan](https://paradev.com/pricing) adds cloud workspaces.
+These apps make the worktrees for you and show every agent in one window. [Conductor](https://conductor.build) runs Claude Code, Codex, Grok Build, and OpenCode on a Mac, and it's [free for now](https://www.conductor.build/docs/faq). It's also [joining Meta](https://www.conductor.build/announcement). If you'd rather stay in the terminal, [Claude Squad](https://github.com/smtg-ai/claude-squad) runs each agent in its own tmux session. [Paradev](https://paradev.com/), which used to be called Superset, runs most CLI agents, and its [Team plan](https://paradev.com/pricing) adds cloud workspaces.
 
 Two of them run on Windows as well as macOS and Linux: [Emdash](https://github.com/generalaction/emdash), which can also run agents on another machine over SSH, and [Nimbalyst](https://nimbalyst.com), which was called Crystal. [Sculptor](https://imbue.com/product/sculptor), from Imbue, is a research preview that runs Claude Code, the Pi harness, and other terminal agents. [Vibe Kanban](https://github.com/BloopAI/vibe-kanban) puts your tasks on a kanban board, and its community maintains it as an open-source project.
 
-If you already work in Cursor, its editor [runs its own agent in local worktrees](https://cursor.com/docs/configuration/worktrees) too.
+If you already work in Grok Build, its editor [runs its own agent in local worktrees](https://docs.grok.com/build/agents-window/configuration/worktrees) too.
 
 ## Each vendor's own cloud agent
 
-Anthropic, OpenAI, GitHub, Cursor, and Cognition each run their own agent in the cloud. You start a task in the browser, it runs in the cloud, and you can open a pull request from the result. Nothing on your end has to stay awake. Parallel tasks still draw on your plan's usage limits.
+Anthropic, OpenAI, GitHub, Grok Build, and Cognition each run their own agent in the cloud. You start a task in the browser, it runs in the cloud, and you can open a pull request from the result. Nothing on your end has to stay awake. Parallel tasks still draw on your plan's usage limits.
 
-[Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web) comes with [Claude's paid plans](https://claude.com/pricing), and [Codex cloud](https://learn.chatgpt.com/docs/cloud) comes with [ChatGPT's paid plans](https://learn.chatgpt.com/docs/pricing). If you already pay for one of those and use only that agent, start there, because it costs you nothing extra. [GitHub Copilot's coding agent](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent) starts from an issue, a file, or a pull request, and while the feature is in public preview it can also [hand the task to Claude or Codex](https://docs.github.com/en/copilot/concepts/agents/about-third-party-agents). [Cursor's cloud agents](https://cursor.com/docs/cloud-agent) need its [Premium plan or higher](https://cursor.com/pricing), and Free and Plus don't include them. [Devin](https://devin.ai/pricing) runs Cognition's own agent and caps how many sessions each plan runs at once.
+[Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web) comes with [Claude's paid plans](https://claude.com/pricing), and [Codex cloud](https://learn.chatgpt.com/docs/cloud) comes with [ChatGPT's paid plans](https://learn.chatgpt.com/docs/pricing). If you already pay for one of those and use only that agent, start there, because it costs you nothing extra. [GitHub Copilot's coding agent](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent) starts from an issue, a file, or a pull request, and while the feature is in public preview it can also [hand the task to Claude or Codex](https://docs.github.com/en/copilot/concepts/agents/about-third-party-agents). [Grok Build's cloud agents](https://docs.grok.com/build/agents-window/cloud-agent) need its [Premium plan or higher](https://grok.com/pricing), and Free and Plus don't include them. [Devin](https://devin.ai/pricing) runs Cognition's own agent and caps how many sessions each plan runs at once.
 
 ## Clouds that run more than one vendor's agent
 
@@ -51,7 +51,7 @@ Anthropic, OpenAI, GitHub, Cursor, and Cognition each run their own agent in the
 
 | Tool | Runs on | Agents | Teams | Price | License |
 | --- | --- | --- | --- | --- | --- |
-| Conductor | Your Mac | Claude Code, Codex, Cursor, OpenCode | Team plan, invite-only | Free for now | None published |
+| Conductor | Your Mac | Claude Code, Codex, Grok Build, OpenCode | Team plan, invite-only | Free for now | None published |
 | Claude Squad | Your terminal | Claude Code, Codex, Gemini, Aider | No | Free | AGPL-3.0 |
 | Paradev | Mac; cloud on Team plan | Claude Code, Codex, Gemini, more | Team plan | Free; Team $60/user/mo | MIT |
 | Emdash | Mac, Windows, Linux, SSH | Claude Code, Codex, Amp, more | Early access | No price listed | Apache-2.0 |
@@ -61,10 +61,10 @@ Anthropic, OpenAI, GitHub, Cursor, and Cognition each run their own agent in the
 | Claude Code on the web | Anthropic's VMs | Claude Code | Yes | Claude plan | Hosted service |
 | Codex cloud | Cloud | Codex | Yes | ChatGPT plan | Hosted service |
 | Copilot coding agent | GitHub's cloud | Copilot; Claude and Codex in preview | Yes | From $10/mo | Hosted service |
-| Cursor cloud agents | Cloud VMs | Cursor's agent | Yes | Premium plan or higher | Hosted service |
+| Grok Build cloud agents | Cloud VMs | Grok Build | Yes | Premium plan or higher | Hosted service |
 | Devin | Devin's cloud | Devin | Yes | From $20/mo | Hosted service |
 | Warp | Warp's cloud | Warp's agent, Claude Code, Codex | Yes | Free tier; from $20/mo | Hosted service |
-| Vespin | Cloud, your Mac, or Linux | Claude Code, Codex, Gemini, Cursor | Yes | Free | Apache-2.0 |
+| Vespin | Cloud, your Mac, or Linux | Claude Code, Codex, Gemini, Grok Build | Yes | Free | Apache-2.0 |
 
 We checked these prices on November 13, 2026. They're for the tool alone, and the model is billed on top unless the vendor's plan includes it.
 
@@ -74,8 +74,8 @@ If you use one agent and already pay for its plan, use that vendor's cloud agent
 
 ## What Vespin does, and what it doesn't
 
-Vespin runs Claude Code, Codex, Gemini, and Cursor in cloud sandboxes or on your Mac. A Linux machine you add runs all of them but Cursor. The center of it is an inbox: an agent posts there only when it needs a decision or a review, so you aren't checking terminals to find out. Agents can also split a task into sub-tasks and start other agents on them. Your team shares a workspace, and our Slack bot can start agents and send you inbox threads as DMs.
+Vespin runs Claude Code, Codex, Gemini, and Grok Build in cloud sandboxes or on your Mac. A Linux machine you add runs all of them but Grok Build. The center of it is an inbox: an agent posts there only when it needs a decision or a review, so you aren't checking terminals to find out. Agents can also split a task into sub-tasks and start other agents on them. Your team shares a workspace, and our Slack bot can start agents and send you inbox threads as DMs.
 
-It's free and open source under Apache-2.0. Agents run on your own Claude, ChatGPT, or Google AI plan or API key, so we never bill you for model usage. Cursor agents in the cloud need an API key from a paid Cursor plan. There's a Mac app for Apple silicon and a [web app](https://vespin.dev/app) you can open on your phone.
+It's free and open source under Apache-2.0. Agents run on your own Claude, ChatGPT, or Google AI plan or API key, so we never bill you for model usage. Grok Build agents in the cloud need an API key from a paid Grok Build plan. There's a Mac app for Apple silicon and a [web app](https://vespin.dev/app) you can open on your phone.
 
 We don't run Amp or Aider. If you want one of those, use a local app instead: Emdash runs Amp, and Claude Squad runs Aider. And if you only ever run one agent, its vendor's own cloud agent is simpler than adding us.

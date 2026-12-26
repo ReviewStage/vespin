@@ -7,6 +7,7 @@ import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agen
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
+import { type MessageReactions, messageReactionsOf } from "@repo/features/message-reactions";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -20,15 +21,8 @@ import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { TurnWorkRows } from "./agent-tab.js";
-import { type MessageReactions, messageReactionsOf } from "./message-reactions.js";
 import { TaskMentions, type TaskMentionsValue } from "./task-mentions.js";
 import { TranscriptAgent } from "./transcript-agent.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const MANAGER_ID = "2185d442-8e33-44f1-8765-51e918ffa629";
 const SENDER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";

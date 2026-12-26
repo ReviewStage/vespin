@@ -98,6 +98,8 @@
   --font-body: var(--ui-font-sans);
   --text-title: var(--ui-type-title-size);
   --text-title--line-height: var(--ui-type-title-leading);
+  --text-figure: var(--ui-type-figure-size);
+  --text-figure--line-height: var(--ui-type-figure-leading);
   --leading-body: var(--ui-type-body-leading);
   --text-body-size: var(--ui-type-body-size);
   --text-touch: max(16px, 1em);
@@ -456,6 +458,7 @@
   --spacing-ui-4: var(--ui-space-4);
   --spacing-ui-6: var(--ui-space-6);
   --spacing-ui-8: var(--ui-space-8);
+  --spacing-ui-10: var(--ui-space-10);
   --spacing-ui-12: var(--ui-space-12);
   --spacing-ui-16: var(--ui-space-16);
   --spacing-ui-40: var(--ui-space-40);
@@ -481,7 +484,10 @@
   --font-weight-section: var(--ui-type-section-weight);
   --font-weight-emphasis: var(--ui-type-emphasis-weight);
   --font-weight-title: var(--ui-type-title-weight);
+  --font-weight-figure: var(--ui-type-figure-weight);
   --tracking-title: var(--ui-type-title-tracking);
+  --tracking-figure: var(--ui-type-figure-tracking);
+  --leading-figure: var(--ui-type-figure-leading);
   --animate-menu-leave: ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
   --z-index-menu: var(--ui-z-menu);
   --z-index-menu-over-dialog: calc(var(--ui-z-dialog) + 1);
@@ -507,6 +513,10 @@
   --color-banner-strip: color-mix(in srgb, var(--ui-tone-ink) 9%, var(--ui-color-ground));
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
   --color-tone-tint: var(--ui-tone-tint);
+  --color-tone-wash: light-dark(
+    color-mix(in srgb, var(--ui-tone-ink) 7%, transparent),
+    var(--ui-tone-tint)
+  );
   --spacing-banner-strip-block: var(--ui-space-2);
   --spacing-button-prominent: calc(var(--ui-space-32) + var(--ui-space-4));
   --spacing-button-prominent-inset: var(--ui-space-16);
@@ -643,7 +653,7 @@
   --spacing-corner-badge: var(--ui-space-16);
   --spacing-corner-badge-glyph: 10px;
   --spacing-section-icon-scroll: 280px;
-  --spacing-section-icon-hug: 136px;
+  --spacing-section-icon-hug: 188px;
   --spacing-icon-picker-cell: min(
     36px,
     (100vw - 2 * 8px - 2px - 9 * var(--ui-tight-gap) - 2 * var(--ui-card-inset-snug)) /
@@ -661,10 +671,6 @@
   --text-icon-picker--line-height: 1;
   --spacing-icon-picker-category-rule: 2px;
   --grid-template-columns-suggestion-cards: repeat(auto-fill, minmax(240px, 1fr));
-  --grid-template-columns-suggestion-cards-three: repeat(
-    auto-fill,
-    minmax(max(min(160px, 100%), calc((100% - 2 * var(--ui-block-gap)) / 3)), 1fr)
-  );
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
@@ -675,7 +681,7 @@
     0 0 0 2px var(--actor-stack-ground, var(--ui-color-ground));
   --shadow-actor-for-ring: 0 0 0 1.5px var(--actor-stack-ground, var(--ui-color-ground));
   --spacing-actor-mark-share: 80%;
-  --spacing-separator-upright: 18px;
+  --spacing-separator-upright: var(--ui-space-16);
   --spacing-separator-label: 80%;
   --spacing-actor-for-x: 22%;
   --spacing-actor-for-y: 18%;
@@ -765,7 +771,6 @@
   --grid-template-columns-list-row: [leading-start] auto [leading-end text-start] minmax(0, 1fr)
     [text-end end-start] minmax(0, auto) [end-end acts-start] auto [acts-end more-start] auto
     [more-end];
-  --spacing-list-row-lead: calc(18ch + var(--ui-type-caption-size) + var(--ui-space-2));
   --text-tag-size: var(--ui-type-tag-size);
   --radius-inherit: inherit;
   --spacing-item-gap: var(--ui-item-gap);
@@ -827,6 +832,21 @@
   --spacing-settings-row-compact-inline: var(--ui-settings-row-compact-inline);
   --spacing-settings-row-list: var(--ui-settings-row-list-min-height);
   --spacing-settings-row-list-block: var(--ui-settings-row-list-block);
+  --spacing-settings-row-head: calc(
+    var(--ui-settings-row-min-height) -
+    2 *
+    var(--ui-settings-row-block)
+  );
+  --spacing-settings-row-compact-head: calc(
+    var(--ui-settings-row-compact-min-height) -
+    2 *
+    var(--ui-settings-row-compact-block)
+  );
+  --spacing-settings-row-list-head: calc(
+    var(--ui-settings-row-list-min-height) -
+    2 *
+    var(--ui-settings-row-list-block)
+  );
   --spacing-settings-row-indent: calc(
     var(--ui-settings-row-inline) +
     var(--ui-settings-row-words-inset)
@@ -896,7 +916,6 @@
   --spacing-chat-bubble-narrow: 66%;
   --spacing-transcript-gutter: var(--transcript-gutter);
   --spacing-tool-chip: var(--ui-tool-chip-width);
-  --spacing-conversation-empty: 280px;
   --spacing-conversation-empty-wide: 560px;
   --spacing-conversation-older: calc(100% - var(--ui-space-32));
   --spacing-conversation-scroll: calc(var(--ui-space-6) + var(--conversation-over-end, 0px));

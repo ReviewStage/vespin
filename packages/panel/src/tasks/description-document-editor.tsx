@@ -16,7 +16,6 @@ import {
   RetryButton,
   useWait,
 } from "@repo/ui";
-import { openThread, useDescriptionCommentsControl } from "@repo/ui/description-comments";
 import { markdownClass } from "@repo/ui/markdown-class";
 import { useQuery } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
@@ -36,6 +35,7 @@ import {
 } from "../description-editor/contract.js";
 import { descriptionFiles, offersDescriptionFiles } from "../picture-files.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { openThread, useDescriptionCommentsControl } from "./description-comments-control.js";
 import { UNIT_ATTRIBUTED_CLASS } from "./description-unit-look.js";
 import { useEditorPictures } from "./editor-pictures.js";
 import { EDITOR_NOTE_CLASS, MarkdownEditor } from "./markdown-editor.js";

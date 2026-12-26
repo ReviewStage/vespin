@@ -1,5 +1,5 @@
 import { CLI_EXIT } from "@repo/features/cli-exit";
-import { PAGE_SHOWER, type PageLine, type PageVersion } from "@repo/features/page-wire";
+import { PAGE_SHOWER, type PageLine } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { withoutTrailingNewlines } from "@repo/features/trailing-newlines";
 import { Effect, Option } from "effect";
@@ -17,15 +17,7 @@ const pagesOf = Effect.fnUntraced(function* (task: string) {
   const id = yield* resolveTaskId(task);
   const { pages } = yield* askService(hosted.taskFiles.pages, { id });
 
-  return pages;
-});
-
-const versionOf = Effect.fnUntraced(function* (task: string, page: string, version: number) {
-  const { hosted } = yield* session;
-  const id = yield* resolveTaskId(task);
-  const read = yield* askService(hosted.taskFiles.page, { id, page, version: String(version) });
-
-  return read.page;
+  return { id, pages };
 });
 
 function shownByOf(line: PageLine): string {
@@ -36,7 +28,7 @@ function shownByOf(line: PageLine): string {
 
 const listCommand = Command.make("list", { task: taskFlag }, ({ task }) =>
   Effect.gen(function* () {
-    const pages = yield* pagesOf(task);
+    const { pages } = yield* pagesOf(task);
     yield* answer({
       json: { pages },
       lines:
@@ -75,18 +67,19 @@ const showCommand = Command.make(
   },
   ({ page, task, version }) =>
     Effect.gen(function* () {
-      const pages = yield* pagesOf(task);
+      const { hosted } = yield* session;
+      const { id, pages } = yield* pagesOf(task);
       const line = pages.find((each) => each.id === page);
 
       if (line === undefined) {
         return yield* new CommandFailed({ exit: CLI_EXIT.REFUSED, message: `No page ${page}.` });
       }
 
-      const read: PageVersion = yield* versionOf(
-        task,
+      const { page: read } = yield* askService(hosted.taskFiles.page, {
+        id,
         page,
-        Option.getOrElse(version, () => line.version),
-      );
+        version: String(Option.getOrElse(version, () => line.version)),
+      });
 
       yield* answer({
         json: { page: read, newestVersion: line.version },

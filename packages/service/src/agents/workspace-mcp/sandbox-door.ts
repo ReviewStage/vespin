@@ -11,10 +11,6 @@ export type SandboxDoorRunner<R = HttpClient.HttpClient> = <A, E>(
   effect: Effect.Effect<A, E, R>,
 ) => Promise<A>;
 
-export interface AgentSandboxDoors {
-  readonly files: InboxSandboxDoor;
-}
-
 function streamOf(bytes: Uint8Array): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
     start(controller) {
@@ -44,12 +40,12 @@ function selfUploadDoor(
 export function agentSandboxDoors<R>(
   run: SandboxDoorRunner<R>,
   machine: Layer.Layer<AgentMachine, never, R>,
-): (admitted: AdmittedConversation) => AgentSandboxDoors {
+): (admitted: AdmittedConversation) => InboxSandboxDoor {
   return (admitted) => {
     const sessionId = admitted.runtimeSessionId;
     const unfound = () => Promise.reject(new SandboxUnavailable({}));
 
-    if (sessionId === undefined) return { files: unfound };
+    if (sessionId === undefined) return unfound;
 
     const ask = <A, E>(call: (on: SessionMachine) => Effect.Effect<A, E>) =>
       run(
@@ -60,21 +56,19 @@ export function agentSandboxDoors<R>(
         ),
       );
 
-    return {
-      files: async () => ({
-        checkout: await ask((on) => on.checkoutPath),
-        selfUpload: selfUploadDoor(await ask((on) => on.selfUpload), run),
-        readFile: async ({ path }: { readonly path: string }) => {
-          const bytes = await ask((on) => on.readFile(path, SANDBOX_DOOR_MAX_BYTES));
+    return async () => ({
+      checkout: await ask((on) => on.checkoutPath),
+      selfUpload: selfUploadDoor(await ask((on) => on.selfUpload), run),
+      readFile: async ({ path }: { readonly path: string }) => {
+        const bytes = await ask((on) => on.readFile(path, SANDBOX_DOOR_MAX_BYTES));
 
-          return bytes === undefined ? null : streamOf(bytes);
-        },
-        renderRecordingGif: async (options) =>
-          (await ask((on) => on.renderRecordingGif(options))) ?? null,
-        renderComparison: async (options) =>
-          (await ask((on) => on.renderComparison(options))) ?? null,
-        writeFile: (file) => ask((on) => on.writeFile(file)),
-      }),
-    };
+        return bytes === undefined ? null : streamOf(bytes);
+      },
+      renderRecordingGif: async (options) =>
+        (await ask((on) => on.renderRecordingGif(options))) ?? null,
+      renderComparison: async (options) =>
+        (await ask((on) => on.renderComparison(options))) ?? null,
+      writeFile: (file) => ask((on) => on.writeFile(file)),
+    });
   };
 }

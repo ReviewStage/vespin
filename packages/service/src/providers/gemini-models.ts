@@ -1,45 +1,27 @@
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { GEMINI_EFFORTS, SUPPORTED_MODELS } from "./supported-models.js";
 
-const GEMINI_FALLBACK_EFFORT: ReadonlyMap<string, string> = new Map([
-  ["google/gemini-4-neon", "high"],
-  ["google/gemini-4-hydrogen", "high"],
-  ["google/gemini-4-carbon", "medium"],
-]);
-
-interface GeminiSpec {
-  readonly efforts: readonly string[];
-  readonly fallbackEffort: string;
-}
-
-function geminiSpecOf(id: string): GeminiSpec | undefined {
-  const model = SUPPORTED_MODELS.find(
+function geminiEffortsOf(id: string): readonly string[] | undefined {
+  return SUPPORTED_MODELS.find(
     (candidate) => candidate.provider === MODEL_PROVIDER.GOOGLE && candidate.id === id,
-  );
-
-  if (model === undefined) return undefined;
-
-  return { efforts: model.efforts, fallbackEffort: GEMINI_FALLBACK_EFFORT.get(id) ?? "high" };
+  )?.efforts;
 }
 
 export function geminiLaunchEffort(modelId: string, effort: string): string | undefined {
-  const spec = geminiSpecOf(`google/${modelId}`);
+  const taken = geminiEffortsOf(`google/${modelId}`);
 
-  if (spec === undefined) return undefined;
-
-  const taken = spec.efforts;
+  if (taken === undefined) return undefined;
 
   if (taken.includes(effort)) return effort;
+  const fallback = modelId === "gemini-4-carbon" ? "medium" : "high";
 
-  const wanted = GEMINI_EFFORTS.findIndex((level) => level === effort);
-
-  return wanted < 0 ? spec.fallbackEffort : (taken.at(-1) ?? spec.fallbackEffort);
+  return GEMINI_EFFORTS.includes(effort) ? (taken.at(-1) ?? fallback) : fallback;
 }
 
 export function geminiChoiceTaken<
   Choice extends { readonly model: string; readonly effort: string },
 >(choice: Choice): Choice {
-  const taken = geminiSpecOf(choice.model)?.efforts;
+  const taken = geminiEffortsOf(choice.model);
 
   if (choice.effort !== "xhigh" || taken === undefined || taken.includes(choice.effort)) {
     return choice;

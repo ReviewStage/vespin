@@ -42,6 +42,7 @@ const QueuedLineSchema = Schema.Struct({
   serverWords: Schema.optional(Schema.String),
   mentionWords: Schema.optional(Schema.String),
   adopts: Schema.optional(Schema.Array(Schema.String)),
+  waitsOutLimit: Schema.optional(Schema.Literal(true)),
   chat: Schema.optional(
     Schema.Struct({
       id: Schema.String,
@@ -638,16 +639,18 @@ export function readQueuedSendKeyHolder(
   return findSendKeyHolder({ agentId, sendKey });
 }
 
+interface QueuedSend {
+  readonly id: string;
+  readonly sendKey: string;
+  readonly text: string;
+  readonly attachments?: readonly HandedFile[] | undefined;
+  readonly line: QueuedLine;
+}
+
 export function queueWhileBooting(
   agentId: string,
   userId: string,
-  message: {
-    readonly id: string;
-    readonly sendKey: string;
-    readonly text: string;
-    readonly attachments?: readonly HandedFile[] | undefined;
-    readonly line: QueuedLine;
-  },
+  message: QueuedSend,
 ): AgentQueueEffect<Option.Option<QueueOutcome>> {
   let inserted = false;
 
@@ -674,13 +677,7 @@ export function queueWhileBooting(
 export function queueSentLine(
   agentId: string,
   userId: string,
-  message: {
-    readonly id: string;
-    readonly sendKey: string;
-    readonly text: string;
-    readonly attachments?: readonly HandedFile[] | undefined;
-    readonly line: QueuedLine;
-  },
+  message: QueuedSend,
 ): AgentQueueEffect<QueueOutcome> {
   let inserted = false;
 

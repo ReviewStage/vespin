@@ -5,10 +5,10 @@ import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
-import { CONNECTION_POLICY } from "../agents/agent-runtime/role.js";
 import {
   type HandedConnection,
   type HandedCustomServer,
+  type HandedServers,
   turnServers,
 } from "../agents/agent-runtime/servers.js";
 import { heldProjection, turnServersOf } from "../agents/native-events/native-projection.js";
@@ -41,6 +41,7 @@ import {
   bearerCredential,
   callMcpTool,
   confirmationAnswered,
+  failureWords,
   listMcpToolSchemas,
   MCP_DIALECT,
   MCP_TOOLS_FAILURE,
@@ -92,23 +93,10 @@ function turnMentionsOf(
   );
 }
 
-interface Handed {
-  readonly connections: readonly HandedConnection[];
-  readonly customServers: readonly HandedCustomServer[];
-  readonly unconnected: readonly IntegrationProvider[];
-}
-
-const NONE_HANDED: Handed = { connections: [], customServers: [], unconnected: [] };
-
 function handedServers(
   admitted: AdmittedConversation,
-): Effect.Effect<Handed, never, ConnectionDoorServices> {
-  return Effect.map(
-    Effect.flatMap(turnMentionsOf(admitted), (mentioned) =>
-      turnServers(admitted, CONNECTION_POLICY.AGENT_SWITCHES, mentioned),
-    ),
-    (standing) => (standing.on ? standing : NONE_HANDED),
-  );
+): Effect.Effect<HandedServers, never, ConnectionDoorServices> {
+  return Effect.flatMap(turnMentionsOf(admitted), (mentioned) => turnServers(admitted, mentioned));
 }
 
 function handedConnection(
@@ -174,11 +162,7 @@ function grantToken(
   const { connectionName } = connection;
 
   return grantAccessToken(grant, { fresh }).pipe(
-    Effect.map((answer) =>
-      Result.isSuccess(answer)
-        ? Result.succeed(answer.success.token)
-        : Result.fail(refusedFor(connection, answer.failure)),
-    ),
+    Effect.map(Result.mapError((sentence) => refusedFor(connection, sentence))),
     Effect.timeoutOrElse({
       duration: GRANT_TIMEOUT,
       orElse: () =>
@@ -266,9 +250,7 @@ function sessionFailed(connectionName: string, doing: string, failure: McpToolsF
     return `Authorization failed for "${connectionName}": the service refused the connection's credential.`;
   }
 
-  const said = failure.serverMessage === undefined ? "" : `: ${failure.serverMessage}`;
-
-  return `Failed to ${doing} "${connectionName}": the service was ${failure.reason}${said}.`;
+  return `Failed to ${doing} "${connectionName}": the service ${failureWords(failure)}.`;
 }
 
 export function connectionInstructions(

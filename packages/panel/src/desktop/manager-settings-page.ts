@@ -24,29 +24,16 @@ export function useManagerSettingsPage(agentId: string, reading: boolean): Manag
   const answered = answer === undefined || "failure" in answer ? undefined : answer.agent;
   const failed = readFailed(read);
 
-  if (answered === undefined) {
-    const standing = heldValue(held);
-    const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
-
-    return {
-      agent: standing,
-      kept: standing !== undefined,
-      confirmFailed: standing !== undefined && failed,
-      failed: standing === undefined && (heldFailed || failed),
-      cause: heldFailed && standing === undefined ? held.cause : agentPageFailure(read),
-      retry: () => {
-        void retryHeld();
-        void read.refetch();
-      },
-    };
-  }
+  const standing = answered === undefined ? heldValue(held) : undefined;
+  const agent = answered ?? standing;
+  const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   return {
-    agent: answered,
-    kept: false,
-    confirmFailed: false,
-    failed,
-    cause: agentPageFailure(read),
+    agent,
+    kept: standing !== undefined,
+    confirmFailed: standing !== undefined && failed,
+    failed: standing === undefined && (failed || (agent === undefined && heldFailed)),
+    cause: agent === undefined && heldFailed ? held.cause : agentPageFailure(read),
     retry: () => {
       void retryHeld();
       void read.refetch();

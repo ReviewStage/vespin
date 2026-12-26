@@ -1,5 +1,5 @@
 import type { MessagePreview } from "@repo/features/message-preview-wire";
-import { ACTOR_KIND, type Actor, SOMEONE_REASON } from "@repo/ui/actor-model";
+import { ACTOR_KIND, type Actor, SOMEONE_REASON } from "../actor-model.js";
 import { previewPersonActor, useMemberDirectory } from "../member-directory.js";
 import { useActorDoor } from "../person-door.js";
 import { useMentionedReader } from "./mentioned-place.js";

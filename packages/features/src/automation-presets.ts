@@ -71,8 +71,8 @@ const SENTRY_ALERT_INVESTIGATION_PROMPT = `A Sentry alert fired on the issue thi
 
 Post nothing else.`;
 
-function memoryDigestPreset(): AutomationPreset {
-  return {
+const PRESETS: Readonly<Record<AutomationPresetName, AutomationPreset>> = {
+  [AUTOMATION_PRESET.MEMORY_DIGEST]: {
     name: "Memory digest",
     description:
       "Every Monday, posts the memories agents kept or corrected that week to your Inbox, deletes the ones you mark, and merges the copies you approve.",
@@ -82,11 +82,8 @@ function memoryDigestPreset(): AutomationPreset {
     archiveSuccessful: true,
     inRepository: false,
     forWorkspace: false,
-  };
-}
-
-function redMainTriagePreset(): AutomationPreset {
-  return {
+  },
+  [AUTOMATION_PRESET.RED_MAIN_TRIAGE]: {
     name: "Triage a red main",
     description:
       "When a check fails on the default branch, finds the cause and posts it to your Inbox, with a fix where it's small and clear.",
@@ -100,11 +97,8 @@ function redMainTriagePreset(): AutomationPreset {
     archiveSuccessful: false,
     inRepository: true,
     forWorkspace: true,
-  };
-}
-
-function sentryAlertInvestigationPreset(): AutomationPreset {
-  return {
+  },
+  [AUTOMATION_PRESET.SENTRY_ALERT_INVESTIGATION]: {
     name: "Investigate Sentry alerts",
     description:
       "When a Sentry alert fires, reads the issue and its stack trace, then opens a fix or posts what it found.",
@@ -118,16 +112,9 @@ function sentryAlertInvestigationPreset(): AutomationPreset {
     archiveSuccessful: true,
     inRepository: true,
     forWorkspace: true,
-  };
-}
+  },
+};
 
 export function automationPreset(name: AutomationPresetName): AutomationPreset {
-  switch (name) {
-    case AUTOMATION_PRESET.MEMORY_DIGEST:
-      return memoryDigestPreset();
-    case AUTOMATION_PRESET.RED_MAIN_TRIAGE:
-      return redMainTriagePreset();
-    case AUTOMATION_PRESET.SENTRY_ALERT_INVESTIGATION:
-      return sentryAlertInvestigationPreset();
-  }
+  return PRESETS[name];
 }

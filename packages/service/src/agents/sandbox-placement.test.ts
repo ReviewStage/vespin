@@ -8,7 +8,14 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { workspaceSandboxProvider } from "@repo/database/schemas/workspace-sandbox-provider";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { SANDBOX_PLACEMENT, SandboxRegistry, sandboxRegistry } from "@repo/sandbox";
 import { memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
@@ -69,12 +76,9 @@ const openPlacedWorkspace = Effect.gen(function* () {
 });
 
 const instaboxTurned = (userId: string, workspace: string, on: boolean) =>
-  setWorkspaceExperiment({
-    organizationId: workspace,
-    experiment: EXPERIMENT.SANDBOX_INSTABOX,
-    on,
-    by: userId,
-  });
+  Effect.flatMap(workspaceDb(userId, workspace, WORKSPACE_ROLE.OWNER), (db) =>
+    setWorkspaceExperiment(db, { experiment: EXPERIMENT.SANDBOX_INSTABOX, on }),
+  );
 
 it.layer(getTestDB())("an agent's sandbox placement", (it) => {
   it.effect(

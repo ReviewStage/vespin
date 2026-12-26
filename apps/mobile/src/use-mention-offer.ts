@@ -73,6 +73,7 @@ import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useIntegrationsRead } from "./integrations/signed-in-workspace.js";
 import { useIntegrationTools } from "./integrations/use-integration-tools.js";
+import { useMemberFaces } from "./member-pictures.js";
 import { useMentionSource, usePeopleAndManagerMentions } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
@@ -92,10 +93,10 @@ const KIND_GLYPH = {
   [MENTION_OFFER_KIND.DATE]: GLYPH.DATE,
   [MENTION_OFFER_KIND.MACHINE]: GLYPH.MAC,
   [MENTION_OFFER_KIND.SKILL]: GLYPH.SKILL,
-  [MENTION_OFFER_KIND.APP]: GLYPH.COMPUTER_USE,
+  [MENTION_OFFER_KIND.APP]: GLYPH.APP,
   [MENTION_OFFER_KIND.COMPUTER]: GLYPH.COMPUTER_USE,
-  [MENTION_OFFER_KIND.SERVER]: GLYPH.PLUG,
-  [MENTION_OFFER_KIND.TOOL]: GLYPH.PLUG,
+  [MENTION_OFFER_KIND.SERVER]: GLYPH.MCP_SERVER,
+  [MENTION_OFFER_KIND.TOOL]: GLYPH.MCP_SERVER,
 } as const satisfies Record<MentionOfferKind, Glyph>;
 
 const FROM_GLYPH = {
@@ -112,8 +113,8 @@ const FROM_GLYPH = {
   [MENTION_FROM.DATES]: GLYPH.DATE,
   [MENTION_FROM.MACHINES]: GLYPH.MAC,
   [MENTION_FROM.SKILLS]: GLYPH.SKILL,
-  [MENTION_FROM.APPS]: GLYPH.COMPUTER_USE,
-  [MENTION_FROM.SERVERS]: GLYPH.PLUG,
+  [MENTION_FROM.APPS]: GLYPH.APP,
+  [MENTION_FROM.SERVERS]: GLYPH.MCP_SERVER,
 } as const satisfies Record<MentionOfferFrom, Glyph>;
 
 const PATHS_QUERY_ROOT = "mention-repository-paths";
@@ -270,6 +271,8 @@ interface Candidates {
 function suggestion(
   row: MentionOfferRow,
   markOf: (row: MentionCandidate) => ChipMark | undefined,
+  ownerOf: (row: MentionCandidate) => ChipMark | undefined,
+  heardOf: (row: MentionCandidate) => string | undefined,
 ): MentionSuggestion {
   if (isKindChoice(row)) {
     return { id: row.query, glyph: FROM_GLYPH[row.from], name: row.name, opens: true };
@@ -279,6 +282,8 @@ function suggestion(
     id: row.id,
     glyph: KIND_GLYPH[row.kind],
     mark: markOf(row),
+    owner: ownerOf(row),
+    heard: heardOf(row),
     name: row.name,
     detail: row.detail,
     opens: row.walk !== undefined,
@@ -413,6 +418,7 @@ function useMentionState(
 
   const taskPullRequests = useTaskPullRequestsRow(readTask);
   const markOf = useChipMarkOf();
+  const member = useMemberFaces(workspaceId);
 
   const deferred = useDeferredValue(word?.query);
   const query = deferred ?? (word === undefined ? undefined : "");
@@ -633,6 +639,24 @@ function useMentionState(
     [candidates, shared, foundNamed, foundMarks, markOf],
   );
 
+  const ownerOfRow = useCallback(
+    (row: MentionCandidate): ChipMark | undefined => {
+      if (row.kind !== MENTION_OFFER_KIND.MACHINE) return undefined;
+      const ownerId = shared?.rows.machines.find(({ id }) => id === row.id)?.ownerId ?? undefined;
+
+      const owner =
+        ownerId === undefined || ownerId === shared?.rows.readerId ? undefined : member(ownerId);
+
+      return owner === undefined ? undefined : { kind: CHIP_MARK.FACE, ...owner };
+    },
+    [shared, member],
+  );
+
+  const heardOfRow = useCallback(
+    (row: MentionCandidate): string | undefined => shared?.heard.get(row.target),
+    [shared],
+  );
+
   const offeredOf = useCallback(
     (offered: MentionOffered, words: string): MentionsOffered | undefined => {
       const { groups, narrowed, term } = offered;
@@ -660,7 +684,7 @@ function useMentionState(
         query: words,
         groups: groups.map((group) => ({
           title: group.title,
-          rows: group.rows.map((row) => suggestion(row, markOfRow)),
+          rows: group.rows.map((row) => suggestion(row, markOfRow, ownerOfRow, heardOfRow)),
         })),
         empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
         crumb,
@@ -688,7 +712,7 @@ function useMentionState(
         },
       };
     },
-    [markOfRow],
+    [markOfRow, ownerOfRow, heardOfRow],
   );
 
   const offered = useMemo(
@@ -731,7 +755,9 @@ function useMentionState(
     const targetWord: NativeWord = { start, text: bareMatched.word.query };
 
     return {
-      suggestions: bareMatched.rows.map((row) => suggestion(row, markOfRow)),
+      suggestions: bareMatched.rows.map((row) =>
+        suggestion(row, markOfRow, ownerOfRow, heardOfRow),
+      ),
       pick: (id) => {
         const row = bareMatched.rows.find((each) => each.id === id);
 
@@ -745,7 +771,7 @@ function useMentionState(
         pillsRef.current.pick(mentionPill(row.written ?? row.name, row.target), targetWord);
       },
     };
-  }, [bareContext, bareMatched, markOfRow]);
+  }, [bareContext, bareMatched, markOfRow, ownerOfRow, heardOfRow]);
 
   return {
     offered,

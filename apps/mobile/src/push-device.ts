@@ -18,7 +18,7 @@ import {
   type DevicePushToken,
   getDevicePushTokenAsync,
 } from "expo-notifications";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Settings } from "react-native";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
@@ -27,6 +27,7 @@ import {
   type NotificationStanding,
   useNotificationPermission,
 } from "./notification-permission.js";
+import { useOnSignOut } from "./use-on-sign-out.js";
 import { useWrite } from "./use-write.js";
 
 const BUILD_ENVIRONMENT: PushEnvironment = __DEV__
@@ -234,13 +235,12 @@ function keepStanding(accountId: string, token: string, standing: PushDeviceStat
   });
 }
 
-export function useKeptStandingSignOut(signedIn: boolean): void {
-  const wasSignedIn = useRef(signedIn);
+function forgetKeptStanding(): void {
+  Settings.set({ [KEPT_STANDING_KEY]: null });
+}
 
-  useEffect(() => {
-    if (wasSignedIn.current && !signedIn) Settings.set({ [KEPT_STANDING_KEY]: null });
-    wasSignedIn.current = signedIn;
-  }, [signedIn]);
+export function useKeptStandingSignOut(signedIn: boolean): void {
+  useOnSignOut(signedIn, forgetKeptStanding);
 }
 
 export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDeviceStandingResult {

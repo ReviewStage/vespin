@@ -109,7 +109,6 @@
   "src/integrations/integrations-app.test.ts": 1980,
   "src/integrations/mcp-tools.test.ts": 27,
   "src/link-previews/node-link-reach.test.ts": 31,
-  "src/live/live-procedures.test.ts": 19235,
   "src/live/live-socket.test.ts": 2371,
   "src/live/reads/account-inbox.test.ts": 2738,
   "src/live/reads/automations.test.ts": 1818,

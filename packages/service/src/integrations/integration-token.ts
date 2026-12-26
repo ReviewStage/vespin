@@ -49,12 +49,7 @@ export function integrationUnavailable(provider: IntegrationProvider): Unavailab
   };
 }
 
-interface IntegrationTokenResult {
-  readonly token: string;
-  readonly expiresAt: number;
-}
-
-export type IntegrationTokenAnswer = Result.Result<IntegrationTokenResult, string>;
+export type IntegrationTokenAnswer = Result.Result<string, string>;
 
 const signedInToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: IntegrationProvider,
@@ -64,10 +59,7 @@ const signedInToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   const grant = yield* githubSignInGrant(userId);
 
   if (Result.isSuccess(grant)) {
-    return Result.succeed({
-      token: Redacted.value(grant.success.token),
-      expiresAt: grant.success.expiresAt,
-    });
+    return Result.succeed(Redacted.value(grant.success.token));
   }
 
   switch (grant.failure) {
@@ -208,10 +200,7 @@ const accountToken = /* @__PURE__ */ Effect.fnUntraced(function* (
     return Result.fail(sentences.NOT_CONNECTED);
   }
 
-  return Result.succeed({
-    token: Redacted.value(issued.success.token),
-    expiresAt: issued.success.expiresAt,
-  });
+  return Result.succeed(Redacted.value(issued.success.token));
 });
 
 function orUnreachable<A>(

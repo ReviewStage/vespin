@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
@@ -124,12 +125,12 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         const [one, two, three] = [seen(9011), seen(9012), seen(9013)];
         const now = new Date(5);
 
-        yield* setAppRepositoriesChecked(owner, workspace, [two, one], true, now);
-        yield* setAppRepositoriesChecked(outsider, elsewhere, [one], true, now);
-        yield* setAppRepositoriesChecked(outsider, workspace, [three], true, now);
-        yield* setAppRepositoriesChecked(outsider, workspace, [two], false, now);
+        yield* setAppRepositoriesChecked(yield* memberDb(owner), workspace, [two, one], true, now);
+        yield* setAppRepositoriesChecked(yield* memberDb(outsider), elsewhere, [one], true, now);
+        yield* setAppRepositoriesChecked(yield* memberDb(outsider), workspace, [three], true, now);
+        yield* setAppRepositoriesChecked(yield* memberDb(outsider), workspace, [two], false, now);
         const checked = yield* checkedIn(workspace);
-        yield* setAppRepositoriesChecked(owner, workspace, [one], false, now);
+        yield* setAppRepositoriesChecked(yield* memberDb(owner), workspace, [one], false, now);
 
         expect(checked).toEqual([9011, 9012]);
         expect(yield* checkedIn(workspace)).toEqual([9012]);
@@ -381,9 +382,21 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         const stale = { ...seen(9032), fullName: "acme-org/stale" };
         const paused = { ...seen(9033), fullName: "paused-org/app" };
         const standing = { ...seen(9034), fullName: "target-org/app" };
-        yield* setAppRepositoriesChecked(owner, source, [chosen, paused], true, now);
-        yield* setAppRepositoriesChecked(owner, target, [stale, standing], true, now);
-        yield* recordGitHubApprovalRequest(owner, target, now);
+        yield* setAppRepositoriesChecked(
+          yield* memberDb(owner),
+          source,
+          [chosen, paused],
+          true,
+          now,
+        );
+        yield* setAppRepositoriesChecked(
+          yield* memberDb(owner),
+          target,
+          [stale, standing],
+          true,
+          now,
+        );
+        yield* recordGitHubApprovalRequest(yield* memberDb(owner), target, now);
 
         const cached = {
           ...mac,
@@ -397,7 +410,7 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
 
         yield* recordHostWorkspaceSeedPublished(cached);
 
-        const outcome = yield* moveInstallationsAs(owner, source, target);
+        const outcome = yield* moveInstallationsAs(yield* memberDb(owner), source, target);
         yield* recordHostWorkspaceSeedPublished({ ...cached, generation: 2, base: "seed-2.raw" });
 
         expect(Option.getOrThrow(yield* hostWorkspaceSeed(mac))).toMatchObject({
@@ -432,10 +445,10 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         const installation = freshInstallation("acme-org");
         yield* linkInstallation(source, installation);
 
-        const stranger = yield* moveInstallationsAs(caller, source, target);
+        const stranger = yield* moveInstallationsAs(yield* memberDb(caller), source, target);
         yield* joinWorkspace(source, caller, WORKSPACE_ROLE.MEMBER);
         yield* joinWorkspace(target, caller, WORKSPACE_ROLE.ADMIN);
-        const memberOfSource = yield* moveInstallationsAs(caller, source, target);
+        const memberOfSource = yield* moveInstallationsAs(yield* memberDb(caller), source, target);
 
         yield* Database.use((db) =>
           db
@@ -449,7 +462,7 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
             .set({ role: WORKSPACE_ROLE.MEMBER })
             .where(and(eq(member.organizationId, target), eq(member.userId, caller))),
         );
-        const memberOfTarget = yield* moveInstallationsAs(caller, source, target);
+        const memberOfTarget = yield* moveInstallationsAs(yield* memberDb(caller), source, target);
 
         expect([stranger, memberOfSource, memberOfTarget]).toEqual([
           MOVE_OUTCOME.NOT_FOUND,

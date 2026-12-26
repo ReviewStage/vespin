@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  askHeadWords,
-  askSummaryWords,
-  stepsDoneWords,
-  stepsTallyWords,
-} from "./inbox-ask-words.js";
-import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_FIELD } from "./inbox-wire.js";
+import { askSummaryWords, stepsDoneWords, stepsTallyWords } from "./inbox-ask-words.js";
+import { INBOX_ASK, INBOX_FIELD } from "./inbox-wire.js";
 
 describe("askSummaryWords", () => {
   it("names a long form's first fields and counts the rest", () => {
@@ -32,17 +27,5 @@ describe("stepsTallyWords", () => {
     expect(stepsTallyWords([], 3)).toBe("0/3 done");
     expect(stepsTallyWords([2, 0, 2], 3)).toBe("2/3 done");
     expect(stepsTallyWords([0, 1, 2, 3], 3)).toBe("3/3 done");
-  });
-});
-
-describe("askHeadWords", () => {
-  it("heads a to-do as Steps alone, leaving the count to its Select all row", () => {
-    const ask = {
-      type: INBOX_ASK.DO,
-      steps: ["Rotate the key", "Restart the worker", "Watch the logs"],
-      status: INBOX_ASK_STATUS.OPEN,
-    };
-
-    expect(askHeadWords(ask)).toBe("Steps");
   });
 });

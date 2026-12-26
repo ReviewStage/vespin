@@ -4,7 +4,6 @@ import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import { failureKind } from "@repo/runtime/effect";
 import type { WireRecord } from "@repo/wire";
 import { Context, Data, type Effect, type Option, type Redacted, type Scope } from "effect";
-import type { SlackSender } from "./slack-sender.js";
 import type { SlackMethod } from "./slack-web-api.js";
 
 export const SLACK_REACTION_ERROR = {
@@ -35,7 +34,6 @@ export type SlackBlock = WireRecord;
 export interface SlackMessageContent {
   readonly text: string;
   readonly blocks: readonly SlackBlock[];
-  readonly sender?: SlackSender;
   readonly files?: readonly SlackUpload[];
   readonly withUnsent?: (
     unsent: readonly SlackUpload[],
@@ -75,6 +73,16 @@ export type SlackUpload = { readonly name: string; readonly title?: string } & (
   | { readonly bytes: Uint8Array }
   | { readonly stored: SlackStoredFile }
 );
+
+export interface SlackSentFile {
+  readonly id: string;
+  readonly title: string;
+}
+
+export interface SlackUploadedFiles {
+  readonly sent: readonly SlackSentFile[];
+  readonly unsent: readonly SlackUpload[];
+}
 
 export interface SlackFileBody {
   readonly stream: ReadableStream<Uint8Array>;
@@ -128,6 +136,8 @@ export interface SlackFileTransfer {
     maxBytes: number,
   ) => Effect.Effect<SlackFileBody, SlackFileFailure, Scope.Scope>;
 }
+
+export type SlackFileSender = Pick<SlackFileTransfer, "send">;
 
 export type SlackWebApi = (
   method: SlackMethod,
@@ -226,17 +236,15 @@ export interface SlackTeammate {
   readonly avatar?: string;
 }
 
-export interface SlackAgentBot extends SlackWorkspaceBot {
-  readonly managerApp: boolean;
-}
-
 export interface SlackMemberVoice {
   readonly grant: string | undefined;
   readonly slackUserId: string;
+  readonly upload: (files: readonly SlackUpload[]) => Effect.Effect<SlackUploadedFiles>;
   readonly reply: (
     channel: string,
     threadTs: string,
     content: SlackMessageContent,
+    uploaded: SlackUploadedFiles,
   ) => Effect.Effect<SlackMessage, SlackMemberRefusal>;
   readonly update: (
     channel: string,
@@ -269,7 +277,7 @@ export interface SlackBotService {
   readonly forWorkspace: (
     organizationId: string,
   ) => Effect.Effect<SlackWorkspaceBot, never, DatabaseServices>;
-  readonly forAgent: (agent: Agent) => Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices>;
+  readonly forAgent: (agent: Agent) => Effect.Effect<SlackWorkspaceBot, never, DatabaseServices>;
 }
 
 export class SlackBot extends Context.Service<SlackBot, SlackBotService>()("SlackBot") {}

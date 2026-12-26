@@ -21,11 +21,11 @@ import {
   STATUS_TONE,
   useConfirmDialog,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, personActor, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import type { ActionResult } from "@repo/wire";
 import { memo, useState } from "react";
+import { ACTOR_KIND, type Actor, personActor, SOMEONE_REASON } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure } from "../failure-report.js";

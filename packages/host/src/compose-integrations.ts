@@ -39,7 +39,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -86,14 +86,12 @@ const UNANSWERED = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED } as const;
 const CUSTOM_MCP_NOT_OPENED = { failure: CUSTOM_MCP_CALL_FAILURE.NOT_OPENED } as const;
 
 function keptMcpClients(store: HeldKeptStore | undefined): HeldKeeping<string, McpClientsAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "mcpClients",
     version: 1,
     entries: 1,
     keyOf: (userId: string) => userId,
     schema: mcpClientsAnswerSchema,
-    keptOf: (answer: McpClientsAnswer) => answer,
-    rowsOf: (answer): McpClientsAnswer => answer,
   });
 }
 
@@ -107,14 +105,12 @@ class ToolsKey extends Data.Class<{
 function keptIntegrationTools(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<ToolsKey, IntegrationToolsAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "integrationTools",
     version: 2,
     entries: KEPT_TOOL_SERVERS,
     keyOf: (key: ToolsKey) => JSON.stringify([key.workspaceId, key.server]),
     schema: integrationToolsAnswerSchema,
-    keptOf: (answer: IntegrationToolsAnswer) => answer,
-    rowsOf: (kept): IntegrationToolsAnswer => kept,
   });
 }
 

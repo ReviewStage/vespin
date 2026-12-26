@@ -10,13 +10,18 @@ import {
   readShareChat,
   readShareDestinations,
   readShareLinkStanding,
+  readShareThread,
   type ShareDestinationsRead,
   type ShareReader,
 } from "@repo/features/ios-share-live";
+import type { ShareOpenThread } from "@repo/features/ios-share-page-model";
 import type { ShareSend } from "@repo/features/ios-share-send";
 import type { ShareDestination } from "@repo/features/ios-share-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
+import type {
+  ManagerChatReactionPress,
+  ManagerChatThreadView,
+} from "@repo/features/manager-chat-live";
 import { Effect } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { shareExtensionModule } from "./share-extension-module.js";
@@ -102,6 +107,15 @@ export function chatFromExtension(
 ): Promise<ShareChat | undefined> {
   return Effect.runPromise(
     readShareChat(place, reader).pipe(Effect.provide(FetchHttpClient.layer)),
+  );
+}
+
+export function threadFromExtension(
+  thread: ShareOpenThread,
+  reader: ShareReader,
+): Promise<ManagerChatThreadView | undefined> {
+  return Effect.runPromise(
+    readShareThread(thread, reader).pipe(Effect.provide(FetchHttpClient.layer)),
   );
 }
 

@@ -1,8 +1,7 @@
-import { CODE_ROW, type CodeRow } from "@repo/features/code-fence";
-import type { CodeLines, CodeToken } from "@repo/features/tasks-view";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { cn } from "../../cn.js";
 import { CODE_BODY_CLASS, CODE_CARD_CLASS, CODE_LINES_CLASS } from "../../code-face.js";
+import type { CodeLines, CodeToken } from "../../code-lines.js";
 import { cssCustomProperties } from "../../css.js";
 import { useUntilFound } from "../../use-until-found.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
@@ -16,10 +15,19 @@ import {
 } from "./block-card-header.js";
 
 export {
+  BlockCardHeader,
   CODE_CARD_TITLE,
   type CodeCardTitle,
   type CodeCardTitlePicker,
 } from "./block-card-header.js";
+
+const CODE_ROW = {
+  ADDED: "added",
+  REMOVED: "removed",
+  CONTEXT: "context",
+} as const;
+
+type CodeRow = (typeof CODE_ROW)[keyof typeof CODE_ROW];
 
 const CODE_CARD_CUT_LINES = 40;
 
@@ -57,6 +65,12 @@ export function lineRuns(tokens: CodeLines[number]): ReactNode {
       {token.text}
     </span>
   ));
+}
+
+export function drawnLine(text: string, tokens: CodeLines[number] | undefined): ReactNode {
+  const spelled = tokens?.map((token) => token.text).join("") === text;
+
+  return spelled && tokens !== undefined ? lineRuns(tokens) : text;
 }
 
 function CodeRows({

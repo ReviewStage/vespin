@@ -27,7 +27,6 @@ export function SelectRow<Value extends string | number>({
   parse,
   placeholder,
   anchor,
-  busy: restBusy,
   locked,
   density,
   indent,
@@ -41,7 +40,7 @@ export function SelectRow<Value extends string | number>({
   onChange,
 }: RowChange<Value> & {
   label: string;
-  detail?: string | undefined;
+  detail?: React.ReactNode;
   value: Value;
   options: readonly {
     value: Value;
@@ -58,7 +57,6 @@ export function SelectRow<Value extends string | number>({
   parse: (raw: string) => Value | undefined;
   placeholder?: string | undefined;
   anchor?: string;
-  busy?: boolean;
   locked?: string | undefined;
   density?: SettingsRowDensity | undefined;
   indent?: SettingsRowIndent | undefined;
@@ -102,7 +100,7 @@ export function SelectRow<Value extends string | number>({
               aria-describedby={control["aria-describedby"]}
               aria-invalid={control["aria-invalid"]}
               className={FIELD_WIDTH[width]}
-              disabled={write?.busy === true || Boolean(restBusy)}
+              disabled={write?.busy === true}
               locked={locked}
               value={String(shown)}
               placeholder={String(shown)}
@@ -113,6 +111,7 @@ export function SelectRow<Value extends string | number>({
                 description: option.disabled ?? option.hint,
                 disabled: option.disabled !== undefined,
                 masked: option.masked,
+                act: option.tag,
               }))}
               onChange={pick}
             />
@@ -154,7 +153,7 @@ export function SelectRow<Value extends string | number>({
       noMatch={NO_MATCH}
       replayUnmasked
       anchor={anchor}
-      disabled={write?.busy === true || Boolean(restBusy)}
+      disabled={write?.busy === true}
       locked={locked}
       onPick={pick}
     />

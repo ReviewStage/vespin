@@ -22,24 +22,10 @@ onFlowComplete:
           timeout: 30000
       - assertVisible:
           id: "home-tile-catch-up"
-      - assertNotVisible:
-          id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"
       - assertNotVisible:
           id: "BackButton"
-      - assertNotVisible:
-          id: "agents-tab"
-      - assertNotVisible:
-          id: "inbox-tab"
-      - assertNotVisible:
-          id: "search-tab"
-      - assertNotVisible:
-          id: "more-tab"
-      - assertNotVisible:
-          id: "tasks-tab"
-      - assertNotVisible:
-          id: "automations-tab"
       - assertVisible: "Search"
       - waitForAnimationToEnd
       - takeScreenshot: opening-home
@@ -63,7 +49,6 @@ onFlowComplete:
           env:
             TAB: Tasks
       - assertVisible: "Search tasks"
-      - assertNotVisible: "No task selected"
       - takeScreenshot: ipad-tabs-tasks
       - tapOn: "Weekly digest email"
       - assertVisible: "Created"

@@ -41,22 +41,9 @@ function nativeModelRule(harness: Harness): RuntimeModelRule {
   return { provider, ...runs, name: shortName, ...PAYER_REFUSALS[harness] };
 }
 
-const CODEX_FAST: RuntimeModelRule = {
-  provider: HARNESS_SPEC[RUNNER_HARNESS.CODEX].provider,
-  fast: true,
-  ultrafast: false,
-  contextWindow: false,
-  name: HARNESS_SPEC[RUNNER_HARNESS.CODEX].shortName,
-  ultrafastRefusal: CODEX_ULTRAFAST_REFUSAL,
-};
+const CODEX_FAST: RuntimeModelRule = { ...nativeModelRule(RUNNER_HARNESS.CODEX), fast: true };
 
-const CODEX_ON_API_KEY: RuntimeModelRule = {
-  provider: HARNESS_SPEC[RUNNER_HARNESS.CODEX].provider,
-  fast: true,
-  ultrafast: true,
-  contextWindow: false,
-  name: HARNESS_SPEC[RUNNER_HARNESS.CODEX].shortName,
-};
+const CODEX_ON_API_KEY: RuntimeModelRule = { ...CODEX_FAST, ultrafast: true };
 
 export function noticeHarnessOf(
   runtime: AgentRuntime | undefined,
@@ -262,7 +249,7 @@ function providerName(provider: ModelProvider | undefined): string {
 
   if (provider === MODEL_PROVIDER.OPENAI) return "GPT";
 
-  if (provider === MODEL_PROVIDER.CURSOR) return "Cursor";
+  if (provider === MODEL_PROVIDER.CURSOR) return "Grok Build";
 
   return "its provider's";
 }

@@ -1,38 +1,17 @@
 // @vitest-environment jsdom
 
 import { MOTION_DELAY_MS } from "@repo/brand";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { mount } from "../../testing/mount.js";
 import { IconButton } from "../button/button.js";
 import { Tooltip } from "./hint.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-const roots: Root[] = [];
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   vi.useRealTimers();
   delete document.documentElement.dataset.keyboard;
-
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
 });
-
-function mount(element: React.ReactElement): void {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-}
 
 function onlyButton(): HTMLElement {
   const found = document.querySelector<HTMLElement>("button");
@@ -61,7 +40,7 @@ test("a hint of fixed product copy shows its words and shortcut in a replay", ()
   mount(
     createElement(Tooltip, {
       label: "New task",
-      command: APP_COMMAND.NEW_TASK,
+      keys: { glyphs: ["⌘", "N"], worded: false, aria: "Meta+N", matches: () => false },
       fixedCopy: true,
       children: createElement(IconButton, { icon: null, label: "New task" }),
     }),
@@ -135,4 +114,68 @@ test("a pointer moving to a neighbor swaps the hint at once, without either one 
 
   expect(pills().map((pill) => pill.textContent)).toEqual(["Settings"]);
   expect(pills()[0]?.hasAttribute("data-instant")).toBe(true);
+});
+
+test("moving the pointer onto a tooltip pill keeps it open and sets dir=auto on its label", () => {
+  mount(
+    createElement(Tooltip, {
+      label: "New task",
+      children: createElement(IconButton, { icon: null, label: "Open" }),
+    }),
+  );
+  const control = onlyButton();
+  const pill = hover(control);
+
+  expect(pill.classList.contains("pointer-events-none")).toBe(false);
+  expect(pill.querySelector("span[dir='auto']")?.textContent).toBe("New task");
+
+  act(() => {
+    control.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: pill }));
+    pill.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: control }));
+  });
+  act(() => {
+    vi.advanceTimersByTime(MOTION_DELAY_MS.SETTLE * 2);
+  });
+
+  expect(pills().map((each) => each.textContent)).toEqual(["New task"]);
+
+  act(() => {
+    pill.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: null }));
+  });
+  act(() => {
+    vi.advanceTimersByTime(MOTION_DELAY_MS.SETTLE);
+  });
+
+  expect(pills()).toEqual([]);
+});
+
+test("Escape closes an open tooltip without reaching an outer dialog listener", () => {
+  mount(
+    createElement(Tooltip, {
+      label: "New task",
+      children: createElement(IconButton, { icon: null, label: "Open" }),
+    }),
+  );
+  const control = onlyButton();
+  hover(control);
+
+  const outerEscapes: KeyboardEvent[] = [];
+  const onOuter = (event: KeyboardEvent) => outerEscapes.push(event);
+  document.addEventListener("keydown", onOuter);
+
+  const escapeKey = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+
+  act(() => {
+    control.dispatchEvent(escapeKey);
+  });
+
+  document.removeEventListener("keydown", onOuter);
+
+  expect(escapeKey.defaultPrevented).toBe(true);
+  expect(outerEscapes).toEqual([]);
+  expect(pills()).toEqual([]);
 });

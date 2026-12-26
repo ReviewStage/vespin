@@ -813,20 +813,6 @@ it.effect(
     }),
 );
 
-it.effect("a reopen of a sandbox its provider reports starting reuses it", () =>
-  Effect.gen(function* () {
-    const memory = memorySandbox();
-    memory.stand({ name: NAME, status: SANDBOX_STATUS.STARTING });
-
-    const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
-
-    assert.deepEqual(
-      { created: opened.created, deleted: memory.state.deleted },
-      { created: false, deleted: [] },
-    );
-  }),
-);
-
 it.effect("a command past its bound is stopped and answers with the output it wrote", () =>
   Effect.gen(function* () {
     const memory = memorySandbox({

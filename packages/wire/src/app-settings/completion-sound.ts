@@ -32,7 +32,7 @@ export function isCustomCompletionSound(sound: CompletionSound): sound is Custom
 
 export const COMPLETION_SOUNDS: readonly CompletionSound[] = Object.values(COMPLETION_SOUND);
 
-export const COMPLETION_SOUND_GROUP = {
+const COMPLETION_SOUND_GROUP = {
   SIMPLE: "simple",
   PLAYFUL: "playful",
   CUSTOM: "custom",

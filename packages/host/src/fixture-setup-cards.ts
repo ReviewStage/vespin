@@ -1,5 +1,5 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_MACHINE, AGENT_SENDER, AGENT_STATUS } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_STATUS } from "@repo/features/agent-wire";
 import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import { AUTOMATION_ACTION, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import {
@@ -23,6 +23,7 @@ import {
   INTEGRATION_STATUS,
   type IntegrationAccount,
 } from "@repo/features/integration-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
@@ -39,6 +40,7 @@ import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import type { AppManagerChat, AppTranscript } from "./app-state.js";
+import { said } from "./fixture-notices-agent.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
 const MINUTE = 60_000;
@@ -132,6 +134,16 @@ const FUNDRAISING_ASK: Omit<SetupAsk, "type"> = {
     },
   },
 };
+
+function machineCommandsAsk(machine: string, subject: string): Omit<SetupAsk, "type"> {
+  return {
+    card: SETUP_CARD.CONFIRM,
+    key: SETTINGS_SEARCH_ROW.MACHINE_COMMANDS,
+    title: `Terminal commands on ${machine}`,
+    subject,
+    change: { from: MACHINE_COMMAND_MODE.ASK, to: MACHINE_COMMAND_MODE.ALWAYS },
+  };
+}
 
 const SETUP_CASES: readonly SetupCase[] = [
   {
@@ -337,6 +349,19 @@ const SETUP_CASES: readonly SetupCase[] = [
     said: "The raise needs one place for the deck, the data room, and investor replies. A Fundraising Manager could own it.",
     ask: FUNDRAISING_ASK,
   },
+  {
+    chatId: "c0a1e219",
+    n: 19,
+    said: "Let agents run commands on Mac Studio without asking you?",
+    ask: machineCommandsAsk("Mac Studio", "5e7c0a12-0000-4ab7-92df-00000000d1a5"),
+  },
+  {
+    chatId: "c0a1e21a",
+    n: 20,
+    said: "Let agents run commands on MacBook Pro without asking you?",
+    ask: machineCommandsAsk("MacBook Pro", "5e7c0a12-0000-4ab7-92df-00000000d1a6"),
+    reply: INBOX_REPLY.APPROVED,
+  },
 ];
 
 const RESULTS: readonly SetupResult[] = [
@@ -519,13 +544,7 @@ function settingsPart(result: SetupResult, at: number): WireRecord {
 export function fixtureSetupTranscript(reader: InboxPerson, started: number): AppTranscript {
   return {
     messages: [
-      {
-        id: "fixture-chief-of-staff-setup-ask",
-        role: MESSAGE_ROLE.USER,
-        parts: [{ type: "text", text: OPENER_ASK }],
-        sentAt: started,
-        sentBy: { kind: AGENT_SENDER.MEMBER, userId: reader.userId, name: reader.name },
-      },
+      said("fixture-chief-of-staff-setup-ask", started, OPENER_ASK, reader),
       {
         id: SETUP_TURN,
         role: MESSAGE_ROLE.ASSISTANT,

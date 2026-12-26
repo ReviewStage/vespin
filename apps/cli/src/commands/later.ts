@@ -1,4 +1,3 @@
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import { cliRemindAt } from "@repo/features/cli-remind";
 import { readerZone } from "@repo/features/date-mention";
 import {
@@ -11,7 +10,7 @@ import {
 import { LATER_SUBJECT, type LaterRow, type LaterSubject } from "@repo/features/later-wire";
 import { Clock, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed } from "../output.js";
+import { answer, usage } from "../output.js";
 import { askService, session } from "../session.js";
 
 const STANDING_WORD = {
@@ -53,10 +52,7 @@ const subjectOf = Effect.fnUntraced(function* (
     return { kind: LATER_SUBJECT.MESSAGE, agentId: agent.value, chatId: message } as const;
   }
 
-  return yield* new CommandFailed({
-    exit: CLI_EXIT.USAGE,
-    message: "Name the message's --thread, or its Manager's --agent, and not both.",
-  });
+  return yield* usage("Name the message's --thread, or its Manager's --agent, and not both.");
 });
 
 function isOf(subject: LaterSubject) {
@@ -145,10 +141,7 @@ const remindCommand = Command.make(
   ({ message, when, thread, agent, clear }) =>
     Effect.gen(function* () {
       if (clear === when.length > 0) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "Name when it comes due, or --clear to end its reminder.",
-        });
+        return yield* usage("Name when it comes due, or --clear to end its reminder.");
       }
 
       const subject = yield* subjectOf(message, thread, agent);
@@ -156,7 +149,7 @@ const remindCommand = Command.make(
       const remind = clear ? { at: null } : cliRemindAt(when.join(" "), now, readerZone());
 
       if ("refusal" in remind) {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: remind.refusal });
+        return yield* usage(remind.refusal);
       }
 
       const { hosted } = yield* session;

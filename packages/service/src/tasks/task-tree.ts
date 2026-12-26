@@ -40,7 +40,7 @@ export function readTaskTree(
     const stored = yield* readTaskHeader(db, taskId);
 
     if (Option.isNone(stored)) return Option.none();
-    const repository = stored.value.repository;
+    const repository = stored.value.homeRepository;
 
     if (repository === null) return Option.some(refused(TASK_FILE_REFUSAL.NO_REPOSITORY));
 

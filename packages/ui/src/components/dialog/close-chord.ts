@@ -1,8 +1,9 @@
-import { APP_COMMAND, APP_SHORTCUTS, shortcutMatches } from "@repo/settings/shortcuts";
+import { useCallback, useContext } from "react";
 import { isComposingKey } from "../../composing-key.js";
+import { CloseKeysContext } from "../../shortcut-keys.js";
 
-export function closesCard(event: React.KeyboardEvent): boolean {
-  return (
-    !isComposingKey(event) && shortcutMatches(APP_SHORTCUTS[APP_COMMAND.CLOSE_TAB].chord, event)
-  );
+export function useClosesCard(): (event: React.KeyboardEvent) => boolean {
+  const keys = useContext(CloseKeysContext);
+
+  return useCallback((event) => !isComposingKey(event) && keys?.matches(event) === true, [keys]);
 }

@@ -22,7 +22,6 @@ import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
-import { isChiefOfStaff, managerShownPrivate } from "@repo/features/workspace-managers-model";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   Badge,
@@ -360,7 +359,7 @@ function OwnAgentHead({
   });
 
   const { rename, face } = actions;
-  const editing = rename?.editing === true;
+  const editing = rename.editing;
 
   const titleEdit: ToolbarTitleEdit | undefined = editing
     ? {
@@ -411,9 +410,10 @@ function OwnAgentHead({
       </Tooltip>
     );
 
-  const tag = managerShownPrivate(agent) ? (
-    <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
-  ) : undefined;
+  const tag =
+    agent.isPrivate === true ? (
+      <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
+    ) : undefined;
 
   return (
     <>
@@ -421,7 +421,7 @@ function OwnAgentHead({
         <Toolbar
           lead={lead}
           title={editing ? (rename.asked ?? label) : label}
-          titleReplayMasked={!isChiefOfStaff(agent)}
+          titleReplayMasked
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}
           tag={tag}
@@ -438,10 +438,10 @@ function OwnAgentHead({
           place={PHONE_PLACE}
           start={ownChief ? phoneStart : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
-          titleReplayMasked={!isChiefOfStaff(agent)}
+          titleReplayMasked
           titleEdit={titleEdit}
           titleStart={editing ? undefined : lead}
-          titleEnd={!editing && managerShownPrivate(agent) ? <PrivateLock /> : undefined}
+          titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
           end={
             <>
               {call}

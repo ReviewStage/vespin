@@ -1,12 +1,7 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
-import type { PresentedClient } from "@repo/features/client-identity";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
-import {
-  LIVE_READ_HOLD,
-  LIVE_READ_HOLD_API_VERSION,
-  type SealedLiveQueryWire,
-} from "@repo/features/live-wire";
-import { Context, Duration, Effect } from "effect";
+import type { SealedLiveQueryWire } from "@repo/features/live-wire";
+import { Duration, Effect, Record as EffectRecord } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   HOSTED_REFUSAL,
@@ -22,18 +17,6 @@ export const LIVE_POLL_HOLD = {
   LOOK: Duration.seconds(3),
   WATCHED_LOOK,
 } as const;
-
-const OLDER_CLIENT_HOLD = Duration.seconds(25);
-
-export const LiveHold = Context.Reference<Duration.Duration>("@repo/service/LiveHold", {
-  defaultValue: () => OLDER_CLIENT_HOLD,
-});
-
-export function liveHoldOf(client: PresentedClient | undefined): Duration.Duration {
-  return client !== undefined && client.apiVersion >= LIVE_READ_HOLD_API_VERSION
-    ? LIVE_READ_HOLD
-    : OLDER_CLIENT_HOLD;
-}
 
 const LIVE_PART_CONCURRENCY = 3;
 
@@ -54,13 +37,7 @@ export function wokenBy<Part extends string>(
 ): Record<Part, SealedLiveQueryWire> {
   if (txids.length === 0) return queries;
 
-  // SAFETY: every part is kept, each with the txids beside it.
-  return Object.fromEntries(
-    Object.entries<SealedLiveQueryWire>(queries).map(([part, sealed]) => [
-      part,
-      { ...sealed, txids },
-    ]),
-  ) as Record<Part, SealedLiveQueryWire>;
+  return EffectRecord.map(queries, (sealed) => ({ ...sealed, txids }));
 }
 
 export interface ReadParts<Part extends string> {

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { arrayReadingKnown, itemKind } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { expect, test } from "vitest";
 import { AGENT_ATTACHMENT_TYPE } from "./agent-wire.js";
@@ -17,7 +16,6 @@ import {
   inboxThreadSend,
   withAllSteps,
   withPicks,
-  withStep,
   withTick,
 } from "./inbox-draft.js";
 import { sentStamp } from "./inbox-list-model.js";
@@ -42,6 +40,8 @@ import {
   inboxThreadOlderDrawn,
   inboxThreadOlderOrReading,
   inboxThreadOlderSlidOn,
+  inboxThreadPostInputSchema,
+  inboxThreadPostReadSchema,
   inboxThreadSlideOf,
   inboxThreadWithOlder,
   inboxTodoTicks,
@@ -52,8 +52,6 @@ import {
   START_TITLE_PIECE,
   standingAsk,
 } from "./inbox-wire.js";
-import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
-import { wireUuidSchema } from "./service-wire.js";
 
 const ASK_ID = "6f1c2a4e-1b9d-4c7e-9a52-3d8e0f4b7c11";
 
@@ -168,18 +166,6 @@ test("an option pressed on an open decide sends the words and pictures typed in 
   });
 });
 
-test("an option pressed while the box starts a new thread sends only the pick and leaves the box's words for that thread", () => {
-  const thread = [{ ...said(1), id: ASK_ID, ask: DECIDE }];
-  const box = { ...EMPTY_INBOX_DRAFT, note: "A new topic." };
-  const pressed = withPicks(EMPTY_INBOX_DRAFT, ["Payroll"]);
-
-  expect(inboxThreadSend(thread, answerWithBox(pressed, box, true))).toEqual({
-    text: "",
-    attachments: [],
-    answers: { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Payroll"] },
-  });
-});
-
 test("a reply to an item awaiting approval carries its revision, and a reply to an open ask does not", () => {
   const awaiting: InboxItem = {
     id: ASK_ID,
@@ -247,7 +233,7 @@ test("ticking every step of an answer that said not done edits it to done", () =
 test("Select all ticks every step, then clears them, and a checklist sends what is ticked", () => {
   const ask = { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN };
   const thread = [{ ...said(1), id: ASK_ID, ask }];
-  const some = withStep(ask, EMPTY_INBOX_DRAFT, 1);
+  const some = withTick(ask, EMPTY_INBOX_DRAFT, 1);
 
   expect(allStepsTicked(ask, EMPTY_INBOX_DRAFT)).toBe(ALL_STEPS.NONE);
   expect(allStepsTicked(ask, some)).toBe(ALL_STEPS.SOME);
@@ -542,36 +528,6 @@ test("a reply landing while a thread's first earlier page is read slides beneath
   assert.deepEqual(slide, { from: said(51).id, top: said(52).id, messages: [said(51)] });
 });
 
-const RELEASED_MEDIA_TYPES: readonly string[] = ["file", "page", "link"];
-
-const releasedOptionMediaSchema = arrayReadingKnown(
-  EffectSchema.Union([
-    EffectSchema.Struct({
-      type: itemKind(EffectSchema.Literal("file")),
-      attachmentId: wireUuidSchema,
-      mediaType: EffectSchema.String,
-      caption: EffectSchema.optionalKey(EffectSchema.String),
-    }),
-    EffectSchema.Struct({
-      type: itemKind(EffectSchema.Literal("page")),
-      pageId: wireUuidSchema,
-      version: pageVersionNumberSchema,
-      title: EffectSchema.String,
-      place: taskPagePlaceSchema,
-    }),
-    EffectSchema.Struct({
-      type: itemKind(EffectSchema.Literal("link")),
-      url: EffectSchema.String,
-      label: EffectSchema.optionalKey(EffectSchema.String),
-    }),
-    EffectSchema.Struct({
-      type: EffectSchema.String.check(
-        EffectSchema.makeFilter((type) => !RELEASED_MEDIA_TYPES.includes(type)),
-      ),
-    }),
-  ]),
-).check(EffectSchema.isMinLength(1));
-
 const AGENT_PAGE_PIECE = {
   type: INBOX_OPTION_MEDIA.AGENT_PAGE,
   pageId: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -600,20 +556,6 @@ test("an option's link to a picture or a recording on the public store draws as 
   expect(linkedMediaOf(`${store}/notes.pdf`)).toBeUndefined();
   expect(linkedMediaOf("https://example.com/focus.gif")).toBeUndefined();
   expect(linkedMediaOf("http://store.public.blob.vercel-storage.com/focus.gif")).toBeUndefined();
-});
-
-const releasedOptionSchema = EffectSchema.Struct({
-  label: EffectSchema.String,
-  media: EffectSchema.optionalKey(releasedOptionMediaSchema),
-});
-
-test("a released build decodes an option carrying a page on no task, the piece as unknown media", () => {
-  const read = EffectSchema.decodeUnknownSync(releasedOptionSchema)({
-    label: "This one",
-    media: [AGENT_PAGE_PIECE],
-  });
-
-  expect(read).toEqual({ label: "This one", media: [{ type: INBOX_OPTION_MEDIA.AGENT_PAGE }] });
 });
 
 test("draftHoldsPicks ignores blank form values and recognizes real picks", () => {
@@ -696,4 +638,13 @@ test("foldedDraft keeps existing picks, takes incoming picks over empty or blank
     press: INBOX_REPLY.CHOSE,
     revision: 3,
   });
+});
+
+test("a new do ask names a step, while one posted before without any still reads", () => {
+  const post = { key: "seats", body: "Raise it.", ask: { type: INBOX_ASK.DO, steps: [] } };
+  const named = { ...post, ask: { ...post.ask, steps: ["Raise the seat limit"] } };
+
+  assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(post), false);
+  assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(named), true);
+  assert.equal(EffectSchema.is(inboxThreadPostReadSchema)(post), true);
 });

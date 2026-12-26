@@ -1,4 +1,3 @@
-import { repositoryParts } from "@repo/wire";
 import { TASK_ORDER, tasksById, taskTime, topTasks } from "./task-list-model.js";
 import {
   DESCRIPTION_ACTOR,
@@ -34,7 +33,6 @@ export const TASKS_FILTER_FIELD = {
   CREATOR: "creator",
   FOLLOWER: "follower",
   MADE_BY: "madeBy",
-  REPOSITORY: "repository",
 } as const;
 
 export type TasksFilterField = (typeof TASKS_FILTER_FIELD)[keyof typeof TASKS_FILTER_FIELD];
@@ -47,7 +45,16 @@ export interface TasksFilter {
   readonly creator?: readonly (string | null)[];
   readonly follower?: readonly string[];
   readonly madeBy?: readonly TaskMaker[];
+}
+
+export type KeptTasksFilter = TasksFilter & {
   readonly repository?: readonly (string | null)[];
+};
+
+export function keptTasksFilter(kept: KeptTasksFilter): TasksFilter {
+  const { repository: _retired, ...filter } = kept;
+
+  return filter;
 }
 
 export const TASK_MAKER = {
@@ -64,7 +71,6 @@ export const NO_TASKS_FILTER: TasksFilter = {};
 export const TASKS_GROUPING = {
   STATUS: "status",
   PRIORITY: "priority",
-  REPOSITORY: "repository",
   ASSIGNEE: "assignee",
   MANAGER: "manager",
   CREATOR: "creator",
@@ -94,7 +100,6 @@ export const TASK_PROPERTY = {
   KEY: "key",
   STATUS: "status",
   WAITING: "waiting",
-  REPOSITORY: "repository",
   ASSIGNEE: "assignee",
   CREATOR: "creator",
   AGENTS: "agents",
@@ -125,7 +130,6 @@ export type CompletedWindow = (typeof COMPLETED_WINDOW)[keyof typeof COMPLETED_W
 export const TASKS_GROUPING_WORDS = {
   [TASKS_GROUPING.STATUS]: "Status",
   [TASKS_GROUPING.PRIORITY]: "Priority",
-  [TASKS_GROUPING.REPOSITORY]: "Repository",
   [TASKS_GROUPING.ASSIGNEE]: "Assignee",
   [TASKS_GROUPING.MANAGER]: "Manager",
   [TASKS_GROUPING.CREATOR]: "Creator",
@@ -176,13 +180,19 @@ export interface TasksDisplay {
   readonly properties: readonly TaskProperty[];
 }
 
-export type KeptTasksDisplay = Partial<TasksDisplay> & {
-  readonly offered?: readonly TaskProperty[];
+export const RETIRED_REPOSITORY = "repository";
+
+type KeptTaskProperty = TaskProperty | typeof RETIRED_REPOSITORY;
+
+export type KeptTasksDisplay = Partial<Omit<TasksDisplay, "grouping" | "properties">> & {
+  readonly grouping?: TasksGrouping | typeof RETIRED_REPOSITORY;
+  readonly properties?: readonly KeptTaskProperty[];
+  readonly offered?: readonly KeptTaskProperty[];
 };
 
 function withPropertiesOffered(
-  properties: readonly TaskProperty[],
-  offered: readonly TaskProperty[],
+  properties: readonly KeptTaskProperty[],
+  offered: readonly KeptTaskProperty[],
   initial: readonly TaskProperty[],
 ): readonly TaskProperty[] {
   return TASK_PROPERTY_ORDER.filter((property) =>
@@ -191,11 +201,12 @@ function withPropertiesOffered(
 }
 
 export function keptTasksDisplay(kept: KeptTasksDisplay, initial: TasksDisplay): TasksDisplay {
-  const { offered, properties, ...rest } = kept;
+  const { offered, properties, grouping = initial.grouping, ...rest } = kept;
 
   return {
     ...initial,
     ...rest,
+    grouping: grouping === RETIRED_REPOSITORY ? initial.grouping : grouping,
     properties:
       properties === undefined
         ? initial.properties
@@ -217,7 +228,6 @@ export const LIST_FOLD_ORDER: readonly ListColumn[] = [
   TASK_PROPERTY.CREATOR,
   TASK_PROPERTY.AGENTS,
   LIST_COLUMN.SUB_TASKS,
-  TASK_PROPERTY.REPOSITORY,
   TASK_PROPERTY.KEY,
   TASK_PROPERTY.WAITING,
 ];
@@ -227,7 +237,6 @@ const LIST_COLUMN_ROOM = {
   [TASK_PROPERTY.KEY]: 72,
   [TASK_PROPERTY.STATUS]: 32,
   [TASK_PROPERTY.WAITING]: 36,
-  [TASK_PROPERTY.REPOSITORY]: 160,
   [TASK_PROPERTY.ASSIGNEE]: 32,
   [TASK_PROPERTY.CREATOR]: 140,
   [TASK_PROPERTY.AGENTS]: 100,
@@ -272,7 +281,6 @@ export const TASKS_GROUP = {
   SECTION: "section",
   STATUS: "status",
   PRIORITY: "priority",
-  REPOSITORY: "repository",
   ASSIGNEE: "assignee",
   MANAGER: "manager",
   CREATOR: "creator",
@@ -284,7 +292,6 @@ export type TasksGroupHead =
   | { readonly kind: typeof TASKS_GROUP.SECTION; readonly sectionId: string }
   | { readonly kind: typeof TASKS_GROUP.STATUS; readonly status: TaskStatus }
   | { readonly kind: typeof TASKS_GROUP.PRIORITY; readonly priority: TaskPriority }
-  | { readonly kind: typeof TASKS_GROUP.REPOSITORY; readonly repository: string | null }
   | { readonly kind: typeof TASKS_GROUP.ASSIGNEE; readonly assigneeId: string | null }
   | {
       readonly kind: typeof TASKS_GROUP.MANAGER;
@@ -353,8 +360,6 @@ function fieldValues(task: TaskSummary, field: TasksFilterField): readonly (stri
       return (task.followers ?? []).map((follower) => follower.userId);
     case TASKS_FILTER_FIELD.MADE_BY:
       return [makerOf(task)];
-    case TASKS_FILTER_FIELD.REPOSITORY:
-      return [task.repository];
   }
 }
 
@@ -594,16 +599,6 @@ function groupingRule(grouping: TasksGrouping, context: GroupingContext): Groupi
           () => true,
         ),
         compare: ranked(TASK_PRIORITY_ORDER),
-      };
-    case TASKS_GROUPING.REPOSITORY:
-      return {
-        keyOf: (task) => task.repository,
-        head: (repository) => ({ kind: TASKS_GROUP.REPOSITORY, repository }),
-        standing: [],
-        compare: (a, b) =>
-          a === null || b === null
-            ? Number(a === null) - Number(b === null)
-            : repositoryParts(a).repo.localeCompare(repositoryParts(b).repo) || a.localeCompare(b),
       };
     case TASKS_GROUPING.ASSIGNEE: {
       const kept = filterValues(filter, TASKS_FILTER_FIELD.ASSIGNEE);

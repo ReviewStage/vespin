@@ -1,7 +1,6 @@
 import type { ProductSettingValue } from "@repo/features/analytics";
 import { isRecord, isWireString, type UnparsedWireValue } from "@repo/wire";
 import type { AppSettingId, DescribedSetting } from "@repo/wire/app-settings";
-import { Array as Arr } from "effect";
 import type { ExperimentChoices } from "./experiments.js";
 import { APP_SETTING_SCHEMA } from "./schema.js";
 import type {
@@ -15,7 +14,6 @@ import type {
   SettingsVisibility,
   StoredSettingValue,
 } from "./schema-types.js";
-import { SETTING_ROWS } from "./schema-types.js";
 import { seenIdsUnion } from "./seen-ids.js";
 
 type GuardValue<Definition> = Definition extends {
@@ -232,23 +230,6 @@ export function settingFieldForId(id: string): AppSettingField | undefined {
   );
 }
 
-function isDescribedSettingList(
-  value: DescribedSetting | readonly DescribedSetting[],
-): value is readonly DescribedSetting[] {
-  return Arr.isArray(value);
-}
-
-function descriptionsFor(
-  field: AppSettingField,
-  read: AppSettingReader,
-): readonly DescribedSetting[] {
-  const built = APP_SETTING_SCHEMA[field].describe(read);
-
-  if (built === undefined) return [];
-
-  return isDescribedSettingList(built) ? built : [built];
-}
-
 function settingReader(settings: Pick<StoredAppSettings, AppSettingField>): AppSettingReader {
   return (field) => {
     if (!isAppSettingField(field)) return undefined;
@@ -263,14 +244,14 @@ export function describedSettings(
 ): DescribedSetting[] {
   const read = settingReader(settings);
 
-  return APP_SETTING_FIELDS.flatMap((field) => [...descriptionsFor(field, read)]);
+  return APP_SETTING_FIELDS.flatMap((field) => APP_SETTING_SCHEMA[field].describe(read) ?? []);
 }
 
 export function settingLabel(field: AppSettingField): string | undefined {
-  return descriptionsFor(field, () => undefined)[0]?.label;
+  return APP_SETTING_SCHEMA[field].describe(() => undefined)?.label;
 }
 
-export function settingVisible(field: AppSettingField, view: SettingsVisibility): boolean {
+function settingVisible(field: AppSettingField, view: SettingsVisibility): boolean {
   return APP_SETTING_SCHEMA[field].visible?.(view) ?? true;
 }
 
@@ -323,8 +304,6 @@ export function settingRowsDrawnForPage(
   return APP_SETTING_FIELDS.flatMap((field): DrawnSchemaSettingRow[] => {
     const definition = APP_SETTING_SCHEMA[field];
 
-    if (definition.rows !== SETTING_ROWS.SCHEMA) return [];
-
     if (definition.page !== page || definition.section !== section) return [];
     const shown = settingVisible(field, view);
     const revealed = definition.visible !== undefined;
@@ -333,22 +312,28 @@ export function settingRowsDrawnForPage(
     const control = settingControl(field);
     const stored = view.settings[field];
 
-    return descriptionsFor(field, read).map((entry) => ({
-      field,
-      entry,
-      shown,
-      revealed,
-      ...(control
-        ? {
-            control: {
-              value: control.value(stored),
-              options: control.options(view, control.value(stored)),
-              search: control.search,
-              switch: control.switch,
-            },
-          }
-        : undefined),
-    }));
+    const entry = definition.describe(read);
+
+    if (entry === undefined) return [];
+
+    return [
+      {
+        field,
+        entry,
+        shown,
+        revealed,
+        ...(control
+          ? {
+              control: {
+                value: control.value(stored),
+                options: control.options(view, control.value(stored)),
+                search: control.search,
+                switch: control.switch,
+              },
+            }
+          : undefined),
+      },
+    ];
   });
 }
 
@@ -389,17 +374,11 @@ export function settingAnalytics(
   return { id, value: definition.analytics.value(settings[field] as StoredSettingValue) };
 }
 
-const appSettingDefaults = Object.fromEntries(
-  APP_SETTING_FIELDS.map((field) => [field, APP_SETTING_SCHEMA[field].default]),
-);
-
 type AppSettingDefaults = {
   readonly [Field in AppSettingField]: (typeof APP_SETTING_SCHEMA)[Field]["default"];
 };
 
-function typedAppSettingDefaults(): AppSettingDefaults {
-  // SAFETY: Each field is paired with the default declared by its own schema entry.
-  return appSettingDefaults as AppSettingDefaults;
-}
-
-export const APP_SETTING_DEFAULTS = typedAppSettingDefaults();
+// SAFETY: Each field is paired with the default declared by its own schema entry.
+export const APP_SETTING_DEFAULTS = Object.fromEntries(
+  APP_SETTING_FIELDS.map((field) => [field, APP_SETTING_SCHEMA[field].default]),
+) as AppSettingDefaults;

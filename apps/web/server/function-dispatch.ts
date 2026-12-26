@@ -38,7 +38,7 @@ export function dispatchRoutes(routes: ReadonlyMap<string, Route>): Route {
 
 type StreamingRequestInit = RequestInit & { readonly duplex?: "half" };
 
-function restoredRequest(url: URL, request: Request): Request {
+export function restoredRequest(url: URL, request: Request): Request {
   const init: StreamingRequestInit = {
     method: request.method,
     headers: request.headers,

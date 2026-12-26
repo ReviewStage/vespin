@@ -31,15 +31,12 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  useConfirmDialog,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
-import { useRefusalToast } from "../settings/instant-writes.js";
+import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
 import { replayMaskedError } from "../settings/marks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
@@ -222,32 +219,25 @@ export function useMoveTaskDialog(
       ? { status: ACTION_RESULT_STATUS.ACCEPTED }
       : { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.REFUSED };
 
-  const moveRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_MOVE);
-
-  const moveAct = useConfirmAct(
-    moving,
+  const confirm = useConfirmAtOnce(
     {
       send: () =>
         task === undefined || chosen === undefined
           ? Promise.resolve()
           : moving.mutateAsync({ taskId: task.id, workspaceId: chosen.id, quiet: true }),
-      answered: moveAnswered,
       refusedFirst: () =>
         task === undefined || chosen === undefined
           ? { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.CHOOSE }
           : undefined,
     },
     {
+      surface: FAILURE_SURFACE.TASK_MOVE,
       answered: (sent) => (sent === undefined ? ANSWER_ACCEPTED : moveAnswered(sent)),
-      said: moveRefusalToast,
+      subject: offered,
+      subjectKey: task?.id,
+      surfaceOpen: tasks.shown,
     },
   );
-
-  const confirm = useConfirmDialog(moveAct, confirmFailure(FAILURE_SURFACE.TASK_MOVE), {
-    subject: offered,
-    subjectKey: task?.id,
-    surfaceOpen: tasks.shown,
-  });
 
   const form = useFormDialog(confirm, chosen !== undefined, task?.id);
 

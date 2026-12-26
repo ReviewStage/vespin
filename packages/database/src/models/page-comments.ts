@@ -31,14 +31,12 @@ import {
   threadsOf,
 } from "./comment-thread-rows.js";
 import {
-  actedOn,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  inTransaction,
-  type StoredDescriptionCommentAction,
   type ThreadPlace,
   threadStarted,
 } from "./comment-thread-writes.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { pageReadableBy, taskReachableBy } from "./workspace-store.js";
 
@@ -269,29 +267,6 @@ export function readPageCommentThreads(
   });
 }
 
-export function readPageCommentThread(
-  db: MemberDatabase,
-  pageId: string,
-  threadId: string,
-  workspaceId?: string,
-): TaskStoreEffect<Option.Option<DescriptionCommentThread>> {
-  return Effect.gen(function* () {
-    const reached = isUuid(threadId)
-      ? yield* pageReached(db, pageId, REACH.READ, workspaceId)
-      : Option.none();
-
-    if (Option.isNone(reached)) return Option.none();
-
-    const [thread] = yield* threadsOf(reached.value.home, {
-      ids: [threadId],
-      subject: onPage(pageId),
-      readerId: db.userId,
-    });
-
-    return Option.fromNullishOr(thread);
-  });
-}
-
 export function pageCommentStamps(
   db: MemberDatabase,
   pageId: string,
@@ -312,7 +287,7 @@ export function startPageCommentThread(
   request: StoredDescriptionCommentPageStart,
   workspaceId?: string,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const pageId = request.page.id;
 
@@ -330,31 +305,6 @@ export function startPageCommentThread(
         attachmentId: null,
         placing: placedOnPage(reached.value.taskId, request),
       });
-    }),
-  );
-}
-
-export function actOnPageCommentThread(
-  writer: DescriptionCommentWriterRef,
-  pageId: string,
-  threadId: string,
-  request: StoredDescriptionCommentAction,
-  workspaceId?: string,
-): TaskStoreEffect<DescriptionCommentOutcome> {
-  return inTransaction(
-    Effect.gen(function* () {
-      const reached = yield* pageReached(
-        yield* memberDb(writer.userId),
-        pageId,
-        REACH.WRITE,
-        workspaceId,
-      );
-
-      if (Option.isNone(reached)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_PAGE } as const;
-
-      if (!isUuid(threadId)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_THREAD } as const;
-
-      return yield* actedOn({ ...reached.value, threadId }, writer, request, onPage(pageId));
     }),
   );
 }

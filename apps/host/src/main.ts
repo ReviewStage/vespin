@@ -130,7 +130,7 @@ const STATUS_READ_EVERY = Duration.seconds(2);
 
 const STATUS_WORDS = {
   [SETUP_STEP.SETTING_UP]:
-    "Setting up: fetching Claude Code, Codex, GitHub's CLI, and on a Mac Cursor's SDK…",
+    "Setting up: fetching Claude Code, Codex, GitHub's CLI, and on a Mac Grok Build's SDK…",
   [SETUP_STEP.FAILED]: "Failed",
   [SETUP_STEP.READY]: "Ready: this machine takes agents.",
 } as const;

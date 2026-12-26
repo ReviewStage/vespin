@@ -1,4 +1,5 @@
 import type {
+  AdminAccountFace,
   AdminActivityDay,
   AdminOverview,
   AdminOverviewAccount,
@@ -28,12 +29,7 @@ import {
 
 export const ADMIN_OVERVIEW_ACCOUNTS_LIMIT = 10;
 
-interface AdminActiveAccountSource {
-  id: string;
-  name: string;
-  email: string;
-  image: string | null;
-  admin: boolean;
+interface AdminActiveAccountSource extends AdminAccountFace {
   activeDays: number;
 }
 

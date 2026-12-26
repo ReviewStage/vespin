@@ -80,16 +80,10 @@ interface HeldDraft {
   readonly note: WriteNote | undefined;
 }
 
-type AccountDrafts = Map<string, Map<number, HeldDraft>>;
+const heldDrafts = new Map<string, HeldDraft>();
 
-const heldDrafts = new Map<string | undefined, AccountDrafts>();
-
-function heldDraft(
-  account: string | undefined,
-  repository: string,
-  number: number,
-): HeldDraft | undefined {
-  return heldDrafts.get(account)?.get(repository.toLowerCase())?.get(number);
+function draftKey(account: string | undefined, repository: string, number: number): string {
+  return JSON.stringify([account, repository.toLowerCase(), number]);
 }
 
 function holdDraft(
@@ -98,18 +92,10 @@ function holdDraft(
   number: number,
   draft: HeldDraft | undefined,
 ): void {
-  const named = repository.toLowerCase();
-  const owned: AccountDrafts = heldDrafts.get(account) ?? new Map();
-  const kept = owned.get(named) ?? new Map<number, HeldDraft>();
+  const key = draftKey(account, repository, number);
 
-  if (draft === undefined) kept.delete(number);
-  else kept.set(number, draft);
-
-  if (kept.size === 0) owned.delete(named);
-  else owned.set(named, kept);
-
-  if (owned.size === 0) heldDrafts.delete(account);
-  else heldDrafts.set(account, owned);
+  if (draft === undefined) heldDrafts.delete(key);
+  else heldDrafts.set(key, draft);
 }
 
 function sameWords(one: string, other: string): boolean {
@@ -173,7 +159,7 @@ export function PullRequestDescription({
   const block = useRef<HTMLDivElement>(null);
   const windowAccount = useWindowAccount();
   const [account] = useState(windowAccount);
-  const [held] = useState(() => heldDraft(account, repository, number));
+  const [held] = useState(() => heldDrafts.get(draftKey(account, repository, number)));
   const [heldNote, setHeldNote] = useState(held?.note);
 
   const [editing, setEditing] = useState<Editing>(() =>

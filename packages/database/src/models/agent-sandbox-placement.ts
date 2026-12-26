@@ -8,6 +8,7 @@ import { findRowOption } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { type AgentMachinePlace, agentPlaceOf } from "./agent-place.js";
+import { PRIMARY_REPOSITORY } from "./primary-repository.js";
 
 type PlacementEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -62,6 +63,27 @@ const findSessionProvider = SqlSchema.findOneOption({
     ),
 });
 
+const AgentFoldersSchema = Schema.Struct({
+  cwd: Schema.NullOr(Schema.String),
+  repository: Schema.NullOr(Schema.String),
+});
+
+export type AgentFolders = typeof AgentFoldersSchema.Type;
+
+const findSessionFolders = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: AgentFoldersSchema,
+  execute: (sessionId) =>
+    Database.use((db) =>
+      db
+        .select({ cwd: agentTable.cwd, repository: PRIMARY_REPOSITORY })
+        .from(agentSessionSandboxTable)
+        .innerJoin(agentTable, eq(agentTable.id, agentSessionSandboxTable.agentId))
+        .where(eq(agentSessionSandboxTable.sessionId, sessionId))
+        .limit(1),
+    ),
+});
+
 export interface AgentSandboxSite {
   readonly organizationId: string;
   readonly userId: string;
@@ -102,4 +124,8 @@ export function sessionSandboxProviderOf(
     findSessionProvider(sessionId),
     Option.map((row) => row.provider),
   );
+}
+
+export function sessionFoldersOf(sessionId: string): PlacementEffect<Option.Option<AgentFolders>> {
+  return findSessionFolders(sessionId);
 }
