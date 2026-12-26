@@ -16,10 +16,13 @@ import {
 } from "react";
 import { cn } from "../../cn.js";
 import { cssCustomProperties } from "../../css.js";
+import { ArrowDownIcon } from "../../icons/lucide-glyphs.js";
+import { BUTTON_CORNERS, BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { standsAtEnd, useEndAnchor } from "../end-anchor/end-anchor.js";
 import { Fill } from "../layout/layout.js";
 import { NEW_ITEMS_TOWARD, NewItemsPill } from "../new-above/new-above.js";
 import { ScrollArea } from "../scroll-area/scroll-area.js";
+import { Tooltip } from "../tooltip/hint.js";
 import {
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowAt,
@@ -650,10 +653,28 @@ export function ConversationLanding({ children }: { children: ReactNode }): Reac
 export const FLOATING_OVER_LOG_CLASS =
   "absolute left-1/2 -translate-x-1/2 rounded-control shadow-floating-edge";
 
+const NEWEST_LABEL = "Scroll to the newest line";
+
 export const ConversationScrollButton = memo(function ConversationScrollButton(): ReactNode {
   const { stuck, landed, stick } = useConversation();
 
   if (stuck) return null;
 
-  return <NewItemsPill toward={NEW_ITEMS_TOWARD.DOWN} count={landed} onShow={stick} />;
+  if (landed > 0) {
+    return <NewItemsPill toward={NEW_ITEMS_TOWARD.DOWN} count={landed} onShow={stick} />;
+  }
+
+  return (
+    <div className="conversation-scroll absolute bottom-conversation-scroll left-1/2 flex -translate-x-1/2 rounded-disc bg-button-ground shadow-menu [--ui-button-ground:var(--ui-color-well)]">
+      <Tooltip label={NEWEST_LABEL} fixedCopy>
+        <IconButton
+          label={NEWEST_LABEL}
+          corners={BUTTON_CORNERS.ROUND}
+          variant={BUTTON_VARIANT.OUTLINE}
+          icon={<ArrowDownIcon aria-hidden="true" />}
+          onClick={stick}
+        />
+      </Tooltip>
+    </div>
+  );
 });

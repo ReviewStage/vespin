@@ -10,14 +10,7 @@ import {
   useState,
 } from "react";
 import { ArrowDownIcon, ArrowUpIcon } from "../../icons/lucide-glyphs.js";
-import {
-  BUTTON_CORNERS,
-  BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
-  IconButton,
-} from "../button/button.js";
-import { Tooltip } from "../tooltip/hint.js";
+import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 
 const PLACE_KEY_SELECTOR = '[data-place-key], [data-run-anchor="start"] > [data-row-key]';
 
@@ -516,8 +509,6 @@ export function useChangedAround({
 
 export { NEW_ITEMS_TOWARD, type NewItemsToward };
 
-const NEWEST_LABEL = "Scroll to the newest line";
-
 function downLabel(count: number): string {
   return `Scroll down to ${count} new`;
 }
@@ -542,37 +533,21 @@ export function NewItemsPill({
 }): React.JSX.Element | null {
   const up = toward === NEW_ITEMS_TOWARD.UP;
 
-  if (count > 0) {
-    return (
-      <div
-        className={`ui-new-items absolute left-1/2 z-1 flex -translate-x-1/2 ${PILL_PLACE[toward]}`}
-      >
-        <Button
-          variant={BUTTON_VARIANT.ATTENTION}
-          size={BUTTON_SIZE.COMPACT}
-          icon={up ? <ArrowUpIcon /> : <ArrowDownIcon />}
-          label={aboutWords(up ? showLabel(count) : downLabel(count), subject)}
-          onClick={onShow}
-        >
-          {aboutWords(newWords(count, more), subject)}
-        </Button>
-      </div>
-    );
-  }
-
-  if (up) return null;
+  if (count === 0) return null;
 
   return (
-    <div className="conversation-scroll absolute right-conversation-scroll-end bottom-conversation-scroll flex rounded-disc bg-button-ground shadow-menu [--ui-button-ground:var(--ui-color-well)]">
-      <Tooltip label={NEWEST_LABEL} fixedCopy>
-        <IconButton
-          label={NEWEST_LABEL}
-          corners={BUTTON_CORNERS.ROUND}
-          variant={BUTTON_VARIANT.OUTLINE}
-          icon={<ArrowDownIcon aria-hidden="true" />}
-          onClick={onShow}
-        />
-      </Tooltip>
+    <div
+      className={`ui-new-items absolute left-1/2 z-1 flex -translate-x-1/2 ${PILL_PLACE[toward]}`}
+    >
+      <Button
+        variant={BUTTON_VARIANT.ATTENTION}
+        size={BUTTON_SIZE.COMPACT}
+        icon={up ? <ArrowUpIcon /> : <ArrowDownIcon />}
+        label={aboutWords(up ? showLabel(count) : downLabel(count), subject)}
+        onClick={onShow}
+      >
+        {aboutWords(newWords(count, more), subject)}
+      </Button>
     </div>
   );
 }
