@@ -1,11 +1,11 @@
 import {
-  AUDIO_PLAYER_PLACE,
-  AudioPlayer,
   GAP,
+  InlineSoundClip,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  ViewerSoundClip,
 } from "@repo/ui";
 import { useMemo, useState } from "react";
 import type { Example } from "../example";
@@ -61,7 +61,7 @@ function AudioPlayers(): React.JSX.Element {
     <>
       <CatalogSection id="audio-player-inline" title="In place of a picture">
         <Stack gap={GAP.ICON}>
-          <AudioPlayer
+          <InlineSoundClip
             dataUrl={url}
             label="A tone that swells twice"
             onExpand={() => setExpanded((was) => was + 1)}
@@ -72,11 +72,7 @@ function AudioPlayers(): React.JSX.Element {
         </Stack>
       </CatalogSection>
       <CatalogSection id="audio-player-viewer" title="In the viewer">
-        <AudioPlayer
-          dataUrl={url}
-          label="A tone that swells twice"
-          place={AUDIO_PLAYER_PLACE.VIEWER}
-        />
+        <ViewerSoundClip dataUrl={url} label="A tone that swells twice" />
       </CatalogSection>
     </>
   );

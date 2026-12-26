@@ -24,7 +24,7 @@ export * from "./components/attachment-ref/attachment-ref.js";
 
 export * from "./components/attention-mark/attention-mark.js";
 
-export * from "./components/audio-player/audio-player.js";
+export * from "./components/audio-player/sound-clip-player.js";
 
 export * from "./components/auth-page/auth-page.js";
 

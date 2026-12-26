@@ -1,11 +1,26 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { ExpandIcon, PauseIcon, PlayIcon } from "../../icons/lucide-glyphs.js";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import {
+  ExpandIcon,
+  FastForwardIcon,
+  PauseIcon,
+  PlayIcon,
+  RewindIcon,
+  SpeakerIcon,
+  SpeakerOffIcon,
+} from "../../icons/lucide-glyphs.js";
 import { useMediaPlace } from "../../media-place.js";
-import { motionHeld } from "../../motion-timing.js";
 import { notePictureOrigin } from "../../picture-expand.js";
 import { usePlayingFrames } from "../../playing-frames.js";
 import { WAVEFORM_FLOOR, waveformPeaks } from "../../waveform.js";
-import { BUTTON_CORNERS, BUTTON_VARIANT, ICON_BUTTON_SIZE, IconButton } from "../button/button.js";
+import { BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import {
   MEDIA_PILL,
@@ -14,6 +29,7 @@ import {
   NORMAL_SPEED,
   nextSpeed,
   SpeedButton,
+  seekBy,
   setSpeed,
   toggleOf,
 } from "../media-controls/media-controls.js";
@@ -27,9 +43,15 @@ const AUDIO_LABEL = {
   PLAYER: "Sound clip player",
   PLAY: "Play",
   PAUSE: "Pause",
+  BACKWARD: "Back 10 seconds",
+  FORWARD: "Forward 10 seconds",
   SEEK: "Seek",
+  MUTE: "Mute",
+  UNMUTE: "Unmute",
   EXPAND: "Expand",
 } as const;
+
+const SEEK_OFFSET_S = 10;
 
 const BARS = 96;
 
@@ -45,19 +67,36 @@ const WAVEFORMS_KEPT = 16;
 
 const FLAT: readonly number[] = Array.from({ length: BARS }, () => WAVEFORM_FLOOR);
 
-export const AUDIO_PLAYER_PLACE = {
-  INLINE: "inline",
-  VIEWER: "viewer",
-} as const;
-
-export type AudioPlayerPlace = (typeof AUDIO_PLAYER_PLACE)[keyof typeof AUDIO_PLAYER_PLACE];
-
 interface Playback {
   readonly playing: boolean;
   readonly at: number;
   readonly duration: number;
   readonly speed: number;
 }
+
+interface Player {
+  readonly dataUrl: string;
+  readonly audio: React.RefObject<HTMLAudioElement | null>;
+  readonly frame: React.RefObject<HTMLSpanElement | null>;
+  readonly playback: Playback;
+  readonly muted: boolean;
+  readonly setMuted: (muted: boolean) => void;
+  readonly read: (shown: HTMLAudioElement, moved?: boolean) => void;
+  readonly kept: ReturnType<typeof useMediaPlace>;
+}
+
+const PlayerContext = createContext<Player | undefined>(undefined);
+
+function usePlayer(): Player {
+  const player = useContext(PlayerContext);
+
+  if (player === undefined)
+    throw new Error("An audio player's part stands outside its AudioPlayer");
+
+  return player;
+}
+
+let soundOff = false;
 
 const waveforms = new Map<string, readonly number[]>();
 
@@ -116,45 +155,6 @@ function useWaveform(dataUrl: string): readonly number[] | undefined {
   }, [dataUrl]);
 
   return read;
-}
-
-function PlayerButton({
-  label,
-  icon,
-  onPress,
-}: {
-  label: string;
-  icon: React.ReactNode;
-  onPress: () => void;
-}): React.JSX.Element {
-  return (
-    <Tooltip label={label} fixedCopy>
-      <IconButton icon={icon} label={label} variant={BUTTON_VARIANT.QUIET} onClick={onPress} />
-    </Tooltip>
-  );
-}
-
-function PlayButton({
-  playing,
-  onPress,
-}: {
-  playing: boolean;
-  onPress: () => void;
-}): React.JSX.Element {
-  const label = playing ? AUDIO_LABEL.PAUSE : AUDIO_LABEL.PLAY;
-
-  return (
-    <Tooltip label={label} fixedCopy>
-      <IconButton
-        icon={playing ? <PauseIcon /> : <PlayIcon />}
-        label={label}
-        variant={BUTTON_VARIANT.INK}
-        corners={BUTTON_CORNERS.ROUND}
-        size={ICON_BUTTON_SIZE.LARGE}
-        onClick={onPress}
-      />
-    </Tooltip>
-  );
 }
 
 function clipTime(seconds: number): string {
@@ -224,16 +224,12 @@ function Waveform({
 export function AudioPlayer({
   dataUrl,
   label,
-  place = AUDIO_PLAYER_PLACE.INLINE,
-  onExpand,
+  children,
 }: {
   dataUrl: string;
   label: string;
-  place?: AudioPlayerPlace | undefined;
-  onExpand?: (() => void) | undefined;
+  children: ReactNode;
 }): React.JSX.Element {
-  const url = useBlobUrl(dataUrl);
-  const peaks = useWaveform(dataUrl);
   const audio = useRef<HTMLAudioElement>(null);
   const frame = useRef<HTMLSpanElement>(null);
 
@@ -244,9 +240,7 @@ export function AudioPlayer({
     speed: NORMAL_SPEED,
   });
 
-  const [hover, setHover] = useState<number>();
-  const viewer = place === AUDIO_PLAYER_PLACE.VIEWER;
-  const [starts] = useState(() => viewer && !motionHeld());
+  const [muted, setMuted] = useState(soundOff);
   const kept = useMediaPlace(dataUrl);
 
   const read = (shown: HTMLAudioElement, moved = true) => {
@@ -263,27 +257,154 @@ export function AudioPlayer({
     else kept.keepSpeed(shown);
   };
 
+  usePlayingFrames(playback.playing, () => {
+    if (audio.current !== null) read(audio.current);
+  });
+
+  return (
+    <PlayerContext value={{ dataUrl, audio, frame, playback, muted, setMuted, read, kept }}>
+      {/* biome-ignore lint/a11y/useSemanticElements: a player holds a clip and its controls, not a form's controls, so it is no `<fieldset>`. */}
+      <span
+        ref={frame}
+        className="ui-audio-player @container/audio-player flex w-full flex-col gap-ui-16 focus:outline-none"
+        data-playing={playback.playing}
+        tabIndex={-1}
+        role="group"
+        aria-label={label === "" ? AUDIO_LABEL.PLAYER : `${AUDIO_LABEL.CLIP}: ${label}`}
+        onKeyDownCapture={(event) => mediaKey(event, audio.current, MEDIA_SPEEDS.CLIP)}
+      >
+        {children}
+      </span>
+    </PlayerContext>
+  );
+}
+
+export function AudioPlayerElement({
+  autoPlay = false,
+  preload = "metadata",
+}: {
+  autoPlay?: boolean | undefined;
+  preload?: "auto" | "metadata" | undefined;
+}): React.JSX.Element {
+  const { dataUrl, audio, muted, read, kept } = usePlayer();
+  const url = useBlobUrl(dataUrl);
+
   const resume = (shown: HTMLAudioElement) => {
     kept.resume(shown);
     read(shown);
   };
 
-  usePlayingFrames(playback.playing, () => {
-    if (audio.current !== null) read(audio.current);
-  });
+  return (
+    <audio
+      ref={audio}
+      src={url}
+      autoPlay={autoPlay}
+      muted={muted}
+      preload={preload}
+      onLoadedMetadata={(event) => {
+        kept.forget();
+        resume(event.currentTarget);
+      }}
+      onDurationChange={(event) => resume(event.currentTarget)}
+      onTimeUpdate={(event) => read(event.currentTarget)}
+      onPlay={(event) => {
+        kept.rejoin(event.currentTarget);
+        read(event.currentTarget);
+      }}
+      onPause={(event) => read(event.currentTarget)}
+      onEnded={(event) => read(event.currentTarget)}
+      onRateChange={(event) => read(event.currentTarget, false)}
+      onEmptied={kept.forget}
+    />
+  );
+}
 
-  const time = `${clipTime(playback.at)} / ${clipTime(playback.duration)}`;
+export function AudioPlayerControlBar({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <Card
+      as={CARD_ELEMENT.SPAN}
+      corner={CARD_CORNER.CONTROL}
+      padding={CARD_PADDING.FLUSH}
+      className="ui-audio-player-control-bar flex w-full items-stretch [&_.ui-button]:h-auto [&_.ui-button]:min-h-control [&_.ui-button]:rounded-none [&_.ui-button]:border-0 [&_.ui-button]:border-s [&_.ui-button]:border-border [&>.ui-button:first-child]:border-s-0"
+    >
+      {children}
+    </Card>
+  );
+}
+
+function PlayerButton({
+  label,
+  icon,
+  onPress,
+}: {
+  label: string;
+  icon: ReactNode;
+  onPress: () => void;
+}): React.JSX.Element {
+  return (
+    <Tooltip label={label} fixedCopy>
+      <IconButton icon={icon} label={label} variant={BUTTON_VARIANT.QUIET} onClick={onPress} />
+    </Tooltip>
+  );
+}
+
+export function AudioPlayerPlayButton(): React.JSX.Element {
+  const { audio, playback } = usePlayer();
+
+  return (
+    <PlayerButton
+      label={playback.playing ? AUDIO_LABEL.PAUSE : AUDIO_LABEL.PLAY}
+      icon={playback.playing ? <PauseIcon /> : <PlayIcon />}
+      onPress={() => toggleOf(audio.current)}
+    />
+  );
+}
+
+export function AudioPlayerSeekBackwardButton(): React.JSX.Element {
+  const { audio } = usePlayer();
+
+  return (
+    <PlayerButton
+      label={AUDIO_LABEL.BACKWARD}
+      icon={<RewindIcon />}
+      onPress={() => seekBy(audio.current, -SEEK_OFFSET_S)}
+    />
+  );
+}
+
+export function AudioPlayerSeekForwardButton(): React.JSX.Element {
+  const { audio } = usePlayer();
+
+  return (
+    <PlayerButton
+      label={AUDIO_LABEL.FORWARD}
+      icon={<FastForwardIcon />}
+      onPress={() => seekBy(audio.current, SEEK_OFFSET_S)}
+    />
+  );
+}
+
+function PlayerTime({ seconds }: { seconds: number }): React.JSX.Element {
+  return (
+    <span className="ui-audio-player-time flex flex-none items-center border-s border-border px-ui-8 text-caption text-muted-foreground tabular-nums">
+      {clipTime(seconds)}
+    </span>
+  );
+}
+
+export function AudioPlayerTimeDisplay(): React.JSX.Element {
+  return <PlayerTime seconds={usePlayer().playback.at} />;
+}
+
+export function AudioPlayerDurationDisplay(): React.JSX.Element {
+  return <PlayerTime seconds={usePlayer().playback.duration} />;
+}
+
+export function AudioPlayerTimeRange({ tall = false }: { tall?: boolean }): React.JSX.Element {
+  const { dataUrl, audio, playback } = usePlayer();
+  const peaks = useWaveform(dataUrl);
+  const [hover, setHover] = useState<number>();
   const played = playback.duration === 0 ? 0 : playback.at / playback.duration;
-
-  const expand =
-    onExpand === undefined || viewer
-      ? undefined
-      : () => {
-          audio.current?.pause();
-
-          if (frame.current !== null) notePictureOrigin(frame.current);
-          onExpand();
-        };
 
   const follow = (event: React.PointerEvent<HTMLElement>) => {
     if (event.pointerType === "touch") return;
@@ -295,122 +416,76 @@ export function AudioPlayer({
     );
   };
 
-  const play = <PlayButton playing={playback.playing} onPress={() => toggleOf(audio.current)} />;
+  return (
+    <span
+      className={`flex min-w-0 items-center ${tall ? "w-full" : "flex-1 border-s border-border px-ui-8"}`}
+    >
+      <span
+        className={`ui-audio-player-scrubber relative block min-w-0 flex-1 ${tall ? "h-audio-player-viewer" : "h-ui-24"}`}
+        onPointerMove={follow}
+        onPointerLeave={() => setHover(undefined)}
+      >
+        <Waveform peaks={peaks} played={played} />
+        <Slider
+          label={AUDIO_LABEL.SEEK}
+          value={playback.at}
+          max={playback.duration}
+          step={0.1}
+          length={SLIDER_LENGTH.FILL}
+          look={SLIDER_LOOK.BARE}
+          valueText={`${clipTime(playback.at)} / ${clipTime(playback.duration)}`}
+          onChange={(at) => {
+            if (audio.current !== null) audio.current.currentTime = at;
+          }}
+        />
+        {hover === undefined || playback.duration === 0 ? null : (
+          <HoverTime at={hover} duration={playback.duration} />
+        )}
+      </span>
+    </span>
+  );
+}
 
-  const speed = (
+export function AudioPlayerMuteButton(): React.JSX.Element {
+  const { muted, setMuted } = usePlayer();
+
+  return (
+    <PlayerButton
+      label={muted ? AUDIO_LABEL.UNMUTE : AUDIO_LABEL.MUTE}
+      icon={muted ? <SpeakerOffIcon /> : <SpeakerIcon />}
+      onPress={() => {
+        soundOff = !muted;
+        setMuted(soundOff);
+      }}
+    />
+  );
+}
+
+export function AudioPlayerSpeedButton(): React.JSX.Element {
+  const { audio, playback } = usePlayer();
+
+  return (
     <SpeedButton
       speed={playback.speed}
-      variant={BUTTON_VARIANT.SUBTLE}
+      variant={BUTTON_VARIANT.QUIET}
       onPress={() => setSpeed(audio.current, nextSpeed(MEDIA_SPEEDS.CLIP, playback.speed))}
     />
   );
+}
 
-  const shownTime = (
-    <span className="ui-audio-player-time flex-none text-caption text-muted-foreground tabular-nums">
-      {time}
-    </span>
-  );
-
-  const scrubber = (
-    <span
-      className={`ui-audio-player-scrubber relative block min-w-0 ${viewer ? "h-audio-player-viewer w-full" : "h-ui-32 flex-1"}`}
-      onPointerMove={follow}
-      onPointerLeave={() => setHover(undefined)}
-    >
-      <Waveform peaks={peaks} played={played} />
-      <Slider
-        label={AUDIO_LABEL.SEEK}
-        value={playback.at}
-        max={playback.duration}
-        step={0.1}
-        length={SLIDER_LENGTH.FILL}
-        look={SLIDER_LOOK.BARE}
-        valueText={time}
-        onChange={(at) => {
-          if (audio.current !== null) audio.current.currentTime = at;
-        }}
-      />
-      {hover === undefined || playback.duration === 0 ? null : (
-        <HoverTime at={hover} duration={playback.duration} />
-      )}
-    </span>
-  );
-
-  const player = (
-    // biome-ignore lint/a11y/useSemanticElements: a player holds a clip and its controls, not a form's controls, so it is no `<fieldset>`.
-    <span
-      ref={frame}
-      className={`ui-audio-player-frame flex w-full focus:outline-none ${viewer ? "flex-col gap-ui-16" : "items-center gap-ui-8 p-ui-6"}`}
-      data-playing={playback.playing}
-      tabIndex={-1}
-      role="group"
-      aria-label={label === "" ? AUDIO_LABEL.PLAYER : `${AUDIO_LABEL.CLIP}: ${label}`}
-      onKeyDownCapture={(event) => mediaKey(event, audio.current, MEDIA_SPEEDS.CLIP)}
-    >
-      {/* biome-ignore lint/a11y/useMediaCaption: an agent's sound clip has no captions to carry. */}
-      <audio
-        ref={audio}
-        src={url}
-        autoPlay={starts}
-        preload={viewer ? "auto" : "metadata"}
-        onLoadedMetadata={(event) => {
-          kept.forget();
-          resume(event.currentTarget);
-        }}
-        onDurationChange={(event) => resume(event.currentTarget)}
-        onTimeUpdate={(event) => read(event.currentTarget)}
-        onPlay={(event) => {
-          kept.rejoin(event.currentTarget);
-          read(event.currentTarget);
-        }}
-        onPause={(event) => read(event.currentTarget)}
-        onEnded={(event) => read(event.currentTarget)}
-        onRateChange={(event) => read(event.currentTarget, false)}
-        onEmptied={kept.forget}
-      />
-      {viewer ? (
-        <>
-          {scrubber}
-          <span className="ui-audio-player-controls grid w-full grid-cols-[1fr_auto_1fr] items-center gap-ui-16">
-            <span aria-hidden="true" />
-            {play}
-            <span className="flex items-center gap-ui-16 justify-self-start">
-              {shownTime}
-              {speed}
-            </span>
-          </span>
-        </>
-      ) : (
-        <>
-          {play}
-          {shownTime}
-          {scrubber}
-          {speed}
-          {expand === undefined ? null : (
-            <PlayerButton label={AUDIO_LABEL.EXPAND} icon={<ExpandIcon />} onPress={expand} />
-          )}
-        </>
-      )}
-    </span>
-  );
-
-  if (viewer) {
-    return (
-      <span className="ui-audio-player block w-full" data-place={place}>
-        {player}
-      </span>
-    );
-  }
+export function AudioPlayerExpandButton({ onExpand }: { onExpand: () => void }): React.JSX.Element {
+  const { audio, frame } = usePlayer();
 
   return (
-    <Card
-      as={CARD_ELEMENT.SPAN}
-      corner={CARD_CORNER.CONTROL}
-      padding={CARD_PADDING.NONE}
-      className="ui-audio-player block w-audio-player max-w-full"
-      data-place={place}
-    >
-      {player}
-    </Card>
+    <PlayerButton
+      label={AUDIO_LABEL.EXPAND}
+      icon={<ExpandIcon />}
+      onPress={() => {
+        audio.current?.pause();
+
+        if (frame.current !== null) notePictureOrigin(frame.current);
+        onExpand();
+      }}
+    />
   );
 }

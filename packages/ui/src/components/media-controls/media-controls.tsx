@@ -56,6 +56,11 @@ export function endOf(media: HTMLMediaElement): number {
   return Number.isFinite(media.duration) ? media.duration : media.currentTime;
 }
 
+export function seekBy(media: HTMLMediaElement | null, seconds: number): void {
+  if (media === null) return;
+  media.currentTime = Math.min(endOf(media), Math.max(0, media.currentTime + seconds));
+}
+
 function speedBy(speeds: readonly number[], speed: number, by: number): number {
   const at = speeds.indexOf(speed);
   const from = at === -1 ? speeds.indexOf(NORMAL_SPEED) : at;
@@ -101,7 +106,7 @@ export function mediaKey(
     if (!event.repeat) toggleOf(media);
   } else if (seek !== undefined) {
     const from = media.currentTime;
-    media.currentTime = Math.min(endOf(media), Math.max(0, from + seek));
+    seekBy(media, seek);
 
     if (media.currentTime !== from) onAct?.({ kind: MEDIA_KEY_ACT.JUMP, seconds: seek });
   } else if (event.key === END_KEYS.START || event.key === END_KEYS.END) {

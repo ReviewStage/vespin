@@ -8,13 +8,13 @@ import {
   ATTACHMENT_CHIP_STATE,
   AttachmentChip,
   type AttachmentChipState,
-  AudioPlayer,
   CARD_CORNER,
   CARD_ELEMENT,
   CARD_PADDING,
   Card,
   cssCustomProperties,
   dataUrlMediaType,
+  InlineSoundClip,
   PICTURE_COMMENT_MARK_PLACE,
   PictureCommentCount,
   type PictureCommentMarkPlace,
@@ -360,7 +360,7 @@ export function PictureBlock({
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind} data-audio="">
         {counted(
-          <AudioPlayer dataUrl={state.url} label={alt} onExpand={onOpen} />,
+          <InlineSoundClip dataUrl={state.url} label={alt} onExpand={onOpen} />,
           PICTURE_COMMENT_MARK_PLACE.EDGE,
         )}
         {said}

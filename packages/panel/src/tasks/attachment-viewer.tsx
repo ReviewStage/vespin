@@ -18,8 +18,6 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { recordingHasSound } from "@repo/features/video-signature";
 import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
-  AUDIO_PLAYER_PLACE,
-  AudioPlayer,
   Button,
   ButtonLink,
   CloseIcon,
@@ -54,6 +52,7 @@ import {
   VIDEO_PLAYER_SCRUBBER,
   VideoPlayer,
   type VideoPlayerHandle,
+  ViewerSoundClip,
   ZoomImage,
 } from "@repo/ui";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
@@ -671,11 +670,7 @@ function AttachmentBody({
         className="attachment-viewer-body min-h-0 flex-auto flex items-center overflow-hidden bg-surface p-ui-24"
         {...DIALOG_VEIL}
       >
-        <AudioPlayer
-          dataUrl={file.url}
-          label={file.alt ?? file.name}
-          place={AUDIO_PLAYER_PLACE.VIEWER}
-        />
+        <ViewerSoundClip dataUrl={file.url} label={file.alt ?? file.name} />
       </div>
     );
   }
