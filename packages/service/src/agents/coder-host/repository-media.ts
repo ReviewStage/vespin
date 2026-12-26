@@ -1,6 +1,10 @@
 import type { StoreFailure } from "@repo/database/core/query";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
-import { hasRepository, readAgentOfConversation } from "@repo/database/models/agent-store";
+import {
+  hasRepository,
+  readAgentOfConversation,
+  worksAcrossWorkspace,
+} from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { mediaTypeOf } from "@repo/features/conversation-picture-wire";
@@ -65,16 +69,13 @@ export const repositoryReachOf = /* @__PURE__ */ Effect.fn("web/repositoryMediaR
     return yield* managerReach(agent.organizationId, named);
   }
 
-  if (!hasRepository(agent)) {
-    return Result.fail(CODER_REFUSAL.NO_REPOSITORY);
-  }
-
   const listed = (yield* readAgentRepositories(target.userId, agent.id)).map(
     (each) => each.repository,
   );
 
-  const worked = listed.length === 0 ? [agent.repository] : listed;
-  const chosen = worked.find((each) => sameName(each, named));
+  const worked = listed.length === 0 && hasRepository(agent) ? [agent.repository] : listed;
+
+  const chosen = worksAcrossWorkspace(agent) ? named : worked.find((each) => sameName(each, named));
 
   if (chosen === undefined) {
     const names = worked.map((each) => `\`${each}\``).join(", ");

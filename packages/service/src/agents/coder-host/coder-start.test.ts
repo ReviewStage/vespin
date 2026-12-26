@@ -226,7 +226,11 @@ const openConnectedWorkspace = Effect.gen(function* () {
   return { owner, workspaceId, installation };
 });
 
-const promptAsk = (owner: string, workspaceId: string, repository = RELAY_REPOSITORY) =>
+const promptAsk = (
+  owner: string,
+  workspaceId: string,
+  repository: string | null = RELAY_REPOSITORY,
+) =>
   Effect.map(
     createTask(owner, { organizationId: workspaceId, repository }),
     (made): StartAsk => ({
@@ -846,7 +850,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         yield* connectAgentApiKeys(owner);
         yield* connectWorkspaceGitHub(workspaceId, installation);
 
-        const cwdIn = (userId: string, organizationId: string) =>
+        const cwdIn = (userId: string, organizationId: string, repository?: string | null) =>
           Effect.gen(function* () {
             const { agentSessions } = fakeAgentSessions();
             const studio = randomUUID();
@@ -856,7 +860,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
               ...DEVICE_LAYOUT,
               capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
             });
-            const ask = yield* promptAsk(userId, organizationId);
+            const ask = yield* promptAsk(userId, organizationId, repository);
             const inCloud = yield* startAgent(agentSessions, userId, ask);
 
             const onMac = yield* startAgent(agentSessions, userId, {
@@ -878,7 +882,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           "/workspace/acme/relay",
           "/workspace/acme/relay",
         ]);
+        expect(yield* cwdIn(one.owner, one.workspaceId, null)).toEqual([
+          "/workspace/acme/relay",
+          "/workspace/acme/relay",
+        ]);
         expect(yield* cwdIn(owner, workspaceId)).toEqual(["/workspace", "/workspace"]);
+        expect(yield* cwdIn(owner, workspaceId, null)).toEqual(["/workspace", "/workspace"]);
       }),
   );
 

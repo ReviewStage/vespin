@@ -233,7 +233,11 @@ function configEnv(entries: readonly (readonly [string, string])[]): Record<stri
   ]);
 }
 
-export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<string>) {
+export function boxRunnerEnv(
+  helper: BoxHelper,
+  proxyToken: Redacted.Redacted<string>,
+  proxied: readonly string[] = [],
+) {
   const proxy = new URL(GIT_PROXY_PATH, helper.url).href;
 
   return {
@@ -246,6 +250,10 @@ export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<st
       [HTTP_PATH_KEY, "true"],
       ["push.negotiate", "true"],
       [`http.${proxy}.postBuffer`, String(PROXY_POST_BUFFER_BYTES)],
+      ...proxied.map(
+        (repository) =>
+          [`url.${proxy}${repository}.insteadOf`, `${GITHUB_ORIGIN}${repository}`] as const,
+      ),
     ]),
     [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
     [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: Redacted.value(helper.token),

@@ -1425,9 +1425,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       );
     }),
   );
-  it.effect(
-    "waits for the head's real CI before telling the agent every check finished, then tells it once",
-    () =>
+  it.effect.each([
+    { of: "in the repository", inRepository: true },
+    { of: "in no repository", inRepository: false },
+  ])(
+    "waits for the head's real CI before telling the agent $of every check finished, then tells it once",
+    ({ inRepository }) =>
       Effect.gen(function* () {
         const reviewers = [
           { name: "CodeRabbit", status: "completed", conclusion: "neutral" },
@@ -1453,6 +1456,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const now = yield* Clock.currentTimeMillis;
         yield* beginAgentBoot(agent.id, new Date(now), undefined);
         yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        if (!inRepository) {
+          yield* Database.use((db) =>
+            db.update(agentTable).set({ repository: null }).where(eq(agentTable.id, agent.id)),
+          );
+        }
 
         const wake = yield* checksCompletedWakeOf(
           "check_run",

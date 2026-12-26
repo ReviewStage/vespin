@@ -30,15 +30,25 @@ import {
   sessionSandboxCheckedOut,
   sessionSandboxReadiedRunner,
 } from "@repo/database/models/agent-session-sandboxes";
-import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  hasRepository,
+  readAgent,
+  type WithRepository,
+  worksAcrossWorkspace,
+} from "@repo/database/models/agent-store";
 import { tombstoneUnwrittenUploads } from "@repo/database/models/attachment-blob-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import { pushQueuedPickup } from "@repo/database/models/turn-state";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { BOOT_STEP } from "@repo/features/agent-boot";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
-import { CHECKOUT_IDENTITY_SCRIPT, checkoutIdentityEnv } from "@repo/features/checkout-identity";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import {
+  CHECKOUT_IDENTITY_SCRIPT,
+  checkoutIdentityEnv,
+  SANDBOX_IDENTITY_SCRIPT,
+} from "@repo/features/checkout-identity";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
 import { CLOUD_SETUP_SCRIPT } from "@repo/features/workspace-sandbox-setup-wire";
@@ -71,6 +81,7 @@ import {
   Redacted,
   Result,
 } from "effect";
+import { memberTokenRepositories } from "../../github/workspace-repository.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { isBlobStoreUnconfigured, logBlobStoreFailure } from "../../storage/blob-store.js";
@@ -105,10 +116,12 @@ import {
   bootCheckoutFellBack,
   bootCheckoutRefused,
   CheckoutRefused,
+  type CheckoutServices,
   cloneAgentRepository,
   finishCheckoutWith,
   openWorkingFolder,
   repositoryCredentialOf,
+  workspaceCheckoutPlan,
 } from "../coder-host/checkout.js";
 import { diffCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
@@ -335,6 +348,13 @@ const identityAwaitedScript = (folder: string) =>
     ].join("\n"),
     { folder },
   );
+
+const identityCommand = (plan: AgentCheckoutPlan) =>
+  agentUserCommand({
+    command: "bash",
+    args: ["-c", SANDBOX_IDENTITY_SCRIPT],
+    env: checkoutIdentityEnv(plan.identity),
+  });
 
 const RESTORE_PLAN_UNREAD = "the restored checkout's commit identity could not be read";
 
@@ -1001,7 +1021,11 @@ const githubCredentialsWritten = <E, R>(
     ? Effect.flatMap(credentials, (held) => homeFilesWritten(api, place, githubHeaderFiles(held)))
     : Effect.void;
 
-const boxEnv = (api: SandboxService, place: MachinePlace) =>
+const boxEnv = (
+  api: SandboxService,
+  place: MachinePlace,
+  { userId, agentId }: { readonly userId: string; readonly agentId: string },
+) =>
   Effect.gen(function* () {
     if (api.gitCredential !== SANDBOX_GIT_CREDENTIAL.HELPER) return undefined;
     const claims = { session: place.session, name: place.name, running: place.running };
@@ -1010,7 +1034,10 @@ const boxEnv = (api: SandboxService, place: MachinePlace) =>
 
     if (helper === undefined || Option.isNone(key)) return undefined;
 
-    return boxRunnerEnv(helper, boxGitProxyToken(key.value, claims));
+    const agent = yield* readAgent(userId, agentId);
+    const proxied = Option.isSome(agent) ? yield* memberTokenRepositories(agent.value) : [];
+
+    return boxRunnerEnv(helper, boxGitProxyToken(key.value, claims), proxied);
   });
 
 function lifecycleOver(
@@ -1454,6 +1481,8 @@ function machineOver(
               ),
             };
 
+      const identity = boot.plan === undefined ? undefined : identityCommand(boot.plan);
+
       const bootstrap = bootstrapFile(id, [
         { stage: BOOT_STAGE.HANDOVER, command: ["bash", "-c", NEW_BOX_HANDOVER_SCRIPT] },
         ...(cloned === undefined
@@ -1464,6 +1493,9 @@ function machineOver(
                 command: checkoutCommand(cloned.script, Object.keys(cloned.env)),
               },
             ]),
+        ...(identity === undefined
+          ? []
+          : [{ stage: BOOT_STAGE.IDENTITY, command: [identity.command, ...identity.args] }]),
         ...(credential.length === 0
           ? []
           : [
@@ -1499,7 +1531,10 @@ function machineOver(
 
       const ran = yield* api
         .run(opened, {
-          ...landedThenRoot(landing, ["bash", bootstrap.path], cloned?.env),
+          ...landedThenRoot(landing, ["bash", bootstrap.path], {
+            ...cloned?.env,
+            ...identity?.env,
+          }),
           within: BOOT_BOUND,
         })
         .pipe(launchStepTimed(LAUNCH_STEP.BOOTSTRAP));
@@ -1567,6 +1602,13 @@ function machineOver(
           `A checkout cloned in the background was not handed its identity: ${failure._tag}`,
         ),
       ),
+    );
+
+  const identityHeld = (opened: SandboxRunning, plan: AgentCheckoutPlan) =>
+    Effect.flatMap(api.run(opened, identityCommand(plan)), (ran) =>
+      ran.exitCode === 0
+        ? Effect.void
+        : Effect.logWarning(`An agent's commit identity was not set: exit ${ran.exitCode}`),
     );
 
   const setUpFailedDeleted = (name: string) =>
@@ -1713,15 +1755,10 @@ function machineOver(
 
       const checkout = hasRepository(agent) && read !== undefined ? { agent, read } : undefined;
 
-      const workspaceId =
-        checkout !== undefined
-          ? checkout.read.workspaceId
-          : agent.kind === AGENT_KIND.MANAGER
-            ? agent.organizationId
-            : undefined;
+      const workspaceId = checkout !== undefined ? checkout.read.workspaceId : agent.organizationId;
 
       const seed =
-        workspaceId === undefined || !snapshots || source !== undefined
+        !snapshots || source !== undefined
           ? undefined
           : yield* seedStanding(workspaceId).pipe(
               Effect.map((standing) => standing.seed),
@@ -1746,7 +1783,7 @@ function machineOver(
         ...(source === undefined
           ? []
           : [{ from: CREATED_FROM.SOURCE, snapshot: heldSnapshot(source) }]),
-        ...(workspaceId === undefined || seed === undefined
+        ...(seed === undefined
           ? []
           : [
               {
@@ -1823,6 +1860,7 @@ function machineOver(
         { concurrency: "unbounded" },
       );
 
+      yield* identityHeld(place, plan);
       yield* finishCheckoutWith(sandbox, folder, plan);
       yield* Effect.logWarning(
         holds.exitCode === 0
@@ -1855,7 +1893,9 @@ function machineOver(
                       ? Effect.die(new Error("an agent with a repository read none"))
                       : agentCheckoutPlan(ask.target, agent, read),
                   )
-                : Effect.succeed(undefined),
+                : worksAcrossWorkspace(agent)
+                  ? workspaceCheckoutPlan(ask.target, agent)
+                  : Effect.succeed(undefined),
             ),
           );
 
@@ -1891,7 +1931,7 @@ function machineOver(
               { concurrency: "unbounded" },
             );
 
-          const services = yield* Effect.context<DatabaseServices | Sandbox | SandboxRegistry>();
+          const services = yield* Effect.context<CheckoutServices | Sandbox | SandboxRegistry>();
           const opened = { name, running };
 
           const checkoutFinished = checkedOutRecorded({
@@ -1910,6 +1950,9 @@ function machineOver(
             const read = yield* plan;
 
             if (read === undefined) return;
+            yield* identityHeld(opened, read);
+
+            if (!hasRepository(agent)) return;
             yield* finishCheckoutWith(checkoutIn(opened), ownFolderOf(agent), read);
             yield* checkoutFinished;
           });
@@ -1919,7 +1962,9 @@ function machineOver(
               ? standingCheckout
               : Effect.andThen(
                   copyStarted,
-                  booted.plan === undefined || cloning ? Effect.void : checkoutFinished,
+                  booted.plan === undefined || cloning || !hasRepository(agent)
+                    ? Effect.void
+                    : checkoutFinished,
                 );
 
           const besideRunner =
@@ -2068,6 +2113,12 @@ function machineOver(
 
         if (hasRepository(agent) && !checkedOut) yield* checkedOutRecorded(readiedPlaceOf(place));
 
+        if (worksAcrossWorkspace(agent) && setUpDue) {
+          const plan = yield* workspaceCheckoutPlan(target, agent);
+
+          if (plan !== undefined) yield* identityHeld(place, plan);
+        }
+
         if (restored || setUpDue) {
           yield* setUpAgain(agent, place, setup, yield* agentGitHubCredential(target, agent));
         }
@@ -2179,7 +2230,7 @@ function machineOver(
         });
 
         if (Exit.isFailure(readyExit)) return yield* Effect.failCause(readyExit.cause);
-        const box = yield* boxEnv(api, place);
+        const box = yield* boxEnv(api, place, launch);
 
         const commandId = yield* Effect.acquireRelease(
           api

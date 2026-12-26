@@ -200,6 +200,10 @@ export function hasRepository<A extends { readonly repository: string | null }>(
   return agent.repository !== null;
 }
 
+export function worksAcrossWorkspace(agent: Pick<Agent, "kind" | "repository">): boolean {
+  return agent.kind !== AGENT_KIND.MANAGER && agent.repository === null;
+}
+
 export type AgentBriefText =
   | { readonly descriptionSnapshot: string; readonly prompt: null }
   | { readonly descriptionSnapshot: null; readonly prompt: string }

@@ -16,8 +16,8 @@ import {
 import { createRateBrake, type RateBrake } from "../http/rate-brake.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { CODER_REFUSAL } from "./coder-host/bounds.js";
-import { agentGitHubCredential, CheckoutRefused } from "./coder-host/checkout.js";
-import { GIT_CREDENTIAL_ACCESS, type RepositoryCredential } from "./github-credential.js";
+import { CheckoutRefused, proxiedGitHubCredential } from "./coder-host/checkout.js";
+import type { RepositoryCredential } from "./github-credential.js";
 import { boxAgent } from "./sandbox-git-credential-app.js";
 import { boxGitCredentialKey, boxGitProxyClaims } from "./sandbox-git-credential-token.js";
 import { inspectReceivePack } from "./sandbox-git-push-guard.js";
@@ -338,12 +338,9 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
   const conversation = { userId: agent.value.userId, conversationId: agent.value.conversationId };
 
   const minted = yield* hostedStoreOrUnavailable(
-    agentGitHubCredential(
-      conversation,
-      agent.value,
-      GIT_CREDENTIAL_ACCESS.WRITE,
-      `${target.owner}/${target.repo}`,
-    ).pipe(Effect.catchTag("CheckoutRefused", (refused) => Effect.succeed(refused))),
+    proxiedGitHubCredential(conversation, agent.value, `${target.owner}/${target.repo}`).pipe(
+      Effect.catchTag("CheckoutRefused", (refused) => Effect.succeed(refused)),
+    ),
   );
 
   if (minted instanceof CheckoutRefused && minted.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE) {

@@ -224,7 +224,7 @@ const credentialServer = async (t: TestContext) => {
 };
 
 it.effect(
-  "a runner's git fetches from GitHub itself under a read-only token the service mints, and pushes only through the service's proxy",
+  "a runner's git fetches from GitHub itself under a read-only token the service mints, pushes only through the service's proxy, and fetches a repository held on a member's token there too",
   (t) =>
     Effect.promise(async () => {
       const root = await temporaryDirectory(t, "git-runner-env-");
@@ -249,6 +249,7 @@ it.effect(
         ...boxRunnerEnv(
           { url: helperUrl, token: Redacted.make(BOX_TOKEN) },
           Redacted.make(PROXY_TOKEN),
+          ["Acme/Held"],
         ),
       };
 
@@ -264,6 +265,7 @@ it.effect(
 
       await git(["init", "--quiet"]);
       await git(["remote", "add", "origin", "https://github.com/Acme/Relay.git"]);
+      await git(["remote", "add", "held", "https://github.com/Acme/Held.git"]);
       const proxy = `${service.origin}/api/sandbox/git-proxy/`;
 
       t.onTestFinished(() =>
@@ -279,6 +281,8 @@ it.effect(
       expect({
         fetch: await git(["remote", "get-url", "origin"]),
         push: await git(["remote", "get-url", "--push", "origin"]),
+        heldFetch: await git(["remote", "get-url", "held"]),
+        heldPush: await git(["remote", "get-url", "--push", "held"]),
         proxyHeader: await git(["config", "--get", `http.${proxy}.extraheader`]),
         proxyPostBuffer: await git(["config", "--get", `http.${proxy}.postbuffer`]),
         filled,
@@ -287,6 +291,8 @@ it.effect(
       }).toEqual({
         fetch: "https://github.com/Acme/Relay.git",
         push: `${proxy}Acme/Relay.git`,
+        heldFetch: `${proxy}Acme/Held.git`,
+        heldPush: `${proxy}Acme/Held.git`,
         proxyHeader: `Authorization: Bearer ${PROXY_TOKEN}`,
         proxyPostBuffer: "4565520",
         filled: [

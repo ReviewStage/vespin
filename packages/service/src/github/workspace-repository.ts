@@ -1,12 +1,16 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   readAgent,
   readVisibleAgentWorkspace,
+  worksAcrossWorkspace,
 } from "@repo/database/models/agent-store";
+import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { automationRun } from "@repo/features/model-label";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
-import { repositoryParts } from "@repo/wire";
+import { repositoryParts, sameRepository } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -38,6 +42,30 @@ export function ownAgentWorkspace(
 export function agentMember(agent: Pick<Agent, "githubAccess" | "userId">): string | undefined {
   return agent.githubAccess === GITHUB_ACCESS.TOKEN ? agent.userId : undefined;
 }
+
+export const memberTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+): Effect.fn.Return<readonly string[], StoreFailure, DatabaseServices> {
+  if (!worksAcrossWorkspace(agent) || automationRun(agent) !== undefined) return [];
+
+  const listed = yield* listWorkspaceTokenRepositories(
+    yield* memberDb(agent.userId),
+    agent.organizationId,
+  );
+
+  return listed.map(({ repository }) => repository);
+});
+
+export const repositoryMember = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+  repository: string,
+): Effect.fn.Return<string | undefined, StoreFailure, DatabaseServices> {
+  if (sameRepository(repository, agent.repository)) return agentMember(agent);
+
+  const onToken = yield* memberTokenRepositories(agent);
+
+  return onToken.some((each) => sameRepository(each, repository)) ? agent.userId : undefined;
+});
 
 export const workspaceRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   organizationId: string,

@@ -439,6 +439,56 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
   );
 
   it.effect(
+    "copies the one repository of an agent in none into the folder it already works in",
+    () =>
+      Effect.gen(function* () {
+        const id = randomInt(100_000, 1_000_000_000);
+
+        const installation: InstallationFixture = {
+          id,
+          login: "Acme",
+          accountId: id + 1,
+          repositories: [{ owner: "Acme", name: "Api" }],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ repository: null, cwd: "/workspace/acme/api" })
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        const sandbox = memorySandbox({
+          run: (command) =>
+            command.ask.args[1]?.includes("/.git") === true
+              ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
+              : undefined,
+        });
+
+        yield* recordedSandbox(agentId);
+        sandbox.stand({ name: SANDBOX_NAME });
+
+        const started = yield* agentCopyStarted(agentId, owner, SESSION, "run-1").pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              sandbox.layer,
+              githubReaching([installation]).layer,
+              LOCAL_AGENT_ENVIRONMENT,
+            ),
+          ),
+        );
+
+        expect(started?.copies.map(({ folder, checkout }) => [folder, checkout?.into])).toEqual([
+          ["acme/api", "acme/api"],
+        ]);
+      }),
+  );
+
+  it.effect(
     "copies a renamed repository once, into the working folder, though the workspace lists it under its new name",
     () =>
       Effect.gen(function* () {

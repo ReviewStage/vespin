@@ -206,6 +206,33 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
   );
 
   it.effect(
+    "an agent in no repository is told every repository's folder, how to open a pull request, and how to work",
+    () =>
+      Effect.gen(function* () {
+        const own = yield* cloudCoderInstructions("Acme/Relay", "main", "/workspace");
+
+        const none = yield* cloudCoderInstructions(null, undefined, "/workspace", [
+          "Acme/Relay",
+          "Acme/Api",
+        ]);
+
+        expect(none).toContain("`Acme/Relay` at `/workspace/acme/relay`");
+        expect(none).toContain("`Acme/Api` at `/workspace/acme/api`");
+
+        for (const line of [
+          AGENT_TOOL.OPEN_PULL_REQUEST,
+          AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE,
+          "never merge or arm auto-merge",
+        ]) {
+          expect(own).toContain(line);
+          expect(none).toContain(line);
+        }
+
+        expect(none).not.toContain("null");
+      }),
+  );
+
+  it.effect(
     "an agent on a Mac whose shell starts above its repositories is told the folder each is in there, and none in the cloud's",
     () =>
       Effect.gen(function* () {
