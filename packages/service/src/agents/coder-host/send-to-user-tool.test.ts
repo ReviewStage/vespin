@@ -24,6 +24,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { origin, originLink } from "@repo/database/schemas/origin";
 import { messages } from "@repo/database/schemas/storage";
 import {
@@ -1687,6 +1688,43 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         );
 
         expect(item.fromMessage?.chatId).toBe("a1a1a1a1");
+      }),
+  );
+
+  it.effect(
+    "an ask in a thread one member started goes to the member whose reply there is the turn's only cause",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const replier = yield* openGithubUser();
+        yield* joinWorkspace(manager.organizationId, replier);
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+        const rootId = "a1a1a1a1";
+        const replyId = "b2b2b2b2";
+        yield* takeChatLine(manager, { member: manager.userId, chatId: rootId, turnId: null });
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeChatLine(manager, { member: replier, chatId: replyId, turnId });
+        yield* Database.use((db) =>
+          db
+            .update(inboxMessage)
+            .set({ threadRoot: rootId })
+            .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, replyId))),
+        );
+
+        const sent = yield* asked(manager, {
+          text: "Which queue?",
+          thread_ts: rootId,
+          ask: QUEUE_ASK,
+        });
+
+        const item = Option.getOrThrow(
+          yield* agentInboxItemOfKey(
+            { userId: manager.userId, agentId: manager.id },
+            String(sent.message_id),
+          ),
+        );
+
+        expect([item.waitsOn?.userId, item.fromMessage?.chatId]).toEqual([replier, replyId]);
       }),
   );
 });
