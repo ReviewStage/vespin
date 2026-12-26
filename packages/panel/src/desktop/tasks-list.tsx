@@ -5,7 +5,7 @@ import {
   pinPositionsForMove,
 } from "@repo/features/pin-order";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { childTaskCounts, NO_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
+import { childTaskCounts } from "@repo/features/task-list-model";
 import {
   TASK_SECTION_ICON_KIND,
   TASK_SECTION_WRITE,
@@ -528,7 +528,6 @@ const TasksPageRow = memo(function TasksPageRow({
   task,
   opened,
   workspaceName,
-  repositoryName,
   waiting,
   properties,
   assigneeHeld,
@@ -544,7 +543,6 @@ const TasksPageRow = memo(function TasksPageRow({
   task: TaskSummary;
   opened: OpenedTask | undefined;
   workspaceName: string;
-  repositoryName: string;
   waiting: number;
   properties: readonly TaskRowCell[];
   assigneeHeld: boolean;
@@ -566,7 +564,6 @@ const TasksPageRow = memo(function TasksPageRow({
       opened={opened}
       workspaceName={workspaceName}
       cells={properties}
-      repositoryName={repositoryName}
       assigneeHeld={assigneeHeld}
       subTasks={
         subTasksTotal === 0 ? undefined : { finished: subTasksFinished, total: subTasksTotal }
@@ -842,11 +839,6 @@ export function TasksList({
   const { region, agents } = tasks;
   const opened = useMemo(() => openedTaskOf({ region, agents }), [region, agents]);
 
-  const repositories = useMemo(
-    () => groups.flatMap((group) => group.tasks.map((task) => ({ repository: task.repository }))),
-    [groups],
-  );
-
   const workspaceName = tasks.workspace?.name ?? "";
 
   const fit = useMemo(
@@ -1008,11 +1000,6 @@ export function TasksList({
                       task={task}
                       opened={opened?.task.id === task.id ? opened : undefined}
                       workspaceName={workspaceName}
-                      repositoryName={
-                        task.repository === null
-                          ? NO_REPOSITORY
-                          : repositoryLabel(task.repository, repositories)
-                      }
                       waiting={waitingOn.get(task.id) ?? 0}
                       properties={properties}
                       assigneeHeld={

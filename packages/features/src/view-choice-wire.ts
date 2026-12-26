@@ -13,7 +13,7 @@ import { taskSectionIconSchema } from "./task-section-wire.js";
 import { TASK_PRIORITY_ORDER, TASK_STATUS, TASK_STATUS_ORDER } from "./task-wire.js";
 import {
   COMPLETED_WINDOW,
-  RETIRED_REPOSITORY_GROUPING,
+  RETIRED_REPOSITORY,
   TASK_MAKER_ORDER,
   TASK_PROPERTY_ORDER,
   TASKS_GROUPING,
@@ -83,7 +83,7 @@ const inboxWhoseSchema = Schema.Union([
 ]);
 
 export const SIDEBAR_TASK_GROUPING = {
-  REPOSITORY: RETIRED_REPOSITORY_GROUPING,
+  REPOSITORY: RETIRED_REPOSITORY,
   NONE: "none",
 } as const;
 
@@ -102,17 +102,19 @@ export const keptTasksFilterSchema = Schema.Struct({
   repository: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
 });
 
+const KEPT_TASK_PROPERTIES = [...TASK_PROPERTY_ORDER, RETIRED_REPOSITORY] as const;
+
 export const keptTasksDisplaySchema = Schema.Struct({
   grouping: Schema.optionalKey(
-    Schema.Literals([...Object.values(TASKS_GROUPING), RETIRED_REPOSITORY_GROUPING]),
+    Schema.Literals([...Object.values(TASKS_GROUPING), RETIRED_REPOSITORY]),
   ),
   order: Schema.optionalKey(Schema.Literals(Object.values(TASKS_ORDER))),
   emptyGroups: Schema.optionalKey(Schema.Boolean),
   completed: Schema.optionalKey(Schema.Literals(Object.values(COMPLETED_WINDOW))),
   pinnedFirst: Schema.optionalKey(Schema.Boolean),
   subTasks: Schema.optionalKey(Schema.Boolean),
-  properties: Schema.optionalKey(Schema.Array(Schema.Literals(TASK_PROPERTY_ORDER))),
-  offered: Schema.optionalKey(Schema.Array(Schema.Literals(TASK_PROPERTY_ORDER))),
+  properties: Schema.optionalKey(Schema.Array(Schema.Literals(KEPT_TASK_PROPERTIES))),
+  offered: Schema.optionalKey(Schema.Array(Schema.Literals(KEPT_TASK_PROPERTIES))),
 });
 
 export const tasksListFoldsSchema = Schema.Struct({
