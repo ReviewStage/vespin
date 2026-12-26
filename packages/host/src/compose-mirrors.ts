@@ -105,6 +105,8 @@ const CODE_ATTRIBUTE = {
 
 const WORKTREE_FOLDER = "repository";
 
+const WORKSPACE_FOLDER = "workspace";
+
 const CHANNEL = 0;
 
 const TUNNEL_ENDING = {
@@ -144,6 +146,7 @@ const decoder = new TextDecoder();
 
 interface MirroredAgent {
   readonly repository: string | null;
+  readonly cwd?: string | undefined;
   readonly archivedAt?: number | undefined;
   readonly sandboxOpen?: boolean | undefined;
   readonly machine?: string | undefined;
@@ -224,6 +227,7 @@ function tunnelAddress(socketOrigin: string, agentId: string): string {
   const query = new URLSearchParams({
     [SANDBOX_TUNNEL.QUERY.AGENT]: agentId,
     [SANDBOX_TUNNEL.QUERY.KIND]: TUNNEL_KIND.MIRROR,
+    [SANDBOX_TUNNEL.QUERY.WORKSPACE]: SANDBOX_TUNNEL.WORKSPACE,
   });
 
   return `${socketOrigin}${SANDBOX_TUNNEL.PATH}?${query}`;
@@ -342,10 +346,39 @@ export function composeMirrors(
     };
 
     const folderOf = (agentId: string) => path.join(platform.folder, agentId);
-    const worktreeOf = (agentId: string) => path.join(folderOf(agentId), WORKTREE_FOLDER);
+    const workspaceOf = (agentId: string) => path.join(folderOf(agentId), WORKSPACE_FOLDER);
 
-    const worktreeStands = (agentId: string) =>
-      Effect.orElseSucceed(fileSystem.exists(path.join(worktreeOf(agentId), ".git")), () => false);
+    const worktreeOf = (agentId: string, repository?: string) =>
+      repository === undefined
+        ? path.join(folderOf(agentId), WORKTREE_FOLDER)
+        : path.join(workspaceOf(agentId), repository.toLowerCase());
+
+    const worktreeStands = (worktree: string) =>
+      Effect.orElseSucceed(fileSystem.exists(path.join(worktree, ".git")), () => false);
+
+    const folderStanding = (agentId: string) =>
+      Effect.gen(function* () {
+        if (yield* worktreeStands(worktreeOf(agentId))) return worktreeOf(agentId);
+        const workspace = workspaceOf(agentId);
+
+        return (yield* Effect.orElseSucceed(fileSystem.exists(workspace), () => false))
+          ? workspace
+          : undefined;
+      });
+
+    const foldersIn = (folder: string) =>
+      Effect.map(
+        Effect.orElseSucceed(fileSystem.readDirectory(folder), () => []),
+        (names) => names.map((name) => path.join(folder, name)),
+      );
+
+    const worktreesOf = (agentId: string) =>
+      Effect.map(
+        Effect.flatMap(foldersIn(workspaceOf(agentId)), (owners) =>
+          Effect.forEach(owners, foldersIn),
+        ),
+        (beside) => [worktreeOf(agentId), ...beside.flat()],
+      );
 
     const told = Effect.sync(() => {
       const standings: Record<string, MirrorStanding> = {};
@@ -403,15 +436,15 @@ export function composeMirrors(
         });
       });
 
-    const made = (agentId: string, mirror: Mirror, base: string) =>
+    const made = (agentId: string, mirror: Mirror, base: string, named?: string) =>
       Effect.gen(function* () {
-        const worktree = worktreeOf(agentId);
+        const worktree = worktreeOf(agentId, named);
 
-        if (yield* worktreeStands(agentId)) return worktree;
-        const prefetched = yield* Deferred.await(mirror.prefetched);
+        if (yield* worktreeStands(worktree)) return worktree;
+        const prefetched = named === undefined && (yield* Deferred.await(mirror.prefetched));
 
         const making = Effect.gen(function* () {
-          const repository = agentListed(agentId)?.repository;
+          const repository = named ?? agentListed(agentId)?.repository;
 
           if (repository === undefined || repository === null) {
             return yield* Effect.fail(
@@ -436,11 +469,11 @@ export function composeMirrors(
     const matched = (
       agentId: string,
       socket: TerminalSocket,
-      files: Extract<MirrorFrame, { readonly type: "manifest" }>["files"],
+      { files, repository }: Extract<MirrorFrame, { readonly type: "manifest" }>,
     ) =>
       matching.withPermit(
         Effect.gen(function* () {
-          const worktree = worktreeOf(agentId);
+          const worktree = worktreeOf(agentId, repository);
 
           const listing = yield* stepped(
             agentId,
@@ -464,39 +497,79 @@ export function composeMirrors(
 
               for (let at = 0; at < asked.length; at += MIRROR_BOUNDS.REQUEST_PATHS) {
                 const paths = asked.slice(at, at + MIRROR_BOUNDS.REQUEST_PATHS);
-                yield* socket.send({ text: requestFrame({ type: MIRROR_FRAME.REQUEST, paths }) });
+                yield* socket.send({
+                  text: requestFrame({
+                    type: MIRROR_FRAME.REQUEST,
+                    ...(repository !== undefined && { repository }),
+                    paths,
+                  }),
+                });
               }
             }),
           );
         }),
       );
 
+    const ready = (mirror: Mirror, folder: string) =>
+      Effect.gen(function* () {
+        mirror.stands = true;
+        yield* Deferred.succeed(mirror.made, folder);
+        yield* told;
+        yield* heard(mirror);
+      });
+
     const applied = (
       agentId: string,
       mirror: Mirror,
       socket: TerminalSocket,
+      repositories: Map<string, MirrorDropped | undefined>,
       message: MirrorFrame,
     ) =>
       Effect.gen(function* () {
+        if (message.type === MIRROR_FRAME.WORKSPACE) {
+          const outcomes = [...repositories.values()];
+          const [dropped] = outcomes;
+
+          if (dropped !== undefined && !outcomes.includes(undefined)) {
+            return yield* Effect.fail(dropped);
+          }
+
+          const workspace = workspaceOf(agentId);
+          yield* fileSystem.makeDirectory(workspace, { recursive: true });
+
+          return yield* ready(mirror, workspace);
+        }
+
+        const { repository } = message;
+
+        if (repository !== undefined && repositories.get(repository) !== undefined) return;
+
         switch (message.type) {
           case MIRROR_FRAME.HEADER: {
-            const folder = yield* made(agentId, mirror, message.base);
-            mirror.stands = true;
-            yield* Deferred.succeed(mirror.made, folder);
-            yield* told;
-            yield* heard(mirror);
+            if (repository === undefined) {
+              return yield* ready(mirror, yield* made(agentId, mirror, message.base));
+            }
 
-            return;
+            repositories.set(repository, undefined);
+
+            return yield* made(agentId, mirror, message.base, repository).pipe(
+              Effect.asVoid,
+              Effect.catchTag("MirrorDropped", (dropped) => {
+                repositories.set(repository, dropped);
+
+                return counted(agentId, mirror, dropped);
+              }),
+            );
           }
 
           case MIRROR_FRAME.MANIFEST:
-            return yield* matched(agentId, socket, message.files);
+            return yield* matched(agentId, socket, message);
           case MIRROR_FRAME.FILE:
-            yield* mirrorWritten(worktreeOf(agentId), message);
+            yield* mirrorWritten(worktreeOf(agentId, repository), message);
 
             return;
           case MIRROR_FRAME.DELETE:
-            yield* mirrorDeleted(worktreeOf(agentId), message.path);
+            yield* mirrorDeleted(worktreeOf(agentId, repository), message.path);
 
             return;
           case MIRROR_FRAME.SKIPPED:
@@ -550,6 +623,7 @@ export function composeMirrors(
 
           yield* Effect.addFinalizer(headerEnded);
           let inStep = false;
+          const repositories = new Map<string, MirrorDropped | undefined>();
           let closeCode: number | undefined;
           yield* Stream.runForEach(socket.arrivals, (arrival) => {
             if ("close" in arrival) {
@@ -562,13 +636,15 @@ export function composeMirrors(
 
             if (message === undefined) return Effect.void;
 
-            const heardFirst =
-              message.type === MIRROR_FRAME.HEADER ? headerEnded(Exit.void) : Effect.void;
+            const opens =
+              message.type === MIRROR_FRAME.HEADER || message.type === MIRROR_FRAME.WORKSPACE;
+
+            const heardFirst = opens ? headerEnded(Exit.void) : Effect.void;
 
             return Effect.andThen(
-              Effect.andThen(heardFirst, applied(agentId, mirror, socket, message)),
+              Effect.andThen(heardFirst, applied(agentId, mirror, socket, repositories, message)),
               Effect.sync(() => {
-                if (message.type === MIRROR_FRAME.HEADER) inStep = true;
+                if (opens) inStep = true;
               }),
             );
           });
@@ -631,8 +707,12 @@ export function composeMirrors(
 
         if (mirror !== undefined) yield* Deferred.fail(mirror.made, new MirrorGone());
         yield* told;
-        yield* matcher.forget(worktreeOf(agentId));
-        yield* ran(platform.removeScript(worktreeOf(agentId)), SCRIPT_WITHIN.LIST);
+
+        for (const worktree of yield* worktreesOf(agentId)) {
+          yield* matcher.forget(worktree);
+          yield* ran(platform.removeScript(worktree), SCRIPT_WITHIN.LIST);
+        }
+
         yield* Effect.ignore(
           fileSystem.remove(folderOf(agentId), { recursive: true, force: true }),
         );
@@ -640,11 +720,15 @@ export function composeMirrors(
 
     const prefetched = (agentId: string, mirror: Mirror) =>
       Effect.gen(function* () {
-        const repository = agentListed(agentId)?.repository;
+        const agent = agentListed(agentId);
+        const repository = agent?.repository;
 
         if (repository === undefined || repository === null) return false;
+        const ownFolder = `/${repository.toLowerCase()}`;
 
-        if (yield* worktreeStands(agentId)) return false;
+        if (agent?.cwd !== undefined && !agent.cwd.endsWith(ownFolder)) return false;
+
+        if (yield* worktreeStands(worktreeOf(agentId))) return false;
         const script = platform.prefetchScript({ repository, worktree: worktreeOf(agentId) });
 
         const prefetch = stepped(
@@ -721,7 +805,8 @@ export function composeMirrors(
           if (standing?.trying === true) return standing;
           const made = yield* Deferred.make<string, MirrorGone>();
           const prefetchEnded = yield* Deferred.make<boolean>();
-          const stands = yield* worktreeStands(agentId);
+          const folder = yield* folderStanding(agentId);
+          const stands = folder !== undefined;
 
           const mirror: Mirror = standing ?? {
             made,
@@ -743,7 +828,7 @@ export function composeMirrors(
           mirror.stands = stands;
           mirrors.set(agentId, mirror);
 
-          if (mirror.stands) yield* Deferred.succeed(mirror.made, worktreeOf(agentId));
+          if (folder !== undefined) yield* Deferred.succeed(mirror.made, folder);
           else yield* told;
           const keeping = kept(agentId, mirror);
 

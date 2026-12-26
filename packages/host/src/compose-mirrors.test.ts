@@ -287,3 +287,90 @@ it.effect("a reset ends a mirror still starting", () =>
     expect(mirror.isOpen()).toBe(false);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "a workspace's mirror makes a worktree per repository, and leaves out one it cannot",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const folder = yield* fileSystem.makeTempDirectoryScoped();
+      const agentId = randomUUID();
+      const base = "a".repeat(40);
+      const written = yield* Deferred.make<void>();
+      const counted: string[] = [];
+      const file = { path: "readme.md", mode: "100644", bytes: Buffer.from("hello") } as const;
+
+      const outside = {
+        type: TUNNEL_FRAME.DATA,
+        channel: 0,
+        data: Buffer.from(
+          JSON.stringify({ type: MIRROR_FRAME.HEADER, base, repository: "../.." }),
+        ).toString("base64"),
+      };
+
+      const mirrors = yield* composeMirrors({
+        kernel: {
+          hostedServiceBaseUrl: "https://app.test",
+          emit: () => undefined,
+          runMode: { sendsNetwork: true },
+        },
+        account: { credential: fixedBearer("token-fixture") },
+        openSocket: () =>
+          Effect.succeed({
+            socket: {
+              arrivals: Stream.concat(
+                Stream.make(
+                  { text: JSON.stringify(outside) },
+                  {
+                    text: frameText({
+                      type: MIRROR_FRAME.HEADER,
+                      base,
+                      repository: "acme/private",
+                    }),
+                  },
+                  { text: frameText({ type: MIRROR_FRAME.HEADER, base, repository: "acme/api" }) },
+                  { text: frameText({ type: MIRROR_FRAME.WORKSPACE }) },
+                  {
+                    text: frameText({
+                      type: MIRROR_FRAME.FILE,
+                      repository: "acme/private",
+                      ...file,
+                    }),
+                  },
+                  { text: frameText({ type: MIRROR_FRAME.FILE, repository: "acme/api", ...file }) },
+                ),
+                Stream.fromEffectDrain(
+                  Effect.andThen(Deferred.succeed(written, undefined), Effect.never),
+                ),
+              ),
+              send: () => Effect.void,
+            },
+          }),
+        platform: {
+          folder,
+          prefetchScript: SCRIPT_FAILS,
+          worktreeScript: ({ repository, worktree }) =>
+            repository === "acme/api" ? `mkdir -p '${worktree}/.git'` : "exit 1",
+          listScript: SCRIPT_FAILS,
+          removeScript: SCRIPT_FAILS,
+        },
+        agentListed: () => ({ repository: null, cwd: "/workspace" }),
+        listDrawn: () => true,
+        listings: Effect.succeed(Stream.never),
+        recordProductEvent: (name) => void counted.push(name),
+      });
+
+      const answer = yield* mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId });
+      yield* Deferred.await(written);
+
+      const workspace = path.join(folder, agentId, "workspace");
+      expect(answer).toEqual({ folder: workspace });
+      expect(yield* fileSystem.readDirectory(workspace)).toEqual(["acme"]);
+      expect(yield* fileSystem.readDirectory(path.join(workspace, "acme"))).toEqual(["api"]);
+      expect(yield* fileSystem.readFileString(path.join(workspace, "acme/api/readme.md"))).toBe(
+        "hello",
+      );
+      expect(counted).toEqual([PRODUCT_EVENT.MIRROR_FAIL, PRODUCT_EVENT.MIRROR_READY]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
