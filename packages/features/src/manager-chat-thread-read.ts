@@ -147,7 +147,11 @@ export function withHeldReplies<Read extends ThreadRead>(
   const fresh = held.messages.filter((message) => message.seq > newest);
 
   if (fresh.length === 0) return kept;
-  const joins = held.before === undefined || fresh.length < held.messages.length;
+  const last = kept.messages.find((message) => message.settlesAsk !== true)?.id;
+
+  const joins =
+    held.before === undefined ||
+    (last !== undefined && held.messages.some((message) => message.id === last));
 
   return {
     ...kept,

@@ -2,6 +2,7 @@ import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   anchoredThreadRead,
+  HELD_GAP,
   heldThreadRead,
   type ThreadRead,
   threadGapsOf,
@@ -288,6 +289,13 @@ describe("a Manager chat's thread read on its own", () => {
     const overlapping = { ...stored, messages: replies(98, 85, ROOT) };
 
     expect(withHeldReplies(overlapping, thread).gaps, "the copies meet").toBeUndefined();
+
+    const pinned = { ...thread, messages: [...thread.messages, said(88, ROOT)] };
+
+    expect(
+      withHeldReplies(stored, pinned).gaps,
+      "an old pinned reply both hold does not join them",
+    ).toEqual([{ above: HELD_GAP, below: 90 }]);
 
     const live = drawn({ ...stored, messages: replies(99, 85, ROOT) }, standing);
     expectStill(joined, live);
