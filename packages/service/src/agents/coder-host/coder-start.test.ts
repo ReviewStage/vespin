@@ -830,7 +830,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a cloud agent works in its repository's folder where the workspace has that one alone, and in the folder holding them all where it has more",
+    "an agent in the cloud or in a VM on a Mac works in its repository's folder where the workspace has that one alone, and in the folder holding them all where it has more",
     () =>
       Effect.gen(function* () {
         const installation: InstallationFixture = {
@@ -849,18 +849,36 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const cwdIn = (userId: string, organizationId: string) =>
           Effect.gen(function* () {
             const { agentSessions } = fakeAgentSessions();
+            const studio = randomUUID();
+            yield* registerDevice(userId, {
+              id: studio,
+              name: "Studio",
+              ...DEVICE_LAYOUT,
+              capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+            });
             const ask = yield* promptAsk(userId, organizationId);
-            const started = yield* startAgent(agentSessions, userId, ask);
+            const inCloud = yield* startAgent(agentSessions, userId, ask);
 
-            return Option.getOrThrow(yield* readAgent(userId, started.agent.id)).cwd;
+            const onMac = yield* startAgent(agentSessions, userId, {
+              ...ask,
+              idempotencyKey: randomUUID(),
+              runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+            });
+
+            return yield* Effect.forEach([inCloud, onMac], ({ agent }) =>
+              Effect.map(readAgent(userId, agent.id), (read) => Option.getOrThrow(read).cwd),
+            );
           }).pipe(
             Effect.provide(
               Layer.merge(githubReaching([...INSTALLATIONS, installation]).layer, catalog),
             ),
           );
 
-        expect(yield* cwdIn(one.owner, one.workspaceId)).toBe("/workspace/acme/relay");
-        expect(yield* cwdIn(owner, workspaceId)).toBe("/workspace");
+        expect(yield* cwdIn(one.owner, one.workspaceId)).toEqual([
+          "/workspace/acme/relay",
+          "/workspace/acme/relay",
+        ]);
+        expect(yield* cwdIn(owner, workspaceId)).toEqual(["/workspace", "/workspace"]);
       }),
   );
 

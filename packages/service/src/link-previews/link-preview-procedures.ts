@@ -89,7 +89,7 @@ export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
       const owner =
         route === undefined
           ? undefined
-          : yield* Effect.option(askedIntegrationOwner(context.userId, input.workspaceId));
+          : yield* Effect.option(askedIntegrationOwner(context.db, input.workspaceId));
 
       if (route !== undefined && owner !== undefined && Option.isSome(owner)) {
         const own = yield* withinDeadline(

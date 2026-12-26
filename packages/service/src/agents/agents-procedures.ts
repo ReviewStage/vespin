@@ -101,6 +101,7 @@ import {
 } from "./agent-lifecycle.js";
 import { reachedAgentById } from "./agent-reach.js";
 import { withRecordedSandbox } from "./agent-sandbox-open.js";
+import { resetAgentSandboxById } from "./agent-sandbox-reset.js";
 import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./asked-pull-request.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
@@ -908,6 +909,11 @@ const sandboxResumeProcedure = (deps: AgentsProcedureDeps) =>
     return { sandbox: yield* inSandbox(deps, resumedAgentSandbox(context.userId, input.id)) };
   });
 
+const sandboxResetProcedure = (deps: AgentsProcedureDeps) =>
+  deps.signedIn.sandboxReset.effect(function* ({ input, context }) {
+    return { agent: yield* resetAgentSandboxById(deps.writer, context.userId, input.id) };
+  });
+
 const terminalsProcedure = (deps: AgentsProcedureDeps) =>
   deps.signedIn.terminals.effect(function* ({ input, context }) {
     const sessionId = yield* reachedSession(context.userId, input.id);
@@ -1086,6 +1092,7 @@ export function agentsProcedures(
     workspaceTools: workspaceToolsProcedure(deps),
     setDefaultMachine: setDefaultMachineProcedure(deps),
     sandboxResume: sandboxResumeProcedure(deps),
+    sandboxReset: sandboxResetProcedure(deps),
     terminals: terminalsProcedure(deps),
     openTerminal: openTerminalProcedure(deps),
     renameTerminal: renameTerminalProcedure(deps),

@@ -57,7 +57,7 @@ import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
-import { INVITATION_STATUS, VISIBILITY } from "../storage-vocabulary.js";
+import { INVITATION_STATUS } from "../storage-vocabulary.js";
 import { PRIMARY_REPOSITORY, primaryRepositoryOf } from "./primary-repository.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
@@ -721,7 +721,7 @@ const UNDER_CHIEF_OF_STAFF = exists(
     ),
 );
 
-export const TASK_IS_PRIVATE = sql<boolean>`(case when ${task.managerAgentId} is null then ${task.visibility} <> ${VISIBILITY.PUBLIC} when ${everyoneOpens(task.managerAgentId)} then false else not ${UNDER_CHIEF_OF_STAFF} end)`;
+export const TASK_IS_PRIVATE = sql<boolean>`(case when ${task.managerAgentId} is null or ${everyoneOpens(task.managerAgentId)} then false else not ${UNDER_CHIEF_OF_STAFF} end)`;
 
 export function taskReadableBy(userId: string | SQLWrapper): SQL {
   return sql`(not ${TASK_IS_PRIVATE} or ${memberOfManager(userId, task.managerAgentId)})`;
@@ -755,11 +755,9 @@ export const MANAGER_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} and $
 
 export const AGENT_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} or ${AGENT_TASK_IS_PRIVATE})`;
 
-const MANAGER_OR_NO_ONE = sql`coalesce(${task.managerAgentId}, ${task.id})`;
-
 export const TASK_PRIVATE_MANAGER_ID = sql<
   string | null
->`(case when ${TASK_IS_PRIVATE} then ${MANAGER_OR_NO_ONE} end)`;
+>`(case when ${TASK_IS_PRIVATE} then ${task.managerAgentId} end)`;
 
 const AGENT_TASK_PRIVATE_MANAGER_ID = queryBuilder
   .select({ managerId: TASK_PRIVATE_MANAGER_ID })

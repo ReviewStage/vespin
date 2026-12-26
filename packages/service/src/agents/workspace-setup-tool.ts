@@ -415,7 +415,7 @@ const variableCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
 });
 
 const serverCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
-  const { servers } = yield* listCustomMcpServersAnswer(undefined, reach.db.userId);
+  const { servers } = yield* listCustomMcpServersAnswer(undefined, reach.db);
 
   if (!servers.some((each) => each.name === id)) return yield* Effect.fail(NOT_FOUND);
 
@@ -430,7 +430,7 @@ const serverCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
 });
 
 const clientCard = Effect.fnUntraced(function* (reach: Reach, id: string, serverUrl: string) {
-  const { clients } = yield* mcpClientsRead(reach.db.userId, serverUrl);
+  const { clients } = yield* mcpClientsRead(reach.db, serverUrl);
   const client = clients.find((each) => each.clientId === id);
 
   if (client === undefined) return yield* Effect.fail(NOT_FOUND);
@@ -510,11 +510,15 @@ function listed(
     case S.ENVIRONMENT:
       return listWorkspaceEnvironment(undefined, db, workspaceId);
     case S.MCP_SERVERS:
-      return Effect.map(listCustomMcpServersAnswer(undefined, userId), ({ servers }) => ({
-        servers: servers.map(({ url: _url, ...server }) => server),
-      }));
+      return Effect.gen(function* () {
+        const { servers } = yield* listCustomMcpServersAnswer(undefined, yield* memberDb(userId));
+
+        return { servers: servers.map(({ url: _url, ...server }) => server) };
+      });
     case S.MCP_CLIENTS:
-      return Effect.flatMap(serverUrl, (url) => mcpClientsRead(userId, url));
+      return Effect.gen(function* () {
+        return yield* mcpClientsRead(yield* memberDb(userId), yield* serverUrl);
+      });
     case S.REPOSITORIES:
       return Effect.all({
         repositories: listWorkspaceRepositories(db, workspaceId),

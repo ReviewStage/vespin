@@ -82,6 +82,8 @@ export const DELETE_FAILED = "The agent could not be deleted. Try again.";
 
 export const CLEAR_FAILED = "A new session could not be started. Try again once the agent is idle.";
 
+export const SANDBOX_RESET_FAILED = "The sandbox could not be reset. Try again.";
+
 export const STOP_NOTHING_YET = "There's nothing to stop yet. Try again once the agent is working.";
 
 export interface RefusedCall {

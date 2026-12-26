@@ -241,15 +241,6 @@
     "commentThreadWritten"
   ],
   "packages/database/src/models/conversation-usage.ts": ["conversationUsageOf"],
-  "packages/database/src/models/custom-mcp-server-store.ts": [
-    "beginCustomMcpSignIn",
-    "listConnectedCustomMcpServers",
-    "listCustomMcpServers",
-    "readConnectedCustomMcpServer",
-    "readCustomMcpServer",
-    "removeCustomMcpServer",
-    "renameCustomMcpServer"
-  ],
   "packages/database/src/models/description-attachments.ts": [
     "readDescriptionAttachment",
     "readServedDescriptionAttachment"
@@ -304,21 +295,7 @@
   ],
   "packages/database/src/models/inbox-message-reach.ts": ["inboxMessageReachableBy"],
   "packages/database/src/models/inbox-message-versions.ts": ["readInboxMessageVersions"],
-  "packages/database/src/models/installed-skill-store.ts": [
-    "installSkill",
-    "listInstalledSkills",
-    "manageableBy",
-    "offeredIn",
-    "readInstalledSkill",
-    "removeInstalledSkill",
-    "sessionInstalledSkills",
-    "updateInstalledSkill"
-  ],
-  "packages/database/src/models/integration-installation-store.ts": [
-    "markIntegrationInstallationDeleted",
-    "openIntegrationInstallIntent",
-    "workspaceIntegrationInstallations"
-  ],
+  "packages/database/src/models/installed-skill-store.ts": ["manageableBy", "offeredIn"],
   "packages/database/src/models/later-items.ts": [
     "completeLaterItem",
     "listLaterItems",
@@ -421,7 +398,6 @@
     "turnsNamed"
   ],
   "packages/database/src/models/native-call-keys.ts": ["nativeCallKeyOf"],
-  "packages/database/src/models/oauth-grants.ts": ["listOAuthGrants", "revokeOAuthClient"],
   "packages/database/src/models/origins.ts": [
     "agentRowWorksFor",
     "agentWorksFor",
@@ -482,20 +458,12 @@
     "withdrawWaitingSandboxRequests"
   ],
   "packages/database/src/models/sent-messages.ts": ["listSentMessages"],
-  "packages/database/src/models/slack-config-token-store.ts": [
-    "lockSlackConfigToken",
-    "removeSlackConfigToken",
-    "slackConfigTokenOf"
-  ],
   "packages/database/src/models/slack-installation-store.ts": [
     "claimSlackThreadTurn",
     "currentSlackThread",
-    "deleteSlackInstallation",
-    "heldSlackMemberToken",
     "lockSlackMemberAs",
     "openSlackBot",
     "recordSlackMemberLookup",
-    "removeSlackMemberToken",
     "slackAgentThreadAt",
     "slackBotHeld",
     "slackChatMessagesAt",
@@ -505,20 +473,15 @@
     "slackMemberByEmail",
     "slackMemberLookup",
     "slackMemberOf",
-    "slackMemberTokenSaved",
     "slackMessagePostedAs",
     "slackPostOfChatMessage",
     "slackStartRepository",
     "slackThreadOfChatRoot",
     "slackUnresolvedConnections",
-    "workspaceSlackInstallation",
-    "writeSlackNotifications"
+    "workspaceSlackInstallation"
   ],
   "packages/database/src/models/slack-manager-app-store.ts": [
     "slackManagerAppByAgentId",
-    "slackManagerAppOfAgent",
-    "slackManagerAppStandings",
-    "slackManagerOfBotUser",
     "uninstallSlackManagerApp"
   ],
   "packages/database/src/models/task-block-store.ts": ["taskBlockIdsFor", "taskBlockedFor"],

@@ -266,9 +266,8 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
       agentId: null,
       at: now,
     });
-    yield* addCustomMcpServer({
+    yield* addCustomMcpServer(yield* memberDb(userId), {
       id: randomUUID(),
-      userId,
       name: `${mark}-server`,
       url: `https://${mark}.test/mcp`,
       auth: CUSTOM_MCP_AUTH.NONE,

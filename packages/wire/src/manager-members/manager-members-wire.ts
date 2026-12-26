@@ -18,6 +18,7 @@ export const managerMembersAnswerSchema = EffectSchema.Struct({
   members: EffectSchema.Array(
     EffectSchema.Struct({ userId: EffectSchema.String, owner: EffectSchema.Boolean }),
   ),
+  taskCount: EffectSchema.Int,
 });
 
 export type ManagerMembersAnswer = typeof managerMembersAnswerSchema.Type;

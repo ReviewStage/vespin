@@ -6436,7 +6436,11 @@ function membersMoved(
   const members = move(held);
   managerPeople.set(agentId, members);
 
-  return { agentId, members };
+  const taskCount = [...OWN_TASKS, ...LISTED_TASKS].filter(
+    (task) => task.manager?.agentId === agentId,
+  ).length;
+
+  return { agentId, members, taskCount };
 }
 
 const serversOfManager = new Map<string, readonly string[]>([
@@ -7350,6 +7354,13 @@ const ANSWERS: StagedAnswers = {
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     return { agent: { ...held, status: AGENT_STATUS.STARTING } };
+  },
+  [ACT_KIND.AGENTS_RESET_SANDBOX]: ({ agentId }) => {
+    const held = stagedAgent(agentId);
+
+    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    return { agent: held };
   },
   [ACT_KIND.AGENTS_CREATE_MANAGER]: ({ name, model, effort }) => ({
     agent: {

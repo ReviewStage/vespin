@@ -1,12 +1,13 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
 import { spendIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
 import {
   linkSlackInstallation,
   lockSlackMemberAs,
+  reachedSlackInstallation,
   saveSlackBotToken,
   saveSlackMemberToken,
-  workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
@@ -317,7 +318,9 @@ const memberGrantedLanding = Effect.fn("web/slackMemberGrantedLanding")(function
     SLACK_CALL_AUTH.client(settings.clientId, settings.clientSecret),
   );
 
-  const installation = yield* hostedStoreOrUnavailable(workspaceSlackInstallation(organizationId));
+  const installation = yield* hostedStoreOrUnavailable(
+    reachedSlackInstallation(yield* memberDb(userId), organizationId),
+  );
 
   if (
     Option.isNone(installation) ||

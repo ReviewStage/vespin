@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   linkSlackInstallation,
   slackMemberLookup,
@@ -392,14 +393,14 @@ it.layer(getTestDB())("Add to Slack", (it) => {
           yield* group.returned({ code: MEMBER_CODE, state: otherBrowser }, owner),
           landed(INTEGRATION_LANDING_STATUS.EXPIRED),
         );
-        assert.equal(yield* slackMemberTokenSaved(workspaceId, member), false);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(member), workspaceId), false);
 
         assert.equal(
           yield* group.returned({ code: MEMBER_CODE, state: begun.state ?? "" }, member),
           landed(INTEGRATION_LANDING_STATUS.CONNECTED),
         );
-        assert.equal(yield* slackMemberTokenSaved(workspaceId, member), true);
-        assert.equal(yield* slackMemberTokenSaved(workspaceId, owner), false);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(member), workspaceId), true);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(owner), workspaceId), false);
         assert.deepEqual(
           Option.map(yield* slackMemberLookup(workspaceId, member), (found) => found.slackUserId),
           Option.some("U0MEMBER"),
@@ -407,7 +408,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
         assert.equal(Option.isSome(yield* workspaceSlackInstallation(workspaceId)), true);
 
         assert.deepEqual((yield* group.disconnect(member, workspaceId)).body, { connected: false });
-        assert.equal(yield* slackMemberTokenSaved(workspaceId, member), false);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(member), workspaceId), false);
         assert.ok(
           group.slack.heard.some(({ method }) => method === "auth.revoke"),
           "the member's token is revoked in Slack too",

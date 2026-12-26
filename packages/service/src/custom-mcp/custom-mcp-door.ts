@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type ConnectedCustomMcpServer,
   expireCustomMcpServer,
@@ -52,7 +53,7 @@ export function customServerTools(
   userId: string,
   name: string,
 ): Effect.Effect<readonly McpToolSchema[], never, DatabaseServices> {
-  return readConnectedCustomMcpServer(userId, name).pipe(
+  return Effect.flatMap(memberDb(userId), (db) => readConnectedCustomMcpServer(db, name)).pipe(
     Effect.map((row) =>
       row === undefined ? [] : Option.getOrElse(decodeTools(row.tools), () => []),
     ),
@@ -152,7 +153,7 @@ const signedCall = Effect.fn("web/customMcpSignedCall")(function* (
     first.success.failure.reason === MCP_TOOLS_FAILURE.REFUSED;
 
   if (!refusedGrant) return first;
-  const current = yield* readConnectedCustomMcpServer(row.userId, row.name);
+  const current = yield* readConnectedCustomMcpServer(yield* memberDb(row.userId), row.name);
 
   return current === undefined
     ? Result.fail(SIGN_IN_AGAIN(row.name))
@@ -166,7 +167,7 @@ export function callCustomServerTool(
   input: WireRecord,
 ): Effect.Effect<Result.Result<WireRecord, string>, never, DatabaseServices | HostedEnvironment> {
   return Effect.gen(function* () {
-    const row = yield* readConnectedCustomMcpServer(userId, name);
+    const row = yield* readConnectedCustomMcpServer(yield* memberDb(userId), name);
 
     if (row === undefined)
       return Result.fail(`Connection "${name}" is not available to this agent.`);

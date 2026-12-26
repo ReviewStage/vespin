@@ -1,13 +1,11 @@
 import {
   Button,
-  Divider,
   HStack,
   Image,
   Menu,
   ProgressView,
   Rectangle,
   Spacer,
-  Toggle,
   VStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -71,7 +69,6 @@ import type { BareMentionOffer, FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import type { NativeBareHighlight } from "./pill-field-native.js";
 import { replayPrivate } from "./replay-private.js";
-import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { useColors } from "./tokens/colors.js";
 import { COMPOSER_SIZE, MARK_SIZE, PRESS_SIZE, ROUND_EDGE, SPACE } from "./tokens/space.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
@@ -195,8 +192,6 @@ export type ComposerMenu = {
     readonly symbol: Glyph;
     readonly onPress: () => void;
   }[];
-  readonly submenus?: readonly BarMenu[] | undefined;
-  readonly switches?: BarMenu["choices"] | undefined;
 };
 
 export interface ComposerPills {
@@ -689,37 +684,6 @@ function SendButton({
   );
 }
 
-function AddMenuItems({ menu }: { readonly menu: ComposerMenu }) {
-  const submenus = menu.submenus ?? [];
-  const switches = menu.switches ?? [];
-
-  return (
-    <>
-      {menu.actions.map((action) => (
-        <Button
-          key={action.label}
-          {...actContent(action.label, action.symbol)}
-          onPress={action.onPress}
-        />
-      ))}
-      {menu.actions.length === 0 || (submenus.length === 0 && switches.length === 0) ? null : (
-        <Divider />
-      )}
-      {submenus.map((submenu) => (
-        <BarMenuButton key={submenu.label} menu={submenu} />
-      ))}
-      {switches.map((each) => (
-        <Toggle
-          key={each.label}
-          label={each.label}
-          isOn={each.on}
-          onIsOnChange={() => each.onPress()}
-        />
-      ))}
-    </>
-  );
-}
-
 function AddMenu({ menu, testId }: { readonly menu: ComposerMenu; readonly testId: string }) {
   const colors = useColors();
   const addSize = useScaledSize(MARK_SIZE.ACTION_GLYPH);
@@ -736,7 +700,13 @@ function AddMenu({ menu, testId }: { readonly menu: ComposerMenu; readonly testI
       }
       modifiers={[accessibilityLabel(ADD_LABEL), accessibilityIdentifier(testId)]}
     >
-      <AddMenuItems menu={menu} />
+      {menu.actions.map((action) => (
+        <Button
+          key={action.label}
+          {...actContent(action.label, action.symbol)}
+          onPress={action.onPress}
+        />
+      ))}
     </Menu>
   );
 }

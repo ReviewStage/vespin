@@ -465,7 +465,6 @@ function DeckThreadCard({
                 id={id}
                 item={item}
                 answer={answer}
-                agentName={thread.agentName}
                 place={{
                   workspaceId: thread.workspaceId,
                   taskId: task?.id,
@@ -474,7 +473,6 @@ function DeckThreadCard({
                 doors={thread.askDoors}
                 askInThread
                 inColumn
-                allowNewThread={false}
                 sendable={sending.kind === CATCH_UP_SEND.SENDS}
                 onSend={sendFromComposer}
                 onFocusChange={setComposerFocused}

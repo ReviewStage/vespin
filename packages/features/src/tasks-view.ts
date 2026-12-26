@@ -682,17 +682,6 @@ export const tasksPersonPageParamsSchema = EffectSchema.Struct({
   personId: EffectSchema.NonEmptyString,
 });
 
-export const tasksPersonPageAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    counts: EffectSchema.Struct({
-      assigned: EffectSchema.Finite,
-      created: EffectSchema.Finite,
-      agents: EffectSchema.Finite,
-    }),
-  }),
-  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
-]);
-
 export const tasksRevisionsParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   before: EffectSchema.optionalKey(descriptionRevisionSeqSchema),

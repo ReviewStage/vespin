@@ -4,8 +4,10 @@ import { and, asc, desc, eq, isNotNull, isNull, lte, ne, notExists, sql } from "
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
@@ -136,27 +138,38 @@ const upsertInstallation = SqlSchema.findOne({
     ),
 });
 
+const INSTALLATION_COLUMNS = {
+  teamId: slackInstallation.teamId,
+  teamName: slackInstallation.teamName,
+};
+
 const findInstallation = findRowOption({
   Request: Schema.String,
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .select({ teamId: slackInstallation.teamId, teamName: slackInstallation.teamName })
+        .select(INSTALLATION_COLUMNS)
         .from(slackInstallation)
         .where(eq(slackInstallation.organizationId, organizationId)),
     ),
 });
 
-const deleteInstallation = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: TxidRowSchema,
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .delete(slackInstallation)
-        .where(eq(slackInstallation.organizationId, organizationId))
-        .returning(TXID_RETURNING),
+const findReachedInstallation = findRowOption({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, workspaceId: Schema.String }),
+  execute: ({ db, workspaceId }) =>
+    db.selectSlackInstallations(
+      INSTALLATION_COLUMNS,
+      eq(slackInstallation.organizationId, workspaceId),
     ),
+});
+
+const deleteInstallation = SqlSchema.findAll({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, workspaceId: Schema.String }),
+  Result: TxidRowSchema,
+  execute: ({ db, workspaceId }) =>
+    db
+      .deleteSlackInstallations(eq(slackInstallation.organizationId, workspaceId))
+      .returning(TXID_RETURNING),
 });
 
 const deleteTeamInstallations = SqlSchema.findAll({
@@ -1078,19 +1091,21 @@ export function saveSlackMemberToken(
 
 export function heldSlackMemberToken(
   ring: KeyRing,
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<Option.Option<SlackMemberToken>> {
+  const slackMember = { organizationId: workspaceId, userId: db.userId };
+
   return Effect.gen(function* () {
-    const found = yield* findMemberToken({ organizationId, userId });
+    const found = yield* findMemberToken(slackMember);
 
     if (Option.isNone(found)) return Option.none();
     const row = found.value;
-    const owner = { organizationId, userId, teamId: row.teamId };
+    const owner = { ...slackMember, teamId: row.teamId };
     const token = openSealedMemberToken(ring, owner, row.sealedUserToken);
 
     if (Result.isFailure(token)) {
-      yield* Effect.logWarning(`The Slack token of member ${userId} cannot be opened.`);
+      yield* Effect.logWarning(`The Slack token of member ${db.userId} cannot be opened.`);
 
       return Option.none();
     }
@@ -1146,18 +1161,24 @@ export function lockSlackMemberAs(
 }
 
 export function slackMemberTokenSaved(
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<boolean> {
-  return Effect.map(findMemberTokenSaved({ organizationId, userId }), (rows) => rows.length > 0);
+  return Effect.map(
+    findMemberTokenSaved({ organizationId: workspaceId, userId: db.userId }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function removeSlackMemberToken(
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   grant: string,
 ): TaskStoreEffect<boolean> {
-  return Effect.map(clearMemberToken({ organizationId, userId, grant }), (rows) => rows.length > 0);
+  return Effect.map(
+    clearMemberToken({ organizationId: workspaceId, userId: db.userId, grant }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function slackMessagePostedAs(
@@ -1195,10 +1216,18 @@ export function workspaceSlackInstallation(
   return findInstallation(organizationId);
 }
 
+export function reachedSlackInstallation(
+  db: MemberDatabase,
+  workspaceId: string,
+): TaskStoreEffect<Option.Option<SlackInstallation>> {
+  return findReachedInstallation({ db, workspaceId });
+}
+
 export function deleteSlackInstallation(
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(deleteInstallation(organizationId), txidOf);
+  return Effect.map(deleteInstallation({ db, workspaceId }), txidOf);
 }
 
 export function deleteSlackTeamInstallations(
@@ -1297,8 +1326,8 @@ export function recordSlackMemberLookup(
   );
 }
 
-export function writeSlackNotifications(userId: string, on: boolean): TaskStoreEffect<string> {
-  return upsertNotifications({ userId, on }).pipe(
+export function writeSlackNotifications(db: MemberDatabase, on: boolean): TaskStoreEffect<string> {
+  return upsertNotifications({ userId: db.userId, on }).pipe(
     Effect.map(({ txid }) => txid),
     Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
   );

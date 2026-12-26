@@ -44,7 +44,7 @@ export function sentryInstallProcedures(seams: SentryInstallProcedureSeams) {
       const settings = yield* settingsOrUnavailable(workspace.id);
 
       const state = yield* hostedStoreOrUnavailable(
-        openIntegrationInstallIntent(TRIGGER_PROVIDER.SENTRY, context.userId, workspace.id),
+        openIntegrationInstallIntent(context.db, TRIGGER_PROVIDER.SENTRY, workspace.id),
       );
 
       return { url: installUrl(settings, state) };

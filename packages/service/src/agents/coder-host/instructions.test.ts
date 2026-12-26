@@ -59,6 +59,7 @@ const cloudCoderInstructions = (
   startBranch?: string,
   cwd?: string,
   extras: readonly string[] = [],
+  placed: Partial<Pick<Agent, "machine" | "sandboxProvider">> = {},
 ) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
@@ -78,7 +79,7 @@ const cloudCoderInstructions = (
       machine: AGENT_MACHINE.VERCEL,
     });
 
-    const agent = Option.getOrThrow(started).agent;
+    const agent = { ...Option.getOrThrow(started).agent, ...placed };
 
     return agentCoderInstructions(agent, {
       repositories: extras.map((each) => ({
@@ -95,7 +96,7 @@ const cloudCoderInstructions = (
     });
   });
 
-const instructionsOn = (onHostVm: boolean, folder?: string) =>
+const instructionsOn = (onHostVm: boolean, folder?: string, cwd = folder) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
@@ -119,7 +120,7 @@ const instructionsOn = (onHostVm: boolean, folder?: string) =>
       descriptionSnapshot: "# Invitations\n",
       prompt: null,
       repository: folder === undefined ? null : "Acme/Relay",
-      cwd: folder,
+      cwd,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       machine: AGENT_MACHINE.DEVICE,
       deviceId,
@@ -130,7 +131,11 @@ const instructionsOn = (onHostVm: boolean, folder?: string) =>
 
     return agentCoderInstructions(agent, {
       ...(folder !== undefined && {
-        place: { cwd: folder, checkoutPath: `${folder}/acme/relay`, sharedFiles: "/tmp/one" },
+        place: {
+          cwd: cwd ?? folder,
+          checkoutPath: `${folder}/acme/relay`,
+          sharedFiles: "/tmp/one",
+        },
         repositories: [
           {
             repository: "Acme/Api",
@@ -168,7 +173,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
   );
 
   it.effect(
-    "a cloud agent is told the folder each of its repositories is in, and to run git there where its shell starts above them",
+    "an agent in a sandbox is told the folder each of its repositories is in, and to run git there where its shell starts above them",
     () =>
       Effect.gen(function* () {
         const alone = yield* cloudCoderInstructions("Acme/Relay", "main", "/workspace/acme/relay");
@@ -177,6 +182,15 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
           "Acme/Api",
         ]);
 
+        const onHostVm = yield* cloudCoderInstructions(
+          "Acme/Relay",
+          "main",
+          "/workspace",
+          ["Acme/Api"],
+          { machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST },
+        );
+
+        expect(onHostVm).toContain("`Acme/Api`, at `/workspace/acme/api` on `release`.");
         expect(alone).toContain(
           "`Acme/Relay` is checked out at `/workspace/acme/relay` on `main`; Bash starts there.",
         );
@@ -201,6 +215,17 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(told).toContain(`\`Acme/Api\`, at \`${folder}/acme/api\` on \`release\`.`);
         expect(told).toContain(`repositories are at \`${folder}/<owner>/<name>\``);
         expect(told).not.toContain("/workspace");
+      }),
+  );
+
+  it.effect(
+    "an agent on a Mac started with one repository is told the folder of one connected since",
+    () =>
+      Effect.gen(function* () {
+        const folder = "/Users/fixture/.vespin/agents/one";
+        const told = yield* instructionsOn(false, folder, `${folder}/acme/relay`);
+
+        expect(told).toContain(`\`Acme/Api\`, at \`${folder}/acme/api\` on \`release\`.`);
       }),
   );
 

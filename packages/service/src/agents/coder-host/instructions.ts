@@ -644,11 +644,12 @@ function extraFolderOf(
   place: AgentInstructionsContext["place"],
   repository: string,
 ): string | undefined {
-  if (runsInCloudSandbox(agent)) return repositoryFolderOf(agent, repository);
+  if (runsInSandbox(agent)) return repositoryFolderOf(agent, repository);
 
-  return runsInSandbox(agent) || place === undefined || place.cwd === place.checkoutPath
-    ? undefined
-    : deviceAgentRepositoryPath(place.cwd, repository);
+  if (place === undefined || agent.cwd === null || agent.repository === null) return undefined;
+  const folder = place.checkoutPath.slice(0, -`/${agent.repository}`.length);
+
+  return deviceAgentRepositoryPath(folder, repository);
 }
 
 function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext): string {

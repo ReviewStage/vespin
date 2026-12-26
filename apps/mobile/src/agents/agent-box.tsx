@@ -7,6 +7,7 @@ import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
   type BarMenu,
+  type BarMenuAction,
   type BarMenuGroup,
   CHOICE_MARK,
   GLYPH,
@@ -26,6 +27,7 @@ import { useDevicePlatform } from "../tasks/use-start.js";
 import { type AgentMode, useAgentMode } from "./use-agent-mode.js";
 import { type AgentModelPick, useAgentModelPick } from "./use-agent-model.js";
 import { useAgentHasPorts, useAgentSharedPort } from "./use-agent-ports.js";
+import { useAgentSandboxReset } from "./use-agent-sandbox-reset.js";
 import { type AgentServers, useAgentServers } from "./use-agent-servers.js";
 import { type AgentCommandsPlace, useAgentCommandsPlace } from "./use-agent-tools.js";
 
@@ -67,6 +69,7 @@ function machineMenu(
   agent: Pick<FollowedAgent, "machine" | "mac">,
   platform: ReturnType<typeof useDevicePlatform>,
   commands: AgentCommandsPlace | undefined,
+  reset: BarMenuAction | undefined,
 ): BarMenu {
   const cloud = agent.machine !== AGENT_MACHINE.DEVICE;
   const symbol = runsOnGlyph({ cloud, platform });
@@ -75,7 +78,7 @@ function machineMenu(
   const runsIn: BarMenuGroup = {
     title: PLACE_WORDS.RUNS_IN,
     choices: [{ label: place, symbol, on: true, onPress: () => undefined }],
-    items: [],
+    items: reset === undefined ? [] : [reset],
   };
 
   const machines: readonly BarMenuGroup[] =
@@ -173,6 +176,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const pick = useAgentModelPick(id, agent);
   const servers = useAgentServers(id, agent);
   const commands = useAgentCommandsPlace(id);
+  const reset = useAgentSandboxReset(id, agent);
   const platform = useDevicePlatform(agent?.mac?.deviceId);
   const hasPorts = useAgentHasPorts(id);
   const shared = useAgentSharedPort(id);
@@ -210,7 +214,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
     submenus:
       agent === undefined
         ? NO_SUBMENUS
-        : [machineMenu(agent, platform, commands), ...serverMenus(servers, true)],
+        : [machineMenu(agent, platform, commands, reset), ...serverMenus(servers, true)],
     ports: hasPorts
       ? {
           shared: shared?.port,

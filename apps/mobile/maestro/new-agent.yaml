@@ -77,19 +77,6 @@ tags: [agents]
 - assertVisible: "Sonnet 5.5.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-picked
-- tapOn:
-    id: "new-agent-attach"
-- assertVisible: "Take Photo or Video"
-- assertVisible: "Photo Library"
-- assertVisible: "Choose Files"
-- assertVisible: "Machine"
-- waitForAnimationToEnd
-- takeScreenshot: new-agent-add
-- runFlow:
-    file: subflows/dismiss.yaml
-    env:
-      POINT: "50%, 40%"
-- assertNotVisible: "Photo Library"
 - tapOn: "Send"
 - extendedWaitUntil:
     notVisible: "Ask to make changes"

@@ -21,11 +21,13 @@ import { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { installedSkill } from "../schemas/installed-skill.js";
+import { integrationInstallation } from "../schemas/integration-installation.js";
 import { laterItem } from "../schemas/later-item.js";
 import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { memory } from "../schemas/memory.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
+import { slackInstallation } from "../schemas/slack-installation.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
@@ -319,12 +321,40 @@ function scopedRepositories(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
+function scopedInstallations(db: DatabaseClient, viewer: Viewer) {
+  return {
+    selectIntegrationInstallations: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(integrationInstallation)
+        .where(and(workspaceScope(viewer, integrationInstallation.organizationId), where)),
+    selectSlackInstallations: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(slackInstallation)
+        .where(and(workspaceScope(viewer, slackInstallation.organizationId), where)),
+    updateIntegrationInstallations: (
+      set: PgUpdateSetSource<typeof integrationInstallation>,
+      where?: SQL,
+    ) =>
+      db
+        .update(integrationInstallation)
+        .set(set)
+        .where(and(workspaceScope(viewer, integrationInstallation.organizationId), where)),
+    deleteSlackInstallations: (where: SQL) =>
+      db
+        .delete(slackInstallation)
+        .where(and(workspaceScope(viewer, slackInstallation.organizationId), where)),
+  };
+}
+
 export type ScopedDatabase = ReturnType<typeof scopedReads> &
   ReturnType<typeof scopedParentReads> &
   ReturnType<typeof scopedDeviceReads> &
   ReturnType<typeof scopedCollectionReads> &
   ReturnType<typeof scopedWrites> &
-  ReturnType<typeof scopedRepositories>;
+  ReturnType<typeof scopedRepositories> &
+  ReturnType<typeof scopedInstallations>;
 
 export interface AccountDatabase extends ScopedDatabase {
   readonly userId: string;
@@ -404,6 +434,7 @@ export function scopedDb(db: DatabaseClient) {
     ...scopedCollectionReads(db, viewer),
     ...scopedWrites(db, viewer),
     ...scopedRepositories(db, viewer),
+    ...scopedInstallations(db, viewer),
   });
 
   return {

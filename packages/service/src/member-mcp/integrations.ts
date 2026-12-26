@@ -163,7 +163,7 @@ export const listMcpClientsAsMember = () =>
     const member = yield* AdmittedMember;
 
     return yield* accepted(
-      mcpClientsRead(member.userId, memberMcpResourceUrl(member.baseURL)),
+      mcpClientsRead(yield* memberDb(member.userId), memberMcpResourceUrl(member.baseURL)),
       MEMBER_INTEGRATION_REFUSAL.UNANSWERED,
     );
   });
@@ -173,7 +173,11 @@ export const revokeMcpClientAsMember = (clientId: string) =>
     const member = yield* AdmittedMember;
 
     return yield* accepted(
-      mcpClientRevoke(member.userId, clientId, memberMcpResourceUrl(member.baseURL)),
+      mcpClientRevoke(
+        yield* memberDb(member.userId),
+        clientId,
+        memberMcpResourceUrl(member.baseURL),
+      ),
       MEMBER_INTEGRATION_REFUSAL.UNANSWERED,
     );
   });

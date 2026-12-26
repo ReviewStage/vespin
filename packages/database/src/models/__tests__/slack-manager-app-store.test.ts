@@ -9,6 +9,7 @@ import { agentTable } from "../../schemas/agent.js";
 import { slackManagerApp } from "../../schemas/slack-manager-app.js";
 import { SLACK_MANAGER_APP_STATE } from "../../storage-vocabulary.js";
 import {
+  asMember,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -70,13 +71,15 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
           clientId: "1.2",
           clientSecret: Redacted.make(CLIENT_SECRET),
           signingSecret: Redacted.make(SIGNING_SECRET),
-          createdByUserId: userId,
           handle: "release-bot",
           handlePicked: true,
         };
 
-        assert.equal(yield* createSlackManagerApp(ring, app), true);
-        assert.equal(yield* createSlackManagerApp(ring, { ...app, appId: "A0002" }), false);
+        assert.equal(yield* createSlackManagerApp(ring, yield* memberDb(userId), app), true);
+        assert.equal(
+          yield* createSlackManagerApp(ring, yield* memberDb(userId), { ...app, appId: "A0002" }),
+          false,
+        );
 
         const created = {
           ...owner,
@@ -92,7 +95,12 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         };
 
         assert.deepEqual(
-          plainOf(yield* slackManagerAppOfAgent(ring, organizationId, agentId)),
+          plainOf(
+            yield* slackManagerAppOfAgent(ring, yield* memberDb(userId), {
+              organizationId,
+              agentId,
+            }),
+          ),
           Option.some(created),
         );
 
@@ -125,14 +133,18 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
 
         assert.deepEqual(
           Option.map(
-            yield* slackManagerOfBotUser(userId, organizationId, "U0001"),
+            yield* slackManagerOfBotUser(yield* memberDb(userId), organizationId, "U0001"),
             (manager) => manager.agentId,
           ),
           Option.some(agentId),
         );
         assert.equal(
           Option.isNone(
-            yield* slackManagerOfBotUser(theirs.userId, theirs.organizationId, "U0001"),
+            yield* slackManagerOfBotUser(
+              yield* memberDb(theirs.userId),
+              theirs.organizationId,
+              "U0001",
+            ),
           ),
           true,
         );
@@ -153,7 +165,12 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         assert.equal(yield* uninstallSlackManagerApp(agentId, "A0002"), false);
         assert.equal(yield* uninstallSlackManagerApp(agentId, "A0001"), true);
         assert.deepEqual(
-          plainOf(yield* slackManagerAppOfAgent(ring, organizationId, agentId)),
+          plainOf(
+            yield* slackManagerAppOfAgent(ring, yield* memberDb(userId), {
+              organizationId,
+              agentId,
+            }),
+          ),
           Option.some(created),
         );
 
@@ -176,24 +193,40 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         clientId: "3.4",
         clientSecret: Redacted.make(CLIENT_SECRET),
         signingSecret: Redacted.make(SIGNING_SECRET),
-        createdByUserId: ours.userId,
       });
 
       assert.equal(
-        yield* createSlackManagerApp(ring, appOf(theirs.organizationId, ours.agentId, "A0004")),
+        yield* createSlackManagerApp(
+          ring,
+          yield* memberDb(ours.userId),
+          appOf(theirs.organizationId, ours.agentId, "A0004"),
+        ),
         false,
       );
       assert.equal(
-        yield* createSlackManagerApp(ring, appOf(ours.organizationId, coderId, "A0005")),
+        yield* createSlackManagerApp(
+          ring,
+          yield* memberDb(ours.userId),
+          appOf(ours.organizationId, coderId, "A0005"),
+        ),
         false,
       );
       assert.equal(
-        yield* createSlackManagerApp(ring, appOf(ours.organizationId, ours.agentId, "A0003")),
+        yield* createSlackManagerApp(
+          ring,
+          yield* memberDb(ours.userId),
+          appOf(ours.organizationId, ours.agentId, "A0003"),
+        ),
         true,
       );
 
       assert.equal(
-        Option.isNone(yield* slackManagerAppOfAgent(ring, theirs.organizationId, ours.agentId)),
+        Option.isNone(
+          yield* slackManagerAppOfAgent(ring, yield* memberDb(ours.userId), {
+            ...ours,
+            organizationId: theirs.organizationId,
+          }),
+        ),
         true,
       );
 
@@ -212,7 +245,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
 
       assert.deepEqual(
         Option.map(
-          yield* slackManagerAppOfAgent(ring, ours.organizationId, ours.agentId),
+          yield* slackManagerAppOfAgent(ring, yield* memberDb(ours.userId), ours),
           (app) => app.state,
         ),
         Option.some(SLACK_MANAGER_APP_STATE.CREATED),
@@ -227,7 +260,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
       yield* openAgentOnOwnTask(ours.userId, ours.organizationId);
       const second = yield* openManagerAgent(ours.userId, ours.organizationId);
 
-      yield* createSlackManagerApp(ring, {
+      yield* createSlackManagerApp(ring, yield* memberDb(ours.userId), {
         organizationId: ours.organizationId,
         agentId: second.id,
         appId: "A0006",
@@ -235,10 +268,12 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         clientId: "5.6",
         clientSecret: Redacted.make(CLIENT_SECRET),
         signingSecret: Redacted.make(SIGNING_SECRET),
-        createdByUserId: ours.userId,
       });
 
-      const standings = yield* slackManagerAppStandings(ours.userId, ours.organizationId);
+      const standings = yield* slackManagerAppStandings(
+        yield* memberDb(ours.userId),
+        ours.organizationId,
+      );
 
       assert.deepEqual(
         new Map(
@@ -260,7 +295,10 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
           ],
         ]),
       );
-      assert.deepEqual(yield* slackManagerAppStandings(theirs.userId, ours.organizationId), []);
+      assert.deepEqual(
+        yield* slackManagerAppStandings(yield* memberDb(theirs.userId), ours.organizationId),
+        [],
+      );
     }),
   );
 
@@ -278,13 +316,12 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
           [chief.id, "U0CHIEF"],
         ] as const) {
           const owner = { organizationId, agentId: id, appId: `A-${id}` };
-          yield* createSlackManagerApp(ring, {
+          yield* createSlackManagerApp(ring, yield* memberDb(userId), {
             ...owner,
             teamId: "T0001",
             clientId: "1.2",
             clientSecret: Redacted.make(CLIENT_SECRET),
             signingSecret: Redacted.make(SIGNING_SECRET),
-            createdByUserId: userId,
           });
           yield* installSlackManagerApp(ring, {
             ...owner,
@@ -296,7 +333,10 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         }
 
         const found = (reader: string, botUserId: string) =>
-          Effect.map(slackManagerOfBotUser(reader, organizationId, botUserId), Option.isSome);
+          Effect.map(
+            asMember(reader, (db) => slackManagerOfBotUser(db, organizationId, botUserId)),
+            Option.isSome,
+          );
 
         assert.equal(yield* found(colleague, "U0TEAM"), true);
         assert.equal(yield* found(userId, "U0CHIEF"), true);
@@ -314,18 +354,18 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
       const theirs = yield* openManager;
       const owner = { organizationId: ours.organizationId, agentId: ours.agentId, appId: "A0007" };
 
-      yield* createSlackManagerApp(ring, {
+      yield* createSlackManagerApp(ring, yield* memberDb(ours.userId), {
         ...owner,
         teamId: "T0001",
         clientId: "7.8",
         clientSecret: Redacted.make(CLIENT_SECRET),
         signingSecret: Redacted.make(SIGNING_SECRET),
-        createdByUserId: ours.userId,
         handle: "release-bot",
       });
 
       assert.equal(
         yield* renameSlackManagerApp(
+          yield* memberDb(ours.userId),
           { ...owner, organizationId: theirs.organizationId },
           { handle: "x", handlePicked: true },
         ),
@@ -333,17 +373,24 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
       );
       assert.equal(
         yield* renameSlackManagerApp(
+          yield* memberDb(ours.userId),
           { ...owner, appId: "A0008" },
           { handle: "x", handlePicked: true },
         ),
         false,
       );
       assert.equal(
-        yield* renameSlackManagerApp(owner, { handle: "Ship captain", handlePicked: true }),
+        yield* renameSlackManagerApp(yield* memberDb(ours.userId), owner, {
+          handle: "Ship captain",
+          handlePicked: true,
+        }),
         true,
       );
 
-      const [standing] = yield* slackManagerAppStandings(ours.userId, ours.organizationId);
+      const [standing] = yield* slackManagerAppStandings(
+        yield* memberDb(ours.userId),
+        ours.organizationId,
+      );
 
       assert.equal(standing?.handle, "Ship captain");
     }),

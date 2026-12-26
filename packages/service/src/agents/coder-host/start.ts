@@ -147,7 +147,7 @@ import {
   validateModelChoice,
 } from "../../providers/model-catalog.js";
 import { macWorktreesFolder } from "../machine/device-machine.js";
-import { runsInCloudSandbox, runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
 import { startingCwd } from "../repository-folder.js";
@@ -1040,18 +1040,18 @@ const startingCwdOf = Effect.fnUntraced(function* (
 
   if (repository === null) return undefined;
 
-  const inCloud = runsInCloudSandbox(placed);
+  const inSandbox = runsInSandbox(placed);
 
-  if (inCloud && source !== undefined && startedFrom?.snapshot !== undefined) {
+  if (inSandbox && source !== undefined && startedFrom?.snapshot !== undefined) {
     return source.cwd ?? undefined;
   }
 
   const macFolder =
-    inCloud || runsInSandbox(placed) || placed.deviceId === undefined
+    inSandbox || placed.deviceId === undefined
       ? Option.none()
       : yield* hostedStoreOrUnavailable(macWorktreesFolder(userId, placed.deviceId, agentId));
 
-  if (!inCloud && Option.isNone(macFolder)) return undefined;
+  if (!inSandbox && Option.isNone(macFolder)) return undefined;
 
   const connected = yield* githubReachOrRefusal(connectedRepositories({ workspaceId, userId }));
 

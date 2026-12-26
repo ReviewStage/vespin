@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
   heldSlackMemberToken,
@@ -171,7 +172,11 @@ export function memberVoiceOf(
   return (organizationId, userId) =>
     Effect.gen(function* () {
       if (calls !== undefined) {
-        const held = yield* heldSlackMemberToken(calls.ring, organizationId, userId);
+        const held = yield* heldSlackMemberToken(
+          calls.ring,
+          yield* memberDb(userId),
+          organizationId,
+        );
 
         if (Option.isSome(held)) {
           const { grant, slackUserId, token } = held.value;
