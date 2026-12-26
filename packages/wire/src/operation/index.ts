@@ -26,6 +26,7 @@ export {
   query,
   servedSince,
   stream,
+  UNDECLARED_OUTPUT,
 } from "./operation.js";
 
 export {
