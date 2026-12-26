@@ -208,6 +208,9 @@ catalogs:
     mermaid:
       specifier: 11.17.2
       version: 11.17.2
+    openai:
+      specifier: 7.82.1
+      version: 7.82.1
     pg:
       specifier: 8.23.1
       version: 8.23.1
@@ -1663,6 +1666,9 @@ importers:
       motion:
         specifier: 15.0.3
         version: 15.0.3(react-dom@19.2.8)(react@19.2.8)
+      openai:
+        specifier: 'catalog:'
+        version: 7.82.1(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)
       posthog-js:
         specifier: 'catalog:'
         version: 1.418.17(preact-render-to-string@6.8.4)
@@ -1900,12 +1906,18 @@ importers:
       entities:
         specifier: 9.0.0
         version: 9.0.0
+      gpt-tokenizer:
+        specifier: 4.1.2
+        version: 4.1.2
       ipaddr.js:
         specifier: 2.5.0
         version: 2.5.0
       minisearch:
         specifier: 7.3.0
         version: 7.3.0
+      openai:
+        specifier: 'catalog:'
+        version: 7.82.1(undici@8.14.1)(ws@8.23.4)(zod@4.6.7)
       parse5:
         specifier: 8.1.1
         version: 8.1.1
@@ -9265,6 +9277,9 @@ packages:
     resolution: {integrity: sha512-6tfZ91bOr7bOXnK7PRDCGBLa1H4U080YHNaAQ2KsMGlLEzRbk44nsZF2E1IeRc3vtJHPVbKCYgdFbaGO2ljd8g==}
     engines: {node: '>=10.19.0'}
 
+  gpt-tokenizer@4.1.2:
+    resolution: {integrity: sha512-5GwcLcZd6IqCdrGTTPcoKqbJk8cCWHHsoTHR/uQGZKT29CFcnJEg69qisGbKesQpzxRq9yQO4lBgsaZ8SawcGQ==}
+
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
@@ -10587,6 +10602,33 @@ packages:
   open@8.4.2:
     resolution: {integrity: sha512-7x81NCL719oNbsq/3mh+hVrAWmFuEYUqrq/Iw3kUzH8ReypT9QQ0BLoJS7/G9k6N81XjW4qHWtjWwe/9eLy1EQ==}
     engines: {node: '>=12'}
+
+  openai@7.82.1:
+    resolution: {integrity: sha512-wp8iUrN4FgrT591fiB1LRBJ8DA30R3cO2CfCpBoARePYtbtVz4u3jTTqY7q5FRdC2w/ZK8fpRPDBn2ZhjfOEtA==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
+      '@smithy/hash-node': '>=4.3.0 <5'
+      '@smithy/signature-v4': '>=5.4.0 <6'
+      google-auth-library: '>=9.15.1 <12'
+      undici: 6.29.2
+      ws: 8.23.4
+      zod: 4.6.7
+    peerDependenciesMeta:
+      '@aws-sdk/credential-provider-node':
+        optional: true
+      '@smithy/hash-node':
+        optional: true
+      '@smithy/signature-v4':
+        optional: true
+      google-auth-library:
+        optional: true
+      undici:
+        optional: true
+      ws:
+        optional: true
+      zod:
+        optional: true
 
   ora@3.4.0:
     resolution: {integrity: sha512-eNwHudNbO1folBP3JsZ19v9azXWtQZjICdr3Q0TDPIaeBQ3mXLrh54wM+er0+hSp+dWKf+Z8KM58CYzEyIYxYg==}
@@ -19394,6 +19436,8 @@ snapshots:
       p-cancelable: 2.1.1
       responselike: 2.0.1
 
+  gpt-tokenizer@4.1.2: {}
+
   graceful-fs@4.2.11: {}
 
   h3@2.0.1-rc.31(crossws@0.4.12)(ocache@0.3.0):
@@ -21100,6 +21144,18 @@ snapshots:
       define-lazy-prop: 2.0.0
       is-docker: 2.2.1
       is-wsl: 2.2.0
+
+  openai@7.82.1(undici@6.29.2)(ws@8.23.4)(zod@4.6.7):
+    optionalDependencies:
+      undici: 6.29.2
+      ws: 8.23.4
+      zod: 4.6.7
+
+  openai@7.82.1(undici@8.14.1)(ws@8.23.4)(zod@4.6.7):
+    optionalDependencies:
+      undici: 8.14.1
+      ws: 8.23.4
+      zod: 4.6.7
 
   ora@3.4.0:
     dependencies:
