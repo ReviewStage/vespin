@@ -496,8 +496,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   const before = held as ReadonlyRecord<string, unknown>;
   // SAFETY: both are plain arrays or plain objects, each read by its own keys.
   const after = next as ReadonlyRecord<string, unknown>;
-  // SAFETY: where `array` holds, both are plain arrays.
-  const heldSize = array ? (held as readonly unknown[]).length : Object.keys(before).length;
+  const heldSize = array ? held.length : Object.keys(before).length;
   const nextKeys = array ? undefined : Object.keys(after);
   // SAFETY: `nextKeys` is absent only where `array` holds, so `next` is a plain array.
   const nextSize = nextKeys?.length ?? (next as readonly unknown[]).length;
@@ -524,8 +523,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
     const unplaced = heldItem !== nextItem && array && id === undefined && isObject(nextItem);
 
     if (unplaced) {
-      // SAFETY: `unplaced` holds only where `array` does, so `held` is a plain array.
-      members ??= new Set(held as readonly unknown[]);
+      members ??= new Set(held);
     }
 
     const known = heldItem === nextItem || (unplaced && members?.has(nextItem) === true);
@@ -543,8 +541,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   }
 
   if (keptHeld === heldSize && nextSize === heldSize) {
-    // SAFETY: every part of `held` was kept as the same part of `next`, and they are as many, so `held` is `next` in another node.
-    return held as T;
+    return held;
   }
 
   if (keptNext === nextSize) return next;
