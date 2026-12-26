@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import {
   markIntegrationInstallationDeleted,
@@ -6,8 +7,9 @@ import {
 } from "@repo/database/models/integration-installation-store";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect, Option, Result } from "effect";
-import { answeredWorkspace, managedWorkspace } from "../../accounts/workspace-access.js";
+import { workspaceAs } from "../../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -38,16 +40,16 @@ const workspaceSentry = Effect.fn("web/workspaceSentry")(function* (
 });
 
 export const readWorkspaceSentry = Effect.fn("web/readWorkspaceSentry")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ) {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
 
   return yield* workspaceSentry(workspace.id);
 });
 
 export const disconnectWorkspaceSentry = Effect.fn("web/disconnectWorkspaceSentry")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   installationId: string,
 ): Effect.fn.Return<
@@ -55,7 +57,7 @@ export const disconnectWorkspaceSentry = Effect.fn("web/disconnectWorkspaceSentr
   HostedRefusal,
   DatabaseServices | SentryApp
 > {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const before = yield* workspaceSentry(workspace.id);
 
   if (!before.installations.some((one) => one.installationId === installationId)) {

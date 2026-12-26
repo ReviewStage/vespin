@@ -60,6 +60,7 @@ import {
   type CursorConfig,
   type CursorModelCall,
   type CursorModelSelection,
+  checkoutOf,
   cursorFailureDetail,
   INPUT_LINE,
   type InputLine,
@@ -102,14 +103,14 @@ const STEER_OUTCOME = {
   REVERT_TO_FOLLOWUP: "revert_to_followup",
 } as const satisfies Record<string, SteerAckOutcome>;
 
-const STORE_UNREAD = "the agent's Cursor store could not be read from the service";
+const STORE_UNREAD = "the agent's Grok Build store could not be read from the service";
 
-const STORE_UNKEPT = "the agent's Cursor store could not be kept at the service";
+const STORE_UNKEPT = "the agent's Grok Build store could not be kept at the service";
 
 const STORE_RETRIES = 2;
 const STORE_RETRY_DELAY = Duration.seconds(1);
 
-const NO_KEY = "no Cursor API key was handed to the launch";
+const NO_KEY = "no Grok Build API key was handed to the launch";
 
 const RUN_STARTED = {
   MESSAGE: "message's run",
@@ -299,7 +300,7 @@ const follow = Effect.fn("agent-runner/cursor/follow")(function* (
     RUNNER_UNANSWERED.SILENCE_MS,
     launch.signals,
     { kind: SIGNAL.RUN_SILENT, run },
-    "the Cursor run",
+    "the Grok Build run",
   );
 
   yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), posted));
@@ -783,9 +784,9 @@ const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
     snapshot: (lineId) =>
       config.agentId === undefined
         ? Effect.succeed(undefined)
-        : snapshots.take(config.cwd, config.agentId, lineId),
+        : snapshots.take(checkoutOf(config), config.agentId, lineId),
     opening: undefined,
-    filesSince: (from) => snapshots.summarize(config.cwd, from),
+    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
     calls: [],
   };
 

@@ -34,6 +34,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { deleteThreadMessageQuotes } from "@repo/database/models/message-quotes";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
+import { PRIMARY_REPOSITORY } from "@repo/database/models/primary-repository";
 import {
   QUIET_TASK_SUBJECT,
   quietTaskChecksTried,
@@ -1796,7 +1797,7 @@ export function accountInboxLiveStatements(userId: string, reached: SQL) {
         waitsOn: WAITS_ON,
         automationId: outerJoined(automation.id),
         automationName: outerJoined(automation.name),
-        repository: agentTable.repository,
+        repository: PRIMARY_REPOSITORY,
         workspaceId: sql<string | null>`${agentTable.organizationId}`,
         title: inboxItem.title,
         revision: inboxItem.revision,

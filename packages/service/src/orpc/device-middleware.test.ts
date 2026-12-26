@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import "@orpc/experimental-effect/extensions/effect";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -71,7 +72,7 @@ it.layer(getTestDB())("the device middleware", (it) => {
         yield* Database.use((db) =>
           db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
         );
-        yield* enrollOwnDevice(userId, {
+        yield* enrollOwnDevice(yield* memberDb(userId), {
           id: deviceId,
           version: HOST_VERSION.FLOOR,
           secretHash: hash,

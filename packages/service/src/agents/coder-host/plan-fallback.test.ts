@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { GEMINI_EVENT, RUNNER_END, RUNNER_ENV, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   createAgent,
@@ -11,10 +12,12 @@ import {
 } from "@repo/database/models/agent-store";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
-import { sealProviderKey } from "@repo/database/models/provider-key-seal";
+import { sealProviderKey, sealWorkspaceProviderKey } from "@repo/database/models/provider-key-seal";
 import {
   listProviderKeyRows,
   saveProviderKey,
+  saveWorkspaceProviderKey,
+  setPlanStatus,
   setPlanUsage,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
@@ -22,7 +25,15 @@ import { accountProviderKey } from "@repo/database/schemas/account-provider-key"
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  deviceDb,
+  getTestDB,
+  openWorkspace,
+  startTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import {
@@ -58,7 +69,12 @@ import { expect } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
-import { agentApiKeyOf, KEY_REACH } from "../../accounts/own-api-key.js";
+import {
+  API_KEY_LOOKUP,
+  type ApiKeyLookup,
+  agentApiKeyOf,
+  KEY_REACH,
+} from "../../accounts/own-api-key.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { TURN_FAILURE } from "../../core.js";
 import { dueCheckListener } from "../../due-checks/due-checks.js";
@@ -363,7 +379,7 @@ type Harness = keyof typeof HARNESS;
 const macLaunch = (userId: string, deviceId: string, lineId: string) =>
   Effect.gen(function* () {
     const claimed = Option.getOrThrow(
-      yield* claimedDeviceAgentLine(userId, deviceId, lineId).pipe(
+      yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), lineId).pipe(
         Effect.provide(Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT)),
       ),
     );
@@ -507,7 +523,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const launches = onMac
       ? Effect.gen(function* () {
-          const waiting = yield* deviceAgentLinesWaiting(userId, deviceId);
+          const waiting = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
           const after: string[][] = claimed.map(() => []);
 
           for (const line of waiting) {
@@ -538,7 +554,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
             : Effect.succeed(read);
         });
 
-    const beat = onMac ? Effect.asVoid(beatDevice(userId, deviceId)) : Effect.void;
+    const beat = onMac ? Effect.asVoid(beatDevice(yield* deviceDb(userId, deviceId))) : Effect.void;
 
     return { userId, workspaceId, agent, api, sessions, sequence, launches, beat };
   });
@@ -679,6 +695,72 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         );
 
         assert.deepEqual([turn?.status, agentFailureOf(turn)], [TURN_STATUS.SETTLED, undefined]);
+      }),
+  );
+
+  it.effect(
+    "waits on a plan's reset beside a refused API key, and goes on with the key once a later turn finished on it",
+    () =>
+      Effect.gen(function* () {
+        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+
+        const launchesAfterLimit = (finishedSince: boolean) =>
+          Effect.gen(function* () {
+            const run = yield* accountWith(
+              CONVERSATION_RUNTIME.CLAUDE_CODE,
+              false,
+              FALLBACK.API_KEY,
+            );
+
+            const [key] = yield* listProviderKeyRows(
+              run.userId,
+              run.workspaceId,
+              PROVIDER_KEY_KIND.API_KEY,
+            );
+
+            assert.ok(key !== undefined);
+
+            const keyFound = (
+              status: typeof PROVIDER_KEY_STATUS.INVALID | typeof PROVIDER_KEY_STATUS.VERIFIED,
+            ) =>
+              Effect.gen(function* () {
+                yield* TestClock.adjust(Duration.minutes(1));
+                const now = yield* DateTime.nowAsDate;
+
+                yield* setPlanStatus({
+                  userId: run.userId,
+                  provider: spec.keyProvider,
+                  kind: PROVIDER_KEY_KIND.API_KEY,
+                  status,
+                  limitResetsAt: undefined,
+                  savedBy: now,
+                  now,
+                  subscriptionId: key.id,
+                });
+              });
+
+            yield* keyFound(PROVIDER_KEY_STATUS.INVALID);
+
+            if (finishedSince) yield* keyFound(PROVIDER_KEY_STATUS.VERIFIED);
+
+            const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+            const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+            const opened = yield* run.sessions.open(sent);
+            assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+            yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+            const [first] = yield* run.launches;
+            assert.ok(first !== undefined);
+            const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+            const limited = numbered(first.firstSequence, spec.limited(sent.lineId, resetsAt));
+            run.sequence.next = first.firstSequence + limited.length;
+            assert.equal(yield* post(first, limited), 200);
+            const routing = Option.getOrThrow(yield* readAgentRouting(run.userId, run.agent.id));
+
+            return [(yield* run.launches).length, routing.payer];
+          });
+
+        assert.deepEqual(yield* launchesAfterLimit(false), [1, spec.planPayer]);
+        assert.deepEqual(yield* launchesAfterLimit(true), [2, AGENT_PAYER.API_KEY]);
       }),
   );
 
@@ -981,7 +1063,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
 
         yield* used(shared, 20, 75, inHours(2));
         yield* used(own, 55, 10, inHours(1), inHours(72));
-        yield* setSubscriptionStopAt(userId, workspaceId, shared, 70);
+        yield* setSubscriptionStopAt(yield* memberDb(userId), workspaceId, shared, 70);
 
         const next = nextTurnPayerOf(userId, workspaceId, spec.keyProvider).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
@@ -989,7 +1071,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
         );
 
         const passedOver = yield* next;
-        yield* setSubscriptionStopAt(userId, workspaceId, own, 50);
+        yield* setSubscriptionStopAt(yield* memberDb(userId), workspaceId, own, 50);
         const everyCapped = yield* next;
 
         const standing = yield* Effect.result(
@@ -1037,7 +1119,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
             })
             .where(eq(accountProviderKey.id, plan.id)),
         );
-        yield* setSubscriptionStopAt(run.userId, run.workspaceId, plan.id, 70);
+        yield* setSubscriptionStopAt(yield* memberDb(run.userId), run.workspaceId, plan.id, 70);
 
         const sent = yield* writtenLine(run.agent, "Fix the invitations.");
         const opened = yield* run.sessions.open(sent);
@@ -1262,9 +1344,13 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
           });
 
         const roomAfter = (limited: string) =>
-          roomAfterLimit(userId, workspaceId, MODEL_PROVIDER.ANTHROPIC, limited).pipe(
-            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
-          );
+          roomAfterLimit(
+            userId,
+            workspaceId,
+            MODEL_PROVIDER.ANTHROPIC,
+            limited,
+            API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+          ).pipe(Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT));
 
         yield* savedGateway("http://192.168.1.20:8317");
         const offPlan = yield* roomAfter(plan);
@@ -1550,6 +1636,7 @@ it.layer(SUITE)("an admin's agent on a Preview", (it) => {
               environment,
               KEY_REACH.CLOUD,
               undefined,
+              API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
             );
 
             return {
@@ -1690,6 +1777,7 @@ const paidOnDeployment = (
       environment,
       KEY_REACH.CLOUD,
       undefined,
+      API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
     );
 
     return {
@@ -1785,6 +1873,52 @@ it.layer(SUITE)("a cloud agent's payer on Anthropic, OpenAI, and Gemini", (it) =
             });
           }
         }
+      }),
+  );
+
+  it.effect(
+    "is the workspace's API key where the personal key it saved no longer opens, for a coding agent and never for a Manager on its owner's keys",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const workspaceId = yield* openWorkspace(userId);
+        const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+        const kind = PROVIDER_KEY_KIND.API_KEY;
+        const key = Redacted.make("sk-ant-fixture-key-0001");
+        const placed = { provider, hint: "…0001", fastAccess: null, now: new Date(0) };
+
+        const personal = yield* saveProviderKey({
+          ...placed,
+          userId,
+          workspaceId,
+          kind,
+          sealed: sealProviderKey(rigKeyRing(), { userId: "user-gone", provider, kind }, key),
+        });
+
+        const admin = yield* workspaceDb(userId, workspaceId, WORKSPACE_ROLE.ADMIN);
+
+        const shared = yield* saveWorkspaceProviderKey(admin, {
+          ...placed,
+          sealed: sealWorkspaceProviderKey(
+            rigKeyRing(),
+            { organizationId: workspaceId, provider },
+            key,
+          ),
+        });
+
+        const payerWith = (lookup: ApiKeyLookup) =>
+          nextTurnPayerOf(userId, workspaceId, provider, KEY_REACH.CLOUD, lookup).pipe(
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+            Effect.provide(recordingHttpClient(() => jsonResponse({})).layer),
+          );
+
+        expect((yield* payerWith(API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE)).subscriptionId).toBe(
+          shared,
+        );
+        expect((yield* payerWith(API_KEY_LOOKUP.ACCOUNT_ONLY)).subscriptionId).toBe(personal);
       }),
   );
 });

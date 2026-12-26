@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -84,14 +85,13 @@ import {
   orStoreRefusal,
 } from "./agent-tools.js";
 import {
-  onPrivateSide,
   PUBLIC_READ_ONLY,
   privateToAnother,
   publicOrOwnAgentIds,
-  seesSide,
+  readsUnder,
   viewerOf,
   writesAgent,
-  writesSide,
+  writesUnder,
 } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./coder-host/from-message.js";
@@ -576,7 +576,7 @@ const runsOnOfAutomation = Effect.fnUntraced(function* (
   lead: string,
 ): Effect.fn.Return<Result.Result<AgentRunsOnRequest, string>, StoreFailure, DatabaseServices> {
   if (runsOn.machine === AGENT_MACHINE.VERCEL) return Result.succeed(runsOn);
-  const devices = yield* devicesSeenSince(creatorId, new Date(0));
+  const devices = yield* devicesSeenSince(yield* memberDb(creatorId), new Date(0));
 
   if (devices.length === 0) {
     return Result.fail(
@@ -815,10 +815,6 @@ const landingNamed = (
   });
 };
 
-function sideOf({ privateManagerId }: Automation) {
-  return { isPrivate: privateManagerId !== null, privateManagerId };
-}
-
 const answerableAutomations = (caller: Agent | undefined, automations: readonly Automation[]) =>
   Effect.map(
     publicOrOwnAgentIds(
@@ -828,7 +824,7 @@ const answerableAutomations = (caller: Agent | undefined, automations: readonly 
     (reached) =>
       automations.filter(
         (each) =>
-          seesSide(viewerOf(caller), sideOf(each)) &&
+          readsUnder(viewerOf(caller), each.privateManagerId) &&
           (each.targetAgentId === null || reached.has(each.targetAgentId)),
       ),
   );
@@ -859,7 +855,7 @@ const writableAutomation = (
   Effect.map(workspaceAutomation(userId, workspaceId, id, caller), (found) => {
     if (Option.isNone(found)) return Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
 
-    return writesSide(viewerOf(caller), sideOf(found.value))
+    return writesUnder(viewerOf(caller), found.value.privateManagerId)
       ? Result.succeed(found.value)
       : Result.fail(PUBLIC_READ_ONLY);
   });
@@ -1072,13 +1068,6 @@ function runCreateAutomation(
           : agentToolRejected(refusalWords(kept.failure));
       }
 
-      const caller = callerAgent(call.caller);
-      const privateManagerId = caller?.privateManagerId ?? null;
-
-      if (caller !== undefined && onPrivateSide(caller) && privateManagerId === null) {
-        return agentToolRejected(PUBLIC_READ_ONLY);
-      }
-
       const planned = yield* automationPlanned(call, made, workspace.value, userId);
 
       if (Result.isFailure(planned)) return agentToolRejected(planned.failure);
@@ -1088,7 +1077,7 @@ function runCreateAutomation(
         { id, workspaceId: workspace.value, ...planned.success.request },
         SERVER_AUTOMATION_SOURCE.AGENT,
         planned.success.runsOn,
-        privateManagerId,
+        callerAgent(call.caller)?.privateManagerId ?? null,
       ).pipe(Effect.result);
 
       if (Result.isFailure(written)) return createRefused(written.failure, made);
@@ -1116,7 +1105,7 @@ function runCreateOrProposeAutomation(
   if (propose.success.propose !== true) return runCreateAutomation(call, input);
   const proposer = callerAgent(call.caller);
 
-  if (proposer !== undefined && onPrivateSide(proposer)) {
+  if (proposer !== undefined && proposer.privateManagerId !== null) {
     return Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.PRIVATE_PROPOSE));
   }
 

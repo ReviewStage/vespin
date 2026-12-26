@@ -16,13 +16,16 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
+import { agentRepository } from "../../schemas/agent-repository.js";
 import { member, organization, user } from "../../schemas/auth.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
@@ -32,11 +35,13 @@ import {
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import {
+  asMember,
   createTask,
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  migrationStatements,
   openAccount,
   openChiefOfStaff,
   openManagerAgent,
@@ -53,7 +58,7 @@ import {
   readTaskPullRequests,
   recordAgentPullRequests,
 } from "../agent-pull-requests.js";
-import { readAgentRepositories } from "../agent-repositories.js";
+import { readAgentRepositories, recordAgentRepositoryHead } from "../agent-repositories.js";
 import {
   type AgentRunnerRecord,
   readAgentRunnerRecord,
@@ -87,6 +92,7 @@ import {
   recordAgentRunnerToken,
   recordNativeHanded,
   taskNamesOf,
+  updateAgentBranch,
   updateAgentTargetDevice,
   updateManagerInstructionsCommitted,
 } from "../agent-store.js";
@@ -1348,8 +1354,9 @@ it.layer(getTestDB())(
       });
 
       const statesOf = (userId: string, agentId: string) =>
-        Effect.map(readAgentPullRequests(userId, agentId), (rows) =>
-          rows.map(({ pullRequest }) => [pullRequest.number, pullRequest.state]),
+        Effect.map(
+          asMember(userId, (db) => readAgentPullRequests(db, agentId)),
+          (rows) => rows.map(({ pullRequest }) => [pullRequest.number, pullRequest.state]),
         );
 
       it.effect("are neither read nor written by an account outside the agent's workspace", () =>
@@ -1357,18 +1364,20 @@ it.layer(getTestDB())(
           const dean = yield* openAccount;
           const outsider = yield* openAccount;
           const agentId = yield* openAgent(dean, yield* openWorkspace(dean));
-          yield* recordAgentPullRequests(dean, agentId, [read(41, PULL_REQUEST_STATE.OPEN)]);
+          yield* recordAgentPullRequests(yield* memberDb(dean), agentId, [
+            read(41, PULL_REQUEST_STATE.OPEN),
+          ]);
 
-          const written = yield* recordAgentPullRequests(outsider, agentId, [
+          const written = yield* recordAgentPullRequests(yield* memberDb(outsider), agentId, [
             read(42, PULL_REQUEST_STATE.MERGED),
           ]);
 
           assert.equal(written, 0);
-          assert.deepEqual(yield* readAgentPullRequests(outsider, agentId), []);
+          assert.deepEqual(yield* readAgentPullRequests(yield* memberDb(outsider), agentId), []);
           const { taskId } = Option.getOrThrow(yield* readAgent(dean, agentId));
           assert.ok(taskId !== null);
-          assert.equal((yield* readTaskPullRequests(dean, taskId)).length, 1);
-          assert.deepEqual(yield* readTaskPullRequests(outsider, taskId), []);
+          assert.equal((yield* readTaskPullRequests(yield* memberDb(dean), taskId)).length, 1);
+          assert.deepEqual(yield* readTaskPullRequests(yield* memberDb(outsider), taskId), []);
           assert.deepEqual(yield* statesOf(dean, agentId), [[41, PULL_REQUEST_STATE.OPEN]]);
         }),
       );
@@ -1401,7 +1410,7 @@ it.layer(getTestDB())(
           return Option.getOrThrow(started).agent.id;
         });
 
-      it.effect("are none to an account outside the agent's workspace", () =>
+      it.effect("are neither read nor added to by an account outside the agent's workspace", () =>
         Effect.gen(function* () {
           const owner = yield* openAccount;
           const other = yield* openAccount;
@@ -1411,7 +1420,70 @@ it.layer(getTestDB())(
             { repository: "acme/web" },
           ]);
 
+          const before = yield* readAgentRepositories(owner, agentId);
+          yield* recordAgentRepositoryHead(other, agentId, "acme/web", "agent/taken");
+          yield* recordAgentRepositoryHead(other, agentId, "acme/docs", "agent/taken");
+
           assert.deepEqual(yield* readAgentRepositories(other, agentId), []);
+          assert.deepEqual(yield* readAgentRepositories(owner, agentId), before);
+        }),
+      );
+
+      it.effect("hold the first at position 0, from its start or from the backfill", () =>
+        Effect.gen(function* () {
+          const client = yield* SqlClient.SqlClient;
+          const owner = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
+
+          const agentId = yield* startedIn(owner, workspace, "acme/api", [
+            { repository: "acme/web" },
+          ]);
+
+          const none = yield* startedIn(owner, workspace, null);
+          yield* updateAgentBranch(owner, agentId, "agent/bump");
+
+          const rowsOf = (id: string) =>
+            Database.use((db) =>
+              db
+                .select({
+                  position: agentRepository.position,
+                  repository: agentRepository.repository,
+                  baseBranch: agentRepository.baseBranch,
+                  headBranch: agentRepository.headBranch,
+                })
+                .from(agentRepository)
+                .where(eq(agentRepository.agentId, id))
+                .orderBy(asc(agentRepository.position)),
+            );
+
+          const rows = [
+            {
+              position: 0,
+              repository: "acme/api",
+              baseBranch: "release",
+              headBranch: "agent/bump",
+            },
+            { position: 1, repository: "acme/web", baseBranch: null, headBranch: null },
+          ];
+
+          assert.deepEqual(yield* rowsOf(agentId), rows);
+
+          yield* Database.use((db) =>
+            db
+              .delete(agentRepository)
+              .where(and(eq(agentRepository.agentId, agentId), eq(agentRepository.position, 0))),
+          );
+
+          const statements = yield* migrationStatements("20261225220804_agent_repository_primary");
+
+          yield* Effect.forEach(statements, (statement) => client.unsafe(statement));
+
+          assert.deepEqual(yield* rowsOf(agentId), rows);
+          assert.deepEqual(yield* rowsOf(none), []);
+          assert.deepEqual(
+            (yield* readAgentRepositories(owner, agentId)).map((each) => each.repository),
+            ["acme/api", "acme/web"],
+          );
         }),
       );
     });

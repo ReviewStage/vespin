@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { DeviceDatabase } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { failAgentBoot } from "@repo/database/models/agent-boot-store";
 import { latestTurnOf, RUNNING_TURN_STATUSES, readAgent } from "@repo/database/models/agent-store";
@@ -51,23 +52,25 @@ const decodeSecrets = Schema.decodeUnknownResult(
   Schema.fromJsonString(deviceAgentLaunchSecretsSchema),
 );
 
-export function deviceAgentDeviceOf(userId: string, deviceId: string): DeviceAgentEffect<boolean> {
-  return Effect.map(deviceLayout(userId, deviceId), Option.isSome);
+export function deviceAgentDeviceOf(
+  db: DeviceDatabase,
+  deviceId: string,
+): DeviceAgentEffect<boolean> {
+  return Effect.map(deviceLayout(db, deviceId), Option.isSome);
 }
 
 function heldRead<A>(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   waiting: DeviceAgentEffect<readonly A[]>,
 ): DeviceAgentEffect<readonly A[]> {
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    yield* beatDevice(userId, deviceId);
+    yield* beatDevice(db);
     yield* withdrawExpiredDeviceAgentRows(
-      userId,
+      db.userId,
       new Date(now - Duration.toMillis(DEVICE_AGENT_SERVICE.EXPIRY)),
     );
-    const topics: readonly SyncTopic[] = [[TOPIC.DEVICE, deviceId]];
+    const topics: readonly SyncTopic[] = [[TOPIC.DEVICE, db.deviceId]];
 
     const found = yield* heldUntil(
       waiting,
@@ -81,21 +84,21 @@ function heldRead<A>(
   });
 }
 
-export function deviceAgentLinesFor(userId: string, deviceId: string) {
-  return heldRead(userId, deviceId, deviceAgentLinesWaiting(userId, deviceId));
+export function deviceAgentLinesFor(db: DeviceDatabase) {
+  return heldRead(db, deviceAgentLinesWaiting(db));
 }
 
-export function deviceAgentRequestsFor(userId: string, deviceId: string) {
-  return heldRead(userId, deviceId, deviceAgentRequestsWaiting(userId, deviceId));
+export function deviceAgentRequestsFor(db: DeviceDatabase) {
+  return heldRead(db, deviceAgentRequestsWaiting(db));
 }
 
-export function deviceSandboxRequestsFor(userId: string, deviceId: string) {
+export function deviceSandboxRequestsFor(db: DeviceDatabase) {
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const before = new Date(now - Duration.toMillis(DEVICE_AGENT_SERVICE.EXPIRY));
-    yield* withdrawExpiredSandboxRequests(userId, before);
+    yield* withdrawExpiredSandboxRequests(db.userId, before);
 
-    return yield* heldRead(userId, deviceId, sandboxRequestsWaiting(userId, deviceId));
+    return yield* heldRead(db, sandboxRequestsWaiting(db));
   });
 }
 
@@ -126,14 +129,9 @@ const openedSecrets = (userId: string, agentId: string, sealed: string) =>
     return Option.some(read.success);
   });
 
-export function claimedDeviceAgentLine(
-  userId: string,
-  deviceId: string,
-  id: string,
-  claimToken?: string,
-) {
+export function claimedDeviceAgentLine(db: DeviceDatabase, id: string, claimToken?: string) {
   return Effect.gen(function* () {
-    const claimed = yield* claimDeviceAgentLine(userId, deviceId, id, claimToken);
+    const claimed = yield* claimDeviceAgentLine(db, id, claimToken);
 
     if (Option.isNone(claimed)) return Option.none();
     const { sealedSecrets, secretsGone, ...line } = claimed.value;
@@ -145,21 +143,22 @@ export function claimedDeviceAgentLine(
     }
 
     if (Option.isNone(yield* deviceAgentPin(line.agentId))) return Option.some({ line });
-    const secrets = yield* openedSecrets(userId, line.agentId, sealedSecrets);
+    const secrets = yield* openedSecrets(db.userId, line.agentId, sealedSecrets);
 
     return Option.some(Option.isSome(secrets) ? { line, secrets: secrets.value } : { line });
   });
 }
 
 export function settledDeviceAgentLine(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   id: string,
   exitCode?: number,
   unstarted?: DeviceLaunchUnstarted,
 ) {
+  const { userId, deviceId } = db;
+
   return Effect.gen(function* () {
-    const fresh = yield* settleDeviceAgentLine(userId, deviceId, id, exitCode);
+    const fresh = yield* settleDeviceAgentLine(db, id, exitCode);
 
     const settled = Option.isSome(fresh)
       ? fresh

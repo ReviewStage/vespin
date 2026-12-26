@@ -104,7 +104,7 @@ const openMachine = (
       db.update(device).set({ commandMode, createdAt }).where(eq(device.id, id)),
     );
 
-    if (online) yield* markMachineListening(userId, id);
+    if (online) yield* markMachineListening(yield* memberDb(userId), id);
 
     return id;
   });
@@ -284,7 +284,7 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         const { owner, agentId, target } = yield* openPeople;
         const laptop = yield* openMachine(owner, "Laptop", true);
         const studio = yield* openMachine(owner, "Studio", true);
-        yield* changeMachine(owner, studio, { makeDefault: true });
+        yield* changeMachine(yield* memberDb(owner), studio, { makeDefault: true });
         yield* setAgent(agentId, { deviceId: laptop });
 
         assert.equal(routedTo(yield* route(target, {})), laptop);
@@ -293,14 +293,18 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
           laptop,
         );
 
-        yield* changeMachine(owner, laptop, { commandMode: MACHINE_COMMAND_MODE.NEVER });
+        yield* changeMachine(yield* memberDb(owner), laptop, {
+          commandMode: MACHINE_COMMAND_MODE.NEVER,
+        });
         assert.equal(
           routedTo(yield* route(target, {})),
           studio,
           "its own machine that would refuse is passed over",
         );
 
-        yield* changeMachine(owner, laptop, { commandMode: MACHINE_COMMAND_MODE.ASK });
+        yield* changeMachine(yield* memberDb(owner), laptop, {
+          commandMode: MACHINE_COMMAND_MODE.ASK,
+        });
         yield* setAgent(agentId, { targetDeviceId: studio });
         assert.equal(routedTo(yield* route(target, {})), studio, "a member's pick wins");
       }),
@@ -411,10 +415,10 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         );
 
         const open = yield* reached;
-        yield* makeManagerPrivate(owner, managerId);
+        yield* makeManagerPrivate(yield* memberDb(owner), managerId);
         const hidden = yield* reached;
         const ran = routedTo(yield* route(theirs, {}));
-        yield* makeManagerPublic(owner, managerId);
+        yield* makeManagerPublic(yield* memberDb(owner), managerId);
 
         assert.ok(open.every((ids) => ids.includes(studio)));
         assert.deepEqual(hidden, [[laptop], [laptop]]);

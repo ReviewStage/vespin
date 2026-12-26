@@ -388,7 +388,6 @@ export const PRODUCT_EXPERIMENT = {
   TIPS: "tips",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
-  GROK_BUILD: "grok-build",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",
@@ -1555,9 +1554,7 @@ export interface ProductEvent {
 
 export type ProductEventBatch = readonly ProductEvent[];
 
-export const productEventsAnswerSchema = Schema.Struct({
-  accepted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-});
+export { productEventsAnswerSchema } from "@repo/wire/events";
 
 export const PRODUCT_EVENT_BATCH_LIMIT = 50;
 

@@ -768,14 +768,14 @@ function KeysScene(): React.JSX.Element {
     [KEY_HUB - 1, <HarnessMark key="codex" provider={MODEL_PROVIDER.OPENAI} />],
     [KEY_HUB, <ProductMark key="vespin" inherit />],
     [KEY_HUB + 1, <HarnessMark key="gemini" provider={MODEL_PROVIDER.GOOGLE} />],
-    [KEY_HUB + 2, <HarnessMark key="cursor" provider={MODEL_PROVIDER.CURSOR} />],
+    [KEY_HUB + 2, <HarnessMark key="grok-build" provider={MODEL_PROVIDER.CURSOR} />],
   ]);
 
   return (
     <div
       className="ui-landing-scene ui-landing-keys"
       role="img"
-      aria-label={`Claude's and OpenAI's marks lit left of ${PRODUCT_NAME}'s, and Gemini's and Cursor's right of it`}
+      aria-label={`Claude's and OpenAI's marks lit left of ${PRODUCT_NAME}'s, and Gemini's and Grok Build's right of it`}
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-key-grid" inert>

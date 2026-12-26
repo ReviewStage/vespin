@@ -135,6 +135,19 @@ describe("toContract", () => {
     expectTypeOf(once.notes).not.toHaveProperty("tail");
   });
 
+  it("holds no input for a mutation that declares none", () => {
+    const clear = mutation({
+      ...operations["notes.change"],
+      name: "notes.clear",
+      path: "/fixture/notes/clear",
+      input: undefined,
+    });
+
+    const { notes } = toContract(defineOperations([clear]), oc, HOSTED);
+
+    expect(notes.clear["~orpc"].inputSchemas ?? []).toEqual([]);
+  });
+
   it("holds nothing for an empty table", () => {
     expect(toContract(defineOperations([]), oc, HOSTED)).toEqual({});
   });

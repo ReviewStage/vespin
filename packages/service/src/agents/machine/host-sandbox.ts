@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { zstdCompressSync } from "node:zlib";
 import { AGENT_USER, CODEX_PIN } from "@repo/agent-runner/pins";
 import { type DatabaseServices, inTransaction, type StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import {
   beginHostSandboxRun,
@@ -483,7 +484,10 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
       const machine = yield* stored(call)(hostMachineOf(userId, deviceId));
       const now = yield* Clock.currentTimeMillis;
 
-      if (Option.isNone(machine) && (yield* stored(call)(hostRemoved(userId, deviceId)))) {
+      if (
+        Option.isNone(machine) &&
+        (yield* stored(call)(Effect.flatMap(memberDb(userId), (db) => hostRemoved(db, deviceId))))
+      ) {
         return yield* Effect.fail(
           new SandboxUnavailable({
             call,

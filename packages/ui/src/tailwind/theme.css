@@ -657,7 +657,7 @@
   --spacing-corner-badge: var(--ui-space-16);
   --spacing-corner-badge-glyph: 10px;
   --spacing-section-icon-scroll: 280px;
-  --spacing-section-icon-hug: 136px;
+  --spacing-section-icon-hug: 188px;
   --spacing-icon-picker-cell: min(
     36px,
     (100vw - 2 * 8px - 2px - 9 * var(--ui-tight-gap) - 2 * var(--ui-card-inset-snug)) /
@@ -841,6 +841,21 @@
   --spacing-settings-row-compact-inline: var(--ui-settings-row-compact-inline);
   --spacing-settings-row-list: var(--ui-settings-row-list-min-height);
   --spacing-settings-row-list-block: var(--ui-settings-row-list-block);
+  --spacing-settings-row-head: calc(
+    var(--ui-settings-row-min-height) -
+    2 *
+    var(--ui-settings-row-block)
+  );
+  --spacing-settings-row-compact-head: calc(
+    var(--ui-settings-row-compact-min-height) -
+    2 *
+    var(--ui-settings-row-compact-block)
+  );
+  --spacing-settings-row-list-head: calc(
+    var(--ui-settings-row-list-min-height) -
+    2 *
+    var(--ui-settings-row-list-block)
+  );
   --spacing-settings-row-indent: calc(
     var(--ui-settings-row-inline) +
     var(--ui-settings-row-words-inset)

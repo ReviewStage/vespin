@@ -34,7 +34,6 @@ import {
   type AgentInboxRemindParams,
   type AgentInboxTakeBackParams,
   type AgentInboxTakenBackView,
-  type AgentInstructionsParams,
   type AgentMarkReadParams,
   type AgentPermissionModeParams,
   type AgentPinParams,
@@ -53,6 +52,7 @@ import {
   agentPinParamsSchema,
   agentRenameParamsSchema,
   agentStartParamsSchema,
+  type ManagerChangeParams,
   type ManagerChatEditAnswerView,
   type ManagerChatEditParams,
   type ManagerChatPinAnswerView,
@@ -418,7 +418,7 @@ export type AgentClient = Pick<
   | "rename"
   | "switchServers"
   | "changeFace"
-  | "changeInstructions"
+  | "changeManager"
   | "followers"
   | "viewers"
   | "members"
@@ -1706,9 +1706,10 @@ function composed(
     ({ agentId, ...request }) => asked(client.changeFace(agentId, request)),
   );
 
-  const instructed = agentWrite<AgentInstructionsParams>(
-    () => () => ({}),
-    ({ agentId, ...request }) => asked(client.changeInstructions(agentId, request)),
+  const managerChanged = agentWrite<ManagerChangeParams>(
+    (request) => () =>
+      "credentialSource" in request ? { credentialSource: request.credentialSource } : {},
+    ({ agentId, ...request }) => asked(client.changeManager(agentId, request)),
   );
 
   const archived = agentWrite<AgentArchiveParams>(
@@ -2379,7 +2380,7 @@ function composed(
     AGENTS_SERVERS: declaredWrite(dependencies.pool, switched),
     AGENTS_PERMISSION_MODE: declaredWrite(dependencies.pool, moded),
     AGENTS_FACE: declaredWrite(dependencies.pool, faced),
-    AGENTS_INSTRUCTIONS: declaredWrite(dependencies.pool, instructed),
+    AGENTS_MANAGER_CHANGE: declaredWrite(dependencies.pool, managerChanged),
     AGENTS_FOLLOWERS: ({ agentId }) => asked(client.followers(agentId)),
     AGENTS_VIEWERS: ({ agentId }) => asked(client.viewers(agentId)),
     AGENTS_MEMBERS: ({ agentId }) => asked(client.members(agentId)),

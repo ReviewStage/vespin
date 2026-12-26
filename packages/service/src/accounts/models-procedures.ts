@@ -1,14 +1,15 @@
-import { presentedClient } from "@repo/features/client-identity";
+import { hostedOperations } from "@repo/features/contract";
 import {
-  accountOffer,
+  accountFastOffer,
   macOffers,
   markedRunnable,
   teammateMacOffers,
 } from "../agents/coder-host/agent-runtime-choice.js";
 import { hostedStoreOrUnavailable, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
-import { ModelCatalog, offeredForClient, offeredToAccount } from "../providers/model-catalog.js";
+import { ModelCatalog, offeredToAccount } from "../providers/model-catalog.js";
 import { keysWorkspaceOf } from "./provider-keys-procedures.js";
 
 export interface ModelsProcedureSeams {
@@ -16,39 +17,28 @@ export interface ModelsProcedureSeams {
 }
 
 export function modelsProcedures(seams: ModelsProcedureSeams) {
-  return {
-    list: hosted.models.list.use(accountMiddleware(seams.resolveUserId)).effect(function* ({
-      context,
-      input,
-    }) {
+  const signedIn = hosted.models.use(accountMiddleware(seams.resolveUserId));
+
+  return signedIn.router({
+    list: handle(hostedOperations["models.list"], function* ({ input, db, userId }) {
       const read = yield* (yield* ModelCatalog).read;
-      const workspaceId = yield* keysWorkspaceOf(context.userId, input?.workspaceId);
+      const workspaceId = yield* keysWorkspaceOf(db, input?.workspaceId);
 
-      const accountOffered = yield* hostedStoreOrUnavailable(
-        accountOffer(context.userId, workspaceId),
-      );
+      const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, workspaceId));
 
-      const cursorModels = yield* (yield* CursorModelCatalog).forAccount(
-        context.userId,
-        workspaceId,
-      );
+      const cursorModels = yield* (yield* CursorModelCatalog).forAccount(userId, workspaceId);
 
-      const offered = offeredForClient(
-        withCursorModels(offeredToAccount(read, accountOffered), cursorModels),
-        presentedClient(context.request.headers)?.apiVersion,
-      );
+      const offered = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
 
-      const macs = yield* hostedStoreOrUnavailable(macOffers(context.userId));
+      const macs = yield* hostedStoreOrUnavailable(macOffers(userId));
 
-      const teammateMacs = yield* hostedStoreOrUnavailable(teammateMacOffers(context.userId));
+      const teammateMacs = yield* hostedStoreOrUnavailable(teammateMacOffers(userId));
 
       return {
-        models: yield* hostedStoreOrUnavailable(
-          markedRunnable(context.userId, workspaceId, offered),
-        ),
+        models: yield* hostedStoreOrUnavailable(markedRunnable(userId, workspaceId, offered)),
         ...(macs.length > 0 && { macs }),
         ...(teammateMacs.length > 0 && { teammateMacs }),
       };
     }),
-  };
+  });
 }

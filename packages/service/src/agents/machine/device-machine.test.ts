@@ -11,7 +11,7 @@ import {
 import { registerDevice } from "@repo/database/models/device-store";
 import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
-import { DEVICE_LAYOUT, getTestDB } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB } from "@repo/database/testing";
 import {
   DEVICE_AGENT_REQUEST_KIND,
   DEVICE_CAPABILITY,
@@ -56,6 +56,7 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
       userId: opened.userId,
       agentId: opened.agent.id,
       name: found.name,
+      layout: { cwd: "/checkout", checkoutPath: "/checkout" },
       ready: Effect.void,
       mark: { firstSequence: 4 },
       firstLines: () => Effect.succeed(FIRST_LINES),
@@ -65,17 +66,17 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
 
 const hostAnswered = (userId: string, deviceId: string, answer: DeviceAgentAnswer) =>
   Effect.gen(function* () {
-    while ((yield* deviceAgentRequestsWaiting(userId, deviceId)).length === 0) {
+    while ((yield* deviceAgentRequestsWaiting(yield* deviceDb(userId, deviceId))).length === 0) {
       yield* Effect.yieldNow;
     }
 
-    const [request] = yield* deviceAgentRequestsWaiting(userId, deviceId);
+    const [request] = yield* deviceAgentRequestsWaiting(yield* deviceDb(userId, deviceId));
     assert.ok(request !== undefined, "a request waits for the Mac");
     yield* claimDeviceAgentRequest(
       scopedDb(yield* Database).for(Viewer.cases.Device.make({ userId, deviceId })),
       request.id,
     );
-    yield* answerDeviceAgentRequest(userId, deviceId, request.id, answer);
+    yield* answerDeviceAgentRequest(yield* deviceDb(userId, deviceId), request.id, answer);
     yield* TestClock.adjust("1 second");
 
     return { kind: request.kind, args: request.args };
@@ -111,11 +112,13 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
 
         const stored = JSON.stringify(row);
 
-        const first = yield* claimedDeviceAgentLine(opened.userId, opened.deviceId, handle.command);
+        const first = yield* claimedDeviceAgentLine(
+          yield* deviceDb(opened.userId, opened.deviceId),
+          handle.command,
+        );
 
         const second = yield* claimedDeviceAgentLine(
-          opened.userId,
-          opened.deviceId,
+          yield* deviceDb(opened.userId, opened.deviceId),
           handle.command,
         );
 
@@ -241,7 +244,10 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           };
 
           assert.equal(yield* machine.selfUpload, undefined);
-          assert.deepEqual(yield* deviceAgentRequestsWaiting(userId, deviceId), []);
+          assert.deepEqual(
+            yield* deviceAgentRequestsWaiting(yield* deviceDb(userId, deviceId)),
+            [],
+          );
 
           yield* registerDevice(userId, {
             id: deviceId,

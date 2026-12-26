@@ -303,7 +303,7 @@ struct AgentTileMark: View {
   static let marks = [
     "anthropic": "ClaudeMark",
     "openai": "OpenAIMark",
-    "cursor": "CursorMark",
+    "cursor": "GrokMark",
     "google": "GeminiMark",
   ]
 

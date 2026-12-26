@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { DEVICE_AGENT_REQUEST_KIND } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -6,25 +6,34 @@ import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Viewer } from "@repo/wire";
-import { eq, inArray } from "drizzle-orm";
-import { DateTime, Effect, Option } from "effect";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { DateTime, Effect, Option, Record } from "effect";
 import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
+import { registerDevice } from "../models/device-store.js";
+import { claimChapterGeneration } from "../models/pull-request-chapters-store.js";
 import { writePage } from "../models/task-pages.js";
 import { itemVisibleTo, taskReachableBy, workspaceReachableBy } from "../models/workspace-store.js";
+import { addWorkspaceTokenRepositories } from "../models/workspace-token-repository-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { organization } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
+import { device } from "../schemas/device.js";
 import { deviceAgentRequest } from "../schemas/device-agent.js";
+import { githubRepository } from "../schemas/github-repository.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
+import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import {
   createTask,
+  DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -37,9 +46,10 @@ import {
   openTaskAgent,
   openTwoTenants,
   openWorkspace,
+  WORKSPACE_ROLE,
 } from "../testing/index.js";
 import { Database } from "./query.js";
-import { runAsSystem, scopedDb } from "./scoped-db.js";
+import { memberDb, runAsSystem, scopedDb } from "./scoped-db.js";
 
 const { Member, Agent, Runner, Device, Webhook, System } = Viewer.cases;
 
@@ -48,7 +58,6 @@ type AgentSide = (typeof Viewer.cases.Agent.Type)["side"];
 const PUBLIC_SIDE: AgentSide = {
   soleReader: null,
   seesPrivate: false,
-  onPrivateSide: false,
   privateManagerId: null,
 };
 
@@ -322,10 +331,7 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       });
 
       expect(yield* reads({})).toEqual(joined());
-      expect(yield* reads({ onPrivateSide: true })).toEqual(joined());
-      expect(yield* reads({ onPrivateSide: true, privateManagerId: mine.id })).toEqual(
-        joined(mine),
-      );
+      expect(yield* reads({ privateManagerId: mine.id })).toEqual(joined(mine));
       expect(yield* reads({ seesPrivate: true })).toEqual(joined(mine, theirs));
     }),
   );
@@ -481,6 +487,86 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
     }),
   );
 
+  it.effect("lends a machine to its owner's teammates until the owner pauses it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openTenant;
+      const teammate = yield* openTenant;
+      const outsider = yield* openTenant;
+      yield* joinWorkspace(owner.workspace, teammate.userId);
+      const db = yield* Database;
+      const id = randomUUID();
+      yield* registerDevice(owner.userId, { id, name: "Studio", ...DEVICE_LAYOUT });
+
+      const pause = (agentsPausedAt: Date | null) =>
+        db.update(device).set({ agentsPausedAt }).where(eq(device.id, id));
+
+      const mayUse = (viewer: Viewer) =>
+        Effect.map(
+          scopedDb(db).for(viewer).selectDevices({ id: device.id }, eq(device.id, id)),
+          (rows) => rows.length === 1,
+        );
+
+      const mayChange = (viewer: Viewer) =>
+        Effect.map(
+          scopedDb(db)
+            .for(viewer)
+            .updateOwnDevices({ name: "Studio" }, eq(device.id, id))
+            .returning({ id: device.id }),
+          (rows) => rows.length === 1,
+        );
+
+      const agentOf = ({ userId }: { userId: string }, on: { agent: string; task: string }) =>
+        Agent.make({
+          agentId: on.agent,
+          userId,
+          scope: { taskId: on.task, repository: null },
+          side: PUBLIC_SIDE,
+        });
+
+      const viewers = {
+        owner: Member.make({ userId: owner.userId }),
+        teammate: Member.make({ userId: teammate.userId }),
+        outsider: Member.make({ userId: outsider.userId }),
+        ownersAgent: agentOf(owner, owner),
+        teammatesAgent: agentOf(teammate, owner),
+        teammatesAgentElsewhere: agentOf(teammate, teammate),
+        itself: Device.make({ userId: owner.userId, deviceId: id }),
+        ownersOtherDevice: Device.make({ userId: owner.userId, deviceId: randomUUID() }),
+        runner: Runner.make(yield* targetOf(owner.userId, owner.agent)),
+        webhook: Webhook.make({ source: "github" }),
+      };
+
+      const nobody = {
+        owner: false,
+        teammate: false,
+        outsider: false,
+        ownersAgent: false,
+        teammatesAgent: false,
+        teammatesAgentElsewhere: false,
+        itself: false,
+        ownersOtherDevice: false,
+        runner: false,
+        webhook: false,
+      };
+
+      const ownersAlone = { ...nobody, owner: true, ownersAgent: true, itself: true };
+
+      expect(yield* Effect.all(Record.map(viewers, mayUse))).toEqual({
+        ...ownersAlone,
+        teammate: true,
+        teammatesAgent: true,
+      });
+      yield* pause(yield* DateTime.nowAsDate);
+      expect(yield* Effect.all(Record.map(viewers, mayUse))).toEqual(ownersAlone);
+      yield* pause(null);
+      expect(yield* Effect.all(Record.map(viewers, mayChange))).toEqual({
+        ...nobody,
+        owner: true,
+        itself: true,
+      });
+    }),
+  );
+
   it.effect("runs a system job on an unscoped handle that names it", () =>
     Effect.gen(function* () {
       const { task: taskId } = yield* openTenant;
@@ -533,6 +619,135 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       });
 
       expect(updated).toEqual([{ id: own.item }]);
+    }),
+  );
+
+  it.effect("reaches the repositories of a member's own workspace and none of another's", () =>
+    Effect.gen(function* () {
+      const own = yield* openTenant;
+      const foreign = yield* openTenant;
+      const all = yield* Database;
+      const workspaces = [own.workspace, foreign.workspace];
+      const now = yield* DateTime.nowAsDate;
+      const repositoryId = randomInt(1, 1_000_000_000);
+      const checked = { appCheckedAt: now };
+      yield* all
+        .insert(githubRepository)
+        .values({ id: repositoryId, fullName: `acme/${repositoryId}`, githubUpdatedAt: now });
+
+      for (const { userId, workspace } of [own, foreign]) {
+        yield* all
+          .insert(workspaceRepository)
+          .values({ organizationId: workspace, githubRepositoryId: repositoryId });
+        yield* addWorkspaceTokenRepositories(
+          yield* memberDb(userId),
+          workspace,
+          ["acme/side"],
+          now,
+        );
+        yield* claimChapterGeneration(yield* memberDb(userId), {
+          organizationId: workspace,
+          repository: "acme/side",
+          pullRequestNumber: 7,
+          baseSha: "base",
+          headSha: "head",
+          now,
+        });
+      }
+
+      const seenBy = (viewer: Viewer) =>
+        Effect.gen(function* () {
+          const db = scopedDb(all).for(viewer);
+
+          return {
+            chapters: yield* db.selectPullRequestChapters(
+              { id: pullRequestChapters.organizationId },
+              inArray(pullRequestChapters.organizationId, workspaces),
+            ),
+            onTokens: yield* db.selectTokenRepositories(
+              { id: workspaceTokenRepository.organizationId },
+              inArray(workspaceTokenRepository.organizationId, workspaces),
+            ),
+          };
+        });
+
+      const member = Member.make({ userId: own.userId });
+
+      const agent = Agent.make({
+        agentId: own.agent,
+        userId: own.userId,
+        scope: { taskId: null, repository: null },
+        side: PUBLIC_SIDE,
+      });
+
+      expect(yield* seenBy(member)).toEqual({
+        chapters: [{ id: own.workspace }],
+        onTokens: [{ id: own.workspace }],
+      });
+      expect(yield* seenBy(agent)).toEqual({ chapters: [], onTokens: [] });
+
+      const db = scopedDb(all).for(member);
+      const everywhere = inArray(workspaceTokenRepository.organizationId, workspaces);
+      yield* db.updateWorkspaceRepositories(
+        checked,
+        inArray(workspaceRepository.organizationId, workspaces),
+      );
+      yield* db.deleteTokenRepositories(everywhere);
+
+      expect(
+        yield* all
+          .select({ id: workspaceRepository.organizationId })
+          .from(workspaceRepository)
+          .where(
+            and(
+              inArray(workspaceRepository.organizationId, workspaces),
+              isNotNull(workspaceRepository.appCheckedAt),
+            ),
+          ),
+      ).toEqual([{ id: own.workspace }]);
+      expect(
+        yield* all
+          .select({ id: workspaceTokenRepository.organizationId })
+          .from(workspaceTokenRepository)
+          .where(everywhere),
+      ).toEqual([{ id: foreign.workspace }]);
+    }),
+  );
+
+  it.effect("answers a workspace's handle only to a member who holds the role asked for", () =>
+    Effect.gen(function* () {
+      const [owner, admin, plain, outsider] = [
+        yield* openAccount,
+        yield* openAccount,
+        yield* openAccount,
+        yield* openAccount,
+      ];
+
+      const workspaceId = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
+      yield* joinWorkspace(workspaceId, plain, WORKSPACE_ROLE.MEMBER);
+
+      const answered = (userId: string) =>
+        Effect.forEach(
+          [WORKSPACE_ROLE.MEMBER, WORKSPACE_ROLE.ADMIN, WORKSPACE_ROLE.OWNER],
+          (role) =>
+            memberDb(userId).pipe(
+              Effect.flatMap((db) => db.requireRole(workspaceId, role)),
+              Effect.match({
+                onSuccess: (db) => [db.workspace.id, db.userId],
+                onFailure: (refused) => refused._tag,
+              }),
+            ),
+        );
+
+      const REQUIRED = "WorkspaceRoleRequired";
+      const UNREACHED = "WorkspaceUnreached";
+      const held = (userId: string) => [workspaceId, userId];
+
+      expect(yield* answered(owner)).toEqual([held(owner), held(owner), held(owner)]);
+      expect(yield* answered(admin)).toEqual([held(admin), held(admin), REQUIRED]);
+      expect(yield* answered(plain)).toEqual([held(plain), REQUIRED, REQUIRED]);
+      expect(yield* answered(outsider)).toEqual([UNREACHED, UNREACHED, UNREACHED]);
     }),
   );
 

@@ -17,6 +17,7 @@ import {
   GITHUB_SETUP_MODE,
   GITHUB_SETUP_SCRIPT,
   githubCredentialSetup,
+  githubHeaderFiles,
 } from "./github-credential.js";
 
 const run = promisify(execFile);
@@ -136,6 +137,58 @@ it.effect(
 
       assert.equal(mode, GITHUB_SETUP_MODE.LOGIN);
       assert.match(filled, /\npassword=ghs_launch_fixture\n/u);
+    }),
+);
+
+it.effect.each([
+  { kind: "the App's", access: { kind: GITHUB_ACCESS.APP }, username: "x-access-token" },
+  {
+    kind: "a member's",
+    access: {
+      kind: GITHUB_ACCESS.TOKEN,
+      githubLogin: "octo-member",
+      githubUserId: "4242",
+      markInvalid: Effect.void,
+    },
+    username: "octo-member",
+  },
+])(
+  "git reading the header file sends $kind token to the agent's repository and each other owner's own token to that owner",
+  ({ access: own, username }, t) =>
+    Effect.promise(async () => {
+      const root = await temporaryDirectory(t, "git-header-file-");
+      const config = join(root, "github.gitconfig");
+      const app = { kind: GITHUB_ACCESS.APP } as const;
+
+      const files = githubHeaderFiles([
+        { token: Redacted.make("own_fixture"), fullName: "Acme/Relay", access: own },
+        { token: Redacted.make("beta_fixture"), fullName: "Beta", access: app },
+      ]);
+
+      const written = files.find((file) => file.path.endsWith("github.gitconfig"))?.contents;
+      assert.ok(written !== undefined);
+      await writeFile(config, Redacted.value(written));
+
+      const headerFor = async (repository: string) => {
+        const { stdout } = await run("git", [
+          "config",
+          "--file",
+          config,
+          "--get-urlmatch",
+          "http.extraheader",
+          `https://github.com/${repository}.git/info/refs`,
+        ]);
+
+        return stdout.trim();
+      };
+
+      const basic = (user: string, token: string) =>
+        `Authorization: Basic ${Buffer.from(`${user}:${token}`).toString("base64")}`;
+
+      expect([await headerFor("Acme/Relay"), await headerFor("Beta/Core")]).toEqual([
+        basic(username, "own_fixture"),
+        basic("x-access-token", "beta_fixture"),
+      ]);
     }),
 );
 

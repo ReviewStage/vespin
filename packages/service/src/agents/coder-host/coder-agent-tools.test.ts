@@ -67,6 +67,8 @@ import {
   openWorkspace,
   startTask,
   takeChatLine,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -1217,7 +1219,11 @@ test("save_memory pins, or rewrites a pinned memory's words, only on a turn open
   const unopened = await pin("Never force-push to main.", "unopened");
 
   await database.run(openRunningTurn(manager, [{ member: agents.teammates.userId }]));
-  await database.run(removeWorkspaceMember(workspaceId, agents.teammates.userId));
+  await database.run(
+    Effect.flatMap(workspaceDb(agents.teammates.userId, workspaceId, WORKSPACE_ROLE.MEMBER), (db) =>
+      removeWorkspaceMember(db, agents.teammates.userId),
+    ),
+  );
   const byFormerMember = await pin("Never force-push to main.", "left");
 
   expect([byAutomation.status, unopened.status, byFormerMember.status]).toEqual([
@@ -1279,7 +1285,9 @@ test("a worker a Manager starts naming no permission mode inherits the Manager's
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);
   await database.run(
-    writeMemberPreferences(owner, workspaceId, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      writeMemberPreferences(db, workspaceId, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
+    ),
   );
 
   const fromFullAccess = await call(
@@ -1343,9 +1351,11 @@ test("start_agent without model resolves to the member's default model for both 
   const defaultModel = "cursor/grok-4.7";
 
   await database.run(
-    writeMemberPreferences(owner, workspaceId, {
-      agent: { model: defaultModel, effort: "high" },
-    }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      writeMemberPreferences(db, workspaceId, {
+        agent: { model: defaultModel, effort: "high" },
+      }),
+    ),
   );
 
   const managerOmitted = await managerCall(
@@ -1815,10 +1825,12 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
     );
 
   await database.run(
-    saveCommandDeviceSettings(owner, deviceId, {
-      commandMode: MACHINE_COMMAND_MODE.NEVER,
-      alwaysAllowedApps: [],
-    }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      saveCommandDeviceSettings(db, deviceId, {
+        commandMode: MACHINE_COMMAND_MODE.NEVER,
+        alwaysAllowedApps: [],
+      }),
+    ),
   );
   const onTheirMac = await storedStart(owner, await start("call-never"));
 

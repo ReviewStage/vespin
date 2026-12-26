@@ -50,6 +50,8 @@ import {
   startTask,
   storedAttachmentOf,
   updateTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "../../testing/index.js";
 import { THREAD_KIND } from "../../thread-read-vocabulary.js";
 import { markAgentRead } from "../agent-chat-reads.js";
@@ -1610,7 +1612,7 @@ it.layer(getTestDB())(
 
             expect(homeless._tag).toBe("Failure");
 
-            yield* deleteWorkspaceRows(workspace);
+            yield* deleteWorkspaceRows(yield* workspaceDb(owner, workspace, WORKSPACE_ROLE.OWNER));
 
             expect(
               Option.isNone(yield* readPageById(yield* memberDb(owner), page, undefined)),

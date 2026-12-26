@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { FAST_ACCESS } from "@repo/features/provider-key-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
 import {
   AGENT_ENTER,
@@ -25,7 +25,7 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { COMPLETION_SOUND } from "@repo/wire/app-settings";
-import { noNetwork } from "@repo/wire/testing";
+import { jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -59,13 +59,6 @@ const SOL: CatalogModel = {
   efforts: ["low", "high"],
 };
 
-const GROK: CatalogModel = {
-  id: "xai/grok-build",
-  name: "Grok Build",
-  provider: MODEL_PROVIDER.XAI,
-  efforts: ["default"],
-};
-
 const ANALYTICS = recordingProductAnalytics();
 
 interface Answer {
@@ -94,10 +87,18 @@ const openAccounts = Effect.gen(function* () {
       ),
   });
 
-  return { owner, other, ask: (request: Request) => answer(procedures, request) };
+  return {
+    owner,
+    other,
+    ask: (request: Request, network = noNetwork) => answer(procedures, request, network),
+  };
 });
 
-const answer = (procedures: ReturnType<typeof accountProcedures>, request: Request) =>
+const answer = (
+  procedures: ReturnType<typeof accountProcedures>,
+  request: Request,
+  network: typeof noNetwork,
+) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
@@ -106,8 +107,8 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, noHostedEnvironment),
-      noNetwork,
-      modelCatalogOf([OPUS, OPUS_FAST, SOL, GROK]),
+      network,
+      modelCatalogOf([OPUS, OPUS_FAST, SOL]),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       ANALYTICS.layer,
     );
@@ -198,33 +199,23 @@ it.layer(getTestDB())("a member's working style in each of their workspaces", (i
   );
 });
 
-it.layer(getTestDB())("a default agent on Grok", (it) => {
-  it.effect("is kept only in a workspace with Grok Build on, whatever the home workspace has", () =>
+it.layer(getTestDB())("a default agent on a fast model", (it) => {
+  it.effect("is checked against the key of the workspace it is for, not the home workspace's", () =>
     Effect.gen(function* () {
       const { owner, ask } = yield* openAccounts;
       const home = yield* openWorkspace(owner);
-      yield* connectAgentApiKeys(owner);
+      yield* connectAgentApiKeys(owner, { anthropicFast: FAST_ACCESS.NOT_ENABLED });
       yield* TestClock.adjust("1 second");
       const second = yield* openWorkspace(owner);
-      const agent = { model: GROK.id, effort: "default" };
+      const agent = { model: OPUS_FAST.id, effort: "high" };
 
-      const turn = (organizationId: string, on: boolean) =>
-        setWorkspaceExperiment({
-          organizationId,
-          experiment: EXPERIMENT.GROK_BUILD,
-          on,
-          by: owner,
-        });
+      const saved = (workspaceId: string) =>
+        Effect.map(ask(request(owner, { workspaceId, agent })), (answered) =>
+          partOf(answered, "agent"),
+        );
 
-      const save = Effect.suspend(() =>
-        Effect.map(ask(request(owner, { workspaceId: second, agent })), ({ status }) => status),
-      );
-
-      yield* turn(home, true);
-      assert.equal(yield* save, HOSTED_HTTP_STATUS.BAD_REQUEST);
-      yield* turn(home, false);
-      yield* turn(second, true);
-      assert.equal(yield* save, HOSTED_HTTP_STATUS.OK);
+      assert.deepEqual(yield* saved(home), { ...agent, model: OPUS.id });
+      assert.deepEqual(yield* saved(second), agent);
     }),
   );
 });
@@ -338,6 +329,30 @@ it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
       }
 
       expect((yield* ask(request(owner))).body).toMatchObject(chosen);
+    }),
+  );
+});
+
+it.layer(getTestDB())("the account's feedback", (it) => {
+  it.effect("is sent as the bearer's own account", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask } = yield* openAccounts;
+      const studio = recordingHttpClient(() => jsonResponse({}));
+
+      const sent = yield* ask(
+        new Request(new URL("/api/account/feedback", ORIGIN), {
+          method: HTTP_METHOD.POST,
+          headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
+          body: JSON.stringify({ feedback: "The list jumps" }),
+        }),
+        studio.layer,
+      );
+
+      assert.equal(sent.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(sent.body));
+      assert.equal(studio.requests.length, 1);
+      const delivered = JSON.stringify(studio.requests[0]?.body);
+      assert.ok(delivered.includes(`${owner}@app.test`));
+      assert.ok(!delivered.includes(other));
     }),
   );
 });

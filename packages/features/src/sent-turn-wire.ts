@@ -14,7 +14,6 @@ export const SENT_TURN_HARNESS = {
   CODEX: "codex",
   CURSOR: "cursor",
   GEMINI: "gemini",
-  GROK_BUILD: "grok_build",
   UNKNOWN: "unknown",
 } as const;
 

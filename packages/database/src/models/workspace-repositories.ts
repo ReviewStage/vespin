@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, isNull, type SQLWrapper, sql } from "drizz
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import {
   Database,
   type DatabaseServices,
@@ -10,6 +11,7 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { workspaceRepository } from "../schemas/workspace-repository.js";
@@ -201,27 +203,22 @@ const checkRows = SqlSchema.void({
 
 const uncheckRows = SqlSchema.void({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     organizationId: Schema.String,
     repositoryIds: RepositoryIdsSchema,
     now: Schema.Date,
   }),
-  execute: ({ userId, organizationId, repositoryIds, now }) =>
-    Database.use((db) =>
-      db
-        .update(workspaceRepository)
-        .set({
-          appCheckedByUserId: null,
-          appCheckedAt: null,
-          updatedAt: sql`${now.toISOString()}::timestamptz`,
-        })
-        .where(
-          and(
-            eq(workspaceRepository.organizationId, organizationId),
-            inArray(workspaceRepository.githubRepositoryId, [...repositoryIds]),
-            workspaceReachableBy(userId, workspaceRepository.organizationId),
-          ),
-        ),
+  execute: ({ db, organizationId, repositoryIds, now }) =>
+    db.updateWorkspaceRepositories(
+      {
+        appCheckedByUserId: null,
+        appCheckedAt: null,
+        updatedAt: sql`${now.toISOString()}::timestamptz`,
+      },
+      and(
+        eq(workspaceRepository.organizationId, organizationId),
+        inArray(workspaceRepository.githubRepositoryId, [...repositoryIds]),
+      ),
     ),
 });
 
@@ -267,18 +264,24 @@ export function checkedAppRepositoryIds(
 }
 
 export const setAppRepositoriesChecked = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   repositories: readonly RepositorySighting[],
   checked: boolean,
   now: Date,
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
   if (repositories.length === 0) return;
-  const write = { userId, organizationId, repositoryIds: repositories.map((one) => one.id), now };
 
-  if (!checked) return yield* uncheckRows(write);
+  const write = {
+    organizationId: workspaceId,
+    repositoryIds: repositories.map((one) => one.id),
+    now,
+  };
+
+  if (!checked) return yield* uncheckRows({ ...write, db });
+
   yield* noteGitHubRepositories(repositories);
-  yield* checkRows(write);
+  yield* checkRows({ ...write, userId: db.userId });
 });
 
 export const carryOverUnchecked = /* @__PURE__ */ Effect.fnUntraced(function* (

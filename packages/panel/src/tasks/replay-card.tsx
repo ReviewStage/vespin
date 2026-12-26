@@ -68,7 +68,6 @@ import { useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
-import { TranscriptAgentOn } from "../reset-credit.js";
 import { lineSender, providerOf } from "./agent-model.js";
 import {
   AgentPicturesProvider,
@@ -82,6 +81,7 @@ import { CHIP_OR_LINK_FRAME, ChipOrLink, ORIGIN_CHIP } from "./mention-chip.js";
 import { RewindProvider } from "./rewind-action.js";
 import { SentMessage } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 import { TranscriptTool, TranscriptWords } from "./transcript-blocks.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -508,7 +508,7 @@ function CarriedMessages({
   }
 
   return (
-    <TranscriptAgentOn agentId={agentId} planId={undefined}>
+    <TranscriptAgent value={agentId}>
       <AgentPicturesProvider value={pictures}>
         <ComputerAppsProvider value={computerApps}>
           <WholePartsProvider value={wholeParts}>
@@ -528,7 +528,7 @@ function CarriedMessages({
           </WholePartsProvider>
         </ComputerAppsProvider>
       </AgentPicturesProvider>
-    </TranscriptAgentOn>
+    </TranscriptAgent>
   );
 }
 

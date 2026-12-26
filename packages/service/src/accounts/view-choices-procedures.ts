@@ -1,4 +1,5 @@
 import { writeViewChoice } from "@repo/database/models/account-view-choices";
+import { hostedOperations } from "@repo/features/contract";
 import { viewChoicePlaced, viewChoiceStored } from "@repo/features/view-choice-wire";
 import { Effect, Option } from "effect";
 import {
@@ -6,17 +7,18 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { accountMiddleware, hosted } from "../orpc/base.js";
+import { accountMiddleware, hostedPart } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 
 export interface ViewChoicesProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
 export function viewChoicesProcedures(seams: ViewChoicesProcedureSeams) {
-  const signedIn = hosted.account.use(accountMiddleware(seams.resolveUserId));
+  const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    writeViewChoice: signedIn.writeViewChoice.effect(function* ({ context, input }) {
+  return signedIn.router({
+    writeViewChoice: handle(hostedOperations["account.writeViewChoice"], function* ({ input, db }) {
       const { id, key, workspaceId } = input;
 
       if (!viewChoicePlaced(key, workspaceId)) {
@@ -28,12 +30,12 @@ export function viewChoicesProcedures(seams: ViewChoicesProcedureSeams) {
       if (value === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
       const written = yield* hostedStoreOrUnavailable(
-        writeViewChoice(context.userId, { id, key, organizationId: workspaceId, value }),
+        writeViewChoice(db, { id, key, organizationId: workspaceId, value }),
       );
 
       if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return written.value;
     }),
-  };
+  });
 }

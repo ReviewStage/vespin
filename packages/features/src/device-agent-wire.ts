@@ -5,11 +5,20 @@ import {
   itemKind,
   optionalReadingUnknown,
 } from "@repo/wire";
+import { DEVICE_PLATFORM, DEVICE_SETUP, DEVICE_SETUP_FAILURE_MAX_CHARS } from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import { checkoutIdentitySchema } from "./checkout-identity.js";
 import { DEVICE_AGENT_FOLDER } from "./checkout-path.js";
 import { HOST_TARGET } from "./host-release.js";
 import { wireUuidSchema } from "./service-wire.js";
+
+export {
+  DEVICE_KIND,
+  DEVICE_PLATFORM,
+  DEVICE_SETUP,
+  DEVICE_SETUP_FAILURE_MAX_CHARS,
+  type DevicePlatform,
+} from "@repo/wire/agents";
 
 const MEDIA_TRANSFER_WAIT_MS = 200_000;
 
@@ -114,21 +123,9 @@ export const DEVICE_AGENT_LINE_CAPABILITY: Partial<Record<DeviceAgentLineKind, D
     [DEVICE_AGENT_LINE_KIND.DISCARD]: DEVICE_CAPABILITY.DISCARD,
   };
 
-export const DEVICE_KIND = {
-  DESKTOP: "desktop",
-  HOST: "host",
-} as const;
-
-export const DEVICE_SETUP = {
-  PREPARING: "preparing",
-  FAILED: "failed",
-} as const;
-
 export type DeviceSetup = (typeof DEVICE_SETUP)[keyof typeof DEVICE_SETUP];
 
 export const deviceSetupSchema = EffectSchema.Literals(Object.values(DEVICE_SETUP));
-
-export const DEVICE_SETUP_FAILURE_MAX_CHARS = 200;
 
 export const HOST_UPDATE = {
   WAITING: "waiting",
@@ -141,13 +138,6 @@ export type HostUpdate = (typeof HOST_UPDATE)[keyof typeof HOST_UPDATE];
 export const hostUpdateSchema = EffectSchema.Literals(Object.values(HOST_UPDATE));
 
 export const HOST_UPDATE_FAILURE_MAX_CHARS = 200;
-
-export const DEVICE_PLATFORM = {
-  DARWIN: "darwin",
-  LINUX: "linux",
-} as const;
-
-export type DevicePlatform = (typeof DEVICE_PLATFORM)[keyof typeof DEVICE_PLATFORM];
 
 export { DEVICE_ARCH, type DeviceArch };
 

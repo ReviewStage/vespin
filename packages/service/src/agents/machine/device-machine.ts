@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { CHECKOUT_DIFF_EXIT, type CheckoutDiffRange } from "@repo/agent-runner/checkout-diff";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   AGENT_PLACE,
   type AgentMachinePlace,
   agentPlaceOf,
 } from "@repo/database/models/agent-place";
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { type Agent, hasRepository, readAgent } from "@repo/database/models/agent-store";
 import {
   type DeviceAgentPin,
   deviceAgentLineQueuedAfter,
@@ -141,11 +142,18 @@ function macFolders(
   );
 }
 
+const ownLayoutOf = (userId: string, deviceId: string) =>
+  Effect.flatMap(memberDb(userId), (db) => deviceLayout(db, deviceId));
+
+const ownRemoved = (userId: string, deviceId: string) =>
+  Effect.flatMap(memberDb(userId), (db) => hostRemoved(db, deviceId));
+
 export const macCheckoutsOf = (userId: string, deviceId: string) =>
   Effect.map(
-    deviceLayout(userId, deviceId),
+    ownLayoutOf(userId, deviceId),
     Option.map((device) => ({
-      checkoutPathOf: (agentId: string) => macFolders(device, agentId).checkoutPath,
+      cwdOf: (agent: Pick<Agent, "id">) => macFolders(device, agent.id).checkoutPath,
+      checkoutPathOf: (agent: Pick<Agent, "id">) => macFolders(device, agent.id).checkoutPath,
     })),
   );
 
@@ -230,10 +238,10 @@ const layoutOf = (
     if (place.kind === AGENT_PLACE.DEVICE_REMOVED) return yield* machineRemoved();
 
     const { deviceId } = place;
-    const device = yield* stored(ctx, deviceLayout(userId, deviceId));
+    const device = yield* stored(ctx, ownLayoutOf(userId, deviceId));
 
     if (Option.isNone(device)) {
-      if (yield* stored(ctx, hostRemoved(userId, deviceId))) {
+      if (yield* stored(ctx, ownRemoved(userId, deviceId))) {
         return yield* machineRemoved();
       }
 
@@ -250,6 +258,7 @@ const layoutOf = (
     const folders = macFolders(device.value, agentId);
 
     const layout: MachineLayout = {
+      cwd: folders.checkoutPath,
       checkoutPath: folders.checkoutPath,
       installedSkills: undefined,
       skillsUpload: undefined,
@@ -298,7 +307,11 @@ const present = (ctx: DeviceMachineContext, pin: DeviceAgentPin) =>
     if (place.kind !== AGENT_PLACE.DEVICE) return false;
     const now = yield* Clock.currentTimeMillis;
     const since = new Date(now - MAC_PRESENCE.FRESH_MS);
-    const seen = yield* stored(ctx, devicesSeenSince(pin.userId, since));
+
+    const seen = yield* stored(
+      ctx,
+      Effect.flatMap(memberDb(pin.userId), (db) => devicesSeenSince(db, since)),
+    );
 
     return seen.some((device) => device.id === place.deviceId);
   });
@@ -311,7 +324,7 @@ const refuseAway = (ctx: DeviceMachineContext, pin: DeviceAgentPin) =>
 
     if (
       place.kind !== AGENT_PLACE.DEVICE ||
-      (yield* stored(ctx, hostRemoved(pin.userId, place.deviceId)))
+      (yield* stored(ctx, ownRemoved(pin.userId, place.deviceId)))
     ) {
       return yield* machineRemoved();
     }
@@ -378,7 +391,7 @@ const registered = (
 
   if (place.kind !== AGENT_PLACE.DEVICE) return Effect.succeed(false);
 
-  return Effect.map(stored(ctx, deviceLayout(pin.userId, place.deviceId)), (standing) =>
+  return Effect.map(stored(ctx, ownLayoutOf(pin.userId, place.deviceId)), (standing) =>
     Option.exists(standing, (device) => device.capabilities.includes(capability)),
   );
 };
@@ -773,7 +786,7 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
     open: (ask, use) => openPlace(ctx, ask, use),
     findPlace: (_userId, session) => findPlace(ctx, session),
     recordRunner: (place, record) => recordRunner(ctx, place, record),
-    writeGitHubCredential: () => Effect.void,
+    writeGitHubCredentials: () => Effect.void,
     resume: (found) =>
       found.running === undefined
         ? Effect.fail(unavailable())

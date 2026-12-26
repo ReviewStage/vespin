@@ -100,8 +100,6 @@ export function spelledForOther(
       return anthropic || openai || google;
     case PROVIDER_KEY_PROVIDER.GOOGLE:
       return anthropic || openai || cursor;
-    case PROVIDER_KEY_PROVIDER.XAI:
-      return anthropic || openai || cursor || google;
   }
 }
 
@@ -202,7 +200,6 @@ export function checkProviderKey(
     case PROVIDER_KEY_PROVIDER.GOOGLE:
       return checkGeminiKey(key);
     case PROVIDER_KEY_PROVIDER.CURSOR:
-    case PROVIDER_KEY_PROVIDER.XAI:
       return Effect.succeed({});
   }
 }

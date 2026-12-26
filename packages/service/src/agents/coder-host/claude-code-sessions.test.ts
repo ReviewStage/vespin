@@ -15,6 +15,7 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import {
@@ -69,6 +70,7 @@ import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
+  deviceDb,
   getTestDB,
   joinManager,
   joinWorkspace,
@@ -77,6 +79,8 @@ import {
   openWorkspace,
   startTask,
   updateTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
@@ -213,6 +217,7 @@ import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { removeManagerMemberAsked } from "../manager-members.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { homeOf } from "../sandbox-home.js";
 import { recordedSandboxBeat, touchAgentSandbox } from "../sandbox-use.js";
@@ -1477,7 +1482,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       Effect.gen(function* () {
         const api = runnerSandboxApi();
         const { agent, sessions } = yield* repositoryAgent(api);
-        yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
+        yield* setInstallScript(
+          yield* workspaceDb(agent.userId, agent.organizationId, WORKSPACE_ROLE.OWNER),
+          "echo installed",
+          new Date(0),
+        );
         const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -1537,11 +1546,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           (yield* deliveredOpen(sessions, yield* writtenLine(agent, "Go."))).outcome,
           SESSION_SEND_OUTCOME.ACCEPTED,
         );
-        const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const [launch] = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
         assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
         const claimed = Option.getOrThrow(
-          yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+          yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), launch.id).pipe(
             Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
           ),
         );
@@ -1570,9 +1579,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED,
         });
 
-        const launchesWaiting = (yield* deviceAgentLinesWaiting(userId, deviceId)).filter(
-          (line) => line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
-        );
+        const launchesWaiting = (yield* deviceAgentLinesWaiting(
+          yield* deviceDb(userId, deviceId),
+        )).filter((line) => line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
         assert.deepEqual(launchesWaiting, []);
         yield* registerDevice(userId, {
@@ -1582,11 +1591,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           capabilities: [DEVICE_CAPABILITY.PERMISSION_MODES],
         });
         assert.equal((yield* asked()).outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        const relaunch = (yield* deviceAgentLinesWaiting(userId, deviceId)).at(-1);
+        const relaunch = (yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId))).at(-1);
         assert.ok(relaunch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH && relaunch.id !== launch.id);
 
         const reclaimed = Option.getOrThrow(
-          yield* claimedDeviceAgentLine(userId, deviceId, relaunch.id).pipe(
+          yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), relaunch.id).pipe(
             Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
           ),
         );
@@ -1661,11 +1670,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
 
-        const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const [launch] = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
         assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
         const claimed = Option.getOrThrow(
-          yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+          yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), launch.id).pipe(
             Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
           ),
         );
@@ -1727,11 +1736,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
             const sent = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Go."));
             assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-            const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+            const [launch] = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
             assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
             const claimed = Option.getOrThrow(
-              yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+              yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), launch.id).pipe(
                 Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
               ),
             );
@@ -1889,11 +1898,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
             if (sent.outcome === SESSION_SEND_OUTCOME.FAILED) return { refused: sent.keyRefusal };
 
-            const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+            const [launch] = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
             assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
 
             const claimed = Option.getOrThrow(
-              yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+              yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), launch.id).pipe(
                 Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
               ),
             );
@@ -2849,7 +2858,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
 
-        const waiting = yield* deviceAgentLinesWaiting(userId, deviceId);
+        const waiting = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
         expect(waiting.some((line) => line.kind === DEVICE_AGENT_LINE_KIND.FILES)).toBe(true);
         expect(blobs.objects.size).toBe(0);
       }),
@@ -3444,7 +3453,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           identityAwaitsCheckout: api.commands.some(
             (command) =>
               handsIdentity(command.env) &&
-              command.args.some((arg) => arg.includes(`${CODER.CHECKOUT_PATH}/.git`)),
+              command.cwd === REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT &&
+              command.args.some((arg) => arg.includes("until [ -e '/workspace/repository/.git' ]")),
           ),
           asked,
         }).toEqual({
@@ -4681,7 +4691,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
               userId,
               deviceId,
               () => Effect.void,
-              beatDevice(userId, deviceId),
+              beatDevice(yield* deviceDb(userId, deviceId)),
             );
             yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
           }).pipe(
@@ -4994,7 +5004,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             Option.some(Effect.succeed(account === leaver ? theirs : ours)),
         });
 
-        yield* removeManagerMemberAsked(leaver, manager.id, leaver).pipe(
+        yield* removeManagerMemberAsked(yield* memberDb(leaver), manager.id, leaver).pipe(
           Effect.provide(Layer.merge(services(api), reached)),
         );
 

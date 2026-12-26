@@ -4,10 +4,12 @@ import type {
   SessionCronSummary,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { SDKMessage as CursorSdkMessage, ModelCallCompletedUpdate } from "@cursor/sdk";
-import { UUID_PATTERN, type WireValue } from "@repo/wire";
+import { type Harness, RUNNER_HARNESS, UUID_PATTERN, type WireValue } from "@repo/wire";
 import type { GoalNotice } from "@repo/wire/ui-messages";
 import { Option, Predicate, Schema } from "effect";
 import type { CodexErrorInfo, ServerNotification } from "./codex-protocol/index.js";
+
+export { type Harness, RUNNER_HARNESS };
 
 export const RUNNER_ENV = {
   BEARER: "APP_RUNNER_TOKEN",
@@ -176,16 +178,6 @@ export const CLAUDE_CODE_UNASKED_TOOLS = [
 ] as const;
 
 const AllowedCommandsSchema = Schema.Array(Schema.Array(Schema.String));
-
-export const RUNNER_HARNESS = {
-  CLAUDE_CODE: "claude_code",
-  CODEX: "codex",
-  CURSOR: "cursor",
-  GEMINI: "gemini",
-  GROK_BUILD: "grok_build",
-} as const;
-
-export type Harness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
 
 export const LAUNCH_PATH = {
   SOURCE_SNAPSHOT: "source_snapshot",
@@ -432,6 +424,7 @@ export type RunnerTrace = typeof RunnerTraceSchema.Type;
 export const ClaudeCodeConfigSchema = Schema.Struct({
   harness: Schema.optionalKey(Schema.Literal(RUNNER_HARNESS.CLAUDE_CODE)),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   executable: Schema.String,
@@ -463,6 +456,7 @@ export type ClaudeCodeConfig = typeof ClaudeCodeConfigSchema.Type;
 export const CodexConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.CODEX),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   executable: Schema.String,
@@ -511,6 +505,7 @@ export const CURSOR_AGENT_PREFIX = "agent-";
 export const CursorConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.CURSOR),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   sdk: Schema.String,
@@ -562,6 +557,7 @@ export type AgyToolListing = typeof AgyToolListingSchema.Type;
 export const GeminiConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.GEMINI),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   executable: Schema.optionalKey(Schema.String),
   agentId: Schema.optionalKey(Schema.String),
@@ -594,6 +590,10 @@ export const RunnerConfigSchema = Schema.Union([
 ]);
 
 export type RunnerConfig = typeof RunnerConfigSchema.Type;
+
+export function checkoutOf(config: Pick<RunnerConfig, "cwd" | "checkout">): string {
+  return config.checkout ?? config.cwd;
+}
 
 const TextBlockSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
 
@@ -784,7 +784,7 @@ export const CONNECTION_LOST_DETAIL = {
 
 export const CURSOR_LOGIN_COMMAND = "cursor-login";
 
-export const CURSOR_SIGNED_OUT_DETAIL = `Cursor isn't signed in on this Mac. Run vespin-host ${CURSOR_LOGIN_COMMAND} in Terminal there and approve the sign-in in your browser, then send a message.`;
+export const CURSOR_SIGNED_OUT_DETAIL = `Grok Build isn't signed in on this Mac. Run vespin-host ${CURSOR_LOGIN_COMMAND} in Terminal there and approve the sign-in in your browser, then send a message.`;
 
 export const CURSOR_KEY_REFUSED = "cursor_key_refused";
 
@@ -843,7 +843,7 @@ export const RUNNER_UNANSWERED = {
   SILENCE_MS: 5 * 60 * 1_000,
 } as const;
 
-export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
+export const CURSOR_SILENT_DETAIL = `Grok Build stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
 export const GEMINI_UNANSWERED = {
   SILENCE_MS: 12 * 60 * 1_000,

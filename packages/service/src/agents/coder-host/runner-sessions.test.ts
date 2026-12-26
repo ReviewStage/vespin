@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { organization, user } from "@repo/database/schemas/auth";
@@ -64,14 +65,18 @@ it.layer(Layer.mergeAll(getTestDB(), NO_KEYS, PAGE_LINKS))(
           const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
           const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
 
-          yield* saveWorkspaceVariables(Result.getOrThrow(parseKeyRing(AGENT_KEY_RING)), userId, {
-            workspaceId: task.workspaceId,
-            secret: false,
-            variables: [
-              { name: "APP_RUNNER_GATEWAY", value: "handed" },
-              { name: "OPENAI_BASE_URL", value: "https://elsewhere.example.test/v1" },
-            ],
-          });
+          yield* saveWorkspaceVariables(
+            Result.getOrThrow(parseKeyRing(AGENT_KEY_RING)),
+            yield* memberDb(userId),
+            {
+              workspaceId: task.workspaceId,
+              secret: false,
+              variables: [
+                { name: "APP_RUNNER_GATEWAY", value: "handed" },
+                { name: "OPENAI_BASE_URL", value: "https://elsewhere.example.test/v1" },
+              ],
+            },
+          );
 
           const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
             Effect.provideService(HostedEnvironment, {
@@ -100,7 +105,7 @@ it.layer(Layer.mergeAll(getTestDB(), NO_KEYS, PAGE_LINKS))(
           const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
           const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
 
-          yield* saveWorkspaceVariables(ring, userId, {
+          yield* saveWorkspaceVariables(ring, yield* memberDb(userId), {
             workspaceId: task.workspaceId,
             secret: true,
             variables: [
@@ -108,7 +113,7 @@ it.layer(Layer.mergeAll(getTestDB(), NO_KEYS, PAGE_LINKS))(
               { name: "APP_RUNNER_SECRET_NAMES", value: "NOTHING" },
             ],
           });
-          yield* saveWorkspaceVariables(ring, userId, {
+          yield* saveWorkspaceVariables(ring, yield* memberDb(userId), {
             workspaceId: task.workspaceId,
             secret: false,
             variables: [{ name: "DEPLOY_TARGET", value: "production" }],

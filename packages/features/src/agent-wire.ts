@@ -1,4 +1,3 @@
-import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import {
   arrayReadingKnown,
   COMMENT_LINE_BOUNDS,
@@ -6,68 +5,199 @@ import {
   keepIdentity,
   LEGACY_APP_WORD,
   literalsReadingLegacy,
-  literalsReadingUnknown,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   optionalReadingUnknown,
-  readingUnknownAs,
   TURN_ORIGIN,
   TURN_STATUS,
   type TurnStatus,
   WireValueSchema,
 } from "@repo/wire";
 import {
+  AGENT_BOUNDS,
   AGENT_FAILURE,
   AGENT_MACHINE,
+  AGENT_OWNER,
+  AGENT_PAYER,
   AGENT_STATUS,
   type AgentFailure,
   type AgentMachineKind,
+  type AgentOwner,
   type AgentRunsOnRequest,
+  type AgentStartFrom,
   type AgentStatus,
+  agentAttachmentSchema,
+  agentCredentialSourceSchema,
   agentFailureSchema,
   agentRunsOnRequestSchema,
+  agentStartRequestFields,
   agentStatusSchema,
+  agentSummarySchema,
+  base64Bytes,
   CONTEXT_WINDOW,
   type ContextWindow,
   contextWindowSchema,
   disabledServersSchema,
-  MODEL_CHOICE_MAX_CHARS,
+  hasWordsOrFiles,
+  MANAGER_ROLE,
+  messageAttachmentsSchema,
+  messageWordsSchema,
+  startBrief,
+  uploadedAttachmentTypeSchema,
+  uploadedByteCountSchema,
+  withinAttachmentBounds,
+  withinUploadedTypeBytes,
 } from "@repo/wire/agents";
 import { readEither, verbatimJsonSchema, wireKeys } from "@repo/wire/effect";
-import { Schema as EffectSchema, Result } from "effect";
+import { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/wire/media";
 import {
-  agentPendingApprovalSchema,
-  agentPermissionModeReadSchema,
-  agentPermissionModeSchema,
-  permissionModeAppliesSchema,
-} from "./agent-approval-wire.js";
+  type AgentPullRequest,
+  CHANGES_BOUNDS,
+  changedFileSchema,
+  REVIEW_STATE,
+} from "@repo/wire/pull-requests";
+import { Schema as EffectSchema, Result } from "effect";
+import { permissionModeAppliesSchema } from "./agent-approval-wire.js";
 import { agentBootSchema } from "./agent-boot.js";
 import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
-import { agentSandboxSchema } from "./agent-sandbox-wire.js";
-import { AUDIO_TYPE } from "./audio-signature.js";
 import { composerDraftClearSchema } from "./composer-draft-clear.js";
 import {
   DEVICE_LAUNCH_STEP,
   DEVICE_LAUNCH_UNSTARTED,
   deviceVmsUnavailableSchema,
 } from "./device-agent-wire.js";
-import { isStillGif } from "./gif-frames.js";
-import { commitShaSchema } from "./link-grammar.js";
 import { managerFacePickSchema, managerFaceSchema } from "./manager-face.js";
 import { pinPositionSchema } from "./pin-order.js";
-import {
-  mergeMethodSchema,
-  PULL_REQUEST_WRITE_BOUNDS,
-  REACTION,
-} from "./pull-request-write-wire.js";
 import { readMarkSchema } from "./read-mark.js";
-import { MAX_REQUEST_FILES_BYTES } from "./request-body-limit.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { trimmedText } from "./text-schema.js";
 import { TRIGGER_PROVIDER } from "./trigger-catalog.js";
 import { TurnFilesSummarySchema } from "./turn-files-wire.js";
-import { MAX_MEDIA_FILE_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 import { writeViaSchema } from "./write-via.js";
+
+export {
+  AGENT_ARCHIVER,
+  AGENT_BOUNDS,
+  AGENT_BRIEF,
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_KIND,
+  AGENT_OWNER,
+  AGENT_PAYER,
+  AGENT_RUNTIME,
+  AGENT_SOURCE,
+  type AgentArchivedBy,
+  type AgentArchiver,
+  type AgentAttachment,
+  type AgentBrief,
+  type AgentCredentialSource,
+  type AgentKind,
+  type AgentOwner,
+  type AgentRuntime,
+  type AgentSource,
+  type AgentStartFrom,
+  type AgentSummary,
+  type AgentTurn,
+  agentArchiverSchema,
+  agentAttachmentSchema,
+  agentCredentialSourceSchema,
+  agentSourceSchema,
+  agentStartRequestFields,
+  agentSummarySchema,
+  base64Bytes,
+  base64Chars,
+  CHECK_SUMMARY,
+  type CheckSummary,
+  FROM_MESSAGE_HOW,
+  type FromMessage,
+  type FromMessageSlackAuthor,
+  fromMessageSchema,
+  fromMessageSlackAuthorSchema,
+  hasWordsOrFiles,
+  inlineAttachmentsOf,
+  isUploadedAttachment,
+  isUploadedImageType,
+  LOCAL_AGENT_REFUSAL,
+  type LocalAgentRefusal,
+  localAgentRefusalSchema,
+  MANAGER_ROLE,
+  MAXIMUM_ATTACHMENTS_BODY_BYTES,
+  MAXIMUM_START_BODY_BYTES,
+  type ManagerNotice,
+  type ManagerRole,
+  type MessageAttachment,
+  managerNoticeSchema,
+  messageAttachmentsSchema,
+  NATIVE_AGENT_RUNTIMES,
+  type NativeAgentRuntime,
+  PULL_REQUEST_STATE,
+  type PullRequestState,
+  startBranchSchema,
+  startBrief,
+  UPLOADED_ATTACHMENT_TYPES,
+  type UploadedAttachment,
+  type UploadedAttachmentType,
+  uploadedMaxBytes,
+} from "@repo/wire/agents";
+
+export { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/wire/media";
+
+export {
+  AGENT_AUTHOR,
+  type AgentAuthor,
+  type AgentChangedFile,
+  type AgentChangesPeople,
+  type AgentOverviewChecks,
+  type AgentOverviewConversation,
+  type AgentOverviewPullRequest,
+  type AgentPullRequest,
+  type AgentPullRequestAnswer,
+  type AgentReviewOptions,
+  agentChangesAnswerSchema,
+  agentOverviewChecksAnswerSchema,
+  agentOverviewConversationAnswerSchema,
+  agentOverviewPullRequestAnswerSchema,
+  agentPullRequestAnswerSchema,
+  agentPullRequestSchema,
+  agentReviewOptionsAnswerSchema,
+  CHANGED_FILE_STATUS,
+  CHANGES_BOUNDS,
+  CHECK_STATE,
+  type ChangedFileStatus,
+  type CheckState,
+  CONVERSATION_CURSOR_MAX_CHARS,
+  CONVERSATION_ENTRY,
+  CONVERSATION_PAGE,
+  type ContentEdit,
+  type ConversationEntry,
+  type ConversationPage,
+  type ConversationPaging,
+  DEPLOYMENT_STATE,
+  type DeploymentState,
+  DIFF_SIDE,
+  type DiffSide,
+  EDIT_HISTORY_BOUNDS,
+  type GitHubPerson,
+  MERGE_STATE,
+  type MergeState,
+  OVERVIEW_BOUNDS,
+  PATCH_OMITTED,
+  type PendingReviewComment,
+  type PullRequestCheck,
+  type PullRequestDeployment,
+  type PullRequestEditHistory,
+  type PullRequestLabel,
+  type PullRequestMerging,
+  type PullRequestReviewer,
+  type PullRequestReviewTeam,
+  type PullRequestStackEntry,
+  pullRequestEditHistoryAnswerSchema,
+  REVIEW_DECISION,
+  REVIEW_STATE,
+  type ReactionGroup,
+  type ReviewDecision,
+  type ReviewState,
+  type ReviewThread,
+} from "@repo/wire/pull-requests";
 
 export {
   AGENT_FAILURE,
@@ -86,56 +216,6 @@ export {
   disabledServersSchema,
 };
 
-export const AGENT_BOUNDS = {
-  MAX_KEY_CHARS: 128,
-  MAX_CHOICE_CHARS: MODEL_CHOICE_MAX_CHARS,
-  MAX_BRANCH_CHARS: 255,
-  MAX_MESSAGE_CHARS: 16_000,
-  MAX_START_WORDS_CHARS: 64_000,
-  MAX_CALL_ID_CHARS: 128,
-  MAX_LINE_ID_CHARS: 128,
-  MAX_TITLE_CHARS: 80,
-  MAX_INSTRUCTIONS_CHARS: 20_000,
-  MAX_ARCHIVE_REASON_CHARS: 500,
-  MAX_SEARCH_CHARS: 200,
-  MAX_WORKSPACE_AGENTS: 50,
-  MAX_PULL_REQUEST_NUMBER: 2_147_483_647,
-  MESSAGES_PAGE: 200,
-  NEWEST_PAGE: 50,
-  MAX_PART_CHARS: 4_096,
-  MAX_TODOS: 40,
-  MAX_TODO_CHARS: 300,
-  MAX_ATTACHMENTS: 10,
-  MAX_ATTACHMENT_NAME_CHARS: 255,
-  MAX_IMAGE_BYTES: 1_500_000,
-  MAX_PDF_BYTES: MAX_REQUEST_FILES_BYTES,
-  MAX_TEXT_BYTES: MAX_REQUEST_FILES_BYTES,
-  MAX_INLINED_TEXT_BYTES: 100_000,
-  MAX_FILE_BYTES: MAX_REQUEST_FILES_BYTES,
-  MAX_ATTACHMENTS_BYTES: MAX_REQUEST_FILES_BYTES,
-} as const;
-
-export const AGENT_AUTHOR = {
-  DEVELOPER: "developer",
-  APP_UNLINKED: "app-unlinked",
-  APP_NO_PUSH: "app-no-push",
-  APP_AUTOMATION: "app-automation",
-  APP_UNREAD: "app-unread",
-  TOKEN: "token",
-  APP_CHOSEN: "app-chosen",
-} as const;
-
-export type AgentAuthor = (typeof AGENT_AUTHOR)[keyof typeof AGENT_AUTHOR];
-
-export const AGENT_PAYER = {
-  CLAUDE_SUBSCRIPTION: "claude_plan",
-  CHATGPT_SUBSCRIPTION: "chatgpt_plan",
-  GEMINI_SUBSCRIPTION: "gemini_plan",
-  API_KEY: "api_key",
-  APP: "app",
-  MAC_SIGN_IN: "mac_sign_in",
-} as const;
-
 export type AgentPayer = (typeof AGENT_PAYER)[keyof typeof AGENT_PAYER];
 
 export const agentPayerSchema = literalsReadingLegacy(
@@ -143,95 +223,6 @@ export const agentPayerSchema = literalsReadingLegacy(
   LEGACY_APP_WORD,
   AGENT_PAYER.APP,
 );
-
-export const AGENT_RUNTIME = {
-  RETIRED: "eve",
-  ...RUNNER_HARNESS,
-} as const;
-
-export type AgentRuntime = (typeof AGENT_RUNTIME)[keyof typeof AGENT_RUNTIME];
-
-export const NATIVE_AGENT_RUNTIMES = [
-  AGENT_RUNTIME.CLAUDE_CODE,
-  AGENT_RUNTIME.CODEX,
-  AGENT_RUNTIME.CURSOR,
-  AGENT_RUNTIME.GEMINI,
-  AGENT_RUNTIME.GROK_BUILD,
-] as const;
-
-export type NativeAgentRuntime = (typeof NATIVE_AGENT_RUNTIMES)[number];
-
-export const AGENT_KIND = {
-  CODER: "coder",
-  MANAGER: "manager",
-  PILOT: "pilot",
-} as const;
-
-export type AgentKind = (typeof AGENT_KIND)[keyof typeof AGENT_KIND];
-
-export const MANAGER_ROLE = {
-  CHIEF_OF_STAFF: "chief_of_staff",
-} as const;
-
-export type ManagerRole = (typeof MANAGER_ROLE)[keyof typeof MANAGER_ROLE];
-
-export const AGENT_SOURCE = {
-  SLACK: "slack",
-} as const;
-
-const AGENT_SOURCE_URL_CHARS = 2_048;
-
-export const agentSourceSchema = EffectSchema.Struct({
-  kind: itemKind(EffectSchema.Literals(Object.values(AGENT_SOURCE))),
-  url: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(AGENT_SOURCE_URL_CHARS)),
-  ),
-});
-
-export type AgentSource = typeof agentSourceSchema.Type;
-
-export const FROM_MESSAGE_HOW = {
-  NAMED: "named",
-  ONLY: "only",
-  INFERRED: "inferred",
-} as const;
-
-export const fromMessageSlackAuthorSchema = EffectSchema.Struct({
-  name: EffectSchema.String,
-  picture: optionalReadingUnknown(EffectSchema.String),
-});
-
-export type FromMessageSlackAuthor = typeof fromMessageSlackAuthorSchema.Type;
-
-export const fromMessageSchema = EffectSchema.Struct({
-  agentId: EffectSchema.String,
-  chatId: EffectSchema.String,
-  how: literalsReadingUnknown(Object.values(FROM_MESSAGE_HOW), FROM_MESSAGE_HOW.INFERRED),
-  threadRoot: EffectSchema.optionalKey(EffectSchema.String),
-  requesterUserId: optionalReadingUnknown(EffectSchema.String),
-  slackAuthor: optionalReadingUnknown(fromMessageSlackAuthorSchema),
-});
-
-export type FromMessage = typeof fromMessageSchema.Type;
-
-export const LOCAL_AGENT_REFUSAL = {
-  MAC_AWAY: "mac-away",
-  CODEX: "codex",
-  NO_HARNESS: "no-harness",
-  CURSOR: "cursor",
-  PREPARING: "preparing",
-  SETUP_FAILED: "setup-failed",
-  NOT_OWNER: "not-owner",
-  GITHUB_SIGN_IN: "github-sign-in",
-  PERMISSION_MODES: "permission-modes",
-  PAUSED: "paused",
-  VMS_UNAVAILABLE: "vms-unavailable",
-  VMS_UNREPORTED: "vms-unreported",
-} as const;
-
-export type LocalAgentRefusal = (typeof LOCAL_AGENT_REFUSAL)[keyof typeof LOCAL_AGENT_REFUSAL];
-
-export const localAgentRefusalSchema = EffectSchema.Literals(Object.values(LOCAL_AGENT_REFUSAL));
 
 export const refusedDeviceSchema = EffectSchema.Struct({
   name: EffectSchema.String,
@@ -268,14 +259,6 @@ export const DEVICE_STANDING = {
 
 export type DeviceStanding = (typeof DEVICE_STANDING)[keyof typeof DEVICE_STANDING];
 
-export const AGENT_BRIEF = {
-  DESCRIPTION: "plan",
-  PROMPT: "task",
-  BLANK: "blank",
-} as const;
-
-export type AgentBrief = (typeof AGENT_BRIEF)[keyof typeof AGENT_BRIEF];
-
 const TURN_STATUS_WORDS: ReadonlySet<string> = new Set(Object.values(TURN_STATUS));
 
 function isTurnStatus(word: string): word is TurnStatus {
@@ -286,42 +269,7 @@ export function turnStatusOfWord(word: string): TurnStatus {
   return isTurnStatus(word) ? word : TURN_STATUS.RUNNING;
 }
 
-const agentTurnSchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  queuedAt: countedNumber,
-  status: literalsReadingUnknown(Object.values(TURN_STATUS), TURN_STATUS.RUNNING),
-  stopAsked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  failure: EffectSchema.optionalKey(agentFailureSchema),
-  waitsUntil: EffectSchema.optionalKey(countedNumber),
-  waitsOnCap: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  waitsOnDevice: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-});
-
-export type AgentTurn = typeof agentTurnSchema.Type;
-
-export const AGENT_ATTACHMENT_TYPE = {
-  PNG: "image/png",
-  JPEG: "image/jpeg",
-  WEBP: "image/webp",
-  GIF: "image/gif",
-  PDF: "application/pdf",
-  TEXT: "text/plain",
-  WEBM: WEBM_TYPE,
-  MP4: MP4_TYPE,
-  ...AUDIO_TYPE,
-  OTHER: "application/octet-stream",
-} as const;
-
-export type AgentAttachmentType =
-  (typeof AGENT_ATTACHMENT_TYPE)[keyof typeof AGENT_ATTACHMENT_TYPE];
-
 const AGENT_ATTACHMENT_TYPES: ReadonlySet<string> = new Set(Object.values(AGENT_ATTACHMENT_TYPE));
-
-const PLAYED_ATTACHMENT_TYPES: ReadonlySet<string> = new Set([
-  AGENT_ATTACHMENT_TYPE.WEBM,
-  AGENT_ATTACHMENT_TYPE.MP4,
-  ...Object.values(AUDIO_TYPE),
-]);
 
 function isAgentAttachmentType(type: string): type is AgentAttachmentType {
   return AGENT_ATTACHMENT_TYPES.has(type);
@@ -329,40 +277,6 @@ function isAgentAttachmentType(type: string): type is AgentAttachmentType {
 
 export function agentAttachmentTypeOf(type: string): AgentAttachmentType {
   return isAgentAttachmentType(type) ? type : AGENT_ATTACHMENT_TYPE.OTHER;
-}
-
-const AGENT_ATTACHMENT_BYTES = {
-  [AGENT_ATTACHMENT_TYPE.PNG]: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.JPEG]: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.WEBP]: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.GIF]: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.PDF]: AGENT_BOUNDS.MAX_PDF_BYTES,
-  [AGENT_ATTACHMENT_TYPE.TEXT]: AGENT_BOUNDS.MAX_TEXT_BYTES,
-  [AGENT_ATTACHMENT_TYPE.WEBM]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.MP4]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.WAV]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.MP3]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.M4A]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.AAC]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.OGG]: AGENT_BOUNDS.MAX_FILE_BYTES,
-  [AGENT_ATTACHMENT_TYPE.OTHER]: AGENT_BOUNDS.MAX_FILE_BYTES,
-} as const satisfies Record<AgentAttachmentType, number>;
-
-export function base64Chars(bytes: number): number {
-  return 4 * Math.ceil(bytes / 3);
-}
-
-export const MAXIMUM_ATTACHMENTS_BODY_BYTES =
-  base64Chars(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES) +
-  AGENT_BOUNDS.MAX_ATTACHMENTS * (6 * AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS + 128);
-
-export const MAXIMUM_START_BODY_BYTES =
-  6 * AGENT_BOUNDS.MAX_MESSAGE_CHARS + MAXIMUM_ATTACHMENTS_BODY_BYTES + 4_096;
-
-export function base64Bytes(base64: string): number {
-  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-
-  return Math.floor((base64.length * 3) / 4) - padding;
 }
 
 export function isInlinedText(file: {
@@ -375,14 +289,6 @@ export function isInlinedText(file: {
   );
 }
 
-const ONE_LINE_PATTERN = /^[^\r\n]*$/u;
-
-const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/u;
-
-function bytesOf(base64: string): Uint8Array {
-  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-}
-
 export function spellsText(bytes: Uint8Array): boolean {
   if (bytes.includes(0)) return false;
 
@@ -393,126 +299,6 @@ export function spellsText(bytes: Uint8Array): boolean {
   } catch {
     return false;
   }
-}
-
-function spellsUtf8(base64: string): boolean {
-  try {
-    const bytes = bytesOf(base64);
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function spellsStillGif(base64: string): boolean {
-  try {
-    return isStillGif(bytesOf(base64));
-  } catch {
-    return false;
-  }
-}
-
-function attachmentIsReadable(attachment: {
-  readonly mediaType: AgentAttachmentType;
-  readonly data: string;
-}): boolean {
-  if (attachment.data.length > base64Chars(AGENT_ATTACHMENT_BYTES[attachment.mediaType])) {
-    return false;
-  }
-
-  if (attachment.mediaType === AGENT_ATTACHMENT_TYPE.GIF) return spellsStillGif(attachment.data);
-
-  if (PLAYED_ATTACHMENT_TYPES.has(attachment.mediaType)) return attachment.data.length % 4 === 0;
-
-  return attachment.mediaType !== AGENT_ATTACHMENT_TYPE.TEXT || spellsUtf8(attachment.data);
-}
-
-const attachmentNameSchema = EffectSchema.Trim.check(
-  EffectSchema.isNonEmpty(),
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS),
-  EffectSchema.isPattern(ONE_LINE_PATTERN),
-);
-
-export const agentAttachmentSchema = EffectSchema.Struct({
-  name: attachmentNameSchema,
-  mediaType: EffectSchema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)),
-  data: EffectSchema.String.check(
-    EffectSchema.isNonEmpty(),
-    EffectSchema.isPattern(BASE64_PATTERN),
-  ),
-}).check(EffectSchema.makeFilter(attachmentIsReadable));
-
-export type AgentAttachment = typeof agentAttachmentSchema.Type;
-
-export const UPLOADED_ATTACHMENT_TYPES = [
-  AGENT_ATTACHMENT_TYPE.PNG,
-  AGENT_ATTACHMENT_TYPE.JPEG,
-  AGENT_ATTACHMENT_TYPE.WEBP,
-  AGENT_ATTACHMENT_TYPE.GIF,
-  AGENT_ATTACHMENT_TYPE.WEBM,
-  AGENT_ATTACHMENT_TYPE.MP4,
-  ...Object.values(AUDIO_TYPE),
-] as const;
-
-export type UploadedAttachmentType = (typeof UPLOADED_ATTACHMENT_TYPES)[number];
-
-const UPLOADED_IMAGE_TYPES: ReadonlySet<string> = new Set([
-  AGENT_ATTACHMENT_TYPE.PNG,
-  AGENT_ATTACHMENT_TYPE.JPEG,
-  AGENT_ATTACHMENT_TYPE.WEBP,
-  AGENT_ATTACHMENT_TYPE.GIF,
-]);
-
-export function isUploadedImageType(mediaType: string): mediaType is UploadedAttachmentType {
-  return UPLOADED_IMAGE_TYPES.has(mediaType);
-}
-
-export function uploadedMaxBytes(mediaType: UploadedAttachmentType): number {
-  return isUploadedImageType(mediaType) ? AGENT_BOUNDS.MAX_IMAGE_BYTES : MAX_MEDIA_FILE_BYTES;
-}
-
-const UPLOAD_TOKEN_CHARS = 2_048;
-
-const uploadedAttachmentTypeSchema = EffectSchema.Literals(UPLOADED_ATTACHMENT_TYPES);
-
-const uploadedByteCountSchema = EffectSchema.Int.check(
-  EffectSchema.isBetween({ minimum: 1, maximum: MAX_MEDIA_FILE_BYTES }),
-);
-
-const withinUploadedTypeBytes = EffectSchema.makeFilter(
-  (file: { readonly mediaType: UploadedAttachmentType; readonly byteCount: number }) =>
-    file.byteCount <= uploadedMaxBytes(file.mediaType),
-);
-
-const uploadedAttachmentSchema: EffectSchema.Codec<UploadedAttachment> = EffectSchema.Struct({
-  name: attachmentNameSchema,
-  mediaType: uploadedAttachmentTypeSchema,
-  upload: EffectSchema.String.check(
-    EffectSchema.isNonEmpty(),
-    EffectSchema.isMaxLength(UPLOAD_TOKEN_CHARS),
-  ),
-  byteCount: uploadedByteCountSchema,
-}).check(withinUploadedTypeBytes);
-
-export type UploadedAttachment = {
-  readonly name: string;
-  readonly mediaType: UploadedAttachmentType;
-  readonly upload: string;
-  readonly byteCount: number;
-};
-
-export type MessageAttachment = AgentAttachment | UploadedAttachment;
-
-export function isUploadedAttachment(file: MessageAttachment): file is UploadedAttachment {
-  return "upload" in file;
-}
-
-export function inlineAttachmentsOf(
-  files: readonly MessageAttachment[],
-): readonly AgentAttachment[] {
-  return files.filter((file): file is AgentAttachment => !isUploadedAttachment(file));
 }
 
 export const attachmentUploadRequestSchema = EffectSchema.Struct({
@@ -530,104 +316,8 @@ export const attachmentUploadAnswerSchema = EffectSchema.Struct({
 
 export type AttachmentUploadAnswer = typeof attachmentUploadAnswerSchema.Type;
 
-function inlineBytesOf(attachments: readonly MessageAttachment[]): number {
-  return inlineAttachmentsOf(attachments).reduce(
-    (sum, attachment) => sum + base64Bytes(attachment.data),
-    0,
-  );
-}
-
-const withinAttachmentBounds = [
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS),
-  EffectSchema.makeFilter(
-    (attachments: readonly MessageAttachment[]) =>
-      inlineBytesOf(attachments) <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,
-  ),
-] as const;
-
 export const agentAttachmentsSchema = EffectSchema.Array(agentAttachmentSchema).check(
   ...withinAttachmentBounds,
-);
-
-export const messageAttachmentsSchema: EffectSchema.Codec<readonly MessageAttachment[]> =
-  EffectSchema.Array(EffectSchema.Union([agentAttachmentSchema, uploadedAttachmentSchema])).check(
-    ...withinAttachmentBounds,
-  );
-
-const messageWordsSchema = EffectSchema.Trim.check(
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
-);
-
-export function hasWordsOrFiles(
-  words: string,
-  attachments: readonly MessageAttachment[] | undefined,
-): boolean {
-  return words !== "" || (attachments ?? []).length > 0;
-}
-
-const agentStartFromSchema = EffectSchema.Struct({
-  agentId: wireUuidSchema,
-  messageId: EffectSchema.optionalKey(wireUuidSchema),
-  messageSteps: EffectSchema.optionalKey(EffectSchema.Number),
-  messageStepParts: EffectSchema.optionalKey(EffectSchema.Number),
-});
-
-export type AgentStartFrom = typeof agentStartFromSchema.Type;
-
-export const startBranchSchema = EffectSchema.String.check(
-  EffectSchema.isNonEmpty(),
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_BRANCH_CHARS),
-  EffectSchema.isPattern(/^[^\s~^:?*[\\]+$/u),
-);
-
-export const agentStartRequestFields = {
-  id: EffectSchema.optionalKey(chosenIdSchema),
-  idempotencyKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-  model: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS)),
-  effort: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS)),
-  contextWindow: EffectSchema.optionalKey(contextWindowSchema),
-  prompt: EffectSchema.optionalKey(messageWordsSchema),
-  attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
-  disabledServers: EffectSchema.optionalKey(disabledServersSchema),
-  from: EffectSchema.optionalKey(agentStartFromSchema),
-  note: EffectSchema.optionalKey(messageWordsSchema),
-  blank: EffectSchema.optionalKey(EffectSchema.Boolean),
-  call: EffectSchema.optionalKey(EffectSchema.Boolean),
-  runsOn: EffectSchema.optionalKey(agentRunsOnRequestSchema),
-  branch: EffectSchema.optionalKey(startBranchSchema),
-  title: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_TITLE_CHARS)),
-  permissionMode: EffectSchema.optionalKey(agentPermissionModeSchema),
-};
-
-function carriesFiles(
-  words: string | undefined,
-  attachments: readonly MessageAttachment[] | undefined,
-): boolean {
-  return words === undefined ? attachments === undefined : hasWordsOrFiles(words, attachments);
-}
-
-export const startBrief = EffectSchema.makeFilter(
-  ({
-    prompt,
-    attachments,
-    from,
-    note,
-    blank,
-  }: {
-    readonly prompt?: string;
-    readonly attachments?: readonly MessageAttachment[];
-    readonly from?: AgentStartFrom;
-    readonly note?: string;
-    readonly blank?: boolean;
-  }) => {
-    if (blank === true) {
-      return [prompt, attachments, from, note].every((each) => each === undefined);
-    }
-
-    return from === undefined
-      ? note === undefined && carriesFiles(prompt, attachments)
-      : prompt === undefined && carriesFiles(note, attachments);
-  },
 );
 
 const startBranchAfresh = EffectSchema.makeFilter(
@@ -822,7 +512,16 @@ export const agentInstructionsRequestSchema = EffectSchema.Struct({
   instructions: managerInstructionsSchema,
 });
 
-export type AgentInstructionsRequest = typeof agentInstructionsRequestSchema.Type;
+export const agentCredentialSourceRequestSchema = EffectSchema.Struct({
+  credentialSource: agentCredentialSourceSchema,
+});
+
+export const managerChangeRequestSchema = EffectSchema.Union([
+  agentInstructionsRequestSchema,
+  agentCredentialSourceRequestSchema,
+]);
+
+export type ManagerChangeRequest = typeof managerChangeRequestSchema.Type;
 
 export const agentFaceRequestSchema = EffectSchema.Struct({ face: managerFacePickSchema });
 
@@ -889,48 +588,6 @@ export const AGENT_LIST_ARCHIVED = {
   INCLUDE: "include",
 } as const;
 
-export const AGENT_ARCHIVER = {
-  MEMBER: "member",
-  APP: "app",
-  AGENT: "agent",
-} as const;
-
-export type AgentArchiver = (typeof AGENT_ARCHIVER)[keyof typeof AGENT_ARCHIVER];
-
-export const agentArchiverSchema = literalsReadingLegacy(
-  Object.values(AGENT_ARCHIVER),
-  LEGACY_APP_WORD,
-  AGENT_ARCHIVER.APP,
-);
-
-const agentArchivedBySchema = EffectSchema.Struct({
-  by: itemKind(agentArchiverSchema),
-  member: EffectSchema.optionalKey(memberRefSchema),
-  agent: EffectSchema.optionalKey(
-    EffectSchema.Struct({ id: wireUuidSchema, name: EffectSchema.String }),
-  ),
-  reason: EffectSchema.optionalKey(EffectSchema.String),
-  withTask: EffectSchema.optionalKey(EffectSchema.Boolean),
-});
-
-export type AgentArchivedBy = typeof agentArchivedBySchema.Type;
-
-export const AGENT_OWNER = {
-  TASK: "task",
-  RUN: "run",
-} as const;
-
-const agentOwnerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ kind: EffectSchema.Literal(AGENT_OWNER.TASK), taskId: wireUuidSchema }),
-  EffectSchema.Struct({
-    kind: EffectSchema.Literal(AGENT_OWNER.RUN),
-    automationId: wireUuidSchema,
-    runId: wireUuidSchema,
-  }),
-]);
-
-export type AgentOwner = typeof agentOwnerSchema.Type;
-
 export interface AgentOwnerRead {
   readonly taskId: string | null;
   readonly runId: string | null;
@@ -946,91 +603,6 @@ export function agentOwnerOf(read: AgentOwnerRead): AgentOwner | undefined {
 
   return undefined;
 }
-
-export const managerNoticeSchema = EffectSchema.Struct({
-  messageId: EffectSchema.String,
-  to: EffectSchema.String,
-  text: EffectSchema.String,
-  at: countedNumber,
-  needsYou: EffectSchema.Boolean,
-});
-
-export type ManagerNotice = typeof managerNoticeSchema.Type;
-
-export const agentSummarySchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  taskId: EffectSchema.NullOr(wireUuidSchema),
-  model: EffectSchema.String,
-  effort: EffectSchema.String,
-  contextWindow: optionalReadingUnknown(contextWindowSchema),
-  runtime: optionalReadingUnknown(EffectSchema.Literals(NATIVE_AGENT_RUNTIMES)),
-  title: EffectSchema.NullOr(EffectSchema.String),
-  kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
-  face: EffectSchema.optionalKey(managerFaceSchema),
-  managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
-  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
-  readThrough: EffectSchema.optionalKey(countedNumber),
-  markedUnread: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  saidAt: EffectSchema.optionalKey(countedNumber),
-  notice: optionalReadingUnknown(managerNoticeSchema),
-  machine: optionalReadingUnknown(EffectSchema.Literal(AGENT_MACHINE.DEVICE)),
-  sandboxVcpus: EffectSchema.optionalKey(countedNumber),
-  mac: EffectSchema.optionalKey(
-    EffectSchema.Struct({
-      name: EffectSchema.String,
-      seenAt: EffectSchema.optionalKey(countedNumber),
-      deviceId: EffectSchema.optionalKey(wireUuidSchema),
-    }),
-  ),
-  portsUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  interactiveUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  takeoverUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  createdAt: countedNumber,
-  status: agentStatusSchema,
-  turnId: EffectSchema.NullOr(wireUuidSchema),
-  turn: EffectSchema.optionalKey(agentTurnSchema),
-  runStartedAt: EffectSchema.optionalKey(countedNumber),
-  stoppable: EffectSchema.optionalKey(EffectSchema.Literal(false)),
-  sandboxOpen: EffectSchema.optionalKey(EffectSchema.Boolean),
-  sandbox: EffectSchema.optionalKey(agentSandboxSchema),
-  brief: EffectSchema.optionalKey(
-    literalsReadingUnknown(Object.values(AGENT_BRIEF), AGENT_BRIEF.BLANK),
-  ),
-  archivedAt: EffectSchema.optionalKey(countedNumber),
-  archivedBy: optionalReadingUnknown(agentArchivedBySchema),
-  disabledServers: EffectSchema.optionalKey(disabledServersSchema),
-  permissionMode: EffectSchema.optionalKey(agentPermissionModeReadSchema),
-  pendingApprovals: EffectSchema.optionalKey(EffectSchema.Array(agentPendingApprovalSchema)),
-  startedBy: EffectSchema.optionalKey(memberRefSchema),
-  worksFor: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
-  startedByAgentId: EffectSchema.optionalKey(wireUuidSchema),
-  automationId: EffectSchema.optionalKey(wireUuidSchema),
-  automationName: EffectSchema.optionalKey(EffectSchema.String),
-  source: optionalReadingUnknown(agentSourceSchema),
-  fromMessage: optionalReadingUnknown(fromMessageSchema),
-  owner: optionalReadingUnknown(agentOwnerSchema),
-  from: EffectSchema.optionalKey(
-    EffectSchema.Struct({
-      agentId: wireUuidSchema,
-      messageId: EffectSchema.optionalKey(wireUuidSchema),
-      steps: countedNumber,
-      totalSteps: countedNumber,
-      branch: EffectSchema.optionalKey(EffectSchema.String),
-    }),
-  ),
-  continuedBy: EffectSchema.optionalKey(
-    EffectSchema.Array(
-      EffectSchema.Struct({
-        agentId: wireUuidSchema,
-        title: EffectSchema.NullOr(EffectSchema.String),
-        forked: EffectSchema.Boolean,
-        messageId: EffectSchema.optionalKey(wireUuidSchema),
-      }),
-    ),
-  ),
-});
-
-export type AgentSummary = typeof agentSummarySchema.Type;
 
 const agentTxidSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[0-9]+$/u));
 
@@ -1149,54 +721,6 @@ export const agentWorkspaceListAnswerSchema = EffectSchema.Struct({
   nextOffset: EffectSchema.optionalKey(EffectSchema.Int),
 });
 
-export const PULL_REQUEST_STATE = {
-  OPEN: "open",
-  DRAFT: "draft",
-  MERGED: "merged",
-  CLOSED: "closed",
-} as const;
-
-export type PullRequestState = (typeof PULL_REQUEST_STATE)[keyof typeof PULL_REQUEST_STATE];
-
-const pullRequestStateReadSchema = literalsReadingUnknown(
-  Object.values(PULL_REQUEST_STATE),
-  PULL_REQUEST_STATE.OPEN,
-);
-
-export const CHECK_SUMMARY = {
-  PENDING: "pending",
-  PASSING: "passing",
-  FAILING: "failing",
-  NONE: "none",
-} as const;
-
-export type CheckSummary = (typeof CHECK_SUMMARY)[keyof typeof CHECK_SUMMARY];
-
-const checkSummaryReadSchema = literalsReadingUnknown(
-  Object.values(CHECK_SUMMARY),
-  CHECK_SUMMARY.NONE,
-);
-
-export const agentPullRequestSchema = EffectSchema.Struct({
-  number: countedNumber,
-  title: EffectSchema.String,
-  url: EffectSchema.String,
-  state: pullRequestStateReadSchema,
-  checks: checkSummaryReadSchema,
-  additions: countedNumber,
-  deletions: countedNumber,
-  changedFiles: countedNumber,
-  queued: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  headSha: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_COMMIT_CHARS)),
-  ),
-  author: EffectSchema.optionalKey(EffectSchema.String),
-  authorAvatarUrl: EffectSchema.optionalKey(EffectSchema.String),
-  authorBot: EffectSchema.optionalKey(EffectSchema.Boolean),
-});
-
-export type AgentPullRequest = typeof agentPullRequestSchema.Type;
-
 type PullRequestAuthor = Pick<AgentPullRequest, "author" | "authorAvatarUrl" | "authorBot">;
 
 export function pullRequestAuthorOf(pullRequest: PullRequestAuthor): PullRequestAuthor {
@@ -1208,14 +732,6 @@ export function pullRequestAuthorOf(pullRequest: PullRequestAuthor): PullRequest
     ...(authorBot === undefined ? undefined : { authorBot }),
   };
 }
-
-export const agentPullRequestAnswerSchema = EffectSchema.Struct({
-  repository: EffectSchema.NullOr(EffectSchema.String),
-  branch: EffectSchema.NullOr(EffectSchema.String),
-  pullRequest: EffectSchema.NullOr(agentPullRequestSchema),
-});
-
-export type AgentPullRequestAnswer = typeof agentPullRequestAnswerSchema.Type;
 
 export const AGENT_MILESTONE = {
   STARTED: "started",
@@ -1233,16 +749,6 @@ export const AGENT_MILESTONE = {
 } as const;
 
 export type AgentMilestoneKind = (typeof AGENT_MILESTONE)[keyof typeof AGENT_MILESTONE];
-
-export const REVIEW_STATE = {
-  APPROVED: "approved",
-  CHANGES_REQUESTED: "changes-requested",
-  DISMISSED: "dismissed",
-  COMMENTED: "commented",
-  REQUESTED: "requested",
-} as const;
-
-export type ReviewState = (typeof REVIEW_STATE)[keyof typeof REVIEW_STATE];
 
 export const agentMilestoneSchema = EffectSchema.Struct({
   kind: itemKind(EffectSchema.Literals(Object.values(AGENT_MILESTONE))),
@@ -1275,6 +781,13 @@ export function agentWorksForPerson(
     : agent.worksFor.includes(userId);
 }
 
+export function closedToSome(agent: {
+  readonly isPrivate?: boolean | undefined;
+  readonly managerRole?: string | null | undefined;
+}): boolean {
+  return agent.isPrivate === true || agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
 export function listedAgentOfPage(page: AgentPage): ListedAgent {
   const {
     automationId,
@@ -1282,102 +795,13 @@ export function listedAgentOfPage(page: AgentPage): ListedAgent {
     branch: _branch,
     repositories: _repositories,
     instructions: _instructions,
-    ...agent
+    ...rest
   } = page;
+
+  const agent = closedToSome(rest) ? { ...rest, isPrivate: true } : rest;
 
   return automationId === null ? agent : { ...agent, automationId };
 }
-
-export const CHANGED_FILE_STATUS = {
-  ADDED: "added",
-  MODIFIED: "modified",
-  DELETED: "deleted",
-  RENAMED: "renamed",
-} as const;
-
-export type ChangedFileStatus = (typeof CHANGED_FILE_STATUS)[keyof typeof CHANGED_FILE_STATUS];
-
-export const PATCH_OMITTED = {
-  BINARY: "binary",
-  TOO_LARGE: "too-large",
-  SECRET: "secret",
-} as const;
-
-export const CHANGES_BOUNDS = {
-  MAX_FILES: 300,
-  MAX_PATCH_CHARS: 100_000,
-  MAX_PEOPLE: 50,
-  MAX_EXCERPT_CHARS: 280,
-} as const;
-
-const changedFileSchema = EffectSchema.Struct({
-  path: EffectSchema.String,
-  previousPath: EffectSchema.NullOr(EffectSchema.String),
-  status: literalsReadingUnknown(Object.values(CHANGED_FILE_STATUS), CHANGED_FILE_STATUS.MODIFIED),
-  additions: countedNumber,
-  deletions: countedNumber,
-  patch: EffectSchema.NullOr(EffectSchema.String),
-  omitted: EffectSchema.NullOr(
-    literalsReadingUnknown(Object.values(PATCH_OMITTED), PATCH_OMITTED.TOO_LARGE),
-  ),
-  blobSha: EffectSchema.optionalKey(commitShaSchema),
-});
-
-export type AgentChangedFile = typeof changedFileSchema.Type;
-
-const githubPersonSchema = EffectSchema.Struct({
-  login: EffectSchema.String,
-  avatarUrl: EffectSchema.optionalKey(EffectSchema.String),
-  bot: EffectSchema.Boolean,
-  userId: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type GitHubPerson = typeof githubPersonSchema.Type;
-
-const reviewStateSchema = literalsReadingUnknown(
-  Object.values(REVIEW_STATE),
-  REVIEW_STATE.COMMENTED,
-);
-
-const pullRequestReviewerSchema = EffectSchema.Struct({
-  by: githubPersonSchema,
-  state: reviewStateSchema,
-});
-
-const reviewCommentSchema = EffectSchema.Struct({
-  by: githubPersonSchema,
-  state: reviewStateSchema,
-  excerpt: EffectSchema.String.check(EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_EXCERPT_CHARS)),
-  at: countedNumber,
-});
-
-export const agentChangesAnswerSchema = EffectSchema.Struct({
-  pullRequest: EffectSchema.NullOr(
-    EffectSchema.Struct({
-      url: EffectSchema.String,
-      headSha: EffectSchema.optionalKey(commitShaSchema),
-      baseSha: EffectSchema.optionalKey(commitShaSchema),
-      files: EffectSchema.Array(changedFileSchema).check(
-        EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_FILES),
-      ),
-      truncated: EffectSchema.Boolean,
-      author: EffectSchema.optionalKey(githubPersonSchema),
-      writtenAs: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_AUTHOR))),
-      reviewers: EffectSchema.optionalKey(
-        EffectSchema.Array(pullRequestReviewerSchema).check(
-          EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
-        ),
-      ),
-      comments: EffectSchema.optionalKey(
-        EffectSchema.Array(reviewCommentSchema).check(
-          EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
-        ),
-      ),
-    }),
-  ),
-});
-
-type AgentChanges = NonNullable<(typeof agentChangesAnswerSchema.Type)["pullRequest"]>;
 
 export const agentTurnChangesAnswerSchema = EffectSchema.Struct({
   files: EffectSchema.Array(changedFileSchema).check(
@@ -1387,411 +811,6 @@ export const agentTurnChangesAnswerSchema = EffectSchema.Struct({
 });
 
 export type AgentTurnChangesAnswer = typeof agentTurnChangesAnswerSchema.Type;
-
-export type AgentChangesPeople = Pick<
-  AgentChanges,
-  "author" | "writtenAs" | "reviewers" | "comments"
->;
-
-export const MERGE_STATE = {
-  CLEAN: "clean",
-  UNSTABLE: "unstable",
-  BLOCKED: "blocked",
-  BEHIND: "behind",
-  CONFLICTS: "conflicts",
-  DRAFT: "draft",
-  UNKNOWN: "unknown",
-} as const;
-
-export type MergeState = (typeof MERGE_STATE)[keyof typeof MERGE_STATE];
-
-export const REVIEW_DECISION = {
-  APPROVED: "approved",
-  CHANGES_REQUESTED: "changes-requested",
-  REVIEW_REQUIRED: "review-required",
-} as const;
-
-export type ReviewDecision = (typeof REVIEW_DECISION)[keyof typeof REVIEW_DECISION];
-
-const pullRequestMergingSchema = EffectSchema.Struct({
-  methods: arrayReadingKnown(mergeMethodSchema),
-  autoMergeAllowed: EffectSchema.Boolean,
-  queue: EffectSchema.Boolean,
-  queued: EffectSchema.NullOr(EffectSchema.Struct({ position: countedNumber })),
-  autoMerge: EffectSchema.NullOr(
-    readingUnknownAs(
-      EffectSchema.Struct({ method: itemKind(EffectSchema.NullOr(mergeMethodSchema)) }),
-      { method: null },
-    ),
-  ),
-  headSha: EffectSchema.String.check(
-    EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_COMMIT_CHARS),
-  ),
-  review: EffectSchema.NullOr(
-    literalsReadingUnknown(Object.values(REVIEW_DECISION), REVIEW_DECISION.REVIEW_REQUIRED),
-  ),
-  checks: checkSummaryReadSchema,
-});
-
-export type PullRequestMerging = typeof pullRequestMergingSchema.Type;
-
-export const CHECK_STATE = {
-  PENDING: "pending",
-  PASSED: "passed",
-  FAILED: "failed",
-  SKIPPED: "skipped",
-} as const;
-
-export type CheckState = (typeof CHECK_STATE)[keyof typeof CHECK_STATE];
-
-export const DEPLOYMENT_STATE = {
-  READY: "ready",
-  PENDING: "pending",
-  FAILED: "failed",
-  INACTIVE: "inactive",
-} as const;
-
-export type DeploymentState = (typeof DEPLOYMENT_STATE)[keyof typeof DEPLOYMENT_STATE];
-
-export const CONVERSATION_ENTRY = {
-  COMMENT: "comment",
-  REVIEW: "review",
-} as const;
-
-export const OVERVIEW_BOUNDS = {
-  MAX_CHECKS: 100,
-  MAX_DEPLOYMENTS: 10,
-  MAX_ENTRIES: 100,
-  MAX_NAME_CHARS: 255,
-  MAX_THREADS: 100,
-  MAX_THREAD_COMMENTS: 50,
-  MAX_LABELS: 100,
-  MAX_STACK: 30,
-  MAX_REACTORS: 10,
-  MAX_OPTIONS: 300,
-  MAX_PENDING_COMMENTS: 100,
-} as const;
-
-export const DIFF_SIDE = {
-  LEFT: "left",
-  RIGHT: "right",
-} as const;
-
-export type DiffSide = (typeof DIFF_SIDE)[keyof typeof DIFF_SIDE];
-
-const overviewName = EffectSchema.String.check(
-  EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_NAME_CHARS),
-);
-
-const pullRequestCheckSchema = EffectSchema.Struct({
-  name: overviewName,
-  app: EffectSchema.NullOr(overviewName),
-  state: literalsReadingUnknown(Object.values(CHECK_STATE), CHECK_STATE.SKIPPED),
-  url: EffectSchema.NullOr(EffectSchema.String),
-  startedAt: EffectSchema.NullOr(countedNumber),
-  completedAt: EffectSchema.NullOr(countedNumber),
-  avatarUrl: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type PullRequestCheck = typeof pullRequestCheckSchema.Type;
-
-const pullRequestDeploymentSchema = EffectSchema.Struct({
-  environment: overviewName,
-  state: literalsReadingUnknown(Object.values(DEPLOYMENT_STATE), DEPLOYMENT_STATE.PENDING),
-  url: EffectSchema.NullOr(EffectSchema.String),
-  avatarUrl: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type PullRequestDeployment = typeof pullRequestDeploymentSchema.Type;
-
-const reactionGroupSchema = EffectSchema.Struct({
-  content: itemKind(EffectSchema.Literals(Object.values(REACTION))),
-  count: countedNumber,
-  by: EffectSchema.optionalKey(
-    EffectSchema.Array(githubPersonSchema).check(
-      EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_REACTORS),
-    ),
-  ),
-  mine: EffectSchema.optionalKey(EffectSchema.Boolean),
-});
-
-const reactionSubjectSchema = EffectSchema.optionalKey(
-  EffectSchema.String.check(EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_NAME_CHARS)),
-);
-
-export type ReactionGroup = typeof reactionGroupSchema.Type;
-
-const editableSchema = EffectSchema.optionalKey(EffectSchema.Boolean);
-
-const editedAtSchema = EffectSchema.optionalKey(countedNumber);
-
-const reactionsSchema = arrayReadingKnown(reactionGroupSchema).check(
-  EffectSchema.isMaxLength(Object.values(REACTION).length),
-);
-
-const reviewThreadCommentSchema = EffectSchema.Struct({
-  by: githubPersonSchema,
-  html: EffectSchema.NullOr(EffectSchema.String),
-  body: EffectSchema.String,
-  markdown: EffectSchema.optionalKey(EffectSchema.String),
-  at: countedNumber,
-  url: EffectSchema.String,
-  reactions: EffectSchema.optionalKey(reactionsSchema),
-  subject: reactionSubjectSchema,
-  editable: editableSchema,
-  editedAt: editedAtSchema,
-});
-
-const diffSideSchema = literalsReadingUnknown(Object.values(DIFF_SIDE), DIFF_SIDE.RIGHT);
-
-const reviewThreadSchema = EffectSchema.Struct({
-  path: EffectSchema.String,
-  line: EffectSchema.NullOr(countedNumber),
-  startLine: EffectSchema.NullOr(countedNumber),
-  originalLine: EffectSchema.NullOr(countedNumber),
-  originalStartLine: EffectSchema.NullOr(countedNumber),
-  side: diffSideSchema,
-  startSide: EffectSchema.NullOr(diffSideSchema),
-  diffHunk: EffectSchema.String,
-  resolved: EffectSchema.Boolean,
-  outdated: EffectSchema.Boolean,
-  comments: EffectSchema.Array(reviewThreadCommentSchema).check(
-    EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_THREAD_COMMENTS),
-  ),
-  more: countedNumber,
-  id: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type ReviewThread = typeof reviewThreadSchema.Type;
-
-const pendingReviewCommentSchema = EffectSchema.Struct({
-  id: EffectSchema.String,
-  threadId: EffectSchema.optionalKey(EffectSchema.String),
-  by: githubPersonSchema,
-  path: EffectSchema.String,
-  line: EffectSchema.NullOr(countedNumber),
-  startLine: EffectSchema.NullOr(countedNumber),
-  side: diffSideSchema,
-  startSide: EffectSchema.NullOr(diffSideSchema),
-  html: EffectSchema.NullOr(EffectSchema.String),
-  body: EffectSchema.String,
-  at: countedNumber,
-});
-
-export type PendingReviewComment = typeof pendingReviewCommentSchema.Type;
-
-export const CONVERSATION_PAGE = {
-  NEWEST: "newest",
-  OLDER: "older",
-} as const;
-
-export type ConversationPage = (typeof CONVERSATION_PAGE)[keyof typeof CONVERSATION_PAGE];
-
-export interface ConversationPaging {
-  readonly page: ConversationPage;
-  readonly cursor?: string | undefined;
-}
-
-export const CONVERSATION_CURSOR_MAX_CHARS = 1024;
-
-const conversationEntrySchema = EffectSchema.Struct({
-  id: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_NAME_CHARS)),
-  ),
-  kind: itemKind(EffectSchema.Literals(Object.values(CONVERSATION_ENTRY))),
-  by: githubPersonSchema,
-  state: EffectSchema.optionalKey(reviewStateSchema),
-  html: EffectSchema.NullOr(EffectSchema.String),
-  body: EffectSchema.String,
-  markdown: EffectSchema.optionalKey(EffectSchema.String),
-  at: countedNumber,
-  url: EffectSchema.String,
-  threads: EffectSchema.optionalKey(
-    EffectSchema.Array(reviewThreadSchema).check(
-      EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_THREADS),
-    ),
-  ),
-  reactions: EffectSchema.optionalKey(reactionsSchema),
-  subject: reactionSubjectSchema,
-  editable: editableSchema,
-  editedAt: editedAtSchema,
-});
-
-export type ConversationEntry = typeof conversationEntrySchema.Type;
-
-const pullRequestLabelSchema = EffectSchema.Struct({
-  name: overviewName,
-  color: EffectSchema.String,
-});
-
-export type PullRequestLabel = typeof pullRequestLabelSchema.Type;
-
-const reviewTeamSchema = EffectSchema.Struct({
-  slug: overviewName,
-  name: EffectSchema.String,
-});
-
-export type PullRequestReviewTeam = typeof reviewTeamSchema.Type;
-
-const stackAgentSchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  taskId: EffectSchema.NullOr(wireUuidSchema),
-});
-
-const stackEntrySchema = EffectSchema.Struct({
-  number: countedNumber,
-  title: EffectSchema.String,
-  url: EffectSchema.String,
-  draft: EffectSchema.Boolean,
-  queued: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  agent: EffectSchema.optionalKey(stackAgentSchema),
-});
-
-export type PullRequestStackEntry = typeof stackEntrySchema.Type;
-
-export const agentOverviewPullRequestAnswerSchema = EffectSchema.Struct({
-  pullRequest: EffectSchema.NullOr(
-    EffectSchema.Struct({
-      number: countedNumber,
-      title: EffectSchema.String,
-      url: EffectSchema.String,
-      state: pullRequestStateReadSchema,
-      body: EffectSchema.optionalKey(EffectSchema.String),
-      html: EffectSchema.String,
-      canEditDescription: EffectSchema.optionalKey(EffectSchema.Boolean),
-      canBypassRules: EffectSchema.optionalKey(EffectSchema.Boolean),
-      base: overviewName,
-      head: overviewName,
-      headOwner: EffectSchema.optionalKey(overviewName),
-      createdAt: countedNumber,
-      mergedAt: EffectSchema.NullOr(countedNumber),
-      merge: literalsReadingUnknown(Object.values(MERGE_STATE), MERGE_STATE.UNKNOWN),
-      author: EffectSchema.optionalKey(githubPersonSchema),
-      writtenAs: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_AUTHOR))),
-      requested: EffectSchema.Array(githubPersonSchema).check(
-        EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
-      ),
-      merging: EffectSchema.optionalKey(pullRequestMergingSchema),
-      requestedTeams: EffectSchema.optionalKey(
-        EffectSchema.Array(reviewTeamSchema).check(
-          EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
-        ),
-      ),
-      labels: EffectSchema.optionalKey(
-        EffectSchema.Array(pullRequestLabelSchema).check(
-          EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_LABELS),
-        ),
-      ),
-      stack: EffectSchema.optionalKey(
-        EffectSchema.Array(stackEntrySchema).check(
-          EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_STACK),
-        ),
-      ),
-    }),
-  ),
-});
-
-export const agentReviewOptionsAnswerSchema = EffectSchema.Struct({
-  labels: EffectSchema.Array(pullRequestLabelSchema).check(
-    EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_OPTIONS),
-  ),
-  users: EffectSchema.Array(githubPersonSchema).check(
-    EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_OPTIONS),
-  ),
-  teams: EffectSchema.Array(reviewTeamSchema).check(
-    EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_OPTIONS),
-  ),
-});
-
-export type AgentReviewOptions = typeof agentReviewOptionsAnswerSchema.Type;
-
-export type AgentOverviewPullRequest = NonNullable<
-  (typeof agentOverviewPullRequestAnswerSchema.Type)["pullRequest"]
->;
-
-export const agentOverviewChecksAnswerSchema = EffectSchema.Struct({
-  pullRequest: EffectSchema.NullOr(
-    EffectSchema.Struct({
-      checks: EffectSchema.Array(pullRequestCheckSchema).check(
-        EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_CHECKS),
-      ),
-      deployments: EffectSchema.optionalKey(
-        EffectSchema.Array(pullRequestDeploymentSchema).check(
-          EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_DEPLOYMENTS),
-        ),
-      ),
-    }),
-  ),
-});
-
-export type AgentOverviewChecks = NonNullable<
-  (typeof agentOverviewChecksAnswerSchema.Type)["pullRequest"]
->;
-
-export const agentOverviewConversationAnswerSchema = EffectSchema.Struct({
-  pullRequest: EffectSchema.NullOr(
-    EffectSchema.Struct({
-      reviewers: EffectSchema.Array(pullRequestReviewerSchema).check(
-        EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
-      ),
-      conversation: arrayReadingKnown(conversationEntrySchema).check(
-        EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_ENTRIES),
-      ),
-      earlier: countedNumber,
-      cursor: EffectSchema.optionalKey(
-        EffectSchema.String.check(EffectSchema.isMaxLength(CONVERSATION_CURSOR_MAX_CHARS)),
-      ),
-      after: EffectSchema.optionalKey(
-        EffectSchema.String.check(EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_NAME_CHARS)),
-      ),
-      descriptionReactions: EffectSchema.optionalKey(reactionsSchema),
-      descriptionSubject: reactionSubjectSchema,
-      descriptionEditedAt: editedAtSchema,
-      pendingReview: EffectSchema.optionalKey(
-        EffectSchema.NullOr(
-          EffectSchema.Struct({
-            comments: countedNumber,
-            drafts: EffectSchema.optionalKey(
-              EffectSchema.Array(pendingReviewCommentSchema).check(
-                EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_PENDING_COMMENTS),
-              ),
-            ),
-          }),
-        ),
-      ),
-    }),
-  ),
-});
-
-export const EDIT_HISTORY_BOUNDS = {
-  MAX_EDITS: 50,
-  MAX_TEXT_CHARS: 262_144,
-} as const;
-
-const contentEditSchema = EffectSchema.Struct({
-  text: EffectSchema.NullOr(
-    EffectSchema.String.check(EffectSchema.isMaxLength(EDIT_HISTORY_BOUNDS.MAX_TEXT_CHARS)),
-  ),
-  at: countedNumber,
-  by: EffectSchema.optionalKey(overviewName),
-  deletedBy: EffectSchema.optionalKey(overviewName),
-});
-
-export type ContentEdit = typeof contentEditSchema.Type;
-
-export const pullRequestEditHistoryAnswerSchema = EffectSchema.Struct({
-  edits: EffectSchema.Array(contentEditSchema).check(
-    EffectSchema.isMaxLength(EDIT_HISTORY_BOUNDS.MAX_EDITS),
-  ),
-});
-
-export type PullRequestEditHistory = typeof pullRequestEditHistoryAnswerSchema.Type;
-
-export type AgentOverviewConversation = NonNullable<
-  (typeof agentOverviewConversationAnswerSchema.Type)["pullRequest"]
->;
-
-export type PullRequestReviewer = typeof pullRequestReviewerSchema.Type;
 
 export const AGENT_DELEGATE_TOOL = "delegate";
 

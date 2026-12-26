@@ -72,6 +72,7 @@ import {
   AGENT_PRIVATE_MANAGER_ID,
   agentReadableBy,
   agentVisibleTo,
+  everyoneOpens,
   isWorkspaceMember,
   managingRole,
   memberOfManager,
@@ -285,9 +286,10 @@ function privateAutomationReadableBy(userId: string | typeof automation.userId):
       .where(and(eq(agentTable.id, automation.targetAgentId), agentReadableBy(userId))),
   );
 
-  const managerJoined = memberOfManager(userId, automation.privateManagerId);
+  const everyone = everyoneOpens(automation.privateManagerId);
+  const joined = memberOfManager(userId, automation.privateManagerId);
 
-  return sql`((${isNull(automation.privateManagerId)} or ${managerJoined}) and (${isNull(automation.targetAgentId)} or ${targetReadable}))`;
+  return sql`((${isNull(automation.privateManagerId)} or ${everyone} or ${joined}) and (${isNull(automation.targetAgentId)} or ${targetReadable}))`;
 }
 
 export function automationReachedBy(userId: string, id?: string): SQL | undefined {

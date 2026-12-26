@@ -1,31 +1,4 @@
 {
-  "packages/database/src/models/account-allowed-commands.ts": [
-    "listAllowedCommands",
-    "removeAllowedCommand"
-  ],
-  "packages/database/src/models/account-sounds.ts": [
-    "addSound",
-    "chooseSound",
-    "readSoundClip",
-    "removeSound",
-    "renameSound"
-  ],
-  "packages/database/src/models/account-store.ts": [
-    "accountChaptersProvider",
-    "accountExperimentOn",
-    "readAccountAccess",
-    "readAccountCreatedAt",
-    "readAccountCredit",
-    "readAccountPreferences",
-    "readMemberPreferences",
-    "writeAccountPreferences",
-    "writeMemberPreferences"
-  ],
-  "packages/database/src/models/account-time-zone.ts": [
-    "readAccountTimeZone",
-    "writeAccountTimeZone"
-  ],
-  "packages/database/src/models/account-view-choices.ts": ["writeViewChoice"],
   "packages/database/src/models/agent-approvals.ts": ["readApproval"],
   "packages/database/src/models/agent-boot-store.ts": [
     "agentBootAwaitsImage",
@@ -76,11 +49,6 @@
   ],
   "packages/database/src/models/agent-message-reactions.ts": ["readAgentMessageReactions"],
   "packages/database/src/models/agent-milestones.ts": ["recordPullRequestMilestones"],
-  "packages/database/src/models/agent-pull-requests.ts": [
-    "readAgentPullRequests",
-    "readTaskPullRequests",
-    "recordAgentPullRequests"
-  ],
   "packages/database/src/models/agent-queue-store.ts": [
     "agentQueueNow",
     "claimQueueHead",
@@ -287,25 +255,18 @@
     "readServedDescriptionAttachment"
   ],
   "packages/database/src/models/device-agent-store.ts": [
-    "answerDeviceAgentRequest",
-    "claimDeviceAgentLine",
     "deviceAgentAwaitsUpdate",
     "deviceAgentLineQueuedAfter",
     "deviceAgentLineStanding",
-    "deviceAgentLinesWaiting",
     "deviceAgentPin",
     "deviceAgentRequestAnswer",
-    "deviceAgentRequestsWaiting",
     "latestDeviceAgentLaunch",
     "liveDeviceAgents",
-    "openDeviceAgentLaunches",
     "queueDeviceAgentLine",
     "queueDeviceAgentRequest",
     "queueGoneDeviceAgentDiscard",
-    "settleDeviceAgentLine",
     "settleGoneDeviceAgentLaunches",
     "settleLapsedDeviceAgentLine",
-    "stepDeviceAgentLaunch",
     "withdrawDeviceAgentRequest",
     "withdrawExpiredDeviceAgentRows",
     "withdrawUnclaimedDeviceAgentInput",
@@ -315,44 +276,13 @@
     "deviceLoginLimitedUntil",
     "recordDeviceLoginLimit"
   ],
-  "packages/database/src/models/device-store.ts": [
-    "allowedAppsOf",
-    "beatDevice",
-    "changeMachine",
-    "deviceLayout",
-    "devicesSeenSince",
-    "joinCommandDevice",
-    "registerDevice",
-    "removeMachine",
-    "saveCommandDeviceSettings",
-    "saveDeviceAppLooks"
-  ],
+  "packages/database/src/models/device-store.ts": ["registerDevice"],
   "packages/database/src/models/from-message.ts": ["fromMessageReachedBy", "threadFromMessage"],
   "packages/database/src/models/gemini-plan-login-store.ts": ["dropGeminiPlanLogins"],
-  "packages/database/src/models/github-approval-request-store.ts": [
-    "clearGitHubApprovalRequest",
-    "recordGitHubApprovalRequest"
-  ],
-  "packages/database/src/models/github-connection-store.ts": [
-    "claimGitHubConnectIntent",
-    "githubConnection",
-    "openGitHubConnectIntent"
-  ],
+  "packages/database/src/models/github-approval-request-store.ts": ["clearGitHubApprovalRequest"],
   "packages/database/src/models/github-mention-store.ts": [
     "claimGitHubMentionTurn",
     "githubMentionMember"
-  ],
-  "packages/database/src/models/github-repository-reads.ts": [
-    "forgetRepositoryReads",
-    "recordRepositoryReads",
-    "unaskedTokenRepositories"
-  ],
-  "packages/database/src/models/github-token-store.ts": [
-    "linkedGitHubUserIds",
-    "readGitHubTokenRow",
-    "removeGitHubToken",
-    "saveGitHubToken",
-    "setGitHubTokenStatus"
   ],
   "packages/database/src/models/held-push-store.ts": [
     "holdReminderPush",
@@ -361,26 +291,12 @@
     "takeAbsentHoldsOf"
   ],
   "packages/database/src/models/home-workspace.ts": ["homeWorkspaceOf"],
-  "packages/database/src/models/host-pairing-store.ts": [
-    "approveHostPairing",
-    "denyHostPairing",
-    "readHostPairing"
-  ],
   "packages/database/src/models/host-sandboxes.ts": [
     "hostAgentOf",
     "hostMachineOf",
-    "hostSandboxesWantedOn",
     "markHostSandboxesOnDeviceDeleted",
     "moveHostSandboxes",
     "standingHostSandboxesOf"
-  ],
-  "packages/database/src/models/host-store.ts": [
-    "enrollOwnDevice",
-    "hostAgentConversations",
-    "hostRemoved",
-    "hostsOf",
-    "registerHost",
-    "removeHost"
   ],
   "packages/database/src/models/host-workspace-seeds.ts": [
     "hostWorkspaceSeedKeyOfMac",
@@ -403,12 +319,6 @@
     "openIntegrationInstallIntent",
     "workspaceIntegrationInstallations"
   ],
-  "packages/database/src/models/invitation-store.ts": [
-    "cancelWorkspaceInvitation",
-    "isWorkspaceMemberAddress",
-    "pendingWorkspaceInvitations",
-    "workspaceMemberAddresses"
-  ],
   "packages/database/src/models/later-items.ts": [
     "completeLaterItem",
     "listLaterItems",
@@ -422,7 +332,6 @@
   ],
   "packages/database/src/models/live-activity-store.ts": [
     "claimLiveActivityStart",
-    "endLiveActivityOnPhone",
     "forgetLiveActivityToken",
     "listLiveActivityPhones",
     "listRunningAgentTurns",
@@ -433,7 +342,6 @@
     "recordLiveActivityEnded",
     "recordLiveActivityPushed",
     "recordLiveActivityRefreshDue",
-    "registerLiveActivityToken",
     "releaseLiveActivityStart"
   ],
   "packages/database/src/models/mac-app-icon-store.ts": [
@@ -441,23 +349,11 @@
     "keepMacAppIconUnlessMoved",
     "readMacAppIcon"
   ],
-  "packages/database/src/models/machine-command-ask-store.ts": [
-    "answerMachineAsk",
-    "closeMachineAsk",
-    "lapseMachineAsk",
-    "postMachineAsk"
-  ],
   "packages/database/src/models/machine-command-store.ts": [
-    "claimMachineCommand",
-    "claimMachineCommands",
-    "keepMachineCommandRecording",
     "macListeningSince",
     "machineCommandRecording",
     "machineCommandResult",
-    "machineCommandsWaiting",
-    "markMachineListening",
     "queueMachineCommand",
-    "settleMachineCommand",
     "withdrawMachineCommand"
   ],
   "packages/database/src/models/manager-chat-messages.ts": [
@@ -484,11 +380,8 @@
   ],
   "packages/database/src/models/manager-faces.ts": ["pickManagerFace"],
   "packages/database/src/models/manager-member-store.ts": [
-    "addManagerMember",
     "leaveWorkspaceManagers",
-    "makeManagerPublic",
-    "managersOwnedBy",
-    "removeManagerMember"
+    "managersOwnedBy"
   ],
   "packages/database/src/models/memory-recall-store.ts": ["logMemoryRecalls", "tallyMemoryRecalls"],
   "packages/database/src/models/memory-store.ts": [
@@ -529,14 +422,6 @@
   ],
   "packages/database/src/models/native-call-keys.ts": ["nativeCallKeyOf"],
   "packages/database/src/models/oauth-grants.ts": ["listOAuthGrants", "revokeOAuthClient"],
-  "packages/database/src/models/organization-store.ts": [
-    "deleteWorkspaceRows",
-    "handOverWorkspace",
-    "removeWorkspaceMember",
-    "renameWorkspace",
-    "setWorkspaceLogo",
-    "setWorkspaceMemberRole"
-  ],
   "packages/database/src/models/origins.ts": [
     "agentRowWorksFor",
     "agentWorksFor",
@@ -558,24 +443,12 @@
     "claimPlanUsageAsk",
     "listAccountProviderKeyRows",
     "listProviderKeyRows",
-    "removeProviderKey",
-    "reorderSubscriptions",
     "resealProviderKey",
     "setPlanUsageWindows",
-    "setProviderKeyForAgents",
     "setProviderKeyStatus",
-    "setSubscriptionLabel",
-    "setSubscriptionStopAt",
     "withProviderKeyLocked"
   ],
-  "packages/database/src/models/pull-request-chapters-store.ts": ["latestPullRequestChapters"],
-  "packages/database/src/models/push-device-store.ts": [
-    "listPushDevices",
-    "readPushDeviceStatus",
-    "registerPushDevice",
-    "setPushDeviceNotify",
-    "unregisterPushDevice"
-  ],
+  "packages/database/src/models/push-device-store.ts": ["listPushDevices"],
   "packages/database/src/models/recorded-session.ts": [
     "recordedSessionRuntime",
     "standingSessionsOf"
@@ -602,10 +475,7 @@
     "seedBuildersSince"
   ],
   "packages/database/src/models/sandbox-request-store.ts": [
-    "answerSandboxRequest",
-    "claimSandboxRequest",
     "queueSandboxRequest",
-    "sandboxRequestsWaiting",
     "takeSandboxRequestOutcome",
     "withdrawExpiredSandboxRequests",
     "withdrawSandboxRequest",
@@ -669,21 +539,10 @@
     "workspaceTurnQueued"
   ],
   "packages/database/src/models/usage-charges.ts": [
-    "earliestWorkspaceUsage",
-    "workspaceMonthDayTotals",
     "workspaceMonthMemberTotals",
-    "workspaceMonthRepositoryTotals",
-    "workspaceMonthTopAgents",
-    "workspaceMonthTotals",
-    "workspaceRangeSandboxDayTotals"
+    "workspaceMonthTotals"
   ],
   "packages/database/src/models/voice-calls.ts": ["listStandingVoiceCalls"],
-  "packages/database/src/models/workspace-activity.ts": [
-    "earliestWorkspaceAgent",
-    "workspaceAgentsStarted",
-    "workspaceAgentsStartedByDay",
-    "workspaceMergedPullRequests"
-  ],
   "packages/database/src/models/workspace-billing.ts": [
     "recordMetronomeContract",
     "recordMetronomeCustomer",
@@ -700,11 +559,8 @@
   ],
   "packages/database/src/models/workspace-environment-store.ts": [
     "listWorkspaceVariables",
-    "openWorkspaceConfigsFor",
     "openWorkspaceEnvironment",
-    "openWorkspaceEnvironmentNamingSecrets",
-    "removeWorkspaceVariable",
-    "setWorkspaceVariables"
+    "openWorkspaceEnvironmentNamingSecrets"
   ],
   "packages/database/src/models/workspace-experiment-store.ts": [
     "graduatedOnSince",
@@ -713,38 +569,25 @@
   "packages/database/src/models/workspace-repositories.ts": [
     "carryOverUnchecked",
     "checkedAppRepositoryIds",
-    "mirrorWorkspaceRepositories",
-    "setAppRepositoriesChecked"
+    "mirrorWorkspaceRepositories"
   ],
   "packages/database/src/models/workspace-sandbox-provider-store.ts": [
     "readWorkspaceSandboxProvider",
     "setWorkspaceSandboxProvider"
   ],
-  "packages/database/src/models/workspace-sandbox-script-run-store.ts": ["listScriptRuns"],
   "packages/database/src/models/workspace-sandbox-script-store.ts": [
-    "editRunActions",
-    "listRepositorySetups",
-    "listRunActions",
     "readInstallScript",
     "readRepositorySetup",
-    "readRunActions",
-    "removeInstallScript",
-    "removeRepositorySetup",
-    "setInstallScript",
-    "setRepositorySetup",
-    "setRunActions"
+    "readRunActions"
   ],
-  "packages/database/src/models/workspace-sandbox-size-store.ts": [
-    "readWorkspaceSandboxVcpus",
-    "setWorkspaceSandboxVcpus"
-  ],
+  "packages/database/src/models/workspace-sandbox-size-store.ts": ["readWorkspaceSandboxVcpus"],
   "packages/database/src/models/workspace-seeds.ts": [
     "forgetWorkspaceSeed",
     "recordWorkspaceSeed",
     "workspaceSeedOf",
     "workspaceSeedsIn"
   ],
-  "packages/database/src/models/workspace-slug-store.ts": ["setWorkspaceSlug", "workspaceIdOfSlug"],
+  "packages/database/src/models/workspace-slug-store.ts": ["workspaceIdOfSlug"],
   "packages/database/src/models/workspace-store.ts": [
     "agentReachableBy",
     "agentReadableBy",
@@ -777,13 +620,6 @@
     "workspaceReachableBy",
     "workspacesWithTasks"
   ],
-  "packages/database/src/models/workspace-token-repository-store.ts": [
-    "addWorkspaceTokenRepositories",
-    "listWorkspaceTokenRepositories",
-    "removeWorkspaceTokenRepositories",
-    "workspaceTokenRepositoryAdder"
-  ],
-  "packages/database/src/models/workspace-token-usage.ts": ["workspaceTokenTotals"],
   "packages/database/src/models/write-receipts.ts": ["keepWriteReceipt", "writeReceiptStands"],
   "packages/database/src/models/writer.ts": ["unsentTurnLines"]
 }

@@ -1,10 +1,20 @@
 import { LEGACY_APP_WORD, type WireBoundaryInput } from "@repo/wire";
+import {
+  CONVERSATION_MEDIA_TYPE,
+  type ConversationMediaType,
+  isPlayedType,
+} from "@repo/wire/media";
 import type { ProviderMetadata } from "ai";
 import { Schema as EffectSchema, Option } from "effect";
-import { AUDIO_TYPE, type AudioType } from "./audio-signature.js";
-import { INBOX_IMAGE_TYPE } from "./inbox-wire.js";
 import { recordingComparisonSchema, recordingMarksReadSchema } from "./recording-wire.js";
-import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+
+export {
+  CONVERSATION_MEDIA_TYPE,
+  type ConversationMediaType,
+  isAudioType,
+  isPlayedType,
+  isVideoType,
+} from "@repo/wire/media";
 
 export const CONVERSATION_PICTURE_BOUNDS = {
   MAX_IMAGE_BYTES: 4_000_000,
@@ -18,23 +28,6 @@ export const PICTURE_OMISSION = {
 } as const;
 
 export type PictureOmission = (typeof PICTURE_OMISSION)[keyof typeof PICTURE_OMISSION];
-
-export const CONVERSATION_MEDIA_TYPE = {
-  ...INBOX_IMAGE_TYPE,
-  WEBM: WEBM_TYPE,
-  MP4: MP4_TYPE,
-  ...AUDIO_TYPE,
-} as const;
-
-const VIDEO_TYPES: ReadonlySet<string> = new Set([
-  CONVERSATION_MEDIA_TYPE.WEBM,
-  CONVERSATION_MEDIA_TYPE.MP4,
-]);
-
-const AUDIO_TYPES: ReadonlySet<string> = new Set(Object.values(AUDIO_TYPE));
-
-export type ConversationMediaType =
-  (typeof CONVERSATION_MEDIA_TYPE)[keyof typeof CONVERSATION_MEDIA_TYPE];
 
 export const MEDIA_EXTENSION = {
   [CONVERSATION_MEDIA_TYPE.PNG]: "png",
@@ -60,25 +53,6 @@ export function mediaTypeOf(header: string | undefined): string | undefined {
 export const conversationMediaTypeSchema = EffectSchema.Literals(
   Object.values(CONVERSATION_MEDIA_TYPE),
 );
-
-export function isVideoType(
-  mediaType: string,
-): mediaType is typeof CONVERSATION_MEDIA_TYPE.WEBM | typeof CONVERSATION_MEDIA_TYPE.MP4 {
-  return VIDEO_TYPES.has(mediaType);
-}
-
-export function isPlayedType(
-  mediaType: string,
-): mediaType is
-  | typeof CONVERSATION_MEDIA_TYPE.WEBM
-  | typeof CONVERSATION_MEDIA_TYPE.MP4
-  | AudioType {
-  return isVideoType(mediaType) || isAudioType(mediaType);
-}
-
-export function isAudioType(mediaType: string): mediaType is AudioType {
-  return AUDIO_TYPES.has(mediaType);
-}
 
 export const keptPictureSchema = EffectSchema.Struct({
   id: EffectSchema.String,

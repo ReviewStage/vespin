@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   claimAgentRunnerLease,
   releaseAgentRunnerLease,
@@ -23,7 +24,13 @@ import { sandboxRequestsWaiting } from "@repo/database/models/sandbox-request-st
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
-import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
+import {
+  deviceDb,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openHost,
+} from "@repo/database/testing";
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -946,8 +953,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         ),
       );
 
-      const putAwayWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
-        waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
+      const putAwayWaiting = Effect.map(
+        sandboxRequestsWaiting(yield* deviceDb(userId, deviceId)),
+        (waiting) => waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
       );
 
       while (!(yield* putAwayWaiting)) {
@@ -993,8 +1001,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         ),
       );
 
-      const stopWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
-        waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
+      const stopWaiting = Effect.map(
+        sandboxRequestsWaiting(yield* deviceDb(userId, deviceId)),
+        (waiting) => waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
       );
 
       while (!(yield* stopWaiting)) {
@@ -1114,8 +1123,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           ),
         );
 
-        const stopWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
-          waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
+        const stopWaiting = Effect.map(
+          sandboxRequestsWaiting(yield* deviceDb(userId, deviceId)),
+          (waiting) => waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
         );
 
         while (!(yield* stopWaiting)) {
@@ -1323,7 +1333,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           .where(eq(device.id, deviceId)),
       );
 
-      yield* removeAccountHost(userId, deviceId);
+      yield* removeAccountHost(yield* memberDb(userId), deviceId);
       const refused = yield* Effect.flip(api.getOrCreate(ask));
 
       assert.ok(refused instanceof SandboxUnavailable);
@@ -1394,9 +1404,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           );
 
         yield* through(
-          sandboxMachine(() => assert.fail("no checkout runs"), context).writeGitHubCredential(
+          sandboxMachine(() => assert.fail("no checkout runs"), context).writeGitHubCredentials(
             place,
-            Effect.succeed(github),
+            Effect.succeed([github]),
           ),
         );
         yield* through(copyCredentialsWritten(api, place, "run-1", [clone]));

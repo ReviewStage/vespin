@@ -34,6 +34,8 @@ import { Cause, Clock, Data, DateTime, Effect, ErrorReporter, Option } from "eff
 import type { HttpClient } from "effect/http";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { SlackBot } from "../../slack/slack-bot.js";
+import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { handedForOf } from "../agent-reach.js";
 import { runsInCloudSandbox } from "../machine/in-sandbox.js";
 import { agentLogIds } from "./agent-log.js";
@@ -46,7 +48,7 @@ import {
 } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { agentFailureOf, statusOfStanding } from "./status.js";
-import { STEER_DELIVERY, steerAgentWritten, waitedTurnsResumed } from "./steer.js";
+import { STEER_DELIVERY, STEER_OUTCOME, steerAgentWritten, waitedTurnsResumed } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 class CloudSandboxDiskFull extends Data.TaggedError("CloudSandboxDiskFull")<{
@@ -92,6 +94,24 @@ const atWork = Effect.fn("web/queueAtWork")(function* (agent: Agent) {
   const status = statusOfStanding(agent, { turn, boot }, yield* Clock.currentTimeMillis);
 
   return agentAtWorkPastBoot(status, boot);
+});
+
+const queuedReplyOnSlack = Effect.fnUntraced(function* (agent: Agent, message: QueuedMessageRow) {
+  const { chat, metadata } = message.line ?? {};
+
+  if (chat === undefined || chat.threadRoot === null || chat.inboxMessageId !== undefined) return;
+
+  if (metadata?.channel === MESSAGE_CHANNEL.SLACK) return;
+
+  const slack = yield* Effect.serviceOption(SlackBot);
+
+  if (Option.isNone(slack)) return;
+
+  yield* postChatReplyToSlack(agent, chat.threadRoot, chat.text ?? message.text, {
+    memberId: message.userId,
+    messageId: chat.id,
+    attachments: message.attachments,
+  }).pipe(Effect.provideService(SlackBot, slack.value));
 });
 
 export const sendQueued = Effect.fn("web/sendQueued")(function* (
@@ -165,6 +185,8 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
       Effect.logWarning("agent-queue: a sent message's drop failed", cause),
     ),
   );
+
+  if (outcome === STEER_OUTCOME.SENT) yield* queuedReplyOnSlack(agent, message);
 
   if (handedOff.value) yield* handOnBootHeld(sessionsFor, agent);
 

@@ -1,34 +1,24 @@
 import {
-  arrayReadingKnown,
-  itemKind,
-  literalsReadingUnknown,
-  optionalReadingUnknown,
-} from "@repo/wire";
-import { choiceTextSchema, type ModelChoice, modelChoiceSchema } from "@repo/wire/agents";
+  MODEL_PROVIDER,
+  type ModelChoice,
+  type ModelProvider,
+  modelChoiceSchema,
+} from "@repo/wire/agents";
+import type { CatalogModel, MacOffer, TeammateMac } from "@repo/wire/models";
 import { Schema as EffectSchema } from "effect";
-import {
-  DEVICE_KIND,
-  DEVICE_PLATFORM,
-  DEVICE_SETUP,
-  DEVICE_SETUP_FAILURE_MAX_CHARS,
-} from "./device-agent-wire.js";
-import { countedNumber, wireUuidSchema } from "./service-wire.js";
+
+export { MODEL_PROVIDER, type ModelProvider, modelProviderSchema } from "@repo/wire/agents";
+
+export {
+  type CatalogModel,
+  type ContextWindows,
+  type MacOffer,
+  type ModelsAnswer,
+  modelsAnswerSchema,
+  type TeammateMac,
+} from "@repo/wire/models";
 
 export { type ModelChoice, modelChoiceSchema };
-
-export const MODEL_PROVIDER = {
-  ANTHROPIC: "anthropic",
-  OPENAI: "openai",
-  CURSOR: "cursor",
-  GOOGLE: "google",
-  XAI: "xai",
-} as const;
-
-export type ModelProvider = (typeof MODEL_PROVIDER)[keyof typeof MODEL_PROVIDER];
-
-export type OfferedProvider = Exclude<ModelProvider, typeof MODEL_PROVIDER.XAI>;
-
-export const XAI_API_VERSION = 38;
 
 export const NO_EFFORT = "default";
 
@@ -41,7 +31,6 @@ export const AGENT_FALLBACK_CHOICE = {
   [MODEL_PROVIDER.OPENAI]: { model: "openai/gpt-6.2-sol", effort: DEFAULT_EFFORT },
   [MODEL_PROVIDER.CURSOR]: { model: "cursor/composer-2.5", effort: NO_EFFORT },
   [MODEL_PROVIDER.GOOGLE]: { model: "google/gemini-4-neon", effort: DEFAULT_EFFORT },
-  [MODEL_PROVIDER.XAI]: { model: "xai/grok-build", effort: NO_EFFORT },
 } as const satisfies Record<ModelProvider, ModelChoice>;
 
 export const AGENT_DEFAULT_CHOICE = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.ANTHROPIC];
@@ -51,11 +40,11 @@ const PROVIDER_RANK = {
   [MODEL_PROVIDER.OPENAI]: 1,
   [MODEL_PROVIDER.GOOGLE]: 2,
   [MODEL_PROVIDER.CURSOR]: 3,
-} as const satisfies Record<OfferedProvider, number>;
+} as const satisfies Record<ModelProvider, number>;
 
-export const MODEL_PROVIDERS: readonly OfferedProvider[] = Object.values(MODEL_PROVIDER)
-  .filter((provider) => provider !== MODEL_PROVIDER.XAI)
-  .toSorted((a, b) => PROVIDER_RANK[a] - PROVIDER_RANK[b]);
+export const MODEL_PROVIDERS: readonly ModelProvider[] = Object.values(MODEL_PROVIDER).toSorted(
+  (a, b) => PROVIDER_RANK[a] - PROVIDER_RANK[b],
+);
 
 export function connectedDefaultChoice(
   connected: (provider: ModelProvider) => boolean,
@@ -94,60 +83,6 @@ export function standardModelIdOf(catalogId: string): string {
     : catalogId.slice(0, -MODEL_SPEED_SUFFIX[speed].length);
 }
 
-export const modelProviderSchema = EffectSchema.Literals(Object.values(MODEL_PROVIDER));
-
-const contextWindowsSchema = EffectSchema.Struct({
-  standardTokens: countedNumber,
-  longTokens: countedNumber,
-  longInputPriceFactor: EffectSchema.optionalKey(countedNumber),
-  longOutputPriceFactor: EffectSchema.optionalKey(countedNumber),
-});
-
-export type ContextWindows = typeof contextWindowsSchema.Type;
-
-const catalogModelSchema = EffectSchema.Struct({
-  id: choiceTextSchema,
-  name: EffectSchema.String,
-  provider: itemKind(EffectSchema.Literals(Object.values(MODEL_PROVIDER))),
-  efforts: EffectSchema.Array(choiceTextSchema).check(EffectSchema.isMinLength(1)),
-  defaultEffort: EffectSchema.optionalKey(choiceTextSchema),
-  contextWindows: EffectSchema.optionalKey(contextWindowsSchema),
-  fastNotEnabled: EffectSchema.optionalKey(EffectSchema.Boolean),
-  credentialMissing: EffectSchema.optionalKey(EffectSchema.Boolean),
-});
-
-export type CatalogModel = typeof catalogModelSchema.Type;
-
-const macOfferSchema = EffectSchema.Struct({
-  deviceId: wireUuidSchema,
-  name: EffectSchema.String,
-  providers: arrayReadingKnown(modelProviderSchema),
-  kind: optionalReadingUnknown(EffectSchema.Literals(Object.values(DEVICE_KIND))),
-  platform: optionalReadingUnknown(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
-  seenAt: EffectSchema.optionalKey(countedNumber),
-  setup: EffectSchema.optionalKey(
-    literalsReadingUnknown(Object.values(DEVICE_SETUP), DEVICE_SETUP.PREPARING),
-  ),
-  setupFailure: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(DEVICE_SETUP_FAILURE_MAX_CHARS)),
-  ),
-  machineId: EffectSchema.optionalKey(EffectSchema.String),
-  model: EffectSchema.optionalKey(EffectSchema.String),
-  paused: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  owner: EffectSchema.optionalKey(
-    EffectSchema.Struct({ userId: EffectSchema.String, name: EffectSchema.String }),
-  ),
-});
-
-export type MacOffer = typeof macOfferSchema.Type;
-
-const teammateMacSchema = EffectSchema.Struct({
-  ...macOfferSchema.fields,
-  workspaceIds: arrayReadingKnown(EffectSchema.String),
-});
-
-export type TeammateMac = typeof teammateMacSchema.Type;
-
 export function pickableMacs(macs: readonly MacOffer[]): readonly MacOffer[] {
   return macs.filter((mac) => mac.paused !== true);
 }
@@ -164,14 +99,6 @@ export function macsIn(
 
   return theirs.length === 0 ? macs : [...macs, ...theirs];
 }
-
-export const modelsAnswerSchema = EffectSchema.Struct({
-  models: arrayReadingKnown(catalogModelSchema),
-  macs: EffectSchema.optionalKey(EffectSchema.Array(macOfferSchema)),
-  teammateMacs: EffectSchema.optionalKey(arrayReadingKnown(teammateMacSchema)),
-});
-
-export type ModelsAnswer = typeof modelsAnswerSchema.Type;
 
 export const agentDefaultWriteSchema = EffectSchema.Struct({
   agent: modelChoiceSchema,

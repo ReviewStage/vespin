@@ -53,6 +53,7 @@ const REACTION_DROP = {
   FROM_BOT: "from_bot",
   NOT_MESSAGE: "not_message",
   WRONG_TEAM: "wrong_team",
+  NOT_FEEDBACK: "not_feedback",
 } as const;
 
 type ReactionDrop = (typeof REACTION_DROP)[keyof typeof REACTION_DROP];
@@ -91,11 +92,6 @@ interface SlackReaction {
   readonly kind: string;
   readonly emoji: string;
   readonly feedback: Feedback | undefined;
-}
-
-interface MirroredChatTarget {
-  readonly agentId: string;
-  readonly chatId: string;
 }
 
 interface WorkspaceBot {
@@ -164,28 +160,11 @@ function feedbackPrompt(
   ].join("\n\n");
 }
 
-function uniqueTargets(targets: readonly MirroredChatTarget[]): readonly MirroredChatTarget[] {
-  const seen = new Map<string, Set<string>>();
-  const kept: MirroredChatTarget[] = [];
-
-  for (const target of targets) {
-    const chats = seen.get(target.agentId) ?? new Set<string>();
-
-    if (chats.has(target.chatId)) continue;
-    chats.add(target.chatId);
-    seen.set(target.agentId, chats);
-    kept.push(target);
-  }
-
-  return kept;
-}
-
-const chatTargetsAt = Effect.fnUntraced(function* (
+const chatIdsAt = Effect.fnUntraced(function* (
   organizationId: string,
   channel: string,
   ts: string,
-  managerApp: boolean,
-  managerId?: string,
+  managerId: string,
 ) {
   const [posted, heard] = yield* Effect.all(
     [
@@ -195,30 +174,20 @@ const chatTargetsAt = Effect.fnUntraced(function* (
     { concurrency: "unbounded" },
   );
 
-  const fromPosted = posted.flatMap((row) =>
-    row.managerApp === managerApp && (managerId === undefined || row.agentId === managerId)
-      ? [{ agentId: row.agentId, chatId: row.chatId }]
-      : [],
+  return new Set(
+    [...posted, ...heard].flatMap(({ agentId, chatId }) =>
+      agentId === managerId && chatId !== null ? [chatId] : [],
+    ),
   );
-
-  const fromHeard = heard.flatMap((row) =>
-    row.chatId !== null &&
-    row.managerApp === managerApp &&
-    (managerId === undefined || row.agentId === managerId)
-      ? [{ agentId: row.agentId, chatId: row.chatId }]
-      : [],
-  );
-
-  return uniqueTargets([...fromPosted, ...fromHeard]);
 });
 
 const mirrorToManagerChat = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
   organizationId: string,
   reacted: SlackReaction,
-  targets: readonly MirroredChatTarget[],
+  agentId: string,
+  chatIds: ReadonlySet<string>,
 ) {
-  if (!bot.connected || targets.length === 0) return;
   const email = bot.userEmail(reacted.slackUserId);
   const member = yield* memberIn(bot, email, organizationId, reacted);
 
@@ -226,7 +195,7 @@ const mirrorToManagerChat = Effect.fnUntraced(function* (
   const userId = member.value;
   const now = yield* DateTime.nowAsDate;
 
-  for (const { agentId, chatId } of targets) {
+  for (const chatId of chatIds) {
     yield* reactManagerChat(userId, {
       agentId,
       messageId: chatId,
@@ -311,7 +280,10 @@ const handFeedback = Effect.fnUntraced(function* (
   }
 });
 
-const handWorkspaceReaction = Effect.fnUntraced(function* (reacted: SlackReaction) {
+const handWorkspaceReaction = Effect.fnUntraced(function* (
+  reacted: SlackReaction,
+  feedback: Feedback,
+) {
   const slack = yield* SlackBot;
 
   if (!slack.configured) return;
@@ -320,21 +292,7 @@ const handWorkspaceReaction = Effect.fnUntraced(function* (reacted: SlackReactio
     Effect.map(slack.forWorkspace(organizationId), (bot) => ({ organizationId, bot })),
   );
 
-  let mirrored = false;
-
-  for (const { organizationId, bot } of bots) {
-    const targets = yield* chatTargetsAt(organizationId, reacted.channel, reacted.ts, false);
-
-    if (targets.length === 0) continue;
-    mirrored = true;
-    yield* mirrorToManagerChat(bot, organizationId, reacted, targets);
-  }
-
-  if (mirrored) return;
-
-  if (reacted.feedback !== undefined && reacted.itemUser === reacted.botUserId) {
-    yield* handFeedback(reacted, reacted.feedback, bots);
-  }
+  yield* handFeedback(reacted, feedback, bots);
 });
 
 const handManagerAppReaction = Effect.fnUntraced(function* (
@@ -349,18 +307,13 @@ const handManagerAppReaction = Effect.fnUntraced(function* (
   if (Option.isNone(manager)) return;
   const bot = yield* slack.forAgent(manager.value);
 
-  if (!bot.connected || !bot.managerApp) return;
+  if (!bot.connected) return;
 
-  const targets = yield* chatTargetsAt(
-    manager.value.organizationId,
-    reacted.channel,
-    reacted.ts,
-    true,
-    managerId,
-  );
+  const { organizationId } = manager.value;
+  const chatIds = yield* chatIdsAt(organizationId, reacted.channel, reacted.ts, managerId);
 
-  if (targets.length === 0) return;
-  yield* mirrorToManagerChat(bot, manager.value.organizationId, reacted, targets);
+  if (chatIds.size === 0) return;
+  yield* mirrorToManagerChat(bot, organizationId, reacted, managerId, chatIds);
 });
 
 export function slackReactionInbound(payload: UnparsedWireValue, retried: boolean) {
@@ -371,7 +324,11 @@ export function slackReactionInbound(payload: UnparsedWireValue, retried: boolea
 
   if (Predicate.isString(reacted)) return { heard: heardLine(reacted), work: undefined };
 
-  return { heard: heardLine("acted"), work: handWorkspaceReaction(reacted) };
+  if (reacted.feedback === undefined || reacted.itemUser !== reacted.botUserId) {
+    return { heard: heardLine(REACTION_DROP.NOT_FEEDBACK), work: undefined };
+  }
+
+  return { heard: heardLine("acted"), work: handWorkspaceReaction(reacted, reacted.feedback) };
 }
 
 export function slackManagerReactionInbound(

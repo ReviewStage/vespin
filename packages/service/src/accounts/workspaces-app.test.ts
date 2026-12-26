@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { registerDevice } from "@repo/database/models/device-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import { checkedAppRepositoryIds } from "@repo/database/models/workspace-repositories";
@@ -858,7 +859,7 @@ it.effect(
         assert.deepEqual([...(yield* checkedAppRepositoryIds(workspace.id))], []);
         expect(SEEDS_ASKED).toEqual([]);
 
-        yield* setWorkspaceAppRepositories(ada, {
+        yield* setWorkspaceAppRepositories(yield* memberDb(ada), {
           workspaceId: workspace.id,
           repositories: ["acme/relay"],
           checked: true,

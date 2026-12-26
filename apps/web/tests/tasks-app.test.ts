@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { writePage } from "@repo/database/models/task-pages";
 import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
@@ -766,9 +767,21 @@ it.layer(getTestDB())("the plan routes", (it) => {
             }),
           );
 
-        yield* setAppRepositoriesChecked(owner, workspaceId, granted, false, new Date(1));
+        yield* setAppRepositoriesChecked(
+          yield* memberDb(owner),
+          workspaceId,
+          granted,
+          false,
+          new Date(1),
+        );
         const unchecked = yield* start();
-        yield* setAppRepositoriesChecked(owner, workspaceId, granted, true, new Date(2));
+        yield* setAppRepositoriesChecked(
+          yield* memberDb(owner),
+          workspaceId,
+          granted,
+          true,
+          new Date(2),
+        );
         const checked = yield* start();
 
         assert.deepEqual(

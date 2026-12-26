@@ -43,7 +43,6 @@ const INSTRUCTIONS_WORDS = {
     "Rebuilt now, may differ from what was sent. Put before the session's first message, inside <coder_instructions>.",
   [SENT_TURN_HARNESS.GEMINI]:
     "Rebuilt now, may differ from what was sent. Put before the session's first message, inside <coder_instructions>.",
-  [SENT_TURN_HARNESS.GROK_BUILD]: "Rebuilt now, may differ from what was sent.",
   [SENT_TURN_HARNESS.UNKNOWN]: "Rebuilt now, may differ from what was sent.",
 } as const satisfies Record<SentTurnHarness, string>;
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { OpenAPILink } from "@orpc/openapi/fetch";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { addAllowedCommand } from "@repo/database/models/account-allowed-commands";
 import { recordApprovalAsked } from "@repo/database/models/agent-approvals";
 import { beginChatGptDeviceLogin } from "@repo/database/models/chatgpt-device-login-store";
@@ -8,9 +9,16 @@ import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-stor
 import { registerDevice } from "@repo/database/models/device-store";
 import { beginGeminiPlanLogin } from "@repo/database/models/gemini-plan-login-store";
 import { openHostPairing } from "@repo/database/models/host-pairing-store";
+import {
+  claimMachineCommand,
+  queueMachineCommand,
+} from "@repo/database/models/machine-command-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
-import { queueSandboxRequest } from "@repo/database/models/sandbox-request-store";
+import {
+  claimSandboxRequest,
+  queueSandboxRequest,
+} from "@repo/database/models/sandbox-request-store";
 import { agentSandboxTable, agentSandboxTerminalTable } from "@repo/database/schemas/agent-sandbox";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
@@ -18,6 +26,7 @@ import { deviceAgentLine, deviceAgentRequest } from "@repo/database/schemas/devi
 import { turns } from "@repo/database/schemas/storage";
 import {
   DEVICE_LAYOUT,
+  deviceDb,
   joinManager,
   openChiefOfStaff,
   openPrivateManager,
@@ -33,6 +42,7 @@ import {
   DEVICE_PLATFORM,
 } from "@repo/features/device-agent-wire";
 import { HOST_WIRE } from "@repo/features/host-wire";
+import { COMPUTER_ACTION, MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
@@ -165,6 +175,8 @@ export const restoreRows = (standing: readonly StoredRow[]) =>
 
 const deviceSecretOf = (tenant: TestTenant) => `${HOST_WIRE.DEVICE_SECRET_PREFIX}${tenant.mark}`;
 
+const pollSecretOf = (tenant: TestTenant) => `${HOST_WIRE.POLL_SECRET_PREFIX}${tenant.mark}`;
+
 const seedMachine = ({ mark, userId, agentId, deviceId, now }: TestTenant) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -187,12 +199,37 @@ const seedMachine = ({ mark, userId, agentId, deviceId, now }: TestTenant) =>
     }
 
     const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
-    yield* queueSandboxRequest(ring, userId, {
-      id: randomUUID(),
+    const claimedId = randomUUID();
+
+    for (const id of [randomUUID(), claimedId]) {
+      yield* queueSandboxRequest(ring, userId, {
+        id,
+        deviceId,
+        sandboxName: `${mark}-box`,
+        request: { kind: SANDBOX_REQUEST_KIND.GET, args: {} },
+      });
+    }
+
+    yield* claimSandboxRequest(ring, yield* deviceDb(userId, deviceId), claimedId);
+    const computerId = randomUUID();
+    yield* queueMachineCommand(
+      userId,
+      {
+        id: computerId,
+        kind: MACHINE_COMMAND_KIND.COMPUTER,
+        conversationId: randomUUID(),
+        action: { op: COMPUTER_ACTION.LIST_APPS },
+        timeoutSeconds: 60,
+      },
       deviceId,
-      sandboxName: `${mark}-box`,
-      request: { kind: SANDBOX_REQUEST_KIND.GET, args: {} },
-    });
+    );
+    yield* claimMachineCommand(
+      yield* memberDb(userId),
+      computerId,
+      now,
+      [MACHINE_COMMAND_KIND.COMPUTER],
+      deviceId,
+    );
     const sandboxName = `${mark}-sandbox`;
     yield* db.insert(agentSandboxTable).values({ sandboxName, agentId, usedAt: now });
     yield* db
@@ -224,7 +261,11 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
   Effect.gen(function* () {
     const db = yield* Database;
     yield* registerDevice(userId, { id: deviceId, name: `${mark} box`, ...DEVICE_LAYOUT });
-    yield* addAllowedCommand({ userId, prefix: ["echo", mark], agentId: null, at: now });
+    yield* addAllowedCommand(yield* memberDb(userId), {
+      prefix: ["echo", mark],
+      agentId: null,
+      at: now,
+    });
     yield* addCustomMcpServer({
       id: randomUUID(),
       userId,
@@ -239,7 +280,7 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
     const manager = yield* openPrivateManager(userId, workspaceId);
     yield* joinManager(manager.id, teammateId);
     yield* openChiefOfStaff(userId, workspaceId);
-    yield* registerPushDevice(userId, {
+    yield* registerPushDevice(yield* memberDb(userId), {
       token: Buffer.from(mark.padEnd(32)).toString("hex"),
       environment: PUSH_ENVIRONMENT.SANDBOX,
       bundleId: "dev.app.test",
@@ -292,8 +333,18 @@ const openTenants = (plugin: WorkspacePlugin) =>
         .where(eq(device.id, tenant.deviceId));
       yield* seedReached(tenant);
       yield* seedMachine(tenant);
+      yield* openHostPairing({
+        pollSecretHash: hostSecretHash(pollSecretOf(tenant)),
+        userCode: tenant.mark,
+        name: `${tenant.mark} box`,
+        platform: DEVICE_PLATFORM.LINUX,
+        arch: DEVICE_ARCH.X64,
+        version: HOST_VERSION.FLOOR,
+        ip: null,
+      });
       yield* seedLogins(tenant);
       bearers.set(tenant.userId, yield* plugin.sessionBearerOf(tenant.userId));
+      bearers.set(tenant.teammateId, yield* plugin.sessionBearerOf(tenant.teammateId));
     }
 
     yield* openHostPairing({
@@ -427,6 +478,8 @@ const DEVICE_RESOURCE = "deviceAgents";
 
 const SIGNED_IN_PROCEDURE = "enrollOwn";
 
+const POLLING_PROCEDURE = "pollPairing";
+
 export type OpenCaller = Effect.Effect<
   (
     tenant: TestTenant,
@@ -450,16 +503,17 @@ export const openCaller: OpenCaller = Effect.gen(function* () {
         Effect.provide(services),
       )) as Context.Context<WebServices>;
 
-      const headers =
-        path[0] === DEVICE_RESOURCE && path[1] !== SIGNED_IN_PROCEDURE
-          ? {
-              authorization: `Bearer ${deviceSecretOf(tenant)}`,
-              [HOST_WIRE.VERSION_HEADER]: HOST_VERSION.FLOOR,
-            }
-          : {
-              authorization: `Bearer ${tenants.bearers.get(tenant.userId)}`,
-              [HOST_WIRE.VERSION_HEADER]: HOST_VERSION.FLOOR,
-            };
+      const bearerOf = ([resource, procedure]: readonly [string, string]) => {
+        if (resource !== DEVICE_RESOURCE || procedure === SIGNED_IN_PROCEDURE)
+          return tenants.bearers.get(tenant.userId);
+
+        return procedure === POLLING_PROCEDURE ? pollSecretOf(tenant) : deviceSecretOf(tenant);
+      };
+
+      const headers = {
+        authorization: `Bearer ${bearerOf(path)}`,
+        [HOST_WIRE.VERSION_HEADER]: HOST_VERSION.FLOOR,
+      };
 
       let answered: Answered | undefined;
 

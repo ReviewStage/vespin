@@ -4,12 +4,18 @@ import { middlewareGen, type WithEffectContext } from "@orpc/experimental-effect
 import {
   implement,
   type MergedContext,
+  os,
   type RouterImplementer,
   type RouterImplementerWithMiddlewares,
 } from "@orpc/server";
 import type { ResponseHeadersHandlerPluginContext } from "@orpc/server/plugins";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
-import { type MemberDatabase, type ScopedDatabase, scopedDb } from "@repo/database/core/scoped-db";
+import {
+  type DeviceDatabase,
+  type MemberDatabase,
+  type ScopedDatabase,
+  scopedDb,
+} from "@repo/database/core/scoped-db";
 import { TxidRowSchema } from "@repo/database/core/txid";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
@@ -205,6 +211,8 @@ export const hosted: RouterImplementerWithMiddlewares<
   WithEffectContext<WebServices>
 > = hostedRoot.use(procedureTraced);
 
+export const hostedPart = os.$context<HostedContext>().use(procedureTraced);
+
 export const heldReadMiddleware = middlewareGen<HostedContext, WithEffectContext<WebServices>>(
   function* ({ context, next }) {
     return yield* next({
@@ -251,12 +259,8 @@ const deviceCallerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 });
 
-export function actsForDevice(caller: DeviceCaller, deviceId: string): boolean {
-  return caller.deviceId === deviceId;
-}
-
 export function deviceMiddleware() {
-  return middlewareGen<HostedContext, AccountContext<DeviceCaller, ScopedDatabase>>(function* ({
+  return middlewareGen<HostedContext, AccountContext<DeviceCaller, DeviceDatabase>>(function* ({
     context,
     next,
   }) {
@@ -265,7 +269,7 @@ export function deviceMiddleware() {
     const caller = yield* deviceCallerOf(context.request);
 
     return yield* next({
-      context: forViewer(context, caller, scopedDbOf(context).for(caller.viewer)),
+      context: forViewer(context, caller, scopedDbOf(context).forDevice(caller)),
     });
   });
 }

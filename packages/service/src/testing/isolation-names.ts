@@ -1,6 +1,8 @@
 import { INBOX_APPROVAL_OPTION } from "@repo/features/inbox-wire";
 import { WORKSPACE_EXPERIMENT_LIST } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
+import { mp4Bytes } from "@repo/wire/testing";
+import { Base64 } from "effect/encoding";
 
 type Source = readonly [table: string, column: string];
 
@@ -24,6 +26,7 @@ const SUBSCRIPTIONS: Source = ["account_provider_key", "id"];
 const RUN_ACTIONS: Source = ["workspace_repository_run_action", "id"];
 const MCP_SERVERS: Source = ["custom_mcp_server", "id"];
 const REPOSITORIES: Source = ["repository_pin", "repository"];
+const TOKEN_REPOSITORIES: Source = ["workspace_token_repository", "repository"];
 
 export const PATH_IDS = new Map<string, readonly Source[]>([
   ["tasks", [TASKS]],
@@ -99,6 +102,8 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["installationId", [["integration_installation", "external_id"]]],
   ["repository", [REPOSITORIES]],
   ["repositories", [REPOSITORIES]],
+  ["github.repository", [REPOSITORIES, TOKEN_REPOSITORIES]],
+  ["github.repositories", [REPOSITORIES, TOKEN_REPOSITORIES]],
   ["replaces", [MEMORIES]],
   ["server", [["custom_mcp_server", "name"]]],
   [
@@ -218,6 +223,7 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["live.before", []],
   ["tasks.find.number", ["1"]],
   ["account.addSound.clip", ["data:audio/wav;base64,UklGRgQAAABXQVZF"]],
+  ["machineCommands.recording.mp4", [Base64.encode(mp4Bytes(4, 3))]],
   ["messages.chatReact.kind", ["+1"]],
   ["hosts.code", ["BCDF-GHJK"]],
   ["poll", []],

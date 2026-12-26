@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { mkdir, readFile, readlink, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readlink, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -89,18 +89,25 @@ const SEEDED = {
   heldAt: "acme-relay",
 } as const satisfies CheckoutSource;
 
+const IN_PLACE = {
+  kind: CHECKOUT_SOURCE.WORKSPACE,
+  folder: "acme/relay",
+  heldAt: "acme/relay",
+} as const satisfies CheckoutSource;
+
 const bootCheckedOut = (
   root: string,
   env: Readonly<Record<string, string>>,
   startBranch: string,
   defaultBranch: string,
   source: CheckoutSource,
+  cwd: string | null = null,
 ) =>
   Effect.promise(async () =>
     localSandbox(root, env).run({
       command: bootCheckoutScript(
         agentBootCheckout(
-          { repository: REPOSITORY, startBranch },
+          { repository: REPOSITORY, startBranch, cwd },
           { fullName: REPOSITORY, defaultBranch },
           { identity: TEAMMATE },
           source,
@@ -130,7 +137,7 @@ it.effect(
 
       yield* cloneRepository(
         localSandbox(root, env),
-        { fullName: REPOSITORY, defaultBranch: "main" },
+        { fullName: REPOSITORY, defaultBranch: "main", folder: "/workspace/repository" },
         Redacted.make("token"),
       );
 
@@ -176,7 +183,7 @@ it.effect(
       yield* Effect.promise(() => upstream(root, env));
 
       yield* cloneAgentRepository(
-        { repository: REPOSITORY, startBranch: "agent/merged-base" },
+        { repository: REPOSITORY, startBranch: "agent/merged-base", cwd: null },
         localSandbox(root, env),
         {
           fullName: REPOSITORY,
@@ -262,7 +269,7 @@ it.effect(
 
       const exit = yield* Effect.exit(
         cloneAgentRepository(
-          { repository: REPOSITORY, startBranch: "agent/merged-base" },
+          { repository: REPOSITORY, startBranch: "agent/merged-base", cwd: null },
           {
             run: (options) => {
               calls.push(options.env?.[REPOSITORY_SANDBOX_CONTRACT.VARIABLE.BRANCH] ?? "");
@@ -297,7 +304,7 @@ it.effect(
 
       yield* cloneRepository(
         localSandbox(root, env),
-        { fullName: REPOSITORY, defaultBranch: "main" },
+        { fullName: REPOSITORY, defaultBranch: "main", folder: "/workspace/repository" },
         Redacted.make("token"),
       );
 
@@ -359,6 +366,48 @@ it.effect.each([
         shared: "group",
         linked: source.kind === CHECKOUT_SOURCE.WORKSPACE ? "/workspace/repository" : undefined,
       });
+    }),
+);
+
+it.effect.each([
+  { name: "a new box with no seed", source: { kind: CHECKOUT_SOURCE.ORIGIN }, seed: undefined },
+  { name: "a seed that lacks the repository", source: IN_PLACE, seed: undefined },
+  { name: "a seed that holds the repository", source: IN_PLACE, seed: "acme/relay" },
+  {
+    name: "a seed mounted beside the workspace",
+    source: { ...IN_PLACE, heldAt: "seed/acme/relay" },
+    seed: "seed/acme/relay",
+  },
+])(
+  "$name checks the start branch out in place at the repository's own folder, with no checkout at the old path",
+  ({ source, seed }, t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
+      const remote = yield* Effect.promise(() => upstream(root, env));
+      yield* Effect.promise(async () => {
+        await git(remote, env, "branch", "feat/relay");
+
+        if (seed !== undefined) await git(root, env, "clone", "--quiet", remote, join(root, seed));
+      });
+      const own = join(root, "acme", "relay");
+
+      const seeded = yield* Effect.promise(() => stat(own).catch(() => undefined));
+      const ran = yield* bootCheckedOut(root, env, "feat/relay", "main", source, "/workspace");
+      const checkout = yield* Effect.promise(() => lstat(own));
+
+      expect({
+        exitCode: ran.exitCode,
+        branch: yield* Effect.promise(() => git(own, env, "rev-parse", "--abbrev-ref", "HEAD")),
+        folder: checkout.isDirectory(),
+        moved: seeded !== undefined && seeded.ino !== checkout.ino,
+        old: yield* Effect.promise(() =>
+          lstat(join(root, "repository")).then(
+            () => true,
+            () => false,
+          ),
+        ),
+      }).toEqual({ exitCode: 0, branch: "feat/relay", folder: true, moved: false, old: false });
     }),
 );
 

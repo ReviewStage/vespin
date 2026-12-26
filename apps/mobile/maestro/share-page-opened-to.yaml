@@ -24,10 +24,14 @@ tags: [share]
 - takeScreenshot: share-page-chip-deleted
 - inputText: "chief"
 - assertVisible: "Chief of Staff"
+- assertNotVisible:
+    id: "share-field"
 - tapOn:
     text: "Chief of Staff"
     index: 0
 - waitForAnimationToEnd
+- assertVisible:
+    id: "share-field"
 - takeScreenshot: share-page-picked-composer
 - inputText: "typed after pick"
 - assertVisible:

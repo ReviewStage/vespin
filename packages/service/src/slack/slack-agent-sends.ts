@@ -50,12 +50,7 @@ import {
   startPrompt,
   threadLine,
 } from "./slack-agent-prompts.js";
-import type {
-  SlackAgentBot,
-  SlackTeammate,
-  SlackThreadMessage,
-  SlackWorkspaceBot,
-} from "./slack-bot.js";
+import type { SlackTeammate, SlackThreadMessage, SlackWorkspaceBot } from "./slack-bot.js";
 import { openChatAskInSlackThread, type SlackPresser, slackAnswerer } from "./slack-chat-asks.js";
 import {
   type SlackMentionNaming,
@@ -118,11 +113,10 @@ interface SlackHeardWrite {
   readonly userId: string;
   readonly agentId: string;
   readonly chatId: string | null;
-  readonly managerApp: boolean;
 }
 
 const continueFromSlack = Effect.fnUntraced(function* (
-  bot: SlackAgentBot,
+  bot: SlackWorkspaceBot,
   addressed: SlackAddressed,
   organizationId: string,
   userId: string,
@@ -178,7 +172,6 @@ const continueFromSlack = Effect.fnUntraced(function* (
     userId,
     agentId,
     chatId: null,
-    managerApp: bot.managerApp,
   });
   yield* moveSlackAgentThread({
     organizationId,
@@ -199,7 +192,7 @@ function heardBy(addressed: SlackAddressed, heard: SlackHeardWrite) {
 }
 
 export const sendToAgent = Effect.fnUntraced(function* (
-  bot: SlackAgentBot,
+  bot: SlackWorkspaceBot,
   heard: SlackAddressed,
   organizationId: string,
   userId: string,
@@ -337,7 +330,6 @@ export const sendToAgent = Effect.fnUntraced(function* (
     userId,
     agentId: agent.value.id,
     chatId: chat?.id ?? null,
-    managerApp: bot.managerApp,
   });
 
   if (!manager) yield* touchSlackAgentThread(kept);
@@ -459,7 +451,6 @@ export const startFromSlack = Effect.fnUntraced(function* (
     userId,
     agentId,
     chatId: null,
-    managerApp: false,
   });
   yield* recordSlackAgentThread({
     organizationId,

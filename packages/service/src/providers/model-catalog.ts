@@ -9,7 +9,6 @@ import {
   modelSpeedOf,
   standardModelIdOf,
   successorChoiceOf,
-  XAI_API_VERSION,
 } from "@repo/features/models-wire";
 import {
   FAST_ACCESS,
@@ -111,22 +110,15 @@ export function modelCatalogOf(models: readonly OfferedModel[]): Layer.Layer<Mod
 
 export const modelCatalogLayer: Layer.Layer<ModelCatalog> = modelCatalogOf(SUPPORTED_MODELS);
 
-export interface AccountOffer {
+export interface AccountFastOffer {
   readonly anthropic: FastAccess | undefined;
-  readonly grokBuild: boolean;
-}
-
-function withoutXai<Model extends CatalogModel>(models: readonly Model[]): readonly Model[] {
-  return models.filter((model) => model.provider !== MODEL_PROVIDER.XAI);
 }
 
 export function offeredToAccount(
-  read: readonly OfferedModel[],
-  account: AccountOffer,
+  offered: readonly OfferedModel[],
+  fast: AccountFastOffer,
 ): readonly OfferedModel[] {
-  const offered = account.grokBuild ? read : withoutXai(read);
-
-  if (account.anthropic !== FAST_ACCESS.NOT_ENABLED) return offered;
+  if (fast.anthropic !== FAST_ACCESS.NOT_ENABLED) return offered;
   const notEnabled = new Set<string>();
   const kept: OfferedModel[] = [];
 
@@ -145,13 +137,6 @@ export function offeredToAccount(
     ...model,
     ...(notEnabled.has(model.id) ? { fastNotEnabled: true } : undefined),
   }));
-}
-
-export function offeredForClient<Model extends CatalogModel>(
-  offered: readonly Model[],
-  apiVersion: number | undefined,
-): readonly Model[] {
-  return apiVersion !== undefined && apiVersion >= XAI_API_VERSION ? offered : withoutXai(offered);
 }
 
 export function currentChoiceOf(

@@ -19,6 +19,7 @@ import {
   managerChatIntentRowField,
   managerChatMessageOf,
   managerChatReactionKindSchema,
+  slackUnsentRowField,
 } from "./manager-chat-live.js";
 import {
   MANAGER_CHAT_PIN_ROWS,
@@ -112,6 +113,7 @@ const messageRowSchema = EffectSchema.Struct({
   slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackMessageUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  ...slackUnsentRowField,
   item: EffectSchema.optionalKey(EffectSchema.NullOr(askedItemSchema)),
   settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
@@ -237,6 +239,7 @@ export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
     ...(row.slackWritten === undefined ? undefined : { slackWritten: row.slackWritten }),
     slackMessageUrl: row.slackMessageUrl ?? null,
     slackAuthorPicture: row.slackAuthorPicture ?? null,
+    slackUnsent: row.slackUnsent ?? null,
   });
 
   const thread = threadOfRow(row.thread);

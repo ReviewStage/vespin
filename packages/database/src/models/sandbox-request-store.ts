@@ -12,8 +12,10 @@ import {
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { DeviceDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
+import type { DeviceDatabase } from "../core/scoped-db.js";
 import { device } from "../schemas/device.js";
 import { sandboxRequest } from "../schemas/device-agent.js";
 import {
@@ -64,14 +66,6 @@ const DeviceRowKeySchema = Schema.Struct({
   id: Schema.String,
 });
 
-function requestWaiting(userId: string, deviceId: string) {
-  return and(
-    eq(sandboxRequest.userId, userId),
-    eq(sandboxRequest.deviceId, deviceId),
-    isNull(sandboxRequest.claimedAt),
-  );
-}
-
 const insertRequest = SqlSchema.findAll({
   Request: Schema.Struct({
     ...DeviceRowKeySchema.fields,
@@ -106,75 +100,65 @@ const insertRequest = SqlSchema.findAll({
     ),
 });
 
+const DeviceWorkKeySchema = Schema.Struct({ db: DeviceDatabaseSchema, id: Schema.String });
+
 const findWaiting = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Request: Schema.Struct({ db: DeviceDatabaseSchema }),
   Result: WaitingSchema,
-  execute: ({ userId, deviceId }) =>
-    Database.use((db) =>
-      db
-        .select({
+  execute: ({ db }) =>
+    db
+      .selectSandboxRequests(
+        {
           id: sandboxRequest.id,
           sandboxName: sandboxRequest.sandboxName,
           kind: sandboxRequest.kind,
-        })
-        .from(sandboxRequest)
-        .where(
-          and(
-            requestWaiting(userId, deviceId),
-            inArray(sandboxRequest.kind, SANDBOX_REQUEST_KINDS),
-          ),
-        )
-        .orderBy(asc(sandboxRequest.createdAt)),
-    ),
+        },
+        and(isNull(sandboxRequest.claimedAt), inArray(sandboxRequest.kind, SANDBOX_REQUEST_KINDS)),
+      )
+      .orderBy(asc(sandboxRequest.createdAt)),
 });
 
 const claimRequest = findRowOption({
-  Request: Schema.Struct({ ...DeviceRowKeySchema.fields, now: Schema.Date }),
-  execute: ({ userId, deviceId, id, now }) =>
-    Database.use((db) =>
-      db
-        .update(sandboxRequest)
-        .set({ claimedAt: now })
-        .where(and(eq(sandboxRequest.id, id), requestWaiting(userId, deviceId)))
-        .returning({
-          id: sandboxRequest.id,
-          sandboxName: sandboxRequest.sandboxName,
-          kind: sandboxRequest.kind,
-          deviceId: sandboxRequest.deviceId,
-          sealed: sandboxRequest.sealedArgs,
-        }),
-    ),
+  Request: Schema.Struct({ ...DeviceWorkKeySchema.fields, now: Schema.Date }),
+  execute: ({ db, id, now }) =>
+    db
+      .updateSandboxRequests(
+        { claimedAt: now },
+        and(eq(sandboxRequest.id, id), isNull(sandboxRequest.claimedAt)),
+      )
+      .returning({
+        id: sandboxRequest.id,
+        sandboxName: sandboxRequest.sandboxName,
+        kind: sandboxRequest.kind,
+        deviceId: sandboxRequest.deviceId,
+        sealed: sandboxRequest.sealedArgs,
+      }),
 });
 
 const writeOutcome = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...DeviceRowKeySchema.fields,
+    ...DeviceWorkKeySchema.fields,
     answering: Schema.NullOr(KindSchema),
     sealedOutcome: Schema.String,
     now: Schema.Date,
   }),
   Result: WaitingSchema,
-  execute: ({ userId, deviceId, id, answering, sealedOutcome, now }) =>
-    Database.use((db) =>
-      db
-        .update(sandboxRequest)
-        .set({ answeredAt: now, sealedOutcome })
-        .where(
-          and(
-            eq(sandboxRequest.id, id),
-            eq(sandboxRequest.userId, userId),
-            eq(sandboxRequest.deviceId, deviceId),
-            isNotNull(sandboxRequest.claimedAt),
-            isNull(sandboxRequest.answeredAt),
-            answering === null ? undefined : eq(sandboxRequest.kind, answering),
-          ),
-        )
-        .returning({
-          id: sandboxRequest.id,
-          sandboxName: sandboxRequest.sandboxName,
-          kind: sandboxRequest.kind,
-        }),
-    ),
+  execute: ({ db, id, answering, sealedOutcome, now }) =>
+    db
+      .updateSandboxRequests(
+        { answeredAt: now, sealedOutcome },
+        and(
+          eq(sandboxRequest.id, id),
+          isNotNull(sandboxRequest.claimedAt),
+          isNull(sandboxRequest.answeredAt),
+          answering === null ? undefined : eq(sandboxRequest.kind, answering),
+        ),
+      )
+      .returning({
+        id: sandboxRequest.id,
+        sandboxName: sandboxRequest.sandboxName,
+        kind: sandboxRequest.kind,
+      }),
 });
 
 const takeOutcome = findRowOption({
@@ -224,7 +208,9 @@ const deleteWaitingOf = SqlSchema.findAll({
         .delete(sandboxRequest)
         .where(
           and(
-            requestWaiting(userId, deviceId),
+            eq(sandboxRequest.userId, userId),
+            eq(sandboxRequest.deviceId, deviceId),
+            isNull(sandboxRequest.claimedAt),
             eq(sandboxRequest.sandboxName, sandboxName),
             inArray(sandboxRequest.kind, kinds),
           ),
@@ -287,21 +273,19 @@ export function queueSandboxRequest(
 }
 
 export function sandboxRequestsWaiting(
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
 ): SandboxRequestEffect<readonly SandboxRequestWaiting[]> {
-  return findWaiting({ userId, deviceId });
+  return findWaiting({ db });
 }
 
 export function claimSandboxRequest(
   ring: KeyRing,
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   id: string,
 ): SandboxRequestEffect<Option.Option<SandboxRequestClaimed>> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const claimed = yield* claimRequest({ userId, deviceId, id, now });
+    const claimed = yield* claimRequest({ db, id, now });
 
     if (Option.isNone(claimed)) return Option.none();
 
@@ -309,14 +293,14 @@ export function claimSandboxRequest(
 
     const read = Result.getSuccess(
       Result.flatMap(
-        openSandboxRequestArgs(ring, ownerOf(userId, claimed.value), sealed),
+        openSandboxRequestArgs(ring, ownerOf(db.userId, claimed.value), sealed),
         (plain) => decodeArgs(Redacted.value(plain)),
       ),
     );
 
     if (Option.isSome(read)) return Option.some({ ...row, args: read.value.args });
 
-    yield* answerSandboxRequest(ring, userId, deviceId, id, UNREADABLE_ARGUMENTS);
+    yield* answerSandboxRequest(ring, db, id, UNREADABLE_ARGUMENTS);
 
     return yield* unopened<SandboxRequestClaimed>("arguments");
   });
@@ -324,21 +308,19 @@ export function claimSandboxRequest(
 
 export function answerSandboxRequest(
   ring: KeyRing,
-  userId: string,
-  deviceId: string,
+  db: DeviceDatabase,
   id: string,
   outcome: SandboxOutcome,
 ): SandboxRequestEffect<Option.Option<SandboxRequestWaiting>> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const encoded = yield* encodeOutcome(outcome);
-    const owner = { userId, deviceId, requestId: id };
+    const owner = { userId: db.userId, deviceId: db.deviceId, requestId: id };
     const sealedOutcome = sealSandboxRequestOutcome(ring, owner, Redacted.make(encoded));
     const answering = outcome.outcome === SANDBOX_OUTCOME.DONE ? outcome.answer.kind : null;
 
     const rows = yield* writeOutcome({
-      userId,
-      deviceId,
+      db,
       id,
       answering,
       sealedOutcome,

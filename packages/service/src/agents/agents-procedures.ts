@@ -56,10 +56,13 @@ import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { and, eq, or } from "drizzle-orm";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
+import { apiKeyLookupOf } from "../accounts/own-api-key.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordServerEventIn, SERVER_AGENT_TOOL, SERVER_EVENT } from "../events/server-events.js";
 import { namedReviewOptions } from "../github/github-people.js";
@@ -721,6 +724,23 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       );
     }
 
+    if ("credentialSource" in body) {
+      if (agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      if (agent.userId !== context.userId) {
+        yield* workspaceAs(context.db, agent.organizationId, WORKSPACE_ROLE.ADMIN);
+      }
+
+      const { credentialSource } = body;
+
+      return yield* committedAgent(
+        userId,
+        yield* hostedChange(changedAgent(userId, agent, { credentialSource })),
+      );
+    }
+
     if ("permissionMode" in body) {
       const { permissionMode } = body;
 
@@ -741,7 +761,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
     }
 
     const choice = yield* choiceOrInvalid(
-      acceptedAgentChoice(userId, agent.organizationId, body, true),
+      acceptedAgentChoice(userId, agent.organizationId, body, true, apiKeyLookupOf(agent)),
     );
 
     const changed = yield* hostedChange(agentChoiceWritten(userId, agent, choice));

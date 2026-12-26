@@ -593,6 +593,13 @@ private struct PreviewNodeData: Decodable {
   let letterInk: String?
   let picture: String?
   let edge: String?
+  let dot: StatusDot?
+
+  struct StatusDot: Decodable {
+    let ink: String
+    let size: Double
+    let gap: Double
+  }
 
   struct TileMark: Decodable {
     let asset: String
@@ -724,10 +731,16 @@ private struct PreviewNode: View {
   @ViewBuilder
   private var glyph: some View {
     let image = node.asset.map { Image($0) } ?? Image(systemName: node.system ?? "")
-    image
+    let drawn = image
       .font(node.style != nil ? Font.system(previewTextStyle(node.style)) : Font.system(size: CGFloat(node.size ?? 24)))
       .foregroundStyle(Color(vespinHex: node.ink ?? ""))
       .accessibilityHidden(true)
+    if let dot = node.dot {
+      drawn.modifier(
+        CornerDot(color: Color(vespinHex: dot.ink), size: CGFloat(dot.size), gap: CGFloat(dot.gap), bottom: true))
+    } else {
+      drawn
+    }
   }
 
   private var pill: some View {

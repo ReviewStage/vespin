@@ -17,6 +17,7 @@ import {
   type AgentPullRequest,
   type AgentSource,
   type AgentSubagentTitle,
+  agentCredentialSourceSchema,
   agentPayerSchema,
   agentPullRequestSchema,
   agentSourceSchema,
@@ -84,7 +85,7 @@ import { Data, DateTime, Effect, Exit, Option, Schema, SchemaTransformation, Str
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRow, findRowOption, findRows, type RowOf, type SelectedRow } from "../core/rows.js";
-import type { ScopedDatabase } from "../core/scoped-db.js";
+import type { MemberDatabase, ScopedDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import {
   agentDelegationTable,
@@ -137,6 +138,12 @@ import {
   latestTurnsOfReached,
   type TurnUsageRow,
 } from "./message-reads.js";
+import {
+  PRIMARY_BASE_BRANCH,
+  PRIMARY_HEAD_BRANCH,
+  PRIMARY_POSITION,
+  PRIMARY_REPOSITORY,
+} from "./primary-repository.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import { startedTurn } from "./turn-standing.js";
 import {
@@ -233,6 +240,7 @@ export type NewAgent = AgentPlace & {
   readonly contextWindow?: ContextWindow | undefined;
   readonly repository: string | null;
   readonly startBranch?: string | undefined;
+  readonly cwd?: string | undefined;
   readonly extraRepositories?: readonly NewAgentRepository[] | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly mentionedServers?: readonly string[] | undefined;
@@ -288,15 +296,17 @@ const AGENT_COLUMNS = {
   contextWindow: agentTable.contextWindow,
   descriptionSnapshot: agentTable.descriptionSnapshot,
   prompt: agentTable.prompt,
-  repository: agentTable.repository,
-  branch: agentTable.branch,
-  startBranch: agentTable.startBranch,
+  repository: PRIMARY_REPOSITORY,
+  branch: PRIMARY_HEAD_BRANCH,
+  startBranch: PRIMARY_BASE_BRANCH,
+  cwd: agentTable.cwd,
   title: agentTable.title,
   archivedAt: agentTable.archivedAt,
   archivedBy: agentTable.archivedBy,
   disabledServers: agentTable.disabledServers,
   author: agentTable.author,
   githubAccess: agentTable.githubAccess,
+  credentialSource: agentTable.credentialSource,
   kind: agentTable.kind,
   face: agentTable.face,
   managerRole: agentTable.managerRole,
@@ -609,6 +619,7 @@ const insertAgent = findRow({
     prompt: Schema.NullOr(Schema.String),
     repository: Schema.NullOr(Schema.String),
     startBranch: Schema.NullOr(Schema.String),
+    cwd: Schema.NullOr(Schema.String),
     disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
     mentionedServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
     githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
@@ -624,7 +635,6 @@ const insertAgent = findRow({
     instructions: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
-  decode: AGENT_ROW_DECODERS,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -650,6 +660,7 @@ const insertAgent = findRow({
           prompt: write.prompt,
           repository: write.repository,
           startBranch: write.startBranch,
+          cwd: write.cwd,
           disabledServers: write.disabledServers,
           mentionedServers: write.mentionedServers,
           githubAccess: write.githubAccess,
@@ -667,7 +678,7 @@ const insertAgent = findRow({
           idempotencyKey: write.idempotencyKey,
           createdAt: write.now,
         })
-        .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
+        .returning({ id: agentTable.id, kind: agentTable.kind, txid: CURRENT_TXID }),
     ),
 });
 
@@ -795,6 +806,25 @@ const updateManagerInstructionsRow = findRowOption({
       db
         .update(agentTable)
         .set({ instructions, managerTemplate: null })
+        .where(and(reachableAgent(userId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)))
+        .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
+    ),
+});
+
+const ManagerCredentialSourceSchema = Schema.Struct({
+  userId: Schema.String,
+  agentId: Schema.String,
+  credentialSource: agentCredentialSourceSchema,
+});
+
+const updateManagerCredentialSourceRow = findRowOption({
+  Request: ManagerCredentialSourceSchema,
+  decode: AGENT_ROW_DECODERS,
+  execute: ({ userId, agentId, credentialSource }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ credentialSource })
         .where(and(reachableAgent(userId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)))
         .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
     ),
@@ -1595,7 +1625,7 @@ function agentNamed(query: string): SQL | undefined {
 
       return or(
         ilike(AGENT_SHOWN_NAME, pattern),
-        ilike(agentTable.repository, pattern),
+        ilike(PRIMARY_REPOSITORY, pattern),
         and(eq(agentTable.kind, AGENT_KIND.MANAGER), ilike(agentTable.instructions, pattern)),
         ofTemplatesHolding(word),
         exists(
@@ -1749,7 +1779,7 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
     except === null ? undefined : ne(agentTable.id, except),
     repository === null
       ? undefined
-      : eq(sql`lower(${agentTable.repository})`, repository.toLowerCase()),
+      : eq(sql`lower(${PRIMARY_REPOSITORY})`, repository.toLowerCase()),
   );
 }
 
@@ -1897,8 +1927,8 @@ export function pullRequestOfBranch(
 
 export const PULL_REQUEST_OF_AGENT_BRANCH = /* @__PURE__ */ pullRequestOfBranch(
   agentTable.id,
-  agentTable.repository,
-  agentTable.branch,
+  PRIMARY_REPOSITORY,
+  PRIMARY_HEAD_BRANCH,
 );
 
 const findAgentPublished = SqlSchema.findOneOption({
@@ -2050,33 +2080,9 @@ const findAgentsOnBranches = findRows({
         .select({
           ...AGENT_COLUMNS,
           userId: agentTable.userId,
-          onRepository: sql<string>`${agentTable.repository}`,
-          onBranch: agentTable.branch,
-        })
-        .from(agentTable)
-        .where(
-          and(
-            namesDeliveredRepository(agentTable.repository, repository),
-            inArray(agentTable.branch, [...branches]),
-            unarchivedWhere(unarchivedOnly),
-          ),
-        )
-        .orderBy(desc(agentTable.createdAt), asc(agentTable.id))
-        .limit(limit),
-    ),
-});
-
-const findAgentsOnExtraBranches = findRows({
-  Request: OnBranchesSchema,
-  decode: AGENT_ROW_DECODERS,
-  execute: ({ repository, branches, limit, unarchivedOnly }) =>
-    Database.use((db) =>
-      db
-        .select({
-          ...AGENT_COLUMNS,
-          userId: agentTable.userId,
           onRepository: agentRepository.repository,
           onBranch: agentRepository.headBranch,
+          onExtra: sql<boolean>`${agentRepository.position} <> ${PRIMARY_POSITION}`,
         })
         .from(agentRepository)
         .innerJoin(agentTable, eq(agentTable.id, agentRepository.agentId))
@@ -2087,7 +2093,7 @@ const findAgentsOnExtraBranches = findRows({
             unarchivedWhere(unarchivedOnly),
           ),
         )
-        .orderBy(desc(agentTable.createdAt), asc(agentTable.id))
+        .orderBy(desc(agentTable.createdAt), asc(agentTable.id), asc(agentRepository.position))
         .limit(limit),
     ),
 });
@@ -2097,7 +2103,7 @@ const ON_LINKED_COLUMNS = {
   userId: agentTable.userId,
   onRepository: agentPullRequest.repository,
   onBranch: sql<string | null>`${agentPullRequest.headBranch}`,
-  onExtra: sql<boolean>`lower(${agentPullRequest.repository}) <> lower(coalesce(${agentTable.repository}, ''))`,
+  onExtra: sql<boolean>`lower(${agentPullRequest.repository}) <> lower(coalesce(${PRIMARY_REPOSITORY}, ''))`,
 };
 
 const findAgentsOnLinkedBranches = findRows({
@@ -2191,29 +2197,16 @@ const findAnyAgentOnBranches = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({ id: agentTable.id })
-        .from(agentTable)
+        .from(agentRepository)
+        .innerJoin(agentTable, eq(agentTable.id, agentRepository.agentId))
         .where(
           and(
-            namesDeliveredRepository(agentTable.repository, repository),
-            inArray(agentTable.branch, [...branches]),
+            namesDeliveredRepository(agentRepository.repository, repository),
+            inArray(agentRepository.headBranch, [...branches]),
             unarchivedWhere(unarchivedOnly),
           ),
         )
         .limit(1)
-        .unionAll(
-          db
-            .select({ id: agentTable.id })
-            .from(agentRepository)
-            .innerJoin(agentTable, eq(agentTable.id, agentRepository.agentId))
-            .where(
-              and(
-                namesDeliveredRepository(agentRepository.repository, repository),
-                inArray(agentRepository.headBranch, [...branches]),
-                unarchivedWhere(unarchivedOnly),
-              ),
-            )
-            .limit(1),
-        )
         .unionAll(
           db
             .select({ id: agentTable.id })
@@ -2519,7 +2512,7 @@ const AGENT_HEADER_COLUMNS = {
   userId: agentTable.userId,
   organizationId: agentTable.organizationId,
   taskId: agentTable.taskId,
-  repository: agentTable.repository,
+  repository: PRIMARY_REPOSITORY,
   title: agentTable.title,
   archivedAt: agentTable.archivedAt,
   machine: agentTable.machine,
@@ -2668,6 +2661,7 @@ export function createAgent(
           prompt: started.prompt,
           repository: started.repository,
           startBranch: started.startBranch ?? null,
+          cwd: started.cwd ?? null,
           disabledServers: storedServers(started.disabledServers ?? []),
           mentionedServers: storedServers(started.mentionedServers ?? []),
           githubAccess: started.githubAccess ?? GITHUB_ACCESS.APP,
@@ -2690,10 +2684,9 @@ export function createAgent(
           yield* insertManagerMembers({ agentId: row.id, ownerId: userId, memberIds, now });
         }
 
-        const made =
-          row.kind === AGENT_KIND.MANAGER
-            ? { ...row, face: yield* pickManagerFace(row.id, organizationId, started.face) }
-            : row;
+        if (row.kind === AGENT_KIND.MANAGER) {
+          yield* pickManagerFace(row.id, organizationId, started.face);
+        }
 
         const extras = started.extraRepositories ?? [];
 
@@ -2707,7 +2700,9 @@ export function createAgent(
           });
         }
 
-        return Option.some({ agent: made, created: true, txid });
+        const agent = Option.getOrThrow(yield* findAgentHoldingId(row.id));
+
+        return Option.some({ agent, created: true, txid });
       }),
     ),
   );
@@ -3059,42 +3054,28 @@ export interface OwnedAgent {
   readonly on: AgentFoundOn;
 }
 
-interface FoundAgent {
-  readonly row: RowOf<typeof findAgentsOnBranches>;
-  readonly extra: boolean;
-}
+type FoundAgent = RowOf<typeof findAgentsOnBranches>;
 
 function ownedNewestFirst(found: readonly FoundAgent[], limit: number): readonly OwnedAgent[] {
   const once = found.filter(
     (each, at) =>
       found.findIndex(
         (other) =>
-          other.row.id === each.row.id &&
-          other.row.onRepository.toLowerCase() === each.row.onRepository.toLowerCase(),
+          other.id === each.id &&
+          other.onRepository.toLowerCase() === each.onRepository.toLowerCase(),
       ) === at,
   );
 
   const sorted = once.toSorted(
     (a, b) =>
-      b.row.createdAt.getTime() - a.row.createdAt.getTime() ||
-      (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0),
+      b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 
-  return sorted.slice(0, limit).map(({ row, extra: onExtra }) => {
-    const { onRepository, onBranch, ...agent } = row;
-
-    return {
-      userId: agent.userId,
-      agent,
-      on: { repository: onRepository, branch: onBranch, extra: onExtra },
-    };
-  });
-}
-
-function linkedFound(
-  rows: readonly RowOf<typeof findAgentsOnLinkedBranches>[],
-): readonly FoundAgent[] {
-  return rows.map(({ onExtra, ...row }) => ({ row, extra: onExtra }));
+  return sorted.slice(0, limit).map(({ onRepository, onBranch, onExtra, ...agent }) => ({
+    userId: agent.userId,
+    agent,
+    on: { repository: onRepository, branch: onBranch, extra: onExtra },
+  }));
 }
 
 export function listAgentsOnBranches(
@@ -3107,20 +3088,8 @@ export function listAgentsOnBranches(
   const request = { repository, branches, limit, unarchivedOnly: options.unarchivedOnly ?? false };
 
   return Effect.map(
-    Effect.all([
-      findAgentsOnBranches(request),
-      findAgentsOnExtraBranches(request),
-      findAgentsOnLinkedBranches(request),
-    ]),
-    ([own, extra, linked]) =>
-      ownedNewestFirst(
-        [
-          ...own.map((row) => ({ row, extra: false })),
-          ...extra.map((row) => ({ row, extra: true })),
-          ...linkedFound(linked),
-        ],
-        limit,
-      ),
+    Effect.all([findAgentsOnBranches(request), findAgentsOnLinkedBranches(request)]),
+    ([working, linked]) => ownedNewestFirst([...working, ...linked], limit),
   );
 }
 
@@ -3132,9 +3101,7 @@ export function listAgentsOnPullRequest(
 ): AgentStoreEffect<readonly OwnedAgent[]> {
   const request = { repository, number, limit, unarchivedOnly: options.unarchivedOnly ?? false };
 
-  return Effect.map(findAgentsOnPullRequest(request), (linked) =>
-    ownedNewestFirst(linkedFound(linked), limit),
-  );
+  return Effect.map(findAgentsOnPullRequest(request), (linked) => ownedNewestFirst(linked, limit));
 }
 
 export function listAgentsOnHead(
@@ -3149,7 +3116,7 @@ export function listAgentsOnHead(
 
   return Effect.map(
     findAgentsOnHead({ repository, branches, sha, limit, unarchivedOnly }),
-    (linked) => ownedNewestFirst(linkedFound(linked), limit),
+    (linked) => ownedNewestFirst(linked, limit),
   );
 }
 
@@ -3232,6 +3199,13 @@ export function readVisibleAgent(
   agentId: string,
 ): AgentStoreEffect<Option.Option<Agent>> {
   return findVisibleAgent({ userId, agentId });
+}
+
+export function readReachedAgent(
+  db: MemberDatabase,
+  id: string,
+): AgentStoreEffect<Option.Option<Agent>> {
+  return findVisibleAgent({ userId: db.userId, agentId: id });
 }
 
 export function readAgentStarter(agentId: string): AgentStoreEffect<Option.Option<string>> {
@@ -3342,6 +3316,15 @@ export function updateManagerInstructionsCommitted(
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
   return Effect.map(
     updateManagerInstructionsRow({ userId, agentId, instructions }),
+    Option.map(({ txid, ...agent }) => ({ agent, txid })),
+  );
+}
+
+export function updateManagerCredentialSourceCommitted(
+  write: typeof ManagerCredentialSourceSchema.Type,
+): AgentStoreEffect<Option.Option<AgentCommitted>> {
+  return Effect.map(
+    updateManagerCredentialSourceRow(write),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );
 }

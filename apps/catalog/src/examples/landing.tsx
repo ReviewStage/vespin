@@ -112,7 +112,7 @@ function Landing(): React.JSX.Element {
             id: "cli",
             icon: <TerminalIcon />,
             title: "MCP and CLI",
-            words: "Work from Claude Code, Codex, Cursor, or your terminal.",
+            words: "Work from Claude Code, Codex, Grok Build, or your terminal.",
           },
         ]}
       />

@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAccountCredit } from "@repo/database/models/account-store";
 import {
   FEEDBACK_KIND,
@@ -68,7 +69,7 @@ export function sendAgentFeedback(
   door: AgentFeedbackDoor,
 ): Effect.Effect<AgentFeedbackAnswer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const credit = yield* readAccountCredit(userId);
+    const credit = yield* readAccountCredit(yield* memberDb(userId));
 
     if (credit === undefined) return { kind: AGENT_FEEDBACK.NO_ACCOUNT };
 

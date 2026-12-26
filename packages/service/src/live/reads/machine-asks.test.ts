@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { registerDevice } from "@repo/database/models/device-store";
 import { answerMachineAsk, postMachineAsk } from "@repo/database/models/machine-command-ask-store";
 import {
@@ -43,8 +44,14 @@ const askingAccount = Effect.gen(function* () {
     deviceId,
   );
 
-  yield* claimMachineCommand(userId, id, since, [MACHINE_COMMAND_KIND.SHELL], deviceId);
-  yield* postMachineAsk(userId, {
+  yield* claimMachineCommand(
+    yield* memberDb(userId),
+    id,
+    since,
+    [MACHINE_COMMAND_KIND.SHELL],
+    deviceId,
+  );
+  yield* postMachineAsk(yield* memberDb(userId), {
     id,
     deviceId,
     subject: { command: "git push" },
@@ -60,7 +67,7 @@ it.layer(getTestDB())("the account's machine asks' live read", (it) => {
       const owner = yield* askingAccount;
       const teammate = yield* askingAccount;
 
-      yield* answerMachineAsk(owner.userId, {
+      yield* answerMachineAsk(yield* memberDb(owner.userId), {
         id: owner.id,
         decision: MACHINE_ASK_DECISION.DENY,
         note: "Not on main",

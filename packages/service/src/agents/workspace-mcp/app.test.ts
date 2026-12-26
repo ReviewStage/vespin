@@ -395,7 +395,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
                 side: {
                   soleReader: null,
                   seesPrivate: false,
-                  onPrivateSide: false,
                   privateManagerId: null,
                 },
               }),

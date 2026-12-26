@@ -55,12 +55,13 @@ interface OperationDeclaration {
   readonly since: number;
   readonly method: HttpMethod;
   readonly path: `/${string}`;
-  readonly input: OperationSchema;
+  readonly input: OperationSchema | undefined;
   readonly output: OperationSchema;
   readonly inputStructure?: OperationStructure;
   readonly outputStructure?: OperationStructure;
   readonly successStatus?: number;
   readonly bodyCapBytes?: number;
+  readonly navigable?: true;
   readonly refuses?: readonly HostedApiError[];
   readonly expose?: OperationExposure;
 }

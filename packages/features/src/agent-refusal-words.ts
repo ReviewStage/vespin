@@ -126,7 +126,7 @@ function localAgentRefusalWords(
     case LOCAL_AGENT_REFUSAL.CODEX:
       return `${name} can't run Codex agents yet. Wait for its Codex download to finish, choose a Claude model, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.CURSOR:
-      return `${name} can't run Cursor agents. Update its host if it's a Mac, choose another model, ${RUN_IN_CLOUD}.`;
+      return `${name} can't run Grok Build agents. Update its host if it's a Mac, choose another model, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.NO_HARNESS:
       return `${name} can't run this model's agents. Choose a model it runs, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.PREPARING:

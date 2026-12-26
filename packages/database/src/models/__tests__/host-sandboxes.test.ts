@@ -6,10 +6,12 @@ import { eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { device } from "../../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../../schemas/host-sandbox.js";
 import {
+  deviceDb,
   getTestDB,
   hostSandboxOn,
   migrationStatements,
@@ -54,7 +56,7 @@ const enrolledOn = (userId: string, machineId: string) =>
   Effect.gen(function* () {
     const id = randomUUID();
 
-    yield* enrollOwnDevice(userId, {
+    yield* enrollOwnDevice(yield* memberDb(userId), {
       id,
       version: "0.5.0",
       secretHash: `secret-${randomUUID()}`,
@@ -93,10 +95,14 @@ it.layer(getTestDB())("host sandboxes", (it) => {
 
       yield* recordHostSandbox(theirs);
 
-      assert.deepEqual(yield* hostSandboxesWantedOn(owner, host.deviceId, [theirs.name]), [
-        { name: theirs.name, desiredState: theirs.desiredState },
-      ]);
-      assert.deepEqual(yield* hostSandboxesWantedOn(other, host.deviceId, [theirs.name]), []);
+      assert.deepEqual(
+        yield* hostSandboxesWantedOn(yield* deviceDb(owner, host.deviceId), [theirs.name]),
+        [{ name: theirs.name, desiredState: theirs.desiredState }],
+      );
+      assert.deepEqual(
+        yield* hostSandboxesWantedOn(yield* deviceDb(other, host.deviceId), [theirs.name]),
+        [],
+      );
       assert.ok(Option.isSome(yield* hostMachineOf(owner, host.deviceId)));
       assert.deepEqual(yield* hostMachineOf(other, host.deviceId), Option.none());
     }),
@@ -174,9 +180,9 @@ it.layer(getTestDB())("host sandboxes", (it) => {
         const theirs = hostSandboxOn({ userId: owner, deviceId, organizationId }, {});
         yield* recordHostSandbox(theirs);
 
-        yield* remove(other, deviceId);
+        yield* remove(yield* memberDb(other), deviceId);
         const byOther = yield* wantedOf(theirs.name);
-        yield* remove(owner, deviceId);
+        yield* remove(yield* memberDb(owner), deviceId);
 
         assert.deepEqual(byOther, Option.some(HOST_SANDBOX_STATE.RUNNING));
         assert.deepEqual(yield* wantedOf(theirs.name), Option.some(HOST_SANDBOX_STATE.DELETED));

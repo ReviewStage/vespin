@@ -158,7 +158,6 @@ import {
   type AgentChatHold,
   type AgentChatSendRequest,
   type AgentFaceRequest,
-  type AgentInstructionsRequest,
   type AgentListKind,
   type AgentMessageRequest,
   type AgentNewestAnswer,
@@ -171,7 +170,6 @@ import {
   type AttachmentUploadRequest,
   agentChatSendRequestSchema,
   agentFaceRequestSchema,
-  agentInstructionsRequestSchema,
   agentMessageRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -179,6 +177,8 @@ import {
   agentStartRequestOnWire,
   attachmentUploadRequestSchema,
   type LocalAgentRefusal,
+  type ManagerChangeRequest,
+  managerChangeRequestSchema,
   type RefusedDevice,
   TRANSCRIPT_PARTS_QUERY,
 } from "./agent-wire.js";
@@ -858,6 +858,7 @@ export class HostedAgentClient {
       query: {
         [PROVIDER_KEY_QUERY.PROVIDER]: params.provider,
         ...(params.kind === undefined ? undefined : { [PROVIDER_KEY_QUERY.KIND]: params.kind }),
+        ...(params.scope === undefined ? undefined : { [PROVIDER_KEY_QUERY.SCOPE]: params.scope }),
         ...(params.subscriptionId === undefined
           ? undefined
           : { [PROVIDER_KEY_QUERY.SUBSCRIPTION_ID]: params.subscriptionId }),
@@ -1452,11 +1453,11 @@ export class HostedAgentClient {
     );
   }
 
-  changeInstructions(
+  changeManager(
     agentId: string,
-    request: AgentInstructionsRequest,
+    request: ManagerChangeRequest,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    return admittedCall(agentInstructionsRequestSchema, request, (admitted) =>
+    return admittedCall(managerChangeRequestSchema, request, (admitted) =>
       Effect.map(
         hostedCall(
           this.#hosted.agents.change,

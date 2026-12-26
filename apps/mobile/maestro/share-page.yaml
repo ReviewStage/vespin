@@ -14,14 +14,25 @@ tags: [share]
 - assertVisible: "To:"
 - waitForAnimationToEnd
 - takeScreenshot: share-page-empty
+- inputText: "e"
+- assertNotVisible:
+    id: "share-field"
+- takeScreenshot: share-page-results
+- eraseText: 1
+- assertVisible:
+    id: "share-field"
 - inputText: "chief"
 - assertVisible: "Chief of Staff"
 - assertNotVisible: "Release manager"
+- assertNotVisible:
+    id: "share-field"
 - takeScreenshot: share-page-matches
 - tapOn:
     text: "Chief of Staff"
     index: 0
 - waitForAnimationToEnd
+- assertVisible:
+    id: "share-field"
 - takeScreenshot: share-page-chat
 - tapOn:
     id: "share-to"

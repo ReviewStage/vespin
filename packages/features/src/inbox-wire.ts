@@ -48,6 +48,8 @@ import { boundedText, filledText } from "./text-schema.js";
 import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 import { writeViaSchema } from "./write-via.js";
 
+export { INBOX_IMAGE_TYPE, type InboxImageType } from "@repo/wire/media";
+
 export const INBOX_WIRE_VERSION = 5;
 
 export const INBOX_BOUNDS = {
@@ -96,14 +98,6 @@ export const INBOX_BLOCK = {
   CODE: "code",
   IMAGE: "image",
 } as const;
-
-export const INBOX_IMAGE_TYPE = {
-  PNG: AGENT_ATTACHMENT_TYPE.PNG,
-  JPEG: AGENT_ATTACHMENT_TYPE.JPEG,
-  WEBP: AGENT_ATTACHMENT_TYPE.WEBP,
-} as const;
-
-export type InboxImageType = (typeof INBOX_IMAGE_TYPE)[keyof typeof INBOX_IMAGE_TYPE];
 
 export const INBOX_FILE_TYPE = {
   ...AGENT_ATTACHMENT_TYPE,

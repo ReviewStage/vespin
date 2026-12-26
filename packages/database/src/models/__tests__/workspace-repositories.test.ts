@@ -5,6 +5,7 @@ import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { githubRepository } from "../../schemas/github-repository.js";
 import { workspaceRepository } from "../../schemas/workspace-repository.js";
 import { workspaceRepositoryRunAction } from "../../schemas/workspace-sandbox-script.js";
@@ -14,6 +15,8 @@ import {
   migrationStatements,
   openAccount,
   openWorkspace,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "../../testing/index.js";
 import { noteGitHubRepositories, noteGitHubRepository } from "../github-repositories.js";
 import { checkedAppRepositoryIds, setAppRepositoriesChecked } from "../workspace-repositories.js";
@@ -91,15 +94,17 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
     Effect.gen(function* () {
       const [owner, stranger] = [yield* openAccount, yield* openAccount];
       const workspace = yield* openWorkspace(owner);
+      const owned = yield* workspaceDb(owner, workspace, WORKSPACE_ROLE.OWNER);
       const elsewhere = yield* openWorkspace(stranger);
+      const strangers = yield* workspaceDb(stranger, elsewhere, WORKSPACE_ROLE.OWNER);
       const name = `Acme/${randomUUID()}`;
       const repository = yield* registered(name);
 
-      yield* addWorkspaceTokenRepositories(owner, workspace, [name], new Date(1));
-      yield* setRepositorySetup(workspace, name.toLowerCase(), SETUP, "pnpm install", new Date(3));
-      yield* setRepositorySetup(workspace, name, ARCHIVE, "pnpm clean", new Date(3));
-      yield* setRunActions(workspace, name, [{ label: "Dev", command: "pnpm dev" }], new Date(3));
-      yield* setRepositorySetup(elsewhere, name, SETUP, "theirs", new Date(3));
+      yield* addWorkspaceTokenRepositories(yield* memberDb(owner), workspace, [name], new Date(1));
+      yield* setRepositorySetup(owned, name.toLowerCase(), SETUP, "pnpm install", new Date(3));
+      yield* setRepositorySetup(owned, name, ARCHIVE, "pnpm clean", new Date(3));
+      yield* setRunActions(owned, name, [{ label: "Dev", command: "pnpm dev" }], new Date(3));
+      yield* setRepositorySetup(strangers, name, SETUP, "theirs", new Date(3));
 
       expect(yield* rowsOf(workspace)).toEqual([
         {
@@ -112,10 +117,10 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
       ]);
       expect(yield* actionsOf(workspace)).toEqual([{ label: "Dev", repository }]);
 
-      yield* removeWorkspaceTokenRepositories(owner, workspace, [
+      yield* removeWorkspaceTokenRepositories(yield* memberDb(owner), workspace, [
         { repository: name, addedByUserId: owner },
       ]);
-      yield* removeRepositorySetup(workspace, name, SETUP);
+      yield* removeRepositorySetup(owned, name, SETUP);
 
       expect(yield* rowsOf(workspace)).toEqual([{ ...NOTHING, repository, archive: "pnpm clean" }]);
       expect(yield* rowsOf(elsewhere)).toEqual([{ ...NOTHING, repository, setup: "theirs" }]);
@@ -124,13 +129,15 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
 
   it.effect("a renamed repository keeps its scripts and run actions under its new name", () =>
     Effect.gen(function* () {
-      const workspace = yield* openWorkspace(yield* openAccount);
+      const owner = yield* openAccount;
+      const workspace = yield* openWorkspace(owner);
+      const owned = yield* workspaceDb(owner, workspace, WORKSPACE_ROLE.OWNER);
       const [before, after] = [`acme/${randomUUID()}`, `acme/${randomUUID()}`];
       const repository = yield* registered(before);
-      yield* setRunActions(workspace, before, [{ label: "Old", command: "old" }], new Date(1));
-      yield* setRepositorySetup(workspace, before, SETUP, "pnpm install", new Date(1));
+      yield* setRunActions(owned, before, [{ label: "Old", command: "old" }], new Date(1));
+      yield* setRepositorySetup(owned, before, SETUP, "pnpm install", new Date(1));
       yield* noteGitHubRepository({ id: repository, fullName: after, updatedAt: new Date(2) });
-      yield* setRunActions(workspace, after, [{ label: "New", command: "new" }], new Date(3));
+      yield* setRunActions(owned, after, [{ label: "New", command: "new" }], new Date(3));
 
       expect(yield* actionsOf(workspace)).toEqual([{ label: "New", repository }]);
       expect(yield* rowsOf(workspace)).toEqual([{ ...NOTHING, repository, setup: "pnpm install" }]);
@@ -143,14 +150,15 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
       Effect.gen(function* () {
         const owner = yield* openAccount;
         const workspace = yield* openWorkspace(owner);
+        const owned = yield* workspaceDb(owner, workspace, WORKSPACE_ROLE.OWNER);
         const name = `acme/${randomUUID()}`;
         const archived = `acme/${randomUUID()}`;
         const next = `acme/${randomUUID()}`;
         const first = yield* registered(name);
         const second = yield* registered(next);
-        yield* setRepositorySetup(workspace, name, SETUP, "first", new Date(2));
+        yield* setRepositorySetup(owned, name, SETUP, "first", new Date(2));
         yield* setAppRepositoriesChecked(
-          owner,
+          yield* memberDb(owner),
           workspace,
           [{ id: first, fullName: name, updatedAt: new Date(1) }],
           true,
@@ -175,18 +183,19 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
       Effect.gen(function* () {
         const owner = yield* openAccount;
         const workspace = yield* openWorkspace(owner);
+        const owned = yield* workspaceDb(owner, workspace, WORKSPACE_ROLE.OWNER);
         const name = `acme/${randomUUID()}`;
         const stale = yield* registered(name);
         const live = stale + 500;
         yield* setAppRepositoriesChecked(
-          owner,
+          yield* memberDb(owner),
           workspace,
           [{ id: stale, fullName: name, updatedAt: new Date(1) }],
           true,
           new Date(2),
         );
-        yield* setRepositorySetup(workspace, name, SETUP, "pnpm install", new Date(3));
-        yield* setRunActions(workspace, name, [{ label: "Dev", command: "pnpm dev" }], new Date(3));
+        yield* setRepositorySetup(owned, name, SETUP, "pnpm install", new Date(3));
+        yield* setRunActions(owned, name, [{ label: "Dev", command: "pnpm dev" }], new Date(3));
         yield* noteGitHubRepository({ id: live, fullName: name, updatedAt: new Date(4) });
 
         expect(yield* rowsOf(workspace)).toEqual([
@@ -201,15 +210,16 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
     Effect.gen(function* () {
       const [owner, member] = [yield* openAccount, yield* openAccount];
       const workspace = yield* openWorkspace(owner);
+      const owned = yield* workspaceDb(owner, workspace, WORKSPACE_ROLE.OWNER);
       yield* joinWorkspace(workspace, member);
       const name = `Acme/${randomUUID()}`;
       const unknown = `acme/${randomUUID()}`;
       const repository = yield* registered(name.toLowerCase());
 
-      yield* addWorkspaceTokenRepositories(member, workspace, [name], new Date(1));
-      yield* setRepositorySetup(workspace, name, SETUP, "pnpm install", new Date(3));
-      yield* setRepositorySetup(workspace, unknown, SETUP, "elsewhere", new Date(3));
-      yield* setRunActions(workspace, name, [{ label: "Dev", command: "pnpm dev" }], new Date(3));
+      yield* addWorkspaceTokenRepositories(yield* memberDb(member), workspace, [name], new Date(1));
+      yield* setRepositorySetup(owned, name, SETUP, "pnpm install", new Date(3));
+      yield* setRepositorySetup(owned, unknown, SETUP, "elsewhere", new Date(3));
+      yield* setRunActions(owned, name, [{ label: "Dev", command: "pnpm dev" }], new Date(3));
       const mirrored = yield* rowsOf(workspace);
 
       const db = yield* Database;

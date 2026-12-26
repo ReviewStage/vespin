@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
 import { readGitHubTokenRow } from "@repo/database/models/github-token-store";
@@ -41,9 +43,9 @@ const openTokenAgent = Effect.gen(function* () {
 
   for (const each of [reader, tokenless]) yield* joinWorkspace(workspace, each);
   const now = yield* DateTime.nowAsDate;
-  const sealed = (yield* readGitHubTokenRow(reader))?.sealedToken ?? "";
+  const sealed = (yield* readGitHubTokenRow(yield* memberDb(reader)))?.sealedToken ?? "";
   const side = [{ repository: "octo-member/side", readable: true }];
-  yield* recordRepositoryReads(reader, sealed, side, now);
+  yield* recordRepositoryReads(yield* memberDb(reader), sealed, side, now);
 
   const task = yield* createTask(owner, {
     organizationId: workspace,
@@ -163,7 +165,7 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
   );
 
   it.effect(
-    "one continued with a note is told the note wins over the brief, and one without is held to the brief, whether its steps are replayed or its own transcript is carried",
+    "one continued with a note is told the note wins over the brief, and one without is held to the brief, whether its steps are replayed or its own transcript is carried, and either is told to clone a repository it only opened a pull request in",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -206,6 +208,14 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
 
         expect(yield* preambles(undefined)).toEqual([onBrief, onBrief]);
         expect(yield* preambles("Build option C.")).toEqual([onNote, onNote]);
+
+        yield* recordAgentRepositoryHead(owner, agentId, "octo-member/side", "agent/side");
+
+        const onClone = expect.stringContaining(
+          "It also worked in `octo-member/side`. Clone a repository your machine does not have before you work in it; what it had not pushed there may be gone. In `octo-member/side` it pushed `agent/side`",
+        );
+
+        expect(yield* preambles(undefined)).toEqual([onClone, onClone]);
       }).pipe(Effect.provide(NO_GITHUB)),
   );
 

@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Redacted, Result } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { slackManagerApp } from "../../schemas/slack-manager-app.js";
 import { SLACK_MANAGER_APP_STATE } from "../../storage-vocabulary.js";
@@ -301,7 +302,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         assert.equal(yield* found(userId, "U0CHIEF"), true);
         assert.equal(yield* found(colleague, "U0CHIEF"), false);
 
-        yield* makeManagerPrivate(userId, agentId);
+        yield* makeManagerPrivate(yield* memberDb(userId), agentId);
         assert.equal(yield* found(userId, "U0TEAM"), true);
         assert.equal(yield* found(colleague, "U0TEAM"), false);
       }),

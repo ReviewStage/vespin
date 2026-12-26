@@ -1,4 +1,5 @@
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -82,6 +83,36 @@ function afterChange(change: WorkspaceMentionReads) {
 
   return { built: build(change), fresh: workspaceMentionsBuilder()(change) };
 }
+
+describe("a machine's row in the @ menu", () => {
+  it("is heard with whose machine it is and whether it is online", () => {
+    const { heard } = workspaceMentionsBuilder()({
+      ...READS,
+      members: [
+        ...READS.members,
+        { userId: "user-ben", name: "Ben", email: "ben@example.com", you: false },
+      ],
+      machines: [
+        {
+          id: "5c2e8a71-4b9d-4f36-a0e2-7d1b3c5e9f48",
+          name: "Studio",
+          platform: DEVICE_PLATFORM.DARWIN,
+          online: true,
+          userId: "user-ada",
+        },
+        {
+          id: "6d3f9b82-5cae-4047-91f3-8e2c4d6fa059",
+          name: "Studio",
+          platform: DEVICE_PLATFORM.DARWIN,
+          online: false,
+          userId: "user-ben",
+        },
+      ],
+    });
+
+    expect([...heard.values()]).toEqual(["Your Mac, Online", "Ben's Mac, Offline"]);
+  });
+});
 
 describe("the workspace's mentions, built again as its reads change", () => {
   it("match a fresh build after a delivery that changes only the threads", () => {

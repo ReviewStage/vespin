@@ -49,7 +49,7 @@ import {
 import { keepDescriptionFileBytes, keepPictureBytesOne } from "../../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
-import { CODER } from "./bounds.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   bodyFiles,
   INBOX_REFUSAL,
@@ -233,10 +233,10 @@ const sandboxHolding =
   (path: string, bytes: Uint8Array): InboxSandboxDoor =>
   () =>
     Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: (read: { readonly path: string }) =>
         Promise.resolve(
-          read.path === posix.resolve(CODER.CHECKOUT_PATH, path)
+          read.path === posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, path)
             ? new ReadableStream<Uint8Array>({
                 start(controller) {
                   controller.enqueue(bytes);
