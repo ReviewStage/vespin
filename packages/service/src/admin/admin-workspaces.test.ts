@@ -1,28 +1,26 @@
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { task } from "@repo/database/schemas/task";
-import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import { ADMIN_METRICS_SCOPE, ADMIN_WORKSPACES_KIND } from "@repo/features/admin-wire";
 import { DESCRIPTION_ACTOR, type DescriptionActor } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { expect } from "vitest";
-import { readAdminWorkspacesSource } from "./admin-workspaces-queries.js";
+import { USER_ROLE } from "./admin-access.js";
+import { readAdminWorkspaceSource, readAdminWorkspacesSource } from "./admin-workspaces-queries.js";
 
 const NOW = Date.parse("2026-11-12T12:00:00Z");
 const EDITED_AT = new Date("2026-11-10T12:00:00Z");
 const BEFORE_WINDOW = new Date("2026-10-01T12:00:00Z");
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 const activeSharedWorkspaces = Effect.map(
   readAdminWorkspacesSource({
@@ -34,7 +32,24 @@ const activeSharedWorkspaces = Effect.map(
   ({ summary }) => summary.sharedActiveWeek,
 );
 
-it.layer(getTestDB())("active workspaces", (it) => {
+it.layer(getTestDB())("admin workspaces", (it) => {
+  it.effect("keeps workspace membership fields out of each member's account", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const [owner, admin] = [yield* openAccount, yield* openAccount];
+      const id = yield* openWorkspace(owner);
+      yield* joinWorkspace(id, admin);
+      const image = "https://app.test/avatar.png";
+      yield* db.update(user).set({ role: USER_ROLE.ADMIN, image }).where(eq(user.id, admin));
+
+      const detail = yield* readAdminWorkspaceSource({ id, now: NOW });
+      expect(detail?.members.map((member) => member.account)).toStrictEqual([
+        { id: owner, name: "Test User", email: `${owner}@app.test`, image: null, admin: false },
+        { id: admin, name: "Test User", email: `${admin}@app.test`, image, admin: true },
+      ]);
+    }),
+  );
+
   it.effect("counts a workspace a developer's description edit made active, not an agent's", () =>
     Effect.gen(function* () {
       const db = yield* Database;

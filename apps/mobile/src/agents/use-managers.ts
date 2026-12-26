@@ -35,7 +35,6 @@ import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { selectAccountId, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
-import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, type MessageFaces, useKept } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
@@ -46,7 +45,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
-import { useAgentWindowRead } from "../tasks/task-windows.js";
+import { useManagersRead } from "../tasks/task-windows.js";
 import { runsOnOf } from "../tasks/use-start.js";
 import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -71,9 +70,7 @@ export interface WorkspaceManagersRead {
 }
 
 export function useWorkspaceManagersRead(workspaceId: string | undefined): WorkspaceManagersRead {
-  const window = useAgentWindowRead(
-    workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
-  );
+  const window = useManagersRead(workspaceId);
 
   const held = windowRows(window);
   const { sort } = useManagerSort(workspaceId);
@@ -96,9 +93,7 @@ export interface ChiefOfStaffRead {
 }
 
 export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRead {
-  const window = useAgentWindowRead(
-    workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
-  );
+  const window = useManagersRead(workspaceId);
 
   const held = windowRows(window);
   const read = window.status !== WINDOW_READ.READING;
@@ -374,7 +369,6 @@ export function useManagerThreadLooks(
 
 export interface ManagerAsk {
   readonly name: string;
-  readonly repositories: readonly string[];
   readonly runsOn: string;
   readonly choice: ModelChoice;
   readonly face?: ManagerFace | undefined;
@@ -396,9 +390,7 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     sameManagerFace(one.face, other.face) &&
     one.instructions === other.instructions &&
     one.proposal === other.proposal &&
-    Equal.equals(one.privateTo, other.privateTo) &&
-    one.repositories.length === other.repositories.length &&
-    one.repositories.every((repository, at) => repository === other.repositories[at])
+    Equal.equals(one.privateTo, other.privateTo)
   );
 }
 
@@ -428,7 +420,6 @@ export function useCreateManager(
       idempotencyKey: key,
       workspaceId,
       name: ask.name,
-      repositories: [...ask.repositories],
       runsOn: runsOnOf(ask.runsOn),
       model: ask.choice.model,
       effort: ask.choice.effort,

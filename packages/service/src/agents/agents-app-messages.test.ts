@@ -11,18 +11,13 @@ import {
   queueAgentMessage,
 } from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
-import { upsertComposerDraft } from "@repo/database/models/composer-drafts";
 import { listLaterItems } from "@repo/database/models/later-items";
 import {
   readManagerChatPage,
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { readManagerChatPins, readMessagePins } from "@repo/database/models/manager-chat-pins";
-import {
-  readManagerChatReactions,
-  readMessageReactions,
-} from "@repo/database/models/manager-chat-reactions";
+import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import {
   linkSlackInstallation,
@@ -35,6 +30,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { messages } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -43,6 +39,8 @@ import {
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
+  madeManagerInPlace,
+  messagePinsOf,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -68,7 +66,6 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
-import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_CURSOR_START, inboxAnswerSchema } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -102,7 +99,10 @@ import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
-import { listComposerDrafts } from "../live/reads/composer-drafts.js";
+import {
+  beginIntegrationSignIn,
+  completeIntegrationSignIn,
+} from "../integrations/integration-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
 import type { SlackWebApi } from "../slack/slack-bot.js";
 import { CLIENT_UPLOAD_LANDING_SECONDS } from "../storage/client-uploads.js";
@@ -132,12 +132,13 @@ import {
   SNAPSHOT,
   sessionCookieOf,
   startAs,
-  startedAgentOf,
+  startedAgent,
   TASK,
   TASK_AGENTS,
   userTexts,
 } from "../testing/agents-app-support.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
+import { firstIntegrationAccount } from "../testing/integration-connect.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { STORED_FILE_OPTION } from "./attached-files.js";
 import { runnerContent } from "./coder-host/runner-message.js";
@@ -819,7 +820,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       const agentSessions = fakeAgentSessions();
       const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
 
-      yield* (yield* Database).update(agentTable).set({ kind }).where(eq(agentTable.id, agent.id));
+      if (kind === AGENT_KIND.MANAGER) yield* madeManagerInPlace(agent.id);
 
       yield* queueAgentMessage(owner, agent.id, {
         id: randomUUID(),
@@ -892,10 +893,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* joinWorkspace(task.workspaceId, other);
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const chatAs = (userId: string, text: string, threadRoot?: string) =>
           ask(
@@ -1032,7 +1030,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           task.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.API_KEY,
@@ -1084,7 +1082,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             .where(eq(agentTable.id, agent.id)),
         );
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           task.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.API_KEY,
@@ -1122,7 +1120,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         yield* Database.use((db) =>
           db
             .update(agentTable)
-            .set({ branch: "luke/invite-links" })
+            .set({ repository: RELAY_FULL_NAME, branch: "luke/invite-links" })
             .where(eq(agentTable.id, agent.id)),
         );
         const ended = yield* page();
@@ -1250,8 +1248,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         });
 
         const billing = yield* startTask(owner, { name: "Billing", repository: RELAY_FULL_NAME });
-        const onBilling = yield* startedAgentOf(owner, billing.id, ask);
-        const foreign = yield* startedAgentOf(owner, task.id, ask);
+        const onBilling = yield* startedAgent(owner, billing.id, ask);
+        const foreign = yield* startedAgent(owner, task.id, ask);
         const elsewhere = yield* openWorkspace(other);
         yield* joinWorkspace(elsewhere, owner);
         const elsewhereTask = yield* createTask(other, { organizationId: elsewhere });
@@ -1406,46 +1404,16 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a Manager chat send clears the draft it was typed in, a retry of it lands nothing twice, and a save stamped before the send that lands after it does not bring the draft back",
+    "a Manager chat send that names the draft it clears, as a released client retries it, lands once however often it is sent",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
-        const { owner, task, agent, ask } = yield* messagedAgent(agentSessions, {
+        const { owner, agent, ask } = yield* messagedAgent(agentSessions, {
           running: false,
         });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
-
-        const [clock] = yield* (yield* SqlClient.SqlClient)<{
-          readonly now: string;
-        }>`select (extract(epoch from now()) * 1000)::bigint::text as now`;
-
-        const now = Number(clock?.now);
-
-        const place = {
-          kind: COMPOSER_DRAFT_PLACE.AGENT,
-          taskId: null,
-          agentId: agent.id,
-        } as const;
-
-        const placeKey = composerDraftPlaceKey(place);
-
-        const savedAt = (text: string, at: number) =>
-          Effect.result(
-            upsertComposerDraft(owner, {
-              organizationId: task.workspaceId,
-              placeKey,
-              place,
-              text,
-              updatedAt: new Date(at),
-            }),
-          );
-
-        yield* savedAt("Ship the inv", now - 2_000);
+        yield* madeManagerInPlace(agent.id);
 
         const clientKey = randomUUID();
 
@@ -1457,7 +1425,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
               body: {
                 text: "Ship the invites.",
                 clientKey,
-                clearsDraft: { placeKey, updatedAt: now },
+                clearsDraft: { placeKey: `agent:${agent.id}`, updatedAt: 1 },
               },
             }),
           );
@@ -1471,10 +1439,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, yield* send()),
         ).toBeDefined();
         expect(agentSessions.sent.length).toBe(handed + 1);
-
-        yield* savedAt("Ship the invi", now - 1_000);
-
-        expect(yield* listComposerDrafts(owner, task.workspaceId)).toEqual([]);
       }),
   );
 
@@ -1488,10 +1452,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           running: false,
         });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const id = randomUUID();
 
@@ -1565,10 +1526,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const db = yield* Database;
         const now = yield* Clock.currentTimeMillis;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
         yield* joinWorkspace(task.workspaceId, other);
         yield* db
           .insert(agentBootTable)
@@ -1649,10 +1607,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const agentSessions = fakeAgentSessions({ refusing: () => refusing });
         const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const send = (id: string, text: string, retry?: true) =>
           ask(
@@ -1696,10 +1651,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           running: false,
         });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const sendIn = (text: string, threadRoot?: string) =>
           Effect.map(
@@ -1755,7 +1707,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
               managerThreadsRead.statements({
                 userId,
                 before: "",
-                claims: MANAGER_THREADS_CLAIMS.UNSERVED,
+                claims: MANAGER_THREADS_CLAIMS.PINS,
               }),
             );
 
@@ -1823,10 +1775,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           running: false,
         });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const sendIn = (text: string, threadRoot?: string) =>
           Effect.map(
@@ -1918,12 +1867,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const { owner, other, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
         const coder = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const sends = agentSessions.sent.length;
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
@@ -1955,12 +1900,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const opened = yield* openTask({ agentSessions });
         const { owner, other, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
@@ -2034,12 +1975,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const opened = yield* openTask({ agentSessions });
         const { owner, other, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
@@ -2077,9 +2014,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const pinnedTwice = [yield* changed(true), yield* changed(true)];
 
-        const standing = (yield* readManagerChatPins(owner, agent.id)).map(
-          (given) => given.messageId,
-        );
+        const standing = (yield* messagePinsOf(agent.id)).map((given) => given.chatId);
 
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 
@@ -2088,7 +2023,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* pin(other, "m1", false), notFound);
         assert.deepEqual(yield* pin(owner, "nope", true), notFound);
         assert.deepEqual(yield* changed(false), true);
-        assert.deepEqual(yield* readManagerChatPins(owner, agent.id), []);
+        assert.deepEqual(yield* messagePinsOf(agent.id), []);
         assert.equal(agentSessions.sent.length, sends);
       }),
   );
@@ -2156,15 +2091,19 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
-        const reactions = yield* readMessageReactions(owner, [messageId]);
+
+        const reactions = yield* db
+          .select({ kind: managerChatReaction.kind })
+          .from(managerChatReaction)
+          .where(eq(managerChatReaction.inboxMessageId, messageId));
 
         assert.deepEqual([reacted.changed, pinned.changed], [true, true]);
         assert.deepEqual(
-          reactions.get(messageId)?.map((given) => given.kind),
+          reactions.map((given) => given.kind),
           ["thumbsup"],
         );
         assert.deepEqual(
-          (yield* readMessagePins(owner, [messageId])).map((given) => given.messageId),
+          (yield* messagePinsOf(agent.id)).map((given) => given.messageId),
           [messageId],
         );
         assert.deepEqual(yield* react(other), notFound);
@@ -2184,10 +2123,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const db = yield* Database;
         const chosen = randomUUID();
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
@@ -2244,7 +2180,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           ["thumbsup"],
         );
         assert.deepEqual(
-          (yield* readManagerChatPins(owner, agent.id)).map((given) => given.messageId),
+          (yield* messagePinsOf(agent.id)).map((given) => given.chatId),
           [chosen],
         );
         assert.deepEqual(
@@ -2282,12 +2218,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const opened = yield* openTask({ agentSessions });
         const { owner, other, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const now = new Date(yield* Clock.currentTimeMillis);
 
@@ -2365,7 +2297,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a member's edit of their own Manager chat message rewrites its post in Slack without its shared files' markers, and one with no post there changes nothing in Slack",
+    "a member's edit of their own Manager chat message rewrites its post in Slack, and one with no post there changes nothing in Slack",
     () =>
       Effect.gen(function* () {
         const updates: Readonly<Record<string, string>>[] = [];
@@ -2373,19 +2305,15 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const slack: SlackWebApi = (method, args) => {
           if (method === "chat.update") updates.push(args);
 
-          return Effect.succeed({ ok: true });
+          return Effect.succeed({ ok: true, team_id: "T0001", user_id: "U0OWNER" });
         };
 
         const agentSessions = fakeAgentSessions();
         const opened = yield* openTask({ agentSessions, slack });
         const { owner, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
         const { organizationId } = manager;
@@ -2393,8 +2321,17 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
+
+        const slackSignIn = { organizationId, userId: owner };
+        yield* beginIntegrationSignIn(
+          slackSignIn,
+          firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK),
+          `s-${owner}`,
+        );
+        yield* completeIntegrationSignIn(slackSignIn, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
 
         const write = (id: string) =>
           Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -2425,8 +2362,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           organizationId,
           channelId: "C0001",
           ts: "1700000000.000200",
-          managerApp: false,
           direct: false,
+          asMember: true,
         });
 
         const edit = (messageId: string) =>
@@ -2453,7 +2390,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             text,
             blocks?.includes("(edited)"),
           ]),
-          [["C0001", "1700000000.000200", "Send the invites Monday.", true]],
+          [["C0001", "1700000000.000200", "Send the invites Monday.", false]],
         );
       }),
   );

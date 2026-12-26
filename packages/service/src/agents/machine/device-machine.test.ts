@@ -9,9 +9,10 @@ import {
   deviceAgentRequestsWaiting,
 } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
-import { DEVICE_LAYOUT, getTestDB } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB } from "@repo/database/testing";
 import {
   DEVICE_AGENT_REQUEST_KIND,
   DEVICE_CAPABILITY,
@@ -19,7 +20,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Viewer } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
@@ -56,6 +57,7 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
       userId: opened.userId,
       agentId: opened.agent.id,
       name: found.name,
+      layout: { cwd: "/checkout", checkoutPath: "/checkout" },
       ready: Effect.void,
       mark: { firstSequence: 4 },
       firstLines: () => Effect.succeed(FIRST_LINES),
@@ -65,17 +67,17 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
 
 const hostAnswered = (userId: string, deviceId: string, answer: DeviceAgentAnswer) =>
   Effect.gen(function* () {
-    while ((yield* deviceAgentRequestsWaiting(userId, deviceId)).length === 0) {
+    while ((yield* deviceAgentRequestsWaiting(yield* deviceDb(userId, deviceId))).length === 0) {
       yield* Effect.yieldNow;
     }
 
-    const [request] = yield* deviceAgentRequestsWaiting(userId, deviceId);
+    const [request] = yield* deviceAgentRequestsWaiting(yield* deviceDb(userId, deviceId));
     assert.ok(request !== undefined, "a request waits for the Mac");
     yield* claimDeviceAgentRequest(
       scopedDb(yield* Database).for(Viewer.cases.Device.make({ userId, deviceId })),
       request.id,
     );
-    yield* answerDeviceAgentRequest(userId, deviceId, request.id, answer);
+    yield* answerDeviceAgentRequest(yield* deviceDb(userId, deviceId), request.id, answer);
     yield* TestClock.adjust("1 second");
 
     return { kind: request.kind, args: request.args };
@@ -111,11 +113,13 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
 
         const stored = JSON.stringify(row);
 
-        const first = yield* claimedDeviceAgentLine(opened.userId, opened.deviceId, handle.command);
+        const first = yield* claimedDeviceAgentLine(
+          yield* deviceDb(opened.userId, opened.deviceId),
+          handle.command,
+        );
 
         const second = yield* claimedDeviceAgentLine(
-          opened.userId,
-          opened.deviceId,
+          yield* deviceDb(opened.userId, opened.deviceId),
           handle.command,
         );
 
@@ -187,6 +191,72 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
     );
 
     it.effect.each([
+      { in: "a repository", installation: 34, repository: "Acme/Relay" },
+      { in: "no repository", installation: 35, repository: null },
+    ])(
+      "an agent in $in with its own folder per repository is launched where it started, its line naming every connected repository and the branch to make each at",
+      ({ installation: id, repository: own }) =>
+        Effect.gen(function* () {
+          const installation = {
+            ...relayInstallation(id),
+            repositories: [
+              { owner: "Acme", name: "Relay", defaultBranch: "trunk" },
+              { owner: "Acme", name: "Api", defaultBranch: "main" },
+            ],
+          };
+
+          const agentsFolder = `${DEVICE_LAYOUT.home}/.vespin/agents`;
+          const opened = yield* openLocalAgent({ installation, cwd: agentsFolder });
+
+          const folder = `${agentsFolder}/${opened.agent.id}`;
+          const cwd = own === null ? folder : agentsFolder;
+          const [first, second] = own === null ? ["Acme/Api", "Acme/Relay"] : [own, "Acme/Api"];
+
+          if (own === null) {
+            yield* Database.use((db) =>
+              db
+                .update(agentTable)
+                .set({ repository: null, cwd })
+                .where(eq(agentTable.id, opened.agent.id)),
+            );
+            yield* Database.use((db) =>
+              db.execute(
+                sql`insert into agent_repository (agent_id, repository, position, base_branch) values (${opened.agent.id}, 'Acme/Api', 1, 'release'), (${opened.agent.id}, 'Acme/Relay', 2, 'beta')`,
+              ),
+            );
+          }
+
+          const github = githubReaching([installation]);
+          const { handle } = yield* launched(opened).pipe(Effect.provide(github.layer));
+          const db = yield* Database;
+
+          const [row] = yield* db
+            .select({ payload: deviceAgentLine.payload })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.id, handle.command));
+
+          const { checkoutPath, repository, workspace } = Object(row?.payload);
+          const machine = yield* (yield* deviceMachine).onSession(opened.session);
+
+          assert.deepEqual(
+            { checkoutPath, repository, workspace },
+            {
+              checkoutPath: `${folder}/${first.toLowerCase()}`,
+              repository: first,
+              workspace: {
+                cwd,
+                repositories: [
+                  { repository: first, branch: own === null ? "release" : "trunk" },
+                  { repository: second, branch: own === null ? "beta" : null },
+                ],
+              },
+            },
+          );
+          assert.equal(yield* machine.checkoutPath, own === null ? folder : checkoutPath);
+        }),
+    );
+
+    it.effect.each([
       {
         host: "a Mac that keeps its checkout's own launches, its line carrying none",
         installation: 31,
@@ -241,7 +311,10 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           };
 
           assert.equal(yield* machine.selfUpload, undefined);
-          assert.deepEqual(yield* deviceAgentRequestsWaiting(userId, deviceId), []);
+          assert.deepEqual(
+            yield* deviceAgentRequestsWaiting(yield* deviceDb(userId, deviceId)),
+            [],
+          );
 
           yield* registerDevice(userId, {
             id: deviceId,

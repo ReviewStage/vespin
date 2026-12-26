@@ -9,9 +9,9 @@ import {
   mirrorFrameSchema,
 } from "@repo/features/sandbox-mirror-wire";
 import { TUNNEL_CLOSE, TUNNEL_FRAME } from "@repo/features/sandbox-tunnel-wire";
-import { GATEWAY_CLIENT_ROLE, GATEWAY_METHOD } from "@repo/gateway";
+import { GATEWAY_METHOD } from "@repo/gateway";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Duration, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { Deferred, Duration, Effect, Fiber, FileSystem, Path, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { composeMirrors } from "./compose-mirrors.js";
 import { mirrorMatchInProcess } from "./mirror-match-remote.js";
@@ -81,12 +81,7 @@ it.effect("a listed agent's refused mirror is counted", () =>
   Effect.gen(function* () {
     const { agentId, counted, mirrors, refused } = yield* refusedMirror(true);
     const ensure = mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE];
-    yield* Effect.exit(
-      ensure(
-        { agentId },
-        { client: { clientId: "panel-fixture", role: GATEWAY_CLIENT_ROLE.OPERATOR } },
-      ),
-    );
+    yield* Effect.exit(ensure({ agentId }));
     yield* refused;
 
     expect(counted).toEqual([PRODUCT_EVENT.MIRROR_FAIL]);
@@ -183,10 +178,7 @@ it.effect("a closed mirror's hashes are dropped, and its root matches again from
     });
 
     const openedAndClosed = Effect.gen(function* () {
-      yield* mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE](
-        { agentId },
-        { client: { clientId: "panel-fixture", role: GATEWAY_CLIENT_ROLE.OPERATOR } },
-      );
+      yield* mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId });
 
       while (yield* fileSystem.exists(path.join(folder, agentId))) yield* Effect.yieldNow;
     });
@@ -197,5 +189,234 @@ it.effect("a closed mirror's hashes are dropped, and its root matches again from
     yield* openedAndClosed;
 
     expect(matches).toEqual([[], ["file.txt"]]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const standingMirror = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = yield* fileSystem.makeTempDirectoryScoped();
+  const agentId = randomUUID();
+  yield* fileSystem.makeDirectory(path.join(folder, agentId, "repository", ".git"), {
+    recursive: true,
+  });
+  const opened = yield* Deferred.make<void>();
+  const checking = yield* Deferred.make<void>();
+  const checked = yield* Deferred.make<void>();
+  let open = false;
+
+  const mirrors = yield* composeMirrors({
+    kernel: {
+      hostedServiceBaseUrl: "https://app.test",
+      emit: () => undefined,
+      runMode: { sendsNetwork: true },
+    },
+    account: { credential: fixedBearer("token-fixture") },
+    openSocket: () =>
+      Effect.gen(function* () {
+        open = true;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            open = false;
+          }),
+        );
+        yield* Deferred.succeed(opened, undefined);
+
+        return { socket: { arrivals: Stream.never, send: () => Effect.void } };
+      }),
+    platform: {
+      folder,
+      prefetchScript: SCRIPT_FAILS,
+      worktreeScript: SCRIPT_FAILS,
+      listScript: SCRIPT_FAILS,
+      removeScript: SCRIPT_FAILS,
+    },
+    agentListed: () => ({ repository: null }),
+    listDrawn: () => true,
+    listings: Effect.succeed(Stream.never),
+    recordProductEvent: () => undefined,
+  }).pipe(
+    Effect.provideService(FileSystem.FileSystem, {
+      ...fileSystem,
+      exists: (file) =>
+        Deferred.succeed(checking, undefined).pipe(
+          Effect.andThen(Deferred.await(checked)),
+          Effect.andThen(fileSystem.exists(file)),
+        ),
+    }),
+  );
+
+  return {
+    opened,
+    checking,
+    checked,
+    isOpen: () => open,
+    reset: mirrors.reset,
+    ensured: mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId }),
+  };
+});
+
+it.effect("a reset closes an open mirror's tunnel", () =>
+  Effect.gen(function* () {
+    const mirror = yield* standingMirror;
+    yield* Deferred.succeed(mirror.checked, undefined);
+    yield* mirror.ensured;
+    yield* Deferred.await(mirror.opened);
+    expect(mirror.isOpen()).toBe(true);
+
+    yield* mirror.reset;
+
+    expect(mirror.isOpen()).toBe(false);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a reset ends a mirror still starting", () =>
+  Effect.gen(function* () {
+    const mirror = yield* standingMirror;
+    const ensuring = yield* Effect.forkScoped(mirror.ensured);
+    yield* Deferred.await(mirror.checking);
+    const resetting = yield* Effect.forkScoped(mirror.reset);
+
+    for (let turn = 0; turn < 10; turn += 1) yield* Effect.yieldNow;
+    yield* Deferred.succeed(mirror.checked, undefined);
+    yield* Fiber.await(ensuring);
+    yield* Fiber.join(resetting);
+
+    for (let turn = 0; turn < 10; turn += 1) yield* Effect.yieldNow;
+
+    expect(mirror.isOpen()).toBe(false);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "a workspace's mirror makes a worktree per repository, and leaves out one it cannot",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const folder = yield* fileSystem.makeTempDirectoryScoped();
+      const agentId = randomUUID();
+      const base = "a".repeat(40);
+      const written = yield* Deferred.make<void>();
+      const counted: string[] = [];
+      const file = { path: "readme.md", mode: "100644", bytes: Buffer.from("hello") } as const;
+
+      const outside = {
+        type: TUNNEL_FRAME.DATA,
+        channel: 0,
+        data: Buffer.from(
+          JSON.stringify({ type: MIRROR_FRAME.HEADER, base, repository: "../.." }),
+        ).toString("base64"),
+      };
+
+      const mirrors = yield* composeMirrors({
+        kernel: {
+          hostedServiceBaseUrl: "https://app.test",
+          emit: () => undefined,
+          runMode: { sendsNetwork: true },
+        },
+        account: { credential: fixedBearer("token-fixture") },
+        openSocket: () =>
+          Effect.succeed({
+            socket: {
+              arrivals: Stream.concat(
+                Stream.make(
+                  { text: JSON.stringify(outside) },
+                  {
+                    text: frameText({
+                      type: MIRROR_FRAME.HEADER,
+                      base,
+                      repository: "acme/private",
+                    }),
+                  },
+                  { text: frameText({ type: MIRROR_FRAME.HEADER, base, repository: "acme/api" }) },
+                  { text: frameText({ type: MIRROR_FRAME.WORKSPACE }) },
+                  {
+                    text: frameText({
+                      type: MIRROR_FRAME.FILE,
+                      repository: "acme/private",
+                      ...file,
+                    }),
+                  },
+                  { text: frameText({ type: MIRROR_FRAME.FILE, repository: "acme/api", ...file }) },
+                ),
+                Stream.fromEffectDrain(
+                  Effect.andThen(Deferred.succeed(written, undefined), Effect.never),
+                ),
+              ),
+              send: () => Effect.void,
+            },
+          }),
+        platform: {
+          folder,
+          prefetchScript: SCRIPT_FAILS,
+          worktreeScript: ({ repository, worktree }) =>
+            repository === "acme/api" ? `mkdir -p '${worktree}/.git'` : "exit 1",
+          listScript: SCRIPT_FAILS,
+          removeScript: SCRIPT_FAILS,
+        },
+        agentListed: () => ({ repository: null, cwd: "/workspace" }),
+        listDrawn: () => true,
+        listings: Effect.succeed(Stream.never),
+        recordProductEvent: (name) => void counted.push(name),
+      });
+
+      const answer = yield* mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId });
+      yield* Deferred.await(written);
+
+      const workspace = path.join(folder, agentId, "workspace");
+      expect(answer).toEqual({ folder: workspace });
+      expect(yield* fileSystem.readDirectory(workspace)).toEqual(["acme"]);
+      expect(yield* fileSystem.readDirectory(path.join(workspace, "acme"))).toEqual(["api"]);
+      expect(
+        yield* fileSystem.readFileString(path.join(workspace, "acme", "api", "readme.md")),
+      ).toBe("hello");
+      expect(counted).toEqual([PRODUCT_EVENT.MIRROR_FAIL, PRODUCT_EVENT.MIRROR_READY]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a workspace whose every clone failed is refused again, not opened empty", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fileSystem.makeTempDirectoryScoped();
+    const agentId = randomUUID();
+    const base = "a".repeat(40);
+
+    const mirrors = yield* composeMirrors({
+      kernel: {
+        hostedServiceBaseUrl: "https://app.test",
+        emit: () => undefined,
+        runMode: { sendsNetwork: true },
+      },
+      account: { credential: fixedBearer("token-fixture") },
+      openSocket: () =>
+        Effect.succeed({
+          socket: {
+            arrivals: Stream.make(
+              { text: frameText({ type: MIRROR_FRAME.HEADER, base, repository: "acme/api" }) },
+              { text: frameText({ type: MIRROR_FRAME.WORKSPACE }) },
+            ),
+            send: () => Effect.void,
+          },
+        }),
+      platform: {
+        folder,
+        prefetchScript: SCRIPT_FAILS,
+        worktreeScript: ({ worktree }) => `mkdir -p '${path.dirname(worktree)}'; exit 1`,
+        listScript: SCRIPT_FAILS,
+        removeScript: SCRIPT_FAILS,
+      },
+      agentListed: () => ({ repository: null, cwd: "/workspace" }),
+      listDrawn: () => true,
+      listings: Effect.succeed(Stream.never),
+      recordProductEvent: () => undefined,
+    });
+
+    const ensured = Effect.exit(mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId }));
+
+    expect((yield* ensured)._tag).toBe("Failure");
+    expect(yield* fileSystem.exists(path.join(folder, agentId, "workspace", "acme"))).toBe(true);
+    expect((yield* ensured)._tag).toBe("Failure");
   }).pipe(Effect.provide(NodeServices.layer)),
 );

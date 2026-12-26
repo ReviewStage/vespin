@@ -35,15 +35,9 @@ function repositoryTasksNow(
   return offered.sort((one, other) => other.createdAt - one.createdAt);
 }
 
-export const TASK_OPEN_MENU = {
-  REPOSITORY: "repository",
-} as const;
-
-type TaskOpenMenuKind = (typeof TASK_OPEN_MENU)[keyof typeof TASK_OPEN_MENU] | TaskRelationKind;
-
 export interface TaskOpenMenu {
   readonly taskId: string;
-  readonly kind: TaskOpenMenuKind;
+  readonly kind: TaskRelationKind;
 }
 
 export function openRepositoryOnGitHub(url: string): void {
@@ -84,7 +78,6 @@ export function useRepositoryChooser(workspaceId: string | undefined): Repositor
 export interface TaskMenus {
   readonly openMenu: TaskOpenMenu | undefined;
   readonly onCloseMenu: () => void;
-  readonly onChangeRepository: (taskId: string) => void;
   readonly onAddRelation: (taskId: string, kind: TaskRelationKind) => void;
 }
 
@@ -112,11 +105,6 @@ export function useTaskMenus(doors: {
     onCloseMenu: () => {
       setWasShown(false);
       setOpenMenu(undefined);
-    },
-    onChangeRepository: (taskId) => {
-      showOverview(taskId);
-      setWasShown(false);
-      setOpenMenu({ taskId, kind: TASK_OPEN_MENU.REPOSITORY });
     },
     onAddRelation: (taskId, kind) => {
       showOverview(taskId);

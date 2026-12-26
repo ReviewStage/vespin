@@ -82,6 +82,7 @@ type Standing =
       readonly follow: HostFollow;
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
+      readonly begin: () => void;
     }
   | { readonly failed: true };
 
@@ -481,6 +482,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
                   follow: host.follow,
                   count: host.count,
                   inboxRows: host.inboxRows,
+                  begin: host.begin,
                 },
           );
         } else void host.close();
@@ -497,6 +499,8 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   }, [attempt]);
   useEffect(() => {
     if (standing === undefined) return undefined;
+
+    if (!("failed" in standing)) standing.begin();
 
     return releaseSplashAfterFrame();
   }, [standing]);

@@ -11,9 +11,9 @@ import {
 } from "@repo/features/video-signature";
 import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
-import { Database } from "../core/query.js";
+import { Database, inTransaction } from "../core/query.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { attachment, ownedByTaskAlone, servedColumns } from "../schemas/attachment.js";
 import { task } from "../schemas/task.js";
@@ -184,33 +184,31 @@ export function keepDescriptionAttachment(
   taskId: string,
   picture: DescriptionAttachmentToKeep,
 ): TaskStoreEffect<DescriptionAttachmentKeep> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const locked = yield* lockOpenTask({ db, taskId });
+  return inTransaction(
+    Effect.gen(function* () {
+      const locked = yield* lockOpenTask({ db, taskId });
 
-        if (Option.isNone(locked)) return { status: DESCRIPTION_ATTACHMENT_KEEP.NO_TASK } as const;
+      if (Option.isNone(locked)) return { status: DESCRIPTION_ATTACHMENT_KEEP.NO_TASK } as const;
 
-        const { count } = yield* countPictures({ taskId }).pipe(
-          Effect.catchTag("NoSuchElementError", Effect.die),
-        );
+      const { count } = yield* countPictures({ taskId }).pipe(
+        Effect.catchTag("NoSuchElementError", Effect.die),
+      );
 
-        if (count >= DESCRIPTION_ATTACHMENT_BOUNDS.MAX_PER_DESCRIPTION) {
-          return { status: DESCRIPTION_ATTACHMENT_KEEP.TOO_MANY } as const;
-        }
+      if (count >= DESCRIPTION_ATTACHMENT_BOUNDS.MAX_PER_DESCRIPTION) {
+        return { status: DESCRIPTION_ATTACHMENT_KEEP.TOO_MANY } as const;
+      }
 
-        yield* insertPicture({
-          stored: picture.stored,
-          taskId,
-          organizationId: locked.value.organizationId,
-          userId: db.userId,
-          contentType: picture.contentType,
-          createdAt: yield* DateTime.nowAsDate,
-        });
+      yield* insertPicture({
+        stored: picture.stored,
+        taskId,
+        organizationId: locked.value.organizationId,
+        userId: db.userId,
+        contentType: picture.contentType,
+        createdAt: yield* DateTime.nowAsDate,
+      });
 
-        return { status: DESCRIPTION_ATTACHMENT_KEEP.KEPT, id: picture.stored.id } as const;
-      }),
-    ),
+      return { status: DESCRIPTION_ATTACHMENT_KEEP.KEPT, id: picture.stored.id } as const;
+    }),
   );
 }
 

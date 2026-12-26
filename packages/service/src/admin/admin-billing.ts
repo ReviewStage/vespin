@@ -1,11 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
 import type {
+  AdminAccountFace,
   AdminAccountSandboxUsage,
   AdminBillingFigures,
   AdminBillingMemberUsage,
   AdminWorkspaceBilling,
-  AdminWorkspaceOwner,
 } from "@repo/features/admin-answer-wire";
 import type { AdminBilling, AdminBillingWorkspace } from "@repo/features/admin-billing-wire";
 import { type AdminBillingQuery, adminMonthKey, utcMonthKey } from "@repo/features/admin-wire";
@@ -35,7 +35,7 @@ export interface AdminWorkspaceBillingSource {
   exempt: boolean;
   members: readonly {
     userId: string | null;
-    account: AdminWorkspaceOwner | null;
+    account: AdminAccountFace | null;
     usageMicroUsd: number;
   }[];
 }

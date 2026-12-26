@@ -4,7 +4,7 @@ import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_THREAD_REPLIES_SHOWN } from "@repo/features/manager-threads-live";
-import { and, eq, exists, isNull, not, or, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { settlesAsk } from "./manager-chat-rows.js";
 
@@ -15,6 +15,30 @@ const LATER_REPLY = chatColumnsOf(LATER_REPLY_TABLE);
 const OPEN_ASKED_TABLE = alias(inboxMessage, "open_asked_message");
 
 const OPEN_ASKED = chatColumnsOf(OPEN_ASKED_TABLE);
+
+const FROM_ASK_TABLE = alias(inboxMessage, "from_ask_message");
+
+const FROM_ASK = chatColumnsOf(FROM_ASK_TABLE);
+
+const THREAD_MESSAGE_TABLE = alias(inboxMessage, "thread_message");
+
+const THREAD_MESSAGE = chatColumnsOf(THREAD_MESSAGE_TABLE);
+
+export function inThreads(threads: SQL): SQL {
+  const messagesWhere = (place: SQL) =>
+    queryBuilder
+      .select({ id: THREAD_MESSAGE_TABLE.id })
+      .from(sql`named_thread`)
+      .innerJoin(
+        THREAD_MESSAGE_TABLE,
+        and(sql`${THREAD_MESSAGE.agentId} = named_thread.agent_id`, place),
+      );
+
+  const roots = messagesWhere(sql`${THREAD_MESSAGE.id} = named_thread.root_id`);
+  const replies = messagesWhere(sql`${THREAD_MESSAGE.threadRoot} = named_thread.root_id`);
+
+  return sql`${inboxMessage.id} in (with named_thread(agent_id, root_id) as (${threads}) ${roots} union all ${replies})`;
+}
 
 const LATER_SHOWN_REPLIES = queryBuilder
   .select({ one: sql`1` })
@@ -38,26 +62,39 @@ const ASK_KEYED = exists(
     .where(and(eq(inboxItem.agentId, chatColumns.agentId), eq(inboxItem.key, chatColumns.id))),
 );
 
-const FROM_OPEN_ASK = exists(
-  queryBuilder
-    .select({ one: sql`1` })
-    .from(inboxItem)
-    .innerJoin(OPEN_ASKED_TABLE, eq(OPEN_ASKED_TABLE.id, inboxItem.openAskMessageId))
-    .where(
-      and(
-        eq(inboxItem.agentId, chatColumns.agentId),
-        eq(inboxItem.status, INBOX_STATUS.OPEN),
-        eq(OPEN_ASKED_TABLE.agentId, chatColumns.agentId),
-        eq(OPEN_ASKED.threadRoot, chatColumns.threadRoot),
-        sql`${OPEN_ASKED.seq} <= ${chatColumns.seq}`,
+function fromOpenAsk(managers: SQL): SQL {
+  return inArray(
+    inboxMessage.id,
+    queryBuilder
+      .select({ id: FROM_ASK_TABLE.id })
+      .from(inboxItem)
+      .innerJoin(
+        OPEN_ASKED_TABLE,
+        and(
+          eq(OPEN_ASKED_TABLE.id, inboxItem.openAskMessageId),
+          eq(OPEN_ASKED_TABLE.agentId, inboxItem.agentId),
+        ),
+      )
+      .innerJoin(
+        FROM_ASK_TABLE,
+        and(
+          eq(FROM_ASK.agentId, OPEN_ASKED.agentId),
+          eq(FROM_ASK.threadRoot, OPEN_ASKED.threadRoot),
+          sql`${FROM_ASK.seq} >= ${OPEN_ASKED.seq}`,
+        ),
+      )
+      .where(
+        and(sql`${inboxItem.agentId} in (${managers})`, eq(inboxItem.status, INBOX_STATUS.OPEN)),
       ),
-    ),
-);
+  );
+}
 
-export const SHOWN_IN_THREAD = and(
-  sql`not ${settlesAsk(inboxMessage)}`,
-  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, FROM_OPEN_ASK),
-);
+export function shownInThread(managers: SQL): SQL | undefined {
+  return and(
+    sql`not ${settlesAsk(inboxMessage)}`,
+    or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, fromOpenAsk(managers)),
+  );
+}
 
 export const PINNED = exists(
   queryBuilder
@@ -71,14 +108,20 @@ export const PINNED = exists(
     ),
 );
 
-const PINNED_PLACE = sql`(${or(
-  isNull(chatColumns.threadRoot),
-  AMONG_LATEST_REPLIES,
-  ASK_KEYED,
-  FROM_OPEN_ASK,
-  PINNED,
-)})`;
+function pinnedPlace(agentId: string): SQL {
+  return sql`(${or(
+    isNull(chatColumns.threadRoot),
+    AMONG_LATEST_REPLIES,
+    ASK_KEYED,
+    fromOpenAsk(sql`${agentId}`),
+    PINNED,
+  )})`;
+}
 
-export const PINNED_SHOWN = and(sql`not ${settlesAsk(inboxMessage)}`, PINNED_PLACE);
+export function pinnedShown(agentId: string): SQL | undefined {
+  return and(sql`not ${settlesAsk(inboxMessage)}`, pinnedPlace(agentId));
+}
 
-export const PINNED_LEFT_OUT = and(sql`not ${settlesAsk(inboxMessage)}`, not(PINNED_PLACE));
+export function pinnedLeftOut(agentId: string): SQL | undefined {
+  return and(sql`not ${settlesAsk(inboxMessage)}`, not(pinnedPlace(agentId)));
+}

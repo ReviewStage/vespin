@@ -1,7 +1,7 @@
-import { labelFill } from "@repo/features/label-fill";
-import { formatCount } from "@repo/features/number-format";
+import { labelFill } from "@repo/brand/label-fill";
 import type { ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 import { cssCustomProperties } from "../../css.js";
+import { countText } from "../../number-text.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 
@@ -92,5 +92,5 @@ function cappedCount(count: number, max: number): string {
   const n = Math.max(0, Math.floor(count));
   const top = Math.max(0, Math.floor(max));
 
-  return n > top ? `${formatCount(top)}+` : formatCount(n);
+  return n > top ? `${countText(top)}+` : countText(n);
 }

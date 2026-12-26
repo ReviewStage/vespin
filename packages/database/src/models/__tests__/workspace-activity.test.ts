@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_KIND, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
-import { user } from "../../schemas/auth.js";
 import {
   getTestDB,
   joinWorkspace,
+  openAccount,
   openAgentOnOwnTask,
   openedPullRequest,
   openWorkspace,
   WORKSPACE_ROLE,
+  workspaceDb,
 } from "../../testing/index.js";
 import {
   earliestWorkspaceAgent,
@@ -23,14 +23,6 @@ import {
 } from "../workspace-activity.js";
 
 const NOVEMBER = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 function pullRequest(number: number) {
   return {
@@ -100,7 +92,12 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
 
         const startedBy = new Map<string, Map<string | null, number>>();
 
-        for (const row of yield* workspaceAgentsStarted(acme, NOVEMBER.from, NOVEMBER.to, null)) {
+        for (const row of yield* workspaceAgentsStarted(
+          yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+          NOVEMBER.from,
+          NOVEMBER.to,
+          null,
+        )) {
           startedBy.set(
             row.userId,
             (startedBy.get(row.userId) ?? new Map()).set(row.repository, row.agents),
@@ -110,7 +107,7 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
         const merged = new Map<string, Map<string, Set<number>>>();
 
         for (const row of yield* workspaceMergedPullRequests(
-          acme,
+          yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
           NOVEMBER.from,
           NOVEMBER.to,
           null,
@@ -135,9 +132,12 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           ]),
         );
         assert.deepEqual(
-          (yield* workspaceMergedPullRequests(acme, NOVEMBER.from, NOVEMBER.to, grace)).map(
-            (row) => [row.userId, row.number],
-          ),
+          (yield* workspaceMergedPullRequests(
+            yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            NOVEMBER.from,
+            NOVEMBER.to,
+            grace,
+          )).map((row) => [row.userId, row.number]),
           [[grace, 1]],
         );
       }),
@@ -172,9 +172,11 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           .set({ kind: AGENT_KIND.MANAGER, createdAt: new Date("2025-11-15T12:00:00Z") })
           .where(eq(agentTable.id, yield* openAgentOnOwnTask(ada, acme)));
 
+        const owned = yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER);
+
         const span = (member: string | null) =>
           workspaceAgentsStartedByDay(
-            acme,
+            owned,
             new Date("2026-01-01T00:00:00Z"),
             new Date("2026-12-01T00:00:00Z"),
             member,
@@ -193,14 +195,20 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
         );
         assert.deepEqual(days(yield* span(grace)), new Map([["2026-11-04", 1]]));
         assert.deepEqual(
-          yield* earliestWorkspaceAgent(acme, null),
+          yield* earliestWorkspaceAgent(yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER), null),
           new Date("2025-11-15T12:00:00Z"),
         );
         assert.deepEqual(
-          yield* earliestWorkspaceAgent(acme, grace),
+          yield* earliestWorkspaceAgent(yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER), grace),
           new Date("2025-12-31T23:59:59Z"),
         );
-        assert.equal(yield* earliestWorkspaceAgent(yield* openWorkspace(ada), null), undefined);
+        assert.equal(
+          yield* earliestWorkspaceAgent(
+            yield* workspaceDb(ada, yield* openWorkspace(ada), WORKSPACE_ROLE.OWNER),
+            null,
+          ),
+          undefined,
+        );
       }),
   );
 });

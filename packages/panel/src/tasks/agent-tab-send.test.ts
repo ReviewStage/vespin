@@ -38,13 +38,22 @@ import {
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
-import { menuItem } from "../testing/desktop-inbox.js";
+import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
 import { AgentTab } from "./agent-tab.js";
 import type { MessageSender } from "./use-agent-composer.js";
+
+function menuItem(label: string): HTMLElement {
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((each) =>
+    each.textContent?.startsWith(label),
+  );
+
+  assert.ok(item, `the menu offers ${label}`);
+
+  return item;
+}
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
@@ -115,13 +124,6 @@ afterEach(() => {
   window.localStorage.clear();
   vi.restoreAllMocks();
 });
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
-}
 
 async function drawnTab(
   later: readonly AgentTranscriptMessage[],
@@ -681,6 +683,66 @@ test("a turn that stops at a usage limit right after a failover says both", asyn
   expect(tab.container.textContent).toContain(
     "Claude plan hit its limit. Send a message to continue.",
   );
+});
+
+test("a turn held at a usage limit says so in its dock alone, and its work keeps its place in the transcript", async () => {
+  const resetsAt = Date.now() + 60 * 60_000;
+
+  const held: AgentSummary = {
+    ...AGENT_SUMMARY,
+    status: AGENT_STATUS.RUNNING,
+    turnId: "turn-2",
+    turn: { id: "turn-2", queuedAt: 90_000, status: TURN_STATUS.PAUSED, waitsUntil: resetsAt },
+  };
+
+  const hold = { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt } };
+
+  for (const said of [[], [{ type: "text", text: "Read the tile." }]]) {
+    const turn: AgentTranscriptMessage = {
+      id: "turn-2",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ type: "step-start" }, ...said, hold],
+      startedAt: 90_000,
+    };
+
+    const tab = await drawnTab([turn], held, [AGENT_STATUS.RUNNING, AGENT_STATUS.RUNNING]);
+    await tab.landRow();
+
+    expect(tab.container.querySelector("[data-usage-limit]")).toBeNull();
+    expect(tab.container.textContent).not.toContain("hit its limit");
+    expect(tab.container.querySelector(".usage-hold-dock")?.textContent).toContain(
+      "Claude at usage limit. Resets ",
+    );
+    expect(tab.container.querySelectorAll('[data-message-id="turn-2"]')).toHaveLength(said.length);
+  }
+});
+
+test("a turn that drew only a notice has no foot, where one that said something keeps its own", async () => {
+  const notice = { type: "data-compacted", data: { tokensBefore: 120_000 } };
+
+  const turn = (id: string, parts: AgentTranscriptMessage["parts"]): AgentTranscriptMessage => ({
+    id,
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts,
+    startedAt: 90_000,
+    finishedAt: 95_000,
+  });
+
+  const tab = await drawnTab([
+    turn("notice-only", [{ type: "step-start" }, notice]),
+    turn("notice-and-words", [notice, { type: "text", text: "Read the tile." }]),
+  ]);
+
+  await tab.landRow();
+
+  const foot = (id: string) =>
+    tab.container.querySelector(`[data-message-id="${id}"] [data-turn-foot]`);
+
+  expect(tab.container.querySelector('[data-message-id="notice-only"]')?.textContent).toContain(
+    "Compacted the conversation",
+  );
+  expect(foot("notice-only")).toBeNull();
+  expect(foot("notice-and-words")).not.toBeNull();
 });
 
 test("a message from another agent draws the reaction this agent gave it", async () => {

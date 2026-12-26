@@ -4,12 +4,13 @@ import { latestTurnOf } from "@repo/database/models/message-reads";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
+import type { AgentSessions } from "../sessions/agent-sessions.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -38,13 +39,13 @@ function managerIntroduction(
   return [
     "Send exactly these as separate messages in your chat, filling in the braces:",
     ...(instructed ? [greeting, CHARGE_LINE] : [greeting]),
-    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with no ask.`,
+    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with \`thread_ts\` "new", \`intent\` \`${MANAGER_CHAT_INTENT.QUIET}\`, and no ask.`,
   ].join("\n");
 }
 
 const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,
@@ -78,7 +79,7 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export function introduceMadeManager(
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,

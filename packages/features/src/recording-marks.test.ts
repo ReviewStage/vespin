@@ -17,7 +17,7 @@ const MARKS: readonly RecordingMark[] = [
 
 describe("recording-marks", () => {
   it("groups steps under their chapters with continuous step indices", () => {
-    const groups = groupRecordingMarks(MARKS, (chapter) => chapter.text);
+    const groups = groupRecordingMarks(MARKS);
 
     expect(groups).toHaveLength(2);
     expect(groups[0]?.chapter?.text).toBe("Send invite");

@@ -25,7 +25,6 @@ import {
   Spinner,
   Tooltip,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import {
   type PendingValues,
@@ -37,6 +36,7 @@ import {
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { PlusIcon, UsersRoundIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorCard } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { type ActionSearch, ActionSearchMenu } from "../desktop/action-search-menu.js";

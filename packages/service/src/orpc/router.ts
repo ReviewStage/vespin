@@ -64,10 +64,6 @@ import {
   pullRequestChaptersProcedures,
 } from "../chapters/pull-request-chapters-procedures.js";
 import {
-  type ComposerDraftsProcedureSeams,
-  composerDraftsProcedures,
-} from "../composer-drafts/composer-drafts-procedures.js";
-import {
   type CustomMcpProcedureSeams,
   customMcpProcedures,
 } from "../custom-mcp/custom-mcp-procedures.js";
@@ -217,7 +213,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   AgentFollowersProcedureSeams &
   AgentViewersProcedureSeams &
   TaskSectionsProcedureSeams &
-  ComposerDraftsProcedureSeams &
   LaterProcedureSeams &
   SentProcedureSeams &
   TasksProcedureSeams &
@@ -282,7 +277,6 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     taskFiles: taskFilesProcedures(seams),
     taskFollowers: taskFollowersProcedures(seams),
     taskSections: taskSectionsProcedures(seams),
-    composerDrafts: composerDraftsProcedures(seams),
     later: laterProcedures(seams),
     sent: sentProcedures(seams),
     voice: voiceProcedures(seams),

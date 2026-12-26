@@ -25,12 +25,12 @@ import {
   webLocalStore,
 } from "@repo/host/web-store";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
-import { createLiveQueryCollection } from "@tanstack/db";
+import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
 import { Deferred, Effect, ErrorReporter, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
+import { KEPT_TURN, keptTurnIds, type Turn } from "./support/kept-turns";
 
 const ACCOUNT = "user-dana";
 
@@ -201,14 +201,7 @@ it.effect("restores a key answered ahead of the held rows before them after a re
   }),
 );
 
-const KEPT_TURN = { name: "turn", version: 1 };
-
 const KEPT_WITH_INBOX = new Set([KEPT_TURN.name, ...INBOX_SWITCHED.keys()]);
-
-interface Turn {
-  readonly id: string;
-  readonly text: string;
-}
 
 const folderIn = (folder: string) => ({
   keys: async function* () {
@@ -320,26 +313,8 @@ const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonl
   Effect.scoped(
     Effect.gen(function* () {
       const opened = yield* store.open(account, KEEPS_EVERY_KIND);
-      const collections = yield* opened.collections;
 
-      if (collections === undefined) return yield* Effect.die("the tab keeps no kind on disk");
-      const synced = yield* syncedCollection((turn: Turn) => turn.id, collections.keep(KEPT_TURN));
-
-      if (taken.length > 0) synced.take(new Map(taken.map((turn) => [turn.id, turn])));
-
-      return yield* Effect.promise(async () => {
-        const read = createLiveQueryCollection({
-          query: (q) => q.from({ turn: synced.collection }),
-          startSync: true,
-          gcTime: 0,
-        });
-
-        await read.preload();
-        const ids = read.toArray.map((turn) => turn.id);
-        await read.cleanup();
-
-        return ids;
-      });
+      return yield* keptTurnIds(yield* opened.collections, taken);
     }),
   );
 

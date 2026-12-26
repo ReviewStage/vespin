@@ -43,6 +43,11 @@ const UNWATCHED: readonly Unwatched[] = [
     because: "it only adds a message's Slack link, which waits for the message's next change",
   },
   {
+    tables: ["slack_installation"],
+    because:
+      "it only names the workspace in a message's Slack link, which waits for the message's next change",
+  },
+  {
     tables: ["messages", "origin_link"],
     reads: [
       "inboxItems",
@@ -67,6 +72,26 @@ const UNWATCHED: readonly Unwatched[] = [
     tables: ["task"],
     reads: ["agentFollowers"],
     because: "the read serves only an agent on no task, so its task's reach is never asked",
+  },
+  {
+    tables: ["agent_repository"],
+    because:
+      "its first repository is written with the agent row, and another just before its pull request",
+  },
+  {
+    tables: ["workspace_token_repository"],
+    because:
+      "a repository connected or disconnected changes who reads an agent with none of its own from the next read, not on an open screen",
+  },
+  {
+    tables: ["workspace_repository", "github_repository"],
+    because:
+      "a repository connected or disconnected changes the one an agent or a task with none of its own shows from the next read, not on an open screen",
+  },
+  {
+    tables: ["agent"],
+    reads: ["taskComments"],
+    because: "a Manager made private or public writes manager_everyone, which wakes its tasks",
   },
   {
     tables: ["agent"],

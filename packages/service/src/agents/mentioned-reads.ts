@@ -91,8 +91,8 @@ const readAgents = (userId: string, place: MentionPlace, named: readonly string[
         id: agent.id,
         name: agentName(agent),
         task: taskId === null || task === undefined ? null : { id: taskId, name: task.name },
-        repository: agent.repository,
-        branch: agent.branch,
+        repository: agent.homeRepository,
+        branch: agent.homeBranch,
         pullRequest: published === null ? null : { number: published.number, url: published.url },
         archived: agent.archivedAt !== null,
       });

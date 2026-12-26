@@ -6,7 +6,6 @@ import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
-import type { WorkspaceExperiment } from "@repo/settings";
 import { Cause, Context, Effect, Exit, type Layer, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { WorkspacePlugin } from "../accounts/workspace-create.js";
@@ -126,7 +125,6 @@ export function memberMcpServer(
   agentSandbox: MemberMcpAgentSandbox,
   workspaces: WorkspaceSeams,
   member: AdmittedMemberValues,
-  experimentsOn: ReadonlySet<WorkspaceExperiment>,
 ): McpServer {
   const server = new McpServer(SERVER_INFO, {
     instructions: SERVER_INSTRUCTIONS,
@@ -136,8 +134,6 @@ export function memberMcpServer(
   const previewLinks = Context.get(services, PageLinks).sandbox !== undefined;
 
   for (const tool of MEMBER_MCP_TOOLS) {
-    if (tool.experiment !== undefined && !experimentsOn.has(tool.experiment)) continue;
-
     if (tool.needsPreviewLinks === true && !previewLinks) continue;
     server.registerTool(
       tool.name,

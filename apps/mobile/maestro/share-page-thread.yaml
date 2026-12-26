@@ -1,0 +1,46 @@
+appId: dev.vespin.ios
+tags: [share]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      sharePage: "true"
+      shareTo: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8"
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- assertVisible: "3 replies.*"
+- waitForAnimationToEnd
+- takeScreenshot: share-page-thread-replies
+- longPressOn: "On it. The invitations agent has its pull request open.*"
+- assertVisible: "Copy message"
+- assertVisible: "Reply in thread"
+- waitForAnimationToEnd
+- takeScreenshot: share-page-message-menu
+- tapOn: "Reply in thread"
+- assertVisible: "Which pull request is it?"
+- assertVisible: "Thread"
+- assertNotVisible: "New message"
+- waitForAnimationToEnd
+- takeScreenshot: share-page-thread
+- tapOn: "Back"
+- assertVisible: "New message"
+- assertNotVisible: "Which pull request is it?"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- assertVisible: "3 replies.*"
+- tapOn: "3 replies.*"
+- assertVisible: "Which pull request is it?"

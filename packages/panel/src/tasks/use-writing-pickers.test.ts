@@ -18,12 +18,6 @@ import { MENTION_MENU_SIDE } from "./mention-picker.js";
 import type { TaskMentionsValue } from "./task-mentions.js";
 import { useWritingPickers, type WritingPickers } from "./use-writing-pickers.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const ADA = { id: "user-ada", email: "ada@example.com", name: "Ada" } as const;
 
 const WORKSPACE = {

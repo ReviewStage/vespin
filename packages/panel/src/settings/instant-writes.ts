@@ -4,8 +4,6 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useCallback } from "react";
 import { useToast } from "../toast.js";
 
-export const DRAWN_AT_ONCE: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
-
 export function rejectedWith(reason: string): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }

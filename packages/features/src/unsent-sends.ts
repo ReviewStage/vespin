@@ -1,4 +1,4 @@
-import type { AgentCallFailure } from "./agent-view.js";
+import type { RefusedCall } from "./agent-refusal-words.js";
 import type { FailureFacts } from "./failure-facts.js";
 import { filesLost, type UndeliveredFailure, type UndeliveredReply } from "./inbox-undelivered.js";
 import type { InboxAnswers } from "./inbox-wire.js";
@@ -39,10 +39,10 @@ interface QueuedChatSendInput {
 
 type QueuedSendInput = QueuedInboxSendInput | QueuedChatSendInput;
 
-type RefusedSendInput = QueuedSendInput & {
-  readonly failure: AgentCallFailure;
-  readonly cause?: FailureFacts | undefined;
-};
+export type RefusedSendInput = QueuedSendInput &
+  RefusedCall & {
+    readonly cause?: FailureFacts | undefined;
+  };
 
 interface UnsentSendBase {
   readonly key: string;
@@ -77,30 +77,15 @@ export interface UnsentSendsInput {
   readonly queued: readonly QueuedSendInput[];
   readonly refused?: readonly RefusedSendInput[] | undefined;
   readonly undelivered?: readonly UndeliveredReply[] | undefined;
-  readonly refusedWhy: (failure: AgentCallFailure) => string;
+  readonly refusedWhy: (send: RefusedSendInput) => string;
 }
 
 export interface UnsentSendsSummary {
   readonly queued: readonly UnsentSend[];
   readonly failed: readonly UnsentSend[];
   readonly all: readonly UnsentSend[];
-  readonly queuedCount: number;
-  readonly failedCount: number;
   readonly totalCount: number;
-  readonly queuedInboxCount: number;
-  readonly queuedCatchUpCount: number;
 }
-
-export const EMPTY_UNSENT_SENDS: UnsentSendsSummary = {
-  queued: [],
-  failed: [],
-  all: [],
-  queuedCount: 0,
-  failedCount: 0,
-  totalCount: 0,
-  queuedInboxCount: 0,
-  queuedCatchUpCount: 0,
-};
 
 function queuedSendOf(entry: QueuedSendInput): UnsentSend {
   if (entry.kind === UNSENT_SEND_KIND.CHAT_SEND) {
@@ -152,44 +137,16 @@ function failedFromUndelivered(reply: UndeliveredReply): UnsentInboxSend {
 
 function failedFromRefused(
   entry: RefusedSendInput,
-  refusedWhy: (failure: AgentCallFailure) => string,
+  refusedWhy: (send: RefusedSendInput) => string,
 ): UnsentSend {
-  const failed: UndeliveredFailure = {
-    failure: entry.failure,
-    ...(entry.cause === undefined ? undefined : { cause: entry.cause }),
-  };
-
-  const why = refusedWhy(entry.failure);
-
-  if (entry.kind === UNSENT_SEND_KIND.CHAT_SEND) {
-    return {
-      kind: UNSENT_SEND_KIND.CHAT_SEND,
-      key: entry.key,
-      state: UNSENT_SEND_STATE.FAILED,
-      agentId: entry.agentId,
-      text: entry.text,
-      ...(entry.threadRoot === undefined ? undefined : { threadRoot: entry.threadRoot }),
-      ...(entry.broadcast === undefined ? undefined : { broadcast: entry.broadcast }),
-      at: entry.at,
-      why,
-      failed,
-    };
-  }
-
   return {
-    kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
-    key: entry.key,
+    ...queuedSendOf(entry),
     state: UNSENT_SEND_STATE.FAILED,
-    itemId: entry.itemId,
-    taskId: entry.taskId,
-    text: entry.text,
-    ...(entry.answers === undefined ? undefined : { answers: entry.answers }),
-    ...(entry.revision === undefined ? undefined : { revision: entry.revision }),
-    files: entry.attachments?.length ?? 0,
-    filesLost: false,
-    at: entry.at,
-    why,
-    failed,
+    why: refusedWhy(entry),
+    failed: {
+      failure: entry.failure,
+      ...(entry.cause === undefined ? undefined : { cause: entry.cause }),
+    },
   };
 }
 
@@ -199,10 +156,6 @@ export function unsentSendsOf({
   undelivered = [],
   refusedWhy,
 }: UnsentSendsInput): UnsentSendsSummary {
-  if (queued.length === 0 && refused.length === 0 && undelivered.length === 0) {
-    return EMPTY_UNSENT_SENDS;
-  }
-
   const queuedByKey = new Map<string, UnsentSend>();
 
   for (const entry of queued) {
@@ -228,24 +181,10 @@ export function unsentSendsOf({
   const failedList = [...failedByKey.values()].toSorted((one, other) => other.at - one.at);
   const all = [...failedList, ...queuedList];
 
-  let queuedInboxCount = 0;
-  let queuedCatchUpCount = 0;
-
-  for (const entry of queuedList) {
-    if (entry.kind !== UNSENT_SEND_KIND.INBOX_MESSAGE) continue;
-    queuedInboxCount += 1;
-
-    if (entry.answers !== undefined) queuedCatchUpCount += 1;
-  }
-
   return {
     queued: queuedList,
     failed: failedList,
     all,
-    queuedCount: queuedList.length,
-    failedCount: failedList.length,
     totalCount: all.length,
-    queuedInboxCount,
-    queuedCatchUpCount,
   };
 }

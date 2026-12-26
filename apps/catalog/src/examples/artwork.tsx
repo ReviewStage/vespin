@@ -1,44 +1,7 @@
-import { harnessNameOf } from "@repo/features/agent-runtime-models";
-import {
-  AUTOMATION_FIRING,
-  type AutomationFiring,
-  type AutomationTrigger,
-  GITHUB_TRIGGER_EVENT,
-} from "@repo/features/automation-wire";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import * as ui from "@repo/ui";
-import {
-  FiringGlyph,
-  HarnessMark,
-  MARK_PROVIDER,
-  PROVIDER_MARK_SIZE,
-  ProductMark,
-  ProviderMark,
-} from "@repo/ui";
+import { MARK_PROVIDER, PROVIDER_MARK_SIZE, ProductMark, ProviderMark } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-const FIRINGS = [
-  {
-    name: "Schedule",
-    of: { kind: AUTOMATION_FIRING.SCHEDULE, cron: "0 9 * * 1-5", timezone: "America/New_York" },
-  },
-  {
-    name: "GitHub",
-    of: { kind: AUTOMATION_FIRING.GITHUB, event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED },
-  },
-  {
-    name: "Sentry",
-    of: {
-      kind: AUTOMATION_FIRING.INTEGRATION,
-      provider: TRIGGER_PROVIDER.SENTRY,
-      event: SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-    },
-  },
-  { name: "Webhook", of: { kind: AUTOMATION_FIRING.WEBHOOK } },
-  { name: "Run now", of: { kind: AUTOMATION_FIRING.MANUAL } },
-] as const satisfies readonly { name: string; of: AutomationFiring | AutomationTrigger }[];
 
 type GlyphName = Extract<keyof typeof ui, `${string}Icon` | `Heading${string}`>;
 
@@ -77,30 +40,6 @@ function Artwork(): React.JSX.Element {
             <li key={name} className="catalog-tile">
               <span className="catalog-glyph">
                 <Glyph />
-              </span>
-              <span className="catalog-tile-name">{name}</span>
-            </li>
-          ))}
-        </ul>
-      </CatalogSection>
-      <CatalogSection id="artwork-harness-marks" title="Harness marks">
-        <ul className="catalog-tiles">
-          {Object.values(MODEL_PROVIDER).map((provider) => (
-            <li key={provider} className="catalog-tile">
-              <span className="catalog-glyph">
-                <HarnessMark provider={provider} />
-              </span>
-              <span className="catalog-tile-name">{harnessNameOf(provider)}</span>
-            </li>
-          ))}
-        </ul>
-      </CatalogSection>
-      <CatalogSection id="artwork-firings" title="What fires an automation">
-        <ul className="catalog-tiles">
-          {FIRINGS.map(({ name, of }) => (
-            <li key={name} className="catalog-tile">
-              <span className="catalog-glyph">
-                <FiringGlyph of={of} />
               </span>
               <span className="catalog-tile-name">{name}</span>
             </li>

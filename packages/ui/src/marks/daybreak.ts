@@ -1,5 +1,5 @@
 import { BRAND_PALETTE, MARK_ART } from "@repo/brand";
-import { fitCanvas } from "../components/landing/landing-paint.js";
+import { fitCanvas } from "./fit-canvas.js";
 
 export const DAYBREAK_HOLD = 3.75;
 const SIZE = 174;

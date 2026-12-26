@@ -31,3 +31,11 @@ export function exactInput<Type, Encoded>(schema: EffectSchema.Codec<Type, Encod
 
   return EffectSchema.toStandardSchemaV1(copy, { parseOptions: { onExcessProperty: "error" } });
 }
+
+const PICTURE_MAX_CHARS = 64 * 1024 * 1024;
+
+export const pictureBase64 = EffectSchema.String.check(
+  EffectSchema.makeFilter((value) => value.length > 0),
+  EffectSchema.isMaxLength(PICTURE_MAX_CHARS),
+  EffectSchema.isPattern(/^[A-Za-z0-9+/]+={0,2}$/u),
+);

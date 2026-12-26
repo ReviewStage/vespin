@@ -138,11 +138,17 @@ function useKeptDestinations(
 }
 
 function heldChat(state: AppStateSnapshot, place: ShareDestination): ShareChat | undefined {
+  const managerChat =
+    place.kind === SHARE_DESTINATION_KIND.MANAGER
+      ? selectManagerChat(place.id)(state)?.rows
+      : undefined;
+
   const chat: ShareChat | undefined =
     place.kind === SHARE_DESTINATION_KIND.MANAGER
       ? {
           kind: SHARE_CHAT_KIND.MANAGER,
-          messages: selectManagerChat(place.id)(state)?.rows?.messages ?? [],
+          messages: managerChat?.messages ?? [],
+          asks: managerChat?.asks,
         }
       : place.kind === SHARE_DESTINATION_KIND.AGENT
         ? {
@@ -271,6 +277,7 @@ export function useOpenKeptShare(tabInFront: boolean): void {
             prompt: draft.prompt,
             destinations: JSON.stringify(draft.destinations),
             ...pictures,
+            ...(draft.thread === undefined ? undefined : { thread: draft.thread }),
             ...(draft.keys === undefined ? undefined : { keys: JSON.stringify(draft.keys) }),
           },
         });

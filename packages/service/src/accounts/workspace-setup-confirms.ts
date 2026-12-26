@@ -36,37 +36,37 @@ const deploymentOrigin = Effect.gen(function* () {
   return own === undefined ? yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE) : new URL(own).origin;
 });
 
-const memberRemoved: SetupConfirm = ({ userId, workspaceId }, ask) =>
+const memberRemoved: SetupConfirm = ({ db, workspaceId }, ask) =>
   Effect.map(subjectOf(ask), (removed) =>
-    Effect.asVoid(workspaceMemberRemove(userId, workspaceId, removed)),
+    Effect.asVoid(workspaceMemberRemove(db, workspaceId, removed)),
   );
 
-const roleChanged: SetupConfirm = ({ userId, workspaceId }, ask) =>
+const roleChanged: SetupConfirm = ({ db, workspaceId }, ask) =>
   Effect.gen(function* () {
     const changed = yield* subjectOf(ask);
     const role = yield* roleOf(ask);
 
-    return Effect.asVoid(workspaceMemberRoleChange(userId, workspaceId, changed, role));
+    return Effect.asVoid(workspaceMemberRoleChange(db, workspaceId, changed, role));
   });
 
-const invited: SetupConfirm = ({ userId, workspaceId }, ask) =>
+const invited: SetupConfirm = ({ db, workspaceId }, ask) =>
   Effect.gen(function* () {
     const email = yield* subjectOf(ask);
     const role = yield* roleOf(ask);
     const origin = yield* deploymentOrigin;
 
-    return Effect.asVoid(workspaceInvite(userId, { workspaceId, email, role }, origin));
+    return Effect.asVoid(workspaceInvite(db, { workspaceId, email, role }, origin));
   });
 
-const invitationCanceled: SetupConfirm = ({ userId, workspaceId }, ask) =>
+const invitationCanceled: SetupConfirm = ({ db, workspaceId }, ask) =>
   Effect.gen(function* () {
     const invitationId = yield* subjectOf(ask);
     const origin = yield* deploymentOrigin;
 
-    return Effect.asVoid(workspaceInvitationCancel(userId, workspaceId, invitationId, origin));
+    return Effect.asVoid(workspaceInvitationCancel(db, workspaceId, invitationId, origin));
   });
 
-const integrationDisconnected: SetupConfirm = ({ userId, workspaceId }, ask) =>
+const integrationDisconnected: SetupConfirm = ({ db, workspaceId }, ask) =>
   Effect.gen(function* () {
     const connectionName = yield* subjectOf(ask);
     const account = integrationConnectionOf(connectionName);
@@ -76,7 +76,7 @@ const integrationDisconnected: SetupConfirm = ({ userId, workspaceId }, ask) =>
     return Effect.asVoid(
       disconnectAccount(
         integrationAccountSeams(),
-        { organizationId: workspaceId, userId },
+        { organizationId: workspaceId, userId: db.userId },
         {
           provider: account.provider,
           connectionName,
@@ -85,25 +85,25 @@ const integrationDisconnected: SetupConfirm = ({ userId, workspaceId }, ask) =>
     );
   });
 
-const sentryDisconnected: SetupConfirm = ({ userId, workspaceId }, ask) =>
+const sentryDisconnected: SetupConfirm = ({ db, workspaceId }, ask) =>
   Effect.map(subjectOf(ask), (installationId) =>
-    Effect.asVoid(disconnectWorkspaceSentry(userId, workspaceId, installationId)),
+    Effect.asVoid(disconnectWorkspaceSentry(db, workspaceId, installationId)),
   );
 
-const variableDeleted: SetupConfirm = ({ userId, workspaceId }, ask) =>
+const variableDeleted: SetupConfirm = ({ db, workspaceId }, ask) =>
   Effect.map(subjectOf(ask), (name) =>
-    Effect.asVoid(deleteWorkspaceVariable(undefined, userId, { workspaceId, name })),
+    Effect.asVoid(deleteWorkspaceVariable(undefined, db, { workspaceId, name })),
   );
 
-const serverDeleted: SetupConfirm = ({ userId }, ask) =>
-  Effect.map(subjectOf(ask), (name) => deleteCustomMcpServer(userId, name));
+const serverDeleted: SetupConfirm = ({ db }, ask) =>
+  Effect.map(subjectOf(ask), (name) => deleteCustomMcpServer(db, name));
 
-const clientRevoked: SetupConfirm = ({ userId }, ask) =>
+const clientRevoked: SetupConfirm = ({ db }, ask) =>
   Effect.gen(function* () {
     const clientId = yield* subjectOf(ask);
     const origin = yield* deploymentOrigin;
 
-    return Effect.asVoid(mcpClientRevoke(userId, clientId, memberMcpResourceUrl(origin)));
+    return Effect.asVoid(mcpClientRevoke(db, clientId, memberMcpResourceUrl(origin)));
   });
 
 export const WORKSPACE_SETUP_CONFIRMS: ReadonlyMap<string, SetupConfirm> = new Map([

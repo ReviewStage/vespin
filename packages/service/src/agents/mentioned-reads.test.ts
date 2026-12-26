@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writePage } from "@repo/database/models/task-pages";
-import { organization, user } from "@repo/database/schemas/auth";
-import { createTask, getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import { organization } from "@repo/database/schemas/auth";
+import {
+  createTask,
+  getTestDB,
+  openAccount,
+  openManagerAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
@@ -14,14 +19,6 @@ import { mentionedContext } from "./mentioned-context.js";
 import { readMentioned } from "./mentioned-reads.js";
 
 const DESCRIPTION = { body: "## Rollout\n\nStore first, then the desktop.", assumptions: [] };
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 const slugOf = (organizationId: string) =>
   Effect.gen(function* () {

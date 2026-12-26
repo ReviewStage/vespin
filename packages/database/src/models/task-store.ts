@@ -10,11 +10,7 @@ import {
 } from "@repo/features/description-notes";
 import type { DescriptionSectionWriter } from "@repo/features/description-sections";
 import { DEVICE_KIND } from "@repo/features/device-agent-wire";
-import {
-  GITHUB_ACCESS,
-  type GitHubAccess,
-  sameTreeRepository,
-} from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
@@ -68,7 +64,6 @@ import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
-import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { AGENT_PLACE, agentPlaceOf } from "./agent-place.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -78,6 +73,7 @@ import { readDescriptionFileTypes } from "./description-attachments.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
 import { type Device, devicesNamed } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { TASK_HOME_REPOSITORY } from "./home-repository.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
 import { taskMadeByRun } from "./run-tasks.js";
 import {
@@ -96,7 +92,6 @@ import {
   isWorkspaceMember,
   reachesWorkspace,
   readAccountNames,
-  TASK_IS_PRIVATE,
   TASK_PRIVATE_MANAGER_ID,
 } from "./workspace-store.js";
 import { writeReceiptKept } from "./write-receipts.js";
@@ -109,13 +104,7 @@ export class TaskAssigneeNotMember extends Data.TaggedError("TaskAssigneeNotMemb
 
 export class TaskManagerRefused extends Data.TaggedError("TaskManagerRefused") {}
 
-export class TaskTreeRepositoryLocked extends Data.TaggedError("TaskTreeRepositoryLocked") {}
-
 export class TaskParentUnreached extends Data.TaggedError("TaskParentUnreached") {}
-
-export class TaskParentRepositoryDiffers extends Data.TaggedError("TaskParentRepositoryDiffers")<{
-  readonly repository: string | null;
-}> {}
 
 export class TaskParentCycle extends Data.TaggedError("TaskParentCycle") {}
 
@@ -159,8 +148,8 @@ export interface LabeledAgentEdit extends DescriptionAgentEdit {
 export interface StoredTask {
   readonly task: Task;
   readonly ownerId: string | null;
+  readonly repository: string | null;
   readonly githubAccess: GitHubAccess;
-  readonly isPrivate: boolean;
   readonly privateManagerId: string | null;
   readonly text: string;
   readonly agentEdits: readonly LabeledAgentEdit[];
@@ -189,8 +178,6 @@ export interface NewTask {
 export interface TaskChanges {
   readonly name?: string;
   readonly organizationId?: string;
-  readonly repository?: string | null;
-  readonly githubAccess?: GitHubAccess;
   readonly pinned?: boolean;
   readonly pinPosition?: string;
   readonly readMark?: ReadMark;
@@ -232,6 +219,7 @@ const TASK_SUMMARY_COLUMNS = {
   creatorActor: task.creatorActor,
   creatorAgentId: task.creatorAgentId,
   repository: task.repository,
+  homeRepository: TASK_HOME_REPOSITORY,
   githubAccess: task.githubAccess,
   machine: newestAgentColumn<AgentMachineKind>(agentTable.machine),
   deviceId: newestAgentColumn<string>(agentTable.deviceId),
@@ -248,7 +236,6 @@ const TASK_COLUMNS = {
   description: task.description,
   descriptionEdits: task.descriptionEdits,
   brief: task.brief,
-  isPrivate: TASK_IS_PRIVATE,
   privateManagerId: TASK_PRIVATE_MANAGER_ID,
 };
 
@@ -599,8 +586,8 @@ function storedTaskOf(db: MemberDatabase, row: TaskRow): TaskStoreEffect<StoredT
     return {
       task: described,
       ownerId: row.userId,
+      repository: row.repository,
       githubAccess: row.githubAccess,
-      isPrivate: row.isPrivate,
       privateManagerId: row.privateManagerId,
       text: row.description,
       agentEdits,
@@ -738,7 +725,7 @@ function summaryOf(
     name: row.name,
     createdAt,
     updatedAt: row.updatedAt.getTime(),
-    repository: row.repository,
+    repository: row.homeRepository,
     ...(row.userId === null ? undefined : { ownerId: row.userId }),
     ...(row.userId === null || owner === undefined
       ? undefined
@@ -792,7 +779,6 @@ const TaskInsertSchema = Schema.Struct({
   priority: taskPrioritySchema,
   assigneeId: Schema.NullOr(Schema.String),
   managerAgentId: Schema.NullOr(Schema.String),
-  visibility: Schema.Literals(Object.values(VISIBILITY)),
   creatorActor: TaskCreatorActorSchema,
   creatorAgentId: Schema.NullOr(Schema.String),
   fromMessage: FromMessageColumnSchema,
@@ -823,7 +809,6 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     priority: write.priority,
     assigneeId: write.assigneeId,
     managerAgentId: write.managerAgentId,
-    visibility: write.visibility,
     creatorActor: write.creatorActor,
     creatorAgentId: write.creatorAgentId,
     fromMessage: write.fromMessage,
@@ -924,7 +909,7 @@ const findTaskOutlines = findRows({
         {
           id: task.id,
           name: task.name,
-          repository: task.repository,
+          repository: TASK_HOME_REPOSITORY,
           status: task.status,
           assigneeId: task.assigneeId,
           managerAgentId: task.managerAgentId,
@@ -955,6 +940,7 @@ const findTaskHeaders = SqlSchema.findAll({
     userId: Schema.NullOr(Schema.String),
     name: Schema.String,
     repository: Schema.NullOr(Schema.String),
+    homeRepository: Schema.NullOr(Schema.String),
     status: taskStatusSchema,
     parentTaskId: Schema.NullOr(Schema.String),
     mode: taskModeSchema,
@@ -962,7 +948,6 @@ const findTaskHeaders = SqlSchema.findAll({
     managerAgentId: Schema.NullOr(Schema.String),
     number: Schema.Number,
     githubAccess: GitHubAccessSchema,
-    isPrivate: Schema.Boolean,
     privateManagerId: Schema.NullOr(Schema.String),
   }),
   execute: ({ db, taskIds }) =>
@@ -973,6 +958,7 @@ const findTaskHeaders = SqlSchema.findAll({
         userId: task.userId,
         name: task.name,
         repository: task.repository,
+        homeRepository: TASK_HOME_REPOSITORY,
         status: task.status,
         parentTaskId: task.parentTaskId,
         mode: task.mode,
@@ -980,7 +966,6 @@ const findTaskHeaders = SqlSchema.findAll({
         managerAgentId: task.managerAgentId,
         number: task.number,
         githubAccess: task.githubAccess,
-        isPrivate: TASK_IS_PRIVATE,
         privateManagerId: TASK_PRIVATE_MANAGER_ID,
       },
       inArray(task.id, [...taskIds]),
@@ -1015,27 +1000,6 @@ const lockTask = findRowOption({
   execute: ({ db, taskId }) => db.selectTasks(TASK_COLUMNS, eq(task.id, taskId)).for("update"),
 });
 
-const hasChildren = SqlSchema.findOneOption({
-  Request: Schema.Struct({ taskId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ taskId }) =>
-    Database.use((db) =>
-      db.select({ id: task.id }).from(task).where(eq(task.parentTaskId, taskId)).limit(1),
-    ),
-});
-
-const treeRepositoryHeld = Effect.fnUntraced(function* (
-  locked: Pick<TaskRow, "id" | "repository" | "parentTaskId">,
-  asked: string | null,
-): Effect.fn.Return<void, TaskStoreFailure | TaskTreeRepositoryLocked, DatabaseServices> {
-  if (sameTreeRepository(asked, locked.repository)) return;
-
-  const inTree =
-    locked.parentTaskId !== null || Option.isSome(yield* hasChildren({ taskId: locked.id }));
-
-  if (inTree) return yield* new TaskTreeRepositoryLocked();
-});
-
 const lockTaskPair = findRows({
   Request: Schema.Struct({ db: MemberDatabaseSchema, taskIds: Schema.Array(Schema.String) }),
   decode: TASK_ROW_DECODERS,
@@ -1060,27 +1024,9 @@ const findAmongAncestors = SqlSchema.findOneOption({
     ),
 });
 
-const readTaskRow = findRowOption({
-  Request: TaskKeySchema,
-  decode: TASK_ROW_DECODERS,
-  execute: ({ db, taskId }) => db.selectTasks(TASK_COLUMNS, eq(task.id, taskId)),
-});
-
-export function checkTreeRepository(
-  db: MemberDatabase,
-  taskId: string,
-  asked: string | null,
-): Effect.Effect<void, TaskStoreFailure | TaskTreeRepositoryLocked, DatabaseServices> {
-  return Effect.flatMap(readTaskRow({ db, taskId }), (row) =>
-    Option.isNone(row) ? Effect.void : treeRepositoryHeld(row.value, asked),
-  );
-}
-
 const TaskColumnChangesSchema = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   organizationId: Schema.optionalKey(Schema.String),
-  repository: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  githubAccess: Schema.optionalKey(GitHubAccessSchema),
   number: Schema.optionalKey(Schema.Number),
   status: Schema.optionalKey(taskStatusSchema),
   completedAt: Schema.optionalKey(Schema.NullOr(Schema.Date)),
@@ -1136,10 +1082,7 @@ const renameStanding = findRowOption({
       .returning({ id: task.id }),
 });
 
-const insertOf = (
-  db: MemberDatabase,
-  started: NewTask & { readonly id?: string; readonly visibility: Visibility },
-) =>
+const insertOf = (db: MemberDatabase, started: NewTask & { readonly id?: string }) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const defaults = taskStartDefaults(started);
@@ -1150,7 +1093,7 @@ const insertOf = (
       userId: db.userId,
       organizationId: started.organizationId,
       name: defaults.name,
-      repository: defaults.repository,
+      repository: started.repository ?? null,
       githubAccess: started.githubAccess ?? GITHUB_ACCESS.APP,
       parentTaskId: started.parentTaskId ?? null,
       description: started.text ?? "",
@@ -1160,7 +1103,6 @@ const insertOf = (
       priority: defaults.priority,
       assigneeId: defaults.assigneeId,
       managerAgentId: defaults.managerAgentId,
-      visibility: started.visibility,
       creatorActor: started.origin?.actor ?? DESCRIPTION_ACTOR.DEVELOPER,
       creatorAgentId: started.origin?.agentId ?? null,
       fromMessage: started.fromMessage ?? null,
@@ -1227,14 +1169,11 @@ export function managerAdmitted(
 
 const findParentStanding = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({
-    isPrivate: Schema.Boolean,
-    privateManagerId: Schema.NullOr(Schema.String),
-  }),
+  Result: Schema.Struct({ privateManagerId: Schema.NullOr(Schema.String) }),
   execute: (taskId) =>
     Database.use((db) =>
       db
-        .select({ isPrivate: TASK_IS_PRIVATE, privateManagerId: TASK_PRIVATE_MANAGER_ID })
+        .select({ privateManagerId: TASK_PRIVATE_MANAGER_ID })
         .from(task)
         .where(eq(task.id, taskId)),
     ),
@@ -1253,20 +1192,11 @@ function privateAssigneeAdmitted(
   );
 }
 
-function onSameSide(
-  standing: { readonly isPrivate: boolean; readonly privateManagerId: string | null },
-  privateManagerId: string | null,
-): boolean {
-  return standing.isPrivate
-    ? standing.privateManagerId !== null && standing.privateManagerId === privateManagerId
-    : privateManagerId === null;
-}
-
 function startAdmitted<T extends NewTask>(
   db: MemberDatabase,
   started: T,
 ): Effect.Effect<
-  T & { readonly visibility: Visibility },
+  T,
   TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
   DatabaseServices
 > {
@@ -1291,7 +1221,7 @@ function startAdmitted<T extends NewTask>(
         ? Option.none()
         : yield* findParentStanding(started.parentTaskId);
 
-    if (Option.isSome(parent) && !onSameSide(parent.value, privateManagerId)) {
+    if (Option.isSome(parent) && parent.value.privateManagerId !== privateManagerId) {
       return yield* new TaskManagerRefused();
     }
 
@@ -1300,7 +1230,6 @@ function startAdmitted<T extends NewTask>(
     return {
       ...started,
       ...(Option.isSome(inherited) ? { managerAgentId: inheritedManagerAgentId } : undefined),
-      visibility: privateManagerId === null ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE,
     };
   });
 }
@@ -1563,6 +1492,7 @@ export interface TaskHeader {
   readonly ownerId: string | null;
   readonly name: string;
   readonly repository: string | null;
+  readonly homeRepository: string | null;
   readonly status: TaskStatus;
   readonly parentTaskId: string | null;
   readonly mode: TaskMode;
@@ -1570,7 +1500,6 @@ export interface TaskHeader {
   readonly managerAgentId: string | null;
   readonly number: number;
   readonly githubAccess: GitHubAccess;
-  readonly isPrivate: boolean;
   readonly privateManagerId: string | null;
 }
 
@@ -1600,6 +1529,7 @@ export function readTaskHeaders(
             ownerId: row.userId,
             name: row.name,
             repository: row.repository,
+            homeRepository: row.homeRepository,
             status: row.status,
             parentTaskId: row.parentTaskId,
             mode: row.mode,
@@ -1607,7 +1537,6 @@ export function readTaskHeaders(
             managerAgentId: row.managerAgentId,
             number: row.number,
             githubAccess: row.githubAccess,
-            isPrivate: row.isPrivate,
             privateManagerId: row.privateManagerId,
           },
         ]),
@@ -1654,12 +1583,6 @@ function columnChangesOf(
     ...(movedNumber === undefined || changes.organizationId === undefined
       ? undefined
       : { organizationId: changes.organizationId, number: movedNumber }),
-    ...(changes.repository === undefined
-      ? undefined
-      : {
-          repository: changes.repository,
-          githubAccess: changes.githubAccess ?? GITHUB_ACCESS.APP,
-        }),
     ...(changes.status === undefined || changes.status === standing.status
       ? undefined
       : statusColumnsOf(changes.status, now, doneBy)),
@@ -1923,7 +1846,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
   doneArchive?: TaskDoneArchive<RA>,
 ): Effect.Effect<
   Option.Option<TaskChanged>,
-  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskTreeRepositoryLocked | E,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | E,
   DatabaseServices | R | RA
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -1933,14 +1856,8 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         if (Option.isNone(locked)) return Option.none();
 
-        if (changes.repository !== undefined) {
-          yield* treeRepositoryHeld(locked.value, changes.repository);
-        }
-
         if (changes.organizationId !== undefined && moveGuard !== undefined) {
-          yield* moveGuard(
-            changes.repository === undefined ? locked.value.repository : changes.repository,
-          );
+          yield* moveGuard(locked.value.repository);
         }
 
         const now = yield* DateTime.nowAsDate;
@@ -1979,7 +1896,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
         if (!managerKept && (moved || changes.managerAgentId !== undefined)) {
           const landsUnder = yield* managerAdmitted(db, changes.managerAgentId, landsIn);
 
-          if (!onSameSide(locked.value, landsUnder)) return yield* new TaskManagerRefused();
+          if (locked.value.privateManagerId !== landsUnder) return yield* new TaskManagerRefused();
         }
 
         if (!kept) {
@@ -2108,7 +2025,7 @@ export function setTaskParent(
   parentTaskId: string | null,
 ): Effect.Effect<
   Option.Option<TaskCommitted<Task>>,
-  TaskStoreFailure | TaskParentUnreached | TaskParentRepositoryDiffers | TaskParentCycle,
+  TaskStoreFailure | TaskParentUnreached | TaskParentCycle,
   DatabaseServices
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -2132,13 +2049,9 @@ export function setTaskParent(
         if (
           parent === undefined ||
           parent.organizationId !== child.organizationId ||
-          !onSameSide(parent, child.privateManagerId)
+          parent.privateManagerId !== child.privateManagerId
         ) {
           return yield* new TaskParentUnreached();
-        }
-
-        if (!sameTreeRepository(child.repository, parent.repository)) {
-          return yield* new TaskParentRepositoryDiffers({ repository: parent.repository });
         }
 
         yield* client`select pg_advisory_xact_lock(hashtextextended(${child.organizationId}, 0))`;

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import {
   claimMachineCommands,
@@ -34,11 +35,11 @@ it.layer(getTestDB())("the run_on_mac tool", (it) => {
       const target = { userId: owner, conversationId };
       const deviceId = randomUUID();
       yield* registerDevice(owner, { id: deviceId, name: "Laptop", ...DEVICE_LAYOUT });
-      yield* saveCommandDeviceSettings(owner, deviceId, {
+      yield* saveCommandDeviceSettings(yield* memberDb(owner), deviceId, {
         commandMode: MACHINE_COMMAND_MODE.ALWAYS,
         alwaysAllowedApps: [],
       });
-      yield* markMachineListening(owner, deviceId);
+      yield* markMachineListening(yield* memberDb(owner), deviceId);
 
       const run = (command: string) =>
         runOnMacTool(target, unparsedWire({ command, description: "Print a long line" }));
@@ -57,12 +58,12 @@ it.layer(getTestDB())("the run_on_mac tool", (it) => {
         const since = new Date(now.getTime() - 60_000);
 
         for (const queued of yield* claimMachineCommands(
-          owner,
+          yield* memberDb(owner),
           since,
           [MACHINE_COMMAND_KIND.SHELL],
           deviceId,
         )) {
-          yield* settleMachineCommand(owner, queued.id, {
+          yield* settleMachineCommand(yield* memberDb(owner), queued.id, {
             exitCode: 0,
             stdout: "command" in queued && queued.command === longest ? "whole" : "cut",
             stderr: "",

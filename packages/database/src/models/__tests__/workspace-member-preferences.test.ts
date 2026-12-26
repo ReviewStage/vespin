@@ -3,6 +3,7 @@ import { WORKING_STYLE } from "@repo/settings";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { accountPreference } from "../../schemas/preferences.js";
 import {
   getTestDB,
@@ -23,13 +24,13 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
       yield* TestClock.adjust("1 second");
       const team = yield* openWorkspace(yield* openAccount);
 
-      yield* writeMemberPreferences(member, home, {
+      yield* writeMemberPreferences(yield* memberDb(member), home, {
         agent: OPUS,
         workingStyle: WORKING_STYLE.AUTONOMOUS,
       });
       yield* joinWorkspace(team, member);
 
-      const joined = yield* readMemberPreferences(member, team);
+      const joined = yield* readMemberPreferences(yield* memberDb(member), team);
 
       expect(joined?.agent).toEqual(OPUS);
       expect(joined?.preferences.workingStyle).toBe(WORKING_STYLE.AUTONOMOUS);
@@ -49,7 +50,7 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
       );
 
       const first = yield* openWorkspace(member);
-      const joined = yield* readMemberPreferences(member, first);
+      const joined = yield* readMemberPreferences(yield* memberDb(member), first);
 
       expect(joined?.agent).toEqual(OPUS);
       expect(joined?.preferences.workingStyle).toBe(WORKING_STYLE.BALANCED);
@@ -63,7 +64,7 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
         const member = yield* openAccount;
         const first = yield* openWorkspace(member);
 
-        expect(yield* readMemberPreferences(member, first)).toBeUndefined();
+        expect(yield* readMemberPreferences(yield* memberDb(member), first)).toBeUndefined();
       }),
   );
 
@@ -72,11 +73,11 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
       const member = yield* openAccount;
       const team = yield* openWorkspace(yield* openAccount);
       yield* joinWorkspace(team, member);
-      yield* writeMemberPreferences(member, team, { agent: OPUS });
+      yield* writeMemberPreferences(yield* memberDb(member), team, { agent: OPUS });
 
       yield* leaveWorkspace(team, member);
 
-      expect((yield* readMemberPreferences(member, team))?.agent).toBeUndefined();
+      expect((yield* readMemberPreferences(yield* memberDb(member), team))?.agent).toBeUndefined();
     }),
   );
 });

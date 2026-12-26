@@ -15,13 +15,7 @@ export function useOpenSettings(): (link: SettingsLink) => void {
   return useContext(OpenSettingsContext);
 }
 
-export function SettingsPageLink({
-  page,
-  onLeave,
-}: {
-  page: SettingsView;
-  onLeave?: (() => void) | undefined;
-}): React.JSX.Element {
+export function SettingsPageLink({ page }: { page: SettingsView }): React.JSX.Element {
   const openSettings = useOpenSettings();
   const workspace = useLinkWorkspace();
 
@@ -34,10 +28,7 @@ export function SettingsPageLink({
     <TextButton
       tone={TEXT_BUTTON_TONE.ACCENT}
       linkHref={href}
-      onClick={() => {
-        onLeave?.();
-        openSettings({ page });
-      }}
+      onClick={() => openSettings({ page })}
     >
       {settingsPageOf(page).title}
     </TextButton>

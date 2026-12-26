@@ -91,7 +91,7 @@ const CURSOR_TOOL_OF: ReadonlyMap<string, string> = new Map([
   ["task", CURSOR_TOOL.TASK],
 ]);
 
-const UNANSWERED = "Cursor ended the turn before this call answered.";
+const UNANSWERED = "Grok Build ended the turn before this call answered.";
 
 const readMessage = Schema.decodeUnknownOption(
   Schema.Struct({ type: Schema.String, agent_id: Schema.String }),
@@ -367,7 +367,7 @@ function summaryMoments(message: WireValue): readonly NativeMoment[] {
       return [
         {
           kind: NATIVE_MOMENT.COMPACTION_FAILED,
-          detail: "Cursor could not summarize the conversation",
+          detail: "Grok Build could not summarize the conversation",
         },
       ];
     default:

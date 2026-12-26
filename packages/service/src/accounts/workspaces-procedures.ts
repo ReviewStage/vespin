@@ -3,7 +3,12 @@ import { workspaceMachinesOf } from "@repo/database/models/device-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
-import { WORKSPACE_MACHINES_BOUNDS, WORKSPACE_MEMBERS_QUERY } from "@repo/features/workspace-wire";
+import { hostedOperations } from "@repo/features/contract";
+import {
+  WORKSPACE_MACHINES_BOUNDS,
+  WORKSPACE_MEMBERS_QUERY,
+  WORKSPACE_ROLE,
+} from "@repo/features/workspace-wire";
 import { isExperiment, isWorkspaceExperiment } from "@repo/settings";
 import { Clock, Duration, Effect } from "effect";
 import { ONLINE_WITHIN } from "../agents/machine-routing.js";
@@ -14,7 +19,8 @@ import {
 } from "../http/http-effect.js";
 import { listWorkspaces } from "../live/reads/workspaces.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
-import { answeredWorkspace, managedWorkspace } from "./workspace-access.js";
+import { handle } from "../orpc/handle.js";
+import { workspaceAs } from "./workspace-access.js";
 import { createdWorkspace, pluginWriteOrUnavailable } from "./workspace-create.js";
 import { workspaceDelete } from "./workspace-delete.js";
 import {
@@ -25,6 +31,7 @@ import {
 } from "./workspace-member-operations.js";
 import {
   workspaceMembersRead,
+  workspaceNow,
   workspacePhotoSet,
   workspacePullRequestFooterSet,
   workspaceRename,
@@ -39,35 +46,32 @@ export interface WorkspacesProcedureSeams {
 export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
   const account = hosted.workspaces.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: account.list.effect(function* ({ context }) {
-      yield* pluginWriteOrUnavailable(ensurePersonalWorkspace(context.userId, seams.workspaces));
+  return account.router({
+    list: handle(hostedOperations["workspaces.list"], function* ({ userId }) {
+      yield* pluginWriteOrUnavailable(ensurePersonalWorkspace(userId, seams.workspaces));
 
-      return { workspaces: yield* hostedStoreOrUnavailable(listWorkspaces(context.userId)) };
+      return { workspaces: yield* hostedStoreOrUnavailable(listWorkspaces(userId)) };
     }),
-    create: account.create.effect(function* ({ context, input }) {
-      return { workspace: yield* createdWorkspace(seams.workspaces, context.userId, input.name) };
+    create: handle(hostedOperations["workspaces.create"], function* ({ input, userId }) {
+      return { workspace: yield* createdWorkspace(seams.workspaces, userId, input.name) };
     }),
-    members: account.members.effect(function* ({ context, input }) {
-      return yield* workspaceMembersRead(
-        context.userId,
-        input[WORKSPACE_MEMBERS_QUERY.WORKSPACE_ID],
-      );
+    members: handle(hostedOperations["workspaces.members"], function* ({ input, db }) {
+      return yield* workspaceMembersRead(db, input[WORKSPACE_MEMBERS_QUERY.WORKSPACE_ID]);
     }),
-    machines: account.machines.effect(function* ({ context, input }) {
-      const workspace = yield* answeredWorkspace(context.userId, input.workspaceId);
+    machines: handle(hostedOperations["workspaces.machines"], function* ({ input, db, userId }) {
+      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
 
       const listenedSince = new Date(
         (yield* Clock.currentTimeMillis) - Duration.toMillis(ONLINE_WITHIN),
       );
 
       const machines = yield* hostedStoreOrUnavailable(
-        workspaceMachinesOf(context.userId, workspace.id, listenedSince, input.userId),
+        workspaceMachinesOf(userId, workspace.id, listenedSince, input.userId),
       );
 
       const running = yield* hostedStoreOrUnavailable(
         runningAgentsOnDevices(
-          context.userId,
+          userId,
           workspace.id,
           machines.map((machine) => machine.id),
           WORKSPACE_MACHINES_BOUNDS.MAX_RUNNING_PER_MACHINE,
@@ -82,52 +86,47 @@ export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
         }),
       };
     }),
-    removeMember: account.removeMember.effect(function* ({ context, input }) {
-      return yield* workspaceMemberRemove(context.userId, input.workspaceId, input.userId);
+    removeMember: handle(hostedOperations["workspaces.removeMember"], function* ({ input, db }) {
+      return yield* workspaceMemberRemove(db, input.workspaceId, input.userId);
     }),
-    changeRole: account.changeRole.effect(function* ({ context, input }) {
-      return yield* workspaceMemberRoleChange(
-        context.userId,
-        input.workspaceId,
-        input.userId,
-        input.role,
-      );
+    changeRole: handle(hostedOperations["workspaces.changeRole"], function* ({ input, db }) {
+      return yield* workspaceMemberRoleChange(db, input.workspaceId, input.userId, input.role);
     }),
-    transfer: account.transfer.effect(function* ({ context, input }) {
-      return yield* workspaceTransfer(context.userId, input.workspaceId, input.userId);
+    transfer: handle(hostedOperations["workspaces.transfer"], function* ({ input, db }) {
+      return yield* workspaceTransfer(db, input.workspaceId, input.userId);
     }),
-    leave: account.leave.effect(function* ({ context, input }) {
-      return yield* workspaceLeave(context.userId, input.workspaceId);
+    leave: handle(hostedOperations["workspaces.leave"], function* ({ input, db }) {
+      return yield* workspaceLeave(db, input.workspaceId);
     }),
-    delete: account.delete.effect(function* ({ context, input }) {
-      return yield* workspaceDelete(context.userId, input.workspaceId, input.ifAlone === true);
+    delete: handle(hostedOperations["workspaces.delete"], function* ({ input, db }) {
+      return yield* workspaceDelete(db, input.workspaceId, input.ifAlone === true);
     }),
-    rename: account.rename.effect(function* ({ context, input }) {
-      return yield* workspaceRename(context.userId, input.workspaceId, input.name);
+    rename: handle(hostedOperations["workspaces.rename"], function* ({ input, db }) {
+      return yield* workspaceRename(db, input.workspaceId, input.name);
     }),
-    setSlug: account.setSlug.effect(function* ({ context, input }) {
-      return yield* workspaceSlugSet(context.userId, input.workspaceId, input.slug);
+    setSlug: handle(hostedOperations["workspaces.setSlug"], function* ({ input, db }) {
+      return yield* workspaceSlugSet(db, input.workspaceId, input.slug);
     }),
-    setPhoto: account.setPhoto.effect(function* ({ context, input }) {
-      return yield* workspacePhotoSet(context.userId, input.workspaceId, input.photo);
+    setPhoto: handle(hostedOperations["workspaces.setPhoto"], function* ({ input, db }) {
+      return yield* workspacePhotoSet(db, input.workspaceId, input.photo);
     }),
-    setExperiment: account.setExperiment.effect(function* ({ context, input }) {
-      const { userId } = context;
+    setExperiment: handle(hostedOperations["workspaces.setExperiment"], function* ({ input, db }) {
       const { workspaceId, experiment, on } = input;
 
       if (!isExperiment(experiment) || !isWorkspaceExperiment(experiment)) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      const workspace = yield* managedWorkspace(userId, workspaceId);
-      yield* hostedStoreOrUnavailable(
-        setWorkspaceExperiment({ organizationId: workspace.id, experiment, on, by: userId }),
-      );
+      const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
+      yield* hostedStoreOrUnavailable(setWorkspaceExperiment(scoped, { experiment, on }));
 
-      return { workspace: yield* answeredWorkspace(userId, workspace.id) };
+      return yield* workspaceNow(db, workspaceId);
     }),
-    setPullRequestFooter: account.setPullRequestFooter.effect(function* ({ context, input }) {
-      return yield* workspacePullRequestFooterSet(context.userId, input.workspaceId);
-    }),
-  };
+    setPullRequestFooter: handle(
+      hostedOperations["workspaces.setPullRequestFooter"],
+      function* ({ input, db }) {
+        return yield* workspacePullRequestFooterSet(db, input.workspaceId);
+      },
+    ),
+  });
 }

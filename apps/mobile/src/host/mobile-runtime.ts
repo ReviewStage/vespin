@@ -23,7 +23,6 @@ export type MobileHostStartOptions = Omit<
   MobileHostOptions,
   "httpClient" | "fork" | "watchServiceCalls" | "watchGate" | "firstDrawn"
 > & {
-  readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
   readonly errorReporting?: Layer.Layer<never>;
 };
 
@@ -32,8 +31,9 @@ export type HostFollow = <View>(
   take: (view: View) => void,
 ) => () => void;
 
-export interface StandingMobileHost extends Omit<MobileHost, "opened"> {
+export interface StandingMobileHost extends Omit<MobileHost, "begin" | "opened"> {
   readonly follow: HostFollow;
+  readonly begin: () => void;
   readonly opened: Promise<void>;
   readonly close: () => Promise<void>;
 }
@@ -99,8 +99,7 @@ function launchDrawn(): LaunchDrawn {
 export async function startMobileHost(
   options: MobileHostStartOptions,
 ): Promise<StandingMobileHost> {
-  const { errorReporting, httpClient: given, ...launch } = options;
-  const httpClient = given ?? FetchHttpClient.layer;
+  const { errorReporting, ...launch } = options;
   let runtime: ManagedRuntime.ManagedRuntime<MobileHostTag, unknown>;
   const firstDrawn = launchDrawn();
 
@@ -112,7 +111,7 @@ export async function startMobileHost(
     Layer.provideMerge(
       composeMobile({
         ...launch,
-        httpClient,
+        httpClient: FetchHttpClient.layer,
         watchServiceCalls: notingInboxRead,
         watchGate: notingGateStep,
         firstDrawn: firstDrawn.drawn,
@@ -136,6 +135,9 @@ export async function startMobileHost(
     return {
       bridge: host.bridge,
       count: host.count,
+      begin: () => {
+        runtime.runFork(host.begin);
+      },
       opened: runtime.runPromise(host.opened),
       acts: host.acts,
       inboxRows: host.inboxRows,

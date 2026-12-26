@@ -1,7 +1,7 @@
 {
   "host-acts": {
     "counts": "acts and follows the host contract declares",
-    "count": 361,
+    "count": 355,
     "direction": "fall",
     "files": ["packages/host/src/contract/*.ts"],
     "except": ["**/*.test.*"],
@@ -38,7 +38,7 @@
   },
   "reach-helpers-outside-database": {
     "counts": "references to a reach helper outside packages/database",
-    "count": 218,
+    "count": 75,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["packages/database/**", "**/*.test.*"],
@@ -54,7 +54,7 @@
   },
   "hosted-api-versions": {
     "counts": "constants naming a hosted API version, HOSTED_API_VERSION and HOSTED_API_FLOOR among them",
-    "count": 10,
+    "count": 5,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["**/*.test.*"],
@@ -62,7 +62,7 @@
   },
   "import-cycle-edges": {
     "counts": "import edges import-cycle-baseline.json names",
-    "count": 51,
+    "count": 43,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/import-cycle-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
@@ -93,7 +93,7 @@
   },
   "models-with-positional-scope": {
     "counts": "exported model functions positional-scope-baseline.json names, which take userId, organizationId, or agentId as a positional scope",
-    "count": 644,
+    "count": 433,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"

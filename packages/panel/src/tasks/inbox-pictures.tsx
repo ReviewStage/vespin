@@ -277,37 +277,18 @@ interface ViewedPicture {
   readonly withComments: boolean;
 }
 
-interface WalkedPicture {
-  readonly key: string;
-  readonly attachmentId: string;
-  readonly alt: string;
-  readonly caption: string | undefined;
-  readonly name: string | undefined;
-  readonly marks?: readonly RecordingMark[] | undefined;
-  readonly comparison?: RecordingComparisonWire | undefined;
-}
+type WalkedPicture = Omit<DrawnPicture, "anchor"> & { readonly key: string };
 
 function inDrawnOrder(drawn: ReadonlyMap<string, DrawnPicture>): readonly WalkedPicture[] {
-  const standing = [...drawn].flatMap(
-    ([key, { attachmentId, alt, caption, name, marks, comparison, anchor }]) =>
-      anchor.current === null
-        ? []
-        : [{ key, attachmentId, alt, caption, name, marks, comparison, element: anchor.current }],
+  const standing = [...drawn].flatMap(([key, { anchor, ...picture }]) =>
+    anchor.current === null ? [] : [{ walked: { key, ...picture }, element: anchor.current }],
   );
 
   standing.sort((one, other) =>
     one.element.compareDocumentPosition(other.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
   );
 
-  return standing.map(({ key, attachmentId, alt, caption, name, marks, comparison }) => ({
-    key,
-    attachmentId,
-    alt,
-    caption,
-    name,
-    marks,
-    comparison,
-  }));
+  return standing.map(({ walked }) => walked);
 }
 
 function stillDrawn(drawn: ReadonlyMap<string, DrawnPicture>, shown: ViewedPicture): boolean {

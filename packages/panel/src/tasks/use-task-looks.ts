@@ -175,23 +175,15 @@ export function useTaskLooks(
 }
 
 export function useUnreadTasks({ staged }: { staged: boolean }): (task: TaskSummary) => boolean {
-  return useUnreadWatching({ staged, watched: useSelector(watchedStore) });
+  const watched = useSelector(watchedStore);
+
+  return useCallback((task) => unreadWatching(task, staged, watched), [staged, watched]);
 }
 
 export function useTaskUnread(task: TaskSummary | undefined, staged: boolean): boolean | undefined {
   return useSelector(watchedStore, (watched) =>
     task === undefined ? undefined : unreadWatching(task, staged, watched),
   );
-}
-
-function useUnreadWatching({
-  staged,
-  watched,
-}: {
-  staged: boolean;
-  watched: string | undefined;
-}): (task: TaskSummary) => boolean {
-  return useCallback((task) => unreadWatching(task, staged, watched), [staged, watched]);
 }
 
 function unreadWatching(task: TaskSummary, staged: boolean, watched: string | undefined): boolean {

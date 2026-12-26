@@ -163,7 +163,7 @@ const standingOver = (
 
     const web = HttpRouter.toWebHandler(
       workspaceMcpApp({
-        sandbox: () => ({ files: sandbox }),
+        sandbox: () => sandbox,
         browser,
         agentSandbox,
         desktop,
@@ -395,7 +395,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
                 side: {
                   soleReader: null,
                   seesPrivate: false,
-                  onPrivateSide: false,
                   privateManagerId: null,
                 },
               }),

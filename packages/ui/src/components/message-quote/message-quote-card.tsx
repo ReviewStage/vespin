@@ -19,7 +19,6 @@ import {
 import { WordsFold } from "../show-more-row/words-fold.js";
 import { SKELETON_KIND, Skeleton, SkeletonRegion } from "../skeleton/skeleton.js";
 import { TextButton } from "../text-button/text-button.js";
-import { TIME_LOOK, Time } from "../time/time.js";
 
 export const MESSAGE_QUOTE_WORDS = {
   OPEN: "Open the message",
@@ -105,17 +104,15 @@ function QuoteOpen({ onOpen, children }: { onOpen: () => void; children: ReactNo
 
 function QuoteAuthorNamed({
   name,
-  at,
+  time,
   onAuthor,
   onOpen,
 }: {
   name: string;
-  at: number;
+  time: ReactNode;
   onAuthor: (() => void) | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
-  const time = <Time at={at} look={TIME_LOOK.DAY} />;
-
   if (onAuthor === undefined) {
     return (
       <QuoteOpen onOpen={onOpen}>
@@ -139,7 +136,7 @@ function QuoteAuthorNamed({
 export function MessageQuoteCard({
   face,
   name,
-  at,
+  time,
   source,
   words,
   onOpen,
@@ -148,7 +145,7 @@ export function MessageQuoteCard({
 }: {
   face: ReactNode;
   name: string;
-  at: number;
+  time: ReactNode;
   source: ReactNode;
   words: string;
   onOpen: () => void;
@@ -163,7 +160,7 @@ export function MessageQuoteCard({
     <QuoteFrame quote="read">
       <QuoteHead
         face={face}
-        named={<QuoteAuthorNamed name={name} at={at} onAuthor={onAuthor} onOpen={onOpen} />}
+        named={<QuoteAuthorNamed name={name} time={time} onAuthor={onAuthor} onOpen={onOpen} />}
         source={source}
       />
       <div

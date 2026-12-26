@@ -8,7 +8,6 @@ const AgentTokenScope = Schema.Struct({
 const AgentSide = Schema.Struct({
   soleReader: Schema.NullOr(Schema.String),
   seesPrivate: Schema.Boolean,
-  onPrivateSide: Schema.Boolean,
   privateManagerId: Schema.NullOr(Schema.String),
 });
 
@@ -27,7 +26,3 @@ export const Viewer = Schema.TaggedUnion({
 });
 
 export type Viewer = typeof Viewer.Type;
-
-export function viewerUserId(viewer: Viewer): string | undefined {
-  return "userId" in viewer ? viewer.userId : undefined;
-}

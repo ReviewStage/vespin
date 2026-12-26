@@ -30,15 +30,7 @@ export interface RedPullRequestRead {
   readonly checks: readonly RedPullRequestCheck[];
 }
 
-export interface RedPullRequest {
-  readonly organizationId: string;
-  readonly repository: string;
-  readonly number: number;
-  readonly title: string;
-  readonly url: string;
-  readonly agentId: string;
-  readonly taskId: string;
-  readonly taskName: string;
+export interface RedPullRequest extends RedPullRequestCandidate {
   readonly redSince: number;
   readonly failing: readonly string[];
 }
@@ -47,14 +39,6 @@ export interface ManagerRedPullRequests {
   readonly managerAgentId: string;
   readonly managerUserId: string;
   readonly pullRequests: readonly RedPullRequest[];
-}
-
-function pullRequestKey(candidate: RedPullRequestCandidate): string {
-  return JSON.stringify([
-    candidate.organizationId,
-    candidate.repository.toLowerCase(),
-    candidate.number,
-  ]);
 }
 
 function redOf(read: RedPullRequestRead, now: number): RedPullRequest | undefined {
@@ -66,17 +50,9 @@ function redOf(read: RedPullRequestRead, now: number): RedPullRequest | undefine
   const redSince = Math.min(...times);
 
   if (now - redSince < RED_FOR_MS) return undefined;
-  const { candidate } = read;
 
   return {
-    organizationId: candidate.organizationId,
-    repository: candidate.repository,
-    number: candidate.number,
-    title: candidate.title,
-    url: candidate.url,
-    agentId: candidate.agentId,
-    taskId: candidate.taskId,
-    taskName: candidate.taskName,
+    ...read.candidate,
     redSince,
     failing: [...new Set(failed.map((check) => check.name))],
   };
@@ -86,17 +62,12 @@ export function redPullRequestsByManager(
   reads: readonly RedPullRequestRead[],
   now: number,
 ): readonly ManagerRedPullRequests[] {
-  const seen = new Set<string>();
   const byManager = new Map<string, ManagerRedPullRequests>();
 
   for (const read of reads) {
-    const key = pullRequestKey(read.candidate);
-
-    if (seen.has(key)) continue;
     const red = redOf(read, now);
 
     if (red === undefined) continue;
-    seen.add(key);
     const { managerAgentId, managerUserId } = read.candidate;
     const kept = byManager.get(managerAgentId);
 

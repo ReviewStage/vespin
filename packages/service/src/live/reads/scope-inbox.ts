@@ -3,13 +3,10 @@ import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
   attachmentSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
   inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
   laterItemSync,
-  managerMemberSync,
   memberSync,
   taskSync,
   userSync,
@@ -22,13 +19,7 @@ import {
 } from "../../inbox/inbox-store.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
-
-export const ITEM_GATES = [
-  memberSync,
-  managerMemberSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-] as const;
+import { TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 export const INBOX_THREAD_TABLES = [
   inboxMessageSync,
@@ -43,12 +34,12 @@ export const SCOPE_INBOX_READS = [
   taskSync,
   agentSync,
   ...INBOX_THREAD_TABLES,
-  ...ITEM_GATES,
+  ...TASK_ADMISSION_TABLES,
 ] as const;
 
 export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
   scope: { of: LIVE_SCOPE.TASK_ITEMS, within: { of: LIVE_SCOPE.TASK, id: "id" } },
-  reads: [...INBOX_THREAD_TABLES, ...ITEM_GATES],
+  reads: [...INBOX_THREAD_TABLES, ...TASK_ADMISSION_TABLES],
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],
     [TOPIC.ACCOUNT, userId],

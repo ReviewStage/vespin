@@ -10,7 +10,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused } from "expo-router";
-import { type ReactElement, useCallback, useState } from "react";
+import { type ComponentProps, type ReactElement, useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
@@ -106,13 +106,7 @@ function BehindSheets({
   );
 }
 
-type ScreenLayoutProps = {
-  readonly route: { readonly name: string };
-  readonly options: {
-    readonly sheetAllowedDetents?: unknown;
-  };
-  readonly children: ReactElement;
-};
+type ScreenLayoutProps = Parameters<NonNullable<ComponentProps<typeof Stack>["screenLayout"]>>[0];
 
 function screenLayout(
   { route, options, children }: ScreenLayoutProps,

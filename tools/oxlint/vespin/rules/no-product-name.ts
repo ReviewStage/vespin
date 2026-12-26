@@ -5,7 +5,12 @@ import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 import { Schema } from "effect";
 
-import { REPOSITORY_ROOT, repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import {
+  REPOSITORY_ROOT,
+  readPluginFile,
+  repositoryPathOf,
+  TYPESCRIPT_SOURCE,
+} from "../shared/repository-path.ts";
 
 const NAME_MODULE = "packages/features/src/product-name.ts";
 
@@ -19,12 +24,7 @@ const PRODUCT_NAME = (() => {
 
 const ALLOWED: Readonly<Record<string, string>> = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
-)(
-  readFileSync(
-    path.resolve(REPOSITORY_ROOT, "tools/oxlint/vespin/product-name-allowed.json"),
-    "utf8",
-  ),
-);
+)(readPluginFile("product-name-allowed.json"));
 
 function isSource(file: string): boolean {
   return TYPESCRIPT_SOURCE.test(file) && /^(?:apps|packages)\//u.test(file) && file !== NAME_MODULE;

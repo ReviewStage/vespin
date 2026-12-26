@@ -9,8 +9,6 @@ import {
   BROWSER_LIVE_CLOSE_CODE,
   BROWSER_LIVE_CLOSE_REASON,
   BROWSER_LIVE_KEY_ACTION,
-  BROWSER_LIVE_MOUSE_ACTION,
-  BROWSER_LIVE_MOUSE_BUTTON,
   BROWSER_LIVE_REFUSAL,
   BROWSER_LIVE_SERVER,
   BROWSER_VIEWPORT_PRESET,
@@ -53,7 +51,7 @@ const ASK = {
 
 const CONVERSATION = "conversation-agent";
 
-function reachedTab(agent: ReachedBrowserTab["agent"] | undefined): ReachedBrowserTab {
+function reachedTab(): ReachedBrowserTab {
   return {
     tab: {
       id: ASK.tabId,
@@ -75,10 +73,7 @@ function reachedTab(agent: ReachedBrowserTab["agent"] | undefined): ReachedBrows
       cursorViewportH: null,
       cursorAt: null,
     },
-    agent:
-      agent === undefined
-        ? { id: "agent-1", userId: "starter-1", githubAccess: GITHUB_ACCESS.APP }
-        : agent,
+    agent: { id: "agent-1", userId: "starter-1", githubAccess: GITHUB_ACCESS.APP },
   };
 }
 
@@ -111,20 +106,12 @@ const scriptedViewer = Effect.gen(function* () {
   };
 });
 
-function liveBrowser(
-  options: {
-    readonly pages?: readonly { targetId: string; url: string; title: string }[];
-    readonly mouseHangs?: boolean;
-    readonly page?: ReadonlyMap<string, FakeCdpAnswer>;
-  } = {},
-) {
+function liveBrowser(options: { readonly page?: ReadonlyMap<string, FakeCdpAnswer> } = {}) {
   return Effect.gen(function* () {
     const commands: FakeCdpCommand[] = [];
 
     const peer = yield* fakeCdpPeer({
-      pages: options.pages ?? [
-        { targetId: TARGET, url: "https://example.test/start", title: "Start" },
-      ],
+      pages: [{ targetId: TARGET, url: "https://example.test/start", title: "Start" }],
       answer: (command) => {
         commands.push(command);
 
@@ -137,10 +124,6 @@ function liveBrowser(
           return { result: { currentIndex: 1, entries: [{ id: 10 }, { id: 11 }, { id: 12 }] } };
         }
 
-        if (options.mouseHangs === true && command.method === "Input.dispatchMouseEvent") {
-          return { silent: true };
-        }
-
         const read = options.page?.get(command.method);
 
         if (read !== undefined) return read;
@@ -149,7 +132,7 @@ function liveBrowser(
       },
     });
 
-    const sandbox = fakeSandboxApi({ status: "running", sessionId: SESSION });
+    const sandbox = fakeSandboxApi({ status: "running" });
     yield* recordedFakeSandbox(yield* openAccount, SESSION);
 
     const browser = agentBrowserOver(
@@ -164,11 +147,10 @@ function liveBrowser(
 
 function world(
   browser: BrowserLiveDependencies["browser"],
-  options: { readonly reached?: ReachedBrowserTab; readonly session?: Option.Option<string> } = {},
+  options: { readonly reached?: ReachedBrowserTab } = {},
 ) {
-  let row: ReachedBrowserTab | undefined = options.reached ?? reachedTab(undefined);
+  let row: ReachedBrowserTab | undefined = options.reached ?? reachedTab();
   const handedBack: string[] = [];
-  const notedPages: { readonly targetId: string; readonly address: string }[] = [];
 
   const setDriver = (driverUserId: string | null, heldUntil: Date | null) => {
     if (row !== undefined) row = { ...row, tab: { ...row.tab, driverUserId, heldUntil } };
@@ -182,11 +164,9 @@ function world(
     return tab.heldUntil.getTime() > now.getTime() ? tab.driverUserId : null;
   };
 
-  const counted: string[] = [];
-
   const deps: BrowserLiveDependencies = {
     readTab: () => Effect.sync(() => Option.fromUndefinedOr(row)),
-    sessionOf: () => Effect.succeed(options.session ?? Option.some(SESSION)),
+    sessionOf: () => Effect.succeed(Option.some(SESSION)),
     browser,
     takeOver: (_tab, userId, heldUntil, now) =>
       Effect.sync(() => {
@@ -213,24 +193,17 @@ function world(
         return true;
       }),
     letGo: (cdp, sessionId) => Effect.ignore(cdp.send({ method: LET_GO, sessionId })),
-    counted: (_userId, _agentId, tool) => Effect.sync(() => void counted.push(tool)),
+    counted: () => Effect.void,
     holdSandbox: () => Effect.void,
     releaseSandbox: () => Effect.void,
-    notePage: (_tab, targetId, page) =>
-      Effect.sync(() => void notedPages.push({ targetId, address: page.address })),
+    notePage: () => Effect.void,
   };
 
   return {
     deps,
     handedBack,
-    counted,
-    notedPages,
     close: () => {
       row = undefined;
-    },
-    driveAs: (userId: string, heldUntil: Date) => setDriver(userId, heldUntil),
-    reopenAs: (targetId: string) => {
-      if (row !== undefined) row = { ...row, tab: { ...row.tab, targetId } };
     },
   };
 }
@@ -254,17 +227,6 @@ function started(peer: FakeCdpPeer, commands: readonly FakeCdpCommand[], run: Ef
   });
 }
 
-const _CLICK = {
-  type: BROWSER_LIVE_CLIENT.MOUSE,
-  action: BROWSER_LIVE_MOUSE_ACTION.DOWN,
-  x: 320,
-  y: 100,
-  button: BROWSER_LIVE_MOUSE_BUTTON.LEFT,
-  buttons: 1,
-  clickCount: 1,
-  modifiers: 0,
-} as const;
-
 it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab relayed", (it) => {
   it.effect(
     "a tab the member stopped reaching while its browser was reached is never cast, and a store that could not say closes as unavailable",
@@ -274,7 +236,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
         const revokedPanel = yield* scriptedViewer;
         const revokedStore = world(revoked.browser);
         yield* Effect.scoped(
-          relayBrowserTab(revokedPanel.viewer, ASK, reachedTab(undefined), {
+          relayBrowserTab(revokedPanel.viewer, ASK, reachedTab(), {
             ...revokedStore.deps,
             browser: {
               connect: (sessionId) =>
@@ -295,7 +257,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
         const failingStore = world(failing.browser);
         let connected = false;
         yield* Effect.scoped(
-          relayBrowserTab(failingPanel.viewer, ASK, reachedTab(undefined), {
+          relayBrowserTab(failingPanel.viewer, ASK, reachedTab(), {
             ...failingStore.deps,
             readTab: (...args) =>
               connected ? Effect.fail("store unavailable") : failingStore.deps.readTab(...args),
@@ -326,8 +288,8 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
     modifiers: 0,
   } as const;
 
-  function drivenTab(userId: string, heldUntil: Date, agent?: ReachedBrowserTab["agent"]) {
-    const reached = reachedTab(agent);
+  function drivenTab(userId: string, heldUntil: Date) {
+    const reached = reachedTab();
 
     return { ...reached, tab: { ...reached.tab, driverUserId: userId, heldUntil } };
   }
@@ -345,7 +307,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
 
         const relay = (panel: Effect.Success<typeof scriptedViewer>, userId: string) =>
           Effect.scoped(
-            relayBrowserTab(panel.viewer, { ...ASK, userId }, reachedTab(undefined), store.deps),
+            relayBrowserTab(panel.viewer, { ...ASK, userId }, reachedTab(), store.deps),
           );
 
         const mine = yield* started(peer, commands, relay(own, MEMBER));
@@ -379,9 +341,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
         const panel = yield* scriptedViewer;
         const store = world(browser);
 
-        const relay = Effect.scoped(
-          relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps),
-        );
+        const relay = Effect.scoped(relayBrowserTab(panel.viewer, ASK, reachedTab(), store.deps));
 
         const { fiber } = yield* started(peer, commands, relay);
 
@@ -411,9 +371,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
         const panel = yield* scriptedViewer;
         const store = world(browser);
 
-        const relay = Effect.scoped(
-          relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps),
-        );
+        const relay = Effect.scoped(relayBrowserTab(panel.viewer, ASK, reachedTab(), store.deps));
 
         const { fiber } = yield* started(peer, commands, relay);
 
@@ -476,7 +434,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
       const { fiber } = yield* started(
         peer,
         commands,
-        Effect.scoped(relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps)),
+        Effect.scoped(relayBrowserTab(panel.viewer, ASK, reachedTab(), store.deps)),
       );
 
       yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DESKTOP).length > 0);
@@ -501,17 +459,12 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
         const mine = yield* started(
           peer,
           commands,
-          Effect.scoped(relayBrowserTab(own.viewer, ASK, reachedTab(undefined), store.deps)),
+          Effect.scoped(relayBrowserTab(own.viewer, ASK, reachedTab(), store.deps)),
         );
 
         const theirs = yield* Effect.forkChild(
           Effect.scoped(
-            relayBrowserTab(
-              other.viewer,
-              { ...ASK, userId: "member-2" },
-              reachedTab(undefined),
-              store.deps,
-            ),
+            relayBrowserTab(other.viewer, { ...ASK, userId: "member-2" }, reachedTab(), store.deps),
           ),
         );
 

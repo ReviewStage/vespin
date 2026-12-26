@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { recordUsageCharges, type UsageCharge } from "@repo/database/models/usage-charges";
 import {
@@ -9,11 +10,12 @@ import {
   recordStripeCustomer,
 } from "@repo/database/models/workspace-billing";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import {
   getTestDB,
   joinWorkspace,
+  madeManagerInPlace,
+  openAccount,
   openAgentConversation,
   openAgentOnOwnTask,
   openedPullRequest,
@@ -91,14 +93,6 @@ function environment(live: boolean): Layer.Layer<BillingEnvironment> {
   return Layer.succeed(BillingEnvironment, values);
 }
 
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
-
 function sessionCharge(
   organizationId: string,
   userId: string | null,
@@ -142,12 +136,18 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         const services = Layer.mergeAll(fake.layer, environment(true), HOSTED);
 
         assert.deepEqual(
-          yield* billingPortal(owner, acme).pipe(Effect.provide(services), Effect.flip),
+          yield* billingPortal(yield* memberDb(owner), acme).pipe(
+            Effect.provide(services),
+            Effect.flip,
+          ),
           HOSTED_REFUSAL.NOT_FOUND,
         );
-        assert.deepEqual(yield* billingSetup(owner, acme).pipe(Effect.provide(services)), {
-          url: "https://stripe.test/v1/checkout/sessions",
-        });
+        assert.deepEqual(
+          yield* billingSetup(yield* memberDb(owner), acme).pipe(Effect.provide(services)),
+          {
+            url: "https://stripe.test/v1/checkout/sessions",
+          },
+        );
         assert.deepEqual(Object.fromEntries(fake.sent[0]?.form ?? []), {
           mode: "setup",
           currency: "usd",
@@ -162,14 +162,17 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         yield* recordStripeCustomer(acme, customer);
 
         assert.equal(
-          (yield* billingStatus(owner, acme).pipe(Effect.provide(services))).setUp,
+          (yield* billingStatus(yield* memberDb(owner), acme).pipe(Effect.provide(services))).setUp,
           true,
         );
-        yield* billingSetup(owner, acme).pipe(Effect.provide(services));
+        yield* billingSetup(yield* memberDb(owner), acme).pipe(Effect.provide(services));
         assert.equal(fake.sent[1]?.form.get("customer"), customer);
-        assert.deepEqual(yield* billingPortal(owner, acme).pipe(Effect.provide(services)), {
-          url: "https://stripe.test/v1/billing_portal/sessions",
-        });
+        assert.deepEqual(
+          yield* billingPortal(yield* memberDb(owner), acme).pipe(Effect.provide(services)),
+          {
+            url: "https://stripe.test/v1/billing_portal/sessions",
+          },
+        );
         assert.deepEqual(Object.fromEntries(fake.sent[2]?.form ?? []), {
           customer,
           return_url: `${ORIGIN}/app`,
@@ -194,15 +197,24 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         [member, HOSTED_REFUSAL.NOT_PERMITTED],
       ] as const) {
         assert.deepEqual(
-          yield* billingStatus(caller, acme).pipe(Effect.provide(services), Effect.flip),
+          yield* billingStatus(yield* memberDb(caller), acme).pipe(
+            Effect.provide(services),
+            Effect.flip,
+          ),
           refusal,
         );
         assert.deepEqual(
-          yield* billingSetup(caller, acme).pipe(Effect.provide(services), Effect.flip),
+          yield* billingSetup(yield* memberDb(caller), acme).pipe(
+            Effect.provide(services),
+            Effect.flip,
+          ),
           refusal,
         );
         assert.deepEqual(
-          yield* billingPortal(caller, acme).pipe(Effect.provide(services), Effect.flip),
+          yield* billingPortal(yield* memberDb(caller), acme).pipe(
+            Effect.provide(services),
+            Effect.flip,
+          ),
           refusal,
         );
       }
@@ -234,7 +246,10 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         ]);
 
         const services = environment(true);
-        const owners = yield* billingMemberUsage(owner, acme).pipe(Effect.provide(services));
+
+        const owners = yield* billingMemberUsage(yield* memberDb(owner), acme).pipe(
+          Effect.provide(services),
+        );
 
         assert.deepEqual(
           new Map(owners.members.map((row) => [row.userId, row.amountMicroUsd])),
@@ -245,20 +260,28 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           ]),
         );
 
-        const status = yield* billingStatus(owner, acme).pipe(Effect.provide(services));
+        const status = yield* billingStatus(yield* memberDb(owner), acme).pipe(
+          Effect.provide(services),
+        );
 
         assert.equal(
           owners.members.reduce((sum, row) => sum + row.amountMicroUsd, 0),
           status.usage.reduce((sum, row) => sum + row.amountMicroUsd, 0),
         );
 
-        assert.deepEqual(yield* billingMemberUsage(member, acme).pipe(Effect.provide(services)), {
-          live: true,
-          members: [{ userId: member, amountMicroUsd: 300_000 }],
-        });
+        assert.deepEqual(
+          yield* billingMemberUsage(yield* memberDb(member), acme).pipe(Effect.provide(services)),
+          {
+            live: true,
+            members: [{ userId: member, amountMicroUsd: 300_000 }],
+          },
+        );
 
         assert.deepEqual(
-          yield* billingMemberUsage(outsider, acme).pipe(Effect.provide(services), Effect.flip),
+          yield* billingMemberUsage(yield* memberDb(outsider), acme).pipe(
+            Effect.provide(services),
+            Effect.flip,
+          ),
           HOSTED_REFUSAL.NOT_FOUND,
         );
       }),
@@ -282,7 +305,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
         const services = environment(true);
 
-        const owners = yield* billingDailyUsage(owner, acme, "2026-11").pipe(
+        const owners = yield* billingDailyUsage(yield* memberDb(owner), acme, "2026-11").pipe(
           Effect.provide(services),
         );
 
@@ -295,7 +318,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         );
         assert.deepEqual(owners.months, ["2026-12", "2026-11", "2026-10"]);
 
-        const members = yield* billingDailyUsage(member, acme, undefined).pipe(
+        const members = yield* billingDailyUsage(yield* memberDb(member), acme, undefined).pipe(
           Effect.provide(services),
         );
 
@@ -304,7 +327,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           { month: "2026-12", months: ["2026-12", "2026-11", "2026-10"], days: [] },
         );
 
-        const november = yield* billingDailyUsage(member, acme, "2026-11").pipe(
+        const november = yield* billingDailyUsage(yield* memberDb(member), acme, "2026-11").pipe(
           Effect.provide(services),
         );
 
@@ -343,7 +366,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         const owners = yield* ranAgent(owner, 1_000_000);
         const members = yield* ranAgent(member, 250_000);
 
-        const all = yield* billingBreakdown(owner, acme, undefined);
+        const all = yield* billingBreakdown(yield* memberDb(owner), acme, undefined);
 
         assert.deepEqual(
           all.agents.map((row) => row.agentId),
@@ -354,7 +377,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [["acme/api", 1_250_000]],
         );
 
-        const own = yield* billingBreakdown(member, acme, "2026-11");
+        const own = yield* billingBreakdown(yield* memberDb(member), acme, "2026-11");
 
         assert.deepEqual(
           own.agents.map((row) => row.agentId),
@@ -422,7 +445,9 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           { id: "anthropic/unpriced", name: "Unpriced", provider: "anthropic", efforts: ["high"] },
         ]);
 
-        const all = yield* billingTokens(owner, acme, {}).pipe(Effect.provide(catalog));
+        const all = yield* billingTokens(yield* memberDb(owner), acme, {}).pipe(
+          Effect.provide(catalog),
+        );
 
         assert.deepEqual(
           new Map(all.rows.map((row) => [row.userId, [row.model, row.listPriceMicroUsd]])),
@@ -472,7 +497,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           },
         );
 
-        const own = yield* billingTokens(member, acme, { month: "2026-11" }).pipe(
+        const own = yield* billingTokens(yield* memberDb(member), acme, { month: "2026-11" }).pipe(
           Effect.provide(catalog),
         );
 
@@ -482,12 +507,12 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         );
         assert.deepEqual(own.plans, []);
 
-        const after = yield* billingTokens(owner, acme, {
+        const after = yield* billingTokens(yield* memberDb(owner), acme, {
           from: "2026-11-11",
           to: "2026-11-20",
         }).pipe(Effect.provide(catalog));
 
-        const long = yield* billingTokens(owner, acme, {
+        const long = yield* billingTokens(yield* memberDb(owner), acme, {
           from: "2026-01-01",
           to: "2026-11-10",
         }).pipe(Effect.provide(catalog));
@@ -497,7 +522,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [0, ["2026-08-13", "2026-11-10"], 2],
         );
 
-        const named = yield* billingTokens(owner, acme, { userId: member }).pipe(
+        const named = yield* billingTokens(yield* memberDb(owner), acme, { userId: member }).pipe(
           Effect.provide(catalog),
         );
 
@@ -523,9 +548,9 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           },
         );
 
-        const reaching = yield* billingTokens(member, acme, { userId: owner }).pipe(
-          Effect.provide(catalog),
-        );
+        const reaching = yield* billingTokens(yield* memberDb(member), acme, {
+          userId: owner,
+        }).pipe(Effect.provide(catalog));
 
         assert.deepEqual(
           reaching.rows.map((row) => row.userId),
@@ -534,7 +559,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
         yield* ranTurn(owner, "gpt-6-astra", AGENT_PAYER.API_KEY);
 
-        const openai = yield* billingTokens(owner, acme, {
+        const openai = yield* billingTokens(yield* memberDb(owner), acme, {
           provider: MODEL_PROVIDER.OPENAI,
         }).pipe(Effect.provide(catalog));
 
@@ -559,7 +584,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           agents: [owner],
         });
 
-        const none = yield* billingTokens(owner, acme, {
+        const none = yield* billingTokens(yield* memberDb(owner), acme, {
           userId: member,
           provider: MODEL_PROVIDER.OPENAI,
         }).pipe(Effect.provide(catalog));
@@ -629,7 +654,10 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         });
 
         const catalog = modelCatalogOf([]);
-        const all = yield* billingTokens(owner, acme, {}).pipe(Effect.provide(catalog));
+
+        const all = yield* billingTokens(yield* memberDb(owner), acme, {}).pipe(
+          Effect.provide(catalog),
+        );
 
         expect(all.sources).toEqual([
           {
@@ -658,9 +686,9 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           },
         ]);
 
-        const filtered = yield* billingTokens(owner, acme, { userId: member }).pipe(
-          Effect.provide(catalog),
-        );
+        const filtered = yield* billingTokens(yield* memberDb(owner), acme, {
+          userId: member,
+        }).pipe(Effect.provide(catalog));
 
         expect(filtered.sources).toEqual([
           {
@@ -680,7 +708,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
-        const db = yield* Database;
         const [owner, member] = [yield* openAccount, yield* openAccount];
         const acme = yield* openWorkspace(owner);
         yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
@@ -688,10 +715,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         const managerAgent = yield* openAgentOnOwnTask(owner, acme);
         const memberAgent = yield* openAgentOnOwnTask(member, acme);
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, managerAgent));
+        yield* madeManagerInPlace(managerAgent);
 
         const recordSandbox = Effect.fnUntraced(function* (
           userId: string,
@@ -719,7 +743,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
         const catalog = modelCatalogOf([]);
 
-        const all = yield* billingTokens(owner, acme, {
+        const all = yield* billingTokens(yield* memberDb(owner), acme, {
           from: "2026-11-10",
           to: "2026-11-15",
         }).pipe(Effect.provide(catalog));
@@ -739,7 +763,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           },
         ]);
 
-        const filtered = yield* billingTokens(owner, acme, {
+        const filtered = yield* billingTokens(yield* memberDb(owner), acme, {
           from: "2026-11-10",
           to: "2026-11-15",
           userId: member,
@@ -754,7 +778,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           },
         ]);
 
-        const reaching = yield* billingTokens(member, acme, {
+        const reaching = yield* billingTokens(yield* memberDb(member), acme, {
           from: "2026-11-10",
           to: "2026-11-15",
           userId: owner,
@@ -776,7 +800,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
         yield* recordUsageCharges([priorCharge]);
 
-        const withPrior = yield* billingTokens(owner, acme, {
+        const withPrior = yield* billingTokens(yield* memberDb(owner), acme, {
           from: "2026-11-10",
           to: "2026-11-15",
         }).pipe(Effect.provide(catalog));
@@ -819,7 +843,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         yield* openedPullRequest(member, members, merged);
         yield* openedPullRequest(owner, ownersSecond, merged, "Acme/API");
 
-        const all = yield* billingActivity(owner, acme, {});
+        const all = yield* billingActivity(yield* memberDb(owner), acme, {});
 
         assert.deepEqual(
           {
@@ -849,7 +873,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [371, "2026-12-03", [["2026-12-01", 3]]],
         );
 
-        const own = yield* billingActivity(member, acme, { month: "2026-12" });
+        const own = yield* billingActivity(yield* memberDb(member), acme, { month: "2026-12" });
 
         assert.deepEqual(
           own.members.map((row) => [row.userId, row.agentsStarted, row.pullRequestsMerged]),
@@ -857,14 +881,14 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         );
         assert.deepEqual(startedOn(own.calendar), [["2026-12-01", 1]]);
 
-        const named = yield* billingActivity(owner, acme, { userId: member });
+        const named = yield* billingActivity(yield* memberDb(owner), acme, { userId: member });
 
         assert.deepEqual(
           [named.agentsStarted, startedOn(named.calendar)],
           [1, [["2026-12-01", 1]]],
         );
 
-        const reaching = yield* billingActivity(member, acme, { userId: owner });
+        const reaching = yield* billingActivity(yield* memberDb(member), acme, { userId: owner });
 
         assert.deepEqual(
           reaching.members.map((row) => row.userId),

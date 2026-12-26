@@ -48,8 +48,6 @@ export interface StandingCallCard {
   readonly presses: CallPresses;
 }
 
-const TILE_SIZE = { FULL: MARK_SIZE.AVATAR, INLINE: MARK_SIZE.LEAD } as const;
-
 const OPEN_HINT = "Opens the agent on the call";
 
 const styles = StyleSheet.create({
@@ -90,26 +88,16 @@ function CallGlyphPress({
   );
 }
 
-function CallPressRow({
-  presses,
-  speaker = true,
-}: {
-  readonly presses: CallPresses;
-  readonly speaker?: boolean | undefined;
-}) {
+export function ComposerCallPresses({ presses }: { readonly presses: CallPresses }) {
   return (
     <>
-      {speaker ? (
-        <CallGlyphPress
-          glyph={presses.speakerMuted ? GLYPH.SPEAKER_MUTED : GLYPH.SPEAKER}
-          label={
-            presses.speakerMuted
-              ? CALL_CONTROL_LABEL.UNMUTE_SPEAKER
-              : CALL_CONTROL_LABEL.MUTE_SPEAKER
-          }
-          onPress={presses.onSpeaker}
-        />
-      ) : null}
+      <CallGlyphPress
+        glyph={presses.speakerMuted ? GLYPH.SPEAKER_MUTED : GLYPH.SPEAKER}
+        label={
+          presses.speakerMuted ? CALL_CONTROL_LABEL.UNMUTE_SPEAKER : CALL_CONTROL_LABEL.MUTE_SPEAKER
+        }
+        onPress={presses.onSpeaker}
+      />
       <CallGlyphPress
         glyph={presses.microphoneMuted ? GLYPH.MICROPHONE_MUTED : GLYPH.MICROPHONE}
         label={
@@ -129,17 +117,11 @@ function CallPressRow({
   );
 }
 
-export function ComposerCallPresses({ presses }: { readonly presses: CallPresses }) {
-  return <CallPressRow presses={presses} />;
-}
-
 export function CallCardRow({
   call,
-  inline = false,
   onOpen,
 }: {
   readonly call: StandingCallCard;
-  readonly inline?: boolean | undefined;
   readonly onOpen: () => void;
 }) {
   const colors = useColors();
@@ -159,11 +141,7 @@ export function CallCardRow({
           spacing={GLYPH_GAP.ROW}
           modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
         >
-          <AgentTile
-            harness={call.harness}
-            face={call.face}
-            size={inline ? TILE_SIZE.INLINE : TILE_SIZE.FULL}
-          />
+          <AgentTile harness={call.harness} face={call.face} size={MARK_SIZE.AVATAR} />
           <VStack alignment="leading" spacing={0}>
             <Text
               modifiers={[
@@ -174,7 +152,7 @@ export function CallCardRow({
             >
               {call.agentName}
             </Text>
-            {inline || second === undefined ? null : (
+            {second === undefined ? null : (
               <Text
                 modifiers={[
                   font({ textStyle: TYPE_ROLE.ROW_LINE }),
@@ -189,24 +167,22 @@ export function CallCardRow({
           <Spacer />
         </HStack>
       </SwiftUIButton>
-      <CallPressRow presses={call.presses} speaker={!inline} />
+      <ComposerCallPresses presses={call.presses} />
     </HStack>
   );
 }
 
 export function CallAccessory({
   call,
-  inline,
   onOpen,
 }: {
   readonly call: StandingCallCard;
-  readonly inline: boolean;
   readonly onOpen: () => void;
 }) {
   return (
     <Host style={styles.accessory} alignment="leading">
       <VStack modifiers={[padding({ leading: SPACE_OFF_GRID.S2_5 })]}>
-        <CallCardRow call={call} inline={inline} onOpen={onOpen} />
+        <CallCardRow call={call} onOpen={onOpen} />
       </VStack>
     </Host>
   );

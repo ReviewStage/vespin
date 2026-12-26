@@ -341,7 +341,7 @@ test("leaving a Manager with an open thread and returning focuses the main chat 
 test.each([
   {
     whose: "a Chief of Staff's",
-    agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
+    agent: { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF, isPrivate: true },
     tagged: true,
   },
   { whose: "a private Manager's", agent: { isPrivate: true }, tagged: true },

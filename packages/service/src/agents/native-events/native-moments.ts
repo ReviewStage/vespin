@@ -38,6 +38,7 @@ export const NATIVE_MOMENT = {
   CONNECTION_RESTORED: "connection_restored",
   PLAN_USAGE: "plan_usage",
   PLAN_USAGE_READ: "plan_usage_read",
+  PLAN_MODELS_READ: "plan_models_read",
   QUOTA_RESET: "quota_reset",
   PLAN: "plan",
   WAITING: "waiting",
@@ -76,6 +77,7 @@ const FROM_MODEL = {
   [NATIVE_MOMENT.CONNECTION_RESTORED]: false,
   [NATIVE_MOMENT.PLAN_USAGE]: false,
   [NATIVE_MOMENT.PLAN_USAGE_READ]: false,
+  [NATIVE_MOMENT.PLAN_MODELS_READ]: false,
   [NATIVE_MOMENT.QUOTA_RESET]: false,
   [NATIVE_MOMENT.PLAN]: true,
   [NATIVE_MOMENT.WAITING]: false,
@@ -214,6 +216,10 @@ export type NativeMoment =
   | {
       readonly kind: typeof NATIVE_MOMENT.PLAN_USAGE_READ;
       readonly windows: readonly NativeUsageWindow[];
+    }
+  | {
+      readonly kind: typeof NATIVE_MOMENT.PLAN_MODELS_READ;
+      readonly models: readonly string[];
     }
   | { readonly kind: typeof NATIVE_MOMENT.QUOTA_RESET; readonly resetsAt: number }
   | {

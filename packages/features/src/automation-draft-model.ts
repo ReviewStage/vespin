@@ -2,11 +2,11 @@ import { Result } from "effect";
 import { FIRING_MARK, type FiringMark } from "./automation-firing-mark.js";
 import type { AutomationPreset } from "./automation-presets.js";
 import {
-  nextScheduledRun,
   ONCE_AT,
   readSchedule,
   SCHEDULE_REFUSAL,
   type ScheduleRefusal,
+  scheduleNextRuns,
   scheduleRunsPerDay,
 } from "./automation-schedule.js";
 import type { AutomationChangeParams, AutomationCreateParams } from "./automation-view.js";
@@ -44,11 +44,8 @@ import type { AutomationProposal } from "./setup-proposal-wire.js";
 import {
   INTEGRATION_TRIGGER_FILTER,
   LINEAR_TRIGGER_EVENT,
-  type LinearTriggerEvent,
   SENTRY_TRIGGER_EVENT,
-  type SentryTriggerEvent,
   SLACK_TRIGGER_EVENT,
-  type SlackTriggerEvent,
   TRIGGER_PROVIDER,
   type TriggerEvent,
   type TriggerProvider,
@@ -588,19 +585,8 @@ const DAILY_RUNS_SHOWN_FROM = 2;
 
 export function draftNextRuns(draft: AutomationDraft, now: Date, count: number): readonly number[] {
   if (draft.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE) return [];
-  const schedule = scheduleOf(draft);
-  const runs: number[] = [];
-  let after = now;
 
-  while (runs.length < count) {
-    const next = nextScheduledRun(schedule, after);
-
-    if (next === undefined) break;
-    runs.push(next.getTime());
-    after = next;
-  }
-
-  return runs;
+  return scheduleNextRuns(scheduleOf(draft), now, count);
 }
 
 export function draftDailyRuns(draft: AutomationDraft, now: Date): number | undefined {
@@ -766,22 +752,12 @@ export function presetDraft(
   }
 }
 
-const SENTRY_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(SENTRY_TRIGGER_EVENT));
-
-const SLACK_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(SLACK_TRIGGER_EVENT));
-
-function isSentryEvent(event: TriggerEvent): event is SentryTriggerEvent {
-  return SENTRY_EVENTS.has(event);
-}
-
-function isSlackEvent(event: TriggerEvent): event is SlackTriggerEvent {
-  return SLACK_EVENTS.has(event);
-}
-
-const LINEAR_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(LINEAR_TRIGGER_EVENT));
-
-function isLinearEvent(event: TriggerEvent): event is LinearTriggerEvent {
-  return LINEAR_EVENTS.has(event);
+function eventAmong<Event extends TriggerEvent>(
+  events: Readonly<Record<string, Event>>,
+  event: TriggerEvent,
+  otherwise: Event,
+): Event {
+  return Object.values(events).find((each) => each === event) ?? otherwise;
 }
 
 function keptFilters<Filters extends IntegrationTriggerFilters>(
@@ -809,7 +785,7 @@ function integrationTriggerOf(
       return {
         kind,
         provider,
-        event: isSentryEvent(event) ? event : SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
+        event: eventAmong(SENTRY_TRIGGER_EVENT, event, SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED),
         ...keptFilters({
           ...(project === undefined ? undefined : { project }),
           ...(environment === undefined ? undefined : { environment }),
@@ -824,7 +800,7 @@ function integrationTriggerOf(
       return {
         kind,
         provider,
-        event: isSlackEvent(event) ? event : SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+        event: eventAmong(SLACK_TRIGGER_EVENT, event, SLACK_TRIGGER_EVENT.MESSAGE_POSTED),
         ...keptFilters(channel === undefined ? {} : { channel }),
       };
     }
@@ -835,7 +811,7 @@ function integrationTriggerOf(
       return {
         kind,
         provider,
-        event: isLinearEvent(event) ? event : LINEAR_TRIGGER_EVENT.ISSUE_CREATED,
+        event: eventAmong(LINEAR_TRIGGER_EVENT, event, LINEAR_TRIGGER_EVENT.ISSUE_CREATED),
         ...keptFilters({
           ...(team === undefined ? undefined : { team }),
           ...(label === undefined ? undefined : { label }),

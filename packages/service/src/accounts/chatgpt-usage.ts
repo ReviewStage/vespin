@@ -108,7 +108,7 @@ function storedWindow(window: typeof WindowAnswerSchema.Type): StoredUsageWindow
   };
 }
 
-export function asPlan(
+function asPlan(
   request: HttpClientRequest.HttpClientRequest,
   access: Extract<ChatGptAccess, { readonly outcome: typeof CHATGPT_ACCESS.READY }>,
 ): HttpClientRequest.HttpClientRequest {
@@ -131,14 +131,14 @@ function due(row: ProviderKeyRow, since: Date): boolean {
   );
 }
 
-const askPlan = /* @__PURE__ */ Effect.fnUntraced(function* <A>(
-  url: string,
+export const askPlan = /* @__PURE__ */ Effect.fnUntraced(function* <A>(
+  request: HttpClientRequest.HttpClientRequest,
   access: Extract<ChatGptAccess, { readonly outcome: typeof CHATGPT_ACCESS.READY }>,
   schema: Schema.Codec<A, unknown>,
 ) {
   const client = yield* HttpClient.HttpClient;
 
-  const answered = yield* client.execute(asPlan(HttpClientRequest.get(url), access)).pipe(
+  const answered = yield* client.execute(asPlan(request, access)).pipe(
     Effect.flatMap((response) =>
       response.status === HTTP_OK
         ? Effect.map(response.json, Option.some)
@@ -167,7 +167,7 @@ const askUsage = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (access.outcome !== CHATGPT_ACCESS.READY) return Option.none<PlanUsageRead>();
-  const usage = yield* askPlan(CHATGPT_USAGE_URL, access, UsageAnswerSchema);
+  const usage = yield* askPlan(HttpClientRequest.get(CHATGPT_USAGE_URL), access, UsageAnswerSchema);
 
   if (Option.isNone(usage)) return Option.none<PlanUsageRead>();
   const { rate_limit, rate_limit_reset_credits } = usage.value;
@@ -183,7 +183,7 @@ const askUsage = /* @__PURE__ */ Effect.fnUntraced(function* (
   const listed =
     count === 0
       ? Option.none()
-      : yield* askPlan(RESET_CREDITS_URL, access, ResetCreditsAnswerSchema);
+      : yield* askPlan(HttpClientRequest.get(RESET_CREDITS_URL), access, ResetCreditsAnswerSchema);
 
   return Option.some<PlanUsageRead>({
     windows,

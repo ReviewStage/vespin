@@ -11,10 +11,10 @@ import {
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, actorName } from "@repo/ui/actor-model";
 import { GLYPH, ListFilterIcon } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { ACTOR_KIND, type Actor, actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { PEOPLE_FILTER_WORDS } from "../member-rows.js";

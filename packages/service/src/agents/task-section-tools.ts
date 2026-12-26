@@ -130,6 +130,7 @@ export function runCreateSection(
 
       return { status: ACTION_RESULT_STATUS.ACCEPTED, section: sectionReading(made) };
     }),
+    TASK_SECTION_TOOL_REFUSAL.UNAVAILABLE,
   );
 }
 
@@ -175,5 +176,6 @@ export function runDeleteSection(
         tasksBackUnderTasks: deleted.value.returnedTasks,
       };
     }),
+    TASK_SECTION_TOOL_REFUSAL.UNAVAILABLE,
   );
 }

@@ -1,5 +1,6 @@
-import { BUTTON_VARIANT, ButtonLink, LostPage, TEXT_LINK_HEIGHT, TextLink } from "@repo/ui";
+import { BUTTON_VARIANT, ButtonLink, TEXT_LINK_HEIGHT, TextLink } from "@repo/ui";
 import { useEffect, useState } from "react";
+import { LostPage } from "./landing/lost-page";
 import { SITE_PAGE, SiteBarDownload, SiteFooterLinks, SiteNavigation } from "./SiteChrome";
 
 function useAskedPath(): string | undefined {

@@ -34,20 +34,9 @@ env:
 - assertVisible: "Comments"
 - waitForAnimationToEnd
 - takeScreenshot: page-comment-tinted
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - longPressOn:
-          text: "Invites sent in the staging workspace.*"
-          point: "4%,25%"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - longPressOn:
-          text: "Invites sent in the staging workspace.*"
-          point: "4%,25%"
+- longPressOn:
+    text: "Invites sent in the staging workspace.*"
+    point: "4%,25%"
 - extendedWaitUntil:
     visible: "Comment"
     timeout: 5000
@@ -65,37 +54,15 @@ env:
 - tapOn: "Close"
 - waitForAnimationToEnd
 - takeScreenshot: page-comment-marked
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn:
-          text: "Invites sent in the staging workspace.*"
-          point: "50%,80%"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "Invites sent in the staging workspace.*"
-          point: "50%,80%"
+- tapOn:
+    text: "Invites sent in the staging workspace.*"
+    point: "50%,80%"
 - waitForAnimationToEnd
 - assertNotVisible: "Reply"
 - takeScreenshot: page-comment-elsewhere
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn:
-          text: "Invites sent in the staging workspace.*"
-          point: "4%,25%"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "Invites sent in the staging workspace.*"
-          point: "4%,25%"
+- tapOn:
+    text: "Invites sent in the staging workspace.*"
+    point: "4%,25%"
 - assertVisible: "Is seven days the right window?"
 - assertVisible: "Resolve"
 - waitForAnimationToEnd

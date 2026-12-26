@@ -27,6 +27,7 @@ import {
 import { waitUntil } from "@vercel/functions";
 import { type Context, Effect, Layer, ManagedRuntime } from "effect";
 import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
+import { agentSetupRecordsLayer } from "./workflows/agent-setups.js";
 import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 import { hostSeedBuildsLayer } from "./workflows/seed-builds.js";
 
@@ -67,7 +68,12 @@ let standing: ManagedRuntime.ManagedRuntime<WebServices, WebLayerError> | undefi
 const driveBuildsLayer =
   process.env.VERCEL_DEPLOYMENT_ID === undefined
     ? Layer.empty
-    : Layer.mergeAll(workspaceDriveBuildsLayer, agentRepositoryCopiesLayer, hostSeedBuildsLayer);
+    : Layer.mergeAll(
+        workspaceDriveBuildsLayer,
+        agentRepositoryCopiesLayer,
+        agentSetupRecordsLayer,
+        hostSeedBuildsLayer,
+      );
 
 function webLayer(): Layer.Layer<WebServices, WebLayerError> {
   return webServices.pipe(

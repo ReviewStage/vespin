@@ -35,6 +35,7 @@ import {
   MESSAGES_PAGE,
   MESSAGES_PINNED,
   MESSAGES_READ,
+  MESSAGES_REPLIES,
   THREAD_KEY,
   type ThreadKeyKind,
 } from "@repo/features/messages-live";
@@ -72,7 +73,7 @@ import {
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
-import { PINNED, SHOWN_IN_THREAD } from "../thread-shown.js";
+import { inThreads, PINNED, shownInThread } from "../thread-shown.js";
 import { managerChatTopics } from "./manager-chat.js";
 
 const SEQ = /^\d{1,15}$/u;
@@ -111,13 +112,11 @@ function homeOf({ kind, id, reached }: ReachedKey): SQL {
 
 const PINNED_MESSAGE = alias(inboxMessage, "pinned_message");
 
-const THREAD_OF_MESSAGE = sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`;
-
 const THREAD_OF_PINNED = sql`coalesce(${PINNED_MESSAGE.threadRoot}, ${PINNED_MESSAGE.chatId})`;
 
 function pinnedRootsOf(agentId: string, narrowed?: SQL) {
   return queryBuilder
-    .select({ root: THREAD_OF_PINNED })
+    .select({ agentId: managerChatPin.agentId, root: THREAD_OF_PINNED })
     .from(managerChatPin)
     .innerJoin(
       PINNED_MESSAGE,
@@ -127,15 +126,15 @@ function pinnedRootsOf(agentId: string, narrowed?: SQL) {
       ),
     )
     .where(and(eq(managerChatPin.agentId, agentId), narrowed))
-    .groupBy(THREAD_OF_PINNED)
+    .groupBy(managerChatPin.agentId, THREAD_OF_PINNED)
     .orderBy(desc(sql`max(${managerChatPin.pinnedAt})`))
     .limit(MESSAGES_PINNED);
 }
 
 function shownPinned(agentId: string, narrowed?: SQL): SQL | undefined {
   return and(
-    inArray(THREAD_OF_MESSAGE, pinnedRootsOf(agentId, narrowed)),
-    or(PINNED, SHOWN_IN_THREAD),
+    inThreads(sql`${pinnedRootsOf(agentId, narrowed)}`),
+    or(PINNED, shownInThread(sql`${agentId}`)),
   );
 }
 
@@ -372,13 +371,33 @@ function askedOf(key: ReachedKey, chosen: SQL): SQL {
   );
 }
 
-function partsOf(key: ReachedKey, where: SQL) {
+function repliesOf(key: ReachedKey, where: SQL): SQL {
+  if (key.kind !== THREAD_KEY.CHAT || key.root !== "" || key.before !== "") return sql`false`;
+
+  const roots = queryBuilder
+    .select({ chatId: inboxMessage.chatId })
+    .from(inboxMessage)
+    .where(and(where, isNull(inboxMessage.threadRoot)));
+
+  const newest = queryBuilder
+    .select({ id: inboxMessage.id })
+    .from(inboxMessage)
+    .where(and(homeOf(key), inArray(inboxMessage.threadRoot, roots)))
+    .orderBy(desc(inboxMessage.seq))
+    .limit(MESSAGES_REPLIES + 1);
+
+  return sql`(${homeOf(key)} and ${inArray(inboxMessage.id, newest)})`;
+}
+
+function partsOf(key: ReachedKey, where: SQL, first = true) {
   const asked = askedOf(key, where);
+  const replies = first ? repliesOf(key, where) : sql`false`;
 
   return {
     messages: messagesStatement(key.userId, where),
     asks: messagesStatement(key.userId, asked, ASKED_ITEM),
-    files: filesStatement(or(where, asked) ?? where),
+    replies: messagesStatement(key.userId, replies),
+    files: filesStatement(or(where, asked, replies) ?? where),
   };
 }
 
@@ -546,6 +565,7 @@ function deltaOf(key: ReachedKey, moved: SyncMoved) {
   return {
     messages: messagesStatement(key.userId, messages),
     asks: messagesStatement(key.userId, asks, ASKED_ITEM),
+    replies: messagesStatement(key.userId, sql`false`),
     files: filesStatement(
       or(home, asked) ?? home,
       or(files, inArray(attachment.inboxMessageId, movedIdsOf(or(messages, asks) ?? messages))),
@@ -640,7 +660,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
       statements: (params, { keys, first }, reached) => {
         const key = { ...keyOf(params), reached };
 
-        return partsOf(key, pageOf(key, keys, first));
+        return partsOf(key, pageOf(key, keys, first), first);
       },
     },
   },

@@ -112,7 +112,7 @@ function FromOwnMessage({
       />
     );
 
-  const chip = drawnLinkChip(href, words, drawn, doors, from.threadRoot);
+  const chip = drawnLinkChip(href, words, drawn, doors);
 
   if (chip === undefined) return null;
 

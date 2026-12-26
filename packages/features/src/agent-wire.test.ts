@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { Schema } from "effect";
-import { expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -11,11 +11,16 @@ import {
   type AgentTranscriptMessage,
   agentAttachmentsSchema,
   agentMessagesAnswerSchema,
+  agentPageAnswerSchema,
+  agentPullRequestAnswerSchema,
   applyMessagesPage,
   attachmentUploadRequestSchema,
   base64Bytes,
+  listedAgentSchema,
   messageAttachmentsSchema,
 } from "./agent-wire.js";
+import { TASK_LIST_READ } from "./task-list-live.js";
+import { taskSummarySchema } from "./task-wire.js";
 
 function message(id: string, text: string): AgentTranscriptMessage {
   return { id, role: MESSAGE_ROLE.ASSISTANT, parts: [{ type: "text", text }] };
@@ -194,4 +199,137 @@ test("uploaded images obey the per-image byte cap and allow up to ten images pas
       },
     ])._tag,
   ).toBe("None");
+});
+
+describe("a primary repository on its way off the wire", () => {
+  const AGENT_ID = "3f1d2c4b-5a6e-4f70-8a91-b2c3d4e5f607";
+  const REPOSITORY = "acme/relay";
+  const REPOSITORIES = [{ repository: REPOSITORY, baseBranch: "main", headBranch: "invites" }];
+
+  const agent = {
+    id: AGENT_ID,
+    taskId: null,
+    model: "anthropic/claude-opus-5.6",
+    effort: "high",
+    title: null,
+    createdAt: 1,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
+    brief: "prompt",
+    workspaceId: "workspace",
+  };
+
+  const task = {
+    id: AGENT_ID,
+    workspaceId: "workspace",
+    name: "Invites",
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  const { agents, tasks } = TASK_LIST_READ.parts;
+
+  const agentRow = {
+    ...agent,
+    contextWindow: null,
+    starterId: "user",
+    starterName: null,
+    automationId: null,
+    automationName: null,
+    archivedAt: null,
+    archivedBy: null,
+    archiverName: null,
+    disabledServers: null,
+    published: null,
+    startedFrom: null,
+    pinnedAt: null,
+    pinPosition: null,
+    turnStatus: null,
+    cancelRequested: null,
+    queuedAt: null,
+    startedAt: null,
+    settledAt: null,
+    turnSessionEnded: null,
+    awaitingLineAt: null,
+    waitsUntil: null,
+  };
+
+  const taskRow = {
+    ...task,
+    ownerId: "user",
+    ownerName: null,
+    assigneeId: null,
+    assigneeName: null,
+    pinnedAt: null,
+    pinPosition: null,
+    status: "todo",
+    priority: "none",
+  };
+
+  const required = { repository: Schema.NullOr(Schema.String) };
+  const page = agentPageAnswerSchema.fields.agent;
+
+  it.each([
+    {
+      answer: "an agent page",
+      schema: page,
+      released: Schema.Struct({
+        ...page.fields,
+        ...required,
+        repositories: Schema.optionalKey(Schema.Array(Schema.String)),
+      }),
+      sent: { ...agent, automationId: null },
+      lists: { repositories: [REPOSITORY], repositoryBranches: REPOSITORIES },
+    },
+    {
+      answer: "a listed agent",
+      schema: listedAgentSchema,
+      released: Schema.Struct({ ...listedAgentSchema.fields, ...required }),
+      sent: agent,
+      lists: { repositories: REPOSITORIES },
+    },
+    {
+      answer: "a pull request answer",
+      schema: agentPullRequestAnswerSchema,
+      released: Schema.Struct({ ...agentPullRequestAnswerSchema.fields, ...required }),
+      sent: { branch: null, pullRequest: null },
+      lists: {},
+    },
+    {
+      answer: "a task summary",
+      schema: taskSummarySchema,
+      released: Schema.Struct({ ...taskSummarySchema.fields, ...required }),
+      sent: task,
+      lists: {},
+    },
+    {
+      answer: "a live agent row",
+      schema: agents.row,
+      released: Schema.Struct({ ...agents.row.fields, ...required }),
+      sent: agentRow,
+      lists: { repositories: REPOSITORIES },
+    },
+    {
+      answer: "a live task row",
+      schema: tasks.row,
+      released: Schema.Struct({ ...tasks.row.fields, ...required }),
+      sent: taskRow,
+      lists: {},
+    },
+  ])("$answer reads without one, and as sent today still reads in a released client", (each) => {
+    const { schema, released, sent, lists } = each;
+    const read = Schema.decodeUnknownSync<Schema.Codec<unknown, unknown>>(schema);
+    const today = { ...sent, repository: REPOSITORY, ...lists };
+
+    expect(read(sent)).toMatchObject({ repository: null });
+    expect(read(today)).toMatchObject({ repository: REPOSITORY, ...lists });
+    expect(Schema.decodeUnknownSync<Schema.Codec<unknown, unknown>>(released)(today)).toMatchObject(
+      {
+        repository: REPOSITORY,
+      },
+    );
+    expect(() =>
+      Schema.decodeUnknownSync<Schema.Codec<unknown, unknown>>(released)(sent),
+    ).toThrow();
+  });
 });

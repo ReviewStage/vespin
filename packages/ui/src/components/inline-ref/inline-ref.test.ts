@@ -6,12 +6,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { INLINE_REF_LOOK, INLINE_REF_NAME, InlineRef, type InlineRefName } from "./inline-ref.js";
 import { INLINE_REF_FIT, InlineRefFitScope } from "./inline-ref-fit.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
 
 afterEach(() => {

@@ -13,6 +13,7 @@ const FAILURE_WORDS: Record<SlackManagerAppFailure, string> = {
   [SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED]:
     "Slack refused your configuration tokens. Paste new ones, then try again.",
   [SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED]: "Slack turned down this Manager's app.",
+  [SLACK_MANAGER_APP_FAILURE.NAME_REFUSED]: "Slack doesn't allow this name. Try another.",
   [SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED]: "Slack didn't answer. Try again.",
 };
 
@@ -59,12 +60,8 @@ export function slackHandleClashWords(channel: string): string {
 
 export function slackManagerAppRefusalWords(refused: {
   readonly failure?: SlackManagerAppFailure;
-  readonly detail?: string;
 }): string | undefined {
-  if (refused.failure === undefined) return undefined;
-  const words = FAILURE_WORDS[refused.failure];
-
-  return refused.detail === undefined ? words : `${words} Slack said: ${refused.detail}`;
+  return refused.failure === undefined ? undefined : FAILURE_WORDS[refused.failure];
 }
 
 export function slackManagerAppRenameRefusal(answer: SlackManagerAppRenamed): string | undefined {

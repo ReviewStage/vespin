@@ -6,12 +6,6 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
 import { AttachmentViewer } from "./attachment-viewer.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const FILES = ["one.zip", "two.zip"].map((name) => ({
   name,
   mediaType: "application/zip",

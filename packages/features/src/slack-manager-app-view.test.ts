@@ -19,10 +19,9 @@ test("a rename is refused in the words its answer calls for, and a taken one in 
   expect(
     slackManagerAppRenameRefusal({
       handle: null,
-      failure: SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED,
-      detail: "invalid_manifest",
+      failure: SLACK_MANAGER_APP_FAILURE.NAME_REFUSED,
     }),
-  ).toBe("Slack turned down this Manager's app. Slack said: invalid_manifest");
+  ).toBe("Slack doesn't allow this name. Try another.");
 
   expect(
     slackManagerAppRenameRefusal({

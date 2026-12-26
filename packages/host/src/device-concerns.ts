@@ -1,9 +1,7 @@
 import type { HostedDeviceAgentClient, HostedMachineCommandClient } from "@repo/features";
-import type { DeviceArch, DeviceMachine, DevicePlatform } from "@repo/features/device-agent-wire";
 import type {
   MachineCommandMode,
   MachineDeviceSettings,
-  MachineUsage,
 } from "@repo/features/machine-command-wire";
 import type { KeepAwake } from "@repo/settings";
 import { Context, type Effect, type Option, type Path, type Scope, type Stream } from "effect";
@@ -18,7 +16,7 @@ import type {
   MACHINE_COMMAND_ACTS,
   MACHINE_COMMAND_FOLLOWS,
 } from "./contract/index.js";
-import type { Environment, Reporter, ThisMacHost } from "./effect/seams.js";
+import type { Environment, Reporter, ThisMacHost, ThisMacHostSeam } from "./effect/seams.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import type { HostActTable } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -42,19 +40,9 @@ export type MachineCommandClient = Pick<
   | "answerAsk"
 >;
 
-export interface MachineCommandsDevice extends ThisMachineDevice {
-  readonly machine: Effect.Effect<
-    {
-      readonly name: string;
-      readonly platform: DevicePlatform;
-      readonly arch: DeviceArch;
-    } & DeviceMachine
-  >;
-  readonly usage: Effect.Effect<
-    MachineUsage | undefined,
-    never,
-    ChildProcessSpawner.ChildProcessSpawner
-  >;
+export interface MachineCommandsDevice
+  extends ThisMachineDevice,
+    Pick<ThisMacHostSeam, "machine" | "usage"> {
   readonly settings: Effect.Effect<MachineDeviceSettings>;
   readonly applySettings: (settings: MachineDeviceSettings) => Effect.Effect<boolean>;
 }

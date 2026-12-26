@@ -1,26 +1,30 @@
-import { emojiGroups } from "@repo/features/emoji-model";
 import {
   CHOICE_BAR_LOOK,
   ChoiceBar,
   IconPicker,
+  IconPickerCategories,
+  type IconPickerCategory,
   IconPickerChoice,
   type IconPickerColor,
   IconPickerColors,
-  IconPickerEmoji,
-  IconPickerEmojiChoice,
   IconPickerGroup,
+  NOTE_LINE_LOOK,
+  NoteLine,
+  useIconPickerFrame,
 } from "@repo/ui";
 import {
   BookmarkIcon,
   BugIcon,
   FlagIcon,
+  GLYPH,
   HeartIcon,
   type LucideIcon,
   RocketIcon,
   StarIcon,
   ZapIcon,
 } from "@repo/ui/icons";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -59,29 +63,31 @@ const COLORS: readonly IconPickerColor<Ink>[] = [
   { value: INKS.PURPLE, label: "Purple" },
 ];
 
-const EMOJI = emojiGroups([
+interface EmojiGroup extends IconPickerCategory {
+  readonly emojis: readonly { readonly emoji: string; readonly name: string }[];
+}
+
+const EMOJI: readonly EmojiGroup[] = [
   {
-    name: "Smileys & Emotion",
+    name: "Smileys",
+    glyph: GLYPH.EMOJI_SMILEYS_PEOPLE,
     emojis: [
-      { emoji: "😀", name: "grinning face", version: 1, keywords: ["happy"], shortcodes: [] },
-      {
-        emoji: "😎",
-        name: "smiling face with sunglasses",
-        version: 1,
-        keywords: ["cool"],
-        shortcodes: [],
-      },
-      { emoji: "🤔", name: "thinking face", version: 1, keywords: ["hmm"], shortcodes: [] },
+      { emoji: "😀", name: "Grinning face" },
+      { emoji: "😎", name: "Smiling face with sunglasses" },
+      { emoji: "🤔", name: "Thinking face" },
     ],
   },
   {
-    name: "Travel & Places",
+    name: "Travel",
+    glyph: GLYPH.EMOJI_TRAVEL,
     emojis: [
-      { emoji: "🚀", name: "rocket", version: 0.6, keywords: ["launch"], shortcodes: ["rocket"] },
-      { emoji: "🛻", name: "pickup truck", version: 13, keywords: ["truck"], shortcodes: [] },
+      { emoji: "🚀", name: "Rocket" },
+      { emoji: "🛻", name: "Pickup truck" },
     ],
   },
-]);
+];
+
+const ALL_EMOJI = EMOJI.flatMap((group) => group.emojis);
 
 const RECENT_EMOJI = "🚀";
 
@@ -91,6 +97,49 @@ const TAB = {
 } as const;
 
 type Tab = (typeof TAB)[keyof typeof TAB];
+
+function EmojiGroups({
+  chosen,
+  onEmoji,
+}: {
+  chosen: string | undefined;
+  onEmoji: (emoji: string) => void;
+}): React.JSX.Element {
+  const boxes = useRef<(HTMLElement | null)[]>([]);
+  const { band, scroller } = useIconPickerFrame();
+  const stop = ALL_EMOJI.find((one) => one.emoji === chosen) ?? ALL_EMOJI[0];
+
+  return (
+    <>
+      {band === null || scroller === null
+        ? null
+        : createPortal(
+            <IconPickerCategories categories={EMOJI} groups={boxes} scroller={scroller} />,
+            band,
+          )}
+      {EMOJI.map((group, at) => (
+        <IconPickerGroup
+          key={group.name}
+          name={group.name}
+          ref={(box) => {
+            boxes.current[at] = box;
+          }}
+        >
+          {group.emojis.map((one) => (
+            <IconPickerChoice
+              key={one.emoji}
+              label={one.name}
+              pressed={one.emoji === chosen}
+              stop={one === stop}
+              face={<span className="font-emoji">{one.emoji}</span>}
+              onPress={() => onEmoji(one.emoji)}
+            />
+          ))}
+        </IconPickerGroup>
+      ))}
+    </>
+  );
+}
 
 type Chosen = { glyph: string; ink: Ink } | { emoji: string };
 
@@ -104,6 +153,7 @@ function IconPickers(): React.JSX.Element {
   const chosenEmoji = "emoji" in chosen ? chosen.emoji : undefined;
   const all = GROUPS.flatMap((group) => group.glyphs);
   const found = all.filter((glyph) => glyph.label.toLowerCase().includes(words));
+  const foundEmoji = ALL_EMOJI.filter((one) => one.name.toLowerCase().includes(words));
 
   const stopAt =
     chosenEmoji === RECENT_EMOJI
@@ -167,14 +217,16 @@ function IconPickers(): React.JSX.Element {
         }
         legend={tab === TAB.ICONS ? "Icons" : "Emoji"}
       >
-        {words === "" && tab === TAB.ICONS ? (
+        {words === "" && tab === TAB.EMOJI ? (
+          <EmojiGroups chosen={chosenEmoji} onEmoji={(emoji) => setChosen({ emoji })} />
+        ) : words === "" ? (
           <>
             <IconPickerGroup name="Recent">
-              <IconPickerEmojiChoice
-                emoji={RECENT_EMOJI}
+              <IconPickerChoice
                 label={RECENT_EMOJI}
                 pressed={chosenEmoji === RECENT_EMOJI}
                 stop={stopAt === RECENT_EMOJI}
+                face={<span className="font-emoji">{RECENT_EMOJI}</span>}
                 onPress={() => setChosen({ emoji: RECENT_EMOJI })}
               />
               <IconPickerChoice
@@ -192,25 +244,30 @@ function IconPickers(): React.JSX.Element {
             ))}
           </>
         ) : (
-          <IconPickerEmoji
-            groups={EMOJI}
-            failed={false}
-            query={query}
-            chosen={chosenEmoji}
-            onEmoji={(emoji) => setChosen({ emoji })}
-            beside={{
-              found:
-                found.length === 0
-                  ? undefined
-                  : (stop) => (
-                      <IconPickerGroup name="Icons">
-                        {found.map((glyph, at) => cell(glyph, stop && at === 0))}
-                      </IconPickerGroup>
-                    ),
-              unloaded: undefined,
-              noMatch: "No icons or emoji match.",
-            }}
-          />
+          <>
+            {found.length === 0 ? null : (
+              <IconPickerGroup name="Icons">
+                {found.map((glyph, at) => cell(glyph, at === 0))}
+              </IconPickerGroup>
+            )}
+            {foundEmoji.length === 0 ? null : (
+              <IconPickerGroup name="Emoji">
+                {foundEmoji.map((one, at) => (
+                  <IconPickerChoice
+                    key={one.emoji}
+                    label={one.name}
+                    pressed={one.emoji === chosenEmoji}
+                    stop={found.length === 0 && at === 0}
+                    face={<span className="font-emoji">{one.emoji}</span>}
+                    onPress={() => setChosen({ emoji: one.emoji })}
+                  />
+                ))}
+              </IconPickerGroup>
+            )}
+            {found.length === 0 && foundEmoji.length === 0 ? (
+              <NoteLine look={NOTE_LINE_LOOK.LIST}>No icons or emoji match.</NoteLine>
+            ) : null}
+          </>
         )}
       </IconPicker>
     </CatalogSection>

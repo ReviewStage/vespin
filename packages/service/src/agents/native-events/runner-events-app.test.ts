@@ -999,7 +999,11 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     WEEK: Date.UTC(2026, 11, 14, 8),
     OTHER: Date.UTC(2026, 11, 10, 1),
     GUESSED: 10 * 60 * 1000,
+    STATED: (2 * 60 * 60 + 3 * 60 + 14) * 1000,
   } as const;
+
+  const GEMINI_EXHAUSTED =
+    "⚠ Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED";
 
   it.effect.each([
     {
@@ -1009,6 +1013,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 40, windowMins: 10_080, model: "Gemini", resetsAt: GEMINI_RESET.WEEK },
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
+      detail: GEMINI_EXHAUSTED,
       resetsAt: GEMINI_RESET.FIVE_HOUR,
       turn: [TURN_STATUS.PAUSED, GEMINI_RESET.FIVE_HOUR, null],
     },
@@ -1018,18 +1023,28 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 60, windowMins: 300, model: "Gemini", resetsAt: GEMINI_RESET.FIVE_HOUR },
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
+      detail: GEMINI_EXHAUSTED,
       resetsAt: GEMINI_RESET.GUESSED,
       turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
     {
       said: "its guess where the spent Gemini window's reset has passed",
       windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: 0 }],
+      detail: GEMINI_EXHAUSTED,
       resetsAt: GEMINI_RESET.GUESSED,
+      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
+    },
+    {
+      said: "the reset its individual quota's refusal states",
+      windows: [],
+      detail:
+        "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h3m14s.",
+      resetsAt: GEMINI_RESET.STATED,
       turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
   ])(
     "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset agy read, and agy's read replaces the plan's bars",
-    ({ windows, resetsAt, turn }) =>
+    ({ windows, detail, resetsAt, turn }) =>
       Effect.gen(function* () {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
@@ -1067,8 +1082,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
               {
                 type: RUNNER_EVENT.END,
                 reason: RUNNER_END.FAILED,
-                detail:
-                  "⚠ Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED",
+                detail,
               },
             ] satisfies readonly WireValue[]
           ).map(
@@ -1115,13 +1129,13 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
   it.effect.each([
     {
-      said: "refuses it fails the turn saying so and marks the key invalid",
+      said: "refuses it fails the turn saying so and leaves the key unverified",
       ending: {
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.FAILED,
         detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
       },
-      status: PROVIDER_KEY_STATUS.INVALID,
+      status: PROVIDER_KEY_STATUS.UNVERIFIED,
       failed: true,
     },
     {
@@ -1293,7 +1307,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     {
       said: "refused",
       detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
-      status: PROVIDER_KEY_STATUS.INVALID,
+      status: PROVIDER_KEY_STATUS.UNVERIFIED,
     },
     {
       said: "on Cursor's free plan",
@@ -1301,7 +1315,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       status: PROVIDER_KEY_STATUS.INELIGIBLE,
     },
   ])(
-    "a Cursor API key $said before the launch accepts its line fails as a model error, marks the key $status, and opens no issue",
+    "a Cursor API key $said before the launch accepts its line fails as a model error, leaves the key $status, and opens no issue",
     ({ detail, status }) =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
@@ -1377,12 +1391,17 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
-    "a runner launched before an API key is replaced cannot mark the replacement key invalid when its turn opens after the replacement",
+    "a runner launched before an API key is replaced cannot mark the replacement key out of credit when its turn opens after the replacement, and a later turn finished on the key verifies it",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
         yield* TestClock.setTime(1_000);
-        const agent = yield* agentOn(HARNESS.CLAUDE_CODE, ["Run the probe.", "Try again."]);
+
+        const agent = yield* agentOn(HARNESS.CLAUDE_CODE, [
+          "Run the probe.",
+          "Try again.",
+          "Once more.",
+        ]);
 
         const key = yield* saveProviderKey({
           userId: agent.userId,
@@ -1418,7 +1437,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           placement: { subscriptionId: key },
         });
 
-        const refused401 = (lineId: string, from: number): readonly RunnerEvent[] =>
+        const outOfCredit = (lineId: string, from: number): readonly RunnerEvent[] =>
           (
             [
               { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
@@ -1426,17 +1445,19 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
                 type: "assistant",
                 message: {
                   id: "msg_refused",
-                  content: [{ type: "text", text: "API Error: 401 invalid x-api-key" }],
+                  content: [
+                    { type: "text", text: "API Error: 400 Your credit balance is too low" },
+                  ],
                 },
-                error: "authentication_failed",
-                api_error_status: 401,
+                error: "billing_error",
+                api_error_status: 400,
               },
               {
                 type: "result",
                 subtype: "success",
                 is_error: true,
-                api_error_status: 401,
-                result: "API Error: 401 invalid x-api-key",
+                api_error_status: 400,
+                result: "API Error: 400 Your credit balance is too low",
               },
               { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
             ] satisfies readonly WireValue[]
@@ -1446,7 +1467,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           );
 
         yield* TestClock.setTime(3_000);
-        yield* post(agent.bearer, refused401(agent.lineId, 0));
+        yield* post(agent.bearer, outOfCredit(agent.lineId, 0));
 
         const afterStale = yield* listProviderKeyRows(
           agent.userId,
@@ -1463,7 +1484,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(relaunched));
 
         yield* TestClock.setTime(5_000);
-        yield* post(relaunched, refused401(agent.lineIds[1] ?? "", 4), RECORDED_LAUNCH + 1);
+        yield* post(relaunched, outOfCredit(agent.lineIds[1] ?? "", 4), RECORDED_LAUNCH + 1);
 
         const afterFresh = yield* listProviderKeyRows(
           agent.userId,
@@ -1472,7 +1493,33 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         );
 
         expect(afterFresh.map((row) => [row.sealedKey, row.status])).toEqual([
-          ["sealed-new-key", PROVIDER_KEY_STATUS.INVALID],
+          ["sealed-new-key", PROVIDER_KEY_STATUS.QUOTA_EXCEEDED],
+        ]);
+
+        yield* TestClock.setTime(6_000);
+        yield* post(
+          relaunched,
+          (
+            [
+              { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineIds[2] ?? "" },
+              { type: "result", subtype: "success", is_error: false },
+              { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: each message above is one Claude Code or the runner emits, written in its JSON shape.
+            (message, index) => ({ sequence: 8 + index, message }) as RunnerEvent,
+          ),
+          RECORDED_LAUNCH + 1,
+        );
+
+        const afterFinished = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
+
+        expect(afterFinished.map((row) => [row.sealedKey, row.status])).toEqual([
+          ["sealed-new-key", PROVIDER_KEY_STATUS.VERIFIED],
         ]);
       }),
   );
@@ -1571,7 +1618,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
-    "a Gemini runner launched before a plan is reconnected cannot overwrite the reconnected plan's usage windows",
+    "a Gemini runner launched before a plan is reconnected cannot overwrite the reconnected plan's usage windows or offered models",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -1623,6 +1670,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
                 windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini" }],
                 failed: false,
               },
+              { type: GEMINI_EVENT.MODELS, models: ["gemini-4-hydrogen"] },
             ] satisfies readonly WireValue[]
           ).map(
             // SAFETY: each message above is one the Gemini runner emits, written in its JSON shape.
@@ -1636,8 +1684,8 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           PROVIDER_KEY_KIND.GEMINI_PLAN,
         );
 
-        expect(rows.map((row) => [row.sealedKey, row.usageWindows])).toEqual([
-          ["sealed-new-plan", null],
+        expect(rows.map((row) => [row.sealedKey, row.usageWindows, row.offeredModels])).toEqual([
+          ["sealed-new-plan", null, null],
         ]);
       }),
   );
@@ -1739,7 +1787,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       issues: 1,
     },
   ])(
-    "a launch agy $said a Gemini plan before it takes its line reads as $word and leaves the plan's status alone",
+    "a launch agy $said a Gemini plan before it takes its line reads as $word, keeps the models agy listed, and leaves the plan's status alone",
     ({ detail, failure, word, issues }) =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
@@ -1766,13 +1814,18 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
 
-        yield* post(agent.bearer, [
-          // SAFETY: the message is one the Gemini runner emits, written in its JSON shape.
-          {
-            sequence: 0,
-            message: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
-          } as RunnerEvent,
-        ]);
+        const offered = ["gemini-3.1-pro", "gemini-3-flash"];
+
+        yield* post(
+          agent.bearer,
+          [
+            { type: GEMINI_EVENT.MODELS, models: offered },
+            { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
+          ].map(
+            // SAFETY: each message is one the Gemini runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
 
         const db = yield* Database;
 
@@ -1796,7 +1849,9 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         ]);
         expect(written.map(agentFailureOf)).toEqual([word]);
         expect(written[0]?.failureDetail).toContain(detail);
-        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.UNVERIFIED]);
+        expect(rows.map((row) => [row.status, row.offeredModels])).toEqual([
+          [PROVIDER_KEY_STATUS.UNVERIFIED, offered],
+        ]);
         expect(reported).toHaveLength(issues);
       }),
   );

@@ -1,11 +1,12 @@
 import {
   INTEGRATION_CALL_FAILURE,
   type IntegrationToolsView,
+  integrationServerOf,
 } from "@repo/features/integration-view";
 import { useQueries } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { useCurrentWorkspaceId } from "./current-workspace.js";
-import { integrationServerOf, integrationToolsQuery, retryLiveRead } from "./live-reads.js";
+import { integrationToolsQuery, retryLiveRead } from "./live-reads.js";
 
 export type IntegrationToolsReads = Readonly<Record<string, IntegrationToolsView>>;
 

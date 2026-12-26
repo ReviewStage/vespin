@@ -92,11 +92,10 @@ import { readMentioned } from "../mentioned-reads.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
   type AgentSessions,
+  PLAN_REFUSAL,
   RUNTIME_REFUSAL,
   SESSION_SEND_OUTCOME,
-  SESSION_TURN,
   type SessionMessage,
-  type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
@@ -127,6 +126,7 @@ export interface SteerLine {
   readonly chat?: SteerChat | undefined;
   readonly handedFor?: string | undefined;
   readonly pressedBy?: string | undefined;
+  readonly waitsOutLimit?: true | undefined;
 }
 
 export interface SteerChat {
@@ -315,7 +315,7 @@ const admittedRuntime = /* @__PURE__ */ Effect.fnUntraced(function* (
     agentId: agent.id,
     userId,
     workspaceId: agent.organizationId,
-    repository: agent.repository,
+    repository: agent.homeRepository,
     harness: runtime,
   });
 
@@ -333,11 +333,18 @@ interface HandOverOutcome {
   refused: HostedRefusal | undefined;
   kept: LineRefused | undefined;
   waitsOnDevice: boolean;
+  waitsForReset: boolean;
   ended: boolean;
 }
 
 function nothingHandedOver(): HandOverOutcome {
-  return { refused: undefined, kept: undefined, waitsOnDevice: false, ended: false };
+  return {
+    refused: undefined,
+    kept: undefined,
+    waitsOnDevice: false,
+    waitsForReset: false,
+    ended: false,
+  };
 }
 
 function handOverFailed(
@@ -347,14 +354,16 @@ function handOverFailed(
   outcome.refused = failedCallRefusal(failed);
   outcome.kept = refusedLineEnd(failed);
   outcome.waitsOnDevice = failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY;
+  outcome.waitsForReset =
+    failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED && failed.planResetsAt !== undefined;
 
   return false;
 }
 
 const handedToHarness = (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   sessionId: string | undefined,
-  message: SessionMessage<TypedTurn>,
+  message: SessionMessage,
   outcome: HandOverOutcome,
 ) =>
   Effect.gen(function* () {
@@ -449,6 +458,7 @@ function queuedLineOf(line: SteerLine) {
       ...(line.serverWords === undefined ? undefined : { serverWords: line.serverWords }),
       ...(line.mentionWords === undefined ? undefined : { mentionWords: line.mentionWords }),
       ...(line.adopts === undefined ? undefined : { adopts: line.adopts }),
+      ...(line.waitsOutLimit === undefined ? undefined : { waitsOutLimit: line.waitsOutLimit }),
       ...(line.chat === undefined ? undefined : { chat: line.chat }),
     },
   };
@@ -461,7 +471,7 @@ function queuedAnswer(outcome: QueueOutcome) {
 }
 
 export const steerAgent = (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
@@ -473,7 +483,7 @@ export const steerAgent = (
   );
 
 export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(function* (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
@@ -631,7 +641,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const message = {
     conversationId: agent.conversationId,
-    turn: SESSION_TURN.TYPED,
     ...(line.metadata?.channel === MESSAGE_CHANNEL.VOICE ? { spoken: true } : undefined),
     message: turnContent(line.text, attachments, mentioned, heading),
     lineId: sentLineId(line.clientKey),
@@ -654,7 +663,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
       ? []
       : mentionedServers(
           line.serverWords ?? line.text,
-          task === undefined ? agent.repository : (task.repository ?? null),
+          task === undefined ? agent.homeRepository : (task.repository ?? null),
         );
 
   const dispatch = dispatchMentioningServers(userId, agent.id, servers, handOver).pipe(
@@ -669,6 +678,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     Effect.map(
       (taken): LineDispatched =>
         taken ||
+        (line.waitsOutLimit === true && outcome.waitsForReset) ||
         (outcome.waitsOnDevice && LINE_WAITS_ON_DEVICE) ||
         (keepsRefused ? (outcome.kept ?? false) : false),
     ),
@@ -768,9 +778,8 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
 
     const heading = headingOf(label, yield* chatHeaderOfLine(agent, line));
 
-    const message: SessionMessage<TypedTurn> = {
+    const message: SessionMessage = {
       conversationId: target.conversationId,
-      turn: SESSION_TURN.TYPED,
       ...(line.metadata !== null &&
       "channel" in line.metadata &&
       line.metadata.channel === MESSAGE_CHANNEL.VOICE
@@ -781,6 +790,32 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
     };
 
     return message;
+  });
+
+const refusedTurnSettled = (
+  writer: StoreWriter,
+  turn: { readonly conversationId: string; readonly turnId: string },
+  refused: LineRefused["refused"] | undefined,
+) =>
+  Effect.gen(function* () {
+    const failureDetail = refused?.failureDetail ?? REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE;
+
+    const failure =
+      refused === undefined
+        ? TURN_FAILURE.SANDBOX
+        : refused.failure === TURN_FAILURE.PLAN_LIMIT
+          ? TURN_FAILURE.PLAN_LIMIT
+          : TURN_FAILURE.MODEL;
+
+    yield* Effect.logWarning(`a waiting turn was refused: ${failureDetail}`);
+    yield* settleRunnerLostTurns(
+      writer,
+      turn.conversationId,
+      yield* Clock.currentTimeMillis,
+      failureDetail,
+      new Set([turn.turnId]),
+      failure,
+    );
   });
 
 export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function* (
@@ -818,6 +853,16 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   const sessions = yield* reached.value;
   const sent = yield* sessions.retry(sessionId, message, replayed);
 
+  if (
+    sent.outcome === SESSION_SEND_OUTCOME.FAILED &&
+    (sent.planRefusal !== undefined || sent.keyRefusal !== undefined)
+  ) {
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* refusedTurnSettled(writer, turn, refusedLineEnd(sent)?.refused);
+
+    return false;
+  }
+
   if (sent.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return false;
 
   for (const each of rest) {
@@ -853,32 +898,6 @@ export const handWaitedTurnsOn = (released: readonly WaitedTurn[]) =>
     { discard: true },
   );
 
-const refusedOnReturn = (
-  writer: StoreWriter,
-  turn: AwaitingRunner,
-  refused: LineRefused["refused"] | undefined,
-) =>
-  Effect.gen(function* () {
-    const failureDetail = refused?.failureDetail ?? REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE;
-
-    const failure =
-      refused === undefined
-        ? TURN_FAILURE.SANDBOX
-        : refused.failure === TURN_FAILURE.PLAN_LIMIT
-          ? TURN_FAILURE.PLAN_LIMIT
-          : TURN_FAILURE.MODEL;
-
-    yield* Effect.logWarning(`a returned device's waiting turn was refused: ${failureDetail}`);
-    yield* settleRunnerLostTurns(
-      writer,
-      turn.conversationId,
-      yield* Clock.currentTimeMillis,
-      failureDetail,
-      new Set([turn.turnId]),
-      failure,
-    );
-  });
-
 const waitingLinesHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
   sessionsFor: QueueSessions,
   turn: AwaitingRunner,
@@ -911,7 +930,7 @@ const waitingLinesHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
 
     if (index === 0) {
-      yield* refusedOnReturn(writer, turn, outcome.kept?.refused);
+      yield* refusedTurnSettled(writer, turn, outcome.kept?.refused);
 
       return false;
     }
@@ -944,7 +963,7 @@ export const handDeviceTurnsOn = (sessionsFor: QueueSessions, turns: readonly Aw
   );
 
 export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(function* (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
@@ -1004,7 +1023,7 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
 });
 
 const resentOnRepeat = (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
@@ -1022,7 +1041,7 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
   line: Omit<SteerLine, "sender">,
   retry = false,
 ) {
-  const agentSessions = yield* routedSessions<TypedTurn>(userId);
+  const agentSessions = yield* routedSessions(userId);
 
   if (
     retry &&

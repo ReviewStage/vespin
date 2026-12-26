@@ -7,12 +7,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { MessageRevealProvider, useMessageReveal } from "./message-links.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const MANAGER = "agent-manager";
 
 const MESSAGE = "message-7";

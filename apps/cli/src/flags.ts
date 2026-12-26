@@ -9,6 +9,13 @@ export const taskArgument = Argument.String("task").pipe(
   Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
 );
 
+export const yesFlag = (doing: string) =>
+  Flag.Boolean("yes").pipe(
+    Flag.withAlias("y"),
+    Flag.withDefault(false),
+    Flag.withDescription(`${doing} without asking; required when stdin is not a terminal`),
+  );
+
 export const JSON_FLAG = GlobalFlag.Setting("json")({
   flag: Flag.Boolean("json").pipe(
     Flag.withDefault(false),

@@ -26,6 +26,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { AgentImageMissing } from "./agent-image.js";
 import { agentFailureSaid, keptFailureWords } from "./agent-log.js";
+import type { FailedBoot } from "./boot-failure-report.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import { CheckoutRefused } from "./checkout.js";
 import type { RunnerContext } from "./runner-context.js";
@@ -33,7 +34,7 @@ import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 export const FAILED_STATUS = { UNAVAILABLE: 503, REFUSED: 422 } as const;
 
-export function failedStatus(failure: { readonly _tag: string }): number {
+function failedStatus(failure: { readonly _tag: string }): number {
   if (failure instanceof LaunchRefused) {
     return failure.planRefusal === PLAN_REFUSAL.UNREACHABLE
       ? FAILED_STATUS.UNAVAILABLE
@@ -74,6 +75,12 @@ export function bootFailureOf(failure: { readonly _tag: string }): BootFailure {
   }
 
   return BOOT_FAILURE.MACHINE_UNAVAILABLE;
+}
+
+export const FIRST_BOOT_ATTEMPT = 1;
+
+export function bootRetriedByItself({ attempt, failure }: FailedBoot): boolean {
+  return attempt === FIRST_BOOT_ATTEMPT && failure === BOOT_FAILURE.MACHINE_UNAVAILABLE;
 }
 
 export function failureWords(failure: { readonly _tag: string }): string {
@@ -186,6 +193,7 @@ export const failed = (ctx: RunnerContext, call: string) => (failure: { readonly
     {
       outcome: SESSION_SEND_OUTCOME.FAILED,
       status: failedStatus(failure),
+      provider: HARNESS_SPEC[ctx.harness.harness].provider,
       ...launchRefusalsOf(failure),
     } as const,
   );
