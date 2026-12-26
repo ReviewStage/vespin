@@ -67,7 +67,7 @@ function hitInboxGlyph(line: InboxLineKind | undefined): React.JSX.Element {
   return (line === undefined ? null : inboxLineGlyph(line)) ?? <GLYPH.THREAD />;
 }
 
-export function MessageHitIcon({ hit }: { hit: MessageSearchHit }): React.JSX.Element {
+function MessageHitIcon({ hit }: { hit: MessageSearchHit }): React.JSX.Element {
   const icon = messageHitIcon(hit);
 
   switch (icon.kind) {
