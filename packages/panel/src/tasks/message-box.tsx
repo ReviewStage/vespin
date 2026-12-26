@@ -3,6 +3,7 @@ import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { fileMarker, fileMarkers, writtenMarkers } from "@repo/features/file-marker";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
+import { IN_CONTEXT_KEY, inContextKeys } from "@repo/settings/shortcuts";
 import {
   COMPOSER_LOOK,
   ComposerBody,
@@ -419,9 +420,11 @@ function takesSuggestion(event: KeyboardEvent): boolean {
 function BoxField<Uploaded extends UploadedAttachment>({
   box,
   onEnter,
+  onDictate,
 }: {
   box: MessageBoxControl<Uploaded>;
   onEnter: () => void;
+  onDictate?: (() => void) | undefined;
 }): React.JSX.Element {
   const { options, words, module, pickers, takesFocus, say, inWords } = box[DRAWN];
   const { files } = box;
@@ -438,6 +441,16 @@ function BoxField<Uploaded extends UploadedAttachment>({
 
     if (pickers.field.aria["aria-expanded"] === "true") return false;
     box.editor.current?.replace(suggestion);
+
+    return true;
+  };
+
+  const dictated = (event: KeyboardEvent): boolean => {
+    if (onDictate === undefined) return false;
+
+    if (inContextKeys(IN_CONTEXT_KEY.DICTATE)?.matches(event) !== true) return false;
+
+    if (!event.repeat) onDictate();
 
     return true;
   };
@@ -473,7 +486,10 @@ function BoxField<Uploaded extends UploadedAttachment>({
       {...pickers.field}
       aria={{ ...pickers.field.aria, ...options.aria }}
       onKey={(event) =>
-        pickers.field.onKey(event) || accepted(event) || options.onKey?.(event) === true
+        dictated(event) ||
+        pickers.field.onKey(event) ||
+        accepted(event) ||
+        options.onKey?.(event) === true
       }
       onEnter={onEnter}
       onPasteFiles={takesFiles ? files.paste : () => false}
@@ -691,6 +707,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
           onEnter={() => {
             if (room.current !== null) submitPromptInput(room.current);
           }}
+          onDictate={dictation.toggle}
         />
       </ComposerBody>
       {takesFiles ? inWords.viewer : null}

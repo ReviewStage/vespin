@@ -2,14 +2,23 @@
 
 import assert from "node:assert/strict";
 import { ACT_KIND } from "@repo/host/acts";
+import { COMMAND_KEY, installCommandKey } from "@repo/settings/shortcuts";
 import { KeptPane } from "@repo/ui";
+import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import type { ComposerEditorHandle } from "../description-editor/contract.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
+import {
+  composerEditor,
+  editorBundleLanded,
+  installEditorLayout,
+  pressInComposer,
+} from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { MessageBox, useMessageBox } from "./message-box.js";
 import { type DictationControl, useDictating, useDictation } from "./use-dictation.js";
 
 const NO_KEYWORDS: readonly string[] = [];
@@ -94,22 +103,14 @@ function CallHold(): null {
   return null;
 }
 
-test("leaving a kept page while dictating stops the microphone, sends nothing to transcribe, and lets a call start", async () => {
-  const transcribed: unknown[] = [];
-
-  fakeActs({
-    act: (request) => {
-      if (request.kind === ACT_KIND.DICTATION_TRANSCRIBE) transcribed.push(request.payload);
-
-      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
-    },
-  });
-
+function standMicrophone(): void {
   handState({});
   vi.stubGlobal("AudioContext", FakeAudioContext);
   vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
   vi.stubGlobal("navigator", {
     ...navigator,
+    platform: navigator.platform,
+    userAgent: navigator.userAgent,
     mediaDevices: {
       enumerateDevices: () => Promise.resolve([]),
       getUserMedia: () => {
@@ -127,6 +128,20 @@ test("leaving a kept page while dictating stops the microphone, sends nothing to
       },
     },
   });
+}
+
+test("leaving a kept page while dictating stops the microphone, sends nothing to transcribe, and lets a call start", async () => {
+  const transcribed: unknown[] = [];
+
+  fakeActs({
+    act: (request) => {
+      if (request.kind === ACT_KIND.DICTATION_TRANSCRIBE) transcribed.push(request.payload);
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  });
+
+  standMicrophone();
 
   root = createRoot(document.body.appendChild(document.createElement("div")));
 
@@ -157,4 +172,79 @@ test("leaving a kept page while dictating stops the microphone, sends nothing to
   assert.equal(microphone.live, false);
   assert.equal(callHeld, false);
   assert.deepEqual(transcribed, []);
+});
+
+function Box(): React.JSX.Element {
+  const box = useMessageBox({
+    draft: { get: () => "", subscribe: () => ({ unsubscribe: () => undefined }) },
+    setDraft: () => undefined,
+    placeholder: "Message",
+    label: "Message",
+    maxLength: 2000,
+    onSubmit: () => undefined,
+  });
+
+  return createElement(MessageBox<never>, { box, send: { label: "Send", empty: true } });
+}
+
+async function drawBox(): Promise<HTMLElement> {
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  installEditorLayout();
+  await Effect.runPromise(editorBundleLanded);
+  act(() => root?.render(withQueryClient(createElement(Box))));
+  await settleQueries();
+  composerEditor(host);
+
+  return host;
+}
+
+const CONTROL_SHIFT_V = { code: "KeyV", ctrlKey: true, shiftKey: true } as const;
+
+const COMMAND_SHIFT_V = { code: "KeyV", metaKey: true, shiftKey: true } as const;
+
+test("⌃⇧V in a composer starts dictating and pressed again transcribes, and ⇧⌘V is left to paste", async () => {
+  const transcribed: unknown[] = [];
+
+  fakeActs({
+    act: (request) => {
+      if (request.kind === ACT_KIND.DICTATION_TRANSCRIBE) transcribed.push(request.payload);
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  });
+
+  standMicrophone();
+  const host = await drawBox();
+
+  assert.equal(pressInComposer(host, "V", COMMAND_SHIFT_V).defaultPrevented, false);
+  await settleQueries();
+  assert.equal(microphone.live, false);
+
+  assert.equal(pressInComposer(host, "V", CONTROL_SHIFT_V).defaultPrevented, true);
+  await settleQueries();
+  assert.equal(microphone.live, true);
+
+  pressInComposer(host, "V", { ...CONTROL_SHIFT_V, repeat: true });
+  await settleQueries();
+  assert.equal(microphone.live, true);
+
+  pressInComposer(host, "V", CONTROL_SHIFT_V);
+  await vi.waitFor(() => assert.equal(transcribed.length, 1));
+  assert.equal(microphone.live, false);
+});
+
+test("Ctrl+Shift+V is left to paste on Windows and Linux", async () => {
+  const restore = installCommandKey(COMMAND_KEY.CONTROL);
+
+  try {
+    standMicrophone();
+    const host = await drawBox();
+
+    assert.equal(pressInComposer(host, "V", CONTROL_SHIFT_V).defaultPrevented, false);
+    await settleQueries();
+    assert.equal(microphone.live, false);
+  } finally {
+    restore();
+  }
 });
