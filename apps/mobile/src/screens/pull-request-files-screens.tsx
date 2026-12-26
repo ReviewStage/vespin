@@ -1,4 +1,9 @@
-import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agent-wire";
+import {
+  type AgentChangedFile,
+  DIFF_SIDE,
+  type DiffSide,
+  type ReviewThread,
+} from "@repo/features/agent-wire";
 import {
   CHANGES_WORDS,
   changesLine,
@@ -105,6 +110,28 @@ function viewedWords(viewed: number): string {
   return viewed === 0 ? "" : ` · ${viewed} viewed`;
 }
 
+function sectionWords({
+  files,
+  searched,
+  kept,
+  truncated,
+}: {
+  readonly files: readonly AgentChangedFile[] | undefined;
+  readonly searched: readonly AgentChangedFile[];
+  readonly kept: readonly AgentChangedFile[];
+  readonly truncated: boolean;
+}): string | undefined {
+  if (files === undefined) return CHANGES_WORDS.READING;
+
+  if (files.length === 0) return CHANGES_WORDS.EMPTY;
+
+  if (searched.length === 0) return FILES_WORDS.NONE_FOUND;
+
+  if (kept.length === 0) return FILES_WORDS.ALL_VIEWED;
+
+  return truncated ? CHANGES_WORDS.TRUNCATED : undefined;
+}
+
 function OtherRepositoryFiles({
   pullRequest: key,
   search,
@@ -114,30 +141,23 @@ function OtherRepositoryFiles({
   readonly search: string;
   readonly hideViewed: boolean;
 }) {
-  const changes = usePullRequestChanges(key);
-  const viewed = usePullRequestViewed(key);
-  const { files } = changes;
-
-  const kept = filterFiles(treeOrder(files ?? []), search).filter(
-    (file) => !hideViewed || !viewed.viewed(file.path),
-  );
+  const [shut, setShut] = useState(true);
+  const folded = shut && search === "";
+  const changes = usePullRequestChanges(key, !folded);
+  const viewed = usePullRequestViewed(key, !folded);
+  const { files, truncated } = changes;
+  const searched = filterFiles(treeOrder(files ?? []), search);
+  const kept = hideViewed ? searched.filter((file) => !viewed.viewed(file.path)) : searched;
 
   const refused = viewed.note ?? (changes.failed ? CHANGES_WORDS.FAILED : undefined);
-
-  const state =
-    files === undefined
-      ? CHANGES_WORDS.READING
-      : files.length === 0
-        ? CHANGES_WORDS.EMPTY
-        : changes.truncated
-          ? CHANGES_WORDS.TRUNCATED
-          : undefined;
 
   return (
     <ListSection
       title={key.repository}
       foldable
-      footer={refused ?? state}
+      folded={folded}
+      onFold={setShut}
+      footer={folded ? undefined : (refused ?? sectionWords({ files, searched, kept, truncated }))}
       footerTone={footerToneOf(refused)}
     >
       {kept.map((file) => {
@@ -216,12 +236,15 @@ export function PullRequestFilesScreen() {
     viewed.note ??
     ((files !== undefined || grouped) && changes.failed ? CHANGES_WORDS.FAILED : undefined);
 
-  const reading = files === undefined && !changes.failed ? CHANGES_WORDS.READING : undefined;
+  const { truncated } = changes;
 
-  const footer =
-    refused ??
-    (changes.truncated ? CHANGES_WORDS.TRUNCATED : undefined) ??
-    (grouped ? (files?.length === 0 ? CHANGES_WORDS.EMPTY : reading) : undefined);
+  const words = grouped
+    ? sectionWords({ files, searched, kept, truncated })
+    : truncated
+      ? CHANGES_WORDS.TRUNCATED
+      : undefined;
+
+  const footer = refused ?? words;
 
   const empty =
     files === undefined ? (

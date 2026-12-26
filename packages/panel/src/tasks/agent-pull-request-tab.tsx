@@ -2802,26 +2802,30 @@ type OtherPullRequest = ReturnType<typeof otherRepositoryPullRequests<AgentPullR
 
 function RepositoryChanges({
   repository,
+  grouped = true,
   open,
   onOpenChange,
   children,
 }: {
   repository: string;
+  grouped?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <>
-      <div className="flex-none border-t border-border p-tight-gap first:border-t-0">
-        <GroupHeader
-          label={repository}
-          look={GROUP_LOOK.SECTION}
-          heading={GROUP_HEADING.H3}
-          fold={{ open, onOpenChange }}
-        />
-      </div>
-      <Fill className={open ? undefined : "hidden"}>{children}</Fill>
+      {grouped ? (
+        <div className="flex-none border-t border-border p-tight-gap first:border-t-0">
+          <GroupHeader
+            label={repository}
+            look={GROUP_LOOK.SECTION}
+            heading={GROUP_HEADING.H3}
+            fold={{ open, onOpenChange }}
+          />
+        </div>
+      ) : null}
+      <Fill className={open || !grouped ? undefined : "hidden"}>{children}</Fill>
     </>
   );
 }
@@ -3106,19 +3110,6 @@ function PullRequestTabBody({
   const headRoom = phone ? undefined : claimHeadRoom;
   const listRoom = phone && fold.extent.lead ? fold.extent.room : 0;
 
-  const files = (
-    <AgentChangesTab
-      source={source}
-      shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
-      tree={tree}
-      threads={changesThreads}
-      lineComments={{ pending: pendingReview, onWritten: written }}
-      reads={changes}
-      reveal={threadJumps.filesReveal}
-      fileCount={published?.changedFiles}
-    />
-  );
-
   const page = (
     <ThreadWritesProvider value={{ onWritten: written }}>
       <ThreadJumpContext value={threadJumps.jumps}>
@@ -3317,17 +3308,23 @@ function PullRequestTabBody({
               <DiffListTopRoomContext value={listRoom}>
                 <PendingSurfaceProvider value={shown && !none && view === PULL_REQUEST_VIEW.FILES}>
                   <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.FILES)}>
-                    {others.length === 0 ? (
-                      files
-                    ) : (
-                      <RepositoryChanges
-                        repository={pullRequest.repository}
-                        open={filesOpen}
-                        onOpenChange={setFilesOpen}
-                      >
-                        {files}
-                      </RepositoryChanges>
-                    )}
+                    <RepositoryChanges
+                      repository={pullRequest.repository}
+                      grouped={others.length > 0}
+                      open={filesOpen}
+                      onOpenChange={setFilesOpen}
+                    >
+                      <AgentChangesTab
+                        source={source}
+                        shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
+                        tree={tree}
+                        threads={changesThreads}
+                        lineComments={{ pending: pendingReview, onWritten: written }}
+                        reads={changes}
+                        reveal={threadJumps.filesReveal}
+                        fileCount={published?.changedFiles}
+                      />
+                    </RepositoryChanges>
                   </HandTabActionsContext>
                   {others.map((other) => (
                     <OtherRepositoryChanges

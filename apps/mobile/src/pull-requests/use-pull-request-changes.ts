@@ -33,7 +33,7 @@ function landedOf(answer: Exclude<RepositoryChangesAnswerView, { readonly failur
       };
 }
 
-export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
+export function usePullRequestChanges(key: PullRequestKey, reads = true): PullRequestChanges {
   const acts = useHostActs();
   const follow = useHostFollow();
   const { workspaceId, repository, number } = key;
@@ -41,11 +41,14 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
   useFocusEffect(
     useCallback(
       () =>
-        follow(
-          () => acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({ part, workspaceId, repository, number }),
-          () => undefined,
-        ),
-      [acts, follow, part, workspaceId, repository, number],
+        reads
+          ? follow(
+              () =>
+                acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({ part, workspaceId, repository, number }),
+              () => undefined,
+            )
+          : undefined,
+      [acts, follow, part, workspaceId, repository, number, reads],
     ),
   );
 

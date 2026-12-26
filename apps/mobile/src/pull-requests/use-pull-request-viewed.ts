@@ -90,7 +90,7 @@ export function usePullRequestViewedRefresh(key: PullRequestKey): () => Promise<
   );
 }
 
-function useMarks(key: PullRequestKey): Marks {
+function useMarks(key: PullRequestKey, reads = true): Marks {
   const acts = useHostActs();
   const follow = useHostFollow();
   const reread = usePullRequestViewedRefresh(key);
@@ -99,17 +99,19 @@ function useMarks(key: PullRequestKey): Marks {
   useFocusEffect(
     useCallback(
       () =>
-        follow(
-          () =>
-            acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({
-              part: PULL_REQUEST_PART.VIEWED,
-              workspaceId,
-              repository,
-              number,
-            }),
-          () => undefined,
-        ),
-      [acts, follow, workspaceId, repository, number],
+        reads
+          ? follow(
+              () =>
+                acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({
+                  part: PULL_REQUEST_PART.VIEWED,
+                  workspaceId,
+                  repository,
+                  number,
+                }),
+              () => undefined,
+            )
+          : undefined,
+      [acts, follow, workspaceId, repository, number, reads],
     ),
   );
 
@@ -180,8 +182,8 @@ function useMarks(key: PullRequestKey): Marks {
   };
 }
 
-export function usePullRequestViewed(key: PullRequestKey): PullRequestViewed {
-  const { viewed, note, refresh } = useMarks(key);
+export function usePullRequestViewed(key: PullRequestKey, reads = true): PullRequestViewed {
+  const { viewed, note, refresh } = useMarks(key, reads);
 
   return { viewed, note, refresh };
 }
