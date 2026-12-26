@@ -9,9 +9,9 @@ const GITHUB_REPOSITORY_BOUNDS = {
   MAX_NAME_CHARS: 100,
 } as const;
 
-export const GITHUB_REPOSITORY_GRAMMAR = /^[A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9_.-]+$/u;
+const GITHUB_REPOSITORY_GRAMMAR = /^[A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9_.-]+$/u;
 
-export const GITHUB_REPOSITORY_MAX_CHARS =
+const GITHUB_REPOSITORY_MAX_CHARS =
   GITHUB_REPOSITORY_BOUNDS.MAX_OWNER_CHARS + 1 + GITHUB_REPOSITORY_BOUNDS.MAX_NAME_CHARS;
 
 const DOT_NAME = /\/\.{1,2}$/u;
