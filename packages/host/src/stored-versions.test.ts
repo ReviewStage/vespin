@@ -8,10 +8,11 @@ import { inboxItemSchema, inboxMessageSchema } from "@repo/features/inbox-wire";
 import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
 import { pageLineSchema } from "@repo/features/page-wire";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
-import { descriptionRevisionLineSchema, taskSchema } from "@repo/features/task-wire";
+import { taskSchema } from "@repo/features/task-wire";
 import { Schema } from "effect";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { pooledRevisionsSchema } from "./revisions-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const ROW_SCHEMAS = new Map<string, Schema.Top>(
@@ -20,7 +21,7 @@ const ROW_SCHEMAS = new Map<string, Schema.Top>(
     message: MESSAGES_READ.parts.messages.row,
     page: pageLineSchema,
     commentThread: descriptionCommentThreadSchema,
-    revision: descriptionRevisionLineSchema,
+    revision: pooledRevisionsSchema,
     plan: TASK_LIST_READ.parts.tasks.row,
     agent: TASK_LIST_READ.parts.agents.row,
     turn: agentTranscriptMessageSchema,
@@ -40,7 +41,7 @@ const RECORDED = {
   "message@3": "a95b1d36c8b4",
   "page@1": "9d53dbf971ed",
   "plan@1": "18486cbb0cb1",
-  "revision@1": "19db33a99f4c",
+  "revision@1": "1a8215b39bc9",
   "taskRecord@1": "e2d7eb67753f",
   "transcriptHead@1": "bf673f56d048",
   "turn@1": "6ed9294ff288",
