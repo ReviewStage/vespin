@@ -470,7 +470,7 @@ test("a quiet reply the reader has not seen adds nothing to the count of new rep
   });
 });
 
-test("a Manager thread's unread ask stands in Needs you while open, and once it is answered or its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
+test("a Manager thread's unread ask stands in Needs you while open, and once it is answered, resolved, or its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
   const asking = intentThread(undefined, [{ intent: ASK }]);
   const [reply] = asking.replies;
 
@@ -479,7 +479,7 @@ test("a Manager thread's unread ask stands in Needs you while open, and once it 
   const thread = { ...asking, unread: false, replies: [{ ...reply, id: key }] };
   const { item } = taskThread([ASK_MESSAGE]);
 
-  const laneWith = (settled: Pick<InboxItem, "status" | "closedReason">) => {
+  const laneWith = (settled: Pick<InboxItem, "status" | "closedBy" | "closedReason">) => {
     const asked = { ...item, ...settled, key, agentId: thread.agentId, unread: false };
 
     const entries = inboxFeedEntries({
@@ -499,6 +499,9 @@ test("a Manager thread's unread ask stands in Needs you while open, and once it 
 
   expect(laneWith({ status: INBOX_STATUS.OPEN })).toBe("needs you");
   expect(laneWith({ status: INBOX_STATUS.ANSWERED })).toBe("earlier");
+  expect(
+    laneWith({ status: INBOX_STATUS.CLOSED, closedBy: { userId: READER, name: "Reader" } }),
+  ).toBe("earlier");
   expect(
     laneWith({ status: INBOX_STATUS.CLOSED, closedReason: "Replaced by the updated ask." }),
   ).toBe("earlier");
