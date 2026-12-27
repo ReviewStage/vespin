@@ -1,4 +1,4 @@
-import { type Cause, Deferred, Effect, Exit, Option, Queue, type Scope, Stream } from "effect";
+import { type Cause, Deferred, Effect, Option, Queue, type Scope, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
 import type { WebSocket } from "ws";
 
@@ -8,8 +8,6 @@ export const SOCKET_CLOSE_CODE = {
   POLICY_VIOLATION: 1008,
 } as const;
 
-const BUDGET_SPENT_REASON = "frame-budget-spent";
-
 export type VoiceFrame = { readonly text: string } | { readonly bytes: Uint8Array };
 
 export interface VoiceSocket {
@@ -17,21 +15,9 @@ export interface VoiceSocket {
   readonly frames: Stream.Stream<VoiceFrame>;
   readonly send: (frame: VoiceFrame) => Effect.Effect<void>;
   readonly close: (code: number, reason?: string | undefined) => Effect.Effect<void>;
-  readonly isOpen: Effect.Effect<boolean>;
 }
 
-function frameBytes(frame: VoiceFrame): number {
-  return "text" in frame ? Buffer.byteLength(frame.text, "utf8") : frame.bytes.byteLength;
-}
-
-export interface VoiceSocketOptions {
-  readonly byteBudget?: number | undefined;
-}
-
-export function voiceSocket(
-  socket: WebSocket,
-  options: VoiceSocketOptions = {},
-): Effect.Effect<VoiceSocket, never, Scope.Scope> {
+export function voiceSocket(socket: WebSocket): Effect.Effect<VoiceSocket, never, Scope.Scope> {
   return Effect.gen(function* () {
     const platform = yield* Socket.fromWebSocket(
       Effect.acquireRelease(
@@ -45,24 +31,10 @@ export function voiceSocket(
     const inbound = yield* Queue.make<VoiceFrame, Cause.Done>();
     const writer = yield* platform.writer;
     const standing = yield* Deferred.make<void>();
-    const overspent = yield* Deferred.make<void>();
     let reading = false;
-    let spent = 0;
 
     const receive = (data: Uint8Array | string): void => {
-      const frame = data instanceof Uint8Array ? { bytes: data } : { text: data };
-
-      if (options.byteBudget !== undefined) {
-        spent += frameBytes(frame);
-
-        if (spent > options.byteBudget) {
-          Deferred.doneUnsafe(overspent, Exit.void);
-
-          return;
-        }
-      }
-
-      Queue.offerUnsafe(inbound, frame);
+      Queue.offerUnsafe(inbound, data instanceof Uint8Array ? { bytes: data } : { text: data });
     };
 
     yield* Effect.forkScoped(
@@ -98,13 +70,6 @@ export function voiceSocket(
     const write = (chunk: string | Uint8Array | Socket.CloseEvent): Effect.Effect<void> =>
       Effect.suspend(() => (reading ? Effect.ignore(writer.write(chunk)) : Effect.void));
 
-    yield* Effect.forkScoped(
-      Effect.andThen(
-        Deferred.await(overspent),
-        write(new Socket.CloseEvent(SOCKET_CLOSE_CODE.POLICY_VIOLATION, BUDGET_SPENT_REASON)),
-      ),
-    );
-
     return {
       next: Queue.take(inbound).pipe(
         Effect.map((frame): Option.Option<VoiceFrame> => Option.some(frame)),
@@ -113,7 +78,6 @@ export function voiceSocket(
       frames: Stream.fromQueue(inbound),
       send: (frame) => write("text" in frame ? frame.text : frame.bytes),
       close: (code, reason) => write(new Socket.CloseEvent(code, reason)),
-      isOpen: Effect.sync(() => reading && socket.readyState === socket.OPEN),
     };
   });
 }

@@ -55,14 +55,13 @@ export const WRITE_SUBJECT = {
   TASK_PRIORITY: "task-priority",
   TASK_ASSIGNEE: "task-assignee",
   TASK_PIN: "task-pin",
-  REPOSITORY_PIN: "repository-pin",
   AGENT_PIN: "agent-pin",
   AGENT_NAME: "agent-name",
   AGENT_DEFAULT_MACHINE: "agent-default-machine",
+  DEFAULT_MACHINE: "default-machine",
   AGENT_READ: "agent-read",
   TASK_READ: "task-read",
   TASK_NAME: "task-name",
-  TASK_REPOSITORY: "task-repository",
   TASK_PARENT: "task-parent",
   TASK_SECTION: "task-section",
   TASK_FOLLOWING: "task-following",
@@ -71,6 +70,7 @@ export const WRITE_SUBJECT = {
   SANDBOX_SIZE: "sandbox-size",
   AUTOMATION_SWITCH: "automation-switch",
   LATER: "later",
+  SETTING: "setting",
 } as const;
 
 type WriteSubjectKind = (typeof WRITE_SUBJECT)[keyof typeof WRITE_SUBJECT];

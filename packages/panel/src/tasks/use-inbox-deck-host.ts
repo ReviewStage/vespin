@@ -36,6 +36,7 @@ export interface InboxDeckHostProps {
   readonly shown: boolean;
   readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly managerId?: string | undefined;
+  readonly quietPinned?: boolean;
 }
 
 export interface InboxDeckHost {
@@ -55,7 +56,7 @@ export interface InboxDeckHost {
 
 const NO_FAILED_AGENTS: readonly never[] = [];
 
-export function recentFirst(cards: readonly InboxDeckCard[]): readonly InboxDeckCard[] {
+function recentFirst(cards: readonly InboxDeckCard[]): readonly InboxDeckCard[] {
   return cards.toSorted((one, other) => other.activityAt - one.activityAt);
 }
 
@@ -74,6 +75,7 @@ export function useInboxDeckHost({
   shown,
   onViewThread,
   managerId,
+  quietPinned = false,
 }: InboxDeckHostProps): InboxDeckHost {
   const frame = useRef<HTMLDivElement | null>(null);
   const readerId = tasks.me;
@@ -92,10 +94,18 @@ export function useInboxDeckHost({
     () =>
       recentFirst(
         deckCards(
-          inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now, managerId }),
+          inboxFeedEntries({
+            groups,
+            threads,
+            agents: NO_FAILED_AGENTS,
+            readerId,
+            now,
+            managerId,
+            quietPinned,
+          }),
         ),
       ),
-    [groups, threads, readerId, now, managerId],
+    [groups, threads, readerId, now, managerId, quietPinned],
   );
 
   const hadCards = cardsHeld(cards.length, tasks.workspace?.id, readerId);

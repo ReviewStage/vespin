@@ -76,8 +76,6 @@ import { openableOf, wholeOf } from "./whole-diff.js";
 
 const MAX_LINE_DIFF_LENGTH = 1000;
 
-const NO_NOTES: readonly DiffAnnotation[] = [];
-
 declare const DIFF_HIGHLIGHT_WORKER: string | undefined;
 
 const LEAD_ATTRIBUTE = "data-lead";
@@ -419,8 +417,6 @@ function readPatch(patch: string): FileDiffMetadata {
 }
 
 function optionsOf(props: DiffViewProps): FileDiffOptions<string, undefined> {
-  const { renderAnnotation } = props;
-
   return {
     ...sharedOptions(props.look),
     hunkSeparators: props.excerpt === true ? "simple" : "line-info-basic",
@@ -430,9 +426,6 @@ function optionsOf(props: DiffViewProps): FileDiffOptions<string, undefined> {
       if (phase !== "unmount" && node.shadowRoot !== null && props.look.wrap)
         markLineIndents(node.shadowRoot);
     },
-    ...(renderAnnotation !== undefined && {
-      renderAnnotation: (note: { metadata: string }) => renderAnnotation(note.metadata),
-    }),
   };
 }
 
@@ -453,26 +446,19 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
   const root = container.shadowRoot ?? container.attachShadow({ mode: "open" });
   const release = adoptShadowStyles(root, lookSheets().fill);
   typeset(container, props.look);
-  const highlighting = props.pooled === true ? listHighlighting(props.look) : undefined;
-  const readPatchOf = highlighting === undefined ? getSingularPatch : readPatch;
 
   const read = (next: DiffViewProps) => {
-    const patched = readPatchOf(next.patch);
+    const patched = getSingularPatch(next.patch);
 
     return next.whole === undefined ? patched : openableOf(patched, next.whole);
   };
 
-  const view = new PierreFileDiff<string, undefined>(optionsOf(props), highlighting?.pool);
+  const view = new PierreFileDiff<string, undefined>(optionsOf(props));
   const stopGaps = watchGapControls(root);
   let patch = props.patch;
   let whole = props.whole;
-  let look = props.look;
   let fileDiff = read(props);
-  view.render({
-    fileDiff,
-    fileContainer: container,
-    lineAnnotations: annotationsOf(props.annotations ?? NO_NOTES),
-  });
+  view.render({ fileDiff, fileContainer: container });
   view.setSelectedLines(props.selected ?? null);
 
   return {
@@ -483,15 +469,11 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
         fileDiff = read(next);
       }
 
-      if (highlighting !== undefined && !sameLook(next.look, look))
-        void highlighting.follow(next.look);
-      look = next.look;
       typeset(container, next.look);
       view.setOptions(optionsOf(next));
       view.render({
         fileDiff,
         fileContainer: container,
-        lineAnnotations: annotationsOf(next.annotations ?? NO_NOTES),
         forceRender: true,
       });
       view.setSelectedLines(next.selected ?? null);

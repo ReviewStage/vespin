@@ -1,5 +1,3 @@
-import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
-import { countWords } from "@repo/features/words";
 import {
   Children,
   createContext,
@@ -23,6 +21,10 @@ import { Spinner } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
+
+const PICTURE_FAILED = "Couldn't load image";
+
+const NOT_AVAILABLE = "not available";
 
 const SET_FEW = 3;
 
@@ -53,7 +55,7 @@ const FRAME =
 
 const FRAME_DRAWN = `${FRAME} min-h-0`;
 
-const TILE = "ui-picture-set-tile flex min-w-0 max-w-full flex-col";
+const TILE = "ui-picture-set-tile relative flex min-w-0 max-w-full flex-col";
 const TILE_FEW = "shrink grow-[var(--ui-picture-ratio)] basis-picture-row";
 const TILE_MANY = "w-picture-thumb flex-none";
 
@@ -69,7 +71,7 @@ function goneWords(words: string, why: string): string {
 }
 
 function failedWords(words: string): string {
-  return MEDIA_READ_WORDS.UNLOADED(words === "" ? "this picture" : words);
+  return `Couldn't load ${words === "" ? "this picture" : words}.`;
 }
 
 function FailedStandIn({
@@ -94,7 +96,7 @@ function FailedStandIn({
         <ImageOffIcon />
       </span>
       <span className={FAILED_WORDS} aria-hidden="true">
-        {MEDIA_READ_WORDS.PICTURE_FAILED}
+        {PICTURE_FAILED}
       </span>
       {onRetry === undefined ? null : (
         <span className={FAILED_RETRY}>
@@ -131,7 +133,7 @@ export function PictureStandIn(
   return (
     <span className={STAND_IN}>
       <ImageOffIcon aria-hidden="true" />
-      <span>{goneWords(words, props.why ?? MEDIA_READ_WORDS.NOT_AVAILABLE)}</span>
+      <span>{goneWords(words, props.why ?? NOT_AVAILABLE)}</span>
     </span>
   );
 }
@@ -186,6 +188,7 @@ export function PictureSetTile({
   caption = "",
   why,
   onOpen,
+  onOpenComments,
   tileRef,
   openComments = 0,
   unreadComments,
@@ -197,6 +200,7 @@ export function PictureSetTile({
   caption?: string | undefined;
   why?: string | undefined;
   onOpen?: (() => void) | undefined;
+  onOpenComments?: (() => void) | undefined;
   tileRef?: Ref<HTMLLIElement> | undefined;
   openComments?: number | undefined;
   unreadComments?: boolean | undefined;
@@ -209,6 +213,8 @@ export function PictureSetTile({
 
   const gone = state.kind === PICTURE_STATE.MISSING;
   const failed = state.kind === PICTURE_STATE.FAILED;
+  const interactive = !gone && !failed && onOpen !== undefined;
+  const badgeInteractive = interactive && more === 0 && onOpenComments !== undefined;
 
   const frame = (
     <Card
@@ -217,11 +223,13 @@ export function PictureSetTile({
       padding={CARD_PADDING.FLUSH}
       dashed={gone}
       role={gone ? "img" : undefined}
-      aria-label={gone ? goneWords(words, why ?? MEDIA_READ_WORDS.NOT_AVAILABLE) : undefined}
+      aria-label={gone ? goneWords(words, why ?? NOT_AVAILABLE) : undefined}
       className={state.kind === PICTURE_STATE.READY ? FRAME_DRAWN : FRAME}
     >
       <TileFace state={state} words={words} why={why} onDrawn={setDrawn} />
-      {more > 0 ? null : <PictureCommentMark count={openComments} unread={unreadComments} />}
+      {more > 0 || badgeInteractive ? null : (
+        <PictureCommentMark count={openComments} unread={unreadComments} />
+      )}
       {more > 0 && !failed ? (
         <span
           className="ui-picture-set-more absolute inset-0 grid place-items-center bg-veil text-dialog font-dialog text-on-veil"
@@ -240,24 +248,36 @@ export function PictureSetTile({
       </Text>
     );
 
+  const tile = !interactive ? (
+    <span className="ui-picture-set-still flex w-full min-w-0 flex-col gap-ui-4">
+      {frame}
+      {said}
+    </span>
+  ) : (
+    <Tooltip label={many ? words : undefined}>
+      <PictureTile name={words} fill onOpen={() => onOpen()} caption={said}>
+        {frame}
+      </PictureTile>
+    </Tooltip>
+  );
+
   return (
     <li
       ref={tileRef}
       className={`${TILE} ${many ? TILE_MANY : TILE_FEW}`}
       style={cssCustomProperties({ "--ui-picture-ratio": ratio })}
     >
-      {gone || failed || onOpen === undefined ? (
-        <span className="ui-picture-set-still flex w-full min-w-0 flex-col gap-ui-4">
-          {frame}
-          {said}
-        </span>
-      ) : (
-        <Tooltip label={many ? words : undefined}>
-          <PictureTile name={words} fill onOpen={() => onOpen()} caption={said}>
-            {frame}
-          </PictureTile>
-        </Tooltip>
-      )}
+      {tile}
+      {badgeInteractive ? (
+        <PictureCommentMark
+          count={openComments}
+          unread={unreadComments}
+          onPress={(event) => {
+            event.stopPropagation();
+            onOpenComments();
+          }}
+        />
+      ) : null}
     </li>
   );
 }
@@ -294,7 +314,7 @@ export function PictureSet({
       {count > SET_FEW ? (
         <figcaption className="mt-item-gap block">
           <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {countWords(count, PICTURE)}
+            {`${count} ${count === 1 ? PICTURE.one : PICTURE.many}`}
           </Text>
         </figcaption>
       ) : null}

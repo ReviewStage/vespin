@@ -25,6 +25,7 @@ import {
   GIT_CREDENTIAL_ACCESS_PARAM,
   type GitCredentialAccess,
   githubCredentialAnswer,
+  sandboxCredentialOf,
 } from "./github-credential.js";
 import {
   type BoxClaims,
@@ -143,11 +144,10 @@ const gitCredentialEndpoint = /* @__PURE__ */ Effect.fn("web/gitCredentialEndpoi
 
   const target = { userId: agent.value.userId, conversationId: agent.value.conversationId };
   const access = askedAccess(new URL(request.url));
-  const [rawOwner] = (ask.path ?? "").split("/");
-  const askOwner = rawOwner === undefined || rawOwner === "" ? undefined : rawOwner;
+  const asked = ask.path?.replace(/\.git$/u, "");
 
   const minted = yield* hostedStoreOrUnavailable(
-    agentGitHubCredential(target, agent.value, access, askOwner).pipe(
+    agentGitHubCredential(target, agent.value, access, asked).pipe(
       Effect.catchTag("CheckoutRefused", (refused) => Effect.succeed(refused)),
     ),
   );
@@ -162,10 +162,9 @@ const gitCredentialEndpoint = /* @__PURE__ */ Effect.fn("web/gitCredentialEndpoi
 
   const credential = minted instanceof CheckoutRefused ? undefined : minted;
 
-  const answer =
-    credential === undefined ? undefined : githubCredentialAnswer(credential, ask.path);
+  const held = credential === undefined ? undefined : sandboxCredentialOf(credential);
 
-  return credentialText(answer ?? "");
+  return credentialText(held === undefined ? "" : githubCredentialAnswer(held));
 });
 
 export function gitCredentialApp(): WebRoutes<

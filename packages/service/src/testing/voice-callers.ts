@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { insertVoiceCall } from "@repo/database/models/voice-calls";
@@ -53,16 +54,16 @@ export const openVoiceCaller = (options: { readonly key?: boolean; readonly name
 
     const workspaceId = yield* openWorkspace(userId);
 
-    yield* saveProviderKey(
+    yield* saveProviderKey({
       userId,
       workspaceId,
-      owner.provider,
-      owner.kind,
-      sealProviderKey(ring.success, owner, Redacted.make(VOICE_CALLER_KEY)),
-      "sk-…oice",
-      null,
-      new Date(0),
-    );
+      provider: owner.provider,
+      kind: owner.kind,
+      sealed: sealProviderKey(ring.success, owner, Redacted.make(VOICE_CALLER_KEY)),
+      hint: "sk-…oice",
+      fastAccess: null,
+      now: new Date(0),
+    });
 
     return userId;
   });
@@ -145,9 +146,8 @@ export const openVoiceCall = Effect.gen(function* () {
     .set({ runtime: CONVERSATION_RUNTIME.CLAUDE_CODE })
     .where(eq(conversations.id, agent.conversationId));
 
-  const call = yield* insertVoiceCall({
+  const call = yield* insertVoiceCall(yield* memberDb(callerId), {
     liveSessionId: "live_test",
-    callerId,
     agentId,
     voice: LIVE_VOICE.MARIN,
     startedAt: new Date(0),

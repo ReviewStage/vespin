@@ -16,6 +16,7 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
 import { REFRESH_FAILED_WORDS } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { shortcutKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
   Button,
@@ -1109,7 +1110,7 @@ function ViewedBox({
   return (
     <Tooltip
       label={viewed ? LIST_WORDS.UNMARK_VIEWED : LIST_WORDS.MARK_VIEWED}
-      chord={VIEWED_CHORD}
+      keys={shortcutKeys(VIEWED_CHORD)}
       fixedCopy
     >
       <span className="diff-list-viewed ml-auto flex flex-none items-center text-caption-inline text-muted-foreground">
@@ -1201,8 +1202,7 @@ type RawRead = { readonly text: string } | { readonly refused: ExpansionRefusal 
 type TextsRead = { readonly texts: DiffFileTexts } | { readonly refused: ExpansionRefusal };
 
 function useFileTexts(
-  taskId: string | null,
-  repository: string | null,
+  workspaceId: string,
   pullRequest: {
     readonly url: string;
     readonly headSha?: string;
@@ -1232,14 +1232,10 @@ function useFileTexts(
   const read = useMemo(() => {
     const headSha = pullRequest?.headSha;
 
-    const own =
+    const repository =
       pullRequest === null ? undefined : pullRequestAddressOf(pullRequest.url)?.repository;
 
-    if (taskId === null || headSha === undefined || repository === null || own === undefined) {
-      return undefined;
-    }
-
-    if (repository.toLowerCase() !== own.toLowerCase()) return undefined;
+    if (headSha === undefined || repository === undefined) return undefined;
     const kept = new Map<string, Promise<DiffFileTexts | undefined>>();
 
     const refuse = (path: string, why: ExpansionRefusal) =>
@@ -1249,7 +1245,7 @@ function useFileTexts(
       }));
 
     const rawAt = (ref: string, path: string): Promise<RawRead> =>
-      readHeld(queryClient, repositoryFileQuery({ taskId, repository }, path, ref)).then(
+      readHeld(queryClient, repositoryFileQuery({ workspaceId, repository }, path, ref)).then(
         (answer) =>
           "text" in answer
             ? { text: answer.text.text }
@@ -1308,7 +1304,7 @@ function useFileTexts(
 
       return reading;
     };
-  }, [queryClient, taskId, repository, pullRequest, files, baseSha, drawable]);
+  }, [queryClient, workspaceId, pullRequest, files, baseSha, drawable]);
 
   const own = useMemo(() => new Set(pullRequest?.files), [pullRequest]);
   const whole = useCallback((file: AgentChangedFile) => own.has(file), [own]);
@@ -1337,7 +1333,7 @@ function FoldAllButton({ list }: { list: ChangesList }): React.JSX.Element {
   const label = list.allCollapsed ? LIST_WORDS.EXPAND_ALL : LIST_WORDS.COLLAPSE_ALL;
 
   return (
-    <Tooltip label={label} chord={FOLD_CHORD.ALL}>
+    <Tooltip label={label} keys={shortcutKeys(FOLD_CHORD.ALL)}>
       <IconButton
         icon={
           list.allCollapsed ? (
@@ -1621,7 +1617,6 @@ function ChangedFilesSkeleton({
 export function AgentChangesTab({
   source,
   shown,
-  repository,
   tree,
   threads,
   lineComments,
@@ -1635,7 +1630,6 @@ export function AgentChangesTab({
 }: {
   source: PullRequestSource;
   shown: boolean;
-  repository: string | null;
   tree: TreeShown;
   threads?: ChangesThreads | undefined;
   lineComments?: LineComments | undefined;
@@ -1746,7 +1740,7 @@ export function AgentChangesTab({
         : [[paneToggleAction(room), settings.action, foldAllAction(list)]]
       : undefined,
   );
-  const texts = useFileTexts(source.place.taskId, repository, pullRequest, changed.files);
+  const texts = useFileTexts(source.pullRequest.workspaceId, pullRequest, changed.files);
 
   const commenting = useListCommenting(changed.files, pullRequest?.headSha, lineComments, refresh);
 

@@ -1,6 +1,5 @@
 import {
   AGENT_FAILURE,
-  AGENT_SENDER,
   AGENT_STATUS,
   type AgentFailure,
   type AgentStatus,
@@ -9,6 +8,7 @@ import {
 } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
+import { said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
 
@@ -142,13 +142,7 @@ function endedTranscript(
     run === undefined
       ? []
       : [
-          {
-            id: run.askedId,
-            role: MESSAGE_ROLE.USER,
-            parts: [{ type: "text", text: run.asked }],
-            sentAt: startedAt,
-            sentBy: { kind: AGENT_SENDER.MEMBER, userId: starter.userId, name: starter.name },
-          },
+          said(run.askedId, startedAt, run.asked, starter),
           {
             id: run.wroteId,
             role: MESSAGE_ROLE.ASSISTANT,

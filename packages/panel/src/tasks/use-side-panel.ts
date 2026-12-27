@@ -92,19 +92,6 @@ export interface FileReads {
   readonly repository: string | null;
 }
 
-export interface OpenFile {
-  readonly path: string;
-  readonly range: { readonly startLine: number; readonly endLine: number } | undefined;
-  readonly opened: number;
-  readonly browsedOn?: string | undefined;
-  readonly reads?: FileReads | undefined;
-  readonly commit?: string | undefined;
-  readonly back?: readonly FileVisit[];
-  readonly forward?: readonly FileVisit[];
-}
-
-type FileVisit = Pick<OpenFile, "path" | "range" | "browsedOn" | "reads" | "commit">;
-
 export const FILE_HISTORY_STEP = {
   BACK: "back",
   FORWARD: "forward",
@@ -192,6 +179,10 @@ const openFileSchema = Schema.Struct({
   forward: Schema.optional(Schema.Array(fileVisitSchema)),
 });
 
+export type OpenFile = typeof openFileSchema.Type;
+
+type FileVisit = typeof fileVisitSchema.Type;
+
 const anyTabSchema = Schema.Union([sidePanelTabSchema, changesTabSchema]);
 
 const reopenedTabSchema = Schema.Union([
@@ -219,7 +210,7 @@ const taskPinSchema = Schema.Struct({
   position: Schema.optionalKey(Schema.String),
 });
 
-type KeptPin = typeof taskPinSchema.Type;
+type PinnedTab = typeof taskPinSchema.Type;
 
 export type PinnableTab = typeof pinnableTabSchema.Type;
 
@@ -230,15 +221,6 @@ export interface PinHolder {
 export function sameHolder(a: PinHolder, b: PinHolder): boolean {
   return a.task === b.task;
 }
-
-interface PinFields {
-  readonly tab: PinnableTab;
-  readonly label: string;
-  readonly at: number;
-  readonly position?: string;
-}
-
-type PinnedTab = PinFields & PinHolder;
 
 const taskTabsSchema = Schema.Struct({
   opened: keptList(sidePanelTabSchema),
@@ -1330,59 +1312,8 @@ function withFileInPlace(
   }));
 }
 
-function currentTasks(tasks: SessionSidePanel["tasks"]): HeldState["tasks"] {
-  return Object.fromEntries(
-    Object.entries(tasks ?? {}).map(
-      ([task, { opened, closed, recent, order, changes, viewedAt, owners, panel }]) => [
-        task,
-        {
-          opened,
-          closed,
-          ...(owners === undefined ? undefined : { owners }),
-          ...(panel === undefined ? undefined : { panel }),
-          ...(recent === undefined ? undefined : { recent }),
-          ...(order === undefined ? undefined : { order }),
-          ...(changes === undefined ? undefined : { changes }),
-          ...(viewedAt === undefined
-            ? undefined
-            : {
-                viewedAt,
-              }),
-        },
-      ],
-    ),
-  );
-}
-
-function heldPin(pin: KeptPin): PinnedTab[] {
-  const { tab } = pin;
-
-  if (retiredKind(tab)) return [];
-  const { label, at, position } = pin;
-  const fields = position === undefined ? { tab, label, at } : { tab, label, at, position };
-
-  return [{ ...fields, task: pin.task }];
-}
-
-type KeptFile = NonNullable<SessionSidePanel["files"]>[number];
-
-function heldVisit<Visit extends Pick<KeptFile, "range">>(
-  visit: Visit,
-): Visit & Pick<OpenFile, "range"> {
-  return { ...visit, range: visit.range };
-}
-
-function heldFile({ back, forward, ...file }: KeptFile): OpenFile {
-  return {
-    ...heldVisit(file),
-    ...(back === undefined ? undefined : { back: back.map(heldVisit) }),
-    ...(forward === undefined ? undefined : { forward: forward.map(heldVisit) }),
-  };
-}
-
 function settled(state: SessionSidePanel): HeldState {
   const { tab } = state;
-  const pins: readonly KeptPin[] = state.pins ?? [];
 
   return {
     ...state,
@@ -1393,33 +1324,15 @@ function settled(state: SessionSidePanel): HeldState {
     transcripts: state.transcripts ?? [],
     threads: state.threads ?? [],
     inboxThreads: state.inboxThreads ?? [],
-    files: (state.files ?? []).map(heldFile),
+    files: state.files ?? [],
     pages: state.pages ?? [],
     terminals: [],
     locals: [],
     openedCloudBrowsers: state.openedCloudBrowsers ?? [],
     pullRequestViews: NO_PULL_REQUESTS_KEPT,
-    tasks: currentTasks(state.tasks),
-    pins: pins.flatMap(heldPin).toSorted((a, b) => b.at - a.at),
+    tasks: state.tasks ?? {},
+    pins: (state.pins ?? []).filter((pin) => !retiredKind(pin.tab)).toSorted((a, b) => b.at - a.at),
   };
-}
-
-function stagesOpened(
-  tab: NonNullable<StagedSidePanel["tab"]>,
-): tab is FileStripTab | PageStripTab | TerminalStripTab | CloudBrowserStripTab {
-  if (Predicate.isString(tab)) return false;
-
-  switch (tab.kind) {
-    case STRIP_TAB_KIND.FILE:
-    case STRIP_TAB_KIND.PAGE:
-    case STRIP_TAB_KIND.TERMINAL:
-    case STRIP_TAB_KIND.CLOUD_BROWSER:
-      return true;
-    case STRIP_TAB_KIND.CHANGES:
-      return false;
-    default:
-      return absurd(tab);
-  }
 }
 
 function stagedHeld(staged: StagedSidePanel): HeldState {
@@ -1432,10 +1345,7 @@ function stagedHeld(staged: StagedSidePanel): HeldState {
     ...kept
   } = staged;
 
-  const opened = tab !== undefined && stagesOpened(tab);
-  const held = settled(opened ? kept : { ...kept, tab });
-
-  return { ...held, ...(opened ? { tab } : undefined), files, pages, terminals, pullRequestViews };
+  return { ...settled(kept), tab, files, pages, terminals, pullRequestViews };
 }
 
 function keptChoice(tab: SidePanelTab): tab is FixedSidePanelTab | ChangesStripTab {

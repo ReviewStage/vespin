@@ -7,11 +7,12 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
-import { user } from "../../schemas/auth.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import {
   getTestDB,
   joinWorkspace,
+  messagePinsOf,
   openAccount,
   openAgentOnOwnTask,
   openInboxItem,
@@ -28,20 +29,15 @@ import {
   type ManagerChatPinWrite,
   pinManagerChat,
   pinMessage,
-  readManagerChatPins,
-  readMessagePins,
 } from "../manager-chat-pins.js";
 
 const SAID_AT = new Date("2026-12-07T12:00:00Z");
 const FIRST_PIN = new Date("2026-12-07T13:00:00Z");
 const SECOND_PIN = new Date("2026-12-07T14:00:00Z");
 
-const named = (userId: string, name: string) =>
-  Effect.flatMap(Database, (db) => db.update(user).set({ name }).where(eq(user.id, userId)));
-
 const say = (owner: string, agentId: string, id: string, clientKey = randomUUID()) =>
   Effect.gen(function* () {
-    const written = yield* writeManagerChatMessage(owner, {
+    const written = yield* writeManagerChatMessage(yield* memberDb(owner), {
       agentId,
       id,
       clientKey,
@@ -77,8 +73,6 @@ const openSharedManager = Effect.gen(function* () {
   const owner = yield* openAccount;
   const teammate = yield* openAccount;
   const outsider = yield* openAccount;
-  yield* named(owner, "Ada");
-  yield* named(teammate, "Grace");
   const workspaceId = yield* openWorkspace(owner);
   yield* joinWorkspace(workspaceId, teammate);
   const manager = yield* openManagerAgent(owner, workspaceId);
@@ -119,20 +113,20 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
   );
 
   it.effect(
-    "are shared: a teammate reads who pinned each, newest first, and may unpin another's",
+    "are shared: each keeps who pinned it and when, and a teammate may unpin another's",
     () =>
       Effect.gen(function* () {
         const { owner, teammate, agentId } = yield* openSharedManager;
         yield* pinManagerChat(owner, pin(agentId, "a1a1a1a1"));
         yield* pinManagerChat(teammate, pin(agentId, "b2b2b2b2", { now: SECOND_PIN }));
 
-        const read = yield* readManagerChatPins(teammate, agentId);
+        const read = yield* messagePinsOf(agentId);
 
         assert.deepEqual(
-          read.map((given) => [given.messageId, given.pinnedByName, given.pinnedAt.toISOString()]),
+          read.map((given) => [given.chatId, given.pinnedByUserId, given.pinnedAt.toISOString()]),
           [
-            ["b2b2b2b2", "Grace", SECOND_PIN.toISOString()],
-            ["a1a1a1a1", "Ada", FIRST_PIN.toISOString()],
+            ["b2b2b2b2", teammate, SECOND_PIN.toISOString()],
+            ["a1a1a1a1", owner, FIRST_PIN.toISOString()],
           ],
         );
 
@@ -146,7 +140,7 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           [MANAGER_CHAT_PIN_OUTCOME.DONE, true],
         );
         assert.deepEqual(
-          (yield* readManagerChatPins(owner, agentId)).map((given) => given.messageId),
+          (yield* messagePinsOf(agentId)).map((given) => given.chatId),
           ["b2b2b2b2"],
         );
       }),
@@ -161,13 +155,13 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
 
       assert.deepEqual(again, { status: MANAGER_CHAT_PIN_OUTCOME.DONE, changed: false });
       assert.deepEqual(
-        (yield* readManagerChatPins(owner, agentId)).map((given) => given.pinnedByName),
-        ["Ada"],
+        (yield* messagePinsOf(agentId)).map((given) => given.pinnedByUserId),
+        [owner],
       );
     }),
   );
 
-  it.effect("are neither set nor read by an account outside the Manager's workspace", () =>
+  it.effect("are neither set nor taken off by an account outside the Manager's workspace", () =>
     Effect.gen(function* () {
       const { owner, outsider, agentId } = yield* openSharedManager;
       yield* pinManagerChat(owner, pin(agentId, "a1a1a1a1"));
@@ -177,8 +171,10 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
 
       assert.deepEqual(refused, { status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE });
       assert.deepEqual(unpin, { status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE });
-      assert.deepEqual(yield* readManagerChatPins(outsider, agentId), []);
-      assert.equal((yield* readManagerChatPins(owner, agentId)).length, 1);
+      assert.deepEqual(
+        (yield* messagePinsOf(agentId)).map((given) => given.chatId),
+        ["a1a1a1a1"],
+      );
     }),
   );
 
@@ -208,7 +204,7 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
 
         const inboxMessageId = reply?.id ?? assert.fail("the reply was not written");
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
           id: "c3c3c3c3",
           clientKey: randomUUID(),
@@ -226,7 +222,7 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
         });
         yield* pinManagerChat(owner, pin(manager.id, "c3c3c3c3"));
 
-        yield* deleteDroppedManagerChat(owner, manager.id, {
+        yield* deleteDroppedManagerChat(yield* memberDb(owner), manager.id, {
           turnIds: [],
           lineIds: [],
           lineKeys: [askKey],
@@ -237,19 +233,21 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           .from(inboxMessage)
           .where(eq(inboxMessage.id, inboxMessageId));
 
-        assert.deepEqual(yield* readManagerChatPins(owner, manager.id), []);
+        assert.deepEqual(
+          (yield* messagePinsOf(manager.id)).filter((given) => given.chatId !== null),
+          [],
+        );
         assert.deepEqual(kept, [{ text: "Ship it" }]);
       }),
   );
 
   it.effect(
-    "are set and read on a coding agent's Inbox message by its own id, never an outsider's",
+    "are set on a coding agent's Inbox message by its own id, and never taken off by an outsider",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
         const owner = yield* openAccount;
         const outsider = yield* openAccount;
-        yield* named(owner, "Ada");
         const workspaceId = yield* openWorkspace(owner);
         const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
         const itemId = yield* openInboxItem(owner, workspaceId, null, agentId, true);
@@ -278,13 +276,9 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
         );
         assert.deepEqual(refused, { status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE });
         assert.deepEqual(
-          (yield* readMessagePins(owner, [messageId])).map((given) => [
-            given.messageId,
-            given.pinnedByName,
-          ]),
-          [[messageId, "Ada"]],
+          (yield* messagePinsOf(agentId)).map((given) => [given.messageId, given.pinnedByUserId]),
+          [[messageId, owner]],
         );
-        assert.deepEqual(yield* readMessagePins(outsider, [messageId]), []);
       }),
   );
 
@@ -322,7 +316,7 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           now: FIRST_PIN,
         });
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
           id: "c3c3c3c3",
           clientKey: randomUUID(),
@@ -339,16 +333,15 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           now: SAID_AT,
         });
 
-        yield* deleteDroppedManagerChat(owner, manager.id, {
+        yield* deleteDroppedManagerChat(yield* memberDb(owner), manager.id, {
           turnIds: [],
           lineIds: [],
           lineKeys: [askKey],
         });
 
-        assert.deepEqual(yield* readManagerChatPins(owner, manager.id), []);
         assert.deepEqual(
-          (yield* readMessagePins(owner, [inboxMessageId])).map((given) => given.messageId),
-          [inboxMessageId],
+          (yield* messagePinsOf(manager.id)).map((given) => [given.messageId, given.chatId]),
+          [[inboxMessageId, null]],
         );
       }),
   );

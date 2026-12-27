@@ -1,12 +1,13 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   dailyAutomationRuns,
   listAutomationRuns,
   listAutomationRunsBefore,
-  listAutomations,
   listWorkspaceRunsBefore,
   readAutomation,
 } from "@repo/database/models/automation-store";
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
+import { hostedOperations } from "@repo/features/contract";
 import {
   cappedRange,
   dayOf,
@@ -18,7 +19,6 @@ import {
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { Array as Arr, Clock, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -29,8 +29,9 @@ import {
 } from "../http/http-effect.js";
 import { proposedRunsOn } from "../inbox/proposal-confirms.js";
 import { settleProposalAsk } from "../inbox/setup-asks.js";
-import { AUTOMATION_RUNS_HELD } from "../live/reads/automations.js";
+import { AUTOMATION_RUNS_HELD, automationsServed } from "../live/reads/automations.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   changeAutomationAs,
   createAutomationAs,
@@ -43,6 +44,18 @@ import {
 
 const DEFAULT_RUNS_RANGE_DAYS = 30;
 
+const readableAutomation = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  rawId: string,
+) {
+  const id = yield* pathUuid(rawId);
+  const standing = yield* hostedStoreOrUnavailable(readAutomation(db, id));
+
+  if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return standing.value;
+});
+
 export interface AutomationsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
@@ -50,28 +63,17 @@ export interface AutomationsProcedureSeams {
 export function automationsProcedures(seams: AutomationsProcedureSeams) {
   const automations = hosted.automations.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: automations.list.effect(function* ({ input, context }) {
-      const listed =
-        input.taskId === undefined
-          ? yield* hostedStoreOrUnavailable(
-              listAutomations(context.userId, { organizationId: input.workspaceId }),
-            )
-          : [];
+  return automations.router({
+    list: automationsServed.first,
 
-      const summaries = yield* Effect.forEach(listed, (each) => summaryOf(context.userId, each));
-
-      return { automations: summaries };
-    }),
-
-    create: automations.create.effect(function* ({ input: made, context: { userId } }) {
+    create: handle(hostedOperations["automations.create"], function* ({ input: made, db, userId }) {
       const runsOn =
         made.proposal === undefined
           ? null
           : yield* proposedRunsOn(userId, made.workspaceId, made.proposal);
 
       const created = yield* createAutomationAs(
-        userId,
+        db,
         made,
         SERVER_AUTOMATION_SOURCE.MEMBER,
         runsOn,
@@ -94,66 +96,51 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    read: automations.read.effect(function* ({ input, context: { userId } }) {
-      const id = yield* pathUuid(input.id);
-      const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
+    read: handle(hostedOperations["automations.read"], function* ({ input, db }) {
+      const automation = yield* readableAutomation(db, input.id);
 
-      if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      return { automation: yield* summaryOf(userId, standing.value) };
+      return { automation: yield* summaryOf(db, automation) };
     }),
 
-    change: automations.change.effect(function* ({
-      input: { params, body: asked },
-      context: { userId },
-    }) {
-      const id = yield* pathUuid(params.id);
-      const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
+    change: handle(
+      hostedOperations["automations.change"],
+      function* ({ input: { params, body: asked }, db }) {
+        const automation = yield* readableAutomation(db, params.id);
 
-      if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        const written = yield* changeAutomationAs(
+          db,
+          automation,
+          asked,
+          SERVER_AUTOMATION_SOURCE.MEMBER,
+          undefined,
+        );
 
-      const written = yield* changeAutomationAs(
-        userId,
-        standing.value,
-        asked,
-        SERVER_AUTOMATION_SOURCE.MEMBER,
-        undefined,
-      );
+        return {
+          automation: written.automation,
+          ...(written.webhookSecret === undefined
+            ? undefined
+            : { webhookSecret: written.webhookSecret }),
+          ...(written.txid === undefined ? undefined : { txid: written.txid }),
+        };
+      },
+    ),
+
+    remove: handle(hostedOperations["automations.remove"], function* ({ input, db }) {
+      const automation = yield* readableAutomation(db, input.id);
 
       return {
-        automation: written.automation,
-        ...(written.webhookSecret === undefined
-          ? undefined
-          : { webhookSecret: written.webhookSecret }),
-        ...(written.txid === undefined ? undefined : { txid: written.txid }),
+        txid: yield* removeAutomationAs(db, automation, SERVER_AUTOMATION_SOURCE.MEMBER),
       };
     }),
 
-    remove: automations.remove.effect(function* ({ input, context: { userId } }) {
-      const id = yield* pathUuid(input.id);
-      const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
-
-      if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      return {
-        txid: yield* removeAutomationAs(userId, standing.value, SERVER_AUTOMATION_SOURCE.MEMBER),
-      };
-    }),
-
-    run: automations.run.effect(function* ({ input, context }) {
-      const { userId } = context;
-      const id = yield* pathUuid(input.params.id);
-      const key = input.body.idempotencyKey;
-
-      const automation = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
-
-      if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    run: handle(hostedOperations["automations.run"], function* ({ input, db, userId }) {
+      const automation = yield* readableAutomation(db, input.params.id);
 
       const ran = yield* runAutomationNowAs(
-        userId,
-        automation.value,
-        key,
-        () => routedSessions<TypedTurn>(userId),
+        db,
+        automation,
+        input.body.idempotencyKey,
+        () => routedSessions(userId),
         memberAskedRun(userId),
         { payload: input.body.payload, replayRunId: input.body.replayRunId },
       );
@@ -164,26 +151,20 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    runs: automations.runs.effect(function* ({ input, context: { userId } }) {
-      const id = yield* pathUuid(input.id);
-      const automation = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
-
-      if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    runs: handle(hostedOperations["automations.runs"], function* ({ input, db }) {
+      const { id } = yield* readableAutomation(db, input.id);
 
       const runs = yield* hostedStoreOrUnavailable(
         input.before === undefined
-          ? listAutomationRuns(userId, id, AUTOMATION_RUNS_HELD)
-          : listAutomationRunsBefore(userId, id, input.before, AUTOMATION_RUNS_HELD),
+          ? listAutomationRuns(db, id, AUTOMATION_RUNS_HELD)
+          : listAutomationRunsBefore(db, id, input.before, AUTOMATION_RUNS_HELD),
       );
 
-      return { runs: yield* runSummaries(userId, runs) };
+      return { runs: yield* runSummaries(db, runs) };
     }),
 
-    runsDaily: automations.runsDaily.effect(function* ({ input, context: { userId } }) {
-      const id = yield* pathUuid(input.id);
-      const automation = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
-
-      if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    runsDaily: handle(hostedOperations["automations.runsDaily"], function* ({ input, db }) {
+      const { id } = yield* readableAutomation(db, input.id);
 
       const now = yield* Clock.currentTimeMillis;
       const today = dayOf(new Date(now));
@@ -196,7 +177,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       const range = rangeThrough(requested, today);
       const from = dayStart(range.from);
       const to = dayStart(shiftedDay(range.to, 1));
-      const days = yield* hostedStoreOrUnavailable(dailyAutomationRuns(userId, id, from, to));
+      const days = yield* hostedStoreOrUnavailable(dailyAutomationRuns(db, id, from, to));
 
       return {
         from: range.from,
@@ -206,17 +187,17 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    workspaceRuns: automations.workspaceRuns.effect(function* ({ input, context: { userId } }) {
+    workspaceRuns: handle(hostedOperations["automations.workspaceRuns"], function* ({ input, db }) {
       const runs = yield* hostedStoreOrUnavailable(
         listWorkspaceRunsBefore(
-          userId,
+          db,
           input.workspaceId,
           input.before,
           AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE,
         ),
       );
 
-      const summaries = yield* runSummaries(userId, runs);
+      const summaries = yield* runSummaries(db, runs);
 
       return {
         runs: Arr.zipWith(runs, summaries, (run, summary) => ({
@@ -225,5 +206,5 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
         })),
       };
     }),
-  };
+  });
 }

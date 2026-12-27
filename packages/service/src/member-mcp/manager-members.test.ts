@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
@@ -160,7 +161,7 @@ it.effect(
           [true, "API_TOKEN"],
           [false, "REGION"],
         ] as const) {
-          yield* saveAgentVariables(ring, owner.userId, manager.id, {
+          yield* saveAgentVariables(ring, yield* memberDb(owner.userId), manager.id, {
             secret,
             variables: [{ name, value: "held-back" }],
           });
@@ -251,7 +252,7 @@ it.effect(
     }),
 );
 
-it.effect("make_manager_private is a workspace admin's alone, and closes it to the others", () =>
+it.effect("make_manager_private closes a Manager to all but its owner and whoever asked", () =>
   Effect.gen(function* () {
     const { owner, admin, teammate, workspaceId, services } = yield* openTeam;
 
@@ -259,11 +260,9 @@ it.effect("make_manager_private is a workspace admin's alone, and closes it to t
       Effect.provide(services),
     );
 
-    const refused = yield* teammate.call(MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE, { agentId });
     const made = yield* admin.call(MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE, { agentId });
     const hidden = yield* owner.call(MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS, { agentId });
 
-    expect(refused.read.reason).toContain("only the workspace's owner or an admin");
     expect(made.read.members).toHaveLength(2);
     expect(made.read.members).toEqual(
       expect.arrayContaining([

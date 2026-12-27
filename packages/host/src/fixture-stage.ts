@@ -130,6 +130,8 @@ export const FIXTURE_STAGE = {
   SETUP_GITHUB_APPROVAL: "setup-github-approval",
   SETUP_GITHUB_HELD: "setup-github-held",
   SETUP_GITHUB: "setup-github",
+  SLACK_UNCONNECTED: "slack-unconnected",
+  SLACK_UNCONNECTED_MEMBER: "slack-unconnected-member",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -229,18 +231,24 @@ function githubApprovalView<View extends TasksView>(view: View): View {
   };
 }
 
-function applyGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
-  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
-    workspace,
-    held.rows === undefined
-      ? held
-      : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
-  ]);
+function uninstalledLists(
+  state: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.REPOSITORY_LISTS] {
+  return Object.fromEntries(
+    Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
+      workspace,
+      held.rows === undefined
+        ? held
+        : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
+    ]),
+  );
+}
 
+function applyGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
   return {
     ...state,
     tasks: githubApprovalView(state.tasks),
-    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
+    [LIVE_READ.REPOSITORY_LISTS]: uninstalledLists(state),
   };
 }
 
@@ -295,32 +303,11 @@ function githubHeldView<View extends TasksView>(view: View): View {
 }
 
 function applySetupGitHubHeld(state: AppStateSnapshot): AppStateSnapshot {
-  const audience = SETUP_AUDIENCE.TEAM;
-  const at = setupSteps(audience).indexOf(SETUP_STEP.GITHUB);
-
-  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
-    workspace,
-    held.rows === undefined
-      ? held
-      : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
-  ]);
-
-  const settings = state.settings ?? { experiments: {}, stored: APP_SETTING_DEFAULTS };
-
-  return {
+  return openedOnSetupGitHub({
     ...state,
     tasks: githubHeldView(state.tasks),
-    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
-    settings: {
-      ...settings,
-      accountRead: true,
-      stored: {
-        ...settings.stored,
-        setupFinished: false,
-        setupPlace: setupPlaceStored({ audience, at, team: FIXTURE_IDS.WORKSPACE }),
-      },
-    },
-  };
+    [LIVE_READ.REPOSITORY_LISTS]: uninstalledLists(state),
+  });
 }
 
 function applySetupGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
@@ -339,6 +326,35 @@ function applySetupGitHub(state: AppStateSnapshot): AppStateSnapshot {
     ...state,
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
   });
+}
+
+function applySlackUnconnected(state: AppStateSnapshot): AppStateSnapshot {
+  const integrations = Object.entries(state[LIVE_READ.WORKSPACE_INTEGRATIONS]).map(
+    ([workspace, held]) => [
+      workspace,
+      held.rows === undefined
+        ? held
+        : { ...held, rows: { ...held.rows, slack: { configured: true } } },
+    ],
+  );
+
+  return { ...state, [LIVE_READ.WORKSPACE_INTEGRATIONS]: Object.fromEntries(integrations) };
+}
+
+function memberView<View extends TasksView>(view: View): View {
+  return {
+    ...view,
+    workspaces: view.workspaces.map((workspace) => ({
+      ...workspace,
+      role: WORKSPACE_ROLE.MEMBER,
+    })),
+  };
+}
+
+function applySlackUnconnectedMember(state: AppStateSnapshot): AppStateSnapshot {
+  const unconnected = applySlackUnconnected(state);
+
+  return { ...unconnected, tasks: memberView(unconnected.tasks) };
 }
 
 export const FIXTURE_STAGES = {
@@ -400,6 +416,19 @@ export const FIXTURE_STAGES = {
     profiles: [RUN_PROFILE.INBOX],
     description: "Open setup on Connect GitHub, the App installed and no repository checked",
     apply: applySetupGitHub,
+  },
+  [FIXTURE_STAGE.SLACK_UNCONNECTED]: {
+    name: FIXTURE_STAGE.SLACK_UNCONNECTED,
+    profiles: [RUN_PROFILE.AUTOMATIONS_EDITOR],
+    description: "Leave the workspace's Slack unconnected, for an owner who can connect it",
+    apply: applySlackUnconnected,
+  },
+  [FIXTURE_STAGE.SLACK_UNCONNECTED_MEMBER]: {
+    name: FIXTURE_STAGE.SLACK_UNCONNECTED_MEMBER,
+    profiles: [RUN_PROFILE.AUTOMATIONS_EDITOR],
+    description: "Leave the workspace's Slack unconnected, for a member who can't connect it",
+    apply: applySlackUnconnectedMember,
+    tasksView: memberView,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 

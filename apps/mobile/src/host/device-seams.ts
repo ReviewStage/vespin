@@ -20,6 +20,7 @@ import { expoFileSystem, hostStateRootIn } from "./expo-file-system.js";
 import { expoSqliteDriver } from "./expo-sqlite-driver.js";
 import { keptFilesProtected } from "./file-protection.js";
 import { keychainTokens } from "./keychain-tokens.js";
+import { launchOffline } from "./launch-arguments.js";
 import { openRelaySocket } from "./relay-socket.js";
 import { keepShareToken } from "./share-token-module.js";
 
@@ -72,7 +73,9 @@ function onAwayChanged(changed: (away: boolean) => Promise<void>): () => void {
 }
 
 export function onNetworkChanged(listener: (online: boolean) => void): () => void {
-  return NetInfo.addEventListener((state) => listener(state.isConnected !== false));
+  const offline = launchOffline();
+
+  return NetInfo.addEventListener((state) => listener(!offline && state.isConnected !== false));
 }
 
 const renewalWindow: AccountRenewalWindow = {

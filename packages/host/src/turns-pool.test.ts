@@ -5,8 +5,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AGENT_CURSOR_START, AGENT_STATUS } from "@repo/features/agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type CollectionsStore, entityPool, ROWS_IN_COLLECTION, rowOf } from "@repo/sync";
-import { nodeKeptCollections } from "@repo/sync/testing";
+import { ROWS_IN_COLLECTION, rowOf } from "@repo/sync";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect";
@@ -16,6 +15,7 @@ import { OWN_TRANSCRIPT } from "./app-state.js";
 import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows, heldPoolTurns } from "./pool-rows-read.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
+import { poolOn } from "./testing/pool-on-disk.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import { TranscriptKey } from "./transcript-follow.js";
 import {
@@ -50,22 +50,7 @@ function ids(agentId: string, from: number, to: number): readonly string[] {
 
 function opened(file: string, read: ReturnType<typeof transcriptRead>) {
   return Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
-    const scope = yield* Scope.make();
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.promise(() => database.close()),
-    );
-    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
-
-    const pool = yield* Scope.provide(scope)(
-      entityPool({
-        mintKey: () => "key",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
-        store: { collections: () => collections },
-      }),
-    );
+    const { pool, scope, close } = yield* poolOn(file);
 
     const kept = yield* Scope.provide(scope)(
       turnsPool({ pool, on: () => true, seal: read.seal, before: read.before }),
@@ -128,7 +113,7 @@ function opened(file: string, read: ReturnType<typeof transcriptRead>) {
         return rows;
       });
 
-    return { pool, turns: kept, held, drawing, drawnUntil, close: Scope.close(scope, Exit.void) };
+    return { pool, turns: kept, held, drawing, drawnUntil, close };
   });
 }
 
@@ -143,18 +128,12 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
       const read = transcriptRead();
-      read.serve(
-        AGENT,
-        seqs(1, 3).map((seq) => windowRow(AGENT, seq)),
-      );
+      read.serve(AGENT, rowsOf(1, 3));
       const first = yield* opened(file, read);
       yield* first.drawnUntil(AGENT, reaches("agent-a-3"));
       yield* first.close;
 
-      read.serve(
-        AGENT,
-        seqs(1, 4).map((seq) => windowRow(AGENT, seq)),
-      );
+      read.serve(AGENT, rowsOf(1, 4));
       const again = yield* opened(file, read);
       assert.deepEqual(yield* again.drawnUntil(AGENT, reaches("agent-a-4")), ids(AGENT, 1, 4));
       assert.deepEqual(read.asked, [AGENT_CURSOR_START, "3:3"]);
@@ -209,17 +188,11 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const read = transcriptRead();
-      read.serve(
-        AGENT,
-        seqs(1, 10).map((seq) => windowRow(AGENT, seq)),
-      );
+      read.serve(AGENT, rowsOf(1, 10));
       const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
       yield* kept.drawnUntil(AGENT, reaches("agent-a-10"));
 
-      read.serve(
-        AGENT,
-        seqs(1, 300).map((seq) => windowRow(AGENT, seq)),
-      );
+      read.serve(AGENT, rowsOf(1, 300));
 
       assert.deepEqual(yield* kept.drawnUntil(AGENT, reaches("agent-a-300")), ids(AGENT, 201, 300));
       yield* kept.close;
@@ -397,17 +370,11 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const read = transcriptRead();
-      read.serve(
-        AGENT,
-        seqs(1, 50).map((seq) => windowRow(AGENT, seq)),
-      );
+      read.serve(AGENT, rowsOf(1, 50));
       const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
       yield* kept.drawnUntil(AGENT, reaches("agent-a-50"));
 
-      read.serve(
-        AGENT,
-        seqs(1, 150).map((seq) => windowRow(AGENT, seq)),
-      );
+      read.serve(AGENT, rowsOf(1, 150));
 
       assert.deepEqual(yield* kept.drawnUntil(AGENT, reaches("agent-a-150")), ids(AGENT, 51, 150));
       yield* kept.close;
@@ -545,10 +512,7 @@ it.effect("a transcript keeps its newest 200 turns, and the device the 40 opened
     const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
 
     for (const top of [100, 200, 300]) {
-      read.serve(
-        AGENT,
-        seqs(1, top).map((seq) => windowRow(AGENT, seq)),
-      );
+      read.serve(AGENT, rowsOf(1, top));
       yield* kept.drawnUntil(AGENT, reaches(`agent-a-${top}`));
     }
 
@@ -674,10 +638,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
       const read = transcriptRead();
-      read.serve(
-        AGENT,
-        seqs(1, 3).map((seq) => windowRow(AGENT, seq)),
-      );
+      read.serve(AGENT, rowsOf(1, 3));
       const seeded = yield* opened(file, read);
       yield* seeded.drawnUntil(AGENT, reaches("agent-a-3"));
       yield* seeded.close;

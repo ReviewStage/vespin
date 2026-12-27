@@ -34,6 +34,7 @@ import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
+import { firstTaskReader } from "./workspace-store.js";
 
 type TaskStallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -72,16 +73,6 @@ export interface QuietTask {
   readonly ownerIsManager: boolean;
   readonly nudgedBefore: Date | null;
   readonly nudges: number;
-  readonly quietSince: Date;
-}
-
-export interface UnansweredStall {
-  readonly taskId: string;
-  readonly taskName: string;
-  readonly nudgedAgentId: string | null;
-  readonly nudgedAt: Date;
-  readonly chiefOfStaffId: string;
-  readonly chiefOfStaffUserId: string;
   readonly quietSince: Date;
 }
 
@@ -274,6 +265,8 @@ const findQuiet = findRows({
     }),
 });
 
+export type UnansweredStall = RowOf<typeof findUnanswered>;
+
 const findUnanswered = findRows({
   Request: Schema.Struct({
     taskId: Schema.NullOr(Schema.String),
@@ -288,7 +281,7 @@ const findUnanswered = findRows({
           taskId: sql<string>`${task.id}`.as("unanswered_task_id"),
           taskName: sql<string>`${task.name}`.as("unanswered_task_name"),
           organizationId: sql<string>`${task.organizationId}`.as("unanswered_organization_id"),
-          servedUserId: sql<string | null>`coalesce(${task.assigneeId}, ${task.userId})`.as(
+          servedUserId: sql<string | null>`${firstTaskReader(task.assigneeId, task.userId)}`.as(
             "unanswered_served_user_id",
           ),
           nudgedAgentId: sql<string | null>`${taskStall.nudgedAgentId}`.as(

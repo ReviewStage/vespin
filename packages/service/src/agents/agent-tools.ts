@@ -3,6 +3,8 @@ import {
   inReadSnapshot,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -33,15 +35,15 @@ import {
   listTaskOutlines,
   listTasks,
   readTask,
-  readTaskHeader,
   readTaskWorkspace,
   type StoredTask,
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
-import type { StoredArchive } from "@repo/database/schemas/agent";
+import { agentTable, type StoredArchive } from "@repo/database/schemas/agent";
+import { organization } from "@repo/database/schemas/auth";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
@@ -96,7 +98,6 @@ import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
-import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { contextWindowsOf, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import {
@@ -124,7 +125,7 @@ import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { cutText } from "@repo/wire";
+import { cutText, Viewer } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
   USAGE_LIMIT_PART,
@@ -133,6 +134,7 @@ import {
 } from "@repo/wire/ui-messages";
 import { wellFormedSoFar } from "@repo/wire/well-formed";
 import { isTextUIPart } from "ai";
+import { eq } from "drizzle-orm";
 import { Clock, Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
@@ -147,19 +149,19 @@ import {
   type WireRecord,
   wireUuidSchema,
 } from "../core.js";
-import { deploymentOrigin } from "../deployment-origin.js";
-import type { HostedEnvironment } from "../environment.js";
+import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
-import { ownAgentWorkspace } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
+import { startWork, type WorkViewer } from "../intake/start-work.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
   type OfferedModel,
   validateModelChoice,
 } from "../providers/model-catalog.js";
+import type { SlackBot } from "../slack/slack-bot.js";
 import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import { taskChangeAsked, taskChangeSettled, taskChangeWritten } from "../tasks/task-change.js";
@@ -174,12 +176,14 @@ import {
   choiceRouteOf,
 } from "./agent-change.js";
 import {
+  agentViewer,
   answerableAgents,
   answerableTaskIds,
-  answerReachOf,
   PUBLIC_READ_ONLY,
   privateToAnother,
   taskWriteRefusal,
+  viewerDb,
+  viewerOf,
   writesAgent,
 } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
@@ -205,7 +209,6 @@ import {
   accountModelPayers,
   placeOfAgent,
   type StartWhere,
-  startAgent,
 } from "./coder-host/start.js";
 import { startedByNote } from "./coder-host/starter-note.js";
 import {
@@ -251,13 +254,14 @@ import {
   type AgentTask,
   type AgentTaskReading,
   agentTaskOf,
-  COMPLETED_STATUS_WORDS,
   listedFilter,
   WORKSPACE_AGENTS_LIST_LIMIT,
   workspaceAgent,
   workspaceAgentsOf,
 } from "./workspace-agents.js";
 import { workspaceNamingOf } from "./written-mentions.js";
+
+export const NEW_THREAD = "new";
 
 export const TASKS_LIST_LIMIT = 50;
 
@@ -283,6 +287,7 @@ export const AGENT_TOOL_REFUSAL = {
     "manager as a Manager's id or mention link or null, by a status " +
     `(${Object.values(TASK_STATUS).join(", ")}), and by an assignee as a member's mention link ` +
     "or null, and page them by an offset of 0 or more.",
+  STORE_TASKS: "Not listed: the tasks could not be read just now. The call may be made again.",
   NO_AGENT: `Not run: no agent of your workspace has that id; ${AGENT_TOOL.LIST_AGENTS} names them.`,
   NO_WORKSPACE:
     "Not run: your workspace could not be read for you, so no agent is reached from here.",
@@ -322,24 +327,12 @@ export const UPDATE_TASK_REFUSAL = {
     "Not run: that assignee is no member of the task's workspace, or that manager is no " +
     "unarchived Manager of it; name each by the mention link the reads hand you, or null for " +
     "none.",
-  NOT_REACHABLE:
-    "Not run: the GitHub installation connected to the workspace does not reach that " +
-    "repository; name one it reaches, or null for none.",
-  GITHUB_UNANSWERED:
-    "Not run: GitHub did not answer whether the workspace reaches that repository. The call " +
-    "may be made again.",
-  TREE_REPOSITORY:
-    "Not run: a task with a parent or with children works in its tree's repository, so it " +
-    "cannot be given another; leave the repository as it is.",
   NO_SECTION:
     "Not run: the developer you work for keeps no section of this workspace under that id; " +
     `${AGENT_TOOL.LIST_TASKS} names the sections.`,
   NO_PARENT:
     "Not run: no task of your workspace has that id to be its parent; " +
     `${AGENT_TOOL.LIST_TASKS} names them, or null takes it out from under its parent.`,
-  PARENT_REPOSITORY:
-    "Not run: a child task always works in its parent's repository, so a task cannot be put " +
-    "under a parent working in another; leave the parent as it is.",
   PARENT_CYCLE:
     "Not run: that parent is the task itself or one of its sub-tasks, under which the task " +
     "would descend from itself; take that task out from under this one first.",
@@ -347,6 +340,7 @@ export const UPDATE_TASK_REFUSAL = {
     `Not run: ${AGENT_TOOL.UPDATE_TASK} takes no archived; a task is never archived. Move it with status ` +
     `(${Object.values(TASK_STATUS).join(", ")}), and archive or bring back its agents with ` +
     `${AGENT_TOOL.ARCHIVE_AGENT} or ${AGENT_TOOL.UNARCHIVE_AGENT}, each by its agentId.`,
+  STORE: "Not run: the task could not be saved just now. The call may be made again.",
 } as const;
 
 const UPDATE_TASK_ID = { opening: "Not run", field: "taskId" } as const;
@@ -375,17 +369,12 @@ const START_FROM_MODE = {
   FORK: "fork",
 } as const;
 
-const START_BRANCH_MISSING_WORDS =
-  "And name the branch of its repository to clone the agent's checkout at as branch, such as " +
-  "the repository's default branch, which `gh api repos/<owner>/<name> --jq .default_branch` " +
-  "answers; every start on a task with a repository names it but one with from.";
-
 export const START_AGENT_REFUSAL = {
   UNREADABLE:
     "Not started: give a prompt as text of at most " +
     `${AGENT_BOUNDS.MAX_START_WORDS_CHARS} characters, or none to start on the description, a note ` +
     `bounded the same or none, a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} ` +
-    "characters or none, a branch as one git branch name, a model with its effort, " +
+    "characters or none, a repository as owner/name with a branch as one git branch name, or neither, a model with its effort, " +
     `both or neither, a taskId, a permissionMode of ${Object.values(AGENT_PERMISSION_MODE).join(", ")}, runsOn as ` +
     `${IN_THE_CLOUD_WORDS} or a device of the member's by its name or its id, and images as ` +
     `at most ${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids or none.`,
@@ -408,20 +397,12 @@ export const START_AGENT_REFUSAL = {
     "Not started: name the task to start the agent on as taskId: your own is the taskId in your " +
     `instructions' own values, another the id ${AGENT_TOOL.LIST_TASKS} answered, and with from the ` +
     "task of the agent it starts from.",
-  NO_TASK_NOR_BRANCH:
-    "Not started: name the task to start the agent on as taskId: your own is the taskId in your " +
-    `instructions' own values, another the id ${AGENT_TOOL.LIST_TASKS} answered, and with from the ` +
-    `task of the agent it starts from. ${START_BRANCH_MISSING_WORDS}`,
-  BRANCH_NO_REPOSITORY:
-    "Not started: the task works in no repository, so there is no branch to clone; leave branch " +
-    `out, or give the task a repository with ${AGENT_TOOL.UPDATE_TASK} first.`,
+  REPOSITORY_WITH_BRANCH:
+    "Not started: give repository and branch together, the repository as owner/name and the " +
+    "branch of it to start from, or leave both out to start each repository on its default branch.",
   NO_OWN_TASK:
     "Not started: you work on no task, so name the task to start the agent on by its taskId; " +
     `${AGENT_TOOL.CREATE_TASK} makes one, and ${AGENT_TOOL.LIST_TASKS} names those that stand.`,
-  NO_OWN_TASK_NOR_BRANCH:
-    "Not started: you work on no task, so name the task to start the agent on by its taskId; " +
-    `${AGENT_TOOL.CREATE_TASK} makes one, and ${AGENT_TOOL.LIST_TASKS} names those that stand. ` +
-    START_BRANCH_MISSING_WORDS,
   CALLER_PLACE_GONE:
     "Not started: the device or machine you run on is gone, so there is no place of yours to " +
     `run it; name runsOn: ${IN_THE_CLOUD_WORDS} for the cloud, or a device or machine as ` +
@@ -432,13 +413,13 @@ export const START_AGENT_REFUSAL = {
   TASK_KEY: "Not started: start_agent takes no task; pass what the agent should do as prompt.",
   NO_SUCH_TASK: `Not started: no task of your workspace has that id; ${AGENT_TOOL.LIST_TASKS} names them.`,
   NO_BRANCH:
-    "Not started: the task's repository has no such branch on GitHub. Push it first, or name a " +
+    "Not started: the repository has no such branch on GitHub. Push it first, or name a " +
     "branch that exists there, such as the repository's default branch or the head branch of " +
     "the pull request to build on.",
   GITHUB_UNANSWERED:
     "Not started: GitHub did not answer whether the branch exists. The call may be made again.",
   NOT_REACHABLE:
-    "Not started: the GitHub installation connected to the workspace does not reach the repository the agent would work in.",
+    "Not started: the GitHub installation connected to the workspace does not reach that repository.",
   UNAVAILABLE:
     "Not started: the service could not start an agent just now. The call may be made again.",
   PLAN_SIGNED_OUT:
@@ -463,7 +444,7 @@ export const START_AGENT_REFUSAL = {
     `works on, as ${AGENT_TOOL.LIST_AGENTS} answers it, as taskId.`,
   FROM_WITH_PROMPT:
     "Not started: an agent started from another is handed that agent's brief, transcript, and " +
-    "work on that agent's own task, so it takes no prompt, no branch, and no new task; put what it " +
+    "work on that agent's own task, so it takes no prompt, repository, or branch, and no new task; put what it " +
     "should hear beyond them in the note.",
   NO_MESSAGE:
     "Not started: that messageId is none of that agent's own messages; " +
@@ -492,7 +473,6 @@ export const LIST_MODELS_REFUSAL = {
 } as const;
 
 const START_REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
-  [HOSTED_API_ERROR.NO_REPOSITORY, START_AGENT_REFUSAL.BRANCH_NO_REPOSITORY],
   [HOSTED_API_ERROR.BRANCH_NOT_FOUND, START_AGENT_REFUSAL.NO_BRANCH],
   [HOSTED_API_ERROR.GITHUB_UNANSWERED, START_AGENT_REFUSAL.GITHUB_UNANSWERED],
   [HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE, START_AGENT_REFUSAL.NOT_REACHABLE],
@@ -509,7 +489,7 @@ const START_REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
 const LOCAL_AGENT_REFUSAL_WORDS = {
   [LOCAL_AGENT_REFUSAL.MAC_AWAY]: `Not started: the device it would run on is offline, so it cannot take an agent (its vespin-host is not connected). Try again once it is back, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.CODEX]: `Not started: the device it would run on has no Codex set up yet, so it cannot run this model. Start on a Claude model, or in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
-  [LOCAL_AGENT_REFUSAL.CURSOR]: `Not started: the device it would run on has no Cursor set up: Cursor runs only on a Mac whose host is up to date. Start on another model, or in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.CURSOR]: `Not started: the device it would run on has no Grok Build set up: Grok Build runs only on a Mac whose host is up to date. Start on another model, or in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.NO_HARNESS]: `Not started: the device it would run on cannot run this model. Start on another model, or in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.PREPARING]: `Not started: the device it would run on is still getting ready for local agents, downloading Claude Code, Codex, and GitHub's CLI. Try again in a few minutes, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.SETUP_FAILED]: `Not started: the device it would run on couldn't set up local agents, since its download of Claude Code, Codex, or GitHub's CLI failed. It tries again by itself, so try again in a few minutes, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
@@ -645,7 +625,7 @@ export type AgentToolServices =
 
 const AGENT_ID = describeWire(
   wireUuidSchema,
-  `The agent's id, as ${AGENT_TOOL.LIST_AGENTS} answered it or a message from it named it.`,
+  `The agent's id, from ${AGENT_TOOL.LIST_AGENTS} or a message from it.`,
 );
 
 const READ_AGENT_INPUT = Schema.Struct({ agentId: AGENT_ID });
@@ -679,37 +659,29 @@ const CODER_READ_AGENT_INPUT = Schema.Struct({
   from: Schema.optionalKey(
     describeWire(
       Schema.Literals(Object.values(TRANSCRIPT_FROM)),
-      `Where to read its transcript from where neither before nor after is given: ` +
-        `${TRANSCRIPT_FROM.END}, the default, for its newest page, or ${TRANSCRIPT_FROM.START} ` +
-        "for its first, from the message it was started with.",
+      `Without before or after: ${TRANSCRIPT_FROM.END}, the default, reads the newest page, and ` +
+        `${TRANSCRIPT_FROM.START} the first.`,
     ),
   ),
   before: Schema.optionalKey(
-    describeWire(
-      TRANSCRIPT_PLACE,
-      "The older place a page answered, to read the page of entries before it.",
-    ),
+    describeWire(TRANSCRIPT_PLACE, "A page's older, to read the page before it."),
   ),
   after: Schema.optionalKey(
-    describeWire(
-      TRANSCRIPT_PLACE,
-      "The newer place a page answered, to read the page of entries after it.",
-    ),
+    describeWire(TRANSCRIPT_PLACE, "A page's newer, to read the page after it."),
   ),
   entries: Schema.optionalKey(
     describeWire(
       Schema.Int.check(
         Schema.isBetween({ minimum: 1, maximum: AGENT_TOOL_BOUNDS.MAX_PAGE_ENTRIES }),
       ),
-      "At most how many entries of its transcript the page holds, such as 1 for what it last " +
-        `said or did; as many as fit in ${AGENT_TOOL_BOUNDS.PAGE_CHARS} characters when left out.`,
+      "At most how many entries, such as 1 for what it last said or did; left out, as many as fit.",
     ),
   ),
   includeInstructions: Schema.optionalKey(
     describeWire(
       Schema.Boolean,
-      "When true, include a Manager's resolved standing instructions as agent.instructions " +
-        "(omitted by default and for coding agents).",
+      "true to include a Manager's standing instructions, such as before you edit them with " +
+        `${AGENT_TOOL.UPDATE_AGENT}.`,
     ),
   ),
 });
@@ -740,7 +712,7 @@ const START_RUNS_ON = Schema.Union([...agentRunsOnRequestSchema.members, DEVICE_
 
 const START_FROM_AGENT_ID = describeWire(
   wireUuidSchema,
-  `The agent to start from, by the id ${AGENT_TOOL.LIST_AGENTS} answered.`,
+  `The agent's id, from ${AGENT_TOOL.LIST_AGENTS}.`,
 );
 
 const START_FROM = Schema.Union([
@@ -748,55 +720,43 @@ const START_FROM = Schema.Union([
     agentId: START_FROM_AGENT_ID,
     mode: describeWire(
       Schema.Literal(START_FROM_MODE.CONTINUE),
-      "Continue the agent from where it stands: it must have ended, and it is archived, unless it " +
-        "ran in a device's folder.",
+      "Go on in its place: it must have ended, and it is archived unless it ran in a device's folder.",
     ),
   }),
   Schema.Struct({
     agentId: START_FROM_AGENT_ID,
     mode: describeWire(
       Schema.Literal(START_FROM_MODE.FORK),
-      "Fork the agent at messageId: it goes on beside the new one.",
+      "Fork it at messageId: it goes on beside the new one.",
     ),
     messageId: describeWire(
       wireUuidSchema,
-      `One of that agent's messages, by the messageId ${AGENT_TOOL.READ_AGENT} names on ` +
-        "an entry of its transcript, to fork it there.",
+      `One of that agent's messages, by the messageId ${AGENT_TOOL.READ_AGENT} names.`,
     ),
   }),
 ]);
 
 const START_WORDS = {
   prompt:
-    "What the agent should do, typed to it as its first message; the developer's words where " +
-    "they named the job. Leave it out to start the agent on the task's description itself.",
+    "The agent's first message, in the developer's words where they named the job; leave it out to " +
+    "start on the task's description.",
   note:
-    "Everything else the agent should hear as it starts (what to start with, what to watch out " +
-    "for, what to leave alone), handed to it after the description or the prompt in the same first " +
-    "message; leave it out where there is nothing beyond the description.",
+    "Anything else it should hear as it starts, such as what to watch out for or leave alone, handed " +
+    "to it after the description or the prompt.",
 } as const;
 
 const START_RUNS_ON_WORDS =
-  `Where the agent runs: ${IN_THE_CLOUD_WORDS} for the cloud, ` +
-  `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, device: "<name>" })} for one of the ` +
-  "member's own devices (a Mac or a host) by its name, or a teammate's Mac by its name or " +
-  `its owner's, as "Ada's MacBook Pro", or ` +
-  `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, deviceId: "<id>" })} by its id; it ` +
-  "must be online, and a name matching none of those devices, or several, is refused with " +
-  "them listed. An agent started on a teammate's Mac is theirs. " +
-  `${AGENT_TOOL.LIST_MACHINES} lists each place with the runsOn to pass. `;
+  "Where the agent runs: vercel is the cloud, and device one of the member's own machines, or a " +
+  "teammate's Mac, by its name (or its owner's, as \"Ada's MacBook Pro\") or id, which must be online; " +
+  `an agent on a teammate's Mac is theirs. ${AGENT_TOOL.LIST_MACHINES} lists them. `;
 
 const START_MODE_WORDS =
-  `How the agent's tool calls are answered: ${AGENT_PERMISSION_MODE.FULL_ACCESS} runs every ` +
-  `one unasked, ${AGENT_PERMISSION_MODE.ASK} asks a member before a file edit or a shell ` +
-  `command, and ${AGENT_PERMISSION_MODE.AUTO} leaves each to the harness's own review, ` +
-  "which asks where it cannot decide. A Cursor model takes " +
-  `${AGENT_PERMISSION_MODE.AUTO} or ${AGENT_PERMISSION_MODE.FULL_ACCESS}, and another mode ` +
-  "on it is refused. ";
+  `How its tool calls are answered: ${AGENT_PERMISSION_MODE.FULL_ACCESS} runs every one unasked, ` +
+  `${AGENT_PERMISSION_MODE.ASK} asks a member before an edit or a shell command, and ` +
+  `${AGENT_PERMISSION_MODE.AUTO} asks where the harness cannot decide. A Grok Build model takes no ` +
+  `${AGENT_PERMISSION_MODE.ASK}. `;
 
-const START_MODEL_WORDS =
-  "The model to run on, by its catalog id (such as anthropic/claude-opus-5.6), as " +
-  `${AGENT_TOOL.LIST_MODELS} lists it. `;
+const START_MODEL_WORDS = `The model's catalog id, such as anthropic/claude-opus-5.6, as ${AGENT_TOOL.LIST_MODELS} lists it. `;
 
 const START_CHOICE_FIELDS = {
   inherited: {
@@ -804,28 +764,23 @@ const START_CHOICE_FIELDS = {
       describeWire(
         modelChoiceSchema.fields.model,
         START_MODEL_WORDS +
-          "Leave it and effort out to run on the member's default model and effort, or with " +
-          "from on the model of the agent it starts from.",
+          "Leave it and effort out for the member's default, or with from for that agent's.",
       ),
     ),
     effort: Schema.optionalKey(
       describeWire(
         modelChoiceSchema.fields.effort,
-        "The reasoning effort, as the model lists it (such as high); given with the model or not at all.",
+        "The reasoning effort, as the model lists it, such as high; given only with model.",
       ),
     ),
     permissionMode: Schema.optionalKey(
-      describeWire(
-        agentPermissionModeSchema,
-        `${START_MODE_WORDS}Leave it out to run on your own permission mode, with from too.`,
-      ),
+      describeWire(agentPermissionModeSchema, `${START_MODE_WORDS}Leave it out for your own.`),
     ),
     runsOn: Schema.optionalKey(
       describeWire(
         START_RUNS_ON,
         START_RUNS_ON_WORDS +
-          "Leave it out to run where you run, the runsOn your instructions' own values name, " +
-          "or with from where the agent it starts from runs; naming another place moves it there.",
+          "Leave it out to run where you run, or with from where that agent runs.",
       ),
     ),
   },
@@ -834,14 +789,13 @@ const START_CHOICE_FIELDS = {
       describeWire(
         modelChoiceSchema.fields.model,
         START_MODEL_WORDS +
-          "Leave it and effort out to run on the member's default model and effort, or with " +
-          "from on the model of the agent it starts from.",
+          "Leave it and effort out for the member's default, or with from for that agent's.",
       ),
     ),
     effort: Schema.optionalKey(
       describeWire(
         modelChoiceSchema.fields.effort,
-        "The reasoning effort, as the model lists it (such as high); given with the model or not at all.",
+        "The reasoning effort, as the model lists it, such as high; given only with model.",
       ),
     ),
     permissionMode: describeWire(
@@ -864,17 +818,16 @@ export const MEMBER_START_CHOICE_FIELDS = START_CHOICE_FIELDS.named;
 export const FROM_MESSAGE_INPUT = Schema.optionalKey(
   describeWire(
     Schema.Trim,
-    "For a Manager, the id of the member's chat message or automation run this is done for, " +
-      'or "none" when acting on your own; required when your turn has several causes.',
+    "For a Manager: the id of the member's chat message or automation run this is done for, or " +
+      '"none" when acting on your own; required when your turn has several causes.',
   ),
 );
 
 const START_AGENT_INPUT = Schema.Struct({
   taskId: describeWire(
     TASK_REF_INPUT,
-    "The task to start the agent on, by its id or its key, such as ACME-42: the taskId in " +
-      `your instructions' own values for your own, the id ${AGENT_TOOL.LIST_TASKS} answered or ` +
-      "the key for another, and with from the task of the agent it starts from.",
+    `The task, by ${TASK_REF_WORDS}; your own is the taskId in your instructions, and with from ` +
+      "it is that agent's.",
   ),
   prompt: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS.prompt)),
   note: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS.note)),
@@ -882,29 +835,29 @@ const START_AGENT_INPUT = Schema.Struct({
   title: Schema.optionalKey(
     describeWire(
       START_TITLE,
-      `The agent's title from the start, how the developer sees it named: ${NAME_WORDS.AGENT}; ` +
-        "leave it out to have it named from what it is told.",
+      `Its name as the developer sees it: ${NAME_WORDS.AGENT}. Left out, it is named from what it is told.`,
+    ),
+  ),
+  repository: Schema.optionalKey(
+    describeWire(
+      githubRepositoryFullNameSchema,
+      "The owner/name of the repository branch is in; given only with branch.",
     ),
   ),
   branch: Schema.optionalKey(
     describeWire(
       START_BRANCH,
-      "The branch of the task's repository to clone the agent's checkout at and cut its own " +
-        "branch from, such as the repository's default branch or the head branch of a pull " +
-        "request it builds on; it must already be on GitHub. Required on a task with a " +
-        "repository, except with from; leave it out for a task with no repository or a start " +
-        "from another agent.",
+      "The branch to cut the agent's own from, already on GitHub, such as the head of a pull request it " +
+        "builds on; given only with repository. Leave both out for the default branch, or with from.",
     ),
   ),
   ...START_CHOICE_FIELDS.inherited,
   from: Schema.optionalKey(
     describeWire(
       START_FROM,
-      "Another agent of your workspace to take over from, on its own task: the new agent is " +
-        `handed its brief, its transcript (with ${PRODUCT_NAME}'s summary of the steps that do not fit), ` +
+      "An agent on the same task to take over from: the new one is handed its brief, its transcript, " +
         "and a copy of its work, runs on its model unless you name one, and hears the note after them; " +
-        `it takes no prompt and no branch. mode ${START_FROM_MODE.CONTINUE} continues the agent, ` +
-        `which is archived unless it ran in a device's folder; mode ${START_FROM_MODE.FORK} forks it at messageId, and it goes on.`,
+        "it takes no prompt, repository, or branch.",
     ),
   ),
   fromMessage: FROM_MESSAGE_INPUT,
@@ -914,28 +867,17 @@ const readAgentRef = Schema.decodeUnknownResult(READ_AGENT_INPUT);
 const readAgentAsked = Schema.decodeUnknownResult(CODER_READ_AGENT_INPUT);
 
 const UPDATE_TASK_INPUT = Schema.Struct({
-  taskId: describeWire(
-    TASK_REF_INPUT,
-    `The task, by its id as ${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.LIST_AGENTS} answered it, or by its key, such as ACME-42.`,
-  ),
+  taskId: describeWire(TASK_REF_INPUT, `The task, by ${TASK_REF_WORDS}.`),
   name: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
-      `Its new name, as the sidebar shows it, which its description's heading follows: ${NAME_WORDS.TASK}.`,
-    ),
-  ),
-  repository: Schema.optionalKey(
-    describeWire(
-      Schema.NullOr(githubRepositoryFullNameSchema),
-      "The GitHub repository its agents work in, as owner/name, which the workspace's GitHub " +
-        "installation must reach; null for none.",
+      `Its new name: ${NAME_WORDS.TASK}.`,
     ),
   ),
   pinned: Schema.optionalKey(
     describeWire(
       Schema.Boolean,
-      "true to pin it in the sidebar of the developer you work for, false to unpin it; their pin " +
-        "alone, no other member's.",
+      "Whether it is pinned in the sidebar of the developer you work for.",
     ),
   ),
   status: Schema.optionalKey(describeWire(taskStatusSchema, "Where the task now stands.")),
@@ -945,19 +887,14 @@ const UPDATE_TASK_INPUT = Schema.Struct({
   sectionId: Schema.optionalKey(
     describeWire(
       Schema.NullOr(wireUuidSchema),
-      "The sidebar section the developer you work for keeps it in, by the id " +
-        `${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.CREATE_SECTION} answered; it leaves the section ` +
-        "it stood in and lands at the top of this one. null takes it out of its section, back " +
-        "under Tasks.",
+      "The section of the developer's sidebar it goes to the top of, by its id from " +
+        `${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.CREATE_SECTION}; null for none.`,
     ),
   ),
   parentTaskId: Schema.optionalKey(
     describeWire(
       Schema.NullOr(TASK_REF_INPUT),
-      `The task to make it a child of, by ${TASK_REF_WORDS}: a task of ` +
-        "your workspace working in the same repository, and neither this task nor one of its " +
-        "sub-tasks; where its agents run stays its own. null takes it out from under its parent, " +
-        "to stand at the top.",
+      "The task it becomes a sub-task of, by id or key, never itself or one of its own sub-tasks; null for none.",
     ),
   ),
   blockedBy: Schema.optionalKey(BLOCKED_BY_INPUT),
@@ -976,7 +913,7 @@ const START_AGENT_CALL = Schema.Struct({
   taskId: Schema.optionalKey(START_AGENT_INPUT.fields.taskId),
 });
 
-const RETIRED_START_KEYS = [
+export const RETIRED_START_KEYS = [
   { key: "task", refusal: START_AGENT_REFUSAL.TASK_KEY },
   { key: "newTask", refusal: START_AGENT_REFUSAL.NEW_TASK },
 ] as const;
@@ -995,46 +932,37 @@ function startFromOf(asked: typeof START_FROM.Type | undefined): AgentStartFrom 
 export const LIST_AGENTS_TOOL = {
   name: AGENT_TOOL.LIST_AGENTS,
   description:
-    "List the agents of your workspace, on any task and started by any member, yourself left out: " +
-    `each with its id, title, model and effort, status (${Object.values(AGENT_STATUS).join(", ")}; ` +
-    `${COMPLETED_STATUS_WORDS}) and why where it failed, ` +
-    "its branch, one line of what it last did, its task and whether that is yours, " +
-    "whether it is archived, whether it is private (isPrivate: a private Manager or an agent on " +
-    "its tasks, which only that Manager's members see), and a Manager's face. The agents that matter to you come first: the agent that started you and " +
-    "the agents you started, then those on your task, then the rest, the newest started first, at most " +
-    `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand. ` +
-    "Failed covers a session that ended for good, which no message reaches again: tell the " +
-    "developer, or start a new agent to go on from its work. An agent " +
-    "still running long after its last activity may have lost its session; a message to it " +
-    "refused as ended for good settles it as failed.",
+    "List your workspace's agents, whoever started them, but you: each with its id, title, model, " +
+    "effort, status and why where it failed, branch, what it last did, its task, and whether it is " +
+    "archived or private (seen only by its private Manager's members). The agent that started you " +
+    "and those you started come first, then those on your task, then the rest, newest first, " +
+    `${WORKSPACE_AGENTS_LIST_LIMIT} a page. ` +
+    "failed covers a session that ended for good, which no message reaches: start a new agent from it, " +
+    "or tell the developer. One still running long after its last activity may have lost its session; " +
+    "a message refused as ended for good settles it as failed.",
   inputSchema: AGENT_LIST_INPUT,
 } as const;
 
 export const TRANSCRIPT_PAGE_WORDS =
-  "a page of its whole transcript: each line sent to it under who sent it, what it said, and which " +
-  "tools it called on what, outputs left out, each entry cut to " +
-  `${AGENT_TOOL_BOUNDS.AGENT_ENTRY_CHARS} characters and the page to ` +
-  `${AGENT_TOOL_BOUNDS.PAGE_CHARS}, each of its own with the messageId of the message it ` +
-  "stands in. The newest page comes first; pass the page's older as before to read back, " +
-  `its newer as after to read on, or from ${TRANSCRIPT_FROM.START} for its first page.`;
+  "a page of its transcript: each line sent to it under who sent it, what it said, and which tools " +
+  `it called on what, without outputs, each entry cut to ${AGENT_TOOL_BOUNDS.AGENT_ENTRY_CHARS} ` +
+  `characters and the page to ${AGENT_TOOL_BOUNDS.PAGE_CHARS}, with the messageId of the message it ` +
+  "stands in. The newest page comes first; pass the page's older as before to read back, or its " +
+  "newer as after to read on.";
 
 export const CODER_READ_AGENT_TOOL = {
   name: AGENT_TOOL.READ_AGENT,
   description:
-    "Read one agent of your workspace by its id, on any task and started by any member: " +
-    `what ${AGENT_TOOL.LIST_AGENTS} says of it, the branch it pushed and its pull request, whose mention is its link ready to paste, ` +
-    `and ${TRANSCRIPT_PAGE_WORDS} Pass includeInstructions: true to also read a Manager's ` +
-    "resolved standing instructions on agent.instructions (for example, before editing them " +
-    `with ${AGENT_TOOL.UPDATE_AGENT}). Read one to learn why an agent went quiet, what it is ` +
-    "stuck on, or what was said to it, before you message it or decide what comes next. " +
-    `A status of ${COMPLETED_STATUS_WORDS}. ` +
-    "The agent is not told.",
+    `Read one agent of your workspace, whoever started it: what ${AGENT_TOOL.LIST_AGENTS} says of it, ` +
+    `its branch and pull request, and ${TRANSCRIPT_PAGE_WORDS} Read one to learn why it went quiet, ` +
+    "what it is stuck on, or what was said to it, before you message it; completed means " +
+    "idle between turns. The agent is not told.",
   inputSchema: CODER_READ_AGENT_INPUT,
 } as const;
 
 export const START_LEAVES_TASK_WORDS =
   "The start leaves the task's assignee and status as they stand, and the agent's first turn " +
-  "moves the task to In progress from any other status, as every agent's turn does.";
+  "moves the task to In progress.";
 
 export const START_PAYER_WORDS =
   "No start names who pays: each turn of a cloud agent runs on the first of the member's " +
@@ -1047,23 +975,17 @@ export const START_PAYER_WORDS =
 export const START_AGENT_TOOL = {
   name: AGENT_TOOL.START_AGENT,
   description:
-    "Start a new agent on a task of your workspace, on its description or on the prompt given " +
-    `in its place. ${START_LEAVES_TASK_WORDS} ` +
-    "Start it on the task you work on, by your own taskId, for any part of that task's work, even one " +
-    "that runs apart from yours, so its branch, pull request, and transcript stand under that task; " +
-    "name another task only for work unrelated to it, or where the developer asked for that, and for " +
-    `work that should stand as a task of its own, make it with ${AGENT_TOOL.CREATE_TASK} first. ` +
+    "Start a new agent on a task, on its description or on the prompt given in its place. " +
+    `${START_LEAVES_TASK_WORDS} ` +
+    "Start it on your own task for any part of that task's work, even one that runs apart from yours; " +
+    "name another task only for work unrelated to it, or where the developer asked for that, and make " +
+    `one with ${AGENT_TOOL.CREATE_TASK} first for work that should stand on its own. ` +
     `${REUSE_FIRST_WORDS} ` +
-    "This one call carries everything the agent is told as it starts, and it sets to work at once, " +
-    "so never follow it with a message to the agent unless there is something new to say. " +
-    "It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. " +
-    "The agent messages you when it finishes or needs you. " +
-    "It carries the connected apps and MCP servers of the developer you work for, or on a " +
-    "teammate's Mac that teammate's, whoever asked for the work. " +
-    `A rejected model or effort lists the choices, which ${AGENT_TOOL.LIST_MODELS} lists beforehand. ` +
-    "Use from to continue an agent that failed, ended, or ran out of context, again if need be, " +
-    "or to fork one; that start copies its work and summarizes its transcript, so it may take a " +
-    "minute to answer.",
+    "The agent sets to work at once on what this call carries, so message it after only with something " +
+    "new, and it messages you when it finishes or needs you. " +
+    "It carries the connected apps of the developer you work for, or on a teammate's Mac that " +
+    "teammate's. Use from to continue an agent that failed, ended, or ran out of context, or to fork " +
+    "one; that start may take a minute to answer.",
   inputSchema: START_AGENT_INPUT,
 } as const;
 
@@ -1089,22 +1011,13 @@ export const LIST_MODELS_TOOL = {
 export const UPDATE_TASK_TOOL = {
   name: AGENT_TOOL.UPDATE_TASK,
   description:
-    "Change a task of your workspace by its id, as the developer's own task menu would, on behalf " +
-    "of the developer you work for; name at least one change, and several go in one call. Mark a task " +
-    "Done, with status done, when the developer asks, or once its work is done and you are confident " +
-    "they won't follow up; never just because you answered a question or ended a turn. Done " +
-    "withdraws every ask still open on its " +
-    "threads, so mark it done only once you no longer need them, and archives every agent on the " +
-    `task, as ${AGENT_TOOL.ARCHIVE_AGENT} would but stopping none: an idle one at once, and one at ` +
-    "work, you included, as its turn ends; Canceled does the same. A change of its status off Done brings those agents back, their " +
-    "asks left withdrawn, while a turn that reopens the task does not. Never change a teammate's task still " +
-    "in use unless the developer asked for it. A task is never archived: a settled one stands Done " +
-    "or Canceled. A block is advice, never a lock. A child task works in its parent's " +
-    "repository, so a parent working in another is refused, as is one under which the task would " +
-    "descend from itself. A task's Manager stands apart from its assignee: name another Manager " +
-    "to hand the task to it, or null to take it from under its Manager. Answers the task as it " +
-    "now stands, `already` true where every change named already stood. Then say which tasks " +
-    "you changed and how.",
+    "Change a task of your workspace on behalf of the developer you work for; several changes go in one " +
+    "call. Set status done when the developer asks, or once the work is done and you are confident they " +
+    "won't follow up, never just because you answered a question or ended a turn. done and canceled " +
+    "withdraw every ask still open on the task's threads and archive its agents, one at work, you " +
+    "included, as its turn ends; a later change of status brings the agents back, not the asks. " +
+    "Never change a teammate's task still in use unless the developer asked for it. " +
+    "Then say which tasks you changed and how.",
   inputSchema: UPDATE_TASK_INPUT,
 } as const;
 
@@ -1168,8 +1081,6 @@ export const UPDATE_AGENT_REFUSAL = {
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
     "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
-  CHIEF_OF_STAFF_NAME:
-    "Not changed: a Chief of Staff's name is fixed; leave title out. Its face and model may change.",
   SWITCH_BUSY:
     "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
   SWITCH_MODE:
@@ -1613,8 +1524,8 @@ const readAgentReading = (
       ? undefined
       : { failureReason: standing.failureReason }),
     ...(standing.waiting === undefined ? undefined : { waiting: standing.waiting }),
-    repository: agent.repository,
-    branch: agent.branch,
+    repository: agent.homeRepository,
+    branch: agent.homeBranch,
     activity: activity ?? null,
     lastActivityAt: newest === undefined ? null : lastTouchedOf(newest).toISOString(),
     ...(owns === null ? undefined : { owns }),
@@ -1641,6 +1552,12 @@ export function callerAgent(caller: AgentCaller): Agent | undefined {
 
 export function callerUserId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.userId : caller.userId;
+}
+
+export function workViewerOf(caller: AgentCaller): WorkViewer {
+  return caller.kind === AGENT_CALLER.AGENT
+    ? agentViewer(caller.agent)
+    : Viewer.cases.Member.make({ userId: caller.userId });
 }
 
 export function callerWorkspaceId(caller: AgentCaller): string {
@@ -1683,24 +1600,40 @@ function taskAnswer({ task, onYourTask }: AgentTaskReading) {
 export const callerWorkspace = (
   caller: AgentCaller,
 ): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> =>
-  caller.kind === AGENT_CALLER.AGENT
-    ? ownAgentWorkspace(caller.agent.userId, caller.agent)
-    : Effect.map(isWorkspaceMember(caller.userId, caller.workspaceId), (member) =>
-        member ? Option.some(caller.workspaceId) : Option.none(),
+  Effect.gen(function* () {
+    if (caller.kind === AGENT_CALLER.AGENT) {
+      const db = yield* viewerDb(agentViewer(caller.agent));
+
+      const [own] = yield* db.selectAgents(
+        { workspaceId: agentTable.organizationId },
+        eq(agentTable.id, caller.agent.id),
       );
+
+      return Option.fromUndefinedOr(own?.workspaceId);
+    }
+
+    const db = yield* viewerDb(Viewer.cases.Member.make({ userId: caller.userId }));
+
+    const [joined] = yield* db.selectWorkspaces(
+      { id: organization.id },
+      eq(organization.id, caller.workspaceId),
+    );
+
+    return Option.fromUndefinedOr(joined?.id);
+  });
 
 const agentRouteOf = (agent: Agent) =>
   Effect.map(nativeRouteOfReached(agent.conversationId), Option.getOrUndefined);
 
-export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
+const agentReachedAs = (caller: AgentCaller, agentId: string, selfId: string | undefined) =>
   Effect.gen(function* () {
     const workspace = yield* callerWorkspace(caller);
 
     if (Option.isNone(workspace)) return Option.none();
     const userId = callerUserId(caller);
-    const found = yield* workspaceAgent(userId, workspace.value, agentId, callerAgent(caller)?.id);
+    const found = yield* workspaceAgent(userId, workspace.value, agentId, selfId);
 
-    if (Option.isNone(found) || privateToAnother(answerReachOf(callerAgent(caller)), found.value)) {
+    if (Option.isNone(found) || privateToAnother(viewerOf(callerAgent(caller)), found.value)) {
       return Option.none();
     }
 
@@ -1714,11 +1647,14 @@ export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
     });
   });
 
+export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
+  agentReachedAs(caller, agentId, callerAgent(caller)?.id);
+
 const writableAgentOf = (caller: AgentCaller, agentId: string) =>
-  Effect.map(workspaceAgentOf(caller, agentId), (found) => {
+  Effect.map(agentReachedAs(caller, agentId, undefined), (found) => {
     if (Option.isNone(found)) return Result.fail(AGENT_TOOL_REFUSAL.NO_AGENT);
 
-    return writesAgent(answerReachOf(callerAgent(caller)), found.value.agent)
+    return writesAgent(viewerOf(callerAgent(caller)), found.value.agent)
       ? Result.succeed(found.value)
       : Result.fail(PUBLIC_READ_ONLY);
   });
@@ -1728,9 +1664,9 @@ export const answerableAgentOf = (caller: AgentCaller, agentId: string) =>
     const found = yield* workspaceAgentOf(caller, agentId);
 
     if (Option.isNone(found)) return found;
-    const reach = answerReachOf(callerAgent(caller));
+    const viewer = viewerOf(callerAgent(caller));
 
-    const named = yield* answerableAgents(reach, callerUserId(caller), [found.value.agent]);
+    const named = yield* answerableAgents(viewer, [found.value.agent]);
 
     return named.length === 0 ? Option.none() : found;
   });
@@ -1740,34 +1676,9 @@ const taskOfCallerWorkspace = (caller: AgentCaller, taskId: string) =>
     const workspace = yield* callerWorkspace(caller);
 
     if (Option.isNone(workspace)) return false;
-    const owning = yield* readTaskWorkspace(callerUserId(caller), taskId);
+    const owning = yield* readTaskWorkspace(yield* memberDb(callerUserId(caller)), taskId);
 
     return Option.isSome(owning) && owning.value === workspace.value;
-  });
-
-const branchNeededRefusal = (
-  caller: AgentCaller,
-  taskId: string,
-  branch: string | undefined,
-  refused: string,
-) =>
-  Effect.gen(function* () {
-    if (branch !== undefined) return undefined;
-    const task = yield* readTaskHeader(callerUserId(caller), taskId);
-
-    if (Option.isNone(task) || task.value.repository === null) return undefined;
-    const repository = task.value.repository;
-
-    const answers =
-      callerAgent(caller) === undefined
-        ? `${MEMBER_MCP_TOOL.LIST_REPOSITORIES} answers as defaultBranch`
-        : `\`gh api repos/${repository} --jq .default_branch\` answers`;
-
-    return (
-      `${refused}: the task works in ${repository}, so name the branch to clone the agent's ` +
-      `checkout at as branch, such as the repository's default branch, which ${answers}, or ` +
-      "the head branch of a pull request it builds on."
-    );
   });
 
 export function agentToolRejected(reason: string): WireRecord {
@@ -1846,6 +1757,13 @@ function unrunnableRefusal(
   offered: readonly OfferedModel[],
   lead = "Not started",
 ): string {
+  if (model.credentials?.includes(PROVIDER_KEY_KIND.GEMINI_PLAN) === true) {
+    return (
+      `${lead}: ${model.name} is not offered by the Gemini plan that pays for your ` +
+      `${harnessNameOf(model.provider)} agents. ${offeredChoicesWords(offered)}`
+    );
+  }
+
   const runs = (model.credentials ?? [])
     .map((kind) => credentialWords(model.provider, kind))
     .join(" or ");
@@ -1939,8 +1857,8 @@ const listedReadings = (
   taskOf: (agent: Agent) => AgentTask | null,
 ) =>
   Effect.gen(function* () {
-    const reach = answerReachOf(callerAgent(caller));
-    const agents = yield* answerableAgents(reach, callerUserId(caller), listed);
+    const viewer = viewerOf(callerAgent(caller));
+    const agents = yield* answerableAgents(viewer, listed);
     const standing = yield* standingsOf(agents);
     const newest = yield* newestJournalsOf(agents);
     const offered = yield* offeredModels;
@@ -2362,7 +2280,9 @@ const earlierContinuationsOf = (
   upTo?: string,
 ) =>
   Effect.gen(function* () {
-    const continuations = (yield* continuationsOf(at.userId, [sourceId])).get(sourceId) ?? [];
+    const continuations =
+      (yield* continuationsOf(yield* memberDb(at.userId), [sourceId])).get(sourceId) ?? [];
+
     const whole = continuations.filter((each) => each.messageId === undefined);
     const cut = whole.findIndex((each) => each.agentId === upTo);
     const earlier = cut < 0 ? whole : whole.slice(0, cut);
@@ -2494,13 +2414,16 @@ function startModeRefusal(
 export function agentRunsOnOf(
   agent: Pick<Agent, "machine" | "deviceId">,
 ): AgentRunsOnRequest | null {
-  const machine = agent.machine ?? AGENT_MACHINE.VERCEL;
+  const place = agentPlaceOf(agent);
 
-  if (machine === AGENT_MACHINE.VERCEL) return { machine };
-
-  return agent.deviceId === null || agent.deviceId === undefined
-    ? null
-    : { machine, deviceId: agent.deviceId };
+  switch (place.kind) {
+    case AGENT_PLACE.CLOUD:
+      return { machine: AGENT_MACHINE.VERCEL };
+    case AGENT_PLACE.DEVICE:
+      return { machine: AGENT_MACHINE.DEVICE, deviceId: place.deviceId };
+    case AGENT_PLACE.DEVICE_REMOVED:
+      return null;
+  }
 }
 
 const startTaskNamed = (caller: AgentCaller, written: string) =>
@@ -2525,7 +2448,7 @@ function startInputRefusal(
 
   if (from === undefined) return undefined;
 
-  if (start.prompt !== undefined || start.branch !== undefined) {
+  if (start.prompt !== undefined || start.repository !== undefined || start.branch !== undefined) {
     return START_AGENT_REFUSAL.FROM_WITH_PROMPT;
   }
 
@@ -2590,7 +2513,7 @@ const runsOnOfStart = Effect.fnUntraced(function* (
   if (runsOn === undefined) return Result.succeed(undefined);
 
   if ("device" in runsOn) {
-    const devices = yield* devicesSeenSince(userId, new Date(0));
+    const devices = yield* devicesSeenSince(yield* memberDb(userId), new Date(0));
     const matched = namedMachines(devices, runsOn.device);
     const [only] = matched;
 
@@ -2643,18 +2566,9 @@ export function runStartAgent(
 
   if (taskRef === undefined) {
     const taskless = calling !== undefined && callerTask(call.caller) === null;
-    const branchless = from === undefined && asked.success.branch === undefined;
 
     return Effect.succeed(
-      agentToolRejected(
-        taskless
-          ? branchless
-            ? START_AGENT_REFUSAL.NO_OWN_TASK_NOR_BRANCH
-            : START_AGENT_REFUSAL.NO_OWN_TASK
-          : branchless
-            ? START_AGENT_REFUSAL.NO_TASK_NOR_BRANCH
-            : START_AGENT_REFUSAL.NO_TASK,
-      ),
+      agentToolRejected(taskless ? START_AGENT_REFUSAL.NO_OWN_TASK : START_AGENT_REFUSAL.NO_TASK),
     );
   }
 
@@ -2666,7 +2580,13 @@ export function runStartAgent(
   const refused = startInputRefusal(caller, asked.success);
 
   if (refused !== undefined) return Effect.succeed(agentToolRejected(refused));
-  const { prompt } = asked.success;
+  const { prompt, repository, branch } = asked.success;
+
+  if ((repository === undefined) !== (branch === undefined)) {
+    return Effect.succeed(agentToolRejected(START_AGENT_REFUSAL.REPOSITORY_WITH_BRANCH));
+  }
+
+  const base = branch === undefined ? undefined : { repository, branch };
   const ownTask = callerTask(caller);
   const userId = callerUserId(caller);
 
@@ -2692,24 +2612,12 @@ export function runStartAgent(
       }
 
       const sideRefused = yield* taskWriteRefusal(
-        answerReachOf(calling),
-        userId,
+        viewerOf(calling),
         taskId,
         from === undefined ? START_AGENT_REFUSAL.NO_SUCH_TASK : START_AGENT_REFUSAL.NO_SOURCE,
       );
 
       if (sideRefused !== undefined) return agentToolRejected(sideRefused);
-
-      const branchless =
-        from === undefined
-          ? yield* branchNeededRefusal(caller, taskId, asked.success.branch, "Not started")
-          : undefined;
-
-      if (branchless !== undefined) {
-        const before = yield* startedBefore(call, userId);
-
-        return Option.isSome(before) ? before.value : agentToolRejected(branchless);
-      }
 
       const landing = from === undefined ? undefined : yield* sourceLanding(caller, from, taskId);
 
@@ -2758,29 +2666,32 @@ export function runStartAgent(
 
       if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
 
-      const started = yield* startAgent(Effect.succeed(agentSessions), userId, {
-        ...place,
-        idempotencyKey: call.clientKey,
-        choice,
-        prompt,
-        note,
-        attachments: images.success,
-        title: asked.success.title,
-        branch: asked.success.branch,
-        from,
-        archivesSource: archiverOf(caller, CONTINUED_ARCHIVE_REASON),
-        runsOn: runsOn.success,
-        permissionMode,
-        summaryModel: call.summaryModel,
-        byTool: true,
-        cause: cause.success,
-        ...(calling === undefined
-          ? undefined
-          : { noteHeading: START_NOTE_HEADING.AGENT, startedBy: calling }),
-        automationRunId:
-          place.taskId === ownTask && calling !== undefined
-            ? yield* runOfCaller(calling)
-            : undefined,
+      const started = yield* startWork(workViewerOf(caller), {
+        sessions: Effect.succeed(agentSessions),
+        agent: {
+          ...place,
+          idempotencyKey: call.clientKey,
+          choice,
+          prompt,
+          note,
+          attachments: images.success,
+          title: asked.success.title,
+          base,
+          from,
+          archivesSource: archiverOf(caller, CONTINUED_ARCHIVE_REASON),
+          runsOn: runsOn.success,
+          permissionMode,
+          summaryModel: call.summaryModel,
+          byTool: true,
+          cause: cause.success,
+          ...(calling === undefined
+            ? undefined
+            : { noteHeading: START_NOTE_HEADING.AGENT, startedBy: calling }),
+          automationRunId:
+            place.taskId === ownTask && calling !== undefined
+              ? yield* runOfCaller(calling)
+              : undefined,
+        },
       }).pipe(Effect.result);
 
       if (Result.isFailure(started)) {
@@ -2872,8 +2783,8 @@ export const taskUpdateAnswer = (
     const userId = callerUserId(caller);
     const { step, name } = yield* workspaceNamingOf(userId, task.workspaceId);
     const managers = yield* answerableManagersOf(caller, [task]);
-    const reach = answerReachOf(callerAgent(caller));
-    const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id, reach) : undefined;
+    const viewer = viewerOf(callerAgent(caller));
+    const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id, viewer) : undefined;
 
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -2906,7 +2817,7 @@ const sectionAsked = (
   taskId: string,
   sectionId: string | null,
 ) =>
-  Effect.map(listTaskSections(userId), (kept) => {
+  Effect.map(Effect.flatMap(memberDb(userId), listTaskSections), (kept) => {
     const section =
       sectionId === null
         ? null
@@ -2926,8 +2837,6 @@ function changesStand(stored: StoredTask, changes: TaskChanges): boolean {
 
   return (
     (changes.name === undefined || changes.name === task.name) &&
-    (changes.repository === undefined || changes.repository === task.repository) &&
-    (changes.githubAccess === undefined || changes.githubAccess === stored.githubAccess) &&
     (changes.pinned === undefined || changes.pinned === (task.pinnedAt !== undefined)) &&
     (changes.status === undefined || changes.status === task.status) &&
     (changes.priority === undefined || changes.priority === task.priority) &&
@@ -2935,16 +2844,6 @@ function changesStand(stored: StoredTask, changes: TaskChanges): boolean {
     (changes.managerAgentId === undefined ||
       changes.managerAgentId === (task.manager?.agentId ?? null))
   );
-}
-
-export function repositoryRefusalWords(refusal: HostedRefusal): string {
-  if (refusal.error === HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE) {
-    return UPDATE_TASK_REFUSAL.NOT_REACHABLE;
-  }
-
-  return refusal.error === HOSTED_API_ERROR.GITHUB_UNANSWERED
-    ? UPDATE_TASK_REFUSAL.GITHUB_UNANSWERED
-    : AGENT_TOOL_REFUSAL.STORE;
 }
 
 function switchRefusalWords(refusal: HostedRefusal): string {
@@ -3001,10 +2900,8 @@ function changeRefusalWords(refusal: HostedRefusal, named: ChangeRefusable): str
       return UPDATE_TASK_REFUSAL.NO_TASK;
     case HOSTED_API_ERROR.INVALID_REQUEST:
       return invalidChangeWords(named);
-    case HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED:
-      return UPDATE_TASK_REFUSAL.TREE_REPOSITORY;
     default:
-      return repositoryRefusalWords(refusal);
+      return UPDATE_TASK_REFUSAL.STORE;
   }
 }
 
@@ -3090,15 +2987,14 @@ export function runUpdateTask(
 
       if (Result.isFailure(parentNamed)) return agentToolRejected(parentNamed.failure);
       const parentTaskId = parentNamed.success;
-      const read = yield* readTask(userId, taskId);
+      const read = yield* readTask(yield* memberDb(userId), taskId);
 
       if (Option.isNone(read) || read.value.task.workspaceId !== workspace.value) {
         return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
       }
 
       const sideRefused = yield* taskWriteRefusal(
-        answerReachOf(callerAgent(caller)),
-        userId,
+        viewerOf(callerAgent(caller)),
         taskId,
         UPDATE_TASK_REFUSAL.NO_TASK,
       );
@@ -3126,7 +3022,7 @@ export function runUpdateTask(
         Object.keys(changes).length === 0
           ? undefined
           : yield* Effect.result(
-              taskChangeAsked(userId, taskId, { ...changes, assignsMover: false }),
+              taskChangeAsked(yield* memberDb(userId), taskId, { ...changes, assignsMover: false }),
             );
 
       if (confirmed !== undefined && Result.isFailure(confirmed)) {
@@ -3143,13 +3039,13 @@ export function runUpdateTask(
       ];
 
       const writing = Effect.gen(function* () {
-        if (locking.length > 0) yield* lockTasksForBlocks(userId, locking);
+        if (locking.length > 0) yield* lockTasksForBlocks(yield* memberDb(userId), locking);
 
         const updated =
           confirmed === undefined
             ? undefined
             : yield* taskChangeWritten(
-                userId,
+                yield* memberDb(userId),
                 taskId,
                 confirmed.success,
                 archiverOf(caller, undefined),
@@ -3165,7 +3061,7 @@ export function runUpdateTask(
         }
 
         if (placing !== undefined && !placing.success.stands) {
-          const placed = yield* writeTaskSections(userId, {
+          const placed = yield* writeTaskSections(yield* memberDb(userId), {
             kind: TASK_SECTION_WRITE.PLACE,
             taskId,
             sectionId: placing.success.section?.id ?? null,
@@ -3179,7 +3075,7 @@ export function runUpdateTask(
         const parented =
           parentTaskId === undefined
             ? undefined
-            : yield* setTaskParent(userId, taskId, parentTaskId);
+            : yield* setTaskParent(yield* memberDb(userId), taskId, parentTaskId);
 
         if (parented !== undefined && Option.isNone(parented)) {
           return yield* new TaskChangeRefused({ words: UPDATE_TASK_REFUSAL.NO_TASK });
@@ -3204,8 +3100,6 @@ export function runUpdateTask(
           TaskChangeRefused: ({ words }) => Effect.succeed(Result.fail(words)),
           TaskBlockRefused: ({ words }) => Effect.succeed(Result.fail(words)),
           TaskParentUnreached: () => Effect.succeed(Result.fail(UPDATE_TASK_REFUSAL.NO_PARENT)),
-          TaskParentRepositoryDiffers: () =>
-            Effect.succeed(Result.fail(UPDATE_TASK_REFUSAL.PARENT_REPOSITORY)),
           TaskParentCycle: () => Effect.succeed(Result.fail(UPDATE_TASK_REFUSAL.PARENT_CYCLE)),
         }),
       );
@@ -3223,6 +3117,7 @@ export function runUpdateTask(
         blocksNamed: blocking !== undefined,
       });
     }),
+    UPDATE_TASK_REFUSAL.STORE,
   );
 }
 
@@ -3362,7 +3257,7 @@ const archiveOrBringBack = (
         archivedAgent(
           deploymentSandboxDeletes,
           call.writer,
-          callerUserId(caller),
+          yield* memberDb(callerUserId(caller)),
           agent,
           archived,
           archiverOf(caller, reason),
@@ -3414,7 +3309,7 @@ export function runUnarchiveAgent(
 export function runUpdateAgent(
   call: AgentCall,
   input: UnparsedWireValue,
-): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment> {
+): Effect.Effect<WireRecord, never, AgentToolServices | HostedEnvironment | SlackBot> {
   const asked = readUpdateAsked(input);
 
   if (Result.isFailure(asked)) {
@@ -3433,10 +3328,6 @@ export function runUpdateAgent(
 
       if (Result.isFailure(found)) return agentToolRejected(found.failure);
       const { task } = found.success;
-
-      if (title !== undefined && isChiefOfStaff(found.success.agent)) {
-        return agentToolRejected(UPDATE_AGENT_REFUSAL.CHIEF_OF_STAFF_NAME);
-      }
 
       if (
         (face !== undefined || instructions !== undefined) &&
@@ -3498,12 +3389,13 @@ export function runUpdateAgent(
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
       const member = callerUserId(caller);
 
+      const db = yield* memberDb(member);
       const changes = { title, pinned, disabledServers, face, instructions };
 
       const chosen = yield* Effect.result(
         choice === undefined
-          ? changedAgent(member, found.success.agent, changes)
-          : agentChoiceWritten(member, found.success.agent, choice, changes),
+          ? changedAgent(db, found.success.agent, changes)
+          : agentChoiceWritten(db, found.success.agent, choice, changes),
       );
 
       if (Result.isFailure(chosen)) return yield* choiceWriteRejected(chosen.failure);
@@ -3511,7 +3403,7 @@ export function runUpdateAgent(
 
       if (Option.isNone(written)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent } = written.value;
-      const origin = deploymentOrigin();
+      const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
       if (title !== undefined && agent.kind === AGENT_KIND.MANAGER && origin !== undefined) {
         const previousTitle = found.success.agent.title;
@@ -3591,12 +3483,11 @@ export function runListTasks(
         }
 
         const userId = callerUserId(caller);
-        const listed = yield* listTaskOutlines(userId, workspace.value);
-        const reach = answerReachOf(callerAgent(caller));
+        const listed = yield* listTaskOutlines(yield* memberDb(userId), workspace.value);
+        const viewer = viewerOf(callerAgent(caller));
 
         const answerable = yield* answerableTaskIds(
-          reach,
-          userId,
+          viewer,
           listed.map((task) => task.id),
         );
 
@@ -3610,7 +3501,7 @@ export function runListTasks(
             (assigned === undefined || task.assigneeId === assigneeId),
         );
 
-        const kept = yield* listTaskSections(userId);
+        const kept = yield* listTaskSections(yield* memberDb(userId));
         const sections = kept.sections.filter((section) => section.workspaceId === workspace.value);
         const shelved = new Set(sections.map((section) => section.id));
 
@@ -3623,7 +3514,7 @@ export function runListTasks(
         const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
 
         const pageIds = matching.slice(offset, offset + TASKS_LIST_LIMIT).map((task) => task.id);
-        const page = yield* listTasks(userId, workspace.value, pageIds);
+        const page = yield* listTasks(yield* memberDb(userId), workspace.value, pageIds);
         const followers = yield* followerReadingsOf(userId, pageIds);
 
         const managers = yield* answerableManagersOf(caller, page);
@@ -3650,6 +3541,7 @@ export function runListTasks(
         };
       }),
     ),
+    AGENT_TOOL_REFUSAL.STORE_TASKS,
   );
 }
 
@@ -3703,7 +3595,7 @@ const modelsListed = (
         name: modelLabel(model.id, offered),
         efforts: [...model.efforts],
         contextWindows: contextWindowsListed(model.contextWindows),
-        payers: [...modelPayerKinds(model, payers.get(model.provider) ?? [])],
+        payers: [...modelPayerKinds(model, payers.get(model.provider))],
       })),
       default: {
         model: defaultChoice.model,
@@ -3802,9 +3694,9 @@ const pageStandingOf = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
     if (!(yield* taskOfCallerWorkspace(caller, taskId))) return Option.none<PageStanding>();
     const userId = callerUserId(caller);
-    const reach = answerReachOf(callerAgent(caller));
+    const viewer = viewerOf(callerAgent(caller));
 
-    if (!(yield* answerableTaskIds(reach, userId, [taskId])).has(taskId)) {
+    if (!(yield* answerableTaskIds(viewer, [taskId])).has(taskId)) {
       return Option.none<PageStanding>();
     }
 
@@ -3846,7 +3738,7 @@ export function runReadPage(
       const { pageId, version, offset = 0 } = asked.success;
 
       const found = yield* readPageById(
-        userId,
+        yield* memberDb(userId),
         pageId,
         version === READ_PAGE_VERSION.NEWEST ? undefined : version,
       );

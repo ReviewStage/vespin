@@ -1,6 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { messageRefusalWords } from "@repo/features/agent-refusal-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import {
@@ -8,25 +7,35 @@ import {
   INBOX_OPENING,
   inboxOpening,
   type ListedComposerDraft,
-  mergeWorkspaceDrafts,
   sentDestination,
   unsentAgentId,
   unsentCanRetry,
+  workspaceDrafts,
   workspaceUnsentSends,
 } from "@repo/features/drafts-sent-model";
 import { undeliveredRetryRevision } from "@repo/features/inbox-undelivered";
-import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
 import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
-import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
+import {
+  UNSENT_SEND_KIND,
+  type UnsentSend,
+  type UnsentSendsSummary,
+} from "@repo/features/unsent-sends";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppInboxRead, AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectManagerChat } from "@repo/host/app-state-reads";
+import {
+  inboxItemAt,
+  inboxItemsIn,
+  openThreadAskIn,
+  selectAccount,
+  selectManagerChat,
+} from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,16 +52,18 @@ import {
   useLocalPicksHeld,
 } from "../agents/composer-drafts.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useInboxRowsSource } from "../host/inbox-rows-context.js";
 import {
   discardInboxDraft,
   heardLocalInboxDrafts,
   localInboxDraftsNow,
   placeThreadAsks,
   useLocalInboxDraftAgents,
+  useLocalInboxDraftIds,
   useLocalInboxDrafts,
 } from "../inbox/inbox-answers.js";
-import { useInboxRows } from "../inbox/inbox-rows.js";
+import { useInboxRows, useInboxRowsByIds } from "../inbox/inbox-rows.js";
 import {
   retryLineOf,
   sendInboxReply,
@@ -61,7 +72,6 @@ import {
 } from "../inbox/inbox-sends.js";
 import { dropUndelivered } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
-import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
@@ -73,77 +83,20 @@ function selectInboxFeed(state: AppStateSnapshot): AppInboxRead {
   return state[LIVE_READ.INBOX_ITEMS];
 }
 
-function inboxItemsIn(items: AppInboxItems | undefined): readonly InboxItem[] {
-  if (items === undefined) return [];
-
-  return [
-    ...Object.values(items[INBOX_SCOPE_KIND.TASK]),
-    ...Object.values(items.agents ?? {}),
-  ].flat();
-}
-
-function threadAskIn(
-  items: AppInboxItems | undefined,
-  agentId: string,
-  thread: string,
-): InboxItem | undefined {
-  return inboxItemsIn(items).find(
-    (item) =>
-      item.agentId === agentId && item.chatThread === thread && item.status === INBOX_STATUS.OPEN,
-  );
-}
-
-export function findWorkspaceInboxItem(
-  items: AppInboxItems | undefined,
-  itemId: string,
-  agentId: string | undefined,
-  taskId: string | null,
-): InboxItem | undefined {
-  if (items === undefined) return undefined;
-
-  const list =
-    taskId === null
-      ? agentId === undefined
-        ? undefined
-        : items.agents?.[agentId]
-      : items[INBOX_SCOPE_KIND.TASK][taskId];
-
-  const direct = list?.find((item) => item.id === itemId);
-
-  if (direct !== undefined) return direct;
-
-  for (const group of Object.values(items[INBOX_SCOPE_KIND.TASK])) {
-    const found = group.find((item) => item.id === itemId);
-
-    if (found !== undefined) return found;
-  }
-
-  for (const group of Object.values(items.agents ?? {})) {
-    const found = group.find((item) => item.id === itemId);
-
-    if (found !== undefined) return found;
-  }
-
-  return undefined;
-}
-
 function inboxItemAgentId(
   send: UnsentSend,
   inboxItems: AppInboxItems | undefined,
 ): string | undefined {
   const itemAgent =
     send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE
-      ? findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId)?.agentId
+      ? inboxItemAt(inboxItems, send)?.agentId
       : undefined;
 
   return unsentAgentId(send, itemAgent);
 }
 
 export interface WorkspaceUnsentSends {
-  readonly queued: readonly UnsentSend[];
-  readonly failed: readonly UnsentSend[];
   readonly all: readonly UnsentSend[];
-  readonly queuedCount: number;
   readonly failedCount: number;
   readonly totalCount: number;
 }
@@ -151,9 +104,8 @@ export interface WorkspaceUnsentSends {
 export function useWorkspaceUnsentSends(
   workspaceId: string | undefined,
   inboxItems: AppInboxItems | undefined,
+  unsent: UnsentSendsSummary,
 ): WorkspaceUnsentSends {
-  const unsent = useUnsentSends();
-
   const candidateAgentIds = useMemo(() => {
     const ids = new Set<string>();
 
@@ -169,17 +121,6 @@ export function useWorkspaceUnsentSends(
   const agents = useAgentRowsOf(candidateAgentIds);
 
   return useMemo(() => {
-    if (unsent.totalCount === 0) {
-      return {
-        queued: [],
-        failed: [],
-        all: [],
-        queuedCount: 0,
-        failedCount: 0,
-        totalCount: 0,
-      };
-    }
-
     const agentWorkspace = new Map(agents.map((agent) => [agent.id, agent.workspaceId]));
 
     const workspaceOf = (send: UnsentSend): string | undefined => {
@@ -193,10 +134,7 @@ export function useWorkspaceUnsentSends(
     const all = [...failed, ...queued];
 
     return {
-      queued,
-      failed,
       all,
-      queuedCount: queued.length,
       failedCount: failed.length,
       totalCount: all.length,
     };
@@ -224,25 +162,25 @@ function workspaceDraftsOf(
       .map((agent) => agent.id),
   );
 
-  return mergeWorkspaceDrafts({
-    workspaceId,
-    cloud: [],
-    local: [...localAgents, ...localInbox],
+  return workspaceDrafts({
+    drafts: [...localAgents, ...localInbox],
     agentIds: workspaceAgentIds,
-    inboxItemOf: (place) =>
-      findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
+    inboxItemOf: (place) => inboxItemAt(inboxItems, place),
     threadAskOf: (place) =>
-      place.thread === undefined ? undefined : threadAskIn(inboxItems, place.agentId, place.thread),
+      place.thread === undefined
+        ? undefined
+        : openThreadAskIn(inboxItems, place.agentId, place.thread),
   });
 }
 
 function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraftsRead {
   const localAgents = useLocalDraftAgents();
   const localInbox = useLocalInboxDraftAgents();
+  const draftIds = useLocalInboxDraftIds();
 
   const picksHeld = useLocalPicksHeld();
 
-  const inboxItems = useDraftsSentInboxItems(localInbox.size > 0 || picksHeld);
+  const inboxItems = useDraftsSentInboxItems(draftIds, picksHeld);
 
   const candidateAgentIds = useMemo(
     () => [...new Set([...localAgents, ...localInbox])],
@@ -367,13 +305,27 @@ export function agentPlaceName(
   return agent === undefined ? (fallbackTitle ?? DRAFTS_SENT_WORDS.AGENT) : agentName(agent);
 }
 
-export function useDraftsSentInboxItems(wanted: boolean): AppInboxItems | undefined {
+export function unsentInboxIdsOf(sends: readonly UnsentSend[]): readonly string[] {
+  return sends.flatMap((send) =>
+    send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE ? [send.itemId] : [],
+  );
+}
+
+export function useDraftsSentInboxItems(
+  ids: readonly string[],
+  needsThreadAsks = false,
+): AppInboxItems | undefined {
   const feed = useQuery({ ...appStateQuery, select: selectInboxFeed }).data;
-  const kept = useInboxRows(wanted && feed?.stored === true ? INBOX_WHOLE : undefined);
+  const stored = feed?.stored === true;
+  const kept = useInboxRows(stored && needsThreadAsks ? INBOX_WHOLE : undefined);
+
+  const picked = useInboxRowsByIds(stored && !needsThreadAsks && ids.length > 0 ? ids : undefined);
+
+  const rows = needsThreadAsks ? kept : picked;
 
   return useMemo(
-    () => (feed === undefined ? undefined : inboxItemsOfFeed(feed, kept)),
-    [feed, kept],
+    () => (feed === undefined ? undefined : inboxItemsOfFeed(feed, rows)),
+    [feed, rows],
   );
 }
 
@@ -486,11 +438,7 @@ export function useDraftsSentActions(
       const { place } = draft;
 
       if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
-        openInboxItem(
-          place.itemId,
-          place.agentId,
-          findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
-        );
+        openInboxItem(place.itemId, place.agentId, inboxItemAt(inboxItems, place));
 
         return;
       }
@@ -549,11 +497,7 @@ export function useDraftsSentActions(
         return;
       }
 
-      openInboxItem(
-        send.itemId,
-        undefined,
-        findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId),
-      );
+      openInboxItem(send.itemId, undefined, inboxItemAt(inboxItems, send));
     },
     [inboxItems, go, openInboxItem],
   );
@@ -574,7 +518,8 @@ export function useDraftsSentActions(
           {
             acts,
             write,
-            refusedWords: (refused) => messageFailureWords(refused.failure),
+            refusedWords: (refused) =>
+              messageRefusalWords(refused, agentOf(send.agentId), accountId),
             inPlace: () => undefined,
           },
           send.agentId,
@@ -590,7 +535,7 @@ export function useDraftsSentActions(
 
       if (line === undefined) return undefined;
       const sendWith = { acts, write, readerId: accountId, queryClient };
-      const item = findWorkspaceInboxItem(inboxItems, line.itemId, undefined, line.taskId);
+      const item = inboxItemAt(inboxItems, line);
 
       if (line.startsThread === true) {
         return item === undefined || startUnderWay(line.itemId)
@@ -602,7 +547,7 @@ export function useDraftsSentActions(
 
       return sendInboxReply(sendWith, { ...line, revision });
     },
-    [acts, write, queryClient, inboxItems, workspaceId, accountId],
+    [acts, write, queryClient, inboxItems, workspaceId, accountId, agentOf],
   );
 
   const retryUnsent = useCallback(

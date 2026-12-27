@@ -18,6 +18,8 @@ export const mirrorMatchRequestSchema = Schema.Struct({
   ),
 });
 
+export const mirrorForgetSchema = Schema.Struct({ forgotten: Schema.String });
+
 export const mirrorMatchAnswerSchema = Schema.Struct({
   id: Schema.Number,
   asked: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -33,16 +35,23 @@ export type MatchMirror = (
   files: readonly ManifestFile[],
 ) => Effect.Effect<readonly string[], MirrorMatchFailed>;
 
-export type SpawnMirrorMatchProcess = SpawnAskedProcess<typeof mirrorMatchRequestSchema.Encoded>;
+export interface MirrorMatcher {
+  readonly match: MatchMirror;
+  readonly forget: (root: string) => Effect.Effect<void>;
+}
 
-type Spawned = StandingProcess<typeof mirrorMatchRequestSchema.Encoded>;
+type Sent = typeof mirrorMatchRequestSchema.Encoded | typeof mirrorForgetSchema.Encoded;
+
+export type SpawnMirrorMatchProcess = SpawnAskedProcess<Sent>;
+
+type Spawned = StandingProcess<Sent>;
 
 const askedFor = (spawned: Spawned, id: number) =>
   Effect.map(answerFor(spawned.answers, id, mirrorMatchAnswerSchema), (answer) => answer?.asked);
 
 export function mirrorMatchInProcess(
   spawn: SpawnMirrorMatchProcess,
-): Effect.Effect<MatchMirror, never, Scope.Scope> {
+): Effect.Effect<MirrorMatcher, never, Scope.Scope> {
   return Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const oneAtATime = yield* Semaphore.make(1);
@@ -87,11 +96,16 @@ export function mirrorMatchInProcess(
         return yield* Effect.fail(new MirrorMatchFailed({ timedOut: Option.isNone(asked) }));
       });
 
-    return (root, listed, files) =>
+    const match: MatchMirror = (root, listed, files) =>
       oneAtATime.withPermit(
         Effect.catchDefect(matchInProcess(root, listed, files), () =>
           Effect.fail(new MirrorMatchFailed({ timedOut: false })),
         ),
       );
+
+    const forget = (root: string) =>
+      Effect.ignore(Effect.try(() => standing?.child.send({ forgotten: root })));
+
+    return { match, forget };
   });
 }

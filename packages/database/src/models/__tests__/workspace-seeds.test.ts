@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Effect, Option } from "effect";
-import { Database } from "../../core/query.js";
-import { user } from "../../schemas/auth.js";
-import { getTestDB, openWorkspace } from "../../testing/index.js";
+import { getTestDB, openAccount, openWorkspace } from "../../testing/index.js";
 import {
   forgetWorkspaceSeed,
   recordWorkspaceSeed,
@@ -22,14 +19,6 @@ const SECOND_HOME = { provider: "second-provider", namespace: "" };
 
 const BUILT = new Date("2026-12-04T12:00:00Z");
 const REBUILT = new Date("2026-12-04T13:00:00Z");
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 const seedOf = (snapshotId: string, builtAt: Date) => ({
   ...FIXTURE_HOME,

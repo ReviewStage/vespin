@@ -2,6 +2,10 @@ appId: dev.vespin.ios
 tags: [share]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+onFlowStart:
+  - setOrientation: PORTRAIT
+onFlowComplete:
+  - setOrientation: PORTRAIT
 ---
 - launchApp:
     clearState: true
@@ -73,12 +77,16 @@ env:
     id: "share-to"
 - inputText: "chief"
 - assertVisible: "Chief of Staff"
+- assertNotVisible:
+    id: "share-field"
 - takeScreenshot: share-extension-matches
 - tapOn:
     text: "Chief of Staff"
     index: 0
 - waitForAnimationToEnd
 - assertVisible: ".*your Chief of Staff.*"
+- assertVisible:
+    id: "share-field"
 - takeScreenshot: share-extension-chief
 - tapOn:
     id: "share-to"
@@ -91,6 +99,14 @@ env:
 - assertVisible: "Drop the legacy invite table"
 - waitForAnimationToEnd
 - takeScreenshot: share-extension-picked
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- takeScreenshot: share-extension-landscape
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertNotVisible: "New message"
 - tapOn:
     id: "share-close"
 - assertNotVisible:

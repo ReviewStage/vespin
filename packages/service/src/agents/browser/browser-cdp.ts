@@ -6,7 +6,6 @@ export const CDP_FAILURE = {
   TIMED_OUT: "timed-out",
   MALFORMED: "malformed",
   CLOSED: "closed",
-  DENIED: "denied",
 } as const;
 
 export type CdpFailureKind = (typeof CDP_FAILURE)[keyof typeof CDP_FAILURE];
@@ -14,7 +13,6 @@ export type CdpFailureKind = (typeof CDP_FAILURE)[keyof typeof CDP_FAILURE];
 export class CdpFailure extends Data.TaggedError("CdpFailure")<{
   readonly kind: CdpFailureKind;
   readonly method: string;
-  readonly code?: number;
   readonly detail?: string;
 }> {
   override get message(): string {

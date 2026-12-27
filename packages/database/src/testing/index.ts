@@ -8,7 +8,11 @@ export * from "./host-sandboxes.js";
 
 export * from "./hosted-store-database.js";
 
+export * from "./manager-chat-pins.js";
+
 export * from "./migrations.js";
+
+export * from "./pending-approvals.js";
 
 export * from "./pull-requests.js";
 
@@ -22,9 +26,13 @@ export * from "./sync.js";
 
 export * from "./task-agents.js";
 
+export * from "./tasks.js";
+
 export * from "./test-postgres.js";
 
 export * from "./turns.js";
+
+export * from "./two-tenants.js";
 
 export * from "./usage-charges.js";
 

@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readPageById, writePage } from "@repo/database/models/task-pages";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { PAGE_THEME_VARIABLE, PAGE_WIDE_CLASS } from "@repo/features/page-theme";
@@ -14,7 +15,7 @@ import {
 import { isSecretFile } from "@repo/features/task-wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import { type AnswerReach, holderRefusal, pageHolder, SIDE_USE } from "../agents/answer-reach.js";
+import { type AgentViewer, holderRefusal, pageHolder, SIDE_USE } from "../agents/answer-reach.js";
 import {
   ACTION_RESULT_STATUS,
   type UnparsedWireValue,
@@ -34,13 +35,12 @@ interface PageSandbox {
 export interface PageToolBinding {
   readonly userId: string;
   readonly home: PageOwner;
-  readonly reach?: AnswerReach;
-  readonly sandbox?: () => Promise<PageSandbox>;
+  readonly viewer?: AgentViewer;
+  readonly sandbox: () => Promise<PageSandbox>;
 }
 
 export const SHOW_PAGE_REFUSAL = {
   UNREADABLE_PATH: `Not shown: give a title of at most ${PAGE_BOUNDS.MAX_TITLE_CHARS} characters and the \`path\` of the page's HTML file in your sandbox. Write the page as a file and pass its path; \`html\` is not taken.`,
-  NO_SANDBOX: "Not shown: you have no sandbox to read a path from.",
   SECRET: "Not shown: that file holds secrets, such as a `.env`, and is never shown.",
   NO_FILE: "Not shown: no such file in your sandbox:",
   EMPTY: "Not shown: the page is empty.",
@@ -155,7 +155,7 @@ const readBoundedText = Effect.fnUntraced(function* (stream: ReadableStream<Uint
 });
 
 function readPageFile(
-  sandbox: NonNullable<PageToolBinding["sandbox"]>,
+  sandbox: PageToolBinding["sandbox"],
   path: string,
 ): Effect.Effect<Result.Result<string, string>> {
   return Effect.gen(function* () {
@@ -173,16 +173,6 @@ function readPageFile(
       onSome: (html) => Result.succeed(html),
     });
   }).pipe(Effect.catch(() => Effect.succeed(Result.fail(SHOW_PAGE_REFUSAL.UNAVAILABLE))));
-}
-
-function htmlOf(
-  binding: PageToolBinding,
-  path: string,
-): Effect.Effect<Result.Result<string, string>> {
-  if (binding.sandbox === undefined)
-    return Effect.succeed(Result.fail(SHOW_PAGE_REFUSAL.NO_SANDBOX));
-
-  return readPageFile(binding.sandbox, path);
 }
 
 function htmlRefusal(html: string): string | undefined {
@@ -206,15 +196,14 @@ function homeNamed(home: PageOwner | null) {
   return home.kind === PAGE_OWNER.TASK ? { taskId: home.taskId } : { agentId: home.agentId };
 }
 
-const pageShut = (userId: string, reach: AnswerReach, page: string) =>
+const pageShut = (userId: string, viewer: AgentViewer, page: string) =>
   Effect.gen(function* () {
-    const found = yield* readPageById(userId, page, undefined);
+    const found = yield* readPageById(yield* memberDb(userId), page, undefined);
 
     if (Option.isNone(found)) return SHOW_PAGE_REFUSAL.NO_PAGE;
 
     return yield* holderRefusal(
-      reach,
-      userId,
+      viewer,
       pageHolder(found.value.home),
       SIDE_USE.WRITE,
       SHOW_PAGE_REFUSAL.NO_PAGE,
@@ -235,13 +224,13 @@ export function runShowPage(
     if (Result.isFailure(read)) return showPageRejected(SHOW_PAGE_REFUSAL.UNREADABLE_PATH);
     const { title, page } = read.success;
 
-    if (page !== undefined && binding.reach !== undefined) {
-      const shut = yield* pageShut(binding.userId, binding.reach, page);
+    if (page !== undefined && binding.viewer !== undefined) {
+      const shut = yield* pageShut(binding.userId, binding.viewer, page);
 
       if (shut !== undefined) return showPageRejected(shut);
     }
 
-    const html = yield* htmlOf(binding, read.success.path);
+    const html = yield* readPageFile(binding.sandbox, read.success.path);
 
     if (Result.isFailure(html)) return showPageRejected(html.failure);
     const refusal = htmlRefusal(html.success);

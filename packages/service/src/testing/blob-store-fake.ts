@@ -95,12 +95,6 @@ export function memoryBlobStore(): MemoryBlobStore {
           contentType: found.contentType,
         })),
       ),
-    getFirstBytes: (pathname, byteCount) =>
-      Effect.sync(() =>
-        Option.map(Option.fromNullishOr(objects.get(pathname)), (found) =>
-          found.bytes.slice(0, byteCount),
-        ),
-      ),
     presignGet: (pathname, options) =>
       presign({ operation: BLOB_STORE_OPERATION.PRESIGN_GET, pathname }, options.validForSeconds),
     presignPut: (pathname, options) =>

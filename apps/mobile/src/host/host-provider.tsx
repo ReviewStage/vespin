@@ -51,6 +51,7 @@ import {
   onNetworkChanged,
 } from "./device-seams.js";
 import { failedHostStart } from "./host-start-failure.js";
+import { InboxRowsContext } from "./inbox-rows-context.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
@@ -81,6 +82,7 @@ type Standing =
       readonly follow: HostFollow;
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
+      readonly begin: () => void;
     }
   | { readonly failed: true };
 
@@ -91,16 +93,6 @@ const HostFollows = createContext<HostFollow | undefined>(undefined);
 const HostCounts = createContext<HostCount | undefined>(undefined);
 
 const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
-
-const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
-
-export function useInboxRowsSource(): InboxRowsSource {
-  const source = useContext(InboxRowsContext);
-
-  if (source === undefined) throw new Error("A screen read the Inbox outside the host's provider.");
-
-  return source;
-}
 
 export function useHostActs(): ActPortClient {
   const acts = useContext(HostActs);
@@ -490,6 +482,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
                   follow: host.follow,
                   count: host.count,
                   inboxRows: host.inboxRows,
+                  begin: host.begin,
                 },
           );
         } else void host.close();
@@ -506,6 +499,8 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   }, [attempt]);
   useEffect(() => {
     if (standing === undefined) return undefined;
+
+    if (!("failed" in standing)) standing.begin();
 
     return releaseSplashAfterFrame();
   }, [standing]);

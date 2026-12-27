@@ -45,7 +45,6 @@ export {
   experimentSwitchOn,
   experimentsIn,
   GEMINI_GRADUATED_AT,
-  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
   HARNESS_SWITCH_GRADUATED_AT,
@@ -64,8 +63,10 @@ export {
 
 export {
   GITHUB_WAKE,
+  GITHUB_WAKE_LABEL,
   GITHUB_WAKE_LIST,
   GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
   type GitHubWake,
   githubWakesOffFrom,
   githubWakesOffWith,
@@ -128,7 +129,6 @@ export {
 } from "./pull-request-open.js";
 
 export {
-  APP_SETTING_ID,
   APP_SETTING_SCHEMA,
   isAppSettingId,
   SETTING_SECTION,
@@ -169,12 +169,13 @@ export {
   settingLabel,
   settingRowsDrawnForPage,
   settingRowsForPage,
-  settingVisible,
   snapshotAccountPreferences,
   WORKSPACE_PREFERENCE_FIELDS,
 } from "./schema-access.js";
 
 export { SEEN_IDS_MAX, seenIdsFrom, seenIdsUnion, seenIdsWith } from "./seen-ids.js";
+
+export { NO_OPTIONS_MATCH, settingOptionGroups } from "./setting-option-groups.js";
 
 export {
   joinedTeamOf,
@@ -198,7 +199,6 @@ export {
   type SetupAudience,
   type SetupPlace,
   setupPlaceFrom,
-  setupPlaceSchema,
   setupPlaceStored,
   setupPlacesJson,
 } from "./setup-place.js";
@@ -209,7 +209,7 @@ export { SOUND_WHEN, SOUND_WHEN_LIST, type SoundWhen } from "./sound-when.js";
 
 export { syncFamiliesOn } from "./sync-families.js";
 
-export { isTheme, THEME, type Theme } from "./theme.js";
+export { THEME, type Theme } from "./theme.js";
 
 export { voiceSamplePath } from "./voice-choice.js";
 

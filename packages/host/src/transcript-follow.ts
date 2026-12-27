@@ -37,6 +37,7 @@ import {
   Effect,
   Fiber,
   Option,
+  Order,
   Predicate,
   RcMap,
   Result,
@@ -55,7 +56,7 @@ import {
   type LiveSealError,
 } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import {
   keptRun,
   type LogPage,
@@ -225,9 +226,7 @@ function digestOf(rows: AgentTranscriptLiveRows): string {
 function canonical<Value>(value: Value): string {
   return JSON.stringify(value, (_key, held: WireBoundaryInput) =>
     Predicate.isObject(held)
-      ? Object.fromEntries(
-          Object.entries(held).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-        )
+      ? Object.fromEntries(Object.entries(held).toSorted(([a], [b]) => Order.String(a, b)))
       : held,
   );
 }
@@ -547,16 +546,16 @@ function toldTranscript(
         )
       : withRowsPage(held, messages, applyMessagesPage);
 
-  return {
-    messages: log.rows,
-    ...(log.before === undefined ? undefined : { before: log.before }),
-    cursor,
-    word: queueRevision === undefined ? said : { ...said, queueRevision },
-    pages: pages + 1,
-    ...(read === undefined ? undefined : { read }),
-    ...(log.gaps === undefined ? undefined : { gaps: log.gaps }),
-    ...(log.starts === undefined ? undefined : { starts: log.starts }),
-  };
+  return withLog(
+    {
+      messages: [],
+      cursor,
+      word: queueRevision === undefined ? said : { ...said, queueRevision },
+      pages: pages + 1,
+      ...(read === undefined ? undefined : { read }),
+    },
+    log,
+  );
 }
 
 function pastHeld(
@@ -671,15 +670,13 @@ export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, A
     characters: number,
     keyOf: (key: TranscriptKey) => string,
   ): HeldKept<TranscriptKey, AppTranscript> => {
-    const kept = keptHeld(store, {
+    const kept = keptAsIs(store, {
       read,
       version: 1,
       entries,
       characters,
       keyOf,
       schema: keptLogSchema,
-      keptOf: (log: KeptLog) => log,
-      rowsOf: (log: KeptLog) => log,
     });
 
     return {

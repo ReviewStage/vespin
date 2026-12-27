@@ -1,16 +1,21 @@
-import { EDIT_HISTORY_READ } from "@repo/features/manager-chat-view";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
+  AttachmentThumb,
   AVATAR_OUTLINE,
   Badge,
   BUTTON_SIZE,
-  COMMENT_ELEMENT,
   COMMENT_PIN_LOOK,
   Comment,
   CommentPin,
   CommentQuote,
-  EditedMark,
+  CommentThread,
+  CommentThreadFold,
+  CommentThreadMessage,
+  CommentThreadReplies,
+  CommentThreadStatus,
   GAP,
-  LAYOUT_ELEMENT,
+  INLINE_REF_LOOK,
+  InlineRef,
   MediaCommentSurface,
   MediaCommentThumb,
   MoreButton,
@@ -21,6 +26,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { Time } from "./time";
 
 const PICTURE = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#f4b860"/><stop offset="1" stop-color="#c8553d"/></linearGradient></defs><rect width="40" height="40" fill="url(#g)"/><circle cx="20" cy="16" r="7" fill="#fff8"/><path d="M6 40a14 14 0 0 1 28 0" fill="#fff8"/></svg>',
@@ -35,26 +41,22 @@ function Comments(): React.JSX.Element {
     <>
       <CatalogSection id="comment-thread" title="A thread">
         <div className="catalog-frame">
-          <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.BLOCK}>
+          <Stack gap={GAP.BLOCK}>
             <Comment
-              as={COMMENT_ELEMENT.LI}
               author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
-              at={now - 3 * 60 * MINUTE}
-              now={now}
+              time={<Time at={now - 3 * 60 * MINUTE} now={now} />}
               trailing={<Badge tone={STATUS_TONE.COMPLETE}>Resolved</Badge>}
             >
               Can the retry wait for the queue to drain first?
             </Comment>
             <Comment
-              as={COMMENT_ELEMENT.LI}
               author={{
                 name: "Fix the flaky spec",
                 id: "agent-flaky",
                 outline: AVATAR_OUTLINE.SQUARE,
                 glyph: <GLYPH.AGENT />,
               }}
-              at={now - 40 * MINUTE}
-              now={now}
+              time={<Time at={now - 40 * MINUTE} now={now} />}
               unread="Unread"
               trailing={
                 <MoreButton thing="Comment" size={BUTTON_SIZE.COMPACT} onClick={() => {}} />
@@ -63,21 +65,49 @@ function Comments(): React.JSX.Element {
               Yes. It waits on the drain now, and the spec passed ten runs in a row.
             </Comment>
             <Comment
-              as={COMMENT_ELEMENT.LI}
               author={{ name: "Grace Hopper", id: "user-grace" }}
-              at={now - 5 * MINUTE}
-              now={now}
+              time={<Time at={now - 5 * MINUTE} now={now} />}
             >
               Nice, merging once CI is green.
             </Comment>
             <Comment
-              as={COMMENT_ELEMENT.LI}
               author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
               said="resolved this"
-              at={now - 2 * MINUTE}
-              now={now}
+              time={<Time at={now - 2 * MINUTE} now={now} />}
             />
           </Stack>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="comment-thread-card" title="A thread on one card">
+        <div className="catalog-frame">
+          <CommentThread title="Comment" count="2 messages" messages={2}>
+            <CommentThreadMessage
+              author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
+              time={<Time at={now - 3 * 60 * MINUTE} now={now} look={TIME_LOOK.AGO} />}
+            >
+              Can the retry wait for the queue to drain first?
+            </CommentThreadMessage>
+            <CommentThreadMessage
+              author={{ name: "Grace Hopper", id: "user-grace" }}
+              time={<Time at={now - 40 * MINUTE} now={now} look={TIME_LOOK.AGO} />}
+            >
+              Yes. It waits on the drain now.
+            </CommentThreadMessage>
+            <CommentThreadStatus
+              time={<Time at={now - 2 * MINUTE} now={now} look={TIME_LOOK.AGO} />}
+            >
+              Ada Lovelace resolved this
+            </CommentThreadStatus>
+          </CommentThread>
+          <CommentThreadFold>
+            <CommentThreadMessage
+              author={{ name: "Grace Hopper", id: "user-grace" }}
+              time={<Time at={now - 5 * MINUTE} now={now} look={TIME_LOOK.AGO} />}
+            >
+              Nice, merging once CI is green.
+            </CommentThreadMessage>
+            <CommentThreadReplies>2 replies</CommentThreadReplies>
+          </CommentThreadFold>
         </div>
       </CatalogSection>
       <CatalogSection id="comment-pin" title="Pinned to what they are on">
@@ -176,6 +206,16 @@ function Comments(): React.JSX.Element {
               show={{ label: "Show on image", onShow: () => undefined }}
             />
             <MediaCommentThumb src={PICTURE} region={{ x: 0.5, y: 0.4, width: 0, height: 0 }} />
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={
+                <AttachmentThumb
+                  image={PICTURE}
+                  region={{ x: 0.2, y: 0.15, width: 0.6, height: 0.5 }}
+                />
+              }
+              label="The invite dialog"
+            />
           </Stack>
         </div>
       </CatalogSection>
@@ -189,49 +229,6 @@ function Comments(): React.JSX.Element {
             />
             <CommentQuote words="The invite expires after seven days." struck />
           </Stack>
-        </div>
-      </CatalogSection>
-      <CatalogSection
-        id="comment-edited"
-        title="An edited comment: its (edited) mark follows the time and lists each version's editor, a deleted version included"
-      >
-        <div className="catalog-frame">
-          <Comment
-            author={{ name: "Grace Hopper", id: "user-grace" }}
-            at={now - 20 * MINUTE}
-            now={now}
-            edited={
-              <EditedMark
-                history={{
-                  by: "Grace Hopper",
-                  current: {
-                    text: "Reusing memberships keeps removal simple. Ship it.",
-                    writtenAt: now - 5 * MINUTE,
-                    by: "grace",
-                  },
-                  onOpen: () => {},
-                  read: {
-                    state: EDIT_HISTORY_READ.READ,
-                    versions: [
-                      {
-                        text: "",
-                        writtenAt: now - 10 * MINUTE,
-                        by: "review-bot[bot]",
-                        deleted: { by: "grace" },
-                      },
-                      {
-                        text: "Reusing memberships keeps removal simple.",
-                        writtenAt: now - 20 * MINUTE,
-                        by: "grace",
-                      },
-                    ],
-                  },
-                }}
-              />
-            }
-          >
-            Reusing memberships keeps removal simple. Ship it.
-          </Comment>
         </div>
       </CatalogSection>
       <CatalogSection id="comment-draft" title="A pending comment, with no time">

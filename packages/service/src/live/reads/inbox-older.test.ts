@@ -2,12 +2,18 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
-import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { fakeWorkspaceSeams, getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
+import {
+  fakeWorkspaceSeams,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  startTask,
+} from "@repo/database/testing";
 import {
   CLIENT_HEADER,
   CLIENT_PLATFORM,
@@ -40,14 +46,6 @@ import { liveProcedures } from "../live-procedures.js";
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
 const DAY = 24 * 60 * 60 * 1000;
-
-const openUser = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-
-  return userId;
-});
 
 const openAgent = (userId: string) =>
   Effect.gen(function* () {
@@ -159,11 +157,11 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
-        const owner = yield* openUser;
-        const teammate = yield* openUser;
-        const outsider = yield* openUser;
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const outsider = yield* openAccount;
         const now = yield* Clock.currentTimeMillis;
-        const longAgo = new Date(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS - DAY);
+        const longAgo = new Date(now - 2 * DAY);
 
         const shared = yield* openAgent(owner);
         yield* joinWorkspace(shared.workspaceId, teammate);
@@ -183,9 +181,9 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         const [elsewhereItem] = yield* postAll(elsewhere.agent, ["elsewhere"]);
         assert.ok(elsewhereItem !== undefined);
         yield* settleAt([sharedItem, hiddenItem, elsewhereItem], longAgo);
-        yield* markInboxItemRead(owner, sharedItem);
-        yield* markInboxItemRead(owner, hiddenItem);
-        yield* markInboxItemRead(outsider, elsewhereItem);
+        yield* markInboxItemRead(yield* memberDb(owner), sharedItem);
+        yield* markInboxItemRead(yield* memberDb(owner), hiddenItem);
+        yield* markInboxItemRead(yield* memberDb(outsider), elsewhereItem);
 
         const held = `${INBOX_OLDER_READ.path}?${INBOX_RECENT.SETTLED_FROM}=${now - DAY}`;
 
@@ -243,8 +241,8 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
-        const owner = yield* openUser;
-        const teammate = yield* openUser;
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
         const now = yield* Clock.currentTimeMillis;
         const { agent, workspaceId } = yield* openAgent(owner);
         yield* joinWorkspace(workspaceId, teammate);
@@ -260,7 +258,9 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         yield* Effect.forEach(newest, (id, index) =>
           settleAt([id], new Date(now - DAY - index * 60_000)),
         );
-        yield* Effect.forEach([read, ...newest], (id) => markInboxItemRead(owner, id));
+        yield* Effect.forEach([read, ...newest], (id) =>
+          Effect.flatMap(memberDb(owner), (db) => markInboxItemRead(db, id)),
+        );
 
         const recent = {
           ...clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" }),
@@ -306,7 +306,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         const [later] = yield* postAll(agent, ["later"]);
         assert.ok(later !== undefined && first.settledFrom !== undefined);
         yield* settleAt([later], new Date(now));
-        yield* markInboxItemRead(owner, later);
+        yield* markInboxItemRead(yield* memberDb(owner), later);
         const held = yield* pages(recent, owner, String(first.settledFrom));
 
         assert.deepEqual(
@@ -340,7 +340,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
-        const owner = yield* openUser;
+        const owner = yield* openAccount;
         const now = yield* Clock.currentTimeMillis;
         const { agent } = yield* openAgent(owner);
 
@@ -371,9 +371,9 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         yield* settleAt([reminded], new Date(now - 2 * DAY));
         yield* settleAt([oldest], new Date(now - 6 * DAY));
         yield* Effect.forEach([old, oldest, reminded, ...newest], (id) =>
-          markInboxItemRead(owner, id),
+          Effect.flatMap(memberDb(owner), (db) => markInboxItemRead(db, id)),
         );
-        yield* remindInboxItem(owner, reminded, new Date(now + 30 * DAY));
+        yield* remindInboxItem(yield* memberDb(owner), reminded, new Date(now + 30 * DAY));
 
         const recent = {
           ...clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" }),
@@ -400,5 +400,20 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           { live: [...newest, unread, reminded, old].toSorted(), older: [oldest] },
         );
       }),
+  );
+
+  it.effect("an account's items asked from an instant that is no number are refused", () =>
+    Effect.gen(function* () {
+      const reader = yield* openAccount;
+
+      yield* Effect.forEach([ACCOUNT_INBOX_ITEMS.SINCE, INBOX_RECENT.SETTLED_FROM], (param) =>
+        askRead(
+          `${INBOX_ITEMS_READ.path}?${param}=yesterday`,
+          reader,
+          {},
+          HOSTED_HTTP_STATUS.BAD_REQUEST,
+        ),
+      );
+    }),
   );
 });

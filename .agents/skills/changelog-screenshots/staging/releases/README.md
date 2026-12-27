@@ -18,7 +18,16 @@ git show 89db2a39ec:$P/v0.67.0.patch > .context/shots/staging.patch
 committed here with its pictures and replaces the one before it; the change
 that deletes the older patch adds the commit that still holds it to this file.
 
-0.12.0's staging lives one level up, as `shots/` and `hooks-0.12.0.patch`; 0.13.0's patch is that module carried onto `v0.13.0`, with its hooks moved to where 0.13.0 keeps them.
+0.12.0's staging is a module and a patch of its hooks, not a `v*.patch`, held in git history at `51b1f46b79`; later commits renamed the module but not the patch. From the root of a clean checkout of `6d47d20f` (`git fetch origin refs/pull/2421/head` brings it), restore it with:
+
+```sh
+S=.agents/skills/changelog-screenshots/staging
+mkdir -p apps/desktop/src/renderer/shots
+git archive 51b1f46b79:$S/shots | tar -x -C apps/desktop/src/renderer/shots
+git show 51b1f46b79:$S/hooks-0.12.0.patch | git apply
+```
+
+0.13.0's patch is that module carried onto `v0.13.0`, with its hooks moved to where 0.13.0 keeps them.
 
 | Release | Tag | Picture | Profile | Zoom | Crop (`x,y,width,height` points) |
 | --- | --- | --- | --- | --- | --- |

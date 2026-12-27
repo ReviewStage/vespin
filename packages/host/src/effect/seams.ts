@@ -33,11 +33,9 @@ import type { HttpClient } from "effect/http/HttpClient";
 import type { ChildProcessSpawner } from "effect/process";
 import type { AccountSourceSeam } from "../account-source.js";
 import type { ComputerUseHelperSeam } from "../computer-use-helper.js";
-import type { HostVmsCommand } from "../daemon/app-host-command.js";
-import type { LaunchdJob } from "../daemon/launchd-job.js";
 import type { FreshFileFailed } from "../fresh-file-failed.js";
 import type { OpenExternal } from "../host-kernel.js";
-import type { MatchMirror } from "../mirror-match-remote.js";
+import type { MirrorMatcher } from "../mirror-match-remote.js";
 import type { RunMode as RunModeFacts } from "../run-mode.js";
 import type { SecretCipher as SecretCipherSeam, TokenVault } from "../settings-store.js";
 
@@ -142,7 +140,7 @@ export interface MirrorPlatformSeam {
   readonly listScript: (worktree: string) => string;
   readonly removeScript: (worktree: string) => string;
   readonly tracer?: Tracer.Tracer | undefined;
-  readonly match?: MatchMirror | undefined;
+  readonly matcher?: MirrorMatcher | undefined;
 }
 
 export class MirrorPlatform extends Context.Service<MirrorPlatform, MirrorPlatformSeam>()(
@@ -157,7 +155,7 @@ export class SignInConsent extends Context.Service<SignInConsent, SignInConsentS
   "@repo/host/SignInConsent",
 ) {}
 
-export interface LocalAgentRunner {
+interface LocalAgentRunner {
   readonly agentId: string;
   readonly folder: string;
   readonly checkout: string;
@@ -226,6 +224,7 @@ export interface LocalAgentPlatformSeam {
     readonly worktree: string;
     readonly agentId: string;
   }) => string;
+  readonly isWorktreeOf: (sharedGit: string, repository: string) => boolean;
   readonly repositoryReachedScript: (repository: string) => string;
   readonly clis: LocalAgentClis;
   readonly freshFile: FreshFileWrite;
@@ -244,6 +243,20 @@ export const THIS_MAC_AGENT_STATUS = {
 } as const;
 
 export type ThisMacAgentStatus = (typeof THIS_MAC_AGENT_STATUS)[keyof typeof THIS_MAC_AGENT_STATUS];
+
+export interface LaunchdJob {
+  readonly runs: number;
+  readonly lastExit: number | undefined;
+  readonly lastSignal: number | undefined;
+}
+
+export const HOST_VMS_COMMAND = {
+  STOP: "stop-vms",
+  DELETE: "delete-vms",
+  CHECK: "check-vms",
+} as const;
+
+export type HostVmsCommand = (typeof HOST_VMS_COMMAND)[keyof typeof HOST_VMS_COMMAND];
 
 export interface ThisMacHostSeam {
   readonly stateRoot: string;
@@ -340,14 +353,6 @@ export const reporterLayer = (report: HostReporter["report"]): Layer.Layer<Repor
     ]),
   );
 
-export interface ShutdownSignalSeam {
-  readonly notify: (() => void) | undefined;
-}
-
-export class ShutdownSignal extends Context.Service<ShutdownSignal, ShutdownSignalSeam>()(
-  "@repo/host/ShutdownSignal",
-) {}
-
 export type HostSeamTags =
   | StateRoot
   | RunMode
@@ -355,5 +360,4 @@ export type HostSeamTags =
   | Environment
   | IdSource
   | ExternalOpener
-  | Reporter
-  | ShutdownSignal;
+  | Reporter;

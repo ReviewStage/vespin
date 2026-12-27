@@ -41,10 +41,10 @@ import {
 } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { isAdminRole, USER_ROLE } from "./admin-access.js";
+import { USER_ROLE } from "./admin-access.js";
 import { DEVELOPER_REVISION } from "./admin-activity-queries.js";
 import { lastNDayKeys } from "./admin-metrics.js";
-import { ACCOUNT_FACE_COLUMNS, ACCOUNT_FACE_FIELDS } from "./admin-queries.js";
+import { ACCOUNT_FACE_COLUMNS, ACCOUNT_FACE_FIELDS, accountFace } from "./admin-queries.js";
 import { searchLikePatterns } from "./admin-users.js";
 import type { AdminWorkspaceDetailSource } from "./admin-workspace.js";
 import {
@@ -361,10 +361,10 @@ export function readAdminWorkspaceSource(input: {
     if (Option.isNone(found)) return undefined;
     const { createdAt, ...row } = found.value;
 
-    const read = members.map(({ memberRole, joinedAt, role, ...account }) => ({
-      account: { ...account, admin: isAdminRole(role) },
-      role: roleOf(memberRole),
-      joinedAt: joinedAt.getTime(),
+    const read = members.map((member) => ({
+      account: accountFace(member),
+      role: roleOf(member.memberRole),
+      joinedAt: member.joinedAt.getTime(),
     }));
 
     const owning = (each: (typeof read)[number]) => each.role === WORKSPACE_ROLE.OWNER;
@@ -414,9 +414,9 @@ export function readAdminWorkspacesSource(input: {
         ...row,
         createdAt: createdAt.getTime(),
       })),
-      owners: owners.map(({ organizationId, role, ...owner }) => ({
-        organizationId,
-        owner: { ...owner, admin: isAdminRole(role) },
+      owners: owners.map((owner) => ({
+        organizationId: owner.organizationId,
+        owner: accountFace(owner),
       })),
       installations: installations.map(({ organizationId, ...installation }) => ({
         organizationId,

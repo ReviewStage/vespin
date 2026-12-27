@@ -3,6 +3,7 @@ import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   CHAT_THREAD_DELETE_WORDS,
+  CHAT_THREAD_WORDS,
   chatThreadDeleteBody,
   chatWorkWords,
 } from "@repo/features/manager-chat-view";
@@ -13,7 +14,6 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   CopyIcon,
-  HeldMessageAction,
   MoreButton,
   moreLabel,
   useConfirmDialog,
@@ -38,7 +38,6 @@ import {
   ReactMessageActions,
   useChatReactionMenu,
 } from "./manager-chat-reactions.js";
-import { THREAD_WORDS } from "./manager-chat-threads.js";
 import type { MessageLater } from "./message-later.js";
 import { keyedIn, keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { type RawOffer, useRawText } from "./raw-text-dialog.js";
@@ -51,7 +50,7 @@ const ACTION_WORDS = {
 
 function BarItem({ item }: { item: MenuAction }): ReactNode {
   return (
-    <MessageAction label={item.label} tooltip onClick={item.onSelect}>
+    <MessageAction label={item.label} onClick={item.onSelect}>
       {item.icon}
     </MessageAction>
   );
@@ -139,7 +138,7 @@ export function useMessageActions({
     onThread === undefined
       ? undefined
       : {
-          label: THREAD_WORDS.REPLY,
+          label: CHAT_THREAD_WORDS.REPLY,
           icon: <MessageSquareTextIcon aria-hidden="true" />,
           onSelect: onThread,
           chord: MESSAGE_MENU_CHORD.THREAD,
@@ -267,9 +266,11 @@ export function useMessageActions({
         <BarItem key={key} item={item} />
       ))}
       {moreOffered ? (
-        <HeldMessageAction>
-          <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
-        </HeldMessageAction>
+        <MessageAction
+          render={
+            <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
+          }
+        />
       ) : null}
     </>
   );

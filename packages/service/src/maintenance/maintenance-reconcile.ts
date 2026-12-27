@@ -10,7 +10,11 @@ import { republishOverdueDueChecks } from "../due-checks/due-checks.js";
 import type { HostedEnvironment } from "../environment.js";
 import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
 import type { WebRoutes } from "../route.js";
-import { MAINTENANCE_RECONCILE, MAINTENANCE_RECONCILE_PATH } from "./maintenance-bounds.js";
+import {
+  CRON_JOB,
+  MAINTENANCE_RECONCILE,
+  MAINTENANCE_RECONCILE_PATH,
+} from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
 import { reapVercelRetention } from "./vercel-retention.js";
 
@@ -29,7 +33,7 @@ type StepAnswer = number | typeof STEP_FAILED;
 type ReconcileAnswer = Readonly<Record<string, StepAnswer>>;
 
 const RECONCILE_MONITOR: CronMonitor = {
-  slug: "maintenance-reconcile",
+  slug: CRON_JOB.RECONCILE,
   crontab: MAINTENANCE_RECONCILE.CRONTAB,
   maxRuntimeMinutes: MAINTENANCE_RECONCILE.MAX_DURATION_SECONDS / 60,
   checkInMarginMinutes: 2,
@@ -131,7 +135,7 @@ const reconciled = /* @__PURE__ */ Effect.fn("web/maintenanceReconcile")(
 export function maintenanceReconcileApp(): WebRoutes<ReconcileServices | HostedEnvironment> {
   const monitor = sentryCronCheckIns(RECONCILE_MONITOR);
 
-  return scheduledCallApp(MAINTENANCE_RECONCILE_PATH, () =>
+  return scheduledCallApp(MAINTENANCE_RECONCILE_PATH, CRON_JOB.RECONCILE, () =>
     monitor
       .run(reconciled())
       .pipe(

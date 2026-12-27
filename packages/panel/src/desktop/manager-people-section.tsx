@@ -2,9 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   type AgentFollowerFailure,
   MANAGER_PEOPLE_WORDS,
-  managerFollowerMachinesSentence,
   managerFollowerRefusedNote,
-  managerFollowerRole,
 } from "@repo/features/agent-followers-view";
 import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import { machineLetsAgents } from "@repo/features/machine-live";
@@ -12,39 +10,16 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import {
-  type MenuRow as PickedRow,
-  SETTINGS_SKELETON_CONTROL,
-  type SettingsRowSkeletonLayout,
-  SettingsRowsSkeleton,
-  SettingsRowValue,
-  SettingsSection,
-} from "@repo/ui";
-import { actorName, personActor } from "@repo/ui/actor-model";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { type MenuRow as PickedRow, SettingsSection } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRef } from "react";
 import { pressMutation } from "../act-mutations.js";
-import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
+import { actorName, personActor } from "../actor-model.js";
 import { agentFollowersQuery, machinesQuery, useLiveRead } from "../live-reads.js";
-import { useWorkspaceDirectory } from "../member-directory.js";
-import { memberReadNote, memberRows } from "../member-rows.js";
-import { AddMenuButton } from "../settings/add-menu-button.js";
+import { type Directory, useWorkspaceDirectory } from "../member-directory.js";
+import { memberRows } from "../member-rows.js";
 import { ReadFailed } from "../settings/marks.js";
-import { MenuRow } from "../settings/menu-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-
-function followerRowSkeleton(): SettingsRowSkeletonLayout {
-  return {
-    described: true,
-    mark: actorMarkWidth(ACTOR_SIZE.CARD),
-    controls: [SETTINGS_SKELETON_CONTROL.VALUE],
-    end: [SETTINGS_SKELETON_CONTROL.MORE],
-  };
-}
-
-const FOLLOWERS_SKELETON_ROWS = 2;
 
 const FOLLOWERS_REFUSED = {
   words: ({ failure }: { readonly failure: AgentFollowerFailure }) =>
@@ -55,26 +30,12 @@ const FOLLOWERS_REFUSED = {
 function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
   const { held, retry: retryHeld } = useLiveRead(agentFollowersQuery(workspaceId, agentId));
 
-  const chained = useRef<{ canceled: boolean } | undefined>(undefined);
-
   const { mutateAsync: sendFollow } = useMutation(
     pressMutation(ACT_KIND.AGENTS_FOLLOW, FOLLOWERS_REFUSED),
   );
 
-  const { mutate: sendUnfollow } = useMutation(
-    pressMutation(ACT_KIND.AGENTS_UNFOLLOW, FOLLOWERS_REFUSED),
-  );
-
   const { mutate: sendMachines } = useMutation(
     pressMutation(ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES, FOLLOWERS_REFUSED),
-  );
-
-  const { mutate: sendAdd } = useMutation(
-    pressMutation(ACT_KIND.AGENTS_ADD_FOLLOWER, FOLLOWERS_REFUSED),
-  );
-
-  const { mutate: sendRemove } = useMutation(
-    pressMutation(ACT_KIND.AGENTS_REMOVE_FOLLOWER, FOLLOWERS_REFUSED),
   );
 
   const follow = (): Promise<boolean> =>
@@ -86,34 +47,36 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
   return {
     held,
     retryHeld,
-    follow: () => void follow(),
-    followWithMachines: () => {
-      const request = { canceled: false };
-      chained.current = request;
-
+    followWithMachines: () =>
       void follow().then((followed) => {
-        if (followed && !request.canceled) sendMachines({ agentId, machines: true });
-      });
-    },
-    unfollow: () => {
-      if (chained.current !== undefined) chained.current.canceled = true;
-      sendUnfollow({ agentId });
-    },
+        if (followed) sendMachines({ agentId, machines: true });
+      }),
     setMachines: (machines: boolean) => sendMachines({ agentId, machines }),
-    add: (userId: string) => sendAdd({ agentId, userId }),
-    remove: (userId: string) => sendRemove({ agentId, userId }),
   };
 }
 
 type FollowerWrites = ReturnType<typeof useManagerFollowers>;
 
-function readerFirst(
-  followers: readonly AgentFollowerWire[],
-  readerId: string | undefined,
-): readonly AgentFollowerWire[] {
-  const reader = followers.filter((each) => each.userId === readerId);
+export function directoryPerson(
+  { members, former, readerId }: Pick<Directory, "members" | "former" | "readerId">,
+  userId: string,
+) {
+  const found = members?.find((member) => member.userId === userId);
+  const name = found?.name;
 
-  return [...reader, ...followers.filter((each) => each.userId !== readerId)];
+  const actor = personActor(
+    name === undefined ? undefined : { userId, name },
+    members,
+    readerId,
+    former,
+  );
+
+  return {
+    actor,
+    name: name ?? actorName(actor),
+    email: found?.email,
+    you: userId === readerId,
+  };
 }
 
 export function useWorkspacePerson(
@@ -125,76 +88,13 @@ export function useWorkspacePerson(
     workspaceId === undefined ? undefined : { id: workspaceId },
   );
 
-  const name = members?.find((member) => member.userId === userId)?.name;
-
-  const actor = personActor(
-    name === undefined ? undefined : { userId, name },
-    members,
-    readerId,
-    former,
-  );
-
-  return { actor, name: name ?? actorName(actor), you: userId === readerId };
+  return directoryPerson({ members, former, readerId }, userId);
 }
 
-function FollowerRow({
-  follower,
-  workspaceId,
-  readerId,
-  writes,
-}: {
-  follower: AgentFollowerWire;
-  workspaceId: string | undefined;
-  readerId: string | undefined;
-  writes: FollowerWrites;
-}): React.JSX.Element {
-  const { actor, name, you } = useWorkspacePerson(follower.userId, workspaceId, readerId);
-  const shown = you ? FOLLOWING_WORDS.YOU : actorName(actor);
-  const whose = you ? "your" : actorName(actor, { possessive: true });
-
-  const acts = follower.owner
-    ? []
-    : [
-        you
-          ? { label: FOLLOWING_WORDS.UNFOLLOW, onSelect: () => writes.unfollow() }
-          : {
-              label: MANAGER_PEOPLE_WORDS.REMOVE,
-              danger: true,
-              onSelect: () => writes.remove(follower.userId),
-            },
-      ];
-
-  return (
-    <MenuRow
-      thing={shown}
-      actions={acts}
-      row={{
-        leading: (
-          <ReplayPrivate>
-            <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />
-          </ReplayPrivate>
-        ),
-        label: <PersonName name={name} you={you} />,
-        description: (
-          <ReplayPrivate>{managerFollowerMachinesSentence(follower, whose)}</ReplayPrivate>
-        ),
-        control: follower.owner ? (
-          <SettingsRowValue>{managerFollowerRole(follower)}</SettingsRowValue>
-        ) : null,
-      }}
-    />
-  );
-}
-
-export function AddPerson({
-  taken,
-  workspaceId,
-  onPick,
-}: {
-  taken: readonly { readonly userId: string }[];
-  workspaceId: string | undefined;
-  onPick: (userId: string) => void;
-}): React.JSX.Element {
+export function useAddablePeople(
+  taken: readonly { readonly userId: string }[],
+  workspaceId: string | undefined,
+) {
   const directory = useWorkspaceDirectory(
     workspaceId === undefined ? undefined : { id: workspaceId },
   );
@@ -211,24 +111,14 @@ export function AddPerson({
               label: row.actor.you ? FOLLOWING_WORDS.YOU : row.label,
               icon: row.icon,
               terms: row.terms,
+              detail: row.member.email,
               card: row.card,
               replayMasked: !row.actor.you,
             },
           ],
   );
 
-  return (
-    <AddMenuButton
-      label={MANAGER_PEOPLE_WORDS.ADD}
-      placeholder={MANAGER_PEOPLE_WORDS.SEARCH}
-      noMatch={FOLLOWING_WORDS.NO_MATCH}
-      rows={rows}
-      note={memberReadNote(directory)}
-      onOpen={directory.refused ? directory.retry : undefined}
-      onPick={onPick}
-      replayUnmasked
-    />
-  );
+  return { directory, rows };
 }
 
 function OwnMachines({
@@ -309,69 +199,5 @@ export function ManagerMachinesSection({
         <OwnMachines reader={followers.find((each) => each.userId === readerId)} writes={writes} />
       )}
     </SettingsSection>
-  );
-}
-
-export function ManagerPeopleSection({
-  agentId,
-  workspaceId,
-}: {
-  agentId: string;
-  workspaceId: string | undefined;
-}): React.JSX.Element {
-  const writes = useManagerFollowers(agentId, workspaceId);
-
-  const { readerId } = useWorkspaceDirectory(
-    workspaceId === undefined ? undefined : { id: workspaceId },
-  );
-
-  const followers = heldValue(writes.held);
-
-  const list =
-    followers !== undefined ? (
-      readerFirst(followers, readerId).map((follower) => (
-        <FollowerRow
-          key={follower.userId}
-          follower={follower}
-          workspaceId={workspaceId}
-          readerId={readerId}
-          writes={writes}
-        />
-      ))
-    ) : writes.held.standing === HELD_STANDING.NEVER_FAILED ? (
-      <FollowersUnread line={MANAGER_PEOPLE_WORDS.UNREAD} agentId={agentId} writes={writes} />
-    ) : (
-      <SettingsRowsSkeleton
-        label={MANAGER_PEOPLE_WORDS.READING}
-        rows={Array.from({ length: FOLLOWERS_SKELETON_ROWS }, followerRowSkeleton)}
-      />
-    );
-
-  return (
-    <>
-      <SettingsSection
-        title={MANAGER_PEOPLE_WORDS.HEAD}
-        caption={MANAGER_PEOPLE_WORDS.CAPTION}
-        action={
-          followers === undefined ? undefined : (
-            <AddPerson
-              taken={followers}
-              workspaceId={workspaceId}
-              onPick={(userId) => (userId === readerId ? writes.follow() : writes.add(userId))}
-            />
-          )
-        }
-      >
-        {list}
-      </SettingsSection>
-      {followers === undefined ? null : (
-        <SettingsSection>
-          <OwnMachines
-            reader={followers.find((each) => each.userId === readerId)}
-            writes={writes}
-          />
-        </SettingsSection>
-      )}
-    </>
   );
 }

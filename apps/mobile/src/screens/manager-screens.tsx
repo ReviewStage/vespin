@@ -1,10 +1,6 @@
 import { holderTask, openItems, waitsOnReaderNow } from "@repo/features/inbox-list-model";
-import {
-  iosAgentRoute,
-  iosAppRouteOf,
-  iosRepositoryPullRequestRoute,
-} from "@repo/features/ios-app-links";
-import { LINK_DESTINATION, pullRequestAddressOf } from "@repo/features/link-grammar";
+import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   MANAGER_OVERVIEW_ROWS,
   MANAGER_OVERVIEW_SECTION,
@@ -25,7 +21,7 @@ import {
 } from "@repo/features/words";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
   EmptyState,
@@ -50,10 +46,14 @@ import { useInboxGroupsIn, useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
-import { openInSafari } from "../open-link.js";
+import { useOpenPullRequest } from "../open-link.js";
 import { STAYS_PAGE } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
+import {
+  useAgentPullRequestsOf,
+  useAgentsStartedBy,
+  useTaskWindow,
+} from "../tasks/task-windows.js";
 import { agentLine, useListingAsks, useTasksListing } from "../tasks/use-tasks.js";
 import { InboxItemRows, useAgentLabel } from "./inbox-screens.js";
 import {
@@ -147,9 +147,10 @@ function ManagerOverviewList({
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const openPullRequest = useOpenPullRequest();
   const now = useMinute();
   const { agent: manager, failed, retry } = useShownAgentRead(id);
-  const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: id });
+  const listedAgents = useAgentsStartedBy(id);
   const workspaceId = manager?.workspaceId ?? workspace;
 
   const workedOn = useMemo(
@@ -235,22 +236,6 @@ function ManagerOverviewList({
     );
   };
 
-  const openPullRequest = ({ pullRequest, agent }: ManagerPullRequest) => {
-    const named = pullRequestAddressOf(pullRequest.url);
-
-    if (named === undefined) {
-      openInSafari(pullRequest.url);
-
-      return;
-    }
-
-    router.push(
-      onOwnTab(
-        iosRepositoryPullRequestRoute({ workspaceId: agent.workspaceId, ...named }, agent.id),
-      ),
-    );
-  };
-
   const agentRow = ({ agent, task }: PersonAgent) => (
     <TaskAgentRow
       key={agent.id}
@@ -321,7 +306,17 @@ function ManagerOverviewList({
               count={overview.pullRequests.length}
             >
               {pullRequestRows.shown.map((each) => (
-                <PullRequestRow key={each.pullRequest.url} each={each} onOpen={openPullRequest} />
+                <PullRequestRow
+                  key={each.pullRequest.url}
+                  each={each}
+                  onOpen={({ pullRequest, agent }) =>
+                    openPullRequest({
+                      url: pullRequest.url,
+                      workspaceId: agent.workspaceId,
+                      agentId: agent.id,
+                    })
+                  }
+                />
               ))}
               {pullRequestRows.foot}
             </ListSection>

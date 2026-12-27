@@ -1,5 +1,5 @@
 import { type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { causeKind, failureKind } from "@repo/runtime/effect";
+import { causeKind, failureCode, failureDetail, failureKind } from "@repo/runtime/effect";
 import type { WireValue } from "@repo/wire";
 import { send } from "@vercel/queue";
 import { Cause, Clock, Context, Data, Duration, Effect, Layer, Option, Schema } from "effect";
@@ -14,6 +14,8 @@ import {
   type DueCheckServices,
 } from "./due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "./due-check-handlers.js";
+
+const SCHEMA_MISMATCH_CLASS = "42";
 
 const DueCheckMessageSchema = Schema.Struct({
   kind: Schema.String,
@@ -100,7 +102,17 @@ const consumeDueCheck = (message: DueCheckMessage) =>
     }
 
     yield* publishedAgain({ ...message, dueAt: answer.dueAt, leg: 0 }, undefined);
-  }).pipe(Effect.annotateLogs({ dueCheckKind: message.kind, dueCheckId: message.id }));
+  }).pipe(
+    Effect.catchIf(
+      (failure) =>
+        Option.exists(failureCode(failure), (code) => code.startsWith(SCHEMA_MISMATCH_CLASS)),
+      (failure) =>
+        Effect.logWarning(
+          `a due check is left to the reconcile: ${[failureKind(failure), ...Option.toArray(failureDetail(failure))].join(", ")}`,
+        ),
+    ),
+    Effect.annotateLogs({ dueCheckKind: message.kind, dueCheckId: message.id }),
+  );
 
 const consumeDueCheckMessage = /* @__PURE__ */ Effect.fn("web/consumeDueCheckMessage")(function* (
   message: WireValue,
@@ -113,7 +125,14 @@ const consumeDueCheckMessage = /* @__PURE__ */ Effect.fn("web/consumeDueCheckMes
     return QUEUE_ACKNOWLEDGED;
   }
 
-  yield* consumeDueCheck(decoded.value);
+  const { kind, id } = decoded.value;
+
+  yield* consumeDueCheck(decoded.value).pipe(
+    Effect.tapCause((cause) =>
+      Effect.logWarning(`a due check will be delivered again: ${causeKind(cause)}`),
+    ),
+    Effect.annotateLogs({ dueCheckKind: kind, dueCheckId: id }),
+  );
 
   return QUEUE_ACKNOWLEDGED;
 });
@@ -156,6 +175,7 @@ function inProcessDueChecks(): DueChecksService {
         const until = now + Duration.toMillis(sent.retention);
         kept.set(sent.idempotencyKey, until);
         yield* deliveredInProcess({
+          job: DUE_CHECK.TOPIC,
           consume: () => consumeDueCheck(message),
           delay: sent.delay,
           until,
@@ -268,14 +288,5 @@ export const dueCheckListener = Layer.effect(
 export function dueChecksHandler(
   services: Context.Context<DueCheckServices>,
 ): (request: Request) => Promise<Response> {
-  return queueConsumer(
-    services,
-    (message) =>
-      consumeDueCheckMessage(message).pipe(
-        Effect.tapCause((cause) =>
-          Effect.logWarning(`a due check will be delivered again: ${causeKind(cause)}`),
-        ),
-      ),
-    DUE_CHECK.FAILED_AGAIN,
-  );
+  return queueConsumer(services, DUE_CHECK.TOPIC, consumeDueCheckMessage, DUE_CHECK.FAILED_AGAIN);
 }

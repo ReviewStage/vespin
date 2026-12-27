@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   reserveTurnDescriptionNotes,
   settleTurnDescriptionNotes,
@@ -7,7 +8,6 @@ import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { pictureTypeSchema } from "@repo/features/picture-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
-import { emitJsonSchema } from "@repo/wire/effect";
 import { Effect, Exit, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { DRAFT_MCP_SERVER_TOOL, runDraftMcpServer } from "../../custom-mcp/draft-tool.js";
@@ -37,7 +37,6 @@ import {
 import { CODER_SHOW_PAGE_TOOL, showPageToolOf } from "../../tasks/page-tool.js";
 import {
   LOOK_AT_PICTURE_TOOL,
-  lookNamedOnly,
   PICTURE_LOOK_STATUS,
   pictureNotLooked,
 } from "../../tasks/picture-look.js";
@@ -55,6 +54,7 @@ import {
   LIST_MODELS_TOOL,
   LIST_TASKS_TOOL,
   READ_PAGE_TOOL,
+  RETIRED_START_KEYS,
   runArchiveAgent,
   runListAgents,
   runListModels,
@@ -72,6 +72,7 @@ import {
   UPDATE_AGENT_TOOL,
   UPDATE_TASK_TOOL,
 } from "../agent-tools.js";
+import { type AgentViewer, agentViewer } from "../answer-reach.js";
 import {
   DELETE_AUTOMATION_TOOL,
   LIST_AUTOMATIONS_TOOL,
@@ -130,9 +131,18 @@ import { LIST_OPEN_ASKS_TOOL, runListOpenAsks } from "../coder-host/open-asks-to
 import { OPEN_PULL_REQUEST_TOOL, openPullRequestToolOf } from "../coder-host/pull-request.js";
 import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
-import { runSendToUser, SEND_TO_USER_TOOL } from "../coder-host/send-to-user-tool.js";
+import {
+  RETIRED_SEND_KEYS,
+  runSendToUser,
+  SEND_TO_USER_TOOL,
+  withThreadNamed,
+} from "../coder-host/send-to-user-tool.js";
 import { SHOW_MEDIA_TOOL, showMediaToolOf } from "../coder-host/show-media.js";
-import { runScheduleWakeup, SCHEDULE_WAKEUP_TOOL } from "../coder-host/wakeup-tool.js";
+import {
+  CLAUDE_CODE_KEYS,
+  runScheduleWakeup,
+  SCHEDULE_WAKEUP_TOOL,
+} from "../coder-host/wakeup-tool.js";
 import {
   COMPUTER_TOOL,
   computerScreenshot,
@@ -174,7 +184,7 @@ import {
   type SetupReach,
 } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
-import { runSettings, SETTINGS_TOOL } from "../settings-tool.js";
+import { runSettings, SETTINGS_TOOL, settingsToolOf } from "../settings-tool.js";
 import { runSkills, SKILLS_TOOL } from "../skills-tool.js";
 import {
   CREATE_SECTION_TOOL,
@@ -184,6 +194,7 @@ import {
 } from "../task-section-tools.js";
 import { CREATE_TASK_TOOL, READ_TASK_TOOL, runCreateTask, runReadTask } from "../task-tools.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
+import { RETIRED_LIST_KEYS } from "../workspace-agents.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers } from "../workspace-member-tool.js";
 import { runWorkspaceSetup, WORKSPACE_SETUP_TOOL } from "../workspace-setup-tool.js";
 import {
@@ -194,6 +205,8 @@ import {
   TOOL_GATE,
   type ToolGate,
 } from "./gates.js";
+import { modelInputSchema } from "./model-input-schema.js";
+import { unknownKeysRefusal } from "./unknown-keys.js";
 
 type WorkspaceMcpToolResult = { readonly status?: string } & object;
 
@@ -221,6 +234,7 @@ export interface WorkspaceMcpCallContext {
 
 interface DoorContext extends WorkspaceMcpCallContext {
   readonly standing: AgentStanding;
+  readonly viewer: Option.Option<AgentViewer>;
 }
 
 export type McpContent =
@@ -233,19 +247,29 @@ type Door = (
   context: DoorContext,
 ) => Effect.Effect<WorkspaceMcpToolResult, StoreFailure, WorkspaceMcpToolServices>;
 
+const LOADS_FIRST_FOR = {
+  EVERY_AGENT: "every-agent",
+  CODER: "coder",
+  MANAGER: "manager",
+} as const;
+
+type LoadsFirstFor = (typeof LOADS_FIRST_FOR)[keyof typeof LOADS_FIRST_FOR];
+
 export interface CatalogTool<Name extends string = string> {
   readonly name: Name;
   readonly description: string;
+  readonly input: Schema.Top;
   readonly inputSchema: object;
   readonly gates?: readonly ToolGate[];
-  readonly alwaysLoad?: true;
-  readonly deferredFor?: ToolGate;
+  readonly loadsFirstFor?: LoadsFirstFor;
   readonly closedFor?: readonly { readonly gate: ToolGate; readonly refusal: string }[];
   readonly run: Door;
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
   readonly refused?: (words: string) => WorkspaceMcpToolResult;
   readonly linkedKeys?: ReadonlySet<string>;
+  readonly refusedKeys?: readonly string[];
+  readonly renamed?: (input: UnparsedWireValue) => UnparsedWireValue;
   readonly variant?: (open: ReadonlySet<ToolGate>) => ToolSpec<string>;
 }
 
@@ -258,13 +282,14 @@ interface ToolSpec<Name extends string> {
 type Served = Pick<
   CatalogTool,
   | "gates"
-  | "alwaysLoad"
-  | "deferredFor"
+  | "loadsFirstFor"
   | "closedFor"
   | "content"
   | "watched"
   | "refused"
   | "linkedKeys"
+  | "refusedKeys"
+  | "renamed"
   | "variant"
 >;
 
@@ -276,7 +301,8 @@ function served<const Name extends string>(
   return {
     name: spec.name,
     description: spec.description,
-    inputSchema: emitJsonSchema(spec.inputSchema),
+    input: spec.inputSchema,
+    inputSchema: modelInputSchema(spec.inputSchema),
     run,
     ...options,
   };
@@ -344,7 +370,7 @@ function lookedPictureContent(result: WorkspaceMcpToolResult): readonly McpConte
     return [LOOKED_TEXT, { type: "image", data: result.image, mimeType: result.mediaType }];
   }
 
-  return [{ type: "text", text: JSON.stringify(lookNamedOnly(unparsedWire(result))) }];
+  return [{ type: "text", text: JSON.stringify(result) }];
 }
 
 function browserContent(result: WorkspaceMcpToolResult): readonly McpContent[] {
@@ -445,7 +471,7 @@ function portTool<const Name extends string>(
 
     const { userId, id } = standing.agent.value;
 
-    return run({ userId, agentId: id }, input);
+    return Effect.flatMap(memberDb(userId), (db) => run({ db, agentId: id }, input));
   };
 
   return served(spec, door, {
@@ -469,22 +495,22 @@ function setupTool<const Name extends string>(
 
     const { userId, organizationId, repository } = standing.agent.value;
 
-    if (repository === null) return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_REPOSITORY));
-
     return run({ userId, workspaceId: organizationId, repository }, input);
   };
 
   return served(spec, door, {
     ...options,
-    gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX, ...(options.gates ?? [])],
+    gates: [TOOL_GATE.SANDBOX, ...(options.gates ?? [])],
   });
 }
 
-const LOADED: Served = { alwaysLoad: true };
+const LOADED: Served = { loadsFirstFor: LOADS_FIRST_FOR.EVERY_AGENT };
 
-const CODER_LOADED: Served = { alwaysLoad: true, deferredFor: TOOL_GATE.MANAGER };
+const CODER_LOADED: Served = { loadsFirstFor: LOADS_FIRST_FOR.CODER };
 
-const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
+const MANAGER_LOADED: Served = { loadsFirstFor: LOADS_FIRST_FOR.MANAGER };
+
+const OWN_THREADS_LOADED: Served = { ...CODER_LOADED, gates: OWN_THREAD_GATES };
 
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
@@ -498,9 +524,20 @@ const PUBLIC_ONLY = {
   ],
 } as const satisfies Served;
 
+const CODER_ONLY = {
+  closedFor: [
+    {
+      gate: TOOL_GATE.MANAGER,
+      refusal: "Not run: a Manager opens no pull request of its own; start a coding agent for it.",
+    },
+  ],
+} as const satisfies Served;
+
 const SENT_TEXT: ReadonlySet<string> = new Set(["text"]);
 
 const POSTED_BODY: ReadonlySet<string> = new Set(["body"]);
+
+const keysOf = (retired: readonly { readonly key: string }[]) => retired.map(({ key }) => key);
 
 const BROWSER_GATES = [TOOL_GATE.TASK, TOOL_GATE.SANDBOX] as const;
 
@@ -539,19 +576,17 @@ const CATALOG = [
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.WITHDRAW, input }),
     {
       ...OWN_THREADS_LOADED,
-      deferredFor: TOOL_GATE.MANAGER,
       variant: (open) => withdrawToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
   served(OPEN_PULL_REQUEST_TOOL, (admitted, input) => runAgentOpenPullRequest(admitted, input), {
-    ...CODER_LOADED,
-    gates: [TOOL_GATE.REPOSITORY],
+    ...CODER_ONLY,
     variant: (open) => openPullRequestToolOf(open.has(TOOL_GATE.PRIVATE_MANAGER)),
   }),
   served(
     PULL_REQUEST_EVIDENCE_TOOL,
     (admitted, input, { sandbox }) => runAgentPostPullRequestEvidence(admitted, input, sandbox),
-    { ...CODER_LOADED, gates: [TOOL_GATE.REPOSITORY] },
+    CODER_ONLY,
   ),
   served(
     EDIT_DESCRIPTION_TOOL,
@@ -578,18 +613,25 @@ const CATALOG = [
   served(
     CODER_SHOW_PAGE_TOOL,
     (admitted, input, { sandbox }) => runAgentShowPage(admitted, input, sandbox),
-    {
-      ...CODER_LOADED,
-      variant: (open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)),
-    },
+    { variant: (open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)) },
   ),
-  agentTool(READ_PAGE_TOOL, runReadPage, CODER_LOADED),
-  agentTool(START_AGENT_TOOL, runStartAgent, LOADED),
+  agentTool(READ_PAGE_TOOL, runReadPage),
+  agentTool(START_AGENT_TOOL, runStartAgent, {
+    ...MANAGER_LOADED,
+    refusedKeys: keysOf(RETIRED_START_KEYS),
+  }),
   agentTool(STOP_AGENT_TOOL, runStopAgent),
-  agentTool(LIST_AGENTS_TOOL, runListAgents, LOADED),
-  agentTool(CODER_READ_AGENT_TOOL, runReadAgent),
+  agentTool(LIST_AGENTS_TOOL, runListAgents, {
+    ...MANAGER_LOADED,
+    refusedKeys: keysOf(RETIRED_LIST_KEYS),
+  }),
+  agentTool(CODER_READ_AGENT_TOOL, runReadAgent, LOADED),
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
-  agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, { ...LOADED, linkedKeys: SENT_TEXT }),
+  agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, {
+    ...LOADED,
+    linkedKeys: SENT_TEXT,
+    refusedKeys: ["message"],
+  }),
   agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, LOADED),
   agentTool(UPDATE_AGENT_TOOL, runUpdateAgent),
   agentTool(ARCHIVE_AGENT_TOOL, runArchiveAgent),
@@ -602,8 +644,8 @@ const CATALOG = [
   ),
   agentTool(LIST_TASKS_TOOL, runListTasks),
   agentTool(READ_TASK_TOOL, runReadTask, LOADED),
-  agentTool(CREATE_TASK_TOOL, runCreateTask),
-  agentTool(UPDATE_TASK_TOOL, runUpdateTask, LOADED),
+  agentTool(CREATE_TASK_TOOL, runCreateTask, { refusedKeys: ["plan", "relation"] }),
+  agentTool(UPDATE_TASK_TOOL, runUpdateTask, { ...LOADED, refusedKeys: ["archived"] }),
   agentTool(CREATE_SECTION_TOOL, runCreateSection),
   agentTool(DELETE_SECTION_TOOL, runDeleteSection),
   agentTool(LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers),
@@ -671,13 +713,18 @@ const CATALOG = [
     linkedKeys: SENT_TEXT,
   }),
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
-  agentTool(REACT_SLACK_TOOL, runReactSlack, { ...SLACK_BOT, ...PUBLIC_ONLY }),
+  agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer, PUBLIC_ONLY),
   agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { ...PUBLIC_ONLY, gates: [TOOL_GATE.UNMANAGED] }),
-  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, CODER_LOADED),
+  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, {
+    ...CODER_LOADED,
+    refusedKeys: keysOf(CLAUDE_CODE_KEYS),
+  }),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
     linkedKeys: SENT_TEXT,
+    refusedKeys: RETIRED_SEND_KEYS,
+    renamed: withThreadNamed,
     gates: [TOOL_GATE.MANAGER],
   }),
   agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, { gates: [TOOL_GATE.MANAGER] }),
@@ -687,9 +734,13 @@ const CATALOG = [
   agentTool(EDIT_CHAT_TOOL, runEditChat, { gates: [TOOL_GATE.MANAGER], linkedKeys: SENT_TEXT }),
   agentTool(CREATE_MANAGER_TOOL, runCreateOrProposeManager, {
     ...PUBLIC_ONLY,
+    refusedKeys: ["message"],
     gates: [TOOL_GATE.MANAGER],
   }),
-  agentTool(SETTINGS_TOOL, runSettings, { ...PUBLIC_ONLY, gates: [TOOL_GATE.MANAGER] }),
+  agentTool(SETTINGS_TOOL, runSettings, {
+    ...PUBLIC_ONLY,
+    variant: (open) => settingsToolOf(open.has(TOOL_GATE.MANAGER)),
+  }),
   agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
   agentTool(SKILLS_TOOL, runSkills, { ...PUBLIC_ONLY, gates: [TOOL_GATE.MANAGER] }),
   agentTool(WORKSPACE_SETUP_TOOL, runWorkspaceSetup, {
@@ -733,13 +784,19 @@ export function listedTool(
   if (tool.variant === undefined) return tool;
   const spec = tool.variant(standing.open);
 
-  return { description: spec.description, inputSchema: emitJsonSchema(spec.inputSchema) };
+  return { description: spec.description, inputSchema: modelInputSchema(spec.inputSchema) };
 }
 
 export function loadsFirst(tool: CatalogTool, standing: AgentStanding): boolean {
-  if (tool.alwaysLoad !== true) return false;
+  const { loadsFirstFor } = tool;
 
-  return tool.deferredFor === undefined || !standing.open.has(tool.deferredFor);
+  if (loadsFirstFor === undefined) return false;
+
+  const own = standing.open.has(TOOL_GATE.MANAGER)
+    ? LOADS_FIRST_FOR.MANAGER
+    : LOADS_FIRST_FOR.CODER;
+
+  return loadsFirstFor === LOADS_FIRST_FOR.EVERY_AGENT || loadsFirstFor === own;
 }
 
 export function offeredTools(standing: AgentStanding): readonly CatalogTool<ServedTool>[] {
@@ -788,15 +845,20 @@ function answerOf(tool: CatalogTool, result: WorkspaceMcpToolResult): ToolCallAn
 export function callTool(
   admitted: AdmittedConversation,
   name: ServedTool,
-  input: UnparsedWireValue,
+  sent: UnparsedWireValue,
   context: WorkspaceMcpCallContext,
 ): Effect.Effect<ToolCallAnswer, StoreFailure, WorkspaceMcpToolServices> {
   const tool = TOOL_CATALOG.get(name);
 
   if (tool === undefined) return Effect.die(new Error(`${name} has no catalog entry`));
+  const input = tool.renamed?.(sent) ?? sent;
 
   return Effect.flatMap(standingOf(admitted), (standing) => {
-    const refusal = shutRefusal(tool, standing);
+    const { inputSchema } = tool.variant?.(standing.open) ?? { inputSchema: tool.input };
+
+    const refusal =
+      shutRefusal(tool, standing) ??
+      unknownKeysRefusal(tool.name, inputSchema, input, tool.refusedKeys);
 
     if (refusal !== undefined) {
       return Effect.succeed(answerOf(tool, refusalResult(tool, refusal)));
@@ -809,7 +871,12 @@ export function callTool(
         return answerOf(tool, refusalResult(tool, `Not done: ${checked.failure}`));
       }
 
-      return answerOf(tool, yield* tool.run(admitted, checked.success, { ...context, standing }));
+      const viewer = Option.map(standing.agent, agentViewer);
+
+      return answerOf(
+        tool,
+        yield* tool.run(admitted, checked.success, { ...context, standing, viewer }),
+      );
     });
   });
 }

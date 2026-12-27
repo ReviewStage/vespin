@@ -1,11 +1,7 @@
 import { type ReactNode, type Ref, useState } from "react";
 import { CheckIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
-import {
-  SECRET_FIELD_STATUS,
-  SecretField,
-  type SecretFieldStatus,
-} from "../secret-field/secret-field.js";
+import { SECRET_FIELD_STATUS, SecretField } from "../secret-field/secret-field.js";
 import { TEXT_VARIANT, Text } from "../text/text.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import { WaitingLine } from "../waiting-line/waiting-line.js";
@@ -81,7 +77,7 @@ export function OutsideSteps({
   );
 }
 
-export interface PasteFirstStep {
+interface PasteFirstStep {
   readonly title: ReactNode;
   readonly body: (done: () => void) => ReactNode;
 }
@@ -90,51 +86,26 @@ export function PasteSteps({
   first,
   fieldRef,
   label,
-  description,
   placeholder,
-  saved = false,
   busy = false,
   busyWords,
-  accepted = false,
-  acceptedWords,
   error,
   value,
   onChange,
   onSave,
-  onEscape,
-  beforeField,
-  firstDone: firstDoneHeld,
-  preservePastedLines = false,
 }: {
   first: PasteFirstStep;
   fieldRef?: Ref<HTMLInputElement> | undefined;
   label: string;
-  description?: string | undefined;
   placeholder: string;
-  saved?: boolean | undefined;
   busy?: boolean | undefined;
   busyWords?: string | undefined;
-  accepted?: boolean | undefined;
-  acceptedWords?: string | undefined;
   error?: ShownError | undefined;
   value: string;
   onChange: (value: string) => void;
   onSave: (value: string) => void;
-  onEscape?: (() => void) | undefined;
-  beforeField?: ReactNode;
-  firstDone?: boolean | undefined;
-  preservePastedLines?: boolean | undefined;
 }): React.JSX.Element {
-  const [firstDoneOnce, setFirstDone] = useState(false);
-  const firstDone = firstDoneHeld ?? firstDoneOnce;
-
-  const status: SecretFieldStatus | undefined = accepted
-    ? SECRET_FIELD_STATUS.ACCEPTED
-    : busy
-      ? SECRET_FIELD_STATUS.CHECKING
-      : undefined;
-
-  const fieldStep = accepted ? STEP_STATE.DONE : firstDone ? STEP_STATE.CURRENT : STEP_STATE.TO_DO;
+  const [firstDone, setFirstDone] = useState(false);
 
   return (
     <form
@@ -143,7 +114,7 @@ export function PasteSteps({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (busy || accepted) return;
+        if (busy) return;
         onSave(value);
       }}
     >
@@ -155,25 +126,20 @@ export function PasteSteps({
         >
           {first.body(() => setFirstDone(true))}
         </Step>
-        <Step number={2} state={fieldStep}>
-          {beforeField}
+        <Step number={2} state={firstDone ? STEP_STATE.CURRENT : STEP_STATE.TO_DO}>
           <SecretField
             ref={fieldRef}
             label={label}
-            description={description}
-            status={status}
-            statusLabel={accepted ? acceptedWords : busyWords}
+            status={busy ? SECRET_FIELD_STATUS.CHECKING : undefined}
+            statusLabel={busyWords}
             error={error}
-            saved={saved}
             placeholder={placeholder}
             value={value}
             onChange={onChange}
             onEnter={() => {
-              if (!busy && !accepted) onSave(value);
+              if (!busy) onSave(value);
             }}
             onPasted={onSave}
-            preservePastedLines={preservePastedLines}
-            onEscape={onEscape}
           />
         </Step>
       </Steps>

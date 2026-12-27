@@ -16,7 +16,6 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
-import { commentsHome, type DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useSelector } from "@tanstack/react-store";
@@ -25,6 +24,7 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { type AccountLines, keptLines } from "../composer-drafts.js";
 import { confirmFailure, failureShown } from "../failure-report.js";
 import { type LocalWrite, pressLocal } from "../undo-stack.js";
+import { commentsHome, type DescriptionCommentsControl } from "./description-comments-control.js";
 import { REVIEW_PANEL_WORDS, ReviewPress, type ReviewWords } from "./review-panel.js";
 
 export const PAGE_REVIEW_WORDS = {
@@ -35,21 +35,15 @@ export const PAGE_REVIEW_WORDS = {
   pin: (count: number) => `${countWords(count, TERM.COMMENT)} in your review`,
 } as const;
 
-export const PAGE_REVIEW_LEAD = "Sent as you to the agent that wrote the page.";
-
-function reviewPressWords(lead: string): ReviewWords {
-  return {
-    open: "Review",
-    openWith: (count) => `Review, ${REVIEW_PANEL_WORDS.pending(count)}`,
-    title: REVIEW_PANEL_WORDS.TITLE,
-    lead: (count) =>
-      count === 0 ? lead : `${lead} ${REVIEW_PANEL_WORDS.pending(count)} will be sent together.`,
-    body: REVIEW_PANEL_WORDS.BODY,
-    placeholder: REVIEW_SUBMIT_WORDS.OPTIONAL_PLACEHOLDER,
-    send: "Send review",
-    sending: "Sending review",
-  };
-}
+const REVIEW_PRESS_WORDS: ReviewWords = {
+  open: "Review",
+  openWith: (count) => `Review, ${REVIEW_PANEL_WORDS.pending(count)}`,
+  title: REVIEW_PANEL_WORDS.TITLE,
+  body: REVIEW_PANEL_WORDS.BODY,
+  placeholder: REVIEW_SUBMIT_WORDS.OPTIONAL_PLACEHOLDER,
+  send: "Send review",
+  sending: "Sending review",
+};
 
 const DISCARD_QUESTION: DialogQuestion = {
   title: "Discard your review?",
@@ -401,11 +395,11 @@ export function usePageReview(
 
 export function CommentReviewPress<Held extends PendingComment>({
   review,
-  lead,
+  toOf,
   pendingOf,
 }: {
   review: ReviewControl<Held>;
-  lead: string;
+  toOf: (summary: string) => ReactNode;
   pendingOf: (comment: Held, busy: boolean) => ReactNode;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -426,7 +420,8 @@ export function CommentReviewPress<Held extends PendingComment>({
     <>
       <ReviewPress
         className="page-review"
-        words={reviewPressWords(lead)}
+        words={REVIEW_PRESS_WORDS}
+        to={toOf(body)}
         count={count}
         open={open}
         onOpen={setOpen}

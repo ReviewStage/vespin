@@ -1,5 +1,6 @@
 import { parsedUrl } from "@repo/features/parsed-url";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
+import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
 import type { SocialProvider } from "@repo/features/sign-in-provider";
 import { Predicate } from "effect";
 import type { CapturedNetworkRequest, PostHog } from "posthog-js";
@@ -57,6 +58,8 @@ const AUTH_PARAM = {
 } as const;
 
 const AUTH_PARAMS: ReadonlySet<string> = new Set(Object.values(AUTH_PARAM));
+
+const FLAG_REQUEST_MASKED = [...AUTH_PARAMS, PREVIEW_SIGN_IN.RETURN_PARAM, "id", "email"];
 
 const LOGS_SCRIPT = "/logs.js";
 
@@ -129,6 +132,23 @@ export function sanitizeAnalyticsUrls<Value>(value: Value): Value {
   return value;
 }
 
+const FIRST_VISIT = "$initial_person_info";
+
+export function scrubStoredFirstVisit(posthog: Pick<PostHog, "get_property" | "register">): void {
+  const stored: { r?: string; u?: string } | undefined = posthog.get_property(FIRST_VISIT);
+
+  if (stored === undefined) return;
+  const { r, u } = stored;
+
+  posthog.register({
+    [FIRST_VISIT]: {
+      ...stored,
+      ...(r === undefined ? undefined : { r: scrubAuthUrl(r) }),
+      ...(u === undefined ? undefined : { u: scrubAuthUrl(u) }),
+    },
+  });
+}
+
 let client: Promise<PostHog | undefined> | undefined;
 
 export function startSiteAnalytics(): void {
@@ -139,12 +159,16 @@ export function startSiteAnalytics(): void {
     posthog.init(projectApiKey, {
       api_host: POSTHOG_PROXY.PATH,
       ui_host: POSTHOG_PROXY.UI_ORIGIN,
+      loaded: scrubStoredFirstVisit,
       autocapture: true,
       capture_pageview: true,
       capture_pageleave: false,
       person_profiles: "identified_only",
       mask_all_text: true,
       mask_all_element_attributes: true,
+      mask_personal_data_properties: true,
+      custom_personal_data_properties: [...FLAG_REQUEST_MASKED],
+      disable_capture_url_hashes: true,
       disable_session_recording: onAuthPage(),
       disable_compression: onAuthPage(),
       request_batching: !onAuthPage(),
@@ -169,7 +193,6 @@ export function startSiteAnalytics(): void {
       disable_conversations: true,
       disable_surveys: true,
       disable_product_tours: true,
-      advanced_disable_feature_flags: true,
     });
 
     return posthog;

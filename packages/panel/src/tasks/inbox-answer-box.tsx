@@ -23,6 +23,7 @@ import { failureShown } from "../failure-report.js";
 import { useToast } from "../toast.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { AgentComposer } from "./agent-composer.js";
+import type { AgentUsageRead } from "./agent-context.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
 import { ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
 import { useWordsOf } from "./box-words.js";
@@ -86,6 +87,7 @@ interface AnswerBoxProps {
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
   takesFocus?: boolean | undefined;
+  read?: AgentUsageRead | undefined;
   onQuoteDoor?: ((door: ((words: string) => void) | undefined) => void) | undefined;
   onQuoted?: (() => void) | undefined;
   onUnarchiveAgent: () => Promise<ActionResult>;
@@ -103,6 +105,7 @@ function AnswerCard({
   keywords,
   replyScope,
   takesFocus = false,
+  read,
   onQuoteDoor,
   onQuoted,
   onUnarchiveAgent,
@@ -263,7 +266,11 @@ function AnswerCard({
         stoppable={false}
         onClear={undefined}
         composer={composer}
-        usage={undefined}
+        usage={read?.usage}
+        payer={read?.payer}
+        payerSubscriptionId={read?.payerSubscriptionId}
+        context={read?.context}
+        brief={agent?.brief}
         onStop={neverStops}
         followsUp
         pooledAs={item.id}

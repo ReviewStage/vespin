@@ -44,4 +44,3 @@ an import someone would plausibly reach for again.
 A file the schema refuses (a missing or unknown field, a count below 1) fails
 the lint run, naming the file. No disable comment silences the rule:
 `press-guard-check.ts` refuses one, and an `.oxlintrc.json` that weakens it.
-`example.json` retires nothing real; leave it as the format's sample.

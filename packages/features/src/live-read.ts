@@ -1,7 +1,7 @@
 import { defineMeta } from "@orpc/contract";
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
-import { Effect, Option, Schema, SchemaTransformation } from "effect";
+import { Effect, Record as EffectRecord, Option, Schema, SchemaTransformation } from "effect";
 import { ANY_PROCEDURE_REFUSALS, declaredProcedure, refuses } from "./contract/base.js";
 import type { HOSTED_ERRORS } from "./contract/errors.js";
 import { LIVE_POLL, sealedLiveQuerySchema } from "./live-wire.js";
@@ -239,10 +239,7 @@ function mapped<Key extends string, From, To>(
   record: Readonly<Record<Key, From>>,
   map: (value: From) => To,
 ): Record<Key, To> {
-  // SAFETY: every key of `record` is written once, and no other.
-  return Object.fromEntries(
-    Object.entries<From>(record).map(([key, value]) => [key, map(value)]),
-  ) as Record<Key, To>;
+  return EffectRecord.map(record, (value) => map(value));
 }
 
 export function liveRows<Row extends LiveRowSchema, const Optional extends boolean = false>(
@@ -342,11 +339,6 @@ export function liveRead<
   // SAFETY: an absent `refuses` is the empty record its default names.
   const own = (spec.refuses ?? {}) as Refuses;
   const search: LiveSearch | undefined = spec.search;
-
-  if (search !== undefined && spec.parts[search.hits] === undefined)
-    throw new Error(
-      `the live read ${spec.name} finds its hits in ${search.hits}, which is no part`,
-    );
 
   const query: Readonly<Record<string, Schema.Top | undefined>> = spec.query ?? {};
 
@@ -475,6 +467,19 @@ function comparedBy(
 
   // SAFETY: a row's ordered fields are text or numbers, which compare as Postgres's C collation does.
   return (a as string) < (b as string) ? before : -before;
+}
+
+export function orderedLiveParts<const Parts extends LiveParts>(
+  read: { readonly parts: Parts },
+  rows: { readonly [Part in keyof Parts]: readonly LiveRowOf<Parts[Part]>[] },
+): { readonly [Part in keyof Parts]: readonly LiveRowOf<Parts[Part]>[] } {
+  // SAFETY: every part of the read is ordered under its own name, and no other.
+  return Object.fromEntries(
+    Object.entries(read.parts).map(([part, declared]) => [
+      part,
+      orderedLiveRows(declared, rows[part] ?? []),
+    ]),
+  ) as { readonly [Part in keyof Parts]: readonly LiveRowOf<Parts[Part]>[] };
 }
 
 export function orderedLiveRows<Part extends AnyLiveRows>(

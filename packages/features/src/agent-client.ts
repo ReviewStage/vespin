@@ -1,5 +1,4 @@
 import {
-  type CommandPrefix,
   HTTP_METHOD,
   literalsReadingUnknown,
   type UnparsedWireValue,
@@ -66,7 +65,6 @@ import {
   type AgentWorkspaceListParams,
   type AgentWorkspaceToolsAnswerView,
   type AllowedCommandsAnswerView,
-  type AllowedCommandsWriteAnswerView,
   type AttachmentUploadAnswerView,
   type ChaptersProviderAnswer,
   type ChatGptDeviceLoginParams,
@@ -74,6 +72,8 @@ import {
   type ChatGptDeviceStartAnswerView,
   type ChatGptDeviceStartParams,
   type ChatSentAnswerView,
+  type ClaudeLoginFinishParams,
+  type ClaudeLoginStartAnswerView,
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
@@ -106,11 +106,11 @@ import {
   type MemorySaveParams,
   type MessagePreviewAnswerView,
   type PlanUsageRefreshParams,
-  type ProviderKeyForAgentsParams,
   type ProviderKeyRemoveParams,
   type ProviderKeyResetCreditParams,
   type ProviderKeySaveParams,
   type ProviderKeysAnswerView,
+  type ProviderKeysCopyParams,
   type PushDeviceDoneAnswerView,
   type PushDeviceKeyParams,
   type PushDeviceNotifyAnswerView,
@@ -122,7 +122,6 @@ import {
   type SlackConfigTokenAnswerView,
   type SlackConfigTokenParams,
   type SlackConfigTokenSaveParams,
-  type SlackManagerAppCreateAnswerView,
   type SlackManagerAppCreateParams,
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
@@ -157,7 +156,6 @@ import {
   type AgentChatHold,
   type AgentChatSendRequest,
   type AgentFaceRequest,
-  type AgentInstructionsRequest,
   type AgentListKind,
   type AgentMessageRequest,
   type AgentNewestAnswer,
@@ -170,7 +168,6 @@ import {
   type AttachmentUploadRequest,
   agentChatSendRequestSchema,
   agentFaceRequestSchema,
-  agentInstructionsRequestSchema,
   agentMessageRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -178,14 +175,11 @@ import {
   agentStartRequestOnWire,
   attachmentUploadRequestSchema,
   type LocalAgentRefusal,
+  type ManagerChangeRequest,
+  managerChangeRequestSchema,
   type RefusedDevice,
   TRANSCRIPT_PARTS_QUERY,
 } from "./agent-wire.js";
-import {
-  ALLOWED_COMMAND_QUERY,
-  allowedCommandAddRequestSchema,
-  allowedCommandEditRequestSchema,
-} from "./allowed-command-wire.js";
 import type { BillingRefusal } from "./billing-refusal-wire.js";
 import {
   CHAPTERS_MODEL,
@@ -193,8 +187,8 @@ import {
   chaptersModelOn,
   chaptersProviderOf,
 } from "./chapters-model-choice.js";
-import { agentsContract } from "./contract/agents.js";
 import { HOSTED_REFUSAL_DATA, refusalCarriesData } from "./contract/errors.js";
+import { operationsContract } from "./contract/operations.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import { githubTokenSaveRequestSchema } from "./github-token-wire.js";
@@ -277,15 +271,16 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
+  claudeLoginFinishRequestSchema,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
   type ModelApiProvider,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
+  providerKeysCopyRequestSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
   subscriptionStopAtRequestSchema,
@@ -347,7 +342,7 @@ type Failed = {
 };
 
 const START_DECLARED: ReadonlySet<string> = new Set(
-  Object.keys(agentsContract.start["~orpc"].errorMap),
+  Object.keys(operationsContract.agents.start["~orpc"].errorMap),
 );
 
 const LEADING_FIELD: Readonly<Partial<Record<HostedApiError, string>>> = {
@@ -628,31 +623,6 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.account.allowedCommands, undefined);
   }
 
-  addAllowedCommand(
-    prefix: CommandPrefix,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(allowedCommandAddRequestSchema, { prefix }, (admitted) =>
-      hostedCall(this.#hosted.account.addAllowedCommand, admitted),
-    );
-  }
-
-  editAllowedCommand(
-    id: string,
-    prefix: CommandPrefix,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(allowedCommandEditRequestSchema, { id, prefix }, (admitted) =>
-      hostedCall(this.#hosted.account.editAllowedCommand, admitted),
-    );
-  }
-
-  removeAllowedCommand(
-    id: string,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.account.removeAllowedCommand, {
-      query: { [ALLOWED_COMMAND_QUERY.ID]: id },
-    });
-  }
-
   readSound(
     params: SoundIdParams,
   ): Effect.Effect<SoundClipAnswerView, never, HttpClient.HttpClient> {
@@ -731,6 +701,14 @@ export class HostedAgentClient {
     );
   }
 
+  copyProviderKeys(
+    params: ProviderKeysCopyParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(providerKeysCopyRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.copyProviderKeys, admitted),
+    );
+  }
+
   startChatGptDeviceLogin(
     params: ChatGptDeviceStartParams,
   ): Effect.Effect<ChatGptDeviceStartAnswerView, never, HttpClient.HttpClient> {
@@ -753,6 +731,20 @@ export class HostedAgentClient {
   ): Effect.Effect<ChatGptDevicePollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(chatGptDeviceLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.cancelChatGptDeviceLogin, admitted),
+    );
+  }
+
+  startClaudeLogin(): Effect.Effect<ClaudeLoginStartAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.account.startClaudeLogin, undefined);
+  }
+
+  finishClaudeLogin(
+    params: ClaudeLoginFinishParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(claudeLoginFinishRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.finishClaudeLogin, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
     );
   }
 
@@ -792,14 +784,6 @@ export class HostedAgentClient {
     );
   }
 
-  setProviderKeyForAgents(
-    params: ProviderKeyForAgentsParams,
-  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(providerKeyForAgentsRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.setProviderKeyForAgents, admitted),
-    );
-  }
-
   useResetCredit(
     params: ProviderKeyResetCreditParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
@@ -812,7 +796,9 @@ export class HostedAgentClient {
     params: PlanUsageRefreshParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planUsageRefreshRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.refreshPlanUsage, admitted),
+      hostedCall(this.#hosted.account.refreshPlanUsage, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
     );
   }
 
@@ -847,6 +833,7 @@ export class HostedAgentClient {
       query: {
         [PROVIDER_KEY_QUERY.PROVIDER]: params.provider,
         ...(params.kind === undefined ? undefined : { [PROVIDER_KEY_QUERY.KIND]: params.kind }),
+        ...(params.scope === undefined ? undefined : { [PROVIDER_KEY_QUERY.SCOPE]: params.scope }),
         ...(params.subscriptionId === undefined
           ? undefined
           : { [PROVIDER_KEY_QUERY.SUBSCRIPTION_ID]: params.subscriptionId }),
@@ -1029,14 +1016,6 @@ export class HostedAgentClient {
       hostedCall(this.#hosted.sent.list, {
         [SENT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
       }),
-    );
-  }
-
-  createSlackManagerApp(
-    params: SlackManagerAppCreateParams,
-  ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(slackManagerAppCreateRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.slackManagerApp.create, admitted),
     );
   }
 
@@ -1433,11 +1412,11 @@ export class HostedAgentClient {
     );
   }
 
-  changeInstructions(
+  changeManager(
     agentId: string,
-    request: AgentInstructionsRequest,
+    request: ManagerChangeRequest,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    return admittedCall(agentInstructionsRequestSchema, request, (admitted) =>
+    return admittedCall(managerChangeRequestSchema, request, (admitted) =>
       Effect.map(
         hostedCall(
           this.#hosted.agents.change,
@@ -1611,6 +1590,22 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.managerMembers.makePrivate, { id: agentId });
   }
 
+  makePublic(
+    agentId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.makePublic, { id: agentId });
+  }
+
+  handOver(
+    agentId: string,
+    userId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.handOver, {
+      params: { id: agentId },
+      body: { userId },
+    });
+  }
+
   saveVariables(
     agentId: string,
     body: AgentVariablesSaveRequest,
@@ -1693,6 +1688,17 @@ export class HostedAgentClient {
   clear(agentId: string): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
     return Effect.map(
       hostedCall(this.#hosted.agents.clear, { id: agentId }, { as: AGENT_NOT_FOUND_RENAMES }),
+      unansweredBare,
+    );
+  }
+
+  resetSandbox(agentId: string): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.agents.sandboxReset,
+        { id: agentId },
+        { as: AGENT_NOT_FOUND_RENAMES, deadline: HOSTED_DEADLINE.START },
+      ),
       unansweredBare,
     );
   }

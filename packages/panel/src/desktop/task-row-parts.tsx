@@ -22,15 +22,14 @@ import {
   type MenuSubject,
   RowCount,
   STATUS_TONE,
-  TaskPriorityMark,
-  TaskStatusMark,
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { actorName, creatorActor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { actorName, creatorActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorCard } from "../actor-ref.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { useActorDoor } from "../person-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";

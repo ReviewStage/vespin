@@ -155,15 +155,6 @@ export function useDescriptionPictures(
   const shown = usePictureShownCount(PRODUCT_PICTURE_KIND.DESCRIPTION);
   const [read, setRead] = useState<PicturesRead>(NOTHING_READ);
   const asked = useRef(new Map<string, Set<string>>());
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (body === undefined) return;
@@ -179,7 +170,7 @@ export function useDescriptionPictures(
       asked.current.set(owner, ofOwner.add(id));
 
       const landed = (picture: PictureRead) => {
-        if (mounted.current) setRead((held) => withRead(held, owner, id, picture));
+        setRead((held) => withRead(held, owner, id, picture));
       };
 
       const type = owner === files?.taskId ? files.types?.[id] : undefined;

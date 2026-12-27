@@ -17,6 +17,7 @@ import { task } from "../../schemas/task.js";
 import { workspaceExperiment } from "../../schemas/workspace-experiment.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
+  createTask,
   getTestDB,
   openChiefOfStaff,
   openManagerAgent,
@@ -30,7 +31,6 @@ import {
   quietTasks,
   unansweredStalls,
 } from "../task-stalls.js";
-import { createTask } from "../task-store.js";
 
 const SWITCHED_ON = new Date("2026-12-10T12:00:00Z");
 

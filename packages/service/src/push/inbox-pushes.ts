@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import {
   readUnreadManagerMessage,
@@ -78,7 +79,6 @@ import {
   launchStoppedOf,
   launchUnstartedOf,
 } from "../agents/coder-host/status.js";
-import { TURN_FAILURE } from "../core.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -141,33 +141,6 @@ const FAILURE_SUBTITLE = {
   [AGENT_FAILURE.DISK_FULL]: "Out of disk space",
   [AGENT_FAILURE.OTHER]: TURN_FAILED_SUBTITLE,
 } as const satisfies Record<AgentFailure, string>;
-
-const EXTRA_TURN_FAILURE_COPY = new Map<
-  string,
-  { readonly category: string; readonly body: string }
->([
-  [
-    TURN_FAILURE.PERSISTENCE,
-    {
-      category: "Save failed",
-      body: "Could not save the agent's progress.",
-    },
-  ],
-  [
-    TURN_FAILURE.INCOMPLETE,
-    {
-      category: "Turn incomplete",
-      body: "The turn ended before the agent finished.",
-    },
-  ],
-  [
-    TURN_FAILURE.COMPACTION,
-    {
-      category: "Compaction failed",
-      body: "Could not compact the conversation.",
-    },
-  ],
-]);
 
 const HELD_PUSH_SWEEP = { BATCH: 100, CONCURRENCY: 8 } as const;
 
@@ -271,7 +244,7 @@ function readTaskName(
 ): Effect.Effect<string | undefined, never, DatabaseServices> {
   if (taskId === null) return Effect.succeed(undefined);
 
-  return readTaskHeader(userId, taskId).pipe(
+  return Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)).pipe(
     Effect.map(Option.match({ onNone: () => undefined, onSome: (header) => header.name })),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
@@ -337,12 +310,8 @@ function failedTurnCopy(
     body = launchStoppedWords(launchStep, undefined, launchUnstartedOf(turn));
   } else {
     const failure = agentFailureOf(turn);
-    const extra = turn.failure === null ? undefined : EXTRA_TURN_FAILURE_COPY.get(turn.failure);
 
-    if ((failure === undefined || failure === AGENT_FAILURE.OTHER) && extra !== undefined) {
-      category = extra.category;
-      body = extra.body;
-    } else if (failure !== undefined && failure !== AGENT_FAILURE.OTHER) {
+    if (failure !== undefined && failure !== AGENT_FAILURE.OTHER) {
       category = FAILURE_SUBTITLE[failure];
       const words = agentFailureWords(failure, undefined, true);
       body = words === undefined ? FALLBACK_FAILED_BODY : sentenceOf(words);
@@ -417,7 +386,7 @@ function sendToDevices(
 
     if (Option.isNone(sender) || devices.length === 0) return;
     const now = yield* Clock.currentTimeMillis;
-    const badge = yield* inboxWaitingCount(userId, now);
+    const badge = yield* inboxWaitingCount(yield* memberDb(userId), now);
 
     yield* Effect.forEach(
       devices,
@@ -795,7 +764,7 @@ export function pushSettledTurn(
 
 function stillWaitingPost(userId: string, itemId: string) {
   return Effect.gen(function* () {
-    const stored = yield* readInboxItem(userId, itemId);
+    const stored = yield* readInboxItem(yield* memberDb(userId), itemId);
 
     if (Option.isNone(stored)) return Option.none<ThreadPushPost>();
     const { item } = stored.value;
@@ -807,7 +776,7 @@ function stillWaitingPost(userId: string, itemId: string) {
       (asks || item.unread === true);
 
     if (!waiting) return Option.none<ThreadPushPost>();
-    const home = yield* readInboxItemHome(userId, itemId);
+    const home = yield* readInboxItemHome(yield* memberDb(userId), itemId);
 
     return Option.map(home, ({ taskId, workspaceId }) => ({
       item,
@@ -1006,7 +975,7 @@ const messageReminder: ReminderOf = (userId, item) =>
     }
 
     if (itemId === null) return Option.none();
-    const home = yield* readInboxItemHome(userId, itemId);
+    const home = yield* readInboxItemHome(yield* memberDb(userId), itemId);
 
     if (Option.isNone(home)) return Option.none();
     const subtitle = yield* readContextSubtitle(userId, home.value.agentId, home.value.taskId);

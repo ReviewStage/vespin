@@ -21,12 +21,9 @@ import {
 } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import {
-  type AgentMessageMetadata,
   type AppLineMetadata,
   type AutomationLineMetadata,
-  type CarryOnLineMetadata,
-  type CommentLineMetadata,
-  type GitHubLineMetadata,
+  type AwaitingLineMetadata,
   isWireString,
   jsonRoundTrip,
   MESSAGE_AUTHOR,
@@ -34,12 +31,7 @@ import {
   MESSAGE_ROLE,
   type SchemaPath,
   type SchemaRefusal,
-  type SlackLineMetadata,
-  type SpokenAskMetadata,
-  type StartLineMetadata,
   type StoredMessageMetadata,
-  type SuggestionLineMetadata,
-  type ThreadLineMetadata,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_TERMINAL,
@@ -49,10 +41,10 @@ import {
   type TurnTerminalStatus,
   type TypedAskMetadata,
   UNKNOWN_ACTION_STATUS,
-  type UnparsedWireValue,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
+  type CanonicalPartField,
   COMPACTED_PART,
   CONNECTION_LOST_PART,
   type ConnectionLostNotice,
@@ -109,6 +101,7 @@ import {
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
+import { memberDb } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { deviceAgentLine } from "../schemas/device-agent.js";
 import { runnerLine } from "../schemas/runner-line.js";
@@ -138,6 +131,7 @@ import {
 } from "./dispatch-claim.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchPendingSql } from "./handed-switch.js";
+import type { LineSenderSchema } from "./line-sender.js";
 import {
   deleteDroppedManagerChat,
   growManagerChatLine,
@@ -165,6 +159,7 @@ import {
   requeueUntaken,
   startTurn,
   stopTurn,
+  type TurnHold,
 } from "./turn-state.js";
 
 function unknownOutcome(reason: string) {
@@ -350,26 +345,7 @@ type TurnEnqueueResult = Result.Result<
   typeof NO_CONVERSATION
 >;
 
-export type LineSender =
-  | {
-      readonly kind: typeof MESSAGE_SENDER.MEMBER;
-      readonly userId: string;
-      readonly viaClientId?: string | undefined;
-    }
-  | { readonly kind: typeof MESSAGE_SENDER.APP }
-  | {
-      readonly kind: typeof MESSAGE_SENDER.AUTOMATION;
-      readonly automationId: string | undefined;
-      readonly name: string;
-    }
-  | { readonly kind: typeof MESSAGE_SENDER.GITHUB; readonly login: string }
-  | { readonly kind: typeof MESSAGE_SENDER.SLACK; readonly name: string }
-  | {
-      readonly kind: typeof MESSAGE_SENDER.AGENT;
-      readonly agentId: string;
-      readonly name: string;
-      readonly model: string;
-    };
+export type LineSender = typeof LineSenderSchema.Type;
 
 export function senderNameOf(sender: LineSender | undefined): string | null {
   switch (sender?.kind) {
@@ -422,20 +398,6 @@ type VoiceLineWritten = Result.Result<
   typeof NO_CONVERSATION | MessageRefused | typeof LINE_KEY_TAKEN
 >;
 
-export type AwaitingLineMetadata =
-  | TypedAskMetadata
-  | SpokenAskMetadata
-  | AgentMessageMetadata
-  | ThreadLineMetadata
-  | CommentLineMetadata
-  | StartLineMetadata
-  | GitHubLineMetadata
-  | AppLineMetadata
-  | CarryOnLineMetadata
-  | AutomationLineMetadata
-  | SlackLineMetadata
-  | SuggestionLineMetadata;
-
 const TYPED_LINE_METADATA: TypedAskMetadata = {
   channel: MESSAGE_CHANNEL.TYPED,
 };
@@ -484,11 +446,18 @@ const AWAITING_LINE_DISPATCH_DEADLINE = Duration.seconds(30);
 
 export interface LineRefused {
   readonly refused: { readonly failure: TurnFailure; readonly failureDetail: string };
+  readonly unwatched?: true;
 }
 
 export const LINE_WAITS_ON_DEVICE = "waits-on-device";
 
-export type LineDispatched = boolean | LineRefused | typeof LINE_WAITS_ON_DEVICE;
+export const LINE_GATHERS = "gathers";
+
+export type LineDispatched =
+  | boolean
+  | LineRefused
+  | typeof LINE_WAITS_ON_DEVICE
+  | typeof LINE_GATHERS;
 
 type LineResent = boolean | typeof LINE_WAITS_ON_DEVICE;
 
@@ -546,7 +515,7 @@ export interface StoreWriter {
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   holdTurn(
     target: ConversationTarget,
-    hold: { readonly turnId: string; readonly until: Date },
+    hold: TurnHold,
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   holdQueuedTurns(
     target: ConversationTarget,
@@ -995,12 +964,17 @@ const reviseJournal = SqlSchema.void({
   },
 });
 
-function pendingToolPart(name: string, callId: string, input: UnparsedWireValue): ToolPart {
+function pendingToolPart(
+  event: Extract<RunEvent, { kind: typeof RUN_EVENT.TOOL_CALL_STARTED }>,
+): ToolPart & CanonicalPartField {
+  const { name, callId, input, canonical } = event;
+
   return {
     type: toolPartType(name),
     toolCallId: callId,
     state: TOOL_PART_STATE.INPUT_AVAILABLE,
     input,
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 }
 
@@ -1013,13 +987,19 @@ const UNANSWERED_REASON = {
 
 type UnansweredReason = (typeof UNANSWERED_REASON)[keyof typeof UNANSWERED_REASON];
 
-function unansweredToolPart(part: StoredToolPart, reason: UnansweredReason): ToolPart {
+function unansweredToolPart(
+  part: StoredToolPart & CanonicalPartField,
+  reason: UnansweredReason,
+): ToolPart & CanonicalPartField {
+  const { canonical } = part;
+
   return {
     type: part.type,
     toolCallId: part.toolCallId,
     state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input: part.input,
     output: unknownOutcome(reason),
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 }
 
@@ -1471,10 +1451,7 @@ const toolCallStarted = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
 
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    pendingToolPart(event.name, event.callId, event.input),
-  ]);
+  return yield* amendJournal(context, event.turnId, row, [...row.parts, pendingToolPart(event)]);
 });
 
 const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1499,6 +1476,7 @@ const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   const settled = settledToolPart(
     event.input === undefined ? found.part : { ...found.part, input: event.input },
     event.settlement,
+    event.canonical,
   );
 
   if (isSettledToolPartState(found.part.state)) {
@@ -2044,7 +2022,7 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
         : { name: file.name, mediaType: file.mediaType, url: dataUrl(file.mediaType, file.data) },
   );
 
-  const written = yield* writeManagerChatMessage(chat.userId, {
+  const written = yield* writeManagerChatMessage(yield* memberDb(chat.userId), {
     agentId: chat.agentId,
     id: chat.id,
     clientKey: line.clientKey,
@@ -2149,14 +2127,16 @@ function chatLineOf(context: WriterContext, line: VoiceLineWrite): Write<void> {
   const callerId = caller && line.sender.kind === MESSAGE_SENDER.MEMBER ? line.sender.userId : null;
 
   return Effect.asVoid(
-    growManagerChatLine(context.target.userId, {
-      conversationId: context.target.conversationId,
-      callId: line.callId,
-      clientKey: line.key,
-      callerId,
-      text: line.text,
-      now: context.now,
-    }),
+    Effect.flatMap(memberDb(context.target.userId), (db) =>
+      growManagerChatLine(db, {
+        conversationId: context.target.conversationId,
+        callId: line.callId,
+        clientKey: line.key,
+        callerId,
+        text: line.text,
+        now: context.now,
+      }),
+    ),
   );
 }
 
@@ -2340,16 +2320,16 @@ const markLineWithdrawn = SqlSchema.void({
 });
 
 function refusalKept(
-  dispatched: LineDispatched,
+  dispatched: Exclude<LineDispatched, typeof LINE_GATHERS>,
   claimed: { readonly queuedTurnId: string | undefined; readonly adopted?: readonly string[] },
-): { readonly turnId: string; readonly refused: LineRefused["refused"] } | undefined {
+): { readonly turnId: string; readonly line: LineRefused } | undefined {
   if (dispatched === true || dispatched === false || dispatched === LINE_WAITS_ON_DEVICE) {
     return undefined;
   }
 
   if (claimed.adopted !== undefined || claimed.queuedTurnId === undefined) return undefined;
 
-  return { turnId: claimed.queuedTurnId, refused: dispatched.refused };
+  return { turnId: claimed.queuedTurnId, line: dispatched };
 }
 
 function recordedLine(
@@ -2387,11 +2367,15 @@ function recordedLine(
         }
 
         if (claimed.chat !== undefined) {
-          yield* deleteDroppedManagerChat(claimed.chat.userId, claimed.chat.agentId, {
-            turnIds: [],
-            lineIds: [claimed.id],
-            lineKeys: [],
-          });
+          yield* deleteDroppedManagerChat(
+            yield* memberDb(claimed.chat.userId),
+            claimed.chat.agentId,
+            {
+              turnIds: [],
+              lineIds: [claimed.id],
+              lineKeys: [],
+            },
+          );
         }
 
         if (claimed.queuedTurnId !== undefined) {
@@ -3096,7 +3080,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
   function refusedTurnEnded(
     target: ConversationTarget,
     turnId: string,
-    refused: LineRefused["refused"],
+    { refused, unwatched }: LineRefused,
   ): Write<boolean> {
     return Effect.gen(function* () {
       const ended = yield* locked<StoreWriteResult>(
@@ -3118,7 +3102,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
                 const at = context.settled.findIndex((each) => each.turnId === turnId);
                 const settled = context.settled[at];
 
-                if (settled !== undefined)
+                if (settled !== undefined && unwatched !== true)
                   context.settled[at] = { ...settled, handOverRefused: true };
               }),
           ),
@@ -3205,11 +3189,17 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         return waits ? answer : Result.succeed(Option.none());
       }
 
+      if (dispatched === LINE_GATHERS) {
+        yield* recordedLine(target, written, true);
+
+        return answer;
+      }
+
       const refusal = refusalKept(dispatched, written);
 
       const kept =
         refusal !== undefined &&
-        (yield* refusedTurnEnded(target, refusal.turnId, refusal.refused).pipe(
+        (yield* refusedTurnEnded(target, refusal.turnId, refusal.line).pipe(
           Effect.tapCause(() =>
             Effect.ignore(releaseDispatchClaim(target.conversationId, written.claim)),
           ),
@@ -3349,7 +3339,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         Effect.map(
           heldPausing(
             context,
-            TURN_PAUSE.PLAN_LIMIT,
+            hold.onCap === true ? TURN_PAUSE.USAGE_CAP : TURN_PAUSE.PLAN_LIMIT,
             Effect.map(holdTurn(context.target, hold), (held) => (held ? [hold.turnId] : [])),
           ),
           (held) => Result.succeed(held.length > 0),

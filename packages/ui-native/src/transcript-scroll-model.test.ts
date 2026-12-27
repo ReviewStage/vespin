@@ -3,6 +3,7 @@ import {
   ANCHOR_REACH,
   nextIntent,
   openedIntent,
+  rowInView,
   SCROLL_EVENT,
   SCROLL_INTENT,
   type ScrollIntent,
@@ -27,6 +28,10 @@ function revealed(beforeNewest: boolean, wholeAtEnd = false): ScrollIntent {
 
 function settledAt(intent: ScrollIntent, fromEnd: number): ScrollIntent {
   return nextIntent(intent, { kind: SCROLL_EVENT.SETTLED, fromEnd });
+}
+
+function letGo(intent: ScrollIntent, fromEnd: number, coasting: boolean): ScrollIntent {
+  return nextIntent(intent, { kind: SCROLL_EVENT.READER_LET_GO, fromEnd, coasting });
 }
 
 describe("what a transcript's scroll is for", () => {
@@ -61,10 +66,32 @@ describe("what a transcript's scroll is for", () => {
     expect(settledAt(gone, 0)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
   });
 
-  it("leaves the reader alone while they scroll, and follows again once they settle at the end", () => {
-    const scrolled = nextIntent(heldRow, { kind: SCROLL_EVENT.READER_SCROLLED });
-    expect(scrolled).toEqual({ kind: SCROLL_INTENT.FREE });
-    expect(settledAt(scrolled, ANCHOR_REACH)).toEqual({ kind: SCROLL_INTENT.FREE });
-    expect(settledAt(scrolled, ANCHOR_REACH - 1)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
+  it("leaves a reader who drags away after a send alone, though a jump to the end settles under them", () => {
+    const sent = nextIntent(openedIntent(true), { kind: SCROLL_EVENT.TO_LATEST });
+    const dragged = settledAt(nextIntent(sent, { kind: SCROLL_EVENT.READER_DRAGGED }), 0);
+    expect(dragged.kind).not.toBe(SCROLL_INTENT.FOLLOW_END);
+
+    const coasting = letGo(dragged, 0, true);
+    expect(coasting).toEqual({ kind: SCROLL_INTENT.FREE });
+    expect(settledAt(coasting, FAR)).toEqual({ kind: SCROLL_INTENT.FREE });
+  });
+
+  it("follows again once the reader comes to rest at the end", () => {
+    const dragged = nextIntent(heldRow, { kind: SCROLL_EVENT.READER_DRAGGED });
+    expect(letGo(dragged, ANCHOR_REACH, false)).toEqual({ kind: SCROLL_INTENT.FREE });
+    expect(letGo(dragged, ANCHOR_REACH - 1, false)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
+    expect(settledAt(letGo(dragged, FAR, true), 0)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
+  });
+});
+
+describe("whether a transcript's row stands in view", () => {
+  const view = { height: 800, foot: 100 };
+
+  it("reads a transcript that follows its end from that end, before any scroll is reported", () => {
+    const newest = { bottom: 2_000, end: 2_000 };
+
+    expect(rowInView(newest, view, undefined, 120)).toBe(true);
+    expect(rowInView(newest, view, 0, 120)).toBe(false);
+    expect(rowInView({ bottom: 900, end: 2_000 }, view, undefined, 120)).toBe(false);
   });
 });

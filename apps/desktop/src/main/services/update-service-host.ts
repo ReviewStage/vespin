@@ -1,3 +1,4 @@
+import { jsonStateFile } from "@repo/device/node";
 import {
   PRODUCT_EVENT,
   PRODUCT_UPDATE_ACTION,
@@ -6,7 +7,6 @@ import {
   type RecordProductEvent,
 } from "@repo/features/analytics";
 import type { AppStateStore } from "@repo/host/client";
-import { jsonStateFile } from "@repo/host/node";
 import {
   type IdleRestartReading,
   INSTALL_MODE,

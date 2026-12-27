@@ -23,31 +23,29 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BUTTON_SIZE,
-  HeldMessageAction,
   IconPicker,
-  IconPickerEmoji,
   IconPickerMenuPanel,
   POPOVER_WIDTH,
   PopoverIconButton,
   ReactionChip,
   ReactionRow,
   STATUS_TONE,
-  useEmojiGroups,
 } from "@repo/ui";
+import { SmilePlusIcon } from "@repo/ui/icons";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
+import { pressMutation } from "../act-mutations.js";
 import {
   ACTOR_KIND,
   ACTOR_STATE,
   type Actor,
   personActor,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { SmilePlusIcon } from "@repo/ui/icons";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
-import { pressMutation } from "../act-mutations.js";
+} from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { MessageAction } from "../ai-elements/message.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
+import { IconPickerEmoji, useEmojiGroups } from "../icon-picker/icon-picker-emoji.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
@@ -217,7 +215,6 @@ export function ReactMessageActions({
           <MessageAction
             key={kind}
             label={face.press}
-            tooltip
             pressed={reacted}
             onClick={() => react({ messageId: message.id, kind, reacted: !reacted })}
           >
@@ -225,9 +222,9 @@ export function ReactMessageActions({
           </MessageAction>
         );
       })}
-      <HeldMessageAction>
-        <AddReactionAction open={picking} onOpenChange={onPicking} onEmoji={picked} />
-      </HeldMessageAction>
+      <MessageAction
+        render={<AddReactionAction open={picking} onOpenChange={onPicking} onEmoji={picked} />}
+      />
     </>
   );
 }

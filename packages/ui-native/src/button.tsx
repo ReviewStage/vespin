@@ -30,6 +30,7 @@ import {
   labelStyle,
   labelsHidden,
   lineLimit,
+  type ModifierConfig,
   menuIndicator,
   menuStyle,
   monospacedDigit,
@@ -41,8 +42,8 @@ import {
   tag,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { labelFill } from "@repo/brand/label-fill";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
-import { labelFill } from "@repo/features/label-fill";
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { type ReactElement, type ReactNode, useEffect } from "react";
@@ -203,20 +204,16 @@ export function Button(props: ButtonProps) {
   );
 }
 
-function capsuleModifiers(colors: BrandColors, filled: boolean, edge: string = colors.CHIP_EDGE) {
+function capsuleModifiers(colors: BrandColors, edge: string) {
   return [
     padding(CAPSULE_PADDING),
-    background(filled ? colors.TEXT : colors.SURFACE, SwiftModifiers.shapes.capsule()),
-    ...(filled
-      ? []
-      : [
-          strokeBorder({
-            content: edge,
-            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-            shape: "capsule",
-            style: { lineWidth: HAIRLINE },
-          }),
-        ]),
+    background(colors.SURFACE, SwiftModifiers.shapes.capsule()),
+    strokeBorder({
+      content: edge,
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+      shape: "capsule",
+      style: { lineWidth: HAIRLINE },
+    }),
   ];
 }
 
@@ -589,31 +586,17 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
   );
 }
 
-export function ScopeControl({
+function ScopesPicker({
   label,
   scopes,
-  look = SCOPE_LOOK.SEGMENTED,
-  inset = true,
-}: ListScopes & { readonly inset?: boolean | undefined }) {
+  modifiers,
+}: Omit<ListScopes, "look"> & { readonly modifiers: ModifierConfig[] }) {
   const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
     scopes.find((scope) => scope.label === picked)?.onPress(),
   );
 
-  if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
-
   return (
-    <Picker<string>
-      label={label}
-      {...picker}
-      modifiers={[
-        pickerStyle(look),
-        labelsHidden(),
-        ...(look === SCOPE_LOOK.MENU
-          ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]
-          : []),
-        ...(inset ? [padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })] : []),
-      ]}
-    >
+    <Picker<string> label={label} {...picker} modifiers={[labelsHidden(), ...modifiers]}>
       {scopes.map((scope) => (
         <Text key={scope.label} modifiers={[tag(scope.label)]}>
           {segmentWords(scope)}
@@ -623,29 +606,37 @@ export function ScopeControl({
   );
 }
 
-export function BarScopes({ label, scopes }: Omit<ListScopes, "look">) {
-  const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
-    scopes.find((scope) => scope.label === picked)?.onPress(),
-  );
+export function ScopeControl({
+  label,
+  scopes,
+  look = SCOPE_LOOK.SEGMENTED,
+  inset = true,
+}: ListScopes & { readonly inset?: boolean | undefined }) {
+  if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
 
   return (
+    <ScopesPicker
+      label={label}
+      scopes={scopes}
+      modifiers={[
+        pickerStyle(look),
+        ...(look === SCOPE_LOOK.MENU
+          ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]
+          : []),
+        ...(inset ? [padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })] : []),
+      ]}
+    />
+  );
+}
+
+export function BarScopes({ label, scopes }: Omit<ListScopes, "look">) {
+  return (
     <Host matchContents>
-      <Picker<string>
+      <ScopesPicker
         label={label}
-        {...picker}
-        modifiers={[
-          pickerStyle(SCOPE_LOOK.SEGMENTED),
-          labelsHidden(),
-          fixedSize(),
-          accessibilityLabel(label),
-        ]}
-      >
-        {scopes.map((scope) => (
-          <Text key={scope.label} modifiers={[tag(scope.label)]}>
-            {segmentWords(scope)}
-          </Text>
-        ))}
-      </Picker>
+        scopes={scopes}
+        modifiers={[pickerStyle(SCOPE_LOOK.SEGMENTED), fixedSize(), accessibilityLabel(label)]}
+      />
     </Host>
   );
 }
@@ -1021,7 +1012,7 @@ export type ReactionPill = {
 function ReactionPillView({ pill }: { readonly pill: ReactionPill }) {
   const colors = useColors();
   const ink = pill.mine ? colors.ACCENT_TEXT : colors.TEXT;
-  const look = capsuleModifiers(colors, false, pill.mine ? colors.ACCENT : colors.CHIP_EDGE);
+  const look = capsuleModifiers(colors, pill.mine ? colors.ACCENT : colors.CHIP_EDGE);
 
   const heard = [
     accessibilityLabel(pill.who),

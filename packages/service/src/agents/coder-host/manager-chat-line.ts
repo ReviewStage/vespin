@@ -1,5 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type ManagerChatMessage,
@@ -10,7 +11,6 @@ import {
   claimSlackThreadChatRoot,
   type SlackThread,
 } from "@repo/database/models/slack-installation-store";
-import type { AwaitingLineMetadata } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -22,19 +22,25 @@ import {
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { isPersonChatMetadata } from "@repo/features/transcript-lines";
-import { MESSAGE_CHANNEL } from "@repo/wire";
+import { type AwaitingLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import type { WithdrawChat } from "../../inbox/inbox-store.js";
+import type { ChatAnswer, WithdrawChat } from "../../inbox/inbox-store.js";
 import type { SteerChat, SteerLine } from "./steer.js";
 
 const TYPED: AwaitingLineMetadata = { channel: MESSAGE_CHANNEL.TYPED };
 
 const CHAT_ID_BYTES = 4;
 
+const KEYED_CHAT_ID_CHARS = 12;
+
 function mintedChatId(): string {
   return randomBytes(CHAT_ID_BYTES).toString("hex");
+}
+
+function keyedChatId(key: string): string {
+  return createHash("sha256").update(key).digest("hex").slice(0, KEYED_CHAT_ID_CHARS);
 }
 
 const threadRootOf = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -44,7 +50,9 @@ const threadRootOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   if (named === undefined) return null;
 
-  const parent = yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, named));
+  const parent = yield* hostedStoreOrUnavailable(
+    readManagerChatMessage(yield* memberDb(userId), agentId, named),
+  );
 
   if (Option.isNone(parent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
@@ -87,6 +95,15 @@ function answerSnapshotWords(ask: InboxAsk | undefined, answers: InboxAnswers, t
 
 export function chatAnswerWords(ask: InboxAsk | undefined, answers: InboxAnswers): string {
   return answerSnapshotWords(ask, answers, "");
+}
+
+export function chatAnswerOf(
+  message: ManagerChatMessage,
+  answers: ReadonlyMap<string, ChatAnswer>,
+): string | undefined {
+  const answer = message.inboxMessageId === null ? undefined : answers.get(message.inboxMessageId);
+
+  return answer === undefined ? undefined : chatAnswerWords(answer.ask, answer.answers);
 }
 
 function snapshotWords(ask: InboxAsk | undefined, snapshot: MessageSnapshot): string {
@@ -211,7 +228,7 @@ export function inboxReplyChat(
 ): Effect.Effect<SteerChat | undefined, never, DatabaseServices> {
   if (agent.kind !== AGENT_KIND.MANAGER) return Effect.succeed(undefined);
 
-  return readManagerChatMessage(userId, agent.id, key).pipe(
+  return Effect.flatMap(memberDb(userId), (db) => readManagerChatMessage(db, agent.id, key)).pipe(
     Effect.map(
       Option.match({
         onNone: () => undefined,
@@ -235,7 +252,9 @@ export function spokenLineChat(
 ): Effect.Effect<SteerChat | undefined, never, DatabaseServices> {
   if (agent.kind !== AGENT_KIND.MANAGER || lineKey === undefined) return Effect.succeed(undefined);
 
-  return readManagerChatMessageByKey(userId, agent.id, lineKey).pipe(
+  return Effect.flatMap(memberDb(userId), (db) =>
+    readManagerChatMessageByKey(db, agent.id, lineKey),
+  ).pipe(
     Effect.map(
       Option.match({
         onNone: () => undefined,
@@ -254,7 +273,9 @@ export function withdrawChatOf(
   agent: { readonly userId: string; readonly agentId: string },
   key: string,
 ): Effect.Effect<WithdrawChat | undefined, never, DatabaseServices> {
-  return readManagerChatMessage(agent.userId, agent.agentId, key).pipe(
+  return Effect.flatMap(memberDb(agent.userId), (db) =>
+    readManagerChatMessage(db, agent.agentId, key),
+  ).pipe(
     Effect.map((asked) =>
       Option.isSome(asked) && asked.value.authorKind === MANAGER_CHAT_AUTHOR.AGENT
         ? {
@@ -272,15 +293,15 @@ export function withdrawChatOf(
 
 export const slackThreadChat = /* @__PURE__ */ Effect.fnUntraced(function* (
   thread: SlackThread & { readonly agentId: string },
-  words: string,
+  message: { readonly key: string; readonly words: string },
 ) {
-  const id = mintedChatId();
+  const id = keyedChatId(message.key);
   const root = yield* claimSlackThreadChatRoot({ ...thread, root: id });
 
   const chat: SteerChat = {
     id,
     threadRoot: Option.getOrNull(Option.filter(root, (standing) => standing !== id)),
-    text: words,
+    text: message.words,
   };
 
   return chat;

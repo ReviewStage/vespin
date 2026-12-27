@@ -53,7 +53,7 @@ function askHeaders(credential: RelayCredential, named: URLSearchParams): Header
   return headers;
 }
 
-interface AdmittedUpgrade {
+interface AskedUpgrade {
   readonly credential: RelayCredential;
   readonly named: URLSearchParams;
 }
@@ -128,7 +128,7 @@ function admitLiveSocketUpgrade(
   url: string | undefined,
   headers: IncomingHttpHeaders,
   ownOrigins: ReadonlySet<string>,
-): { readonly status: number } | AdmittedUpgrade {
+): { readonly status: number } | AskedUpgrade {
   const address = relayRequestUrl(url);
 
   if (address === null || address.pathname !== LIVE_SOCKET.PATH) {
@@ -168,11 +168,11 @@ export function standLiveSocket(
       server: options.server,
       sockets: { maxPayload: MAXIMUM_FRAME_BYTES, perMessageDeflate: true },
       admit: (request) => admitLiveSocketUpgrade(request.url, request.headers, options.ownOrigins),
-      accept: (admitted): Effect.Effect<{ readonly status: number } | AdmittedUpgrade> =>
-        Effect.match(options.resolveUserId(admitted.credential), {
+      accept: (asked): Effect.Effect<{ readonly status: number } | AskedUpgrade> =>
+        Effect.match(options.resolveUserId(asked.credential), {
           onFailure: () => ({ status: RELAY_UPGRADE_STATUS.SERVICE_UNAVAILABLE }),
           onSuccess: (account) =>
-            Option.isNone(account) ? { status: RELAY_UPGRADE_STATUS.UNAUTHORIZED } : admitted,
+            Option.isNone(account) ? { status: RELAY_UPGRADE_STATUS.UNAUTHORIZED } : asked,
         }),
       relay: (admitted, socket) =>
         answerLiveSocket(socket, admitted.credential, answerer, admitted.named),

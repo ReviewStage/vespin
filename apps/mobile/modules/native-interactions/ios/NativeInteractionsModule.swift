@@ -54,6 +54,7 @@ public final class NativeInteractionsModule: Module {
       InputWatch.start()
       SettledKeyboard.start()
       EditingField.start()
+      VespinFocusRemoval.start()
       ReplayChrome.start()
       ReplayPrivateFields.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
@@ -162,6 +163,44 @@ public final class NativeInteractionsModule: Module {
 
       Prop("corner") { (view: ContextMenuView, corner: Double) in
         view.corner = CGFloat(corner)
+      }
+    }
+
+    View(MenuButtonView.self) {
+      Events("onPressPlace")
+
+      Prop("menu") { (view: MenuButtonView, menu: String) in
+        view.menu = menu
+      }
+
+      Prop("heard") { (view: MenuButtonView, heard: String) in
+        view.button.accessibilityLabel = heard
+      }
+
+      Prop("buttonId") { (view: MenuButtonView, id: String?) in
+        view.button.accessibilityIdentifier = id
+      }
+    }
+
+    View(DottedGlyphView.self) {
+      Prop("glyph") { (view: DottedGlyphView, glyph: String) in
+        view.glyph = glyph
+      }
+
+      Prop("ink") { (view: DottedGlyphView, ink: UIColor) in
+        view.ink = ink
+      }
+
+      Prop("dotInk") { (view: DottedGlyphView, ink: UIColor) in
+        view.dotInk = ink
+      }
+
+      Prop("dotSize") { (view: DottedGlyphView, size: Double) in
+        view.dotSize = CGFloat(size)
+      }
+
+      Prop("gap") { (view: DottedGlyphView, gap: Double) in
+        view.gap = CGFloat(gap)
       }
     }
 

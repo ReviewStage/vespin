@@ -1,4 +1,3 @@
-import { sameTreeRepository } from "./github-repositories-wire.js";
 import {
   TASK_RELATION_KIND,
   type Task,
@@ -61,17 +60,12 @@ const WHY = {
   [TASK_RELATION_KIND.PARENT]: { already: "Already the parent", loop: "A sub-task of this task" },
 } as const satisfies Record<TaskRelationKind, { already: string; loop: string }>;
 
-const OTHER_REPOSITORY = "Another repository";
-
 const BLOCK_REFUSED_NOTE = "That relation could not be changed. Try again.";
 
 const BLOCK_CYCLE_NOTE = "That task already waits on this one, so it can't block it too.";
 
 const PARENT_CYCLE_NOTE =
   "That task is already a sub-task of this one, so it can't be its parent too.";
-
-const PARENT_REPOSITORY_NOTE =
-  "A sub-task works in its parent's repository, so the two must share one.";
 
 export type TaskRelationSubject = TaskSummary & Pick<Task, "blockedBy" | "blocks">;
 
@@ -115,15 +109,11 @@ export function relationWhyNot(
     case TASK_RELATION_KIND.SUB_TASK:
       if (other.parentTaskId === task.id) return WHY[kind].already;
 
-      if (ancestors(byId, task.parentTaskId).has(other.id)) return WHY[kind].loop;
-
-      return sameTreeRepository(task.repository, other.repository) ? undefined : OTHER_REPOSITORY;
+      return ancestors(byId, task.parentTaskId).has(other.id) ? WHY[kind].loop : undefined;
     case TASK_RELATION_KIND.PARENT:
       if (task.parentTaskId === other.id) return WHY[kind].already;
 
-      if (ancestors(byId, other.parentTaskId).has(task.id)) return WHY[kind].loop;
-
-      return sameTreeRepository(task.repository, other.repository) ? undefined : OTHER_REPOSITORY;
+      return ancestors(byId, other.parentTaskId).has(task.id) ? WHY[kind].loop : undefined;
   }
 }
 
@@ -151,8 +141,6 @@ export function relationRefusedNote(failure: RelationCallFailure | ParentCallFai
       return BLOCK_CYCLE_NOTE;
     case TASK_PARENT_FAILURE.CYCLE:
       return PARENT_CYCLE_NOTE;
-    case TASK_PARENT_FAILURE.REPOSITORY_DIFFERS:
-      return PARENT_REPOSITORY_NOTE;
     default:
       return BLOCK_REFUSED_NOTE;
   }

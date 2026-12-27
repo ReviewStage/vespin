@@ -32,9 +32,9 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
-import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import { keepTurnUsage } from "./conversation-usage.js";
@@ -44,17 +44,6 @@ import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { startedTurn, unstartedTurn } from "./turn-standing.js";
 
 type TurnStateEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
-
-const REWIND_SETTLES = {
-  [TURN_STATUS.QUEUED]: true,
-  [TURN_STATUS.RUNNING]: true,
-  [TURN_STATUS.PAUSED]: true,
-  [TURN_STATUS.SETTLED]: true,
-  [TURN_STATUS.CANCELED]: true,
-  [TURN_STATUS.FAILED]: true,
-} as const satisfies Record<TurnStatus, boolean>;
-
-const REWIND_SETTLES_FROM = Object.values(TURN_STATUS).filter((status) => REWIND_SETTLES[status]);
 
 const TurnOriginSchema = Schema.Literals(Object.values(TURN_ORIGIN));
 
@@ -420,13 +409,7 @@ const settleKept = SqlSchema.void({
           failure: null,
           failureDetail: null,
         })
-        .where(
-          and(
-            eq(turns.conversationId, conversationId),
-            eq(turns.id, turnId),
-            inArray(turns.status, REWIND_SETTLES_FROM),
-          ),
-        ),
+        .where(and(eq(turns.conversationId, conversationId), eq(turns.id, turnId))),
     ),
 });
 
@@ -664,6 +647,7 @@ const holdRunning = SqlSchema.findAll({
     turnId: Schema.String,
     conversationId: Schema.String,
     until: Schema.Date,
+    onCap: Schema.Boolean,
   }),
   Result: IdSchema,
   execute: (row) =>
@@ -673,7 +657,7 @@ const holdRunning = SqlSchema.findAll({
         .set({
           status: TURN_STATUS.PAUSED,
           waitsUntil: row.until,
-          waitsOnCap: false,
+          waitsOnCap: row.onCap,
           capFrom: row.until,
           leaseUntil: new Date(row.until.getTime() + TURN_DEADLINE.PROGRESS_MS),
         })
@@ -967,20 +951,6 @@ const releasePlanWaits = SqlSchema.findAll({
           turnId: turns.id,
           status: turns.status,
         }),
-    ),
-});
-
-const findSuperseded = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String, launch: Schema.Number }),
-  Result: IdSchema,
-  execute: ({ conversationId, launch }) =>
-    Database.use((db) =>
-      db
-        .select({ id: turns.id })
-        .from(turns)
-        .where(
-          and(eq(turns.conversationId, conversationId), startedTurn(), lt(turns.attempt, launch)),
-        ),
     ),
 });
 
@@ -1396,55 +1366,6 @@ export function dropAwaitingNothing(
   );
 }
 
-const NO_SNAPSHOT = { snapshotCommit: null, snapshotHead: null, snapshotBranch: null } as const;
-
-const forgetSnapshotsOfSandbox = SqlSchema.void({
-  Request: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ sandboxName }) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set(NO_SNAPSHOT)
-        .where(
-          inArray(
-            turns.conversationId,
-            db
-              .select({ conversationId: agentTable.conversationId })
-              .from(agentSandboxTable)
-              .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
-              .where(eq(agentSandboxTable.sandboxName, sandboxName)),
-          ),
-        ),
-    ),
-});
-
-const forgetSnapshotsOfAgent = SqlSchema.void({
-  Request: Schema.Struct({ agentId: Schema.String }),
-  execute: ({ agentId }) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set(NO_SNAPSHOT)
-        .where(
-          inArray(
-            turns.conversationId,
-            db
-              .select({ conversationId: agentTable.conversationId })
-              .from(agentTable)
-              .where(eq(agentTable.id, agentId)),
-          ),
-        ),
-    ),
-});
-
-export function forgetTurnSnapshotsOfSandbox(sandboxName: string): TurnStateEffect<void> {
-  return forgetSnapshotsOfSandbox({ sandboxName });
-}
-
-export function forgetTurnSnapshotsOfAgent(agentId: string): TurnStateEffect<void> {
-  return forgetSnapshotsOfAgent({ agentId });
-}
-
 export function stopTurn(
   target: TurnTarget,
   stop: {
@@ -1535,12 +1456,13 @@ export function turnsAwaitingRunner(
   return findAwaitingRunner({ before, at, limit });
 }
 
-export function supersededTurnsOf(
-  conversationId: string,
+export function supersededTurns(
+  db: ScopedDatabase,
   launch: number,
 ): TurnStateEffect<readonly string[]> {
-  return Effect.map(findSuperseded({ conversationId, launch }), (rows) =>
-    rows.map((row) => row.id),
+  return Effect.map(
+    db.selectTurns({ id: turns.id }, and(startedTurn(), lt(turns.attempt, launch))),
+    (rows) => rows.map((row) => row.id),
   );
 }
 
@@ -1569,11 +1491,19 @@ export function pausedTurnIds(conversationId: string): TurnStateEffect<readonly 
   return Effect.map(findPausedTurns(conversationId), (rows) => rows.map((row) => row.id));
 }
 
-export function holdTurn(
-  target: TurnTarget,
-  hold: { readonly turnId: string; readonly until: Date },
-): TurnStateEffect<boolean> {
-  return holdRunning({ ...hold, conversationId: target.conversationId }).pipe(
+export interface TurnHold {
+  readonly turnId: string;
+  readonly until: Date;
+  readonly onCap?: boolean | undefined;
+}
+
+export function holdTurn(target: TurnTarget, hold: TurnHold): TurnStateEffect<boolean> {
+  return holdRunning({
+    turnId: hold.turnId,
+    until: hold.until,
+    onCap: hold.onCap === true,
+    conversationId: target.conversationId,
+  }).pipe(
     Effect.flatMap((held) => waitsArmed(held, hold.until)),
     Effect.map((held) => held.length > 0),
   );
@@ -1703,7 +1633,7 @@ export function pastEnd(turn: Pick<LapsedTurn, "endsBy">, at: Date): boolean {
   return turn.endsBy !== null && at.getTime() > turn.endsBy.getTime();
 }
 
-export function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
+function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
   const from = turn.capFrom ?? turn.startedAt;
 
   return Math.min(

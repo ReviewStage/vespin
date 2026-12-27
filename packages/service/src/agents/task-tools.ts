@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   readTask,
@@ -10,7 +11,6 @@ import { turnMemberAsker } from "@repo/database/models/turn-asker";
 import { isManagerMember, isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   DESCRIPTION_ACTOR,
@@ -29,11 +29,8 @@ import { Effect, Match, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import {
-  createTaskAsked,
-  type TaskCreateAsked,
-  type TaskCreateRelationRefused,
-} from "../tasks/task-create-relation.js";
+import { startWork } from "../intake/start-work.js";
+import type { TaskCreateAsked, TaskCreateRelationRefused } from "../tasks/task-create-relation.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
 import {
   AGENT_TOOL_REFUSAL,
@@ -49,19 +46,12 @@ import {
   isYourTaskOf,
   NAME_WORDS,
   orStoreRefusal,
-  repositoryRefusalWords,
   TASK_PRIORITY_WORDS,
   taskStandingOf,
   textChunkFrom,
+  workViewerOf,
 } from "./agent-tools.js";
-import {
-  answerReachOf,
-  answers,
-  onPrivateSide,
-  privateToAnother,
-  REACHED_ROW,
-  taskWriteRefusal,
-} from "./answer-reach.js";
+import { answerableTaskIds, privateToAnother, taskWriteRefusal, viewerOf } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import {
   causeOfCall,
@@ -104,16 +94,11 @@ export function readTaskOtherPrefixRefusal(miss: { prefix: string; key: string }
 }
 
 const READ_TASK_INPUT = Schema.Struct({
-  taskId: describeWire(
-    TASK_REF_INPUT,
-    `The task to read, by the id ${AGENT_TOOL.LIST_TASKS} answered or by its key, such as ` +
-      "ACME-42, whose prefix must be its workspace's.",
-  ),
+  taskId: describeWire(TASK_REF_INPUT, `The task, by ${TASK_REF_WORDS}.`),
   offset: Schema.optionalKey(
     describeWire(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-      "How many of the description's characters to pass over: the nextOffset an earlier read " +
-        "answered, to read on from there; leave it out for the start.",
+      "The description's nextOffset an earlier read answered, for the rest of it.",
     ),
   ),
 });
@@ -123,15 +108,10 @@ const readTaskAsked = Schema.decodeUnknownResult(READ_TASK_INPUT);
 export const READ_TASK_TOOL = {
   name: AGENT_TOOL.READ_TASK,
   description:
-    "Read one task of your workspace by its id or its key, a teammate's included: its " +
-    "key, name, status, priority, assignee, the Manager it is under (null for none), " +
-    "repository, who started it (startedBy, and startedByUserId to " +
-    "link them by), whether it is the task you work on, the brief the developer started it with, " +
-    "the tasks it is blocked by and the tasks it blocks, its followers, " +
-    `and its description as last saved, at most ${DESCRIPTION_TEXT_READ_CHARS} characters a read, cut after a ` +
-    "line where one ends within them. Where the description's nextOffset is not null, more is " +
-    "left: call again with offset: nextOffset for the rest. Read one " +
-    "before you start an agent on it, or to learn what another task is about.",
+    "Read one task of your workspace, a teammate's included: its name, status, priority, assignee, " +
+    "Manager, repository, who started it, the brief it was started with, its blocks, its followers, and " +
+    `its description, at most ${DESCRIPTION_TEXT_READ_CHARS} characters a read. Read one before you start an agent on it, ` +
+    "or to learn what another task is about.",
   inputSchema: READ_TASK_INPUT,
 } as const;
 
@@ -171,28 +151,17 @@ export function runReadTask(
 
       if (Result.isFailure(taskId)) return readTaskMissRefusal(taskId.failure);
 
-      const stored = yield* readTask(userId, taskId.success);
+      const stored = yield* readTask(yield* memberDb(userId), taskId.success);
 
       if (Option.isNone(stored) || stored.value.task.workspaceId !== workspace.value) {
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
       }
 
-      const { task, ownerId, githubAccess, isPrivate, privateManagerId, text, saved, brief } =
-        stored.value;
+      const { task, text, saved, brief } = stored.value;
 
-      const reach = answerReachOf(callerAgent(call.caller));
+      const viewer = viewerOf(callerAgent(call.caller));
 
-      const reached = {
-        kind: REACHED_ROW.TASK,
-        id: task.id,
-        githubAccess,
-        ownerId,
-        repository: task.repository,
-        isPrivate,
-        privateManagerId,
-      };
-
-      if (!answers(reach, reached)) {
+      if (!(yield* answerableTaskIds(viewer, [task.id])).has(task.id)) {
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
       }
 
@@ -204,7 +173,7 @@ export function runReadTask(
         DESCRIPTION_TEXT_READ_CHARS,
       );
 
-      const blocks = yield* taskBlockReadings(userId, task, reach);
+      const blocks = yield* taskBlockReadings(userId, task, viewer);
 
       const followers = yield* followerReadingsOf(userId, [task.id]);
       const managers = yield* answerableManagersOf(call.caller, [task]);
@@ -232,8 +201,7 @@ export function runReadTask(
 
 export const CREATE_TASK_REFUSAL = {
   UNREADABLE:
-    `Not made: give a name of at most ${TASK_BOUNDS.MAX_NAME_CHARS} characters, a repository as ` +
-    `owner/name or null for none, a brief of at most ` +
+    `Not made: give a name of at most ${TASK_BOUNDS.MAX_NAME_CHARS} characters, a brief of at most ` +
     `${TASK_BOUNDS.MAX_BRIEF_CHARS} characters or none, a description of at most ` +
     `${TASK_BOUNDS.MAX_BODY_CHARS} characters or none, a status ` +
     `(${Object.values(TASK_STATUS).join(", ")}), a priority ` +
@@ -241,9 +209,6 @@ export const CREATE_TASK_REFUSAL = {
     "mention link or none, a manager as a Manager's agent mention link or none, a parent task " +
     `by the id ${AGENT_TOOL.LIST_TASKS} answered or its key, ` +
     "or none, and subTaskIds, blockedBy, and blocks as lists of such ids or keys, or none.",
-  NO_REPOSITORY:
-    "Not made: repository is required for a task with no parentTaskId or subTaskIds; give the " +
-    "repository its agents work in as owner/name, or null for none.",
   NO_STATUS:
     "Not made: status is required; give where the task stands, one of " +
     `${Object.values(TASK_STATUS).join(", ")}, such as ${TASK_STATUS.TODO} for work to start ` +
@@ -259,15 +224,9 @@ export const CREATE_TASK_REFUSAL = {
   PRIVATE_MANAGER:
     "Not made: a task you make stands under your own private Manager; leave manager out.",
   NO_PARENT: `Not made: no task of your workspace has that id to be its parent; ${AGENT_TOOL.LIST_TASKS} names them.`,
-  PARENT_REPOSITORY:
-    "Not made: a child task always works in its parent's repository; leave repository out to " +
-    "take the parent's, or make it with no parent to work in another.",
   NO_RELATED:
     "Not made: a task named in subTaskIds, blockedBy, or blocks is no task of your workspace, so " +
     `it is none you can join to this one; ${AGENT_TOOL.LIST_TASKS} names them.`,
-  CHILD_REPOSITORY:
-    "Not made: a task always works in its sub-tasks' repository; leave repository out to take " +
-    "theirs, and name in subTaskIds only tasks that work in one repository.",
   PARENT_HELD:
     "Not made: a task named in subTaskIds has a parent already, which a new task never takes " +
     "the place of; give that parent as parentTaskId to make the new task its sibling, or leave " +
@@ -290,18 +249,10 @@ export const CREATE_TASK_REFUSAL = {
   STORE: "Not run: the task could not be saved just now. The call may be made again.",
 } as const;
 
-const CREATE_TASK_FIELDS_BEFORE = {
+const CREATE_TASK_INPUT = Schema.Struct({
   name: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
     `The task's name, as the developer would name it in the sidebar: ${NAME_WORDS.TASK}.`,
-  ),
-  repository: Schema.optionalKey(
-    describeWire(
-      Schema.NullOr(githubRepositoryFullNameSchema),
-      "The GitHub repository its agents work in, as owner/name, which the workspace's GitHub " +
-        "installation must reach, or null for none; required, but left out where you give a " +
-        "parentTaskId or subTaskIds, whose repository it takes.",
-    ),
   ),
   brief: Schema.optionalKey(
     describeWire(
@@ -310,9 +261,14 @@ const CREATE_TASK_FIELDS_BEFORE = {
         "it; their words where they gave them, left out otherwise.",
     ),
   ),
-};
-
-const CREATE_TASK_FIELDS_AFTER = {
+  description: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS)),
+      "The description's body to start it with, as Markdown under its sections' ## headings, without " +
+        "the # title, which the task's name is; an agent started on it with no prompt is handed " +
+        "it. Left out, it starts empty.",
+    ),
+  ),
   status: describeWire(
     taskStatusSchema,
     "Where the task stands: todo for work to start, backlog for work filed for later.",
@@ -324,15 +280,14 @@ const CREATE_TASK_FIELDS_AFTER = {
     describeWire(
       TASK_REF_INPUT,
       `The task to make it a child of, by ${TASK_REF_WORDS}: a task of ` +
-        "your workspace, whose repository it works in. Left out, it stands at the top.",
+        "your workspace. Left out, it stands at the top.",
     ),
   ),
   subTaskIds: Schema.optionalKey(
     describeWire(
       TASK_IDS,
       `Its sub-tasks (the tasks it is the parent of), each by ${TASK_REF_WORDS}, ` +
-        "each a task of your workspace with no parent yet, working in one repository " +
-        "with it, which it takes, so leave repository out. Left out, it has none.",
+        "each a task of your workspace with no parent yet. Left out, it has none.",
     ),
   ),
   blockedBy: Schema.optionalKey(
@@ -350,19 +305,6 @@ const CREATE_TASK_FIELDS_AFTER = {
         "a task of your workspace. Left out, none waits on it.",
     ),
   ),
-};
-
-const CREATE_TASK_INPUT = Schema.Struct({
-  ...CREATE_TASK_FIELDS_BEFORE,
-  description: Schema.optionalKey(
-    describeWire(
-      Schema.String.check(Schema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS)),
-      "The description's body to start it with, as Markdown under its sections' ## headings, without " +
-        "the # title, which the task's name is; an agent started on it with no prompt is handed " +
-        "it. Left out, it starts empty.",
-    ),
-  ),
-  ...CREATE_TASK_FIELDS_AFTER,
   fromMessage: FROM_MESSAGE_INPUT,
 });
 
@@ -378,7 +320,7 @@ export const CREATE_TASK_TOOL = {
   name: AGENT_TOOL.CREATE_TASK,
   description:
     "Make a task in your workspace for the developer you work for, as the sidebar's New task " +
-    "would: owned by them, on the repository named, " +
+    "would: owned by them, " +
     "with their brief and a description to start from where given, and no agent on it, for work that " +
     "should stand as a task of its own where the developer asked for one, or, as a Manager, for " +
     "work you start; " +
@@ -386,8 +328,8 @@ export const CREATE_TASK_TOOL = {
     "Give it a status, a priority, and an assignee where the developer said them. A task a " +
     "Manager makes is under that Manager unless it names another manager, or null for none; a " +
     "sub-task naming none takes its parent's. Its parent, " +
-    "sub-tasks, and blocks are all written in the same call: a child always works in its parent's " +
-    "repository, and a child that waits on a sibling takes a parentTaskId and a blockedBy. " +
+    "sub-tasks, and blocks are all written in the same call: " +
+    "a child that waits on a sibling takes a parentTaskId and a blockedBy. " +
     REUSE_FIRST_WORDS,
   inputSchema: CREATE_TASK_INPUT,
 } as const;
@@ -509,19 +451,12 @@ const madeRefusal =
       | TaskCreateRelationRefused
       | StoreFailure,
   ): Effect.Effect<string, StoreFailure> => {
-    if (!("_tag" in failure)) return Effect.succeed(repositoryRefusalWords(failure));
+    if (!("_tag" in failure)) return Effect.succeed(CREATE_TASK_REFUSAL.STORE);
 
     return Match.value(failure).pipe(
       Match.tag("TaskAssigneeNotMember", () => Effect.succeed(CREATE_TASK_REFUSAL.NOT_MEMBER)),
       Match.tag("TaskManagerRefused", () => Effect.succeed(CREATE_TASK_REFUSAL.NOT_MANAGER)),
       Match.tag("TaskParentHeld", () => Effect.succeed(CREATE_TASK_REFUSAL.PARENT_HELD)),
-      Match.tag("TaskParentRepositoryDiffers", () =>
-        Effect.succeed(
-          parentNamed
-            ? CREATE_TASK_REFUSAL.PARENT_REPOSITORY
-            : CREATE_TASK_REFUSAL.CHILD_REPOSITORY,
-        ),
-      ),
       Match.tag("TaskParentCycle", "TaskBlockCycle", () =>
         Effect.succeed(CREATE_TASK_REFUSAL.RELATION_CYCLE),
       ),
@@ -550,10 +485,10 @@ const managerAskedOf = (
   Effect.gen(function* () {
     const agent = callerAgent(call.caller);
 
-    if (agent !== undefined && onPrivateSide(agent)) {
-      const { privateManagerId } = agent;
+    const privateManagerId = agent?.privateManagerId ?? null;
 
-      return privateManagerId === null || (named ?? privateManagerId) !== privateManagerId
+    if (privateManagerId !== null) {
+      return (named ?? privateManagerId) !== privateManagerId
         ? Result.fail(CREATE_TASK_REFUSAL.PRIVATE_MANAGER)
         : Result.succeed(privateManagerId);
     }
@@ -561,7 +496,7 @@ const managerAskedOf = (
     if (Predicate.isString(named)) {
       const manager = yield* readAgent(callerUserId(call.caller), named);
 
-      return Option.exists(manager, (found) => privateToAnother(answerReachOf(agent), found))
+      return Option.exists(manager, (found) => privateToAnother(viewerOf(agent), found))
         ? Result.fail(CREATE_TASK_REFUSAL.NOT_MANAGER)
         : Result.succeed(named);
     }
@@ -611,15 +546,6 @@ export function runCreateTask(
     return Effect.succeed(agentToolRejected(CREATE_TASK_REFUSAL.UNREADABLE));
   }
 
-  const { repository } = asked.success;
-
-  const inTree =
-    asked.success.parentTaskId !== undefined || (asked.success.subTaskIds ?? []).length > 0;
-
-  if (repository === undefined && !inTree) {
-    return Effect.succeed(agentToolRejected(CREATE_TASK_REFUSAL.NO_REPOSITORY));
-  }
-
   const { name, brief, description, status, priority, assignee, manager } = asked.success;
 
   const assigneeId =
@@ -647,7 +573,7 @@ export function runCreateTask(
       const id = calledId(userId, call.clientKey);
       const naming = yield* workspaceNamingOf(userId, workspace.value);
 
-      const before = yield* readTask(userId, id);
+      const before = yield* readTask(yield* memberDb(userId), id);
 
       if (Option.isSome(before) && before.value.task.workspaceId === workspace.value) {
         const managers = yield* answerableManagersOf(call.caller, [before.value.task]);
@@ -665,8 +591,7 @@ export function runCreateTask(
         parentTaskId === undefined
           ? undefined
           : yield* taskWriteRefusal(
-              answerReachOf(callerAgent(call.caller)),
-              userId,
+              viewerOf(callerAgent(call.caller)),
               parentTaskId,
               CREATE_TASK_REFUSAL.NO_PARENT,
             );
@@ -688,13 +613,12 @@ export function runCreateTask(
 
       const fromMessage = fromMessageOfCause(cause.success);
 
-      const made = yield* createTaskAsked(
-        userId,
-        {
+      const made = yield* startWork(workViewerOf(call.caller), {
+        source: SERVER_TASK_SOURCE.AGENT,
+        task: {
           id,
           organizationId: workspace.value,
           name,
-          ...(repository === undefined ? undefined : { repository }),
           ...(brief === undefined ? undefined : { brief }),
           status,
           ...(priority === undefined ? undefined : { priority }),
@@ -708,8 +632,7 @@ export function runCreateTask(
           relations,
           cause: cause.success,
         },
-        SERVER_TASK_SOURCE.AGENT,
-      ).pipe(
+      }).pipe(
         Effect.map((created) => created.task.task),
         Effect.catch(madeRefusal(parentTaskId !== undefined)),
       );

@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type SlackManagerOfBot,
   slackManagerOfBotUser,
@@ -48,9 +49,11 @@ export const slackMentionNaming = Effect.fnUntraced(function* (
   userId: string,
   teamId: string | undefined,
 ) {
+  const db = yield* memberDb(userId);
+
   const naming: SlackMentionNaming = {
     workspace: yield* workspaceStepOf(userId, organizationId),
-    managerOf: (slackUserId) => slackManagerOfBotUser(userId, organizationId, slackUserId),
+    managerOf: (slackUserId) => slackManagerOfBotUser(db, organizationId, slackUserId),
     memberOf: (slackUserId) =>
       teamId === undefined
         ? Effect.succeedNone

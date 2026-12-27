@@ -1,7 +1,6 @@
 import { ADMIN_PAGE_PATH } from "@repo/features/admin-wire";
 import type { CodeLines } from "@repo/features/tasks-view";
 import { Effect } from "effect";
-import { isWebAddress } from "../acts.js";
 import { TASKS_ACT_KIND, TASKS_ACTS } from "../contract/index.js";
 import type { HostActTable } from "../host-acts.js";
 import type { OpenExternal } from "../host-kernel.js";
@@ -18,13 +17,6 @@ export interface TasksProceduresDependencies {
 
 function isServicePage(url: string, serviceBaseUrl: string): boolean {
   return URL.canParse(url) && new URL(url).origin === new URL(serviceBaseUrl).origin;
-}
-
-function adminPage(serviceBaseUrl: string): string | undefined {
-  if (!URL.canParse(ADMIN_PAGE_PATH, serviceBaseUrl)) return undefined;
-  const page = new URL(ADMIN_PAGE_PATH, serviceBaseUrl).href;
-
-  return isWebAddress(page) && isServicePage(page, serviceBaseUrl) ? page : undefined;
 }
 
 export function tasksProcedures(dependencies: TasksProceduresDependencies) {
@@ -64,9 +56,7 @@ export function tasksProcedures(dependencies: TasksProceduresDependencies) {
       errors,
     }) {
       yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());
-      const url = adminPage(dependencies.serviceBaseUrl);
-
-      if (url === undefined) return yield* Effect.fail(errors.REFUSED());
+      const url = new URL(ADMIN_PAGE_PATH, dependencies.serviceBaseUrl).href;
       yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
     }),
     [TASKS_ACT_KIND.TASKS_COLOR_CODE]: actPort[TASKS_ACT_KIND.TASKS_COLOR_CODE].effect(function* ({

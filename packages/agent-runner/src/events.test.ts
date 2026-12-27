@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { expect, it } from "@effect/vitest";
+import { RUNNER_PROTOCOL } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { CANONICAL_CALLS_KEY } from "@repo/wire/ui-messages";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { openEventSink } from "./events.js";
@@ -11,6 +13,7 @@ import { makeFakeService } from "./testing/fake-service.js";
 const EVENTS_URL = "https://app.test/runner/events";
 const PICTURES_URL = "https://app.test/runner/pictures";
 const FIRST_SEQUENCE = 1;
+const HANDSHAKE = { protocol: RUNNER_PROTOCOL, harnessVersion: "1.0.0" };
 
 const THIRD_OF_BOUND = Math.ceil(RUNNER_EVENTS_MAX_BYTES / 3);
 
@@ -58,6 +61,7 @@ function posted(messages: readonly SDKUserMessage[]) {
         bearer: Redacted.make("runner-bearer"),
         firstSequence: FIRST_SEQUENCE,
         secrets: [],
+        handshake: HANDSHAKE,
       });
 
       for (const message of messages) yield* sink.emit(message);
@@ -143,6 +147,29 @@ it.effect("posts a tool's answer whose words alone pass the route's bound, cut s
   }),
 );
 
+it.effect(
+  "posts a call's canonical shape beside it, and leaves it out where the two pass the route's bound",
+  () =>
+    Effect.gen(function* () {
+      const beside = (words: string) => {
+        const canonical = { tool: "other", input: {}, output: words, traits: { name: "Bash" } };
+
+        return {
+          ...toolAnswer("toolu_bash", words, []),
+          [CANONICAL_CALLS_KEY]: { toolu_bash: canonical },
+        };
+      };
+
+      const large = "x".repeat(RUNNER_EVENTS_MAX_BYTES / 3);
+      const escaped = "\u001b[m".repeat(270_000);
+      const { applied } = yield* posted([beside("done"), beside(large), beside(escaped)]);
+
+      assert.deepEqual(applied[0]?.message, beside("done"));
+      assert.deepEqual(applied[1]?.message, toolAnswer("toolu_bash", large, []));
+      assert.deepEqual(applied[2]?.message, toolAnswer("toolu_bash", escaped, []));
+    }),
+);
+
 it.effect("stops draining after an hour when the service never recovers", () =>
   Effect.gen(function* () {
     const sink = yield* openEventSink({
@@ -150,6 +177,7 @@ it.effect("stops draining after an hour when the service never recovers", () =>
       bearer: Redacted.make("runner-bearer"),
       firstSequence: FIRST_SEQUENCE,
       secrets: [],
+      handshake: HANDSHAKE,
     });
 
     yield* sink.emit(toolAnswer("toolu_bash", "done", []));

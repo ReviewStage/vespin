@@ -7,6 +7,7 @@ import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
+  liveEventType,
   VOICE_CALL_FAILURE,
   VOICE_EVENTS_CHANNEL,
   type VoiceCallConnected,
@@ -136,7 +137,11 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
 
   for (const track of microphone.getTracks()) peer.addTrack(track, microphone);
   const channel = peer.createDataChannel(VOICE_EVENTS_CHANNEL);
-  channel.addEventListener("message", (message) => events.onMessage(String(message.data)));
+  channel.addEventListener("message", (message) => {
+    const type = liveEventType(String(message.data));
+
+    if (type !== undefined) events.onEvent(type);
+  });
   channel.addEventListener("open", () => events.onChannelOpen());
   channel.addEventListener("close", () => events.onChannelClosed());
 
@@ -149,7 +154,7 @@ async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected>
     },
     answer: (sdp) => peer.setRemoteDescription({ type: "answer", sdp }),
     channelOpen: () => channel.readyState === "open",
-    send: (text) => channel.send(text),
+    send: (event) => channel.send(JSON.stringify(event)),
     closeChannel: () => channel.close(),
     silenceMicrophone: (muted) => {
       for (const track of microphone.getTracks()) track.enabled = !muted;

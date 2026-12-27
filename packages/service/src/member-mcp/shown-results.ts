@@ -4,13 +4,12 @@ import {
   listShownAgentPictures,
   type ShownPictureLine,
 } from "@repo/database/models/conversation-pictures";
-import { listPages } from "@repo/database/models/task-pages";
-import { PAGE_OWNER } from "@repo/features/page-wire";
 import { Effect, Option, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { type AgentReadCall, callerUserId, callerWorkspaceId } from "../agents/agent-tools.js";
 import { ACTION_RESULT_STATUS, type WireRecord } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { taskPagesServed } from "../live/reads/pages.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 
@@ -91,7 +90,7 @@ export const withTaskPages = (
 
   return quietly(
     Effect.gen(function* () {
-      const pages = yield* listPages(userId, { kind: PAGE_OWNER.TASK, taskId: answer.task.id });
+      const pages = yield* taskPagesServed.read({ userId, input: answer.task.id });
       const agentIds = [...new Set(pages.flatMap((page) => page.shownBy?.agentId ?? []))];
       const agents = yield* listPublishedAgentsById(userId, agentIds);
       const names = new Map(agents.map(({ agent }) => [agent.id, agent.title ?? agent.model]));

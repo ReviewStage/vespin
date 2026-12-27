@@ -1,3 +1,4 @@
+import { hostMintedId } from "@repo/wire/host-ids";
 import type { EventCallback, SharedFile } from "./slack-event-callback.js";
 import type { SlackEdited } from "./slack-heard-edits.js";
 import { readableFile } from "./slack-shared-files.js";
@@ -5,6 +6,8 @@ import { readableFile } from "./slack-shared-files.js";
 const SLACK_EVENT = { APP_MENTION: "app_mention", MESSAGE: "message" } as const;
 
 const SLACK_FILE_SHARE = "file_share";
+
+const SLACK_MESSAGE_KIND = "slack-message";
 
 const SLACK_IM = "im";
 
@@ -18,7 +21,7 @@ const USER_MENTION = /<@([A-Z0-9]+)(?:\|[^>]*)?>/gu;
 
 export interface SlackAddressed {
   readonly teamId: string;
-  readonly eventId: string;
+  readonly messageKey: string;
   readonly slackUserId: string;
   readonly botUserId: string | undefined;
   readonly channel: string;
@@ -110,7 +113,7 @@ export function addressedOf(callback: EventCallback): SlackAddressed | SlackDrop
 
   return {
     teamId: callback.team_id,
-    eventId: callback.event_id,
+    messageKey: hostMintedId([SLACK_MESSAGE_KIND, event.channel, event.ts]),
     slackUserId: event.user,
     botUserId,
     channel: event.channel,

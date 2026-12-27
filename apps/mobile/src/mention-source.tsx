@@ -5,7 +5,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW } from "@repo/host/task-list-windows";
+import { windowRows } from "@repo/host/read-window";
 import {
   useToday,
   type WorkspaceMentionReads,
@@ -28,13 +28,8 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
-import { useAgentWindow, useWorkspaceTasks } from "./tasks/task-windows.js";
+import { useManagersRead, useWorkspaceAgents, useWorkspaceTasks } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
-
-interface HeldReads {
-  readonly reads: WorkspaceMentionReads | undefined;
-  readonly built: WorkspaceMentionsRead | undefined;
-}
 
 interface MentionSourceStore {
   readonly want: (box: symbol, workspaceId: string | undefined) => void;
@@ -49,21 +44,61 @@ const selectNoThreads = (): undefined => undefined;
 const selectThreads = (state: AppStateSnapshot) =>
   state[LIVE_READ.INBOX_ITEMS].rows?.[INBOX_SCOPE_KIND.TASK];
 
+const NO_TASKS: WorkspaceMentionReads["tasks"] = [];
+
+const NO_AUTOMATIONS: WorkspaceMentionReads["automations"] = [];
+
+const NO_MACHINES: WorkspaceMentionReads["machines"] = [];
+
+function useMentionWorkspace(workspaceId: string | undefined) {
+  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+
+  return {
+    step: workspaces === undefined ? undefined : linkWorkspaceStep(workspaceId, workspaces),
+    workspaceName: workspaces?.find(({ id }) => id === workspaceId)?.name,
+  };
+}
+
+export function usePeopleAndManagerMentions(
+  workspaceId: string | undefined,
+): WorkspaceMentionsRead | undefined {
+  const { step, workspaceName } = useMentionWorkspace(workspaceId);
+  const members = useListedMembers(workspaceId);
+
+  const managers = windowRows(useManagersRead(workspaceId));
+
+  const models = useModelCatalog()?.models;
+
+  return useMemo(
+    () =>
+      workspaceId === undefined || step === undefined
+        ? undefined
+        : workspaceMentionsBuilder()({
+            workspaceId,
+            step,
+            workspaceName,
+            members,
+            agents: managers,
+            tasks: NO_TASKS,
+            threads: undefined,
+            automations: NO_AUTOMATIONS,
+            machines: NO_MACHINES,
+            models,
+            now: 0,
+          }),
+    [workspaceId, step, workspaceName, members, managers, models],
+  );
+}
+
 function useWorkspaceMentionReads(
   workspaceId: string | undefined,
 ): WorkspaceMentionReads | undefined {
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
-  const step = workspaces === undefined ? undefined : linkWorkspaceStep(workspaceId, workspaces);
-  const workspaceName = workspaces?.find(({ id }) => id === workspaceId)?.name;
+  const { step, workspaceName } = useMentionWorkspace(workspaceId);
   const members = useListedMembers(workspaceId);
   const automations = useWorkspaceAutomations(workspaceId).rows;
   const machines = useMemberMachines(workspaceId);
 
-  const agents = useAgentWindow(
-    workspaceId === undefined
-      ? undefined
-      : { kind: AGENT_WINDOW.WORKSPACE, workspaceId, archived: false },
-  );
+  const agents = useWorkspaceAgents(workspaceId);
 
   const tasks = useWorkspaceTasks(workspaceId);
 
@@ -131,14 +166,14 @@ export function MentionSourceProvider({ children }: { readonly children: ReactNo
   const [wanted, setWanted] = useState<string | undefined>(undefined);
   const reads = useWorkspaceMentionReads(wanted);
   const listeners = useRef(new Set<() => void>());
-  const held = useRef<HeldReads>({ reads: undefined, built: undefined });
+  const held = useRef<WorkspaceMentionsRead | undefined>(undefined);
   const [build] = useState(workspaceMentionsBuilder);
 
   useEffect(() => {
-    held.current = { reads, built: undefined };
+    held.current = reads === undefined ? undefined : build(reads);
 
     for (const listener of listeners.current) listener();
-  }, [reads]);
+  }, [reads, build]);
 
   const store = useMemo(
     (): MentionSourceStore => ({
@@ -154,17 +189,9 @@ export function MentionSourceProvider({ children }: { readonly children: ReactNo
 
         return () => listeners.current.delete(listener);
       },
-      read: () => {
-        const now = held.current;
-
-        if (now.built === undefined && now.reads !== undefined) {
-          held.current = { reads: now.reads, built: build(now.reads) };
-        }
-
-        return held.current.built;
-      },
+      read: () => held.current,
     }),
-    [build],
+    [],
   );
 
   return <MentionSourceContext value={store}>{children}</MentionSourceContext>;
@@ -172,7 +199,6 @@ export function MentionSourceProvider({ children }: { readonly children: ReactNo
 
 export function useMentionSource(
   workspaceId: string | undefined,
-  reading: boolean,
   asking: boolean,
 ): WorkspaceMentionsRead | undefined {
   const store = useContext(MentionSourceContext);
@@ -180,7 +206,7 @@ export function useMentionSource(
   if (store === undefined) throw new Error("A composer read mentions outside their source.");
 
   const [box] = useState(() => Symbol("mention-box"));
-  const wanted = reading ? workspaceId : undefined;
+  const wanted = asking ? workspaceId : undefined;
 
   useEffect(() => store.want(box, wanted), [store, box, wanted]);
   useEffect(() => () => store.want(box, undefined), [store, box]);

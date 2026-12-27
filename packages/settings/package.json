@@ -9,6 +9,7 @@
     "./testing": "./src/testing.js",
     "./wire": "./src/wire.js",
     "./settings-views": "./src/settings-views.js",
+    "./settings-sections": "./src/settings-sections.js",
     "./settings-anchors": "./src/settings-anchors.js",
     "./experimental-page": "./src/experimental-page.js",
     "./inbox-view": "./src/inbox-view.js",

@@ -1,0 +1,65 @@
+appId: dev.vespin.ios
+---
+- runFlow:
+    file: ask-shot.yaml
+    env:
+      ITEM: "000000000046"
+      SAYS: ".*approve the screenshots, or ask for changes.*"
+      SIZE: ${SIZE}
+      SHOT: asks-${SIZE}-decide-approve-request-changes
+- runFlow:
+    file: ask-shot.yaml
+    env:
+      ITEM: "000000000002"
+      SAYS: ".*The migration adds.*"
+      SIZE: ${SIZE}
+      SHOT: asks-${SIZE}-decide-approve-decline
+- runFlow:
+    file: ask-shot.yaml
+    env:
+      ITEM: "000000000048"
+      SAYS: ".*reads long on a phone.*"
+      SIZE: ${SIZE}
+      SHOT: asks-${SIZE}-decide-two-long
+- runFlow:
+    file: ask-shot.yaml
+    env:
+      ITEM: "000000000001"
+      SAYS: ".*withdrawing one deletes it.*"
+      SIZE: ${SIZE}
+      SHOT: asks-${SIZE}-decide-three-detail
+- runFlow:
+    file: ask-shot.yaml
+    env:
+      ITEM: "000000000047"
+      SAYS: ".*the mail provider can find.*"
+      SIZE: ${SIZE}
+      SHOT: asks-${SIZE}-decide-six-long
+- runFlow:
+    file: ask-shot.yaml
+    env:
+      ITEM: "000000000049"
+      SAYS: ".*Pick every section.*"
+      SIZE: ${SIZE}
+      SHOT: asks-${SIZE}-decide-multiple
+- runFlow:
+    file: ask-shot.yaml
+    env:
+      ITEM: "00000000000b"
+      SAYS: ".*until the domain is verified.*"
+      SIZE: ${SIZE}
+      SHOT: asks-${SIZE}-do-steps
+- runFlow:
+    file: ask-shot.yaml
+    env:
+      ITEM: "000000000003"
+      SAYS: ".*A few values the invite flow needs.*"
+      SIZE: ${SIZE}
+      SHOT: asks-${SIZE}-answer-fields
+- runFlow:
+    file: ask-shot.yaml
+    env:
+      ITEM: "00000000000c"
+      SAYS: ".*would get opened more.*"
+      SIZE: ${SIZE}
+      SHOT: asks-${SIZE}-answer-words

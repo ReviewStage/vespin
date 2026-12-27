@@ -5,6 +5,7 @@ import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { memberDb } from "../../core/scoped-db.js";
 import type { InboxThreadSummary } from "../../schemas/inbox-message.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
 import {
@@ -37,8 +38,9 @@ const said = (agentId: string, write: Partial<ManagerChatWrite>): ManagerChatWri
 });
 
 const write = (userId: string, message: ManagerChatWrite) =>
-  Effect.tap(writeManagerChatMessage(userId, message), (outcome) =>
-    Effect.sync(() => assert.equal(outcome.status, MANAGER_CHAT_OUTCOME.DONE)),
+  Effect.tap(
+    Effect.flatMap(memberDb(userId), (db) => writeManagerChatMessage(db, message)),
+    (outcome) => Effect.sync(() => assert.equal(outcome.status, MANAGER_CHAT_OUTCOME.DONE)),
   );
 
 const storedSummary = (agentId: string, rootId = ROOT) =>

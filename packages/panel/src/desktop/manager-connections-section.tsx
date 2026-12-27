@@ -25,7 +25,6 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   queryOptions,
@@ -36,6 +35,8 @@ import {
 } from "@tanstack/react-query";
 import { askAct, toastFailure, unreachedAs } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
+import { actorName } from "../actor-model.js";
+import { ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
@@ -44,7 +45,7 @@ import { CUSTOM_MCP_WORDS } from "../settings/custom-mcp-form.js";
 import { ReadFailed } from "../settings/marks.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { useCustomServers } from "../tasks/custom-servers.js";
-import { managerMembersQuery } from "./manager-members-section.js";
+import { managerMembersQuery } from "./manager-members.js";
 import { useWorkspacePerson } from "./manager-people-section.js";
 
 const WORDS = MANAGER_CONNECTIONS_WORDS;
@@ -124,11 +125,17 @@ function ServersTitle({
   readerId: string | undefined;
 }): React.JSX.Element {
   const { actor, you } = useWorkspacePerson(ownerId, workspaceId, readerId);
-  const whose = actorName(actor, { possessive: true });
 
   return (
     <>
-      {you ? whose : <ReplayPrivate>{whose}</ReplayPrivate>} {WORDS.CONNECTIONS}
+      {you ? (
+        actorName(actor, { possessive: true })
+      ) : (
+        <ReplayPrivate>
+          <ActorRef actor={actor} possessive chip />
+        </ReplayPrivate>
+      )}{" "}
+      {WORDS.CONNECTIONS}
     </>
   );
 }
@@ -198,14 +205,16 @@ function ConnectionsUnread({
 
 function OwnerServers({
   agentId,
+  workspaceId,
   title,
 }: {
   agentId: string;
+  workspaceId: string | undefined;
   title: React.ReactNode;
 }): React.JSX.Element {
   const allowed = allowedOf(useQuery(allowedServersQuery(agentId)).data);
   const statuses = useIntegrationStatuses();
-  const custom = useCustomServers(NOTHING_OFF);
+  const custom = useCustomServers(workspaceId, NOTHING_OFF);
   const { change, saving } = useAllowServers(agentId);
   const read = INTEGRATION_PROVIDER_LIST.some((provider) => statuses.statusOf(provider));
 
@@ -293,7 +302,7 @@ export function ManagerConnectionsSection({
     );
 
   return ownerId !== undefined && ownerId === readerId ? (
-    <OwnerServers agentId={agentId} title={title} />
+    <OwnerServers agentId={agentId} workspaceId={workspaceId} title={title} />
   ) : (
     <ServerSwitches title={title} servers={allowed.map(allowedManagerServer)} allowed={allowed} />
   );

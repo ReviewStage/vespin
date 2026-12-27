@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import {
@@ -7,7 +8,6 @@ import {
   recordNativeHanded,
 } from "@repo/database/models/agent-store";
 import { readDescriptionCommentThreads } from "@repo/database/models/description-comments";
-import { listRevisions } from "@repo/database/models/description-revisions";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
@@ -15,15 +15,15 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { workingStyleFrom } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { matchWorkspaceMemories, memoriesRecalledBy } from "../../accounts/workspace-memories.js";
 import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { taskHistoryServed } from "../../live/reads/task-history.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
 import { recallSource } from "../memory-provenance.js";
 import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
-import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
 import { pinnedMemoriesChangedWords, pinnedMemoriesOf } from "./pinned-memory-lines.js";
@@ -51,7 +51,6 @@ import {
 import { workingStyleChangedWords } from "./working-style-lines.js";
 
 export interface CoderTurn {
-  readonly kind: SessionTurn | undefined;
   readonly turnId: string | undefined;
   readonly spoken?: boolean;
   readonly words?: string;
@@ -65,8 +64,10 @@ export interface CoderTurnMessage {
 
 const PREVIOUS_TURN_READ = 2;
 
-const readHanded = Schema.decodeUnknownResult(TurnHandedSchema);
-const writeHanded = Schema.encodeUnknownResult(TurnHandedSchema);
+const readHanded = Schema.decodeUnknownOption(TurnHandedSchema);
+
+export const handedValue: (handed: TurnHanded) => Option.Option<WireValue> =
+  Schema.encodeUnknownOption(TurnHandedSchema);
 
 const previousTurnStart = (target: ConversationTarget, turnId: string | undefined) =>
   Effect.map(
@@ -82,7 +83,7 @@ const previousTurnStart = (target: ConversationTarget, turnId: string | undefine
 
 const developerZone = (admitted: AdmittedConversation) =>
   admitted.timeZone === undefined
-    ? readAccountTimeZone(admitted.caller).pipe(
+    ? Effect.flatMap(memberDb(admitted.caller), readAccountTimeZone).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => undefined),
@@ -102,8 +103,8 @@ const taskOf = (
 
     const [stored, comments, since, datedFrom] = yield* Effect.all(
       [
-        readTask(admitted.caller, taskId),
-        readDescriptionCommentThreads(admitted.caller, taskId),
+        readTask(yield* memberDb(admitted.caller), taskId),
+        readDescriptionCommentThreads(yield* memberDb(admitted.caller), taskId),
         previousTurnStart(admitted.target, turn.turnId),
         descriptionsDatedFrom(agent.organizationId),
       ],
@@ -126,7 +127,8 @@ const taskOf = (
     const saved =
       since !== undefined &&
       savedByAnotherSince(
-        (yield* listRevisions(admitted.caller, taskId)).revisions,
+        (yield* taskHistoryServed.read({ userId: admitted.caller, input: { id: taskId } }))
+          .revisions,
         since,
         agent.id,
       );
@@ -156,7 +158,7 @@ const tasklessOf = (admitted: AdmittedConversation, turn: CoderTurn) =>
 const memoriesOf = (agent: Agent, words: string) =>
   Effect.gen(function* () {
     const searched = yield* matchWorkspaceMemories(
-      agent.userId,
+      yield* memberDb(agent.userId),
       agent.organizationId,
       words,
       memoriesRecalledBy(agent),
@@ -183,7 +185,12 @@ const memoriesOf = (agent: Agent, words: string) =>
 const workingStyleOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
     if (handed.toldPrompt === true) return { style: undefined, text: undefined };
-    const preferences = yield* readMemberPreferences(agent.userId, agent.organizationId);
+
+    const preferences = yield* readMemberPreferences(
+      yield* memberDb(agent.userId),
+      agent.organizationId,
+    );
+
     const style = workingStyleFrom(preferences?.preferences.workingStyle);
 
     if (handed.workingStyle === style) return { style, text: undefined };
@@ -269,6 +276,7 @@ export function coderTurnMessage<R = never>(
       ...(based.prefixWorkingStyle === undefined
         ? undefined
         : { prefixWorkingStyle: based.prefixWorkingStyle }),
+      ...(based.prefixTokens === undefined ? undefined : { prefixTokens: based.prefixTokens }),
       ...(based.toldPrompt === true ? { toldPrompt: true } : undefined),
     };
 
@@ -283,12 +291,9 @@ export function coderTurnMessage<R = never>(
 export function heldNativeTurnHanded(
   target: ConversationTarget,
 ): Effect.Effect<TurnHanded, StoreFailure, DatabaseServices> {
-  return Effect.map(readNativeHanded(target), (kept) => {
-    if (kept === null) return {};
-    const read = readHanded(kept);
-
-    return Result.isSuccess(read) ? read.success : {};
-  });
+  return Effect.map(readNativeHanded(target), (kept) =>
+    kept === null ? {} : Option.getOrElse(readHanded(kept), () => ({})),
+  );
 }
 
 export function readNativeTurnHanded(
@@ -304,32 +309,18 @@ export function readPendingTurnHanded(
   target: ConversationTarget,
   agentId: string,
 ): Effect.Effect<Option.Option<TurnHanded>, StoreFailure, DatabaseServices> {
-  return pendingRunnerHanded(target.userId, agentId).pipe(
-    Effect.map(
-      Option.flatMap((kept) => {
-        const read = readHanded(kept);
-
-        return Result.isSuccess(read) ? Option.some(read.success) : Option.none();
-      }),
-    ),
-  );
-}
-
-export function handedValue(handed: TurnHanded): Option.Option<WireValue> {
-  const written = writeHanded(handed);
-
-  return Result.isSuccess(written) ? Option.some(written.success) : Option.none();
+  return Effect.map(pendingRunnerHanded(target.userId, agentId), Option.flatMap(readHanded));
 }
 
 export function recordNativeTurnHanded(
   target: ConversationTarget,
   handed: TurnHanded,
 ): Effect.Effect<void, never, DatabaseServices> {
-  const written = writeHanded(handed);
+  const written = handedValue(handed);
 
-  if (Result.isFailure(written)) return Effect.void;
+  if (Option.isNone(written)) return Effect.void;
 
-  return recordNativeHanded(target, written.success).pipe(
+  return recordNativeHanded(target, written.value).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
@@ -367,8 +358,8 @@ export function landNativeTurnHandedValue(
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   const read = readHanded(kept);
 
-  return Result.isSuccess(read)
-    ? landNativeTurnHanded(target, read.success)
+  return Option.isSome(read)
+    ? landNativeTurnHanded(target, read.value)
     : recordNativeHanded(target, kept);
 }
 

@@ -1,4 +1,5 @@
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { MARK_SIZE } from "./tokens/space.js";
 
 export const LETTER_SCALE = 0.5;
 
@@ -10,17 +11,10 @@ export const TILE_GLYPH_SCALE = 0.5;
 
 export const TILE_MARK_SCALE = 0.72;
 
-export const AGENT_TILE_LOOK = {
-  TILE: "tile",
-  BARE: "bare",
-} as const;
-
-export type AgentTileLook = (typeof AGENT_TILE_LOOK)[keyof typeof AGENT_TILE_LOOK];
-
 export const HARNESS_MARK_ASSET = {
   [MODEL_PROVIDER.ANTHROPIC]: "ClaudeMark",
   [MODEL_PROVIDER.OPENAI]: "OpenAIMark",
-  [MODEL_PROVIDER.CURSOR]: "CursorMark",
+  [MODEL_PROVIDER.CURSOR]: "GrokMark",
   [MODEL_PROVIDER.GOOGLE]: "GeminiMark",
 } as const satisfies Record<ModelProvider, string>;
 
@@ -39,4 +33,6 @@ export const BRAND_MARK_ASSET = "BrandMark";
 
 export const REPOSITORY_CORNER = 0.25;
 
-export const WORKING_SIDE = 16;
+export const WORKING_SIDE = MARK_SIZE.WORKING.SIDE;
+
+export const STATUS_DOT_SCALE = 0.375;

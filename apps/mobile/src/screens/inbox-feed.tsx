@@ -67,6 +67,7 @@ import {
   openedEarlierOf,
   threadLineMessage,
   threadMessagesOf,
+  threadOlderBefore,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
 import { chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
@@ -280,12 +281,10 @@ function FeedFootSlot({
 
 function ItemCardBox({
   itemId,
-  agentName,
   asked,
   press,
 }: {
   readonly itemId: string;
-  readonly agentName: string;
   readonly asked: boolean;
   readonly press: ReactNode;
 }) {
@@ -297,7 +296,6 @@ function ItemCardBox({
     <InboxItemBox
       listed={listed}
       readerId={readerId}
-      agentName={agentName}
       askInThread={!asked}
       inCard
       onSent={lowerKeyboard}
@@ -892,7 +890,6 @@ function TaskThreadCard({
               <ItemCardBox
                 key={item.id}
                 itemId={item.id}
-                agentName={agentName}
                 asked={asked !== undefined}
                 press={press}
               />
@@ -955,7 +952,7 @@ function chatPictureMedia(
       };
 }
 
-function chatPictures(
+export function chatPictures(
   placed: ReturnType<typeof chatCardPictures>,
   refOf: ReturnType<typeof usePictures>["refOf"],
   retry: ReturnType<typeof usePictures>["retry"],
@@ -1224,7 +1221,7 @@ function ManagerThreadCard({
         );
 
   const earlierCount = Math.max(0, read.replyCount - shown.length);
-  const earlierBefore = threadRead?.gaps?.[0]?.above ?? threadRead?.before;
+  const earlierBefore = threadOlderBefore(threadRead);
   const earlierFailed = earlierOpen && threadHeld.standing === HELD_STANDING.NEVER_FAILED;
 
   const earlierReading =
@@ -1594,9 +1591,7 @@ function ManagerThreadCard({
         entry.key,
         doors.remind.removeDue({
           itemIds: dueItemIds(entry),
-          thread: threadReminderDue(read, Date.now())
-            ? { agentId, rootId, remindAt: entry.remindAt, asks: asks.map(({ item }) => item) }
-            : undefined,
+          thread: threadReminderDue(read, Date.now()) ? { agentId, rootId } : undefined,
         }),
       )
     : undefined;
@@ -1648,13 +1643,7 @@ function ManagerThreadCard({
                   onSent={lowerKeyboard}
                 />
               ) : (
-                <ItemCardBox
-                  key={asked.item.id}
-                  itemId={asked.item.id}
-                  agentName={name}
-                  asked
-                  press={press}
-                />
+                <ItemCardBox key={asked.item.id} itemId={asked.item.id} asked press={press} />
               )
             }
           />

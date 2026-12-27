@@ -11,7 +11,7 @@ export type SetupAudience = (typeof SETUP_AUDIENCE)[keyof typeof SETUP_AUDIENCE]
 
 const SETUP_TEAM_MAX_CHARS = 200;
 
-export const setupPlaceSchema = Schema.Struct({
+const setupPlaceSchema = Schema.Struct({
   audience: Schema.Literals(Object.values(SETUP_AUDIENCE)),
   at: Schema.Int,
   team: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(SETUP_TEAM_MAX_CHARS))),

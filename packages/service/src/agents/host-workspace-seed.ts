@@ -18,8 +18,10 @@ import {
   recordHostWorkspaceSeedPublished,
 } from "@repo/database/models/host-workspace-seeds";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
+import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
 import {
+  isHostAway,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -31,7 +33,7 @@ import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import type { RepositoryCredential } from "./github-credential.js";
+import { seedCredentials } from "./box-git-env.js";
 import { HostSandbox } from "./machine/host-sandbox.js";
 import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
 import {
@@ -65,9 +67,12 @@ const HOST_SEED = {
   BASE_PREFIX: "ws-",
   GENERATION: "-g",
   KEPT_GENERATIONS: 3,
-  READ_CONCURRENCY: 8,
   RENEW_AFTER: Duration.minutes(45),
   ROUND_LIMIT: Duration.hours(6),
+  OPEN_LIMIT: Duration.subtract(
+    Duration.seconds(FUNCTION_DURATION_LIMIT_SECONDS),
+    Duration.minutes(2),
+  ),
 } as const;
 
 const NOTHING_HELD: readonly string[] = [];
@@ -79,8 +84,6 @@ const heldIn = (seed: Option.Option<HostWorkspaceSeed>) =>
   });
 
 const SEED_FAILURE = {
-  UNREADABLE: "the member cannot read it on GitHub",
-  UNREAD: "GitHub could not say whether the member reads it",
   DIED: "the copy stopped before it copied the repository",
   OVERRAN: "the copy ran past six hours before it copied the repository",
   STALLED: "the copy stopped making progress before it copied the repository",
@@ -172,32 +175,6 @@ const connectedOf = (organizationId: string) =>
     return yield* connectedRepositories(owner.value);
   });
 
-const readableBy = (userId: string, connected: readonly ConnectedRepository[]) =>
-  Effect.gen(function* () {
-    const app = yield* GitHubApp;
-
-    const read = yield* Effect.forEach(
-      connected,
-      (each) =>
-        app.memberRepositoryReadable(userId, each.fullName).pipe(
-          Effect.map((readable) =>
-            Option.getOrElse(readable, () => false)
-              ? { each, why: undefined }
-              : { each, why: SEED_FAILURE.UNREADABLE },
-          ),
-          Effect.orElseSucceed(() => ({ each, why: SEED_FAILURE.UNREAD })),
-        ),
-      { concurrency: HOST_SEED.READ_CONCURRENCY },
-    );
-
-    return {
-      readable: read.flatMap(({ each, why }) => (why === undefined ? [each] : [])),
-      unreadable: read.flatMap(({ each, why }) =>
-        why === undefined ? [] : [{ repository: workspaceFolderOf(each.fullName), failure: why }],
-      ),
-    };
-  });
-
 const failuresRecorded = (
   key: HostWorkspaceSeedKey,
   failures: readonly { readonly repository: string; readonly failure: string }[],
@@ -224,45 +201,61 @@ const prunedIn = (api: SandboxService, place: SandboxRunning, folders: readonly 
     }
   });
 
+const builderDeleted = (key: HostWorkspaceSeedKey) =>
+  Effect.flatMap(HostSandbox, (host) =>
+    host.seedBuilderDeleted({
+      name: seedBuilderName(key),
+      userId: key.userId,
+      deviceId: key.deviceId,
+    }),
+  );
+
+const endedWhenAway = <A, E, R>(
+  key: HostWorkspaceSeedKey,
+  what: string,
+  build: Effect.Effect<A, E, R>,
+) =>
+  build.pipe(
+    Effect.onError(() => Effect.ignore(builderDeleted(key))),
+    Effect.catch((failure) => {
+      if (!isHostAway(failure)) return Effect.fail(failure);
+      const log = failure.hostOffline === true ? Effect.logInfo : Effect.logWarning;
+
+      return log(`a Mac's workspace seed build ended as it ${what}: ${failure.detail}`).pipe(
+        Effect.annotateLogs({ deviceId: key.deviceId }),
+        Effect.as(null),
+      );
+    }),
+  );
+
 const builderOpened = (key: HostWorkspaceSeedKey, base: string) =>
   Effect.gen(function* () {
-    const api = yield* HostSandbox;
     const host = yield* HostSandbox;
     const name = seedBuilderName(key);
 
-    yield* api.delete(name);
+    yield* builderDeleted(key);
 
     const opened = yield* host.seedBuilderOpened({ ...key, name, base });
     const place = { name, running: opened.running } satisfies SandboxRunning;
+    const handed = yield* host.run(place, WORKSPACE_TO_AGENT);
 
-    return yield* Effect.gen(function* () {
-      const handed = yield* api.run(place, WORKSPACE_TO_AGENT);
+    if (handed.exitCode !== 0) {
+      return yield* new SandboxUnavailable({
+        detail: "the seed was not handed to the agent's user",
+      });
+    }
 
-      if (handed.exitCode !== 0) {
-        return yield* new SandboxUnavailable({
-          detail: "the seed was not handed to the agent's user",
-        });
-      }
+    yield* handoverWarned(handed);
 
-      yield* handoverWarned(handed);
-
-      return place;
-    }).pipe(Effect.onError(() => Effect.ignore(api.delete(name))));
+    return place;
   });
 
-export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
-  key: HostWorkspaceSeedKey,
-) {
+const seedBuilderReady = Effect.fnUntraced(function* (key: HostWorkspaceSeedKey) {
   const machine = yield* hostMachineOf(key.userId, key.deviceId);
 
   if (!Option.exists(machine, (each) => each.seeds)) return null;
 
-  const { readable, unreadable } = yield* readableBy(
-    key.userId,
-    yield* connectedOf(key.organizationId),
-  );
-
-  yield* failuresRecorded(key, unreadable);
+  const connected = yield* connectedOf(key.organizationId);
   const api = yield* HostSandbox;
   const pinned = yield* api.pinnedImage;
 
@@ -277,9 +270,9 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   const seed = yield* hostWorkspaceSeed(key);
   const held = heldIn(seed);
 
-  const wanted = new Set(readable.map((each) => workspaceFolderOf(each.fullName)));
+  const wanted = new Set(connected.map((each) => workspaceFolderOf(each.fullName)));
   const prune = held.filter((folder) => !wanted.has(folder));
-  const missing = readable.filter((each) => !held.includes(workspaceFolderOf(each.fullName)));
+  const missing = connected.filter((each) => !held.includes(workspaceFolderOf(each.fullName)));
 
   const whole = prune.length === 0 && missing.length === 0;
 
@@ -298,7 +291,7 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
       : Effect.void;
 
   if (fromSeed !== undefined && whole) {
-    yield* api.delete(fromSeed.place.name);
+    yield* builderDeleted(key);
     yield* imageRecorded;
     yield* Effect.logInfo("a Mac's workspace seed took a new image");
 
@@ -311,9 +304,8 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   };
 
   const pruned = standing.filter((folder) => !wanted.has(folder));
-  yield* Effect.andThen(imageRecorded, prunedIn(api, place, pruned)).pipe(
-    Effect.onError(() => Effect.ignore(api.delete(place.name))),
-  );
+  yield* imageRecorded;
+  yield* prunedIn(api, place, pruned);
 
   yield* Effect.logInfo(
     `a Mac's workspace seed build opened: ${missing.length} repositories to copy, ${pruned.length} pruned`,
@@ -327,19 +319,45 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
     generation: Option.match(seed, { onNone: () => 1, onSome: (each) => each.generation + 1 }),
     imageDigest,
     held: standing.filter((folder) => wanted.has(folder)),
-    missing: readable.filter((each) => !standing.includes(workspaceFolderOf(each.fullName))),
+    missing: connected.filter((each) => !standing.includes(workspaceFolderOf(each.fullName))),
     pruned: pruned.length > 0 || fromSeed === undefined,
   } satisfies SeedBuilder;
 });
 
+export const seedBuildOpened = Effect.fn("web/seedBuildOpened")((key: HostWorkspaceSeedKey) =>
+  endedWhenAway(
+    key,
+    "opened",
+    Effect.timeoutOrElse(seedBuilderReady(key), {
+      duration: HOST_SEED.OPEN_LIMIT,
+      orElse: () =>
+        Effect.fail(
+          new SandboxUnavailable({
+            detail: "the machine did not make the builder in time",
+            hostUnanswered: true,
+          }),
+        ),
+    }),
+  ),
+);
+
 const cloneCredentials = (
+  builder: SeedBuilder,
   reached: Effect.Success<ReturnType<typeof credentialsOf>>["reached"],
-): readonly RepositoryCredential[] =>
-  reached.map(({ token }) => ({
-    token: token.bearer.token,
-    fullName: token.repository.fullName,
-    access: token.access,
-  }));
+) =>
+  seedCredentials(
+    {
+      workspaceId: builder.organizationId,
+      provider: SANDBOX_PROVIDER.HOST,
+      name: builder.name,
+      running: builder.running,
+    },
+    reached.map(({ token }) => ({
+      token: token.bearer.token,
+      fullName: token.repository.fullName,
+      access: token.access,
+    })),
+  );
 
 export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (builder: SeedBuilder) {
   yield* keptUp(builder);
@@ -372,7 +390,7 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
     runningOf(builder),
     builder.mark,
     copies,
-    cloneCredentials(reached),
+    yield* cloneCredentials(builder, reached),
     COPY_HELD.REFRESH,
     REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
   );
@@ -419,7 +437,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
       api,
       runningOf(builder),
       round.run,
-      cloneCredentials(minted.reached),
+      yield* cloneCredentials(builder, minted.reached),
     );
   }
 
@@ -519,31 +537,35 @@ const published = (builder: SeedBuilder, landed: readonly string[]) =>
     return kept;
   });
 
-export const seedBuildClosed = Effect.fn("web/seedBuildClosed")(function* (
+const seedPublishedAndClosed = Effect.fnUntraced(function* (
   builder: SeedBuilder,
   round: SeedRound | null,
 ) {
-  const api = yield* HostSandbox;
-  const standing = yield* api.get(builder.name);
-
-  if (standing === undefined) return;
-
+  const standing = yield* (yield* HostSandbox).get(builder.name);
   const landed = round?.landed ?? [];
-  const up = UP_STATUSES.has(standing.status) && standing.running === builder.running;
+
+  const up =
+    standing !== undefined &&
+    UP_STATUSES.has(standing.status) &&
+    standing.running === builder.running;
+
   const finished = round === null || (round.done && !round.unfinished);
 
   const kept =
     up && finished && (landed.length > 0 || builder.pruned)
-      ? yield* published(builder, landed).pipe(
-          Effect.onError(() => Effect.ignore(api.delete(builder.name))),
-        )
+      ? yield* published(builder, landed)
       : false;
 
-  yield* api.delete(builder.name);
+  yield* builderDeleted(builder);
 
   if (kept) yield* olderDeleted(builder);
   yield* Effect.logInfo("a Mac's workspace seed build closed");
 });
+
+export const seedBuildClosed = Effect.fn("web/seedBuildClosed")(
+  (builder: SeedBuilder, round: SeedRound | null) =>
+    Effect.asVoid(endedWhenAway(builder, "closed", seedPublishedAndClosed(builder, round))),
+);
 
 interface HostSeedBuildsService {
   readonly started: (key: HostWorkspaceSeedKey) => Effect.Effect<void>;

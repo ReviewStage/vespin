@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { GITHUB_ACCOUNT_TYPE } from "@repo/database/github-installation-vocabulary";
 import {
   addWorkspaceTokenRepositories,
@@ -828,7 +829,9 @@ it.layer(getTestDB())("the token repositories route", (it) => {
           [GITHUB_ACCESS.APP],
         );
         assert.deepEqual(
-          (yield* listWorkspaceTokenRepositories(member, workspace)).map((row) => row.repository),
+          (yield* listWorkspaceTokenRepositories(yield* memberDb(member), workspace)).map(
+            (row) => row.repository,
+          ),
           ["octo-member/side"],
         );
       }),
@@ -875,7 +878,12 @@ it.layer(getTestDB())("the token repositories route", (it) => {
     Effect.gen(function* () {
       const github = tokenGitHub(7343);
       const { bearers, member, workspace } = yield* openTokenWorkspace(github, 7343);
-      yield* addWorkspaceTokenRepositories(member, workspace, ["octo-member/kept"], new Date(1));
+      yield* addWorkspaceTokenRepositories(
+        yield* memberDb(member),
+        workspace,
+        ["octo-member/kept"],
+        new Date(1),
+      );
 
       const answered = yield* answer(
         bearers,
@@ -906,7 +914,12 @@ it.layer(getTestDB())("the token repositories route", (it) => {
       const { bearers, member, workspace } = yield* openTokenWorkspace(github, 7342);
       const sql = yield* SqlClient.SqlClient;
       const repositories = ["octo-member/side", "octo-member/kept"];
-      yield* addWorkspaceTokenRepositories(member, workspace, repositories, new Date(1));
+      yield* addWorkspaceTokenRepositories(
+        yield* memberDb(member),
+        workspace,
+        repositories,
+        new Date(1),
+      );
 
       yield* sql.unsafe(`CREATE FUNCTION removal_lost() RETURNS trigger AS $$
         BEGIN
@@ -930,7 +943,7 @@ it.layer(getTestDB())("the token repositories route", (it) => {
 
       yield* sql.unsafe("DROP TRIGGER removal_lost ON workspace_token_repository");
 
-      const kept = yield* listWorkspaceTokenRepositories(member, workspace);
+      const kept = yield* listWorkspaceTokenRepositories(yield* memberDb(member), workspace);
 
       assert.equal(refused.status, HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE);
       assert.deepEqual(kept.map((row) => row.repository).sort(), [...repositories].sort());

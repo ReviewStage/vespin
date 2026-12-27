@@ -2,9 +2,6 @@ import { hostMintedId } from "@repo/wire/host-ids";
 
 const ID_KIND = {
   CHILD: "child",
-  TURN: "turn",
-  RECEIVED: "received",
-  ANSWER: "answer",
   REASONING: "reasoning",
   NATIVE_TURN: "native-turn",
 } as const;

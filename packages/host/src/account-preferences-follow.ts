@@ -45,7 +45,7 @@ import { type AppAccountPreferences, type AppHostReads, NO_KEYS_HELD } from "./a
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
-  confirmWrite,
+  confirmationOf,
   firstRead,
   followTakingRows,
   LIVE_GONE,
@@ -157,11 +157,7 @@ function followPreferences(
         {
           kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => drawn,
-          confirmation: () => {
-            const handed = wait;
-
-            return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-          },
+          confirmation: () => confirmationOf(wait),
         },
       );
 

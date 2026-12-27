@@ -1,4 +1,6 @@
 import type { TaskListCollections } from "@repo/host/task-list-following";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
+import { CloseKeysContext } from "@repo/ui";
 import { ErrorBoundary, RELOAD_ROOM } from "@repo/ui/error-boundary";
 import type { ReactNode } from "react";
 import { LiveReadSubscription } from "./live-reads.js";
@@ -21,7 +23,7 @@ export function PanelRoot({
       <QueryProvider>
         <TaskListCollectionsProvider collections={taskList}>
           <LiveReadSubscription />
-          {children}
+          <CloseKeysContext value={commandKeys(APP_COMMAND.CLOSE_TAB)}>{children}</CloseKeysContext>
         </TaskListCollectionsProvider>
       </QueryProvider>
     </ErrorBoundary>

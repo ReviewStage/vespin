@@ -3,6 +3,7 @@ import {
   PRODUCT_TIP_OUTCOME,
   type ProductTipOutcome,
 } from "@repo/features/analytics";
+import { IOS_TESTFLIGHT_URL } from "@repo/features/ios-testflight";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -25,6 +26,7 @@ import { appPlatform } from "../app-platform.js";
 import { useDrawnDark } from "../drawn-dark.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useFirstAgentStartedAt } from "../task-list-collections.js";
+import { useOpenLink } from "../tasks/use-open-link.js";
 import { useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "../use-when-idle.js";
@@ -114,8 +116,15 @@ function useTipsUsed(workspaceId: string | undefined, styled: boolean): Readonly
 
 function useTipAction(workspaceId: string | undefined): (kind: TipActionKind) => void {
   const openSettings = useOpenSettings();
+  const openLink = useOpenLink();
 
   return (kind) => {
+    if (kind === TIP_ACTION.IOS_APP) {
+      openLink(IOS_TESTFLIGHT_URL);
+
+      return;
+    }
+
     if (kind === TIP_ACTION.AUTOMATIONS) {
       runAppCommand(APP_COMMAND.AUTOMATIONS);
 
@@ -248,7 +257,9 @@ export function SidebarTip({
           markSeen(tip);
           countTip(tip, PRODUCT_TIP_OUTCOME.DISMISSED);
         }}
-      />
+      >
+        {words.body?.()}
+      </SidebarCard>
     </div>
   );
 }

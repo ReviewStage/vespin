@@ -2,7 +2,7 @@ import {
   INSTALLED_SKILLS_READ,
   type InstalledSkillLiveRow,
   type InstalledSkillsLiveAnswer,
-  installedSkillsOfLiveRows,
+  installedSkillSummaryOf,
 } from "@repo/features/installed-skill-live";
 import {
   type InstalledSkillSummary,
@@ -14,6 +14,7 @@ import {
   type InstalledSkillRemovedView,
   type installedSkillWrittenViewSchema,
 } from "@repo/features/installed-skill-view";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { skillListFields } from "@repo/features/pending-skills-model";
 import type { SkillForm } from "@repo/features/skill-form";
@@ -26,7 +27,7 @@ import {
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppInstalledSkills, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -51,14 +52,12 @@ const KEPT_SKILLS = 10;
 function keptSkills(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, readonly InstalledSkillSummary[]> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "installedSkills",
     version: 1,
     entries: KEPT_SKILLS,
     keyOf: (workspaceId: string) => workspaceId,
     schema: Schema.Array(installedSkillSummarySchema),
-    keptOf: (skills: readonly InstalledSkillSummary[]) => skills,
-    rowsOf: (skills): readonly InstalledSkillSummary[] => skills,
   });
 }
 
@@ -96,7 +95,10 @@ export function heldInstalledSkills(
           endsFollow: (failure) => failure === INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND,
           beside: () => undefined,
           draw: (rows) =>
-            installedSkillsOfLiveRows(rows.filter((row) => shownIn(workspaceId, row))),
+            orderedLiveRows(
+              INSTALLED_SKILLS_READ.parts.skills,
+              rows.filter((row) => shownIn(workspaceId, row)),
+            ).map(installedSkillSummaryOf),
           adopts: (row) => shownIn(workspaceId, row),
         },
         answers,

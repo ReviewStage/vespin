@@ -274,7 +274,7 @@ const FOOT_WORDS = "flex min-w-0 flex-1 flex-col";
 
 export function ConfirmConsequences({ lines }: { lines: readonly string[] }): React.JSX.Element {
   return (
-    <ul className="confirm-consequences m-0 pl-ui-16 text-body text-muted-foreground [&>li+li]:mt-ui-4">
+    <ul className="confirm-consequences m-0 pl-ui-20 text-body text-muted-foreground [&>li+li]:mt-ui-4">
       {lines.map((line) => (
         <li key={line}>{line}</li>
       ))}

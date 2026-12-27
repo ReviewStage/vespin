@@ -1,16 +1,6 @@
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { PULL_REQUEST_OPEN } from "@repo/settings";
+import { selectPullRequestsOnGitHub } from "@repo/host/app-state-reads";
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  appStateIn,
-  selectAppSettingsView,
-  selectSignedIn,
-  useAppStateSlice,
-} from "../use-app-state.js";
-
-const selectPullRequestsOnGitHub = (state: AppStateSnapshot): boolean =>
-  selectSignedIn(state) !== undefined &&
-  selectAppSettingsView(state)?.pullRequestOpen === PULL_REQUEST_OPEN.GITHUB;
+import { appStateIn, useAppStateSlice } from "../use-app-state.js";
 
 export function usePullRequestsOnGitHub(): boolean {
   return useAppStateSlice(selectPullRequestsOnGitHub) === true;

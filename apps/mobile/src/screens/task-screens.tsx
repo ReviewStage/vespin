@@ -44,7 +44,6 @@ import {
   IOS_TAB,
   iosAgentRoute,
   iosAppRouteOf,
-  iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { taskActivity } from "@repo/features/ios-system-activity";
@@ -53,7 +52,6 @@ import {
   type LinkDestination,
   linkOf,
   linkWorkspaceStep,
-  pullRequestAddressOf,
   readLink,
   taskLinkStep,
   taskNumberOf,
@@ -80,14 +78,7 @@ import {
   TASK_AGENTS_STATUS,
 } from "@repo/features/task-agents-model";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import {
-  CHANGE_REPOSITORY,
-  CHOOSE_REPOSITORY,
-  NO_REPOSITORY,
-  subTaskCount,
-  subTasksOf,
-  taskFinished,
-} from "@repo/features/task-list-model";
+import { subTaskCount, subTasksOf, taskFinished } from "@repo/features/task-list-model";
 import { TASK_MOVE_WORDS } from "@repo/features/task-move-model";
 import {
   CHANGE_RELATION,
@@ -110,7 +101,6 @@ import {
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
 import {
-  NO_REPOSITORY_KEY,
   TASK_ROW_FACE,
   TASK_TREE_GROUP,
   type TaskRowFace,
@@ -129,12 +119,7 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import {
-  deleteAgentWords,
-  REPOSITORY_TOP_WORDS,
-  repositoryPageUrl,
-  type StopAgentsWords,
-} from "@repo/features/tasks-model";
+import { deleteAgentWords, type StopAgentsWords } from "@repo/features/tasks-model";
 import { provenanceText } from "@repo/features/time-format";
 import {
   CHIEF_OF_STAFF_WORDS,
@@ -149,15 +134,10 @@ import {
   VERB,
 } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import {
-  isChiefOfStaff,
-  managerChatUnread,
-  managerShownPrivate,
-} from "@repo/features/workspace-managers-model";
+import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
-import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AddRow,
   AGENT_ROW_STATE,
@@ -223,7 +203,6 @@ import {
   type RowSubmenu,
   type RowSwipe,
   releaseFields,
-  repositoryChoice,
   runsOnGlyph,
   Screen,
   SECTION_LOOK,
@@ -264,11 +243,12 @@ import {
 } from "react";
 import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
 import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
-import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
+import { managerMenu, useOpenManagerSettings } from "../agents/manager-menu.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
+import { useTasksOpened } from "../agents/use-tasks-opened.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
@@ -282,11 +262,11 @@ import {
 } from "../member-pictures.js";
 import { useMenuPhotos } from "../menu-photos.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
-import { openInSafari, useOpenLink } from "../open-link.js";
+import { openInSafari, useOpenLink, useOpenPullRequest } from "../open-link.js";
 import { usePushStarted, usePushStood } from "../push-stood.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
+import { SwitcherBarLead, useAccountBarItem, useRailSwitcher } from "../settings-button.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
 import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
@@ -307,7 +287,7 @@ import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.
 import {
   useAgentPullRequestRow,
   useAgentPullRequestsOf,
-  useAgentWindow,
+  useAgentsStartedBy,
 } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
@@ -549,47 +529,6 @@ function sectionSubmenu(task: TaskSummary, placing: TaskPlacing): RowSubmenu | u
   };
 }
 
-function repositorySubmenu(task: TaskSummary, placing: TaskPlacing): RowSubmenu | undefined {
-  const current = task.repository ?? null;
-
-  const listed =
-    current === null || placing.repositories.includes(current)
-      ? placing.repositories
-      : [current, ...placing.repositories];
-
-  if (listed.length === 0) return undefined;
-
-  return {
-    label: current === null ? CHOOSE_REPOSITORY : CHANGE_REPOSITORY,
-    symbol: GLYPH.REPOSITORY,
-    choices: listed.map((repository) =>
-      repositoryChoice(repository, placing.repositoryPictureOf(repository), {
-        on: repository === current,
-        onPress: () => {
-          if (repository !== current) placing.setRepository(task.id, repository);
-        },
-      }),
-    ),
-    actions:
-      current === null
-        ? []
-        : [
-            {
-              label: NO_REPOSITORY,
-              symbol: GLYPH.NO_REPOSITORY,
-              tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => placing.setRepository(task.id, null),
-            },
-          ],
-  };
-}
-
-function placingSubmenus(task: TaskSummary, placing: TaskPlacing): readonly RowSubmenu[] {
-  return [sectionSubmenu(task, placing), repositorySubmenu(task, placing)].filter(
-    (submenu): submenu is RowSubmenu => submenu !== undefined,
-  );
-}
-
 function present(submenu: RowSubmenu | undefined): readonly RowSubmenu[] {
   return submenu === undefined ? [] : [submenu];
 }
@@ -716,11 +655,7 @@ function moreSubmenu(
   return {
     ...WORDS.MORE,
     choices: [],
-    submenus: [
-      relationSubmenu(task, openRelation),
-      ...moveTo.filter(isRowSubmenu),
-      ...present(repositorySubmenu(task, listing.placing)),
-    ],
+    submenus: [relationSubmenu(task, openRelation), ...moveTo.filter(isRowSubmenu)],
     actions: [
       {
         label: WORDS.COPY_LINK,
@@ -1066,7 +1001,6 @@ const SECTION_MENU_WORDS = {
   NEW_TASK: "New task",
   RENAME_SECTION: "Rename section",
   DELETE_SECTION: "Delete section",
-  OPEN_ON_GITHUB: "Open on GitHub",
   CREATE_SECTION: "Create section",
 } as const;
 
@@ -1101,17 +1035,6 @@ function iconAct(
     symbol: GLYPH.CHANGE_ICON,
     tone: ROW_ACTION_TONE.NEUTRAL,
     onPress: () => askIcon(section.icon, (icon) => placing.setSectionIcon(section, icon)),
-  };
-}
-
-function keepAtTopAct(repository: string, placing: TaskPlacing): RowAction {
-  const kept = placing.pinnedRepositories.includes(repository);
-
-  return {
-    label: kept ? REPOSITORY_TOP_WORDS.STOP : REPOSITORY_TOP_WORDS.KEEP,
-    symbol: kept ? GLYPH.STOP_KEEPING_AT_TOP : GLYPH.KEEP_AT_TOP,
-    tone: ROW_ACTION_TONE.NEUTRAL,
-    onPress: () => placing.pinRepository(repository, !kept),
   };
 }
 
@@ -1183,21 +1106,6 @@ function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPr
     ];
   }
 
-  if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
-    return [
-      [
-        keepAtTopAct(group.key, placing),
-        {
-          label: SECTION_MENU_WORDS.OPEN_ON_GITHUB,
-          symbol: GLYPH.OPEN_EXTERNALLY,
-          tone: ROW_ACTION_TONE.NEUTRAL,
-          onPress: () => openInSafari(repositoryPageUrl(group.key)),
-        },
-      ],
-      read,
-    ];
-  }
-
   return [read];
 }
 
@@ -1208,10 +1116,6 @@ function groupQuickAddInto(
   if (group.title === undefined) return undefined;
 
   if (group.kind === TASK_TREE_GROUP.SECTION) return { workspaceId, sectionId: group.key };
-
-  if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
-    return { workspaceId, repository: group.key };
-  }
 
   return undefined;
 }
@@ -1401,7 +1305,6 @@ function GroupSection({
         group.kind === TASK_TREE_GROUP.SECTION ? sectionGlyphColor(group.icon) : undefined
       }
       emoji={group.kind === TASK_TREE_GROUP.SECTION ? sectionEmoji(group.icon) : undefined}
-      repository={headPicture(group)}
       leadColumn={LEAD_COLUMN.TASK}
       look={SECTION_LOOK.GROUP}
       count={count}
@@ -1621,6 +1524,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   return (
     <RowList
       look={look}
+      headersPin
       selected={selected}
       onSelect={open}
       onRefresh={onRefresh}
@@ -1718,19 +1622,9 @@ function groupHeadGlyph(group: TaskTreeGroup): Glyph {
       return GLYPH.FOLLOW;
     case TASK_TREE_GROUP.SECTION:
       return sectionGlyph(group.icon);
-    case TASK_TREE_GROUP.REPOSITORY:
-      return group.key === NO_REPOSITORY_KEY ? GLYPH.NO_REPOSITORY : GLYPH.REPOSITORY;
     case TASK_TREE_GROUP.ALL:
       return GLYPH.TASK;
   }
-}
-
-function headPicture(group: TaskTreeGroup): string | undefined {
-  return group.kind === TASK_TREE_GROUP.REPOSITORY &&
-    group.title !== undefined &&
-    group.key !== NO_REPOSITORY_KEY
-    ? group.key
-    : undefined;
 }
 
 interface TaskMenuDoors extends TaskRowDoors {
@@ -1832,7 +1726,7 @@ function taskMenu(overview: TaskOverview, doors: TaskMenuDoors): BarMenu {
           })),
           ...[
             relationSubmenu(task, doors.openRelation),
-            ...placingSubmenus(task, overview.placing),
+            ...present(sectionSubmenu(task, overview.placing)),
           ].map(barSubmenu),
         ],
       },
@@ -2302,7 +2196,7 @@ function OverviewRelations({ overview }: { readonly overview: AskingTaskOverview
 function agentSwipes(
   agent: TaskAgentLine["agent"],
   acts: ReturnType<typeof useAgentRowActs>,
-  onArchive: ((agentId: string) => void) | undefined,
+  onArchive: (() => void) | undefined,
 ): readonly RowSwipe[] {
   if (agent.archivedAt !== undefined) return [unarchiveAct(agent, acts)];
 
@@ -2326,7 +2220,7 @@ function agentSwipes(
       label: WORDS.ARCHIVE,
       symbol: GLYPH.ARCHIVE,
       tone: ROW_ACTION_TONE.ARCHIVE,
-      onPress: () => onArchive(agent.id),
+      onPress: onArchive,
     },
   ];
 }
@@ -2350,18 +2244,14 @@ function agentMenu({
   name,
   link,
   acts,
-  askFace,
   asking,
-  work,
   onCopyLink,
 }: {
   readonly agent: TaskAgentLine["agent"];
   readonly name: string;
   readonly link: string | undefined;
   readonly acts: ReturnType<typeof useAgentRowActs>;
-  readonly askFace: FaceAsk | undefined;
   readonly asking: { readonly archive: () => void; readonly remove: () => void } | undefined;
-  readonly work: LongPressGroup;
   readonly onCopyLink: (link: string) => void;
 }): readonly LongPressGroup[] {
   const links: readonly RowAction[] =
@@ -2410,28 +2300,11 @@ function agentMenu({
 
   const archived = agent.archivedAt !== undefined;
 
-  const face = agent.face;
-
-  const named: LongPressGroup = [
-    rename,
-    ...(face === undefined || archived || askFace === undefined
-      ? []
-      : [
-          {
-            label: CHANGE_FACE,
-            symbol: GLYPH.CHANGE_FACE,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => askFace(agent.id, face, isChiefOfStaff(agent) ? undefined : name),
-          },
-        ]),
-  ];
-
-  if (asking === undefined)
-    return [links, named, archived ? [unarchiveAct(agent, acts)] : stop, work];
+  if (asking === undefined) return [links, [rename], archived ? [unarchiveAct(agent, acts)] : stop];
 
   return [
     links,
-    named,
+    [rename],
     archived
       ? [unarchiveAct(agent, acts)]
       : [
@@ -2443,7 +2316,6 @@ function agentMenu({
             onPress: asking.archive,
           },
         ],
-    work,
     [
       {
         label: WORDS.DELETE,
@@ -2479,12 +2351,15 @@ export function useAgentRowAsk(): AgentAsking {
   const [asked, setAsked] = useState<AskedAgent>();
   const archiveAsk = useArchiveAsk(asked?.agentId ?? "");
   const archiveAskNow = useRef(archiveAsk);
+  const readOpened = useTasksOpened();
+  const tasksOpened = useRef(readOpened);
   const raised = useRef(0);
   const { title, message, act } = archiveAsk.question;
 
   useEffect(() => {
     archiveAskNow.current = archiveAsk;
-  }, [archiveAsk]);
+    tasksOpened.current = readOpened;
+  }, [archiveAsk, readOpened]);
 
   return useMemo(() => {
     const letGo = () => setAsked((was) => (was === undefined ? was : { ...was, presented: false }));
@@ -2502,7 +2377,13 @@ export function useAgentRowAsk(): AgentAsking {
       },
       remove: ({ agentId, name, archived }, asker) => {
         raised.current += 1;
-        setAsked({ agentId, asker, presented: true, deleting: deleteAgentWords(name, archived) });
+        const mine = raised.current;
+        letGo();
+        void tasksOpened.current(agentId).then((opened) => {
+          if (raised.current !== mine) return;
+          const deleting = deleteAgentWords(name, archived, opened);
+          setAsked({ agentId, asker, presented: true, deleting });
+        });
       },
       question: (agentId, asker) => {
         if (asked === undefined || asked.agentId !== agentId || asked.asker !== asker) {
@@ -2551,12 +2432,11 @@ export function useAgentRowAsk(): AgentAsking {
   }, [acts, asked, title, message, act]);
 }
 
-function useManagerPin(
+function managerPin(
   agent: ListedAgent,
+  pinned: boolean,
   acts: ReturnType<typeof useAgentRowActs>,
 ): RowAction | undefined {
-  const pinned = useAgentPinned(agent.id);
-
   if (
     agent.kind !== AGENT_KIND.MANAGER ||
     agent.taskId !== null ||
@@ -2573,21 +2453,28 @@ function useManagerPin(
   };
 }
 
-const NO_WORK: LongPressGroup = [];
-
-function useAgentRowParts(
-  agent: ListedAgent,
-  name: string,
-  asking: AgentAsking | undefined,
-  work: LongPressGroup = NO_WORK,
-) {
+function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking | undefined) {
   const agentActs = useAgentRowActs();
-  const askFace = useFaceAsk();
   const asker = useRowAsker();
   const keeping = useKeeping();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const linkStep = linkWorkspaceStep(agent.workspaceId, workspaces);
-  const pin = useManagerPin(agent, agentActs);
+  const openSettings = useOpenManagerSettings();
+  const pinned = useAgentPinned(agent.id);
+  const manager = agent.kind === AGENT_KIND.MANAGER;
+  const pin = managerPin(agent, pinned, agentActs);
+
+  const asked =
+    asking === undefined
+      ? undefined
+      : {
+          archive: () => asking.archive(agent.id, asker),
+          remove: () =>
+            asking.remove(
+              { agentId: agent.id, name, archived: agent.archivedAt !== undefined },
+              asker,
+            ),
+        };
 
   const link =
     linkStep === undefined
@@ -2607,39 +2494,36 @@ function useAgentRowParts(
       trailingActions: agentSwipes(
         agent,
         agentActs,
-        asking === undefined ? undefined : (agentId) => asking.archive(agentId, asker),
+        isChiefOfStaff(agent) ? undefined : asked?.archive,
       ),
       leadingActions: pin === undefined ? undefined : [pin],
       question: asking?.question(agent.id, asker),
-      menu: [
-        ...(pin === undefined ? [] : [[{ ...pin, tone: ROW_ACTION_TONE.NEUTRAL }]]),
-        ...agentMenu({
-          agent,
-          name,
-          link,
-          acts: agentActs,
-          askFace,
-          asking:
-            asking === undefined
-              ? undefined
-              : {
-                  archive: () => asking.archive(agent.id, asker),
-                  remove: () =>
-                    asking.remove(
-                      { agentId: agent.id, name, archived: agent.archivedAt !== undefined },
-                      asker,
-                    ),
-                },
-          work,
-          onCopyLink: keeping.copyWords,
-        }),
-      ],
+      menu: manager
+        ? managerMenu({
+            agent,
+            pinned,
+            onSettings: () => openSettings(agent),
+            onPin: pin?.onPress,
+            onCopyLink: link === undefined ? undefined : () => keeping.copyWords(link),
+            onStop: offersStop(agent) ? () => agentActs.stop(agent.id) : undefined,
+            onArchive: asked?.archive,
+            onUnarchive: () => void agentActs.unarchive(agent.id),
+            onDelete: asked?.remove,
+          })
+        : agentMenu({
+            agent,
+            name,
+            link,
+            acts: agentActs,
+            asking: asked,
+            onCopyLink: keeping.copyWords,
+          }),
     },
   };
 }
 
 function useManagerPreviewFacts(agent: ListedAgent, name: string) {
-  const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: agent.id });
+  const listedAgents = useAgentsStartedBy(agent.id);
 
   const pullRequests = useAgentPullRequestsOf(
     useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),
@@ -2697,18 +2581,16 @@ export function ManagerTaskRow({
   among = MANAGER_ROW_AMONG.OTHERS,
   unread = managerChatUnread(agent),
   nest = UNNESTED,
-  work,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
   readonly among?: ManagerRowAmong | undefined;
   readonly unread?: boolean | undefined;
   readonly nest?: AgentTreeNest | undefined;
-  readonly work?: LongPressGroup | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
-  const { link, acts } = useAgentRowParts(agent, name, asking, work);
+  const { link, acts } = useAgentRowParts(agent, name, asking);
   const preview = useManagerPreviewFacts(agent, name);
   const { face } = agent;
 
@@ -2732,7 +2614,7 @@ export function ManagerTaskRow({
         badged: among === MANAGER_ROW_AMONG.OTHERS,
         face,
         working: state === GLYPH_STATE.WORKING,
-        isPrivate: managerShownPrivate(agent),
+        isPrivate: agent.isPrivate,
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
@@ -2789,12 +2671,10 @@ export function AgentListRow({
   line,
   asking,
   nest = UNNESTED,
-  work,
 }: {
   readonly line: AgentListLine;
   readonly asking: AgentAsking;
   readonly nest?: AgentTreeNest | undefined;
-  readonly work?: LongPressGroup | undefined;
 }) {
   const { agent } = line;
 
@@ -2807,10 +2687,9 @@ export function AgentListRow({
       among={MANAGER_ROW_AMONG.MANAGERS}
       unread={line.unread}
       nest={nest}
-      work={work}
     />
   ) : (
-    <AgentLineRow line={line} asking={asking} nest={nest} work={work} />
+    <AgentLineRow line={line} asking={asking} nest={nest} />
   );
 }
 
@@ -2818,22 +2697,19 @@ function AgentLineRow({
   line,
   asking,
   nest,
-  work,
 }: {
   readonly line: AgentListLine;
   readonly asking: AgentAsking;
   readonly nest: AgentTreeNest;
-  readonly work: LongPressGroup | undefined;
 }) {
   const { agent, needsYou, unread } = line;
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
+  const openPullRequest = useOpenPullRequest();
   const name = agentName(agent);
   const harness = providerOf(agent.model);
   const state = agentGlyphState(agent.status);
   const step = useHeldAgentStep(agent.id, agent.status);
   const pullRequest = useAgentPullRequestRow(agent.id)?.pullRequest;
-  const { link, acts } = useAgentRowParts(agent, name, asking, work);
+  const { link, acts } = useAgentRowParts(agent, name, asking);
   const platform = useDevicePlatform(agent.mac?.deviceId);
   const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
 
@@ -2850,18 +2726,12 @@ function AgentLineRow({
               symbol: GLYPH.PULL_REQUEST,
               detail: `#${pullRequest.number} · ${pullRequestMarkLabel(pullRequest)}`,
               tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => {
-                const named = pullRequestAddressOf(pullRequest.url);
-
-                if (named === undefined) {
-                  openInSafari(pullRequest.url);
-
-                  return;
-                }
-
-                const key = { workspaceId: agent.workspaceId, ...named };
-                router.push(onOwnTab(iosRepositoryPullRequestRoute(key, agent.id)));
-              },
+              onPress: () =>
+                openPullRequest({
+                  url: pullRequest.url,
+                  workspaceId: agent.workspaceId,
+                  agentId: agent.id,
+                }),
             },
           ],
         ];
@@ -2920,8 +2790,7 @@ export function TaskAgentRow({
   readonly named?: boolean | undefined;
   readonly asking?: AgentAsking | undefined;
 }) {
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
+  const openPullRequest = useOpenPullRequest();
   const { agent, waiting, pullRequest } = line;
   const step = useHeldAgentStep(agent.id, agent.status);
   const name = agentName(agent);
@@ -2955,18 +2824,12 @@ export function TaskAgentRow({
               queued: pullRequest.queued,
               additions: pullRequest.additions,
               deletions: pullRequest.deletions,
-              onPress: () => {
-                const named = pullRequestAddressOf(pullRequest.url);
-
-                if (named === undefined) {
-                  openInSafari(pullRequest.url);
-
-                  return;
-                }
-
-                const key = { workspaceId: agent.workspaceId, ...named };
-                router.push(onOwnTab(iosRepositoryPullRequestRoute(key, agent.id)));
-              },
+              onPress: () =>
+                openPullRequest({
+                  url: pullRequest.url,
+                  workspaceId: agent.workspaceId,
+                  agentId: agent.id,
+                }),
             }
       }
       {...acts}
@@ -3752,6 +3615,7 @@ function TasksStackList({
   const ownBar = !pushed && !appSidebar;
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const account = useAccountBarItem();
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
@@ -3771,11 +3635,12 @@ function TasksStackList({
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      {ownBar ? <SettingsBarButton switcher={switcher} /> : null}
+      {ownBar ? <SwitcherBarLead switcher={switcher} /> : null}
       {appSidebar && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
         {stackBarMenu(viewMenu)}
+        {ownBar ? account : null}
       </Stack.Toolbar>
       <Screen>
         <TasksTree
@@ -3955,17 +3820,15 @@ export function TasksListScreen() {
   const hold = useTreeHold();
 
   return (
-    <FaceAsking>
-      <SectionIconAsking>
-        {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !appSidebar ? (
-          <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
-        ) : (
-          <TasksStackList screen={screen} hold={hold} />
-        )}
-        <StatusQuestionAsk question={screen.status} />
-        <StatusQuestionAsk question={screen.deletion} />
-      </SectionIconAsking>
-    </FaceAsking>
+    <SectionIconAsking>
+      {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !appSidebar ? (
+        <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
+      ) : (
+        <TasksStackList screen={screen} hold={hold} />
+      )}
+      <StatusQuestionAsk question={screen.status} />
+      <StatusQuestionAsk question={screen.deletion} />
+    </SectionIconAsking>
   );
 }
 

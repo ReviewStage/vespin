@@ -16,16 +16,16 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { SandboxUnavailable } from "@repo/sandbox";
-import { Clock, Context, Duration, Effect, Exit, Option } from "effect";
+import { Clock, Duration, Effect, Exit, Option } from "effect";
 import { SERVER_HANDOFF_PATH } from "../../events/server-events.js";
-import { AfterResponse, afterResponse } from "../../http/after-response.js";
+import { afterResponse } from "../../http/after-response.js";
 import type { FoundPlace, MachineLayout, MachinePlace } from "../machine/agent-machine.js";
 import { SESSION_SEND_OUTCOME, type SessionMessage } from "../sessions/agent-sessions.js";
 import { agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
 import { CODER } from "./bounds.js";
-import { agentGitHubCredential } from "./checkout.js";
+import { agentGitHubCredential, agentGitHubCredentials } from "./checkout.js";
 import { type HandoffPath, handoffCounted, relaunched } from "./runner-boot.js";
-import { agentOf, type RunnerContext } from "./runner-context.js";
+import { agentOf, type RunnerContext, withCallerServices } from "./runner-context.js";
 import {
   cloudSandboxUnavailable,
   failed,
@@ -65,7 +65,12 @@ const reachedInTime = Effect.timeoutOrElse({
 });
 
 const placeForSend = (ctx: RunnerContext, sessionId: string, agent: Agent, handsOn: boolean) =>
-  foundAwake(ctx.machine, ctx.userId, sessionId).pipe(
+  foundAwake(
+    ctx.machine,
+    ctx.userId,
+    sessionId,
+    handsOn ? ctx.harness.ahead(agent) : Effect.void,
+  ).pipe(
     (found) => (handsOn ? reachedInTime(found) : found),
     Effect.map((found): SendPlace => ({ kind: SEND_PLACE.FOUND, found })),
     Effect.catchIf(
@@ -102,7 +107,11 @@ const renewCredential = (
   target: ConversationTarget,
   agent: Agent,
   place: MachinePlace,
-) => ctx.machine.writeGitHubCredential(place, agentGitHubCredential(target, agent));
+) =>
+  ctx.machine.writeGitHubCredentials(
+    place,
+    agentGitHubCredentials(agent, agentGitHubCredential(target, agent)),
+  );
 
 function pastWarmWindow(turnRunning: boolean, lastEndedAt: Date | undefined, now: number) {
   if (turnRunning || lastEndedAt === undefined) return false;
@@ -196,7 +205,7 @@ const sendHolding = (
         ));
 
       yield* queued(ctx, agent, ANY_LAUNCH, [opened.line], {
-        files: [...sent.files, ...opened.files],
+        files: sent.files,
         handed: opened.handed,
       });
 
@@ -408,7 +417,7 @@ export const sentTo = (
       from?.replay === true,
     );
 
-    const carried = { files: [...sent.files, ...opened.files], handed: opened.handed };
+    const carried = { files: sent.files, handed: opened.handed };
     yield* recorded === undefined
       ? queued(ctx, agent, ANY_LAUNCH, [opened.line], carried)
       : queued(ctx, agent, recorded.mark.firstSequence, [...ahead.lines, opened.line], carried);
@@ -422,23 +431,17 @@ export const sentTo = (
 
 export const sendToSession = (ctx: RunnerContext, sessionId: string, message: SessionMessage) =>
   Effect.gen(function* () {
-    const after = yield* Effect.serviceOption(AfterResponse);
+    const agent = yield* agentOf(ctx, message.conversationId);
 
-    return yield* Effect.gen(function* () {
-      const agent = yield* agentOf(ctx, message.conversationId);
-
-      return yield* sentTo(ctx, agent, sessionId, message).pipe(
-        Effect.catch(failed(ctx, "send")),
-        Effect.annotateLogs(agentLogIds(agent, sessionId)),
-      );
-    }).pipe(
+    return yield* sentTo(ctx, agent, sessionId, message).pipe(
       Effect.catch(failed(ctx, "send")),
-      Effect.annotateLogs(agentLogIds({ conversationId: message.conversationId }, sessionId)),
-      Effect.provideContext(
-        Option.isSome(after) ? Context.add(ctx.services, AfterResponse, after.value) : ctx.services,
-      ),
+      Effect.annotateLogs(agentLogIds(agent, sessionId)),
     );
-  });
+  }).pipe(
+    Effect.catch(failed(ctx, "send")),
+    Effect.annotateLogs(agentLogIds({ conversationId: message.conversationId }, sessionId)),
+    withCallerServices(ctx),
+  );
 
 export const retrySend = (
   ctx: RunnerContext,
@@ -447,30 +450,21 @@ export const retrySend = (
   replayed = false,
 ) =>
   Effect.gen(function* () {
-    const after = yield* Effect.serviceOption(AfterResponse);
+    const agent = yield* agentOf(ctx, message.conversationId);
+    const layout = yield* ctx.machine.layout(agent);
+    const first = messageLine(ctx, message, layout);
+    const sent = { ...first, line: { ...first.line, resent: true } };
 
-    return yield* Effect.gen(function* () {
-      const agent = yield* agentOf(ctx, message.conversationId);
-      const layout = yield* ctx.machine.layout(agent);
-      const first = messageLine(ctx, message, layout);
-      const sent = { ...first, line: { ...first.line, resent: true } };
-
-      return yield* holdingRunner(
-        agent.id,
-        Effect.andThen(
-          layout.linesRead ? requeueRunnerLine(ctx.userId, agent.id, sent.line.uuid) : Effect.void,
-          sendHolding(ctx, sessionId, message, layout, sent, false, true, replayed),
-        ),
-        CODER.RUNNER_LEASE.SEND_WAIT,
-      ).pipe(
-        Effect.catch(failed(ctx, "retry")),
-        Effect.annotateLogs(agentLogIds(agent, sessionId)),
-      );
-    }).pipe(
-      Effect.catch(failed(ctx, "retry")),
-      Effect.annotateLogs(agentLogIds({ conversationId: message.conversationId }, sessionId)),
-      Effect.provideContext(
-        Option.isSome(after) ? Context.add(ctx.services, AfterResponse, after.value) : ctx.services,
+    return yield* holdingRunner(
+      agent.id,
+      Effect.andThen(
+        layout.linesRead ? requeueRunnerLine(ctx.userId, agent.id, sent.line.uuid) : Effect.void,
+        sendHolding(ctx, sessionId, message, layout, sent, false, true, replayed),
       ),
-    );
-  });
+      CODER.RUNNER_LEASE.SEND_WAIT,
+    ).pipe(Effect.catch(failed(ctx, "retry")), Effect.annotateLogs(agentLogIds(agent, sessionId)));
+  }).pipe(
+    Effect.catch(failed(ctx, "retry")),
+    Effect.annotateLogs(agentLogIds({ conversationId: message.conversationId }, sessionId)),
+    withCallerServices(ctx),
+  );

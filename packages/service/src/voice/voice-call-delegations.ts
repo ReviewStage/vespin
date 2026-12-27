@@ -11,7 +11,7 @@ import {
   type StoredMessageRecord,
 } from "@repo/database/models/message-reads";
 import { saveVoiceCallState, type VoiceCallRow } from "@repo/database/models/voice-calls";
-import { type AwaitingLineMetadata, storeWriter } from "@repo/database/models/writer";
+import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { AGENT_PART, type AgentPart, agentPart } from "@repo/features/agent-parts";
@@ -19,6 +19,7 @@ import { QUEUE_CHANGE, VOICE_SPEAKER } from "@repo/features/agent-wire";
 import { callDescription, toolCallView } from "@repo/features/tool-call-model";
 import { callLine } from "@repo/features/turn-rows";
 import { failureKind } from "@repo/runtime/effect";
+import type { AwaitingLineMetadata } from "@repo/wire";
 import { hostMintedId } from "@repo/wire/host-ids";
 import { Effect, Option, Queue, Result, Stream } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
@@ -311,11 +312,18 @@ const followed = Effect.fnUntraced(function* (
   }
 }, Effect.scoped);
 
-const refusedLogged = <A, E, R>(label: string, act: Effect.Effect<A, E, R>) =>
+const handedOver = <A, E, R>(
+  label: string,
+  act: Effect.Effect<A, E, R>,
+  refused: Effect.Effect<void>,
+) =>
   act.pipe(
     Effect.asVoid,
     Effect.catch((failure) =>
-      Effect.logWarning(`a voice call's ${label} was refused: ${failureKind(failure)}`),
+      Effect.andThen(
+        Effect.logWarning(`a voice call's ${label} was refused: ${failureKind(failure)}`),
+        refused,
+      ),
     ),
   );
 
@@ -342,6 +350,7 @@ const carriedOut = Effect.fnUntraced(function* (
   target: AgentTarget,
   output: VoiceOutput,
   naming: CallNaming,
+  refused: (delegationId: string) => Effect.Effect<void>,
 ) {
   const { call } = holder;
 
@@ -387,7 +396,7 @@ const carriedOut = Effect.fnUntraced(function* (
     case VOICE_OUTPUT.SEND: {
       const chat = yield* spokenLineChat(call.callerId, agent, output.lines.at(-1));
 
-      yield* refusedLogged(
+      yield* handedOver(
         "request",
         steerMemberWords(storeWriter({ tools: CODER_TOOL_SET }), call.callerId, agent, {
           text: output.text,
@@ -399,6 +408,7 @@ const carriedOut = Effect.fnUntraced(function* (
           adopts: output.lines,
           ...(chat === undefined ? undefined : { chat }),
         }),
+        refused(output.delegationId),
       );
 
       return true;
@@ -407,7 +417,7 @@ const carriedOut = Effect.fnUntraced(function* (
     case VOICE_OUTPUT.QUEUE: {
       const chat = yield* spokenLineChat(call.callerId, agent, output.lines.at(-1));
 
-      yield* refusedLogged(
+      yield* handedOver(
         "queued request",
         changeAgentQueue(
           call.callerId,
@@ -422,6 +432,7 @@ const carriedOut = Effect.fnUntraced(function* (
           },
           chat,
         ),
+        refused(output.delegationId),
       );
 
       return true;
@@ -453,7 +464,13 @@ export const voiceCallDelegations: VoiceCallObserver<
 
     const carried = Stream.runForEachWhile(
       voiceDelegations(Stream.fromQueue(inputs), start),
-      (output) => carriedOut(holder, agent, target, output, naming),
+      (output) =>
+        carriedOut(holder, agent, target, output, naming, (delegationId) =>
+          offer({
+            from: VOICE_INPUT.AGENT,
+            event: { kind: AGENT_TURN.REFUSED, delegationId },
+          }),
+        ),
     );
 
     return {

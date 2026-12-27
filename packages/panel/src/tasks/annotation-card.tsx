@@ -22,6 +22,7 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { MessageSquareIcon } from "lucide-react";
 import type { AnimationEvent, ReactNode } from "react";
 import { Fold, FoldBody } from "../ai-elements/fold.js";
+import { Time } from "../time.js";
 
 const COUNT_WORDS = {
   word: (count: number) => (count === 1 ? "comment" : "comments"),
@@ -197,8 +198,7 @@ export function AnnotationComment({
       <Comment
         author={reply.author}
         nameRef={reply.nameRef}
-        at={reply.at}
-        now={reply.now}
+        time={<Time at={reply.at} now={reply.now} />}
         status={reply.status}
         edited={reply.edited}
         trailing={reply.trailing}

@@ -26,6 +26,7 @@ import {
   callUsageLimit,
   computerAppsOf,
   delegates,
+  holdsOnlyNotices,
   isTodos,
   messageWords,
   nativeSubagent,
@@ -80,7 +81,7 @@ import {
 } from "@repo/features/agent-wire";
 import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { DEVICE_LAUNCH_UNSTARTED } from "@repo/features/device-agent-wire";
-import { ENTITY_KIND, type KnownNames } from "@repo/features/entity-kind";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type FailureReason } from "@repo/features/failure-remedy";
 import { GOAL_REACH, planPayerOf } from "@repo/features/harness-spec";
 import { threadLineWords } from "@repo/features/inbox-wire";
@@ -88,6 +89,7 @@ import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { messageFileChips } from "@repo/features/message-files";
+import type { MessageReactions } from "@repo/features/message-reactions";
 import {
   type CatalogModel,
   type ModelChoice,
@@ -106,6 +108,7 @@ import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskStatus } from "@repo/features/task-wire";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_BLOCK } from "@repo/features/tool-call-block";
 import {
   calledAgent,
@@ -166,40 +169,29 @@ import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   ANNOUNCE,
-  CarryOnLine,
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChatBubble,
   CodeCard,
-  CompactedLine,
-  ConnectionLostNotice,
   DisclosureChevron,
   DocumentIcon,
-  FolderFallbackLine,
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineRef,
   LineSummary,
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
+  MessageActions,
   MessageHead,
   MessageLine,
-  MovedLine,
-  NewSessionLine,
   OneLine,
-  PlaceholderScope,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
-  UsageLimitNotice,
   useKeptAnnounce,
-  WorkerUsageLimit,
+  withContextMenu,
+  yieldingToInner,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -236,6 +228,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import {
   ActorLine,
   ActorRef,
@@ -246,8 +239,8 @@ import {
 import { Fold, FoldBody } from "../ai-elements/fold.js";
 import {
   Message,
-  MessageBeside,
   MessageContent,
+  MessageToolbar,
   RECEIVED_MESSAGE_CLASS,
 } from "../ai-elements/message.js";
 import { Plan, PlanContent, PlanHeader, PlanIcon, PlanTitle } from "../ai-elements/plan.js";
@@ -257,18 +250,20 @@ import { AutomationsWanted, useAutomation } from "../automation-directory.js";
 import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { TaskStatusMark } from "../entities/task-marks.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
-import { TranscriptAgentOn, TranscriptUsageLimitNotice } from "../reset-credit.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { useVoiceCall } from "../voice-call.js";
@@ -326,11 +321,14 @@ import {
 import { PublishedBar, type PublishedDoors } from "./agent-published.js";
 import { AgentQueueDock } from "./agent-queue-dock.js";
 import { AgentRail, type RailLine } from "./agent-rail.js";
-import { SendingAgent } from "./agent-ref.js";
+import { AgentHoverCard, listedActor, SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./chat-bubble.js";
+import { useMessageActions } from "./chat-message-actions.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
+import { ConnectionLostNotice } from "./connection-lost-notice.js";
 import { ConnectionNames, useNamedServer } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { DescriptionPictures } from "./description-pictures.js";
@@ -369,7 +367,7 @@ import {
   useMessageAsked,
   useMessageReveal,
 } from "./message-links.js";
-import { type MessageReactions, MessageReactionsOn } from "./message-reactions.js";
+import { MessageReactionsOn } from "./message-reactions.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
 import {
@@ -381,6 +379,13 @@ import {
 import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
+import {
+  CarryOnLine,
+  CompactedLine,
+  FolderFallbackLine,
+  MovedLine,
+  NewSessionLine,
+} from "./session-line.js";
 import { SetupCallCard } from "./setup-call-card.js";
 import { ShownPage } from "./shown-page.js";
 import { SentMessage, type SentMessageBody, useSkill } from "./skill-chip.js";
@@ -392,6 +397,7 @@ import { useMentionDoors } from "./task-mentions.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import {
+  AgentReactions,
   CallPlaceProvider,
   CallReactions,
   SlackMessageChip,
@@ -409,24 +415,26 @@ import {
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
 import {
+  NotSentLine,
   UndeliveredLines,
-  UndeliveredMark,
   useLineMarked,
+  useLineRemedies,
   useLineSending,
-  useLineStatus,
   useSentLineMarks,
   useUndeliveredLines,
   useUnsentLines,
 } from "./undelivered-mark.js";
 import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
+import { UsageLimitNotice, WorkerUsageLimit } from "./usage-limit-notice.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentPullRequest } from "./use-agent-pull-request.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
-import { useKnownNames, useTaskStatus } from "./use-known-names.js";
+import { useTaskStatus } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
+import { opensAsLink } from "./use-open-link.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { PersistentLine, WorkedFor, WorkingLine } from "./working-time.js";
@@ -524,6 +532,7 @@ function useLiveDoors(
 
 function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): ReactNode {
   const sent = agentMessageOf(message);
+  const reactions = useContext(MessageReactionsOn).get(message.clientId ?? message.id);
 
   if (sent === undefined) return null;
   const text = messageWords(message);
@@ -553,9 +562,14 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
           <TranscriptWords text={words} />
         </ChatBubble>
       )}
+      {reactions === undefined ? null : <AgentReactions reactions={reactions} />}
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
@@ -582,34 +596,52 @@ function GitHubLineRow({
       <GitHubLineCard line={line} words={messageWords(message)} sender={sender} />
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
   );
 }
 
-function calledAgentActor(
+interface CalledAgentChip {
+  readonly agent: Actor;
+  readonly card: ReactNode;
+}
+
+function useCalledAgentChip(
   part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>,
   cards: TranscriptCards | undefined,
-  known: KnownNames,
-): Actor | undefined {
+): CalledAgentChip | undefined {
   const called = calledAgent(part);
+  const id = called?.id;
+  const listed = useTaskListRow(useTaskListCollections().agents, id);
+  const onTask = id === undefined ? undefined : cards?.agent?.(id);
 
-  if (called === undefined) return undefined;
-  const listed = called.id === undefined ? undefined : cards?.agent?.(called.id);
+  if (id !== undefined && onTask !== undefined) {
+    return { agent: onTask, card: cards?.target({ kind: TOOL_TARGET.AGENT, agent: id }) };
+  }
 
-  if (listed !== undefined || called.title === undefined) return listed;
+  if (called?.title === undefined) return undefined;
+  const model = called.model ?? listed?.model;
 
-  const model =
-    called.model ?? (called.id === undefined ? undefined : known.agentModels.get(called.id));
+  const agent = listedActor(
+    {
+      kind: ACTOR_KIND.AGENT,
+      agentId: id,
+      name: called.title,
+      provider: model === undefined ? undefined : providerOf(model),
+      state: ACTOR_STATE.REST,
+    },
+    listed,
+  );
 
   return {
-    kind: ACTOR_KIND.AGENT,
-    agentId: called.id,
-    name: called.title,
-    provider: model === undefined ? undefined : providerOf(model),
-    state: ACTOR_STATE.REST,
+    agent,
+    card: id === undefined ? undefined : <AgentHoverCard actor={agent} agentId={id} />,
   };
 }
 
@@ -651,13 +683,7 @@ export function ToolCallView({
   const limit = callUsageLimit(part);
   const iconed = call.kind === CALL_KIND.COMPUTER ? { ...call, appIcon } : call;
   const view = limit === undefined ? iconed : { ...iconed, output: undefined };
-  const known = useKnownNames();
-  const called = calledAgent(part);
-
-  const agentCard =
-    called?.id === undefined
-      ? undefined
-      : cards?.target({ kind: TOOL_TARGET.AGENT, agent: called.id }, called.title);
+  const called = useCalledAgentChip(part, cards);
 
   return (
     <>
@@ -665,8 +691,8 @@ export function ToolCallView({
         data-call-id={part.callId}
         state={part.state}
         view={view}
-        agent={calledAgentActor(part, cards, known)}
-        agentCard={agentCard}
+        agent={called?.agent}
+        agentCard={called?.card}
         made={made}
         errorText={part.errorText}
         cut={cut}
@@ -913,17 +939,17 @@ function OpeningCallView({
   onOpen: () => void;
 }): ReactNode {
   const view = toolCallView(part);
-  const known = useKnownNames();
+  const called = useCalledAgentChip(part, cards);
 
   const opening = (
     <TranscriptOpeningCall
       callId={part.callId}
       kind={view.kind}
       subject={view.subject}
-      agent={calledAgentActor(part, cards, known)}
+      agent={called?.agent}
       state={part.state}
       hint={hint}
-      card={card}
+      card={card ?? called?.card}
       sent={sentWords(part.tool, part.input)}
       onOpen={onOpen}
     />
@@ -953,13 +979,7 @@ function TargetCallView({
   const cards = useLiveDoors(doors)?.cards;
 
   return (
-    <OpeningCallView
-      part={part}
-      hint={TARGET_HINT[target.kind]}
-      card={cards?.target(target, toolCallView(part).subject)}
-      cards={cards}
-      onOpen={onOpen}
-    />
+    <OpeningCallView part={part} hint={TARGET_HINT[target.kind]} cards={cards} onOpen={onOpen} />
   );
 }
 
@@ -1144,7 +1164,7 @@ function AgentPartView({
 }): ReactNode {
   switch (part.kind) {
     case AGENT_PART.USAGE_LIMIT:
-      return <TranscriptUsageLimitNotice notice={part.notice} />;
+      return <UsageLimitNotice notice={part.notice} />;
     case AGENT_PART.CONNECTION_LOST:
       return (
         <div className="agent-log-box">
@@ -1259,7 +1279,7 @@ function PlanCard({
         </Plan>
         <MessageLine
           sender={named ? sender : undefined}
-          at={sentAt}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
           wrap
           actions={<CopyMessageAction words={text} messageId={messageId} />}
         />
@@ -1593,14 +1613,14 @@ function TurnFoot({ workedFor, copy }: { workedFor: ReactNode; copy: ReactNode }
   if (workedFor === null && copy === null) return null;
 
   return (
-    <div className="agent-turn-foot mt-tight-gap" data-turn-foot="">
+    <MessageToolbar className="agent-turn-foot" data-turn-foot="">
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
         inset={MESSAGE_LINE_INSET.FLUSH}
         sender={<span className="flex min-w-0 flex-wrap items-center">{workedFor}</span>}
         actions={copy}
       />
-    </div>
+    </MessageToolbar>
   );
 }
 
@@ -1626,7 +1646,52 @@ function turnStretchesOf(
       workers,
       arrived: arrived.map((line) => line.message),
       delegated,
+      holdDocked: true,
     }),
+  );
+}
+
+function NotSentMessage({
+  message,
+  words,
+  body,
+  head,
+}: {
+  message: AgentTranscriptMessage;
+  words: string;
+  body: SentMessageBody;
+  head: ReactNode;
+}): React.JSX.Element {
+  const { sentAt } = message;
+  const actions = useMessageActions({ words, ...useLineRemedies(message.id) });
+
+  return (
+    <>
+      <Message
+        from={message.role}
+        data-message-id={message.id}
+        data-undelivered=""
+        {...withContextMenu<HTMLDivElement>(yieldingToInner(actions.contextMenu, opensAsLink), {})}
+      >
+        {head}
+        {body.files}
+        {body.words === null ? null : (
+          <ChatBubble side={CHAT_SIDE.SENT} run={CHAT_RUN.ALONE}>
+            <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
+              {body.words}
+            </SentToAgent>
+          </ChatBubble>
+        )}
+        <NotSentLine messageId={message.id} />
+        <MessageLine
+          align={MESSAGE_LINE_ALIGN.END}
+          sender={viaMarkOf(message.sentBy?.via)}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
+          actions={<MessageActions held={actions.held}>{actions.bar}</MessageActions>}
+        />
+      </Message>
+      {actions.menu}
+    </>
   );
 }
 
@@ -1669,7 +1734,6 @@ function AgentMessage({
   const forkOffered = useForkOffered();
   const sending = useLineSending(message.id);
   const marked = useLineMarked(message.id);
-  const status = useLineStatus(message.id);
   const editor = useMessageEdit(message.id);
   const editing = useDisclosure(editor !== undefined);
   const lastEditor = useRef(editor);
@@ -1789,7 +1853,13 @@ function AgentMessage({
       />
     );
 
-    const mark = marked ? <UndeliveredMark messageId={message.id} /> : null;
+    if (marked) {
+      return (
+        <SentMessage files={messageFileChips(message)} words={shown}>
+          {(body) => <NotSentMessage message={message} words={shown} body={body} head={subject} />}
+        </SentMessage>
+      );
+    }
 
     return (
       <SentMessage files={messageFileChips(message)} words={shown} sending={sending}>
@@ -1798,7 +1868,6 @@ function AgentMessage({
             from={received ? MESSAGE_ROLE.ASSISTANT : message.role}
             className={received ? RECEIVED_MESSAGE_CLASS : undefined}
             data-message-id={message.id}
-            data-undelivered={marked ? "" : undefined}
           >
             {received ? <MessageHead sender={named}>{subject}</MessageHead> : subject}
             {body.files}
@@ -1806,20 +1875,16 @@ function AgentMessage({
               <ChatBubble
                 side={received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
                 run={CHAT_RUN.ALONE}
-                beside={mark}
               >
                 <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
                   {body.words}
                 </SentToAgent>
               </ChatBubble>
-            ) : mark === null ? null : (
-              <MessageBeside mark={mark}>{null}</MessageBeside>
-            )}
+            ) : null}
             <MessageLine
               align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
               sender={received ? undefined : viaMarkOf(via)}
-              status={status}
-              at={sentAt}
+              time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
               actions={copy}
             />
           </Message>
@@ -1851,24 +1916,28 @@ function AgentMessage({
 
   const copyable = words !== "";
 
-  const foot = moving ? null : (
-    <TurnFoot
-      workedFor={workedFor}
-      copy={
-        copyable || (forkable && forkOffered) ? (
-          <CopyMessageAction
-            words={words}
-            copyable={copyable}
-            messageId={message.id}
-            forkable={forkable}
-            rewind={REWIND_ACTION.REVERT}
-          />
-        ) : null
-      }
-    />
-  );
+  const onlyNotices = holdsOnlyNotices(message);
 
-  if (moving && stretches.every((stretch) => stretch.rows?.length === 0)) return null;
+  const foot =
+    moving || onlyNotices ? null : (
+      <TurnFoot
+        workedFor={workedFor}
+        copy={
+          copyable || (forkable && forkOffered) ? (
+            <CopyMessageAction
+              words={words}
+              copyable={copyable}
+              messageId={message.id}
+              forkable={forkable}
+              rewind={REWIND_ACTION.REVERT}
+            />
+          ) : null
+        }
+      />
+    );
+
+  if ((moving || onlyNotices) && stretches.every((stretch) => stretch.rows?.length === 0))
+    return null;
 
   return stretches.map((stretch, index) => {
     if (stretch.line !== undefined) {
@@ -2429,14 +2498,12 @@ function AgentTranscriptView({
   bringIn,
   boot,
   starting,
-  payerSubscriptionId,
 }: {
   messages: readonly AgentTranscriptMessage[];
   standingCalls?: readonly AgentStandingCall[];
   persistent?: boolean;
   boot?: ReactNode;
   starting?: ReactNode;
-  payerSubscriptionId?: string | undefined;
   bringIn?: RefObject<MessageBringer | undefined> | undefined;
   brief?: AgentBrief | undefined;
   lead?: TranscriptLead;
@@ -2715,7 +2782,7 @@ function AgentTranscriptView({
     });
 
     return (
-      <TranscriptAgentOn agentId={agentId} planId={payerSubscriptionId}>
+      <TranscriptAgent value={agentId}>
         <LiveDoors value={live}>
           <ConnectionNames needed={callsServer}>
             <Conversation
@@ -2827,7 +2894,7 @@ function AgentTranscriptView({
             </Conversation>
           </ConnectionNames>
         </LiveDoors>
-      </TranscriptAgentOn>
+      </TranscriptAgent>
     );
   }
 
@@ -2856,7 +2923,7 @@ function AgentTranscriptView({
   }
 
   return (
-    <ConversationEmptyState wide>
+    <ConversationEmptyState>
       {
         <>
           {ended === undefined ? (
@@ -3273,7 +3340,6 @@ function AgentTabView({
                                 origin={origin}
                                 readerId={readerId}
                                 agentId={agent.id}
-                                payerSubscriptionId={transcript.payerSubscriptionId}
                                 taskId={agent.taskId ?? undefined}
                                 replay={replay}
                                 delegation={{

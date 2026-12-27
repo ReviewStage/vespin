@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_REPLY, setupSettleRefusal } from "@repo/features/inbox-wire";
+import type { MachineCommandMode } from "@repo/features/machine-command-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ProposalSetupKey } from "@repo/features/setup-proposal-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { agentKeyLink } from "@repo/settings/settings-views";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -19,23 +22,26 @@ const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
   key: string,
   workspaceId: string | null,
   subject: string | null = null,
+  to: string | null = null,
 ) {
   const writer = storeWriter({ tools: CODER_TOOL_SET });
 
   const open = yield* hostedStoreOrUnavailable(
-    readOpenSetupAsks(userId, key, workspaceId, null, subject),
+    readOpenSetupAsks(userId, key, workspaceId, null, subject, to),
   );
 
   yield* Effect.forEach(
     open,
     ({ itemId, askId }) =>
-      answeredAsMember(writer, userId, itemId, {
-        text: "",
-        clientKey: randomUUID(),
-        attachments: [],
-        answers: { ask: askId, reply: INBOX_REPLY.DONE },
-        refusalOf: setupSettleRefusal,
-      }).pipe(
+      Effect.flatMap(memberDb(userId), (db) =>
+        answeredAsMember(writer, db, itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          attachments: [],
+          answers: { ask: askId, reply: INBOX_REPLY.DONE },
+          refusalOf: setupSettleRefusal,
+        }),
+      ).pipe(
         Effect.catch((refusal) =>
           Effect.logWarning("a setup card was not settled", { refusal: refusal.error }),
         ),
@@ -49,8 +55,23 @@ export type SetupSettleServices = DatabaseServices | HttpClient.HttpClient | San
 export function settleSetupAsks(
   userId: string,
   key: string,
+  applied?: { readonly subject: string; readonly to: string },
 ): Effect.Effect<void, never, SetupSettleServices> {
-  return afterResponse("a setup card's settling", settledAsks(userId, key, null));
+  return afterResponse(
+    "a setup card's settling",
+    settledAsks(userId, key, null, applied?.subject, applied?.to),
+  );
+}
+
+export function settleMachineCommandsAsks(
+  userId: string,
+  machineId: string,
+  commandMode: MachineCommandMode,
+): Effect.Effect<void, never, SetupSettleServices> {
+  return settleSetupAsks(userId, SETTINGS_SEARCH_ROW.MACHINE_COMMANDS, {
+    subject: machineId,
+    to: commandMode,
+  });
 }
 
 export function settleWorkspaceSetupAsks(

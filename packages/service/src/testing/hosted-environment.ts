@@ -13,5 +13,7 @@ export const noHostedEnvironment: HostedEnvironmentValues = {
   voiceOpenAiApiKey: undefined,
   suggestionsOpenAiApiKey: undefined,
   previewApiKeys: {},
+  deployment: undefined,
+  deploymentOrigin: undefined,
   onPreview: false,
 };

@@ -70,7 +70,7 @@ review. Answer in place and the agent continues.
 | Claude Code | Claude plan or Anthropic API key |
 | Codex | ChatGPT plan or OpenAI API key |
 | Gemini | Google AI plan or Gemini API key |
-| Cursor | Cursor API key |
+| Grok Build | Grok Build API key |
 
 ## Installation
 

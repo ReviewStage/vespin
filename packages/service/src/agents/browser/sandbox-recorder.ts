@@ -42,7 +42,7 @@ export const RECORDING_START_EXIT = {
   NOT_STARTED: 5,
 } as const;
 
-export const RECORDING_SCRIPT_NAME = "agent-recording";
+const RECORDING_SCRIPT_NAME = "agent-recording";
 
 export const RECORDING_START_OUTPUT = { STARTED: "started", RUNNING: "running" } as const;
 
@@ -367,7 +367,7 @@ export function stopRecording(stateDirectory: string): CommandAsk {
   };
 }
 
-export const RECORDING_READ_EXIT = { NO_VIDEO: 3 } as const;
+const RECORDING_READ_EXIT = { NO_VIDEO: 3 } as const;
 
 export function locateRecording(video: string): CommandAsk {
   return {

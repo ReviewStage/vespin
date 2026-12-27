@@ -72,7 +72,7 @@ const upsertReminderHold = SqlSchema.void({
 
 const deleteAbsentHolds = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.NullOr(Schema.String),
+    userId: Schema.String,
     activeSince: Schema.Date,
     limit: Schema.Number,
   }),
@@ -89,7 +89,7 @@ const deleteAbsentHolds = SqlSchema.findAll({
               .from(heldPush)
               .where(
                 and(
-                  userId === null ? undefined : eq(heldPush.userId, userId),
+                  eq(heldPush.userId, userId),
                   notExists(
                     queryBuilder
                       .select({ one: memberPresence.userId })
@@ -159,13 +159,6 @@ export function holdReminderPush(userId: string, laterItemId: string): HeldPushE
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     upsertReminderHold({ userId, laterItemId, now }),
   );
-}
-
-export function takeAbsentHolds(
-  activeSince: Date,
-  limit: number,
-): HeldPushEffect<readonly TakenHold[]> {
-  return deleteAbsentHolds({ userId: null, activeSince, limit });
 }
 
 export function takeAbsentHoldsOf(

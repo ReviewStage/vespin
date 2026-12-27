@@ -9,6 +9,7 @@ import {
   type RecordSurfaceEvent,
 } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
+import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
@@ -77,7 +78,6 @@ import {
   RunMode,
   reporterLayer,
   ServiceOrigin,
-  ShutdownSignal,
   SignInConsent,
   StateRoot,
   TerminalSocket,
@@ -87,20 +87,28 @@ import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/lo
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
 import { ForegroundClock } from "@repo/runtime/effect";
-import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  Context,
+  type Duration,
+  Effect,
+  Layer,
+  Path,
+  Queue,
+  Stream,
+} from "effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
 import { onLandTasksRead } from "./land-tasks-read-link.js";
 import type { FixtureScenario } from "./launch-arguments.js";
 
-const LANDED_THREAD_EVERY = "8 seconds";
-
-const LANDED_THREADS = 12;
-
 const LANDED_CHAT_EVERY = "10 seconds";
 
 const LATE_INBOX_AFTER = "1500 millis";
+
+const LATE_CHAT_AFTER = "10 seconds";
 
 const LANDED_CHAT_MESSAGES = 4;
 
@@ -121,6 +129,7 @@ type MobileSender = typeof APP_SCREENS;
 export interface MobileHost {
   readonly bridge: AppBridge;
   readonly count: RecordSurfaceEvent;
+  readonly begin: Effect.Effect<void>;
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
@@ -164,7 +173,7 @@ export interface MobileHostOptions {
   readonly device: DeviceSeams;
 }
 
-interface ComposedMobile extends Omit<MobileHost, "opened"> {
+interface ComposedMobile extends Omit<MobileHost, "begin" | "opened"> {
   readonly operator: OperatorClient;
   readonly state: AppStateStore;
 }
@@ -192,12 +201,12 @@ function accountSeams(device: DeviceSeams) {
   );
 }
 
-const memoryWarned = (onMemoryWarning: (listener: () => void) => () => void) =>
-  Stream.callback<void>((queue) =>
+const heard = <A>(listen: (listener: (value: A) => void) => () => void): Stream.Stream<A> =>
+  Stream.callback<A>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() =>
-        onMemoryWarning(() => {
-          Queue.offerUnsafe(queue, undefined);
+        listen((value) => {
+          Queue.offerUnsafe(queue, value);
         }),
       ),
       (stop) => Effect.sync(stop),
@@ -227,7 +236,6 @@ function seamLayers(options: MobileHostOptions) {
       report(message);
       device.keepLine?.(message);
     }),
-    Layer.succeed(ShutdownSignal, { notify: undefined }),
     Layer.succeed(ServiceOrigin, SERVICE_ORIGIN),
     Layer.succeed(TerminalSocket, device.openSocket),
     device.localDatabaseDriver === undefined
@@ -235,22 +243,10 @@ function seamLayers(options: MobileHostOptions) {
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
     device.onMemoryWarning === undefined
       ? Layer.empty
-      : Layer.succeed(PlatformMemoryWarnings, memoryWarned(device.onMemoryWarning)),
+      : Layer.succeed(PlatformMemoryWarnings, heard(device.onMemoryWarning)),
     Layer.succeed(PlatformScreensInProcess, true),
   );
 }
-
-const deviceOnline = (device: DeviceSeams): Stream.Stream<boolean> =>
-  Stream.callback<boolean>((queue) =>
-    Effect.acquireRelease(
-      Effect.sync(() =>
-        device.onNetworkChanged((online) => {
-          Queue.offerUnsafe(queue, online);
-        }),
-      ),
-      (stop) => Effect.sync(stop),
-    ),
-  );
 
 function portDependencies(
   operator: OperatorClient,
@@ -288,6 +284,7 @@ function portDependencies(
       openExternal: (url, landing) =>
         landing === undefined ? openExternal(url) : device.openSheet(url, landing),
       githubLanding: `${SERVICE_ORIGIN}${GITHUB_INSTALL_LANDING.PATH}`,
+      slackLanding: `${SERVICE_ORIGIN}${INTEGRATION_LANDING.PATH}`,
     },
   };
 }
@@ -335,27 +332,19 @@ const servedActPort = (
   ).pipe(Effect.map(({ acts }) => acts));
 
 const stagedFixture = (
-  fixtureHost: Pick<
-    typeof FixtureHost,
-    | "stageFixture"
-    | "landThread"
-    | "landManagerMessage"
-    | "landRows"
-    | "flipMarks"
-    | "holdTasksRead"
-    | "landTasksRead"
-    | "storedInboxRows"
-    | "storedInboxLaid"
-    | "onStoredInboxMoved"
-  >,
+  fixtureHost: typeof FixtureHost,
   state: AppStateStore,
   scenario: Partial<FixtureScenario>,
   fixtureInbox: HostAssembly["fixtureInbox"],
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      const { stageFixture, landThread, landManagerMessage } = fixtureHost;
-      const landRow = fixtureHost.landRows;
+      const { stageFixture } = fixtureHost;
+
+      const every = (act: () => void, interval: Duration.Input, times: number) =>
+        Effect.forkScoped(
+          Effect.sync(act).pipe(Effect.delay(interval), Effect.repeat({ times: times - 1 })),
+        );
 
       const inboxStored =
         scenario.inboxStored === true && fixtureInbox !== undefined
@@ -393,6 +382,8 @@ const stagedFixture = (
       }
 
       if (scenario.holdTasksRead) fixtureHost.holdTasksRead(state);
+
+      if (scenario.managerChatLate) fixtureHost.holdManagerChats(state);
       stageFixture(state, staged);
 
       if (!scenario.inboxLate) yield* layStored;
@@ -418,41 +409,27 @@ const stagedFixture = (
         );
       }
 
-      if (scenario.landThreads) {
+      if (scenario.managerChatLate) {
         yield* Effect.forkScoped(
-          Effect.sync(() => landThread(state)).pipe(
-            Effect.delay(LANDED_THREAD_EVERY),
-            Effect.repeat({ times: LANDED_THREADS - 1 }),
+          Effect.delay(
+            Effect.sync(() => fixtureHost.landManagerChats(state)),
+            LATE_CHAT_AFTER,
           ),
         );
       }
 
-      if (scenario.landManagerChat) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => landManagerMessage(state)).pipe(
-            Effect.delay(LANDED_CHAT_EVERY),
-            Effect.repeat({ times: LANDED_CHAT_MESSAGES - 1 }),
-          ),
+      if (scenario.landManagerChat)
+        yield* every(
+          () => fixtureHost.landManagerMessage(state),
+          LANDED_CHAT_EVERY,
+          LANDED_CHAT_MESSAGES,
         );
-      }
 
-      if (scenario.landRows) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => landRow(state)).pipe(
-            Effect.delay(LANDED_ROWS_EVERY),
-            Effect.repeat({ times: LANDED_ROWS - 1 }),
-          ),
-        );
-      }
+      if (scenario.landRows)
+        yield* every(() => fixtureHost.landRows(state), LANDED_ROWS_EVERY, LANDED_ROWS);
 
-      if (scenario.flipMarks) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => fixtureHost.flipMarks(state)).pipe(
-            Effect.delay(FLIPPED_MARKS_EVERY),
-            Effect.repeat({ times: FLIPPED_MARKS - 1 }),
-          ),
-        );
-      }
+      if (scenario.flipMarks)
+        yield* every(() => fixtureHost.flipMarks(state), FLIPPED_MARKS_EVERY, FLIPPED_MARKS);
 
       if (scenario.holdTasksRead) {
         yield* Effect.acquireRelease(
@@ -491,7 +468,7 @@ const composedMobile = (options: MobileHostOptions) =>
         services,
       );
 
-      const operator = yield* createOperatorClient({
+      const operator = createOperatorClient({
         report,
         gateway: assembly.gateway,
         acts: assembly.acts,
@@ -500,7 +477,7 @@ const composedMobile = (options: MobileHostOptions) =>
 
       yield* linkNetworkWatch({
         state,
-        online: deviceOnline(device),
+        online: heard(device.onNetworkChanged),
         regained: operator.host.tasksRegained(),
         report,
       });
@@ -595,6 +572,7 @@ export function composeMobile(
           Effect.map(HostOpeningTag, (opening) => ({
             bridge: mobile.bridge,
             count: mobile.count,
+            begin: opening.begin,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
             acts:
@@ -613,9 +591,7 @@ export function composeMobile(
           ? Layer.empty
           : stagedFixture(fixtureHost, mobile.state, fixtureScenario, fixtureInbox);
 
-      const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
-
-      return Layer.provideMerge(opening, Layer.provideMerge(staged, standing));
+      return Layer.provideMerge(staged, standing);
     }),
   );
 

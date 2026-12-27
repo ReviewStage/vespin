@@ -7,6 +7,7 @@ import {
 } from "@repo/features";
 import {
   type AgentBrowserTab,
+  agentBrowserTabOf,
   BROWSER_TABS_PLACE,
   type BrowserTabsPlace,
   type BrowserTabsPlaceKind,
@@ -21,7 +22,6 @@ import {
 } from "@repo/features/analytics";
 import {
   AGENT_BROWSER_TABS_READ,
-  browserTabsOfLiveRows,
   nextBrowserTabLapse,
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
@@ -46,6 +46,7 @@ import {
   type LiveReadAnswer,
   type LiveReadAsked,
   liveRowsInSlices,
+  orderedLiveRows,
 } from "@repo/features/live-read";
 import {
   type LIVE_READ,
@@ -64,7 +65,7 @@ import { pinStampsAfter } from "@repo/features/pin-order";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
-import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
+import { revisionsOf, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
   type SettledPageCursor,
@@ -76,7 +77,7 @@ import {
   TASK_SEARCH_READ,
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
-import { AGENT_PAGES_READ, pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
+import { AGENT_PAGES_READ, pageLineOf, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   assigneeAfterChange,
@@ -128,8 +129,6 @@ import {
   type TasksSetFollowerMachinesParams,
   type TasksSetParentAnswer,
   type TasksSetParentParams,
-  type TasksSetRepositoryAnswer,
-  type TasksSetRepositoryParams,
   type TasksSetStandingParams,
   type TasksStartAnswer,
   type TasksStartRequest,
@@ -218,7 +217,7 @@ import { heldFetch, unfetched } from "./held-fetch.js";
 import {
   type HeldKeeping,
   type HeldKeptStore,
-  keptHeld,
+  keptAsIs,
   keptNested,
   keptWhile,
   NOT_STORED,
@@ -479,7 +478,6 @@ export type TasksClient = Pick<
   | "readCommentFile"
   | "restore"
   | "repositories"
-  | "setRepository"
   | "setStanding"
   | "move"
   | "edit"
@@ -683,14 +681,12 @@ const KEPT_TASK_READS = { PAGES: 40 } as const;
 function keptPages(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<PageOwnerKey, readonly PageLine[]> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "taskPages",
     version: 1,
     entries: KEPT_TASK_READS.PAGES,
     keyOf: (owner: PageOwnerKey) => owner.id,
     schema: Schema.Array(pageLineSchema),
-    keptOf: (pages: readonly PageLine[]) => pages,
-    rowsOf: (pages): readonly PageLine[] => pages,
   });
 }
 
@@ -732,14 +728,12 @@ const KEPT_REPOSITORY_LISTS = 20;
 function keptRepositoryLists(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, GitHubRepositoriesAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "repositoryList",
     version: 1,
     entries: KEPT_REPOSITORY_LISTS,
     keyOf: (workspace: string) => workspace,
     schema: githubRepositoriesAnswerSchema,
-    keptOf: (answer: GitHubRepositoriesAnswer) => answer,
-    rowsOf: (answer): GitHubRepositoriesAnswer => answer,
   });
 }
 
@@ -1145,7 +1139,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (rows) =>
           Effect.sync(() => {
             historiesAnswered.add(taskId);
-            answers.answered(withNewestPage(answers.rows(), revisionsOfLiveRows(rows)));
+            answers.answered(withNewestPage(answers.rows(), revisionsOf(rows)));
           }),
       ).pipe(Effect.ignore);
       historiesAnswered.delete(taskId);
@@ -1189,7 +1183,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     const place = browserTabsPlaceOf(owner);
     const userId = dependencies.accountId();
-    const tell = (rows: Rows, now: number) => answers.answered(browserTabsOfLiveRows(rows, now));
+
+    const tell = (rows: Rows, now: number) =>
+      answers.answered(
+        orderedLiveRows(TASK_BROWSER_TABS_READ.parts.tabs, rows.tabs).map((line) =>
+          agentBrowserTabOf(line, now),
+        ),
+      );
 
     const toldUntilMoved = (rows: Rows) =>
       Effect.gen(function* () {
@@ -1262,7 +1262,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             )
           : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
       rows: (owner.kind === PAGE_OWNER.TASK ? TASK_PAGES_READ : AGENT_PAGES_READ).rows,
-      decode: (rows) => Option.map(decodePages(rows), pagesOfLiveRows),
+      decode: (rows) =>
+        Option.map(decodePages(rows), ({ pages }) =>
+          orderedLiveRows(TASK_PAGES_READ.parts.pages, pages).map(pageLineOf),
+        ),
       publish: (pages, cause) =>
         Effect.sync(() => {
           if (pages !== undefined) return answers.answered(pages);
@@ -2885,17 +2888,15 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     const parent = listedTask(parentTaskId);
 
-    const defaults = taskStartDefaults(request, {
-      parent:
-        parent === undefined
-          ? undefined
-          : {
-              repository: parent.repository,
-              assigneeId: parent.assignee?.userId ?? null,
-              managerAgentId: parent.manager?.agentId ?? null,
-            },
-      child: listedTask(related(TASK_CREATE_RELATION_KIND.PARENT_OF).at(0)),
-    });
+    const defaults = taskStartDefaults(
+      request,
+      parent === undefined
+        ? undefined
+        : {
+            assigneeId: parent.assignee?.userId ?? null,
+            managerAgentId: parent.manager?.agentId ?? null,
+          },
+    );
 
     const { status, assigneeId } = defaults;
     const managerAgentId = defaults.managerAgentId ?? defaults.inheritedManagerAgentId;
@@ -2905,7 +2906,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       id: request.id,
       workspaceId,
       name: defaults.name,
-      repository: defaults.repository,
+      repository: null,
       ownerId,
       ownerName: listedName(ownerId) ?? null,
       assigneeId,
@@ -3335,16 +3336,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         : Effect.succeed({ refused: declared.refused(TASK_CALL_FAILURE.UNANSWERED) }),
   });
 
-  const repositorySet = taskChanged({
-    keys: ({ taskId }: TasksSetRepositoryParams) => [taskId],
-    drawn:
-      ({ repository }) =>
-      () => ({ repository }),
-    call: ({ taskId, repository }) => client.setRepository(taskId, repository),
-    answered: (task): TasksSetRepositoryAnswer => ({ repository: task.repository }),
-    refused: (failure): TasksSetRepositoryAnswer => ({ failure }),
-  });
-
   const moved = taskChanged({
     keys: ({ taskId, workspaceId, from }: TasksMoveParams & MoveRead) => {
       const listed = view.tasks.find((row) => row.id === taskId);
@@ -3722,11 +3713,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         return end ?? (yield* settledRunRead(workspaceId, userId, collections));
       }),
-    TASKS_PERSON_PAGE: ({ workspaceId, personId }) =>
-      Effect.map(
-        readPersonPage(workspaceId, personId),
-        (read) => read ?? { failure: TASK_CALL_FAILURE.UNANSWERED },
-      ),
     TASKS_REVISIONS: ({ taskId, before }) =>
       Effect.gen(function* () {
         if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
@@ -3832,7 +3818,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       read: (read) =>
         Effect.sync(() => ({ ...read, ownerId: dependencies.accountId(), at: kernel.now() })),
     }),
-    TASKS_SET_REPOSITORY: declaredWrite(dependencies.pool, repositorySet),
     TASKS_MOVE: declaredWrite(dependencies.pool, moved, {
       read: (read) =>
         Effect.sync(() => ({

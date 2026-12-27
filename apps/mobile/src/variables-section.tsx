@@ -1,20 +1,21 @@
 import {
   CLOUD_ENVIRONMENT_HEAD,
-  SECRET_VARIABLE_WORDS,
   setByVespinNote,
+  VARIABLE_KIND,
+  VARIABLE_KIND_LABEL,
   VARIABLE_WORDS,
-  variableAddProblem,
   variableChanger,
   variableChangeWord,
   variableDeleteTitle,
+  variableKind,
 } from "@repo/features/cloud-environment-words";
+import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { agoText } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import type { AppWorkspaceVariable } from "@repo/host/app-state";
 import {
   ActionRow,
-  askForWords,
   ConfirmAsk,
   GLYPH,
   ListSection,
@@ -22,8 +23,8 @@ import {
   NoteRow,
   ReadFailedSection,
   useMinute,
-  WORDS_KIND,
 } from "@repo/ui-native";
+import { Stack } from "expo-router";
 import { type ReactNode, useState } from "react";
 
 function changerWords(
@@ -88,17 +89,30 @@ export function ReadSection<Answer>({
   );
 }
 
+export type VariablesRead = SectionRead<{ readonly variables: readonly AppWorkspaceVariable[] }>;
+
+export interface VariableWrites {
+  readonly save: (variable: {
+    readonly name: string;
+    readonly value: string;
+    readonly secret: boolean;
+  }) => void;
+  readonly remove: (name: string) => void;
+}
+
 interface VariablesSource {
   readonly standalone?: boolean;
-  readonly read: SectionRead<{ readonly variables: readonly AppWorkspaceVariable[] }>;
+  readonly read: VariablesRead;
   readonly readerId: string | undefined;
   readonly adds: boolean;
   readonly manages: boolean;
-  readonly onAdd: (name: string) => void;
+  readonly onOpen: (name?: string) => void;
   readonly onDelete: (name: string) => void;
 }
 
 interface VariablesSection {
+  readonly search: ReactNode;
+  readonly searching: boolean;
   readonly section: ReactNode;
   readonly ask: ReactNode;
 }
@@ -109,49 +123,45 @@ export function useVariablesSection({
   readerId,
   adds,
   manages,
-  onAdd,
+  onOpen,
   onDelete,
 }: VariablesSource): VariablesSection {
   const now = useMinute();
   const saved = read.data?.variables;
   const [deleting, setDeleting] = useState<WorkspaceVariable | undefined>(undefined);
-  const [addRefusal, setAddRefusal] = useState<string | undefined>(undefined);
+  const [query, setQuery] = useState("");
+  const found = searchTokens(query);
+  const searching = found.length > 0;
+  const add = adds && saved !== undefined ? () => onOpen() : undefined;
 
-  const addVariable = (saved: readonly WorkspaceVariable[]) =>
-    askForWords({
-      title: VARIABLE_WORDS.ADD,
-      kind: WORDS_KIND.NAME,
-      acts: [
-        {
-          label: VARIABLE_WORDS.NEXT,
-          onWords: (name) => {
-            const problem = variableAddProblem(name, saved);
-            setAddRefusal(problem);
-
-            if (problem !== undefined) return;
-            onAdd(name);
-          },
-        },
-      ],
-    });
-
-  const add = adds && saved !== undefined ? () => addVariable(saved) : undefined;
+  const listed = (variables: readonly AppWorkspaceVariable[]) =>
+    variables.filter((variable) => matchesTokens([variable.name], found));
 
   return {
+    searching,
+    search: (
+      <Stack.Screen>
+        <Stack.SearchBar
+          placeholder={VARIABLE_WORDS.SEARCH}
+          autoCapitalize="none"
+          onChangeText={(event) => setQuery(event.nativeEvent.text)}
+          onCancelButtonPress={() => setQuery("")}
+        />
+      </Stack.Screen>
+    ),
     section: (
       <ReadSection
         title={CLOUD_ENVIRONMENT_HEAD.VARIABLES}
         read={read}
         reading={loadingWords("the variables")}
         failed={VARIABLE_WORDS.READ_FAILED}
-        footer={({ variables }) => {
-          const lines = [
-            addRefusal,
-            variables.length === 0 ? VARIABLE_WORDS.NONE : undefined,
-          ].filter((words) => words !== undefined);
-
-          return lines.length === 0 ? undefined : lines.join("\n");
-        }}
+        footer={({ variables }) =>
+          variables.length === 0
+            ? VARIABLE_WORDS.NONE
+            : listed(variables).length === 0
+              ? VARIABLE_WORDS.NO_MATCH
+              : undefined
+        }
         add={
           !standalone && add !== undefined
             ? {
@@ -162,19 +172,18 @@ export function useVariablesSection({
         }
         rows={({ variables }) => (
           <>
-            {variables.map((variable) => {
-              const config = variable.secret === false;
-              const kind = config ? "Config" : SECRET_VARIABLE_WORDS.LABEL;
-              const line = variableLine(variable, readerId, now);
+            {listed(variables).map((variable) => {
+              const kind = variableKind(variable);
 
               return (
                 <NoteRow
                   key={variable.name}
-                  symbol={standalone ? (config ? GLYPH.OPTIONS : GLYPH.PRIVATE) : undefined}
-                  code={standalone}
+                  symbol={kind === VARIABLE_KIND.CONFIG ? GLYPH.OPTIONS : GLYPH.PRIVATE}
+                  code
                   words={variable.name}
                   detail={setByVespinNote(variable.name)}
-                  line={standalone ? `${kind} · ${line}` : line}
+                  line={`${VARIABLE_KIND_LABEL[kind]} · ${variableLine(variable, readerId, now)}`}
+                  onPress={() => onOpen(variable.name)}
                   remove={
                     manages
                       ? { label: VARIABLE_WORDS.DELETE, onPress: () => setDeleting(variable) }

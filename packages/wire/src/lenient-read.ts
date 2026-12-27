@@ -1,5 +1,6 @@
 import {
   Array as Arr,
+  Effect,
   Match,
   Option,
   Predicate,
@@ -21,9 +22,9 @@ type ReadMark =
 
 const ITEM_KIND_MARK = "vespin/itemKind";
 
-export type ReadSetPath = string;
+type ReadSetPath = string;
 
-function readMark(ast: SchemaAST.AST): ReadMark | undefined {
+export function readMark(ast: SchemaAST.AST): ReadMark | undefined {
   const mark = ast.annotations?.[READ_MARK];
 
   if (!Predicate.isObject(mark) || !Predicate.hasProperty(mark, "tolerant")) return undefined;
@@ -297,3 +298,7 @@ export function strictReadSets(schema: Schema.Top): ReadonlyArray<ReadSetPath> {
 }
 
 export const STRICT_READ_ANNOTATION = { [READ_MARK]: { tolerant: false } satisfies ReadMark };
+
+export function nullWhereAbsent<Item extends Schema.Top>(schema: Schema.NullOr<Item>) {
+  return schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)));
+}

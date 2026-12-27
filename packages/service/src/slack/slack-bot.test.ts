@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
   parseKeyRing,
@@ -28,8 +29,10 @@ import {
   Result,
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { afterEach, expect, vi } from "vitest";
+import { expect } from "vitest";
+import { HostedEnvironment } from "../environment.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SlackApp, slackAppService } from "./slack-app.js";
@@ -41,7 +44,13 @@ import {
   slackBotFromEnvironment,
   slackBotOver,
 } from "./slack-bot.js";
-import { connectedSlackBot, disconnectSlackBot, readSlackBot } from "./slack-bot-operations.js";
+import {
+  connectedSlackBot,
+  disconnectSlackBot,
+  listWorkspaceSlackChannels,
+  readSlackBot,
+  setSlackNotifications,
+} from "./slack-bot-operations.js";
 
 const KNOWN_EMAIL = "known@app.test";
 const POSTED = { channel: "D0001", ts: "1700000000.000100" };
@@ -99,7 +108,13 @@ const openConnectedWorkspace = (userId: string) =>
       slug: `workspace-${id}`,
       createdAt: yield* DateTime.nowAsDate,
     });
-    yield* linkSlackInstallation({ organizationId: id, teamId: "T0001", teamName: "Team", userId });
+    yield* linkSlackInstallation({
+      organizationId: id,
+      teamId: "T0001",
+      teamName: "Team",
+      teamUrl: "https://team.slack.com/",
+      userId,
+    });
 
     return id;
   });
@@ -123,6 +138,10 @@ const recordingSlack = (bearers: (string | undefined)[], bodies: URLSearchParams
           ),
         ),
         integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+        Layer.succeed(HostedEnvironment, {
+          ...noHostedEnvironment,
+          deploymentOrigin: "https://app.test",
+        }),
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({ [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: RING_VARIABLE }),
         ),
@@ -143,13 +162,9 @@ const saveWorkspaceBot = (organizationId: string, token: string, scopes: readonl
     isEnterpriseInstall: false,
   });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(getTestDB())("the Slack bot", (it) => {
   it.effect(
-    "sends a Manager's message on its own app's token, under that app's name with the Manager's face",
+    "sends a Manager's message only on its own app's token, under that app's name with the Manager's face, and not at all before that app is installed, while the shared bot names no face",
     () => {
       const bearers: (string | undefined)[] = [];
       const bodies: URLSearchParams[] = [];
@@ -158,26 +173,23 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         const owner = yield* openAccount(`${randomUUID()}@app.test`);
         const workspace = yield* openConnectedWorkspace(owner);
         yield* joinWorkspace(workspace, owner);
-        yield* saveWorkspaceBot(workspace, "xoxb-shared", ["chat:write", "chat:write.customize"]);
-        vi.stubEnv("APP_DEPLOYMENT_ORIGIN", "https://app.test");
+        yield* saveWorkspaceBot(workspace, "xoxb-shared", ["chat:write"]);
         const opened = yield* openManagerAgent(owner, workspace);
         const manager = { ...opened, face: { character: "cat", color: "blue" } as const };
         const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING_VARIABLE)));
         const app = { organizationId: workspace, agentId: manager.id, appId: "A0MANAGER" };
 
-        yield* createSlackManagerApp(ring, {
+        yield* createSlackManagerApp(ring, yield* memberDb(owner), {
           ...app,
           teamId: "T0001",
           clientId: "1.2",
           clientSecret: Redacted.make("client-secret-fixture"),
           signingSecret: Redacted.make("signing-secret-fixture"),
-          createdByUserId: owner,
         });
 
-        const sender = { name: "Someone else", iconUrl: "https://app.test/face.png" };
-        const { forAgent } = yield* SlackBot;
-        const shared = yield* forAgent(manager);
-        yield* shared.reply("C0001", "1.0", { ...CONTENT, sender });
+        const { forAgent, forWorkspace } = yield* SlackBot;
+        const unconnected = yield* forAgent(manager);
+        assert.deepEqual(yield* unconnected.reply("C0001", "1.0", CONTENT), Option.none());
 
         yield* installSlackManagerApp(ring, {
           ...app,
@@ -188,14 +200,24 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         });
 
         const own = yield* forAgent(manager);
-        yield* own.reply("C0001", "1.0", { ...CONTENT, sender });
+        yield* own.reply("C0001", "1.0", CONTENT);
 
-        assert.deepEqual(bearers, ["Bearer xoxb-shared", "Bearer xoxb-manager"]);
+        const hidden = yield* forAgent({ ...manager, isPrivate: true });
+        yield* hidden.reply("C0001", "1.0", CONTENT);
+
+        const shared = yield* forWorkspace(workspace);
+        yield* shared.reply("C0001", "1.0", CONTENT);
+
+        assert.deepEqual(bearers, [
+          "Bearer xoxb-manager",
+          "Bearer xoxb-manager",
+          "Bearer xoxb-shared",
+        ]);
         assert.deepEqual(
-          bodies.map((body) => [body.get("username"), body.get("icon_url")]),
+          [bodies[0], bodies[2]].map((body) => [body?.get("username"), body?.get("icon_url")]),
           [
-            ["Someone else", "https://app.test/face.png"],
             [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=4"],
+            [null, null],
           ],
         );
       }).pipe(Effect.provide(recordingSlack(bearers, bodies)));
@@ -220,6 +242,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           Layer.mergeAll(
             Layer.succeed(HttpClient.HttpClient, slack),
             integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+            Layer.succeed(HostedEnvironment, noHostedEnvironment),
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
                 [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: RING_VARIABLE,
@@ -268,100 +291,114 @@ it.layer(getTestDB())("the Slack bot", (it) => {
   it.effect.each([
     { answer: "Slack's answer", shareLost: false },
     { answer: "a lost answer to the share", shareLost: true },
-  ])(
-    "sends a message's files in that one message, under its sender's name, on $answer",
-    ({ shareLost }) => {
-      const messages: Readonly<Record<string, string>>[] = [];
-      const sharedTs = "1700000000.000200";
+  ])("sends a message's files in that one message, on $answer", ({ shareLost }) => {
+    const messages: Readonly<Record<string, string>>[] = [];
+    const sharedTs = "1700000000.000200";
 
-      const slack: SlackWebApi = (method, args) => {
-        switch (method) {
-          case "files.getUploadURLExternal":
-            return Effect.succeed({
-              ok: true,
-              upload_url: "https://files.slack.test/upload",
-              file_id: "F0001",
-            });
-          case "files.info":
-            return Effect.succeed({
-              ok: true,
-              file: { shares: { public: { C0001: [{ ts: sharedTs }] } } },
-            });
-          case "files.completeUploadExternal":
-            messages.push(args);
+    const slack: SlackWebApi = (method, args) => {
+      switch (method) {
+        case "files.getUploadURLExternal":
+          return Effect.succeed({
+            ok: true,
+            upload_url: "https://files.slack.test/upload",
+            file_id: "F0001",
+          });
+        case "files.info":
+          return Effect.succeed({
+            ok: true,
+            file: { shares: { public: { C0001: [{ ts: sharedTs }] } } },
+          });
+        case "files.completeUploadExternal":
+          messages.push(args);
 
-            return shareLost
-              ? Effect.fail(new SlackBotFailure({ method }))
-              : Effect.succeed({ ok: true, files: [{ id: "F0001" }] });
-          case "chat.postMessage":
-            messages.push(args);
+          return shareLost
+            ? Effect.fail(new SlackBotFailure({ method }))
+            : Effect.succeed({ ok: true, files: [{ id: "F0001" }] });
+        case "chat.postMessage":
+          messages.push(args);
 
-            return Effect.succeed({ ok: true, channel: "C0001", ts: POSTED.ts });
-          default:
-            return Effect.succeed({ ok: true });
-        }
-      };
-
-      const transfer = slackFileTransferFake();
-
-      return Effect.gen(function* () {
-        const bot = yield* slackBotOver(slack, transfer).forWorkspace(randomUUID());
-
-        const sent = yield* bot.reply("C0001", "1.0", {
-          ...CONTENT,
-          sender: { name: "Bug Fixer", iconUrl: "https://app.test/face.png" },
-          files: [{ name: "shot.png", bytes: new Uint8Array([1, 2, 3]) }],
-        });
-
-        assert.deepEqual(sent, Option.some({ channel: "C0001", ts: sharedTs }));
-        assert.deepEqual(
-          messages.map((message) => ({
-            words: message.initial_comment ?? message.text,
-            files: message.files,
-            username: message.username,
-            thread: message.thread_ts,
-          })),
-          [
-            {
-              words: CONTENT.text,
-              files: JSON.stringify([{ id: "F0001", title: "shot.png" }]),
-              username: "Bug Fixer",
-              thread: "1.0",
-            },
-          ],
-        );
-      });
-    },
-  );
-
-  it.effect("disconnects the bot for an owner alone, never a member or a stranger", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount(`${randomUUID()}@app.test`);
-      const teammate = yield* openAccount(`${randomUUID()}@app.test`);
-      const stranger = yield* openAccount(`${randomUUID()}@app.test`);
-      const workspace = yield* openWorkspace(owner);
-      yield* joinWorkspace(workspace, teammate);
-      yield* linkSlackInstallation({
-        organizationId: workspace,
-        teamId: "T0001",
-        teamName: "Team",
-        userId: owner,
-      });
-      const before = yield* readSlackBot(owner, workspace);
-
-      for (const [userId, error] of [
-        [teammate, HOSTED_API_ERROR.NOT_PERMITTED],
-        [stranger, HOSTED_API_ERROR.NOT_FOUND],
-      ] as const) {
-        assert.deepEqual(yield* Effect.flip(disconnectSlackBot(userId, workspace)), { error });
+          return Effect.succeed({ ok: true, channel: "C0001", ts: POSTED.ts });
+        default:
+          return Effect.succeed({ ok: true });
       }
+    };
 
-      assert.deepEqual(yield* readSlackBot(owner, workspace), before);
-    }).pipe(
-      Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
-      Effect.provideService(SlackApp, slackAppService(undefined, [])),
-      Effect.provide(NO_GITHUB),
-    ),
+    const transfer = slackFileTransferFake();
+
+    return Effect.gen(function* () {
+      const bot = yield* slackBotOver(slack, transfer).forWorkspace(randomUUID());
+
+      const sent = yield* bot.reply("C0001", "1.0", {
+        ...CONTENT,
+        files: [{ name: "shot.png", bytes: new Uint8Array([1, 2, 3]) }],
+      });
+
+      assert.deepEqual(sent, Option.some({ channel: "C0001", ts: sharedTs }));
+      assert.deepEqual(
+        messages.map((message) => ({
+          words: message.initial_comment ?? message.text,
+          files: message.files,
+          thread: message.thread_ts,
+        })),
+        [
+          {
+            words: CONTENT.text,
+            files: JSON.stringify([{ id: "F0001", title: "shot.png" }]),
+            thread: "1.0",
+          },
+        ],
+      );
+    });
+  });
+
+  it.effect(
+    "disconnects the bot for an owner alone, never a member or a stranger, who reaches nothing of it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount(`${randomUUID()}@app.test`);
+        const teammate = yield* openAccount(`${randomUUID()}@app.test`);
+        const stranger = yield* openAccount(`${randomUUID()}@app.test`);
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+        yield* linkSlackInstallation({
+          organizationId: workspace,
+          teamId: "T0001",
+          teamName: "Team",
+          teamUrl: "https://team.slack.com/",
+          userId: owner,
+        });
+        const before = yield* readSlackBot(yield* memberDb(owner), workspace);
+
+        for (const [userId, error] of [
+          [teammate, HOSTED_API_ERROR.NOT_PERMITTED],
+          [stranger, HOSTED_API_ERROR.NOT_FOUND],
+        ] as const) {
+          assert.deepEqual(
+            yield* Effect.flip(disconnectSlackBot(yield* memberDb(userId), workspace)),
+            { error },
+          );
+        }
+
+        const outside = yield* memberDb(stranger);
+
+        const asked = yield* Effect.all([
+          Effect.flip(readSlackBot(outside, workspace)),
+          Effect.flip(listWorkspaceSlackChannels(outside, workspace)),
+          Effect.flip(connectedSlackBot(outside, workspace)),
+          Effect.flip(setSlackNotifications(outside, workspace, false)),
+        ]);
+
+        assert.deepEqual(
+          asked,
+          asked.map(() => ({ error: HOSTED_API_ERROR.NOT_FOUND })),
+        );
+
+        assert.deepEqual(yield* readSlackBot(yield* memberDb(owner), workspace), before);
+      }).pipe(
+        Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
+        Effect.provideService(SlackApp, slackAppService(undefined, [])),
+        Effect.provide(NO_GITHUB),
+      ),
   );
 
   it.effect("answers an owner an empty channel list, and the connected bot as it stands", () =>
@@ -372,13 +409,14 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         organizationId: workspace,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
-      const before = yield* readSlackBot(owner, workspace);
+      const before = yield* readSlackBot(yield* memberDb(owner), workspace);
 
       assert.deepEqual(before.channels, []);
-      assert.deepEqual(yield* connectedSlackBot(owner, workspace), before);
-      assert.deepEqual(yield* readSlackBot(owner, workspace), before);
+      assert.deepEqual(yield* connectedSlackBot(yield* memberDb(owner), workspace), before);
+      assert.deepEqual(yield* readSlackBot(yield* memberDb(owner), workspace), before);
     }).pipe(
       Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
       Effect.provideService(SlackApp, slackAppService(undefined, [])),

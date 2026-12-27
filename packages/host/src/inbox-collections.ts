@@ -1,4 +1,6 @@
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { type InboxRow, inboxRowDrawn, inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_STATUS, type InboxItem, inboxItemSchema } from "@repo/features/inbox-wire";
 import type { Refused, RowKind, Written } from "@repo/sync";
 import { readByField } from "@repo/sync";
@@ -311,4 +313,24 @@ export function accountWideReads(): AccountWideReads {
         );
       }),
   };
+}
+
+export function itemsByHolder<Row extends Pick<PlacedInboxItem, "agentId" | "taskId">>(
+  rows: Iterable<Row>,
+  itemFrom: (row: Row) => InboxItem,
+) {
+  const plans = new Map<string, InboxItem[]>();
+  const agents = new Map<string, InboxItem[]>();
+
+  for (const row of rows) {
+    const [lists, holder] = row.taskId === null ? [agents, row.agentId] : [plans, row.taskId];
+    const list = lists.get(holder) ?? [];
+    list.push(itemFrom(row));
+    lists.set(holder, list);
+  }
+
+  const ordered = (lists: ReadonlyMap<string, readonly InboxItem[]>) =>
+    Object.fromEntries([...lists].map(([holder, items]) => [holder, inboxInOrder(items)]));
+
+  return { [INBOX_SCOPE_KIND.TASK]: ordered(plans), agents: ordered(agents) };
 }

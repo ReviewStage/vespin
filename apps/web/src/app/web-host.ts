@@ -47,20 +47,24 @@ import {
   hostKernelLayer,
   hostStandingLayer,
   IdSource,
-  LocalStoreBackend,
   PlatformEventCapture,
   RunMode,
   reporterLayer,
   ServiceOrigin,
   SettingsChangedElsewhere,
-  ShutdownSignal,
   StateRoot,
   TerminalSocket,
 } from "@repo/host/effect";
 import type { FixtureStage } from "@repo/host/fixture-stage";
 import { effectServiceLayer } from "@repo/host/service-layer";
-import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { highlightSnippet } from "@repo/host/task-code";
+import {
+  FILES_KEY,
+  localStorageFileSystem,
+  memoryStorage,
+  tabStorage,
+  webStoreLayer,
+} from "@repo/host/web-store";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import { inviteFromDemo } from "@repo/panel/demo-invite";
 import { isDemoRun } from "@repo/panel/demo-run";
@@ -81,17 +85,9 @@ import {
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { type ConnectTabs, connectTabs, tabBrowser } from "./connect-tab";
-import {
-  FILES_KEY,
-  localStorageFileSystem,
-  memoryStorage,
-  tabStorage,
-} from "./local-storage-file-system";
 import { type PageLeave, tabLeave } from "./page-leave";
 import { failedChunkAnswer, PART_DID_NOT_LOAD, PRELOAD_ERROR, staleBuildTab } from "./stale-build";
 import type { WebFixture } from "./web-fixture";
-import { usableOpfsDisk } from "./web-kept-collections";
-import { storeFreeFor, webLocalStore } from "./web-local-store";
 import {
   askTabNotifications,
   linkTabNotices,
@@ -221,32 +217,6 @@ function tabOnline(): Stream.Stream<boolean> {
 
 const appVersion = webDeploymentCommit();
 
-function localStoreLayer(storage: Storage): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> {
-  if (typeof indexedDB === "undefined") return Layer.empty;
-  const locks = "locks" in navigator ? navigator.locks : undefined;
-
-  const disk = usableOpfsDisk(
-    "storage" in navigator ? navigator.storage : undefined,
-    storage,
-    (accountId) => storeFreeFor(locks, accountId),
-  );
-
-  return Layer.effect(
-    LocalStoreBackend,
-    Effect.map(
-      Effect.promise(() => disk),
-      (usable) =>
-        webLocalStore({
-          databases: indexedDB,
-          keyRange: IDBKeyRange,
-          locks,
-          kept: DEVICE_KEPT_KINDS,
-          disk: usable,
-        }),
-    ),
-  );
-}
-
 function settleAfterFrame(drawn: Deferred.Deferred<void>): () => void {
   return () => {
     requestAnimationFrame(() => {
@@ -276,11 +246,10 @@ function seamLayers(
     Layer.succeed(IdSource, { create: () => crypto.randomUUID() }),
     Layer.succeed(ExternalOpener, { open: async (url, _landing, press) => tabs.open(url, press) }),
     reporterLayer(report),
-    Layer.succeed(ShutdownSignal, { notify: undefined }),
     Layer.succeed(ServiceOrigin, location.origin),
     Layer.succeed(TerminalSocket, openTerminalSocketFromPage),
     Layer.succeed(SettingsChangedElsewhere, filesChangedElsewhere(storage)),
-    fixture === undefined ? localStoreLayer(storage) : Layer.empty,
+    fixture === undefined ? webStoreLayer(storage) : Layer.empty,
   );
 }
 
@@ -456,7 +425,7 @@ const composedWeb = (
 
       yield* Effect.acquireRelease(Effect.sync(tabs.listen), (stop) => Effect.sync(stop));
 
-      const operator = yield* createOperatorClient({
+      const operator = createOperatorClient({
         report,
         gateway: assembly.gateway,
         acts: assembly.acts,

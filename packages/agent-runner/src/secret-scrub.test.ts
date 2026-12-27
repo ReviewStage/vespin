@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redactedJson, redactedText } from "./secret-scrub.js";
+import { redactedText } from "./secret-scrub.js";
 
 const run = (length: number) => "aB3dE5gH".repeat(Math.ceil(length / 8)).slice(0, length);
 
@@ -70,23 +70,6 @@ describe("credentials no launch named", () => {
     const text = `${pem("PRIVATE KEY").split("-----END")[0]}${"a\n".repeat(5_000_000)}`;
 
     expect(redactedText(text, []) === text).toBe(true);
-  });
-
-  it("redacts them through JSON's nested values and keys", () => {
-    expect(
-      redactedJson(
-        {
-          type: "tool_result",
-          content: [{ text: `token ${GITHUB_TOKEN} works` }, 7, null, true],
-          env: { [AWS_KEY_ID]: "named-value-1" },
-        },
-        ["named-value-1"],
-      ),
-    ).toEqual({
-      type: "tool_result",
-      content: [{ text: "token [redacted] works" }, 7, null, true],
-      env: { "[redacted]": "[redacted]" },
-    });
   });
 });
 

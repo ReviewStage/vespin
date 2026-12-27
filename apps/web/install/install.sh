@@ -278,8 +278,8 @@ install_release() {
 }
 
 remove_other_releases() {
-  for release in "$RELEASES/versions"/*; do
-    [ -e "$release" ] && [ "$release" != "$RELEASES/versions/$VERSION" ] || continue
+  for release in "$1/versions"/*; do
+    [ -e "$release" ] && [ "$release" != "$1/versions/$2" ] || continue
     rm -rf "$release"
   done
 }
@@ -423,13 +423,6 @@ install_cli_release() {
   ok "Installed Vespin CLI $CLI_VERSION to $target"
 }
 
-remove_other_cli_releases() {
-  for release in "$CLI_RELEASES/versions"/*; do
-    [ -e "$release" ] && [ "$release" != "$CLI_RELEASES/versions/$CLI_VERSION" ] || continue
-    rm -rf "$release"
-  done
-}
-
 main_cli() {
   [ "$#" -eq 0 ] || fail "Unknown option: $1"
   PRODUCT="Vespin CLI"
@@ -457,7 +450,7 @@ main_cli() {
     ok "Downloaded and checked $tarball (sha256 matches)"
     install_cli_release "$work/$tarball"
   fi
-  remove_other_cli_releases
+  remove_other_releases "$CLI_RELEASES" "$CLI_VERSION"
 
   case ":${PATH:-}:" in
     *":$(dirname "$CLI_LINK"):"*) printf '\nRun vespin login to sign in.\n' ;;
@@ -534,7 +527,7 @@ main() {
   else
     restart_unit
   fi
-  remove_other_releases
+  remove_other_releases "$RELEASES" "$VERSION"
   wait_for_setup
 
   printf '\n'

@@ -1,6 +1,7 @@
 import { SHARED_FILES_DIRECTORY } from "@repo/agent-runner/pins";
-import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import { type Agent, agentBriefOf } from "@repo/database/models/agent-store";
+import type { Harness } from "@repo/agent-runner/protocol";
+import { type AgentRepositoryEntry, besideOwn } from "@repo/database/models/agent-repositories";
+import { type Agent, agentBriefOf, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import { AGENT_TOOL, TOOL_GATEWAY } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
@@ -10,7 +11,9 @@ import {
   MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
+import { deviceAgentRepositoryPath } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
@@ -30,6 +33,13 @@ import {
 import { agentRunsOnOf } from "../agent-tools.js";
 import { senderLabel } from "../attached-files.js";
 import { runsInCloudSandbox, runsInSandbox } from "../machine/in-sandbox.js";
+import {
+  agentCwdOf,
+  copyFailedMarkOf,
+  ownFolderOf,
+  repositoryFolderOf,
+  workspaceRootOf,
+} from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { offers } from "../tool-catalog/catalog.js";
 import { type AgentStanding, TOOL_GATE } from "../tool-catalog/gates.js";
@@ -66,7 +76,7 @@ function replyLine(standing: AgentStanding): string {
     return "The developer reads your last message before you stop as your reply, so put everything essential in it.";
   }
 
-  return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there; a member who writes to you here reads your last message before you stop as your reply.`;
+  return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there, once you finish or are blocked, never to acknowledge or to say you are waiting; a member who writes to you here reads your last message before you stop as your reply.`;
 }
 
 function connectedLines(connections: readonly string[]): readonly string[] {
@@ -87,7 +97,7 @@ function unconnectedLines(
   const names = andList(unconnected.map((provider) => INTEGRATION_NAME[provider]));
   const said = `The developer hasn't connected these integrations, so you have no tools for them: ${names}.`;
 
-  if (offers(standing, AGENT_TOOL.SETTINGS)) {
+  if (standing.open.has(TOOL_GATE.MANAGER) && offers(standing, AGENT_TOOL.SETTINGS)) {
     return [
       `${said} Only when one blocks what the developer asked for, or they ask to connect it, offer its Connect card with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "<provider>" })\`, such as \`key: "${first}"\`, and offer at most one a turn unless they asked to connect several. Where one would only help, or they asked you to report missing access or to work with what you have, name it in your reply instead. Never apologize or hand the developer manual steps.`,
     ];
@@ -108,16 +118,18 @@ function asksInChat(standing: AgentStanding): boolean {
   return standing.open.has(TOOL_GATE.MANAGER);
 }
 
-export interface CoderMachine {
+interface CoderMachine {
   readonly local: boolean;
   readonly copiesCheckout?: boolean;
+  readonly cwd: string;
   readonly checkoutPath: string;
   readonly sharedFiles: string;
 }
 
 const SANDBOX_MACHINE: CoderMachine = {
   local: false,
-  checkoutPath: CODER.CHECKOUT_PATH,
+  cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+  checkoutPath: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
   sharedFiles: SHARED_FILES_DIRECTORY,
 };
 
@@ -138,17 +150,104 @@ function machineLines(machine: CoderMachine, repository: boolean): string[] {
   ];
 }
 
+const WORKSPACE_REPOSITORIES_LINE = `Your workspace's repositories are on your machine at \`${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`;
+
+function macRepositoriesLine(folder: string): string {
+  return `Your workspace's repositories are at \`${folder}/<owner>/<name>\`, both in lowercase, each a git worktree like your checkout. Any not there yet are being made in the background, each landing whole. One that never lands could not be made, most often because this machine's own GitHub sign-in does not reach it: say that, never that the workspace has no repositories.`;
+}
+
+interface PlacedRepository {
+  readonly repository: string;
+  readonly folder: string;
+  readonly baseBranch: string | null;
+}
+
+const READS_GUIDE =
+  "read its `AGENTS.md` or `CLAUDE.md` before you work in it, since neither is loaded for you";
+
+const NAMED_BRANCH =
+  "the branch named for that repository above, or its default branch where none is named";
+
+const namesBranch = (repositories: readonly PlacedRepository[]) =>
+  repositories.some((each) => each.baseBranch !== null);
+
+function acrossLines(
+  machine: CoderMachine,
+  root: string | null,
+  repositories: readonly PlacedRepository[],
+  shell: string,
+): readonly string[] {
+  const { cwd } = machine;
+  const from = namesBranch(repositories) ? NAMED_BRANCH : "that repository's default branch";
+  const cuts = `Cut your branch from ${from}, and open your pull request against it.`;
+
+  if (root === null) {
+    return [
+      `Your folder is \`${cwd}\`; ${shell} starts there. It holds none of your workspace's repositories: clone each one you work in there, on this machine's own GitHub sign-in. ${cuts}`,
+    ];
+  }
+
+  const named = repositories.map(
+    (each) =>
+      `\`${each.repository}\` at \`${each.folder}\`${each.baseBranch === null ? "" : ` on \`${each.baseBranch}\``}`,
+  );
+
+  return [
+    ...(named.length === 0
+      ? []
+      : [
+          `You work across every GitHub repository your workspace connects: ${andList(named)}. None is yours above the others: work in whichever the task is about.`,
+        ]),
+    cwd === root
+      ? `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and ${READS_GUIDE}. ${cuts}`
+      : `${shell} starts in \`${cwd}\`. ${cuts}`,
+    machine.local ? macRepositoriesLine(root) : WORKSPACE_REPOSITORIES_LINE,
+  ];
+}
+
+function repositoryLines(
+  machine: CoderMachine,
+  repository: string | null,
+  extras: readonly PlacedRepository[],
+  across: string | null | undefined,
+  branch: string,
+  shell: string,
+): readonly string[] {
+  const { cwd, checkoutPath } = machine;
+
+  if (across !== undefined) return acrossLines(machine, across, extras, shell);
+
+  if (repository === null) {
+    return [`You work in no repository. Your folder is \`${cwd}\`; ${shell} starts there.`];
+  }
+
+  const own = `The GitHub repository \`${repository}\` is checked out at \`${checkoutPath}\`${branch}`;
+
+  const others = extras.map(
+    (each) =>
+      `You also work in the GitHub repository \`${each.repository}\`, at \`${each.folder}\`${each.baseBranch === null ? "" : ` on \`${each.baseBranch}\``}.`,
+  );
+
+  if (cwd === checkoutPath) return [`${own}; ${shell} starts there.`, ...others];
+
+  return [
+    `${own}.`,
+    ...others,
+    `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and ${READS_GUIDE}. In a repository other than \`${repository}\`, cut your branch from the branch named for it above, or its default branch where none is named, and open your pull request against that.`,
+    machine.local ? macRepositoriesLine(cwd) : WORKSPACE_REPOSITORIES_LINE,
+  ];
+}
+
 function checkoutCopyLines(
   machine: CoderMachine,
   repository: string | null,
   startBranch: string | null,
 ): string[] {
   if (machine.copiesCheckout !== true || repository === null) return [];
-  const { WORKSPACE, CHECKOUT_FAILED } = REPOSITORY_SANDBOX_CONTRACT.PATH;
   const branch = startBranch === null ? "" : ` --branch ${shellQuoted(startBranch)}`;
 
   return [
-    `Where \`${machine.checkoutPath}/.git\` is not there yet, your repository is still being cloned onto your machine in the background and lands whole in that folder: write nothing there until it does, and once it lands, read its \`AGENTS.md\` or \`CLAUDE.md\`, which were not there when you started. Where \`${WORKSPACE}/${CHECKOUT_FAILED}\` stands instead, that clone failed, in git's words in that file; then, or where nothing has landed after five minutes, clone it there yourself with \`git clone${branch} https://github.com/${repository}.git ${machine.checkoutPath}\`, since its credential stands at your machine's network and no token goes in the command.`,
+    `Where \`${machine.checkoutPath}/.git\` is not there yet, your repository is still being cloned onto your machine in the background and lands whole in that folder: write nothing there until it does, and once it lands, read its \`AGENTS.md\` or \`CLAUDE.md\`, which were not there when you started. Where \`${copyFailedMarkOf(machine.checkoutPath)}\` stands instead, that clone failed, in git's words in that file; then, or where nothing has landed after five minutes, clone it there yourself with \`git clone${branch} https://github.com/${repository}.git ${machine.checkoutPath}\`, since its credential stands at your machine's network and no token goes in the command.`,
   ];
 }
 
@@ -243,12 +342,18 @@ function publishLines(
   posts: boolean,
   workingStyle: WorkingStyle | undefined,
   branchSlug: string,
+  branchPerRepository: boolean,
 ): string[] {
-  const from = startBranch === null ? "the default branch" : `\`${startBranch}\``;
+  const from = branchPerRepository
+    ? NAMED_BRANCH
+    : startBranch === null
+      ? "the default branch"
+      : `\`${startBranch}\``;
 
-  const base =
-    startBranch === null
-      ? " with `base` naming the default branch, which `gh api repos/{owner}/{repo} --jq .default_branch` answers, and `draft: false`"
+  const base = branchPerRepository
+    ? ` with \`base\` naming ${NAMED_BRANCH}, and \`draft: false\``
+    : startBranch === null
+      ? ` with \`base\` naming the default branch, which \`${memberToken ? "git ls-remote --symref origin HEAD" : "gh api repos/{owner}/{repo} --jq .default_branch"}\` answers, and \`draft: false\``
       : ` with \`base: "${startBranch}"\` and \`draft: false\``;
 
   return [
@@ -258,7 +363,7 @@ function publishLines(
     `Say how you checked your pull request with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`.`,
     `After you push, wait on the checks with \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` rather than a command that watches CI.`,
     memberToken
-      ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
+      ? "You reach this repository on the developer's own GitHub token, which never enters your machine: `git` fetches and pushes as usual, and `gh` does not reach it. Nothing on your pull request reaches you, so ask the developer for its reviews and checks."
       : githubLine(wakesOff),
     ...(workingStyle === undefined ? [] : [CODER_WORKING_STYLE_LINE[workingStyle]]),
   ];
@@ -280,14 +385,17 @@ function namingLines(
   ownTask: OwnTask | undefined,
   workspace: string,
   posts: boolean,
+  across: boolean,
 ): string[] {
   const home = `${LINK_ORIGIN}/${workspace}`;
   const item = posts ? " `/inbox/<item-id>`," : "";
 
+  const fileIn = repository ?? (across ? "<owner>/<name>" : null);
+
   const file =
-    repository === null
+    fileIn === null
       ? ""
-      : ` a file \`[@store.ts](https://github.com/${repository}/blob/HEAD/<path>)\`,`;
+      : ` a file \`[@store.ts](https://github.com/${fileIn}/blob/HEAD/<path>)\`,`;
 
   const pullRequest = `a pull request \`[@#42 Fix the refresh](https://github.com/${repository ?? EXAMPLE_REPOSITORY}/pull/42)\``;
 
@@ -334,28 +442,51 @@ function statusLines(publishes: boolean, untold: QueueUntold): string[] {
   ];
 }
 
-export function coderInstructions(
-  repository: string | null,
-  brief: AgentBrief,
-  ownTask: OwnTask | undefined,
-  own: OwnAgent,
-  standing: AgentStanding,
-  authorship: CommitAuthorship | undefined = undefined,
-  startBranch: string | null = null,
-  memberToken = false,
-  harness: Harness = RUNNER_HARNESS.CLAUDE_CODE,
-  machine: CoderMachine = SANDBOX_MACHINE,
-  workspace: string = EXAMPLE_WORKSPACE,
-  wakesOff: readonly GitHubWake[] = [],
-  workingStyle: WorkingStyle = WORKING_STYLE_DEFAULT,
-): string {
+interface CoderInstructionsInput {
+  readonly repository: string | null;
+  readonly brief: AgentBrief;
+  readonly ownTask: OwnTask | undefined;
+  readonly own: OwnAgent;
+  readonly standing: AgentStanding;
+  readonly authorship?: CommitAuthorship | undefined;
+  readonly startBranch?: string | null;
+  readonly memberToken?: boolean;
+  readonly harness: Harness;
+  readonly machine?: CoderMachine;
+  readonly extras?: readonly PlacedRepository[];
+  readonly across?: string | null | undefined;
+  readonly workspace?: string | undefined;
+  readonly wakesOff?: readonly GitHubWake[] | undefined;
+  readonly workingStyle?: WorkingStyle;
+}
+
+export function coderInstructions(input: CoderInstructionsInput): string {
+  const {
+    repository,
+    brief,
+    ownTask,
+    own,
+    standing,
+    authorship,
+    startBranch = null,
+    memberToken = false,
+    harness,
+    machine = SANDBOX_MACHINE,
+    extras = [],
+    across,
+    workspace = EXAMPLE_WORKSPACE,
+    wakesOff = [],
+    workingStyle = WORKING_STYLE_DEFAULT,
+  } = input;
+
   const describes = ownTask !== undefined && offers(standing, EDIT_DESCRIPTION_TOOL.name);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
-  const publishes = !chats && repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
+  const works = repository !== null || across !== undefined;
+  const publishes = !chats && works && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
   const posts = offers(standing, INBOX_TOOLS.POST.name);
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
-  const shell = harness === RUNNER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
+  const shell = HARNESS_SPEC[harness].shell;
   const at = machine.local ? "at the head of" : "on";
   const branch = startBranch === null ? "" : ` ${at} \`${startBranch}\``;
 
@@ -370,14 +501,12 @@ export function coderInstructions(
       : [
           `You are working inside ${PRODUCT_NAME}, where the developer works through a task with coding agents. Your job is to ${BRIEF_JOB[brief]}.`,
         ]),
-    repository === null
-      ? `You work in no repository. Your folder is \`${machine.checkoutPath}\`; ${shell} starts there.`
-      : `The GitHub repository \`${repository}\` is checked out at \`${machine.checkoutPath}\`${branch}; ${shell} starts there.`,
+    ...repositoryLines(machine, repository, extras, across, branch, shell),
     ownLine(ownTask, own, repository, startBranch, workspace, chats),
-    ...machineLines(machine, repository !== null),
+    ...machineLines(machine, works),
     ...checkoutCopyLines(machine, repository, startBranch),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
-    ...(privateSide ? privateLines(repository !== null) : []),
+    ...(privateSide ? privateLines(works) : []),
     ...(publishes
       ? publishLines(
           authorship,
@@ -387,6 +516,7 @@ export function coderInstructions(
           posts && !chats,
           chats ? undefined : workingStyle,
           privateSide ? `update-${own.id.slice(0, 8)}` : "<slug>",
+          across !== undefined && namesBranch(extras),
         )
       : []),
     ...(showsPages
@@ -422,7 +552,7 @@ export function coderInstructions(
           closed: !memberToken && wakesOff.includes(GITHUB_WAKE.CLOSED),
           dequeued: !memberToken && wakesOff.includes(GITHUB_WAKE.DEQUEUED),
         })),
-    ...namingLines(repository, ownTask, workspace, posts || asks),
+    ...namingLines(repository, ownTask, workspace, posts || asks, across !== undefined),
   ];
 
   return lines.join("\n");
@@ -433,6 +563,7 @@ export interface ManagerPlace {
   readonly role?: ManagerRole | null | undefined;
   readonly instructions?: string | null | undefined;
   readonly inSandbox?: boolean | undefined;
+  readonly privateSide?: boolean | undefined;
   readonly roster?: readonly RosterManager[] | undefined;
 }
 
@@ -446,11 +577,8 @@ function managerInstructionsBlock(instructions: string | null | undefined): read
 
 function managerRepositoryLines(place: ManagerPlace): readonly string[] {
   if (place.inSandbox !== true) return [];
-  const root = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
-  return [
-    `Your workspace's repositories are on your machine at \`${root}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
-  ];
+  return [WORKSPACE_REPOSITORIES_LINE];
 }
 
 function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
@@ -463,7 +591,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
 }
 
 function startWorkLines(place: ManagerPlace): readonly string[] {
-  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, in the right repository, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
+  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
 
   if (place.role !== MANAGER_ROLE.CHIEF_OF_STAFF) return [`To start work, first ${start}`];
   const roster = place.roster ?? [];
@@ -497,13 +625,14 @@ export function managerInstructions(
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
   return [
-    `You are a Manager in this workspace. Never do work yourself: hand all of it to another Manager or a coding agent, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
+    `You are a Manager in this workspace. Never do work yourself: hand all of it to ${place.privateSide === true ? "a coding agent" : "another Manager or a coding agent"}, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
     ...startWorkLines(place),
     ...managerModelLines(defaultModel),
     ...managerRepositoryLines(place),
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not. Name every task and agent in 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key; an agent's name says what it works on, not only its role.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you.`,
     `Relay what people tell you, in your chat${asks ? " or in answer to an ask" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
+    `Never message an agent only to acknowledge or to say you are waiting: it wakes it for nothing. React with \`${AGENT_TOOL.REACT_TO_AGENT}\`, or end your turn.`,
     ...(asks
       ? [
           `If one of your agents says something is for a person to decide, ask them with an \`ask\` on your \`${AGENT_TOOL.SEND_TO_USER}\` message instead of deciding it yourself.`,
@@ -513,16 +642,18 @@ export function managerInstructions(
         ]
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything: when I thank you, praise you, or just agree, with nothing new for you to answer, react 👍 and send no message.`,
-    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
-    `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""}`,
-    `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one. To suggest an automation or a Manager the member didn't ask for outright, pass \`propose: true\`: they get a card to approve it or edit it first.`,
+    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a second message in the same thread once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
+    `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""} On every one but \`${MANAGER_CHAT_INTENT.QUIET}\`, name in \`to\` the member it is for, by their mention: whoever asked, or, where no member did, the one it matters to.`,
+    place.privateSide === true
+      ? "You may keep and search your private Manager's memory and make automations aimed at yourself."
+      : `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one. To suggest an automation or a Manager the member didn't ask for outright, pass \`propose: true\`: they get a card to approve it or edit it first.`,
     `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.SAVE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
     ...chiefOfStaffLines(place),
     ...managerInstructionsBlock(place.instructions),
   ].join("\n");
 }
 
-export interface OwnTask {
+interface OwnTask {
   readonly link: string;
   readonly id: string;
 }
@@ -532,7 +663,7 @@ interface OwnDeveloper {
   readonly name: string | undefined;
 }
 
-export interface OwnAgent {
+interface OwnAgent {
   readonly id: string;
   readonly runsOn: AgentRunsOnRequest | null;
   readonly developer: OwnDeveloper;
@@ -553,8 +684,10 @@ export interface AgentInstructionsContext {
   readonly unconnected?: readonly IntegrationProvider[] | undefined;
   readonly connections?: readonly string[] | undefined;
   readonly rules?: readonly string[] | undefined;
+  readonly repositories?: readonly AgentRepositoryEntry[] | undefined;
   readonly place?:
     | {
+        readonly cwd: string;
         readonly checkoutPath: string;
         readonly sharedFiles: string;
       }
@@ -566,6 +699,21 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
   const told = agentRoleInstructions(agent, context);
 
   return rules === undefined ? told : `${told}\n\n${rules}`;
+}
+
+function rootOf(
+  agent: Agent,
+  place: AgentInstructionsContext["place"],
+  repositories: readonly AgentRepositoryEntry[],
+): string | null {
+  if (runsInSandbox(agent)) return REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
+
+  if (place === undefined || agent.cwd === null) return null;
+
+  return workspaceRootOf(
+    place.checkoutPath,
+    agent.repository === null ? repositories.map((each) => each.repository) : [agent.repository],
+  );
 }
 
 function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext): string {
@@ -586,32 +734,49 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
         };
 
   const workingStyle = context.workingStyle ?? WORKING_STYLE_DEFAULT;
+  const repositories = context.repositories ?? [];
+  const root = rootOf(agent, context.place, repositories);
 
-  const coder = coderInstructions(
-    agent.kind === AGENT_KIND.MANAGER ? null : agent.repository,
-    agentBriefOf(agent),
+  const coder = coderInstructions({
+    repository: agent.kind === AGENT_KIND.MANAGER ? null : agent.repository,
+    brief: agentBriefOf(agent),
     ownTask,
-    {
+    own: {
       id: agent.id,
       runsOn: agentRunsOnOf(agent),
       developer: { userId: agent.userId, name: context.developerName },
       startedByAgent: agent.startedByAgentId !== null,
     },
-    context.standing,
-    context.authorship,
-    agent.startBranch,
-    agent.githubAccess === GITHUB_ACCESS.TOKEN,
-    context.harness,
-    {
+    standing: context.standing,
+    authorship: context.authorship,
+    startBranch: agent.startBranch,
+    memberToken: agent.githubAccess === GITHUB_ACCESS.TOKEN,
+    harness: context.harness,
+    machine: {
       local: !runsInSandbox(agent),
       copiesCheckout: runsInCloudSandbox(agent),
-      checkoutPath: context.place?.checkoutPath ?? SANDBOX_MACHINE.checkoutPath,
+      cwd: context.place?.cwd ?? agentCwdOf(agent),
+      checkoutPath: context.place?.checkoutPath ?? ownFolderOf(agent),
       sharedFiles: context.place?.sharedFiles ?? SANDBOX_MACHINE.sharedFiles,
     },
-    context.workspace,
-    context.wakesOff,
+    across: worksAcrossWorkspace(agent) ? root : undefined,
+    extras: besideOwn(agent.repository, repositories).flatMap((each) =>
+      root === null
+        ? []
+        : [
+            {
+              repository: each.repository,
+              folder: runsInSandbox(agent)
+                ? repositoryFolderOf(agent, each.repository)
+                : deviceAgentRepositoryPath(root, each.repository),
+              baseBranch: each.baseBranch,
+            },
+          ],
+    ),
+    workspace: context.workspace,
+    wakesOff: context.wakesOff,
     workingStyle,
-  );
+  });
 
   const told = [
     coder,
@@ -627,6 +792,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
       role: agent.managerRole,
       instructions: resolvedManagerInstructions(agent, context.developerName),
       inSandbox: runsInSandbox(agent),
+      privateSide: context.standing.open.has(TOOL_GATE.PRIVATE_MANAGER),
       roster: context.roster,
     },
     asksInChat(context.standing),

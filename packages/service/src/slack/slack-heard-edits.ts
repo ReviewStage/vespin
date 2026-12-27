@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readChosenIdHolder, readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   editManagerChatMessage,
@@ -9,7 +10,7 @@ import {
   slackTeamWorkspaces,
 } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, AGENT_KIND } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { MESSAGE_CHANNEL, SLACK_LINE_BOUNDS } from "@repo/wire";
 import { DateTime, Effect, Option, Result } from "effect";
@@ -49,7 +50,12 @@ const managerChatEdit = Effect.fnUntraced(function* (
   edited: SlackEdited,
 ) {
   const words = edited.text.slice(0, SLACK_LINE_BOUNDS.WORDS_CHARS);
-  const standing = yield* readManagerChatMessage(heard.userId, heard.agentId, chatId);
+
+  const standing = yield* readManagerChatMessage(
+    yield* memberDb(heard.userId),
+    heard.agentId,
+    chatId,
+  );
 
   return Option.filter(
     Option.map(standing, (message) => ({ message, words })),
@@ -67,7 +73,7 @@ const applyEdit = Effect.fnUntraced(function* (heard: SlackHeard, edited: SlackE
   if (chatId !== null && Option.isNone(chat)) return;
 
   if (chatId !== null && Option.isSome(chat)) {
-    yield* editManagerChatMessage(heard.userId, {
+    yield* editManagerChatMessage(yield* memberDb(heard.userId), {
       agentId: heard.agentId,
       messageId: chatId,
       text: chat.value.words,
@@ -107,14 +113,19 @@ const heardIn = Effect.fnUntraced(function* (edited: SlackEdited, scope: SlackEd
       edited.ts,
     );
 
-    return heard.filter((found) => found.managerApp && found.agentId === scope.managerId);
+    return heard.filter((found) => found.agentId === scope.managerId);
   }
 
   const heard = yield* Effect.forEach(yield* slackTeamWorkspaces(edited.teamId), (organizationId) =>
     slackHeardMessagesAt(organizationId, edited.channel, edited.ts),
   );
 
-  return heard.flat().filter((found) => !found.managerApp);
+  return yield* Effect.filter(heard.flat(), ({ agentId }) =>
+    Effect.map(
+      readChosenIdHolder(agentId),
+      Option.exists((agent) => agent.kind !== AGENT_KIND.MANAGER),
+    ),
+  );
 });
 
 export function actOnSlackEdit(edited: SlackEdited, scope: SlackEditScope) {

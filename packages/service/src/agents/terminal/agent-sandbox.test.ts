@@ -1,22 +1,26 @@
 import assert from "node:assert/strict";
-import { execFile, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { access, mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { promisify } from "node:util";
 import { it } from "@effect/vitest";
+import { AGENT_USER } from "@repo/agent-runner/pins";
+import { Database } from "@repo/database/core/query";
 import {
   adoptedSessionSandbox,
   markSessionSnapshotTaking,
-  recordSessionSnapshotTaken,
 } from "@repo/database/models/agent-session-sandboxes";
 import {
   readRunActions,
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
-import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { agentTable } from "@repo/database/schemas/agent";
+import {
+  getTestDB,
+  openAccount,
+  openTaskAgent,
+  startTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "@repo/database/testing";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
 import {
   type CommandAsk,
@@ -28,18 +32,16 @@ import {
   type SandboxStatus,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { DateTime, Effect, Layer, Option, Redacted, Result } from "effect";
-import { SqlClient } from "effect/sql";
-import { type TestContext, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { DateTime, Effect, Layer, Result } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
+import { withoutSudo } from "../../testing/without-sudo.js";
 import { AgentImage } from "../coder-host/agent-image.js";
-import { boxGitCredentialClaims, boxGitCredentialKey } from "../sandbox-git-credential-token.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
 import { KEPT_RUN_ACTIONS, RUN_ACTION_LOG, readLog } from "./run-action-log.js";
-import { TMUX_EXIT } from "./tmux.js";
 
 const SESSION = "wrun_fixture";
 
@@ -49,61 +51,19 @@ const SANDBOX = "agent-sandbox-fixture";
 const STARTED_AT = 1_000;
 const RUNNING_SESSION = "sbx_session_fixture";
 const SHELL = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
-const REPOSITORY = "Acme/Relay";
-
-const run = promisify(execFile);
 
 const ran = (exitCode: number, stdout = ""): CommandRun => ({ exitCode, stdout, stderr: "" });
 
-function setupRanIn(root: string, args: readonly string[]): Promise<CommandRun> {
-  const env = {
-    PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
-    HOME: join(root, "home"),
-    GIT_CONFIG_NOSYSTEM: "1",
-  };
+function standing(status: SandboxStatus) {
+  const sandbox = memorySandbox();
 
-  return run("bash", [...args], { env }).then(
-    (done) => ({ exitCode: 0, stdout: done.stdout, stderr: done.stderr }),
-    (failure: { code?: number }) => ({ exitCode: failure.code ?? 1, stdout: "", stderr: "" }),
-  );
-}
-
-function standing(
-  status: SandboxStatus | undefined,
-  shells: readonly string[] = [],
-  listExit = 0,
-  shellCheckExit: number = TMUX_EXIT.NO_SESSION,
-  setupRoot?: string,
-) {
-  const sandbox = memorySandbox({
-    run: ({ ask }) => {
-      const scriptAt = ask.args.indexOf("-c") + 1;
-      const tmuxArgs = ask.args.slice(scriptAt + 2);
-
-      if (ask.args[scriptAt + 1] === "github-setup") {
-        return setupRoot === undefined ? ran(0) : setupRanIn(setupRoot, ask.args);
-      }
-
-      if (tmuxArgs.length === 0) return ran(listExit, shells.join("\n"));
-
-      if (tmuxArgs[0] === "new-session") return ran(0);
-      const named = tmuxArgs.some((arg) => arg.startsWith(`=terminal-${SHELL}`));
-
-      if (ask.args[scriptAt]?.includes("has-session")) return ran(named ? 0 : shellCheckExit);
-
-      return ran(named ? 0 : 1);
-    },
+  sandbox.stand({
+    name: SANDBOX,
+    status,
+    createdAt: STARTED_AT,
+    running: RUNNING_SESSION,
+    tags: { sessionId: SESSION },
   });
-
-  if (status !== undefined) {
-    sandbox.stand({
-      name: SANDBOX,
-      status,
-      createdAt: STARTED_AT,
-      running: RUNNING_SESSION,
-      tags: { sessionId: SESSION },
-    });
-  }
 
   const layer = Layer.provide(
     agentSandboxLayer,
@@ -114,7 +74,7 @@ function standing(
     ),
   );
 
-  return { layer, state: sandbox.state, sandbox };
+  return { layer };
 }
 
 function woken(kept: string, runs: string) {
@@ -137,25 +97,6 @@ function woken(kept: string, runs: string) {
 
   return { layer, sandbox };
 }
-
-const SESSION_RUNNING = {
-  sessionId: "session-terminal",
-  name: SANDBOX,
-  sandboxSessionId: RUNNING_SESSION,
-};
-
-const recordedRunning = Effect.gen(function* () {
-  const userId = yield* openAccount;
-  const task = yield* startTask(userId, { name: "Teammate invitations" });
-  const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
-  const sessionId = `wrun_${randomUUID()}`;
-  yield* adoptedSessionSandbox(
-    { sessionId, agentId, recordedAt: yield* DateTime.nowAsDate },
-    { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
-  );
-
-  return { sessionId, name: SANDBOX, sandboxSessionId: RUNNING_SESSION };
-});
 
 const PRE_DEPLOY_WRAPPER = [
   "dir=$1",
@@ -198,9 +139,11 @@ function placedIn(root: string, arg: string): string {
 function ranHere(root: string, ask: CommandAsk): CommandRun | undefined {
   if (!ask.args.some((arg) => arg.includes(RUN_ACTION_LOG.ROOT))) return undefined;
 
+  const [command, ...args] = withoutSudo(ask);
+
   const ran = spawnSync(
-    ask.command,
-    ask.args.map((arg) => placedIn(root, arg)),
+    command,
+    args.map((arg) => placedIn(root, arg)),
     { encoding: "utf8" },
   );
 
@@ -287,213 +230,7 @@ const onLocalRuns = (
     );
   });
 
-const HOME_FILE = {
-  GH_LOGIN: "/vercel/.config/vespin/gh-login",
-  HELPER: "/vercel/.config/vespin/git-credential",
-  BOX_TOKEN: "/vercel/.config/vespin/git-credential-token",
-} as const;
-
-const RETIRED = {
-  ".config/vespin/github-token": "ghs_retired_fixture",
-  ".config/vespin/github.gitconfig": "[http]\n\textraheader = Authorization: Basic fixture\n",
-} as const;
-
-const GH_SHIM = "#!/bin/sh\nexit 0\n";
-
-const seededSetupRoot = (t: TestContext) =>
-  Effect.promise(async () => {
-    const root = await temporaryDirectory(t, "terminal-setup-");
-    await mkdir(join(root, "bin"), { recursive: true });
-    await writeFile(join(root, "bin", "gh"), GH_SHIM, { mode: 0o755 });
-
-    for (const [path, contents] of Object.entries(RETIRED)) {
-      await mkdir(dirname(join(root, "home", path)), { recursive: true });
-      await writeFile(join(root, "home", path), contents);
-    }
-
-    return root;
-  });
-
-const DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "terminal-secret-fixture" } as const;
-
-function writtenFiles(api: ReturnType<typeof standing>) {
-  const decoder = new TextDecoder();
-
-  return Object.fromEntries(
-    api.state.files.map(({ file }) => [file.path, decoder.decode(file.contents)]),
-  );
-}
-
 it.layer(getTestDB())("a coding agent's sandbox", (it) => {
-  it.effect(
-    "the terminal's gh is signed in with the token, its git asks the service with a token naming this session's box, and the retired token files are gone",
-    (t) =>
-      Effect.gen(function* () {
-        vi.stubEnv("APP_DEPLOYMENT_ORIGIN", DEPLOYMENT.ORIGIN);
-        vi.stubEnv("BETTER_AUTH_SECRET", DEPLOYMENT.SECRET);
-        const root = yield* seededSetupRoot(t);
-        const api = standing(SANDBOX_STATUS.RUNNING, [], 0, TMUX_EXIT.NO_SESSION, root);
-        const running = yield* recordedRunning;
-
-        yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-          sandbox.setCredential(running, {
-            token: Redacted.make("ghs_fixture"),
-            fullName: REPOSITORY,
-            access: { kind: GITHUB_ACCESS.APP },
-          }),
-        ).pipe(Effect.provide(api.layer));
-
-        const files = writtenFiles(api);
-
-        const presented = files[HOME_FILE.BOX_TOKEN]?.match(
-          /^Authorization: Bearer (\S+)\n$/u,
-        )?.[1];
-
-        const key = Option.getOrThrow(yield* boxGitCredentialKey);
-
-        assert.equal(files[HOME_FILE.GH_LOGIN], "ghs_fixture");
-        assert.match(
-          files[HOME_FILE.HELPER] ?? "",
-          /'https:\/\/app\.test\/api\/agents\/git-credential'/u,
-        );
-        assert.deepEqual(boxGitCredentialClaims(key, presented ?? ""), {
-          session: running.sessionId,
-          name: SANDBOX,
-          running: RUNNING_SESSION,
-        });
-
-        const left = yield* Effect.promise(() =>
-          Promise.all(
-            Object.keys(RETIRED).map((path) =>
-              access(join(root, "home", path)).then(
-                () => path,
-                () => undefined,
-              ),
-            ),
-          ),
-        );
-
-        const helpers = yield* Effect.promise(() =>
-          run("git", ["config", "--global", "--get-all", "credential.https://github.com.helper"], {
-            env: {
-              HOME: join(root, "home"),
-              GIT_CONFIG_NOSYSTEM: "1",
-              PATH: process.env.PATH ?? "",
-            },
-          }),
-        );
-
-        assert.deepEqual(left, [undefined, undefined]);
-        assert.match(
-          helpers.stdout,
-          /^\ncache --timeout=\d+\n!sh ~\/\.config\/vespin\/git-credential\n$/u,
-        );
-      }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs()))),
-  );
-
-  it.effect(
-    "a renewal while a put-away's snapshot is marked writes nothing, and writes once the put-away is recorded",
-    () =>
-      Effect.gen(function* () {
-        const api = standing(SANDBOX_STATUS.RUNNING);
-        const userId = yield* openAccount;
-        const task = yield* startTask(userId, { name: "Teammate invitations" });
-        const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
-        const at = yield* DateTime.nowAsDate;
-        const taking = { sessionId: SESSION_RUNNING.sessionId, source: "put-away-fixture" };
-
-        yield* adoptedSessionSandbox(
-          { sessionId: taking.sessionId, agentId, recordedAt: at },
-          { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
-        );
-
-        yield* markSessionSnapshotTaking(taking, SANDBOX, at);
-
-        const renewed = Effect.flatMap(AgentSandbox, (sandbox) =>
-          sandbox.setCredential(SESSION_RUNNING, {
-            token: Redacted.make("ghs_fixture"),
-            fullName: REPOSITORY,
-            access: { kind: GITHUB_ACCESS.APP },
-          }),
-        ).pipe(Effect.provide(api.layer));
-
-        const whileTaking = yield* Effect.flip(renewed);
-        const writtenWhileTaking = Object.keys(writtenFiles(api));
-
-        yield* recordSessionSnapshotTaken({
-          ...taking,
-          instanceId: SANDBOX,
-          snapshotId: "snap_fixture",
-          at,
-          expiresAt: undefined,
-        });
-
-        yield* renewed;
-
-        assert.deepEqual(
-          {
-            whileTaking: whileTaking._tag,
-            writtenWhileTaking,
-            written: Object.keys(writtenFiles(api)).sort(),
-          },
-          {
-            whileTaking: "SandboxEnding",
-            writtenWhileTaking: [],
-            written: [HOME_FILE.GH_LOGIN],
-          },
-        );
-      }),
-  );
-
-  it.effect("a renewal writes its files outside any transaction", () =>
-    Effect.gen(function* () {
-      const api = standing(SANDBOX_STATUS.RUNNING);
-      const running = yield* recordedRunning;
-      const inTransaction: boolean[] = [];
-
-      const probed: SandboxService = {
-        ...api.sandbox.service,
-        writeFiles: (target, files) =>
-          Effect.andThen(
-            Effect.serviceOption(SqlClient.SqlClient).pipe(
-              Effect.flatMap((client) =>
-                Option.isNone(client)
-                  ? Effect.die("the renewal's write ran with no database")
-                  : Effect.serviceOption(client.value.transactionService),
-              ),
-              Effect.map((transaction) => inTransaction.push(Option.isSome(transaction))),
-            ),
-            api.sandbox.service.writeFiles(target, files),
-          ),
-      };
-
-      yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-        sandbox.setCredential(running, {
-          token: Redacted.make("ghs_fixture"),
-          fullName: REPOSITORY,
-          access: { kind: GITHUB_ACCESS.APP },
-        }),
-      ).pipe(
-        Effect.provide(
-          Layer.provide(
-            agentSandboxLayer,
-            Layer.mergeAll(
-              LOCAL_AGENT_ENVIRONMENT,
-              Layer.succeed(AgentImage, FIXTURE_IMAGE),
-              Layer.succeed(Sandbox, probed),
-              Layer.succeed(SandboxRegistry, sandboxRegistryOver(probed)),
-            ),
-          ),
-        ),
-      );
-
-      assert.deepEqual(
-        { inTransaction, written: Object.keys(writtenFiles(api)).sort() },
-        { inTransaction: [false], written: [HOME_FILE.GH_LOGIN] },
-      );
-    }),
-  );
-
   it.effect("a running sandbox whose put-away's snapshot is marked reads as stopped", () =>
     Effect.gen(function* () {
       const api = standing(SANDBOX_STATUS.RUNNING);
@@ -540,7 +277,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
         yield* setRunActions(
-          task.workspaceId,
+          yield* workspaceDb(userId, task.workspaceId, WORKSPACE_ROLE.OWNER),
           "acme/api",
           [
             { label: "Dev server", command: "pnpm dev:cloud" },
@@ -572,6 +309,78 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         assert.equal(asked.filter((each) => each.includes("pnpm dev:cloud")).length, 1);
         assert.equal(asked.filter((each) => each.includes("pnpm db:seed")).length, 0);
         assert.equal(asked.filter((each) => each.includes("vespin-setup")).length, 0);
+      }),
+  );
+
+  it.effect.each([
+    {
+      title: "an agent with a repository",
+      session: "wrun_woken_own",
+      repository: "acme/api",
+      cwd: null,
+    },
+    {
+      title: "an agent with no repository",
+      session: "wrun_woken_none",
+      repository: null,
+      cwd: "/workspace",
+    },
+  ])(
+    "a woken sandbox runs the kept run action of any of the workspace's repositories in that repository's folder as the folder's owner, for $title",
+    ({ session, repository: own, cwd }) =>
+      Effect.gen(function* () {
+        const userId = yield* openAccount;
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+        yield* Database.use((db) =>
+          db.update(agentTable).set({ repository: own, cwd }).where(eq(agentTable.id, agentId)),
+        );
+        const now = yield* DateTime.nowAsDate;
+
+        const kept = yield* Effect.forEach(["acme/api", "acme/web"], (repository) =>
+          Effect.gen(function* () {
+            yield* setRunActions(
+              yield* workspaceDb(userId, task.workspaceId, WORKSPACE_ROLE.OWNER),
+              repository,
+              [{ label: "Dev server", command: `serve ${repository}` }],
+              now,
+            );
+            const [action] = yield* readRunActions(task.workspaceId, repository);
+            assert.ok(action !== undefined);
+
+            return action.id;
+          }),
+        );
+
+        const { layer, sandbox } = woken(kept.join("\n"), "");
+        sandbox.stand({ name: SANDBOX, status: SANDBOX_STATUS.STOPPED });
+        yield* adoptedSessionSandbox(
+          { sessionId: session, agentId, recordedAt: now },
+          { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+        );
+
+        yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(session)).pipe(
+          Effect.provide(layer),
+        );
+
+        assert.deepEqual(
+          sandbox.state.commands
+            .filter((each) => each.detached)
+            .map(({ ask }) => [
+              ask.args.find((arg) => arg.startsWith("serve ")),
+              ask.cwd,
+              "user" in ask ? ask.user : undefined,
+            ])
+            .toSorted(),
+          [
+            [
+              "serve acme/api",
+              own === null ? "/workspace/acme/api" : "/workspace/repository",
+              AGENT_USER,
+            ],
+            ["serve acme/web", "/workspace/acme/web", AGENT_USER],
+          ],
+        );
       }),
   );
 

@@ -4,6 +4,12 @@ import {
   GITHUB_ACCESS,
   type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
+import {
+  removeRepositoryQuestion,
+  repositoryNames,
+  type TokenRepositoryOwner,
+  tokenRepositoryOwners,
+} from "@repo/features/github-repository-choice";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, noMatchWords, readFailedWords, TERM } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -12,6 +18,7 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   type MenuRow,
+  type RepositoryPictures,
   repositoryMenuRow,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -139,7 +146,7 @@ type Candidates =
 function candidatesOf(
   held: HeldRead<GitHubRepositoriesAnswer>,
   listed: readonly { readonly fullName: string }[],
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): Candidates {
   const list = heldValue(held);
 
@@ -213,37 +220,11 @@ function AddRepositoryMenu({
   );
 }
 
-interface TokenOwner {
-  readonly login: string;
-  readonly repositories: readonly WorkspaceTokenRepository[];
-}
-
-function nameOf(repository: WorkspaceTokenRepository): string {
-  return repository.fullName.slice(repository.fullName.indexOf("/") + 1);
-}
-
-function tokenOwners(listed: readonly WorkspaceTokenRepository[]): readonly TokenOwner[] {
-  const byOwner = new Map<string, { login: string; repositories: WorkspaceTokenRepository[] }>();
-
-  for (const repository of listed) {
-    const login = repository.fullName.slice(0, repository.fullName.indexOf("/"));
-    const key = login.toLowerCase();
-    const owner = byOwner.get(key);
-
-    if (owner === undefined) byOwner.set(key, { login, repositories: [repository] });
-    else owner.repositories.push(repository);
-  }
-
-  return [...byOwner.values()].sort((one, other) =>
-    one.login.localeCompare(other.login, undefined, { sensitivity: "base" }),
-  );
-}
-
 function TokenOwnerRow({
   owner,
   onRemove,
 }: {
-  owner: TokenOwner;
+  owner: TokenRepositoryOwner;
   onRemove: (repository: string) => void;
 }): React.JSX.Element {
   const [asked, setAsked] = useState<WorkspaceTokenRepository>();
@@ -263,7 +244,7 @@ function TokenOwnerRow({
   const actions = owner.repositories
     .filter((repository) => repository.removable)
     .map((repository) => ({
-      label: `${WORDS.REMOVE} ${nameOf(repository)}`,
+      label: `${WORDS.REMOVE} ${repositoryNames(repository.fullName).name}`,
       replayMasked: true,
       icon: <GLYPH.DELETE />,
       danger: true,
@@ -288,10 +269,8 @@ function TokenOwnerRow({
         open
         confirm={removal}
         question={{
-          title: `Remove ${asked?.fullName ?? ""}?`,
+          ...removeRepositoryQuestion(asked?.fullName ?? ""),
           titleReplayMasked: true,
-          body: "Agents in this workspace can't use it until someone adds it again.",
-          verb: "Remove repository",
           running: WORDS.REMOVING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
@@ -324,7 +303,7 @@ export function TokenOwnerRows({
 
   return (
     <>
-      {tokenOwners(repositories.listed).map((owner) => (
+      {tokenRepositoryOwners(repositories.listed).map((owner) => (
         <TokenOwnerRow
           key={owner.login.toLowerCase()}
           owner={owner}

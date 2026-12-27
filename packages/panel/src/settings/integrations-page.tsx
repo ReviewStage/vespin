@@ -1,15 +1,14 @@
 import {
+  foundProviderGroups,
   namedServers,
-  providerGroups,
   type ServerRow,
-  searchServers,
   serverRows,
 } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
 import { type ConnectionHealth, connectionHealth } from "@repo/features/integration-health";
+import { integrationFound } from "@repo/features/integration-search";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
-  INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
@@ -20,10 +19,9 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { isRepositorySubPage, type SettingsSubPage } from "@repo/settings/settings-views";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
-  commandKeyshortcuts,
   GAP,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -44,7 +42,7 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
-import { INTEGRATION_ROW_NAMED, IntegrationLinkRow, IntegrationRow } from "../integration-row.js";
+import { IntegrationLinkRow } from "../integration-row.js";
 import {
   type IntegrationStatuses,
   IntegrationStatusesProvider,
@@ -58,6 +56,7 @@ import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { useConnectedSlacks, YourSlackSection } from "./your-slack-section.js";
 
 export interface IntegrationsFilter {
   readonly query: string;
@@ -80,7 +79,7 @@ const INTEGRATIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
     rows: INTEGRATION_PROVIDER_LIST.slice(0, CONNECTED_SKELETON_ROWS).map(() => ({
-      described: true,
+      described: false,
       mark: SETTINGS_ROW_MARK_WIDTH,
       controls: [],
       end: [SETTINGS_SKELETON_CONTROL.MORE],
@@ -89,9 +88,10 @@ const INTEGRATIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
     rows: INTEGRATION_PROVIDER_LIST.slice(CONNECTED_SKELETON_ROWS).map(() => ({
-      described: true,
+      described: false,
       mark: SETTINGS_ROW_MARK_WIDTH,
       controls: [SETTINGS_SKELETON_CONTROL.BUTTON],
+      end: [SETTINGS_SKELETON_CONTROL.MORE],
     })),
   },
 ];
@@ -110,10 +110,10 @@ function FilterField({ filter }: { filter: IntegrationsFilter }): React.JSX.Elem
         id={FILTER_INPUT_ID}
         label={FILTER_PLACEHOLDER}
         placeholder={FILTER_PLACEHOLDER}
-        keyShortcuts={commandKeyshortcuts(APP_COMMAND.FIND)}
+        keyShortcuts={commandKeys(APP_COMMAND.FIND).aria}
         value={query}
         onChange={onQueryChange}
-        shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.FIND].chord} />}
+        shortcut={<Shortcut keys={commandKeys(APP_COMMAND.FIND)} />}
         onClear={() => onQueryChange("")}
         onEscape={() => {
           if (query.length > 0) onQueryChange("");
@@ -143,6 +143,7 @@ function IntegrationRows({
   onOpen: (provider: SettingsSubPage) => void;
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
+  const connectedSlacks = useConnectedSlacks();
 
   const { reads, retry } = useIntegrationToolReads(
     namedServers({
@@ -175,13 +176,13 @@ function IntegrationRows({
     accountsOf: statuses.accountsOf,
     readFailed: statuses.readFailed,
     disabled: [],
-  }).toSorted((one, other) =>
-    INTEGRATION_NAME[one.provider].localeCompare(INTEGRATION_NAME[other.provider], "en"),
-  );
+  });
 
   const tokens = searchTokens(query);
-  const foundProviders = new Set(searchServers(rows, query).map((row) => row.provider));
-  const found = providerGroups(rows.filter((row) => foundProviders.has(row.provider)));
+  const found = foundProviderGroups(rows, query);
+
+  const yourSlackShown =
+    connectedSlacks.length > 0 && integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
 
   return (
     <Stack gap={GAP.PAGE}>
@@ -195,8 +196,13 @@ function IntegrationRows({
           />
         </SettingsSection>
       ) : null}
-      {rows.length === 0 ? <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty> : null}
-      {rows.length > 0 && found.length === 0 ? <NoMatchNote query={query} /> : null}
+      {rows.length === 0 && !yourSlackShown ? (
+        <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty>
+      ) : null}
+      {rows.length > 0 && found.length === 0 && !yourSlackShown ? (
+        <NoMatchNote query={query} />
+      ) : null}
+      {yourSlackShown ? <YourSlackSection connected={connectedSlacks} /> : null}
       {found.map((group) => (
         <SettingsSection
           key={group.heading ?? "unread"}
@@ -239,42 +245,18 @@ function ProviderRows({
   if (first === undefined) return null;
   const { provider } = first;
 
-  const held = rows.some((row) => {
-    const status = statuses.statusOf(row.connection);
-
-    return status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED;
-  });
-
-  if (held) {
-    return (
-      <Stack gap={GAP.NONE}>
-        <IntegrationLinkRow
-          provider={provider}
-          rows={rows}
-          statuses={statuses}
-          healthOf={healthOf}
-          tokens={tokens}
-          onRetryTools={onRetryTools}
-          onOpen={() => onOpen(provider)}
-        />
-      </Stack>
-    );
-  }
-
   return (
-    <>
-      {rows.map((row) => (
-        <IntegrationRow
-          key={row.connection}
-          row={row}
-          named={INTEGRATION_ROW_NAMED.PROVIDER}
-          health={healthOf(row.connection)}
-          statuses={statuses}
-          tokens={tokens}
-          onRetryTools={() => onRetryTools(row.connection)}
-        />
-      ))}
-    </>
+    <Stack gap={GAP.NONE}>
+      <IntegrationLinkRow
+        provider={provider}
+        rows={rows}
+        statuses={statuses}
+        healthOf={healthOf}
+        tokens={tokens}
+        onRetryTools={onRetryTools}
+        onOpen={() => onOpen(provider)}
+      />
+    </Stack>
   );
 }
 
@@ -327,7 +309,7 @@ function SearchedRows({
       <FilterField filter={shown} />
       <IntegrationRows filter={shown} onOpen={onOpen} />
       <ConnectionRequestLine workspace={workspace} />
-      <CustomMcpServersSection />
+      <CustomMcpServersSection key={workspace?.id} workspaceId={workspace?.id} />
     </>
   );
 }

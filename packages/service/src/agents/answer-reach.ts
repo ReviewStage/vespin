@@ -1,202 +1,86 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
+import { memberDb, scopedDb } from "@repo/database/core/scoped-db";
+import { type Agent, readChosenIdHolder } from "@repo/database/models/agent-store";
 import {
-  type Agent,
-  readChosenIdHolder,
-  readVisibleAgent,
-} from "@repo/database/models/agent-store";
-import { readTaskHeader, readTaskHeaders } from "@repo/database/models/task-store";
+  AGENT_PRIVATE_MANAGER_ID,
+  TASK_PRIVATE_MANAGER_ID,
+} from "@repo/database/models/workspace-store";
+import { agentTable } from "@repo/database/schemas/agent";
+import { task } from "@repo/database/schemas/task";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
-import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { PAGE_OWNER, type PageOwner } from "@repo/features/page-wire";
-import { eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { Viewer } from "@repo/wire";
+import { eq, inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
-export const REACHED_ROW = {
-  AGENT: "agent",
-  TASK: "task",
-} as const;
+export type AgentViewer = typeof Viewer.cases.Agent.Type;
 
-type ReachedRow = (typeof REACHED_ROW)[keyof typeof REACHED_ROW];
-
-interface TokenScope {
-  readonly ownerId: string;
-  readonly repository: string;
-}
-
-export interface AnswerReach {
-  readonly ownAgentId: string;
-  readonly ownTaskId: string | null;
-  readonly scope: TokenScope | undefined;
-  readonly soleReader: string | undefined;
-  readonly seesPrivate: boolean;
-  readonly onPrivateSide: boolean;
-  readonly privateManagerId: string | null;
-}
-
-interface PrivateStanding {
-  readonly isPrivate: boolean;
-  readonly privateManagerId: string | null;
-}
+type ManagerId = string | null;
 
 export const PUBLIC_READ_ONLY =
   "Not done: you work for a private Manager, which reads public agents, tasks, and automations but changes, starts, and messages none.";
 
-export function onPrivateSide(agent: Pick<Agent, "isPrivate" | "managerRole">): boolean {
-  return agent.isPrivate && agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF;
+type Opened = Pick<Agent, "id" | "managerRole" | "privateManagerId">;
+
+function openedBy(agent: Opened): ManagerId {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? agent.id : agent.privateManagerId;
 }
 
-export interface GitHubReached extends PrivateStanding {
-  readonly kind: ReachedRow;
-  readonly id: string;
-  readonly githubAccess: GitHubAccess;
-  readonly ownerId: string | null;
-  readonly repository: string | null;
+function tokenRepository({ githubAccess, userId, repository }: Agent) {
+  return githubAccess === GITHUB_ACCESS.TOKEN && repository !== null
+    ? { ownerId: userId, repository: repository.toLowerCase() }
+    : null;
 }
 
-export interface GitHubReachedColumns {
-  readonly kind: ReachedRow;
-  readonly id: SQLWrapper;
-  readonly githubAccess: SQLWrapper;
-  readonly ownerId: SQLWrapper;
-  readonly repository: SQLWrapper;
-  readonly isPrivate: SQLWrapper;
-  readonly privateManagerId: SQLWrapper;
+export function agentViewer(agent: Agent): AgentViewer {
+  const isChief = agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+
+  return Viewer.cases.Agent.make({
+    agentId: agent.id,
+    userId: agent.userId,
+    scope: { taskId: agent.taskId, repository: tokenRepository(agent) },
+    side: {
+      soleReader: isChief ? agent.userId : null,
+      seesPrivate: isChief,
+      privateManagerId: agent.privateManagerId,
+    },
+  });
 }
 
-function tokenScopeOf(
-  row: Pick<GitHubReached, "githubAccess" | "ownerId" | "repository">,
-): TokenScope | undefined {
-  const { githubAccess, ownerId, repository } = row;
-
-  if (githubAccess !== GITHUB_ACCESS.TOKEN || ownerId === null || repository === null) {
-    return undefined;
-  }
-
-  return { ownerId, repository: repository.toLowerCase() };
+export function viewerOf(agent: Agent | undefined): AgentViewer | undefined {
+  return agent === undefined ? undefined : agentViewer(agent);
 }
 
-function ownIdOf(reach: AnswerReach, kind: ReachedRow): string | null {
-  return kind === REACHED_ROW.AGENT ? reach.ownAgentId : reach.ownTaskId;
+export const viewerDb = (viewer: Viewer) => Effect.map(Database, (db) => scopedDb(db).for(viewer));
+
+export function readsUnder(viewer: AgentViewer | undefined, managerId: ManagerId): boolean {
+  return managerId === null || writesUnder(viewer, managerId);
 }
 
-function agentReached(agent: Agent): GitHubReached {
-  return {
-    kind: REACHED_ROW.AGENT,
-    id: agent.id,
-    githubAccess: agent.githubAccess,
-    ownerId: agent.userId,
-    repository: agent.repository,
-    isPrivate: agent.isPrivate,
-    privateManagerId: agent.privateManagerId,
-  };
+export function sharedAbroad(viewer: AgentViewer): AgentViewer {
+  return { ...viewer, side: { ...viewer.side, seesPrivate: false } };
 }
 
-export function agentAnswerReach(agent: Agent): AnswerReach {
-  return {
-    ownAgentId: agent.id,
-    ownTaskId: agent.taskId,
-    scope: tokenScopeOf(agentReached(agent)),
-    soleReader: agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? agent.userId : undefined,
-    seesPrivate: agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF,
-    onPrivateSide: onPrivateSide(agent),
-    privateManagerId: agent.privateManagerId,
-  };
-}
-
-function sharesSide(reach: AnswerReach, row: PrivateStanding): boolean {
-  return row.privateManagerId !== null && row.privateManagerId === reach.privateManagerId;
-}
-
-function admitsPrivate(reach: AnswerReach, row: PrivateStanding): boolean {
-  return reach.seesPrivate || sharesSide(reach, row);
-}
-
-export function seesSide(reach: AnswerReach | undefined, row: PrivateStanding): boolean {
-  return reach === undefined || !row.isPrivate || admitsPrivate(reach, row);
-}
-
-export function sharedAbroad(reach: AnswerReach): AnswerReach {
-  return { ...reach, seesPrivate: false };
-}
-
-export function writesSide(reach: AnswerReach | undefined, row: PrivateStanding): boolean {
-  if (reach === undefined) return true;
-
-  if (reach.onPrivateSide) return sharesSide(reach, row);
-
-  return !row.isPrivate || reach.seesPrivate;
-}
-
-function writes(
-  reach: AnswerReach | undefined,
-  row: PrivateStanding & { readonly kind: ReachedRow; readonly id: string },
-): boolean {
-  return (reach !== undefined && row.id === ownIdOf(reach, row.kind)) || writesSide(reach, row);
-}
-
-export function writesAgent(
-  reach: AnswerReach | undefined,
-  agent: Pick<Agent, "id" | "isPrivate" | "privateManagerId">,
-): boolean {
-  return writes(reach, { kind: REACHED_ROW.AGENT, ...agent });
-}
-
-export function answerReachOf(agent: Agent | undefined): AnswerReach | undefined {
-  return agent === undefined ? undefined : agentAnswerReach(agent);
-}
-
-export function answers(reach: AnswerReach | undefined, row: GitHubReached): boolean {
-  if (reach === undefined || row.id === ownIdOf(reach, row.kind)) return true;
-
-  if (row.isPrivate && !admitsPrivate(reach, row)) return false;
-
-  if (row.githubAccess === GITHUB_ACCESS.APP) return true;
-  const scope = tokenScopeOf(row);
-
-  if (scope === undefined) return false;
-
-  if (scope.ownerId === reach.soleReader) return true;
-
+export function writesUnder(viewer: AgentViewer | undefined, managerId: ManagerId): boolean {
   return (
-    reach.scope !== undefined &&
-    scope.ownerId === reach.scope.ownerId &&
-    scope.repository === reach.scope.repository
+    viewer === undefined || viewer.side.seesPrivate || managerId === viewer.side.privateManagerId
   );
 }
 
-export function answersWhere(reach: AnswerReach, row: GitHubReachedColumns): SQL {
-  const { scope, soleReader } = reach;
-  const ownId = ownIdOf(reach, row.kind);
-  const own = ownId === null ? sql`false` : eq(row.id, ownId);
-
-  const readersOwn =
-    soleReader === undefined
-      ? sql`false`
-      : sql`(${eq(row.githubAccess, GITHUB_ACCESS.TOKEN)} and ${eq(row.ownerId, soleReader)} and ${row.repository} is not null)`;
-
-  const sameScope =
-    scope === undefined
-      ? sql`false`
-      : sql`(${eq(row.githubAccess, GITHUB_ACCESS.TOKEN)} and ${eq(row.ownerId, scope.ownerId)} and ${eq(sql`lower(${row.repository})`, scope.repository)})`;
-
-  const sameSide =
-    reach.privateManagerId === null ? sql`false` : eq(row.privateManagerId, reach.privateManagerId);
-
-  const seen = reach.seesPrivate ? sql`true` : sql`(not ${row.isPrivate} or ${sameSide})`;
-
-  return sql`(${own} or (${seen} and (${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${readersOwn} or ${sameScope})))`;
+export function writesAgent(viewer: AgentViewer | undefined, agent: Opened): boolean {
+  return agent.id === viewer?.agentId || writesUnder(viewer, openedBy(agent));
 }
 
 export function privateToAnother(
-  reach: AnswerReach | undefined,
-  agent: Pick<Agent, "id" | "taskId" | "isPrivate" | "privateManagerId">,
+  viewer: AgentViewer | undefined,
+  agent: Opened & Pick<Agent, "taskId">,
 ): boolean {
   return (
-    reach !== undefined &&
-    agent.isPrivate &&
-    !admitsPrivate(reach, agent) &&
-    agent.id !== reach.ownAgentId &&
-    (agent.taskId === null || agent.taskId !== reach.ownTaskId)
+    viewer !== undefined &&
+    !readsUnder(viewer, openedBy(agent)) &&
+    agent.id !== viewer.agentId &&
+    (agent.taskId === null || agent.taskId !== viewer.scope.taskId)
   );
 }
 
@@ -209,44 +93,57 @@ export interface HeldBy {
   readonly agentId: string | null;
 }
 
-function heldByOwn(reach: AnswerReach, { taskId, agentId }: HeldBy): boolean {
-  return taskId === null ? agentId === reach.ownAgentId : taskId === reach.ownTaskId;
+function heldByOwn(viewer: AgentViewer, { taskId, agentId }: HeldBy): boolean {
+  return taskId === null ? agentId === viewer.agentId : taskId === viewer.scope.taskId;
 }
 
-const holderStanding = (userId: string, { taskId, agentId }: HeldBy) =>
+const holderOpenedBy = (userId: string, { taskId, agentId }: HeldBy) =>
   Effect.gen(function* () {
-    if (taskId !== null) {
-      return Option.map(yield* readTaskHeader(userId, taskId), (task): PrivateStanding => task);
-    }
+    const db = yield* memberDb(userId);
 
-    if (agentId === null) {
-      return Option.some<PrivateStanding>({ isPrivate: false, privateManagerId: null });
-    }
+    const taskOpenedBy = (id: string) =>
+      Effect.map(
+        db.selectTasks({ managerId: TASK_PRIVATE_MANAGER_ID }, eq(task.id, id)),
+        ([row]) => row?.managerId,
+      );
 
-    return Option.map(yield* readVisibleAgent(userId, agentId), (agent): PrivateStanding => agent);
+    if (taskId !== null) return yield* taskOpenedBy(taskId);
+
+    if (agentId === null) return null;
+
+    const [holder] = yield* db.selectAgents(
+      {
+        id: agentTable.id,
+        taskId: agentTable.taskId,
+        managerRole: agentTable.managerRole,
+        privateManagerId: AGENT_PRIVATE_MANAGER_ID,
+      },
+      eq(agentTable.id, agentId),
+    );
+
+    if (holder === undefined) return undefined;
+
+    return holder.taskId === null ? openedBy(holder) : yield* taskOpenedBy(holder.taskId);
   });
 
 export const holderRefusal = (
-  reach: AnswerReach | undefined,
-  userId: string,
+  viewer: AgentViewer | undefined,
   held: HeldBy,
   use: SideUse,
   hidden: string,
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> => {
-  if (reach === undefined || heldByOwn(reach, held)) return Effect.succeed(undefined);
+  if (viewer === undefined || heldByOwn(viewer, held)) return Effect.succeed(undefined);
 
-  return Effect.map(holderStanding(userId, held), (standing) => {
-    if (Option.isNone(standing) || !seesSide(reach, standing.value)) return hidden;
+  return Effect.map(holderOpenedBy(viewer.userId, held), (managerId) => {
+    if (managerId === undefined || !readsUnder(viewer, managerId)) return hidden;
 
-    return use === SIDE_USE.READ || writesSide(reach, standing.value)
-      ? undefined
-      : PUBLIC_READ_ONLY;
+    return use === SIDE_USE.READ || writesUnder(viewer, managerId) ? undefined : PUBLIC_READ_ONLY;
   });
 };
 
-export const seesPageOf = (reach: AnswerReach, userId: string, home: PageOwner | null) =>
+export const seesPageOf = (viewer: AgentViewer, home: PageOwner | null) =>
   Effect.map(
-    holderRefusal(reach, userId, pageHolder(home), SIDE_USE.READ, "hidden"),
+    holderRefusal(viewer, pageHolder(home), SIDE_USE.READ, "hidden"),
     (hidden) => hidden === undefined,
   );
 
@@ -257,18 +154,14 @@ export function pageHolder(home: PageOwner | null): HeldBy {
   };
 }
 
-export const taskWriteRefusal = (
-  reach: AnswerReach | undefined,
-  userId: string,
-  taskId: string,
-  hidden: string,
-) => holderRefusal(reach, userId, { taskId, agentId: null }, SIDE_USE.WRITE, hidden);
+export const taskWriteRefusal = (viewer: AgentViewer | undefined, taskId: string, hidden: string) =>
+  holderRefusal(viewer, { taskId, agentId: null }, SIDE_USE.WRITE, hidden);
 
 export const publicOrOwnAgentIds = (
-  reach: AnswerReach | undefined,
+  viewer: AgentViewer | undefined,
   agentIds: readonly string[],
 ): Effect.Effect<ReadonlySet<string>, StoreFailure, DatabaseServices> => {
-  if (reach === undefined) return Effect.succeed(new Set(agentIds));
+  if (viewer === undefined) return Effect.succeed(new Set(agentIds));
 
   return Effect.map(
     Effect.forEach([...new Set(agentIds)], (agentId) => readChosenIdHolder(agentId)),
@@ -276,52 +169,50 @@ export const publicOrOwnAgentIds = (
       new Set(
         read
           .flatMap(Option.toArray)
-          .flatMap((agent) => (privateToAnother(reach, agent) ? [] : [agent.id])),
+          .flatMap((agent) => (privateToAnother(viewer, agent) ? [] : [agent.id])),
       ),
   );
 };
 
 export const answerableTaskIds = (
-  reach: AnswerReach | undefined,
-  userId: string,
+  viewer: AgentViewer | undefined,
   taskIds: readonly string[],
 ): Effect.Effect<ReadonlySet<string>, StoreFailure, DatabaseServices> => {
-  if (reach === undefined) return Effect.succeed(new Set(taskIds));
+  if (viewer === undefined || taskIds.length === 0) return Effect.succeed(new Set(taskIds));
 
-  return Effect.map(
-    readTaskHeaders(userId, [...new Set(taskIds)]),
-    (headers) =>
-      new Set(
-        [...headers].flatMap(([id, header]) =>
-          answers(reach, { kind: REACHED_ROW.TASK, id, ...header }) ? [id] : [],
-        ),
-      ),
+  return viewerDb(viewer).pipe(
+    Effect.flatMap((db) =>
+      db.selectTasks({ id: task.id }, inArray(task.id, [...new Set(taskIds)])),
+    ),
+    Effect.map((rows) => new Set(rows.map(({ id }) => id))),
   );
 };
 
-export const answerableAgents = <A extends Agent>(
-  reach: AnswerReach | undefined,
-  userId: string,
+export const answerableAgentIds = (
+  viewer: AgentViewer,
+  agentIds: readonly string[],
+): Effect.Effect<ReadonlySet<string>, StoreFailure, DatabaseServices> => {
+  if (agentIds.length === 0) return Effect.succeed(new Set());
+
+  return viewerDb(viewer).pipe(
+    Effect.flatMap((db) =>
+      db.selectAgents({ id: agentTable.id }, inArray(agentTable.id, [...new Set(agentIds)])),
+    ),
+    Effect.map((rows) => new Set(rows.map(({ id }) => id))),
+  );
+};
+
+export const answerableAgents = <A extends Pick<Agent, "id">>(
+  viewer: AgentViewer | undefined,
   agents: readonly A[],
 ): Effect.Effect<readonly A[], StoreFailure, DatabaseServices> => {
-  if (reach === undefined) return Effect.succeed(agents);
-
-  const named = agents.filter(
-    (agent) =>
-      !privateToAnother(reach, agent) &&
-      answers(reach, { ...agentReached(agent), isPrivate: false }),
-  );
+  if (viewer === undefined) return Effect.succeed(agents);
 
   return Effect.map(
-    answerableTaskIds(
-      reach,
-      userId,
-      named.flatMap((agent) => (agent.taskId === null ? [] : [agent.taskId])),
+    answerableAgentIds(
+      viewer,
+      agents.map(({ id }) => id),
     ),
-    (tasks) =>
-      named.filter(
-        (agent) =>
-          agent.id === reach.ownAgentId || agent.taskId === null || tasks.has(agent.taskId),
-      ),
+    (answered) => agents.filter(({ id }) => answered.has(id)),
   );
 };

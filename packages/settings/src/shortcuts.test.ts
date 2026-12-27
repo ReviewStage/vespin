@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   APP_COMMAND,
-  APP_SHORTCUT_GROUPS,
   APP_SHORTCUTS,
+  COMMAND_KEY,
+  IN_CONTEXT_KEY,
+  inContextKeys,
   installBrowserChords,
+  installCommandKey,
   shortcutMatches,
+  shownShortcutGroups,
   workspaceIndexFor,
 } from "./shortcuts.js";
 
@@ -50,10 +54,31 @@ describe("APP_COMMAND.DRAFTS", () => {
       restore();
     }
   });
+});
 
-  it("is listed in APP_SHORTCUT_GROUPS alongside the other place shortcuts", () => {
-    const listed = APP_SHORTCUT_GROUPS.flatMap((group) => group.commands);
+describe("IN_CONTEXT_KEY.DICTATE", () => {
+  const listed = () =>
+    shownShortcutGroups([]).some((group) => group.keys.includes(IN_CONTEXT_KEY.DICTATE));
 
-    expect(listed).toContain(APP_COMMAND.DRAFTS);
+  it("is ⌃⇧V on a Mac, never ⇧⌘V, which pastes as plain text", () => {
+    const keys = inContextKeys(IN_CONTEXT_KEY.DICTATE);
+
+    expect(listed()).toBe(true);
+    expect(keys?.glyphs).toEqual(["⌃", "⇧", "V"]);
+    expect(keys?.aria).toBe("Control+Shift+V");
+    expect(keys?.matches(press("KeyV", { ctrlKey: true, shiftKey: true }))).toBe(true);
+    expect(keys?.matches(press("KeyV", { metaKey: true, shiftKey: true }))).toBe(false);
+    expect(keys?.matches(press("KeyV", { ctrlKey: true }))).toBe(false);
+  });
+
+  it("has no key on Windows or Linux, where Ctrl+Shift+V pastes as plain text", () => {
+    const restore = installCommandKey(COMMAND_KEY.CONTROL);
+
+    try {
+      expect(listed()).toBe(false);
+      expect(inContextKeys(IN_CONTEXT_KEY.DICTATE)).toBeUndefined();
+    } finally {
+      restore();
+    }
   });
 });

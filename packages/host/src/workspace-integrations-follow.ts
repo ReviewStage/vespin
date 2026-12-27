@@ -32,9 +32,10 @@ import {
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppHostReads, type AppWorkspaceIntegrations, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs, keptWhile } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
+  confirmationOf,
   confirmWrite,
   firstRead,
   followTakingRows,
@@ -88,14 +89,12 @@ function configuredOf(read: IntegrationsConfigured): IntegrationsConfigured {
 function keptWorkspaceIntegrations(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, WorkspaceIntegrations> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "workspaceIntegrations",
     version: 4,
     entries: KEPT_WORKSPACES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: keptWorkspaceIntegrationsSchema,
-    keptOf: (integrations: WorkspaceIntegrations) => integrations,
-    rowsOf: (kept): WorkspaceIntegrations => kept,
   });
 }
 
@@ -158,11 +157,7 @@ function followIntegrations(
       const read = {
         kept: ephemeral(NOT_KEPT.HOLDER),
         redraw: () => drawn,
-        confirmation: () => {
-          const handed = wait;
-
-          return handed === undefined ? undefined : (txid: string) => confirmWrite(handed, txid);
-        },
+        confirmation: () => confirmationOf(wait),
       };
 
       const linear = yield* dependencies.pool.stand(LINEAR_ORGANIZATION, read);

@@ -19,7 +19,7 @@ import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { TERM } from "@repo/features/words";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
@@ -53,7 +53,6 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  Time,
   UnreadMark,
   useDropTarget,
   useNearView,
@@ -80,6 +79,7 @@ import type { InboxMailThread } from "../inbox-route.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey } from "../use-kept.js";
 import { useDeviceFold } from "../view-choices.js";
@@ -115,7 +115,6 @@ import type { AgentsControl } from "./use-agents.js";
 import {
   type InboxDeckCard,
   type InboxDeckHostProps,
-  recentFirst,
   useInboxDeckHost,
 } from "./use-inbox-deck-host.js";
 
@@ -491,7 +490,16 @@ function MailPanes({
   thread: routed,
 }: MailProps): React.JSX.Element {
   const { frame, now, pending, cards, hadCards, doors, deck, setDeck, finishCard, holds, keyed } =
-    useInboxDeckHost({ groups, tasks, agents, marks, shown, onViewThread, managerId });
+    useInboxDeckHost({
+      groups,
+      tasks,
+      agents,
+      marks,
+      shown,
+      onViewThread,
+      managerId,
+      quietPinned: true,
+    });
 
   const list = useRef<HTMLDivElement | null>(null);
   const readerId = tasks.me;
@@ -520,7 +528,7 @@ function MailPanes({
   if (view.deck !== deck) setDeck(view.deck);
 
   const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
-  const listed = mailListed(recentFirst(view.remaining), pick.key);
+  const listed = mailListed(cards, view, now);
   const [hold, setHold] = useState<MailHold | undefined>(undefined);
   const nextHold = mailHoldOf(hold, listed, cards, pick);
 
@@ -710,6 +718,7 @@ function MailPanes({
                 label={MAIL_WORDS.BACK}
                 place={MAIL_WORDS.BACK_PLACE}
                 onBack={() => setOpened(false)}
+                keys={commandKeys(APP_COMMAND.BACK)}
               />
             ) : null}
             <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>

@@ -4,12 +4,12 @@ import {
   type MediaRegion,
   mediaRegionSchema,
 } from "@repo/features/description-comment-wire";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useSelector } from "@tanstack/react-store";
 import { Schema } from "effect";
 import { useMemo } from "react";
 import { keptLines } from "../composer-drafts.js";
+import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import {
   editHeld,
   type PendingComment,
@@ -18,8 +18,6 @@ import {
   type ThreadReview,
   useHeldEdits,
 } from "./page-review.js";
-
-export const MEDIA_REVIEW_LEAD = "Sent as you to the agent that showed the picture.";
 
 interface HeldMediaComment extends PendingComment {
   readonly mediaId: string;

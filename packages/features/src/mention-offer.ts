@@ -31,26 +31,7 @@ import { sinceText } from "./time-format.js";
 import { MCP_SERVER_LABEL, noMatchWords, showMoreWords, TERM } from "./words.js";
 import { namesTaskKey } from "./workspace-key.js";
 
-const MENTION_OFFER_GROUP = {
-  SUGGESTED: "Suggested",
-  DATES: "Dates",
-  MANAGERS: "Managers",
-  AGENTS: "Agents",
-  TASKS: "Tasks",
-  PEOPLE: "People",
-  DESCRIPTION: "Description",
-  PAGES: "Pages",
-  FILES: "Files and folders",
-  THREADS: "Threads",
-  AUTOMATIONS: "Automations",
-  PULL_REQUESTS: "Pull requests",
-  SKILLS: "Skills",
-  MACHINES: "Machines",
-  APPS: "Apps",
-  SERVERS: MCP_SERVER_LABEL.many,
-} as const;
-
-export const MENTION_SUGGESTED_GROUP = MENTION_OFFER_GROUP.SUGGESTED;
+export const MENTION_SUGGESTED_GROUP = "Suggested";
 
 export const MENTION_OFFER_KIND = {
   AGENT: "agent",
@@ -99,21 +80,21 @@ const OFFERED_FROM = [
 export type MentionOfferFrom = (typeof OFFERED_FROM)[number];
 
 const FROM_GROUP = {
-  [MENTION_FROM.MANAGERS]: MENTION_OFFER_GROUP.MANAGERS,
-  [MENTION_FROM.AGENTS]: MENTION_OFFER_GROUP.AGENTS,
-  [MENTION_FROM.TASKS]: MENTION_OFFER_GROUP.TASKS,
-  [MENTION_FROM.PEOPLE]: MENTION_OFFER_GROUP.PEOPLE,
-  [MENTION_FROM.DESCRIPTION]: MENTION_OFFER_GROUP.DESCRIPTION,
-  [MENTION_FROM.PAGES]: MENTION_OFFER_GROUP.PAGES,
-  [MENTION_FROM.FILES]: MENTION_OFFER_GROUP.FILES,
-  [MENTION_FROM.THREADS]: MENTION_OFFER_GROUP.THREADS,
-  [MENTION_FROM.AUTOMATIONS]: MENTION_OFFER_GROUP.AUTOMATIONS,
-  [MENTION_FROM.PULL_REQUESTS]: MENTION_OFFER_GROUP.PULL_REQUESTS,
-  [MENTION_FROM.SKILLS]: MENTION_OFFER_GROUP.SKILLS,
-  [MENTION_FROM.DATES]: MENTION_OFFER_GROUP.DATES,
-  [MENTION_FROM.MACHINES]: MENTION_OFFER_GROUP.MACHINES,
-  [MENTION_FROM.APPS]: MENTION_OFFER_GROUP.APPS,
-  [MENTION_FROM.SERVERS]: MENTION_OFFER_GROUP.SERVERS,
+  [MENTION_FROM.MANAGERS]: "Managers",
+  [MENTION_FROM.AGENTS]: "Agents",
+  [MENTION_FROM.TASKS]: "Tasks",
+  [MENTION_FROM.PEOPLE]: "People",
+  [MENTION_FROM.DESCRIPTION]: "Description",
+  [MENTION_FROM.PAGES]: "Pages",
+  [MENTION_FROM.FILES]: "Files and folders",
+  [MENTION_FROM.THREADS]: "Threads",
+  [MENTION_FROM.AUTOMATIONS]: "Automations",
+  [MENTION_FROM.PULL_REQUESTS]: "Pull requests",
+  [MENTION_FROM.SKILLS]: "Skills",
+  [MENTION_FROM.DATES]: "Dates",
+  [MENTION_FROM.MACHINES]: "Machines",
+  [MENTION_FROM.APPS]: "Apps",
+  [MENTION_FROM.SERVERS]: MCP_SERVER_LABEL.many,
 } as const satisfies Record<MentionOfferFrom, string>;
 
 const FROM_LIST = {
@@ -1318,7 +1299,7 @@ export function mentionGroups<Row extends MentionCandidate>(
     return shown([
       group(MENTION_FROM.MANAGERS, sources.managers),
       group(MENTION_FROM.PEOPLE, sources.people),
-      { title: MENTION_OFFER_GROUP.SUGGESTED, rows: sources.suggested.slice(0, PER_GROUP) },
+      { title: MENTION_SUGGESTED_GROUP, rows: sources.suggested.slice(0, PER_GROUP) },
       { title: MENTION_BROWSE, rows: browsed },
     ]);
   }
@@ -1343,7 +1324,7 @@ export function mentionGroups<Row extends MentionCandidate>(
 
   return shown([
     { title: MENTION_BROWSE, rows: matching(browsed, term) },
-    { title: MENTION_OFFER_GROUP.DATES, rows: sources.dates(term) },
+    { title: FROM_GROUP[MENTION_FROM.DATES], rows: sources.dates(term) },
     ...(keyedGroup === undefined ? [] : [keyedGroup]),
     ...byBestMatch(
       [

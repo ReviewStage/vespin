@@ -52,12 +52,6 @@ export interface InboxAnswer {
     | { readonly place: InboxDraftPlace; readonly files: readonly AgentAttachment[] }
     | undefined;
   readonly pressed?: ThreadPushPress;
-  readonly asNew?: boolean;
-  readonly started?: {
-    readonly key: string;
-    readonly words: string;
-    readonly attachments: readonly AgentAttachment[];
-  };
   readonly nodding?: string | undefined;
   readonly startOut?: string | undefined;
   readonly edited?: { readonly key: string; readonly words: string } | undefined;
@@ -70,7 +64,7 @@ type InboxAnswers = ReadonlyMap<string, InboxAnswer>;
 
 type Readable<T> = Pick<HeldValue<T>, "subscribe" | "read">;
 
-export const NO_ANSWER: InboxAnswer = {
+const NO_ANSWER: InboxAnswer = {
   draft: EMPTY_INBOX_DRAFT,
   sending: new Map(),
   note: undefined,
@@ -133,6 +127,14 @@ const inboxDraftAgents = selected<ReadonlySet<string>>(
   () => new Set(localInboxDrafts.read().map((draft) => draft.place.agentId)),
   Equal.equals,
 );
+
+export function inboxDraftIdsOf(drafts: readonly ListedComposerDraft[]): readonly string[] {
+  return drafts.flatMap(({ place }) =>
+    place.kind === COMPOSER_DRAFT_PLACE.INBOX ? [place.itemId] : [],
+  );
+}
+
+const inboxDraftIds = selected(() => inboxDraftIdsOf(localInboxDrafts.read()), Equal.equals);
 
 export interface ThreadSends {
   readonly sending: InboxAnswer["sending"];
@@ -393,4 +395,8 @@ export const localInboxDraftsNow = localInboxDrafts.read;
 
 export function useLocalInboxDraftAgents(): ReadonlySet<string> {
   return useHeldValue(inboxDraftAgents);
+}
+
+export function useLocalInboxDraftIds(): readonly string[] {
+  return useHeldValue(inboxDraftIds);
 }

@@ -66,17 +66,6 @@ type Entry =
   | { readonly kind: typeof ENTRY_KIND.COMMAND; readonly name: SlashCommand }
   | { readonly kind: typeof ENTRY_KIND.SKILL; readonly skill: SkillOption };
 
-const SKILL_MENU_NOTE = {
-  READING: SKILL_LIST_NOTE.READING,
-  NONE: SKILL_LIST_NOTE.NONE,
-  noneHint: (page: ReactNode) => (
-    <>
-      Install one in {page} settings, or add one at {".agents/skills/<name>/SKILL.md"}
-    </>
-  ),
-  NO_MATCH: SKILL_LIST_NOTE.NO_MATCH,
-} as const;
-
 const SKILL_MENU_LABEL = "Skills";
 const COMMAND_MENU_LABEL = "Commands and skills";
 
@@ -108,19 +97,20 @@ function offered(read: SkillsRead | undefined, trigger: ComposerTrigger | undefi
 }
 
 function MenuNote({ read }: { read: SkillsRead | undefined }): React.ReactNode {
-  if (read === undefined) return SKILL_MENU_NOTE.READING;
+  if (read === undefined) return SKILL_LIST_NOTE.READING;
 
   if ("unread" in read) return read.unread;
 
-  if (read.skills.length > 0) return SKILL_MENU_NOTE.NO_MATCH;
+  if (read.skills.length > 0) return SKILL_LIST_NOTE.NO_MATCH;
 
   return (
     <Stack gap={GAP.TIGHT} align={ALIGN.CENTER}>
       <Text as={TEXT_ELEMENT.SPAN} tone={TEXT_TONE.MUTED}>
-        {SKILL_MENU_NOTE.NONE}
+        {SKILL_LIST_NOTE.NONE}
       </Text>
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {SKILL_MENU_NOTE.noneHint(<SettingsPageLink page={SETTINGS_VIEW.SKILLS} />)}
+        Install one in <SettingsPageLink page={SETTINGS_VIEW.SKILLS} /> settings, or add one at{" "}
+        {".agents/skills/<name>/SKILL.md"}
       </Text>
     </Stack>
   );

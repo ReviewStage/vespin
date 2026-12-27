@@ -10,7 +10,7 @@ import { Effect, Exit, Layer, Stream } from "effect";
 import { AGY_CONTEXT_HOOK_ARG, answerAgyContextHook } from "./agy-context.js";
 import { AGY_MCP_RELAY_ARG, relayBearerOf, relayListedMarkOf, runAgyMcpRelay } from "./agy-mcp.js";
 import { checkoutSnapshotsLive } from "./checkout-snapshot.js";
-import { claudeCodeLive } from "./claude-code.js";
+import { claudeCodeLive } from "./harness/claude-code-adapter.js";
 import { RunnerUnconfigured } from "./launch.js";
 import { RUNNER_END, RUNNER_EXIT } from "./protocol.js";
 import { providerProbeLive } from "./reconnect.js";

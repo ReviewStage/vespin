@@ -55,7 +55,6 @@ import {
 import { unionAll } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { isAdminRole } from "./admin-access.js";
 import {
   atOf,
   DEVELOPER_REVISION,
@@ -82,6 +81,7 @@ import {
   ACCOUNT_FACE_FIELDS,
   AdminMetricsScopeSchema,
   AggregateColumnSchema,
+  accountFace,
   keptByScope,
   NullableAggregateColumnSchema,
 } from "./admin-queries.js";
@@ -654,11 +654,7 @@ function readAdminOverviewSource(input: {
       }),
       reach: new Map<ReachFeature, number>(reachRowsRead.map((row) => [row.tag, row.value])),
       topAccounts: ranked.map((row) => ({
-        id: row.id,
-        name: row.name,
-        email: row.email,
-        image: row.image,
-        admin: isAdminRole(row.role),
+        ...accountFace(row),
         activeDays: row.activeDays,
       })),
       accountCounts,

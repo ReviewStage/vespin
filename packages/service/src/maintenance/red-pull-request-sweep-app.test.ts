@@ -1,8 +1,8 @@
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createTask } from "@repo/database/models/task-store";
 import { task } from "@repo/database/schemas/task";
 import {
+  createTask,
   getTestDB,
   openAccount,
   openedPullRequest,

@@ -1,6 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 import { agentVariablesSaveRequestSchema } from "./agent-environment-wire.js";
-import { agentEnvironmentContract } from "./contract/agent-environment.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { workspaceVariableNameSchema } from "./workspace-environment-wire.js";
 
@@ -18,14 +18,19 @@ export const agentVariableDeleteParamsSchema = EffectSchema.Struct({
   name: workspaceVariableNameSchema,
 });
 
-export const AGENT_ENVIRONMENT_FAILURE = failureSetOf(agentEnvironmentContract);
+export const AGENT_ENVIRONMENT_FAILURE = failureSetOf(operationsContract.agentEnvironment);
 
-export const agentEnvironmentAnswerViewSchema = answerView(agentEnvironmentContract.list);
+export const agentEnvironmentAnswerViewSchema = answerView(
+  operationsContract.agentEnvironment.list,
+);
 
 export type AgentEnvironmentAnswerView = typeof agentEnvironmentAnswerViewSchema.Type;
 
 export const MANAGER_VARIABLES_WORDS = {
   SECRET_DETAIL: "Its value is hidden once it's saved. The Manager still gets it.",
+  CONFIG_DETAIL: "Its value stays visible to everyone with access to this Manager.",
+  SEAL_BODY:
+    "Its value will be hidden from everyone with access, for good. The Manager still gets it.",
   UNSAVED: "The variables weren't saved.",
   UNDELETED: "The variable wasn't deleted.",
 } as const;

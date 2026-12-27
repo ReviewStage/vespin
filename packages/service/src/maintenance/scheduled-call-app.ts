@@ -1,34 +1,27 @@
-import { Effect, Layer, type Redacted } from "effect";
+import type { Database } from "@repo/database/core/query";
+import { Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { HostedEnvironment } from "../environment.js";
-import { cronCallRefusal, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
+import { HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-
-const handleScheduledCall = /* @__PURE__ */ Effect.fn("web/handleScheduledCall")(function* <
-  A extends object,
-  E,
-  R,
->(
-  request: Request,
-  cronSecret: Redacted.Redacted | undefined,
-  job: (request: Request) => Effect.Effect<A, E, R>,
-): Effect.fn.Return<Response, E, R> {
-  const refused = cronCallRefusal(request, "GET", cronSecret);
-
-  if (refused !== undefined) return refused;
-
-  return jsonResponse(HOSTED_HTTP_STATUS.OK, yield* job(request));
-});
+import { cronCall } from "./cron-call.js";
 
 export function scheduledCallApp<A extends object, E, R>(
   path: HttpRouter.PathInput,
-  job: (request: Request) => Effect.Effect<A, E, R>,
-): WebRoutes<R | HostedEnvironment> {
+  name: string,
+  job: () => Effect.Effect<A, E, R>,
+): WebRoutes<R | Database | HostedEnvironment> {
   const answer = Effect.fn("web/scheduledCallEffect")(function* (request: Request) {
     const environment = yield* HostedEnvironment;
 
-    return yield* handleScheduledCall(request, environment.cronSecret, job);
+    return yield* cronCall(
+      request,
+      "GET",
+      environment.cronSecret,
+      name,
+      Effect.map(job(), (answer) => jsonResponse(HOSTED_HTTP_STATUS.OK, answer)),
+    );
   });
 
   return Layer.mergeAll(

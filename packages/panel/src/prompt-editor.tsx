@@ -1,17 +1,16 @@
-import {
-  COMPOSER_LOOK,
-  ComposerFrame,
-  cssCustomProperties,
-  type FieldControl,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-  TextArea,
-} from "@repo/ui";
+import { cssCustomProperties, type FieldControl, TextArea, TextAreaFrame } from "@repo/ui";
 import { markdownClass } from "@repo/ui/markdown-class";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useSideBundles } from "./bundle-loader.js";
 import { heldColoring } from "./code-coloring.js";
@@ -37,11 +36,11 @@ import type { SkillSource } from "./tasks/skill-picker.js";
 import { useTaskMentions } from "./tasks/task-mentions.js";
 import { useWritingPickers, type WritingServers } from "./tasks/use-writing-pickers.js";
 
-const COUNTER_THRESHOLD = 0.8;
-
 const DEFAULT_ROWS = 4;
 
-const COUNTER_FORMAT = new Intl.NumberFormat("en-US");
+const MAX_ROWS = 16;
+
+const EXPANDED_ROWS = 32;
 
 const NO_KEY_TARGETS: ReadonlyMap<string, string> = new Map();
 
@@ -86,10 +85,14 @@ interface PromptEditorPickerWiring {
 }
 
 function MountedPrompt({
+  id,
+  rows,
   module,
   props,
   handle,
 }: {
+  id: string;
+  rows: number;
   module: DescriptionEditorModule;
   props: MountedPromptEditorProps;
   handle: RefObject<PromptEditorHandle | undefined>;
@@ -144,7 +147,18 @@ function MountedPrompt({
     };
   }, [module, handle]);
 
-  return <div ref={host} className="prompt-editor-host" />;
+  return (
+    <div
+      ref={host}
+      id={id}
+      className="prompt-editor-host"
+      style={cssCustomProperties({
+        "--prompt-editor-rows": rows,
+        "--prompt-editor-max-rows": Math.max(rows, MAX_ROWS),
+        "--prompt-editor-expanded-rows": EXPANDED_ROWS,
+      })}
+    />
+  );
 }
 
 function PromptEditorSurface({
@@ -171,13 +185,20 @@ function PromptEditorSurface({
   const ownHandle = useRef<PromptEditorHandle | undefined>(undefined);
   const handle = pickers?.handle ?? ownHandle;
   const codeHeaders = useEditorDrawings<EditorCodeBlock>();
+  const id = useId();
+  const hostId = `${id}-host`;
+  const counterId = `${id}-count`;
+  const [expanded, setExpanded] = useState(false);
   const editable = !readOnly && !disabled;
   const isInvalid = invalid ?? field?.["aria-invalid"] === true;
 
   const aria: EditorAria = {
     ...pickers?.aria,
     "aria-labelledby": field?.labelId,
-    "aria-describedby": describedBy ?? field?.["aria-describedby"],
+    "aria-describedby":
+      [describedBy ?? field?.["aria-describedby"], maxLength === undefined ? undefined : counterId]
+        .filter(Boolean)
+        .join(" ") || undefined,
     "aria-invalid": isInvalid ? "true" : undefined,
     "aria-required": field?.["aria-required"] === true ? "true" : undefined,
     "aria-readonly": readOnly ? "true" : undefined,
@@ -222,37 +243,41 @@ function PromptEditorSurface({
           placeholder={placeholder}
           maxLength={maxLength}
           rows={rows}
-          grow
+          maxRows={MAX_ROWS}
+          counter
+          expandable
+          expandedRows={EXPANDED_ROWS}
         />
       </ReplayPrivate>
     );
   }
 
-  const showCounter =
-    maxLength !== undefined && value.length >= Math.floor(maxLength * COUNTER_THRESHOLD);
-
-  const counterTone =
-    maxLength !== undefined && value.length >= maxLength ? TEXT_TONE.DANGER : TEXT_TONE.MUTED;
-
   return (
     <ReplayPrivate>
-      <ComposerFrame
-        ref={pickers?.room}
-        look={COMPOSER_LOOK.INPUT}
+      <TextAreaFrame
+        boxRef={pickers?.room}
+        length={value.length}
+        maxLength={maxLength}
+        counter
         invalid={isInvalid}
-        className="prompt-editor-frame"
-        data-disabled={disabled ? "true" : undefined}
-        data-readonly={readOnly ? "true" : undefined}
-        style={cssCustomProperties({ "--prompt-editor-rows": rows })}
+        disabled={disabled}
+        readOnly={readOnly}
+        expandable
+        expanded={expanded}
+        onToggle={() => setExpanded(!expanded)}
+        inputId={hostId}
+        counterId={counterId}
       >
         <MountedPrompt
+          id={hostId}
+          rows={rows}
           module={module.data}
           props={{
             markdown: value,
             id: field?.id,
             label: field === undefined ? label : undefined,
             placeholder,
-            className: markdownClass("text-body-size leading-reading text-foreground"),
+            className: markdownClass("ui-ta__input"),
             editable,
             aria,
             maxLength,
@@ -268,19 +293,12 @@ function PromptEditorSurface({
           }}
           handle={handle}
         />
-        {showCounter && maxLength !== undefined ? (
-          <div className="prompt-editor-foot">
-            <Text variant={TEXT_VARIANT.CAPTION} tone={counterTone}>
-              {`${COUNTER_FORMAT.format(value.length)} / ${COUNTER_FORMAT.format(maxLength)}`}
-            </Text>
-          </div>
-        ) : null}
         {pickers?.menus}
         {pickers?.portals}
         {codeHeaders.drawn.map((each) =>
           createPortal(<EditorCodeHeader block={each.what} />, each.element, each.key),
         )}
-      </ComposerFrame>
+      </TextAreaFrame>
     </ReplayPrivate>
   );
 }

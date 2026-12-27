@@ -1,7 +1,7 @@
 import { RUNNER_LINES, type RunnerLinesAnswer } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readAgentOfConversation } from "@repo/database/models/agent-store";
 import { type RunnerLine, runnerLinesPast } from "@repo/database/models/runner-line-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { TOPIC } from "@repo/database/sync/notification";
 import { HTTP_METHOD } from "@repo/wire";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
@@ -63,19 +63,17 @@ const runnerLinesEndpoint = /* @__PURE__ */ Effect.fn("web/runnerLinesEndpoint")
     }
 
     const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-    const { bearer, runner } = yield* admitRunnerRequest(request);
+    const { bearer, runner, db } = yield* admitRunnerRequest(request);
     const { target } = runner;
     const query = readQuery(Object.fromEntries(new URL(request.url).searchParams));
 
     if (Option.isNone(query)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-    const agent = yield* hostedStoreOrUnavailable(
-      readAgentOfConversation(target.userId, target.conversationId),
-    );
+    const [agent] = yield* hostedStoreOrUnavailable(db.selectAgents({ id: agentTable.id }));
 
-    if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+    if (agent === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
-    const read = runnerLinesPast(target.userId, agent.value.id, {
+    const read = runnerLinesPast(target.userId, agent.id, {
       launch: query.value[RUNNER_LINES.QUERY.LAUNCH],
       after: query.value[RUNNER_LINES.QUERY.AFTER],
       limit: RUNNER_LINES_ANSWER.LIMIT,
@@ -86,7 +84,7 @@ const runnerLinesEndpoint = /* @__PURE__ */ Effect.fn("web/runnerLinesEndpoint")
       heldUntil(
         read,
         (lines) => lines.length > 0,
-        [[TOPIC.AGENT, agent.value.id]],
+        [[TOPIC.AGENT, agent.id]],
         RUNNER_LINES_ANSWER.POLL,
         Duration.millis(RUNNER_LINES.HOLD_MS),
       ),

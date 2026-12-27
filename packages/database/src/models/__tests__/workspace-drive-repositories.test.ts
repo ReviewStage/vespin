@@ -1,11 +1,14 @@
-import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
-import { user } from "../../schemas/auth.js";
 import { turns } from "../../schemas/storage.js";
-import { getTestDB, openAgentConversation, openWorkspace } from "../../testing/index.js";
+import {
+  getTestDB,
+  openAccount,
+  openAgentConversation,
+  openWorkspace,
+} from "../../testing/index.js";
 import {
   activeWorkspacesWithRepositories,
   forgetWorkspaceDriveRepositories,
@@ -21,14 +24,6 @@ const SECOND_HOME = { provider: "second-provider", namespace: "" };
 
 const BUILT = new Date("2026-12-03T12:00:00Z");
 const REBUILT = new Date("2026-12-03T13:00:00Z");
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 it.layer(getTestDB())("a workspace drive's repositories", (it) => {
   it.effect(

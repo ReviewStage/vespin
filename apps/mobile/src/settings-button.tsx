@@ -3,7 +3,7 @@ import { selectAccount } from "@repo/host/app-state-reads";
 import {
   AccountButton,
   type BarAccount,
-  BarLeadTitle,
+  MARK_SIZE,
   useColors,
   useSideRail,
   WorkspaceSwitcher,
@@ -12,12 +12,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useCallback, useMemo } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
-import { nativeSwitcher } from "./stack-bar-menu.js";
+import { menuAddress, useMenuPictures } from "./menu-photos.js";
+import { nativeAccount, nativeSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
 
 const SETTINGS = "Settings";
-
-const LEAD_KEY = { FACE: "face", TITLE: "title" } as const;
 
 export const SETTINGS_ROUTE = {
   MAIN: "/settings",
@@ -26,18 +25,25 @@ export const SETTINGS_ROUTE = {
   AGENTS: "/settings/agents",
   BILLING: "/settings/billing",
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
-  VARIABLE_VALUE: "/variable-value",
+  SCRIPT: "/settings/script",
+  VARIABLE: "/settings/variable",
   GITHUB: "/settings/github",
+  GITHUB_ACCOUNT: "/settings/github-account",
+  GITHUB_REPOSITORIES: "/settings/github-repositories",
+  GITHUB_TOKEN: "/github-token",
   CONNECTED_ACCOUNTS: "/settings/connected-accounts",
   INTEGRATION: "/settings/integration",
   MACHINES: "/settings/machines",
+  MACHINE: "/settings/machine",
   MACHINE_CONNECT: "/settings/machine-connect",
   MCP: "/settings/mcp",
   MCP_APP: "/settings/mcp-app",
   MEMBER: "/settings/member",
   INVITATION: "/settings/invitation",
+  INVITE_PEOPLE: "/invite-people",
   NOTIFICATIONS: "/settings/notifications",
   GIT: "/settings/git",
+  PREFERENCES: "/settings/preferences",
   MEMORY: "/settings/memory",
   MEMORY_EDIT: "/settings/memory-edit",
   EXPERIMENTAL: "/settings/experimental",
@@ -45,7 +51,9 @@ export const SETTINGS_ROUTE = {
   SKILLS: "/settings/skills",
   SKILL: "/settings/skill",
   SKILL_EDIT: "/settings/skill-edit",
+  VOICE: "/settings/voice",
   WORKSPACE: "/settings/workspace",
+  WORKSPACE_URL: "/settings/workspace-url",
 } as const;
 
 export const EDITABLE = "true";
@@ -75,51 +83,39 @@ export function useSettingsAccount(): BarAccount | undefined {
   );
 }
 
-function useBarLead(switcher: SwitcherProps | undefined): ReactElement | undefined {
-  const account = useSettingsAccount();
+export function SwitcherBarLead({ switcher }: { readonly switcher: SwitcherProps | undefined }) {
   const rail = useSideRail();
 
-  return useMemo(() => {
-    if (switcher !== undefined) return rail ? undefined : <WorkspaceSwitcher {...switcher} />;
-
-    return account === undefined ? undefined : <AccountButton {...account} />;
-  }, [switcher, rail, account]);
-}
-
-export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
-  const lead = useBarLead(switcher);
-
-  if (lead === undefined) return null;
+  if (rail || switcher === undefined) return null;
 
   return (
     <Stack.Toolbar placement="left">
-      <Stack.Toolbar.View>{lead}</Stack.Toolbar.View>
+      <Stack.Toolbar.View>
+        <WorkspaceSwitcher {...switcher} />
+      </Stack.Toolbar.View>
     </Stack.Toolbar>
   );
 }
 
-export function TitledBarLead({
-  title,
-  switcher,
-}: {
-  readonly title: string;
-  readonly switcher: SwitcherProps | undefined;
-}) {
-  const lead = useBarLead(switcher);
+export function useAccountBarItem(): ReactElement | null {
+  const account = useSettingsAccount();
+  const rail = useSideRail();
+  const address = menuAddress(account?.picture, MARK_SIZE.ROW_MARK);
+  const addresses = useMemo(() => (address === undefined ? [] : [address]), [address]);
+  const { fileOf } = useMenuPictures(addresses);
+  const photo = address === undefined ? undefined : fileOf(address);
 
-  const leading = useMemo(
-    () => [
-      lead === undefined ? null : (
-        <Stack.Toolbar.View key={LEAD_KEY.FACE}>{lead}</Stack.Toolbar.View>
-      ),
-      <Stack.Toolbar.View key={LEAD_KEY.TITLE} hidesSharedBackground>
-        <BarLeadTitle title={title} />
-      </Stack.Toolbar.View>,
-    ],
-    [lead, title],
-  );
+  return useMemo(() => {
+    if (account === undefined) return null;
 
-  return <Stack.Toolbar placement="left">{leading}</Stack.Toolbar>;
+    if (rail) return nativeAccount(account, photo);
+
+    return (
+      <Stack.Toolbar.View key={account.label}>
+        <AccountButton {...account} />
+      </Stack.Toolbar.View>
+    );
+  }, [account, rail, photo]);
 }
 
 export function useRailSwitcher(switcher: SwitcherProps | undefined): ReactElement | null {

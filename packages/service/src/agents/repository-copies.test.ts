@@ -1,5 +1,15 @@
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -9,7 +19,8 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Redacted } from "effect";
 import { expect } from "vitest";
-import type { RepositoryCredential } from "./github-credential.js";
+import { pastCredentialFolder, readiesCredentialFolder } from "../testing/credential-folder.js";
+import type { SandboxCredential } from "./github-credential.js";
 import {
   COPY_HELD,
   COPY_OUTCOME,
@@ -50,7 +61,9 @@ function under(root: string, path: string): string {
 }
 
 function placedArgs(root: string, args: readonly string[]): string[] {
-  return args.map((arg) => (arg.startsWith("/") ? under(root, arg) : arg));
+  return args.map((arg) =>
+    arg.startsWith("/") ? under(root, arg) : arg.replaceAll("/seed/", `${under(root, "/seed")}/`),
+  );
 }
 
 async function agentOwned(root: string): Promise<ReadonlySet<string>> {
@@ -111,15 +124,17 @@ function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
   const sandbox = memorySandbox(
     {
       run: async (command) => {
-        if (command.ask.command === "sudo") {
-          if (quirks.refused === true && command.ask.args.includes("placed")) {
+        const ask = pastCredentialFolder(command.ask);
+
+        if (ask.command === "sudo") {
+          if (quirks.refused === true && ask.args.includes("placed")) {
             return { exitCode: 1, stdout: "", stderr: "sudo: a password is required" };
           }
 
           await mkdir(bin, { recursive: true });
           await writeFile(join(bin, "install"), OWNER_DROPPED, { mode: 0o755 });
           await writeFile(join(bin, "chown"), "#!/bin/sh\n", { mode: 0o755 });
-          const [shell, flag, script, name, ...rest] = command.ask.args.slice(1);
+          const [shell, flag, script, name, ...rest] = ask.args.slice(1);
 
           const ran = await run(
             shell ?? "",
@@ -127,7 +142,7 @@ function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
             {
               env: {
                 ...process.env,
-                ...command.ask.env,
+                ...ask.env,
                 PATH: `${bin}:${process.env.PATH ?? ""}`,
                 APP_AGENT_OWNED: join(root, AGENT_OWNED),
               },
@@ -137,17 +152,18 @@ function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
           return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
         }
 
-        const [script, name, ...rest] = command.ask.args.slice(1);
+        const [script, name, ...rest] = ask.args.slice(1);
 
         const ran = await run("bash", ["-c", script ?? "", name ?? "", ...placedArgs(root, rest)], {
-          cwd: under(root, command.ask.cwd ?? "/"),
-          env: { ...process.env, ...command.ask.env },
+          cwd: under(root, ask.cwd ?? "/"),
+          env: { ...process.env, ...ask.env },
         });
 
         return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
       },
       start: async (command) => {
-        const [script, name, ...rest] = command.ask.args.slice(1);
+        const ask = pastCredentialFolder(command.ask);
+        const [script, name, ...rest] = ask.args.slice(1);
         const placed = placedArgs(root, rest);
 
         if (quirks.manifestLost === true) {
@@ -171,8 +187,8 @@ function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
                   ];
 
             spawn(launched[0] ?? "", launched.slice(1), {
-              cwd: under(root, command.ask.cwd ?? "/"),
-              env: { ...process.env, ...execEnv(command.ask.env, quirks) },
+              cwd: under(root, ask.cwd ?? "/"),
+              env: { ...process.env, ...execEnv(ask.env, quirks) },
               stdio: "ignore",
             })
               .on("error", reject)
@@ -258,6 +274,11 @@ it.effect(
       );
       expect(
         yield* Effect.promise(() =>
+          readFile(join(root, "workspace", ".agent", "copy-failed", "acme", "gone"), "utf8"),
+        ),
+      ).toMatch(/does not appear to be a git repository|not found|unable/iu);
+      expect(
+        yield* Effect.promise(() =>
           readFile(join(root, "workspace", "acme", "relay", "README.md"), "utf8"),
         ),
       ).toBe("relay\n");
@@ -266,6 +287,63 @@ it.effect(
           readFile(join(root, "workspace", "acme", "kept", "mark"), "utf8"),
         ),
       ).toBe("untouched");
+    }),
+);
+
+it.effect(
+  "a copy takes a repository the seed beside the workspace holds from there, brought up to its branch on origin",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const url = yield* bareRepository(root, "relay");
+      const held = join(root, "seed", "acme", "relay");
+      const landed = join(root, "workspace", "acme", "relay");
+      const source = join(root, "sources", "relay");
+      const bare = join(root, "remotes", "relay.git");
+
+      yield* Effect.promise(async () => {
+        await mkdir(join(root, "workspace"), { recursive: true });
+        await run("git", ["clone", "--quiet", "--single-branch", url, held]);
+        await run("git", ["-C", held, "config", "fixture.from", "seed"]);
+        await run("git", ["-C", source, "checkout", "--quiet", "-b", "release"]);
+        await writeFile(join(source, "README.md"), "released\n");
+        await run("git", [
+          "-C",
+          source,
+          "-c",
+          "user.name=Fixture",
+          "-c",
+          "user.email=fixture@example.com",
+          "commit",
+          "--quiet",
+          "-am",
+          "second",
+        ]);
+        await run("git", ["-C", source, "push", "--quiet", bare, "release"]);
+      });
+
+      const sandbox = localSandbox(root);
+      const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "release" }];
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.KEEP);
+      yield* sandbox.ended;
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+      const read = (...args: string[]) =>
+        Effect.promise(async () => (await run("git", ["-C", landed, ...args])).stdout.trim());
+
+      expect({
+        outcomes: progress.outcomes.map(({ outcome }) => outcome),
+        from: yield* read("config", "fixture.from"),
+        branch: yield* read("rev-parse", "--abbrev-ref", "HEAD"),
+        status: yield* read("status", "--porcelain"),
+        readme: yield* Effect.promise(() => readFile(join(landed, "README.md"), "utf8")),
+      }).toEqual({
+        outcomes: [COPY_OUTCOME.LANDED],
+        from: "seed",
+        branch: "release",
+        status: "",
+        readme: "released\n",
+      });
     }),
 );
 
@@ -429,7 +507,7 @@ it.effect(
       const url = yield* bareRepository(root, "relay");
       const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "main" }];
 
-      const credentials: readonly RepositoryCredential[] = [
+      const credentials: readonly SandboxCredential[] = [
         {
           token: Redacted.make("fixture-token"),
           fullName: "acme/relay",
@@ -464,7 +542,10 @@ it.effect(
       yield* sandbox.ended;
       const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-2");
 
-      const placed = join(root, "tmp", "vespin-copies", "run-2", "credentials.gitconfig");
+      const placed = join(
+        root,
+        "run/vespin/credentials/agent/vespin-copies/run-2/credentials.gitconfig",
+      );
 
       expect(progress.outcomes.map(({ outcome }) => outcome)).toEqual([COPY_OUTCOME.LANDED]);
       expect((yield* Effect.promise(() => stat(placed))).mode & 0o777).toBe(0o600);
@@ -479,7 +560,7 @@ it.effect(
       const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
       const sandbox = localSandbox(root, { refused: true });
 
-      const credentials: readonly RepositoryCredential[] = [
+      const credentials: readonly SandboxCredential[] = [
         {
           token: Redacted.make("fixture-token"),
           fullName: "acme/relay",
@@ -498,7 +579,7 @@ it.effect(
         ),
       );
 
-      const staged = join(root, "tmp", "vespin-copies-staged", "run-1", "credentials.gitconfig");
+      const staged = join(root, "dev/shm/vespin-copies-staged/run-1/credentials.gitconfig");
 
       expect(failed._tag).toBe("SandboxUnavailable");
       expect(
@@ -509,6 +590,40 @@ it.effect(
           ),
         ),
       ).toBe(false);
+    }),
+);
+
+it.effect(
+  "a copy's credentials are not staged on a sandbox whose swap could not be turned off",
+  () =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox({
+        run: async ({ ask }) => ({
+          exitCode: readiesCredentialFolder(ask) ? 97 : 0,
+          stdout: "",
+          stderr: "swap is still on",
+        }),
+      });
+
+      const target = sandbox.stand({ name: SANDBOX });
+
+      const failed = yield* Effect.flip(
+        copyCredentialsWritten(
+          sandbox.service,
+          { name: target.name, running: target.running },
+          "run-1",
+          [
+            {
+              token: Redacted.make("fixture-token"),
+              fullName: "acme/relay",
+              access: { kind: GITHUB_ACCESS.APP },
+            },
+          ],
+        ),
+      );
+
+      expect(failed._tag).toBe("SandboxUnavailable");
+      expect(sandbox.state.files).toEqual([]);
     }),
 );
 
@@ -541,7 +656,7 @@ it.effect(
         branch: "main",
       }));
 
-      const credentials: readonly RepositoryCredential[] = Array.from(
+      const credentials: readonly SandboxCredential[] = Array.from(
         { length: count },
         (_, index) => ({
           token: Redacted.make(`ghs_${String(index).padStart(36, "0")}`),
@@ -561,11 +676,11 @@ it.effect(
       yield* copyCredentialsWritten(sandbox.service, running, "run-large", credentials);
 
       const manifest = sandbox.state.files.find(
-        ({ file }) => file.path === "/tmp/vespin-copies-staged/run-large/manifest",
+        ({ file }) => file.path === "/dev/shm/vespin-copies-staged/run-large/manifest",
       );
 
       const stagedCredentials = sandbox.state.files.find(
-        ({ file }) => file.path === "/tmp/vespin-copies-staged/run-large/credentials.gitconfig",
+        ({ file }) => file.path === "/dev/shm/vespin-copies-staged/run-large/credentials.gitconfig",
       );
 
       expect(manifest).toBeDefined();
@@ -641,12 +756,14 @@ it.effect(
         linked: checkout,
       });
 
+      yield* Effect.promise(() => rm(checkout, { recursive: true }));
+
       const failed: readonly RepositoryCopy[] = [
         {
           folder: "acme/gone",
           url: `file://${join(root, "remotes", "gone.git")}`,
           branch: "main",
-          checkout: { into: "elsewhere", recordedAs: "acme/gone", fallback: "main" },
+          checkout: { into: "repository", recordedAs: "acme/gone", fallback: "main" },
         },
       ];
 
@@ -664,6 +781,47 @@ it.effect(
         outcomes: [{ folder: "acme/gone", outcome: COPY_OUTCOME.FAILED }],
         marked: true,
       });
+    }),
+);
+
+it.effect(
+  "a copy of the agent's own repository into its own folder lands there with nothing linked, and marks a failed clone by that folder",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const workspace = join(root, "workspace");
+      yield* Effect.promise(() => mkdir(join(workspace, "acme", "relay"), { recursive: true }));
+      const sandbox = localSandbox(root);
+
+      const copies: readonly RepositoryCopy[] = [
+        {
+          folder: "acme/relay",
+          url: yield* bareRepository(root, "relay"),
+          branch: "main",
+          checkout: { into: "acme/relay", recordedAs: "Acme/Relay", fallback: "main" },
+        },
+        {
+          folder: "acme/gone",
+          url: `file://${join(root, "remotes", "gone.git")}`,
+          branch: "main",
+          checkout: { into: "acme/gone", recordedAs: "Acme/Gone", fallback: "main" },
+        },
+      ];
+
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.KEEP);
+      yield* sandbox.ended;
+      const own = yield* Effect.promise(() => lstat(join(workspace, "acme", "relay")));
+
+      expect({
+        folder: own.isDirectory(),
+        readme: yield* Effect.promise(() =>
+          readFile(join(workspace, "acme", "relay", "README.md"), "utf8"),
+        ),
+        marked: yield* Effect.promise(() =>
+          stat(join(workspace, ".agent", "copy-failed", "acme", "gone")).then(() => true),
+        ),
+        top: (yield* Effect.promise(() => readdir(workspace))).sort(),
+      }).toEqual({ folder: true, readme: "relay\n", marked: true, top: [".agent", "acme"] });
     }),
 );
 

@@ -4,16 +4,9 @@ import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
-import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { turns } from "../../schemas/storage.js";
-import {
-  getTestDB,
-  migrationStatements,
-  openAccount,
-  openAgentOnOwnTask,
-  openWorkspace,
-} from "../../testing/index.js";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import { readAgent } from "../agent-store.js";
 import {
   carryTurn,
@@ -28,8 +21,6 @@ import {
   turnsAwaitingRunner,
   waitedTurnOf,
 } from "../turn-state.js";
-
-const MIGRATION = "20261224022344_turns_held_paused";
 
 const NOW = new Date("2026-12-23T12:00:00.000Z");
 
@@ -262,54 +253,6 @@ it.layer(getTestDB())("a paused turn", (it) => {
         Option.some({ ...target, turnId, status: TURN_STATUS.RUNNING }),
       );
       expect(yield* standingOf(turnId)).toEqual(going(TURN_STATUS.RUNNING));
-    }),
-  );
-
-  it.effect("is what the migration makes of every turn already held, and of no other", () =>
-    Effect.gen(function* () {
-      const target = yield* openTarget;
-      const lease = new Date(NOW.getTime() + TURN_DEADLINE.DEVICE_WAIT_MS);
-      const { QUEUED, RUNNING, SETTLED } = TURN_STATUS;
-
-      const ids = {
-        limited: yield* turnIn(target, RUNNING, { waitsUntil: RESET }),
-        unstarted: yield* turnIn(target, QUEUED, { waitsUntil: RESET }),
-        away: yield* turnIn(target, QUEUED, { waitsOnDevice: true, leaseUntil: lease }),
-        both: yield* turnIn(target, QUEUED, { waitsUntil: RESET, waitsOnDevice: true }),
-        running: yield* turnIn(target, RUNNING),
-        queued: yield* turnIn(target, QUEUED),
-        settled: yield* turnIn(target, SETTLED, { waitsUntil: RESET }),
-      };
-
-      const client = yield* SqlClient.SqlClient;
-
-      for (const statement of yield* migrationStatements(MIGRATION)) {
-        yield* client.unsafe(statement);
-      }
-
-      expect(
-        yield* Effect.all({
-          limited: standingOf(ids.limited),
-          unstarted: standingOf(ids.unstarted),
-          away: standingOf(ids.away),
-          both: standingOf(ids.both),
-          running: standingOf(ids.running),
-          queued: standingOf(ids.queued),
-          settled: standingOf(ids.settled),
-        }),
-      ).toEqual({
-        limited: paused(RESET),
-        unstarted: paused(RESET),
-        away: paused(lease, true),
-        both: paused(RESET),
-        running: going(RUNNING),
-        queued: going(QUEUED),
-        settled: { ...going(SETTLED), waitsUntil: RESET },
-      });
-
-      expect(yield* releaseWaitedTurn(ids.both, RESET, false)).toEqual(
-        Option.some({ ...target, turnId: ids.both, status: QUEUED }),
-      );
     }),
   );
 });

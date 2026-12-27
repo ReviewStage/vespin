@@ -25,6 +25,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   notExists,
   type SQL,
   type SQLWrapper,
@@ -41,6 +42,7 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
@@ -49,14 +51,16 @@ import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { managerEveryone } from "../schemas/manager-everyone.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
-import { VISIBILITY } from "../storage-vocabulary.js";
-import { INVITATION_STATUS } from "./invitation-store.js";
+import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
+import { INVITATION_STATUS } from "../storage-vocabulary.js";
+import { PRIMARY_REPOSITORY, primaryRepositoryOf } from "./primary-repository.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
@@ -93,9 +97,9 @@ export type WorkspaceStoreEffect<A, E = never> = Effect.Effect<
 
 const OrganizationIdSchema = Schema.Struct({ organizationId: Schema.String });
 
-type InstallationRow = RowOf<typeof findAllInstallations>;
+type InstallationRow = RowOf<typeof findInstallations>;
 
-type ExperimentRow = RowOf<typeof findAllExperiments>;
+type ExperimentRow = RowOf<typeof findExperiments>;
 
 const findPersonalWorkspace = SqlSchema.findOneOption({
   Request: Schema.String,
@@ -191,7 +195,10 @@ export function managingRole(): SQL {
   )}]::text[]`;
 }
 
-function memberOfWorkspace(userId: string | SQLWrapper, organizationId: string | SQLWrapper): SQL {
+export function workspaceReachableBy(
+  userId: string | SQLWrapper,
+  organizationId: string | SQLWrapper,
+): SQL {
   return exists(
     queryBuilder
       .select({ one: member.id })
@@ -209,7 +216,7 @@ const findMemberWorkspace = SqlSchema.findOneOption({
         .select({ id: organization.id })
         .from(organization)
         .where(
-          and(eq(organization.id, organizationId), memberOfWorkspace(userId, organization.id)),
+          and(eq(organization.id, organizationId), workspaceReachableBy(userId, organization.id)),
         ),
     ),
 });
@@ -266,14 +273,7 @@ const findWorkspacesWithTasks = SqlSchema.findAll({
         .where(
           and(
             eq(member.userId, userId),
-            exists(
-              db
-                .select({ one: task.id })
-                .from(task)
-                .where(
-                  and(eq(task.organizationId, member.organizationId), taskReachableBy(userId)),
-                ),
-            ),
+            exists(db.select({ one: task.id }).from(task).where(taskReachedByJoin(userId))),
           ),
         ),
     ),
@@ -299,7 +299,7 @@ const findWorkspaceAgentConversations = SqlSchema.findAll({
           userId: agentTable.userId,
           conversationId: agentTable.conversationId,
           sessionId: conversations.runtimeSessionId,
-          repository: agentTable.repository,
+          repository: PRIMARY_REPOSITORY,
           deviceId: sql<
             string | null
           >`case when ${agentTable.machine} = ${AGENT_MACHINE.DEVICE} then ${agentTable.deviceId} end`,
@@ -319,7 +319,7 @@ const findWorkspaceLogo = SqlSchema.findOneOption({
         .select({ logo: organization.logo })
         .from(organization)
         .where(
-          and(eq(organization.id, organizationId), memberOfWorkspace(userId, organization.id)),
+          and(eq(organization.id, organizationId), workspaceReachableBy(userId, organization.id)),
         ),
     ),
 });
@@ -372,7 +372,7 @@ const findWorkspaceFace = SqlSchema.findOneOption({
     ),
 });
 
-function workspaceRows(db: DatabaseClient, userId: string, organizationId?: string) {
+function workspaceRows(db: DatabaseClient, userId: string, organizationId: string) {
   return db
     .select({
       id: organization.id,
@@ -407,7 +407,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
     .orderBy(asc(WORKSPACE_NAME), asc(organization.id));
 }
 
-function installationRows(db: DatabaseClient, userId: string, organizationId?: string) {
+function installationRows(db: DatabaseClient, userId: string, organizationId: string) {
   return db
     .select({
       organizationId: githubInstallation.organizationId,
@@ -429,18 +429,13 @@ function installationRows(db: DatabaseClient, userId: string, organizationId?: s
     .orderBy(asc(githubInstallation.createdAt), asc(githubInstallation.installationId));
 }
 
-const findAllInstallations = findRows({
-  Request: Schema.String,
-  execute: (userId) => Database.use((db) => installationRows(db, userId)),
-});
-
 const findInstallations = findRows({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   execute: ({ userId, organizationId }) =>
     Database.use((db) => installationRows(db, userId, organizationId)),
 });
 
-function experimentRows(db: DatabaseClient, userId: string, organizationId?: string) {
+function experimentRows(db: DatabaseClient, userId: string, organizationId: string) {
   return db
     .select({
       organizationId: SERVED_EXPERIMENT_ROWS.organizationId,
@@ -464,31 +459,11 @@ function experimentRows(db: DatabaseClient, userId: string, organizationId?: str
     .orderBy(asc(SERVED_EXPERIMENT_ROWS.experiment));
 }
 
-const findAllExperiments = findRows({
-  Request: Schema.String,
-  execute: (userId) => Database.use((db) => experimentRows(db, userId)),
-});
-
 const findExperiments = findRows({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   execute: ({ userId, organizationId }) =>
     Database.use((db) => experimentRows(db, userId, organizationId)),
 });
-
-function byWorkspace<Row extends { readonly organizationId: string }>(
-  rows: readonly Row[],
-): ReadonlyMap<string, readonly Row[]> {
-  const grouped = new Map<string, Row[]>();
-
-  for (const row of rows) {
-    const listed = grouped.get(row.organizationId);
-
-    if (listed === undefined) grouped.set(row.organizationId, [row]);
-    else listed.push(row);
-  }
-
-  return grouped;
-}
 
 function experimentOfRow(row: ExperimentRow): NonNullable<Workspace["experiments"]>[number] {
   return {
@@ -501,11 +476,6 @@ function experimentOfRow(row: ExperimentRow): NonNullable<Workspace["experiments
     changedAt: row.changedAt.getTime(),
   };
 }
-
-const findWorkspaces = findRows({
-  Request: Schema.String,
-  execute: (userId) => Database.use((db) => workspaceRows(db, userId)),
-});
 
 const findWorkspace = findRowOption({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
@@ -537,7 +507,7 @@ function markOf(
 }
 
 function faceOfRow(
-  row: RowOf<typeof findWorkspaces>,
+  row: RowOf<typeof findWorkspace>,
   installations: readonly InstallationRow[],
 ): WorkspaceMark {
   return markOf(
@@ -548,7 +518,7 @@ function faceOfRow(
 }
 
 function workspaceOfRow(
-  row: RowOf<typeof findWorkspaces>,
+  row: RowOf<typeof findWorkspace>,
   installations: readonly InstallationRow[],
   experiments: readonly ExperimentRow[],
 ): Workspace {
@@ -673,21 +643,14 @@ function isOwnPersonalOrganization(
   return Effect.map(findOwnedPersonalOrganization({ userId, organizationId }), Option.isSome);
 }
 
-export function workspaceReachableBy(
-  userId: string | SQLWrapper,
-  organizationId: string | SQLWrapper,
-): SQL {
-  return memberOfWorkspace(userId, organizationId);
-}
-
 interface GitHubReachedColumns {
   readonly access: SQLWrapper;
   readonly owner: SQLWrapper;
   readonly repository: SQLWrapper;
 }
 
-function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
-  const readsRepository = exists(
+function readsOnToken(userId: string, repository: SQLWrapper): SQL {
+  return exists(
     queryBuilder
       .select({ one: githubRepositoryRead.userId })
       .from(githubRepositoryRead)
@@ -695,34 +658,57 @@ function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
       .where(
         and(
           eq(githubRepositoryRead.userId, userId),
-          eq(githubRepositoryRead.repository, sql`lower(${row.repository})`),
+          eq(githubRepositoryRead.repository, sql`lower(${repository})`),
           eq(githubRepositoryRead.readable, true),
           eq(githubPersonalToken.status, GITHUB_TOKEN_STATUS.VERIFIED),
         ),
       ),
   );
-
-  return sql`(${eq(row.access, GITHUB_ACCESS.APP)} or ${eq(row.owner, userId)} or ${readsRepository})`;
 }
 
-interface AgentReachColumns {
+function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
+  return sql`(${eq(row.access, GITHUB_ACCESS.APP)} or ${eq(row.owner, userId)} or ${readsOnToken(userId, row.repository)})`;
+}
+
+function readsEveryTokenRepository(userId: string, organizationId: SQLWrapper): SQL {
+  return notExists(
+    queryBuilder
+      .select({ one: workspaceTokenRepository.id })
+      .from(workspaceTokenRepository)
+      .where(
+        and(
+          eq(workspaceTokenRepository.organizationId, organizationId),
+          workspaceReachableBy(
+            workspaceTokenRepository.addedByUserId,
+            workspaceTokenRepository.organizationId,
+          ),
+          not(readsOnToken(userId, workspaceTokenRepository.repository)),
+        ),
+      ),
+  );
+}
+
+export interface AgentReachColumns {
   readonly id: SQLWrapper;
   readonly taskId: SQLWrapper;
-  readonly visibility: SQLWrapper;
+  readonly kind: SQLWrapper;
   readonly githubAccess: SQLWrapper;
   readonly userId: SQLWrapper;
-  readonly repository: SQLWrapper;
   readonly organizationId: SQLWrapper;
   readonly managerRole: SQLWrapper;
   readonly servesUserId: SQLWrapper;
 }
 
 function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
-  return seenThroughGitHub(userId, {
+  const repository = primaryRepositoryOf(agent);
+
+  const onFirst = seenThroughGitHub(userId, {
     access: agent.githubAccess,
     owner: agent.userId,
-    repository: agent.repository,
+    repository,
   });
+
+  return sql`(${onFirst} and (${eq(agent.userId, userId)} or ${eq(agent.kind, AGENT_KIND.MANAGER)} or ${isNotNull(repository)} or ${readsEveryTokenRepository(userId, agent.organizationId)}))`;
 }
 
 export function memberOfManager(userId: string | SQLWrapper, managerId: SQLWrapper): SQL {
@@ -734,11 +720,49 @@ export function memberOfManager(userId: string | SQLWrapper, managerId: SQLWrapp
   );
 }
 
-export function taskReadableBy(userId: string | SQLWrapper): SQL {
-  return sql`(${eq(task.visibility, VISIBILITY.PUBLIC)} or ${memberOfManager(userId, task.managerAgentId)})`;
+export function everyoneOpens(managerId: SQLWrapper): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: managerEveryone.agentId })
+      .from(managerEveryone)
+      .where(eq(managerEveryone.agentId, managerId)),
+  );
 }
 
-export const TASK_IS_PRIVATE = sql<boolean>`${task.visibility} <> ${VISIBILITY.PUBLIC}`;
+const taskManager = alias(agentTable, "task_manager");
+
+const UNDER_CHIEF_OF_STAFF = exists(
+  queryBuilder
+    .select({ one: taskManager.id })
+    .from(taskManager)
+    .where(
+      and(
+        eq(taskManager.id, task.managerAgentId),
+        eq(taskManager.managerRole, MANAGER_ROLE.CHIEF_OF_STAFF),
+      ),
+    ),
+);
+
+export const TASK_IS_PRIVATE = sql<boolean>`(case when ${task.managerAgentId} is null or ${everyoneOpens(task.managerAgentId)} then false else not ${UNDER_CHIEF_OF_STAFF} end)`;
+
+export function taskReadableBy(userId: string | SQLWrapper): SQL {
+  return sql`(not ${TASK_IS_PRIVATE} or ${memberOfManager(userId, task.managerAgentId)})`;
+}
+
+const privateManager = alias(agentTable, "private_manager");
+
+export function firstTaskReader(...people: readonly [SQLWrapper, ...SQLWrapper[]]): SQL<string> {
+  const readers = people.map(
+    (person) => sql`case when ${taskReadableBy(person)} then ${person} end`,
+  );
+
+  const managerOwner = queryBuilder
+    .select({ userId: privateManager.userId })
+    .from(privateManager)
+    .where(eq(privateManager.id, task.managerAgentId));
+
+  return sql<string>`coalesce(${sql.join(readers, sql`, `)}, (${managerOwner}))`;
+}
 
 const AGENT_TASK_IS_PRIVATE = exists(
   queryBuilder
@@ -747,9 +771,9 @@ const AGENT_TASK_IS_PRIVATE = exists(
     .where(and(eq(task.id, agentTable.taskId), TASK_IS_PRIVATE)),
 );
 
-export const AGENT_ITSELF_IS_PRIVATE = sql<boolean>`(${agentTable.visibility} <> ${VISIBILITY.PUBLIC} or ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
+const AGENT_ITSELF_IS_PRIVATE = sql<boolean>`(${agentTable.kind} = ${AGENT_KIND.MANAGER} and not ${everyoneOpens(agentTable.id)})`;
 
-export const MANAGER_IS_PRIVATE = sql<boolean>`(${agentTable.kind} = ${AGENT_KIND.MANAGER} and ${agentTable.visibility} <> ${VISIBILITY.PUBLIC} and ${agentTable.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
+export const MANAGER_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} and ${agentTable.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
 
 export const AGENT_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} or ${AGENT_TASK_IS_PRIVATE})`;
 
@@ -758,19 +782,19 @@ export const TASK_PRIVATE_MANAGER_ID = sql<
 >`(case when ${TASK_IS_PRIVATE} then ${task.managerAgentId} end)`;
 
 const AGENT_TASK_PRIVATE_MANAGER_ID = queryBuilder
-  .select({ managerId: task.managerAgentId })
+  .select({ managerId: TASK_PRIVATE_MANAGER_ID })
   .from(task)
-  .where(and(eq(task.id, agentTable.taskId), TASK_IS_PRIVATE));
+  .where(eq(task.id, agentTable.taskId));
 
 export const AGENT_PRIVATE_MANAGER_ID = sql<
   string | null
->`(case when ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} then null when ${agentTable.visibility} <> ${VISIBILITY.PUBLIC} then ${agentTable.id} else (${AGENT_TASK_PRIVATE_MANAGER_ID}) end)`;
+>`(case when ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} then null when ${AGENT_ITSELF_IS_PRIVATE} then ${agentTable.id} else (${AGENT_TASK_PRIVATE_MANAGER_ID}) end)`;
 
 export function agentReadableBy(
   userId: string | SQLWrapper,
   agent: AgentReachColumns = agentTable,
 ): SQL {
-  const ownReadable = sql`((${agent.visibility} = ${VISIBILITY.PUBLIC} and ${agent.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF}) or ${agent.servesUserId} = ${userId} or ${memberOfManager(userId, agent.id)})`;
+  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${agent.servesUserId} = ${userId} or ${everyoneOpens(agent.id)} or ${memberOfManager(userId, agent.id)})`;
 
   const taskReadable = exists(
     queryBuilder
@@ -787,7 +811,7 @@ function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL
 }
 
 export function agentReachableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
-  return sql`(${memberOfWorkspace(userId, agent.organizationId)} and ${agentSeenBy(userId, agent)})`;
+  return sql`(${workspaceReachableBy(userId, agent.organizationId)} and ${agentSeenBy(userId, agent)})`;
 }
 
 export function agentVisibleTo(userId: string): SQL {
@@ -818,7 +842,7 @@ function taskReachedThrough(userId: string, membership: SQL): SQL {
 }
 
 export function taskReachableBy(userId: string): SQL {
-  return taskReachedThrough(userId, memberOfWorkspace(userId, task.organizationId));
+  return taskReachedThrough(userId, workspaceReachableBy(userId, task.organizationId));
 }
 
 export function taskReachedByJoin(userId: string): SQL {
@@ -846,7 +870,7 @@ function pageHomeReadableBy(userId: string): SQL {
 }
 
 export function pageReadableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, taskPageVersion.workspaceId)} and ${pageHomeReadableBy(userId)})`;
+  return sql`(${workspaceReachableBy(userId, taskPageVersion.workspaceId)} and ${pageHomeReadableBy(userId)})`;
 }
 
 export function pageRevisableIn(userId: string, workspaceId: string): SQL {
@@ -918,6 +942,16 @@ export function isWorkspaceMember(
   return Effect.map(findMemberWorkspace({ userId, organizationId }), Option.isSome);
 }
 
+export function reachesWorkspace(
+  db: ScopedDatabase,
+  workspaceId: string,
+): WorkspaceStoreEffect<boolean> {
+  return Effect.map(
+    db.selectWorkspaces({ id: organization.id }, eq(organization.id, workspaceId)),
+    (rows) => rows.length > 0,
+  );
+}
+
 export function claimSoleWorkspace(
   userId: string,
   organizationId: string,
@@ -959,21 +993,6 @@ export function workspaceAgentConversations(
   organizationId: string,
 ): WorkspaceStoreEffect<readonly WorkspaceAgentConversation[]> {
   return findWorkspaceAgentConversations(organizationId);
-}
-
-export function listWorkspaces(userId: string): WorkspaceStoreEffect<readonly Workspace[]> {
-  return Effect.gen(function* () {
-    const rows = yield* findWorkspaces(userId);
-    const installations = byWorkspace(yield* findAllInstallations(userId));
-    const experiments = byWorkspace(yield* findAllExperiments(userId));
-
-    return [
-      ...rows.filter((row) => row.personalOf !== null),
-      ...rows.filter((row) => row.personalOf === null),
-    ].map((row) =>
-      workspaceOfRow(row, installations.get(row.id) ?? [], experiments.get(row.id) ?? []),
-    );
-  });
 }
 
 const LOGO_BYTES = sql`decode(replace(${organization.logo}, ${"\\"}, ${"\\\\"}), 'escape')`;

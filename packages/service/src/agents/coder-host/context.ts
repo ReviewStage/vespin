@@ -1,6 +1,7 @@
 import type { AgentContextRow } from "@repo/database/models/agent-store";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { type AgentContext, CONTEXT_WINDOW, type ContextWindow } from "@repo/features/agent-wire";
+import { COMPACTS_AT, type CompactsAt, HARNESS_SPEC } from "@repo/features/harness-spec";
 import type { OfferedModel } from "../../providers/model-catalog.js";
 import { CODER } from "./bounds.js";
 
@@ -19,21 +20,18 @@ export function contextWindowOf(
   return model?.contextWindow ?? CODER.FALLBACK_CONTEXT_WINDOW_TOKENS;
 }
 
-const COMPACTS_AT = {
-  RESERVE: (windowTokens: number) => windowTokens - CODER.CLAUDE_CODE_COMPACTION_RESERVE_TOKENS,
-  SHARE: (windowTokens: number) => Math.floor(windowTokens * CODER.COMPACTION_THRESHOLD_SHARE),
-} as const;
-
-const RUNTIME_COMPACTS_AT = {
-  [CONVERSATION_RUNTIME.RETIRED]: COMPACTS_AT.SHARE,
-  [CONVERSATION_RUNTIME.CLAUDE_CODE]: COMPACTS_AT.RESERVE,
-  [CONVERSATION_RUNTIME.CODEX]: COMPACTS_AT.SHARE,
-  [CONVERSATION_RUNTIME.CURSOR]: COMPACTS_AT.SHARE,
-  [CONVERSATION_RUNTIME.GEMINI]: COMPACTS_AT.SHARE,
-} as const satisfies Record<ConversationRuntime, (windowTokens: number) => number>;
+const THRESHOLD_OF = {
+  [COMPACTS_AT.RESERVE]: (windowTokens: number) =>
+    windowTokens - CODER.CLAUDE_CODE_COMPACTION_RESERVE_TOKENS,
+  [COMPACTS_AT.SHARE]: (windowTokens: number) =>
+    Math.floor(windowTokens * CODER.COMPACTION_THRESHOLD_SHARE),
+} as const satisfies Record<CompactsAt, (windowTokens: number) => number>;
 
 function compactionThresholdOf(windowTokens: number, runtime: ConversationRuntime): number {
-  return Math.max(1, RUNTIME_COMPACTS_AT[runtime](windowTokens));
+  const at =
+    runtime === CONVERSATION_RUNTIME.RETIRED ? COMPACTS_AT.SHARE : HARNESS_SPEC[runtime].compactsAt;
+
+  return Math.max(1, THRESHOLD_OF[at](windowTokens));
 }
 
 export function agentContextOf(

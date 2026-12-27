@@ -21,7 +21,7 @@ tags: [agents]
 - assertVisible: "Teammate invitations › New agent"
 - assertNotVisible: "Start"
 - assertVisible: "Ask to make changes"
-- assertVisible: "Opus 5.5.*"
+- assertVisible: "Opus 5\\.6.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-sheet
 - inputText: "Add a Resend button beside each pending invite."
@@ -32,7 +32,7 @@ tags: [agents]
     end: "50%, 15%"
     duration: 400
 - waitForAnimationToEnd
-- tapOn: "Opus 5.5.*"
+- tapOn: "Opus 5\\.6.*"
 - assertVisible: "Effort"
 - assertVisible: ".*Sonnet 5.5"
 - waitForAnimationToEnd
@@ -60,7 +60,8 @@ tags: [agents]
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-speed
 - tapOn: ".*Sonnet 5.5"
-- assertVisible: "No fast version of Sonnet 5.5"
+- assertNotVisible: "Speed"
+- assertNotVisible: "Fast"
 - waitForAnimationToEnd
 - runFlow:
     when:
@@ -77,19 +78,6 @@ tags: [agents]
 - assertVisible: "Sonnet 5.5.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-picked
-- tapOn:
-    id: "new-agent-attach"
-- assertVisible: "Take Photo or Video"
-- assertVisible: "Photo Library"
-- assertVisible: "Choose Files"
-- assertVisible: "Machine"
-- waitForAnimationToEnd
-- takeScreenshot: new-agent-add
-- runFlow:
-    file: subflows/dismiss.yaml
-    env:
-      POINT: "50%, 40%"
-- assertNotVisible: "Photo Library"
 - tapOn: "Send"
 - extendedWaitUntil:
     notVisible: "Ask to make changes"

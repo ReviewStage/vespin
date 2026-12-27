@@ -8,7 +8,7 @@ import {
   agentPendingApprovalSchema,
 } from "@repo/features/agent-approval-wire";
 import type { CommandPrefix } from "@repo/wire";
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -229,11 +229,10 @@ const findReached = findRows({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
-    approvalId: Schema.optionalKey(Schema.String),
-    pendingOnly: Schema.Boolean,
+    approvalId: Schema.String,
   }),
   decode: APPROVAL_ROW_DECODERS,
-  execute: ({ userId, agentId, approvalId, pendingOnly }) =>
+  execute: ({ userId, agentId, approvalId }) =>
     Database.use((db) =>
       db
         .select(approvalColumns)
@@ -242,12 +241,10 @@ const findReached = findRows({
         .where(
           and(
             eq(agentApproval.agentId, agentId),
-            approvalId === undefined ? undefined : eq(agentApproval.id, approvalId),
-            pendingOnly ? pending : undefined,
+            eq(agentApproval.id, approvalId),
             agentVisibleTo(userId),
           ),
-        )
-        .orderBy(asc(agentApproval.createdAt), asc(agentApproval.id)),
+        ),
     ),
 });
 
@@ -430,19 +427,12 @@ export function expireTurnApprovals(
   return Effect.map(expireOfTurn({ conversationId, turnId, at }), (expired) => expired.length);
 }
 
-export function listPendingApprovals(
-  userId: string,
-  agentId: string,
-): ApprovalEffect<readonly AgentApprovalRow[]> {
-  return findReached({ userId, agentId, pendingOnly: true });
-}
-
 export function readApproval(
   userId: string,
   agentId: string,
   approvalId: string,
 ): ApprovalEffect<Option.Option<AgentApprovalRow>> {
-  return Effect.map(findReached({ userId, agentId, approvalId, pendingOnly: false }), (rows) =>
+  return Effect.map(findReached({ userId, agentId, approvalId }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
 }

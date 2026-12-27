@@ -13,7 +13,7 @@ import {
   type RecordingMark,
   type StepMark,
 } from "@repo/features/recording-wire";
-import { escapeHtml } from "@repo/features/text-escape";
+import { escapeHtml, escapeHtmlText } from "@repo/features/text-escape";
 import { playheadText } from "@repo/features/time-format";
 
 export const BURN_PALETTE = {
@@ -93,7 +93,7 @@ export function slackMp4Filename(name: string): string {
 const MAX_DETAILS_CHARS = 4_000;
 
 function escapeMarkdownText(text: string): string {
-  return escapeHtml(text.replace(/[\r\n]+/gu, " ").trim())
+  return escapeHtmlText(text.replace(/[\r\n]+/gu, " ").trim())
     .replaceAll("@", "@\u200b")
     .replace(/[\\`*_{}[\]()#]/gu, (each) => `\\${each}`);
 }
@@ -162,10 +162,7 @@ export function formatRecordingEvidenceBlock(options: {
   const { caption, mediaUrl, vespinUrl, marks, asGif } = options;
   const targetUrl = vespinUrl ?? mediaUrl;
 
-  const details =
-    marks !== undefined && marks.length > 0
-      ? formatRecordingStepsDetails(marks, vespinUrl)
-      : undefined;
+  const details = formatRecordingStepsDetails(marks ?? [], vespinUrl);
 
   if (!asGif) {
     const link = `▶ [Recording: ${escapeMarkdownText(caption)}](${mediaUrl})`;

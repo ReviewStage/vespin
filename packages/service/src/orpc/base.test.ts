@@ -7,19 +7,29 @@ import { openapi } from "@orpc/openapi";
 import { implement } from "@orpc/server";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
+import { task } from "@repo/database/schemas/task";
+import { getTestDB, openAccounts, startTask } from "@repo/database/testing";
 import { HOSTED_ERRORS } from "@repo/features/contract";
-import { HTTP_METHOD } from "@repo/wire";
+import { HTTP_METHOD, Viewer } from "@repo/wire";
 import { Cause, Context, Effect, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { SessionUserIdResolver, UserIdResolver } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
-import { bearerOnlyMiddleware, type HostedContext, sessionMiddleware } from "./base.js";
+import {
+  accountMiddleware,
+  bearerOnlyMiddleware,
+  type HostedContext,
+  sessionMiddleware,
+} from "./base.js";
 
 const ORIGIN = "https://app.test";
+const ACCOUNT_PATH = "/api/test/account";
 const BEARER_PATH = "/api/test/bearer";
 const SESSION_PATH = "/api/test/session";
+const TASKS_PATH = "/api/test/tasks";
 const USER_ID = "user-1";
 
 const callerSchema = Schema.Struct({
@@ -27,7 +37,13 @@ const callerSchema = Schema.Struct({
   carried: Schema.Record(Schema.String, Schema.String),
 });
 
+const viewerSchema = Schema.Struct({ userId: Schema.String, viewer: Viewer });
+
 const callerContract = {
+  account: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.GET, path: ACCOUNT_PATH }))
+    .output(Schema.flip(viewerSchema)),
   bearer: oc
     .errors(HOSTED_ERRORS)
     .meta(openapi({ method: HTTP_METHOD.GET, path: BEARER_PATH }))
@@ -36,6 +52,10 @@ const callerContract = {
     .errors(HOSTED_ERRORS)
     .meta(openapi({ method: HTTP_METHOD.GET, path: SESSION_PATH }))
     .output(Schema.flip(callerSchema)),
+  tasks: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.GET, path: TASKS_PATH }))
+    .output(Schema.flip(Schema.Array(Schema.String))),
 };
 
 const callers = implement(callerContract).$context<HostedContext>();
@@ -44,6 +64,9 @@ const everyone: UserIdResolver = () => Effect.succeed(Option.some(USER_ID));
 
 function routerOver(session: SessionUserIdResolver) {
   return callers.router({
+    account: callers.account
+      .use(accountMiddleware(session))
+      .handler(({ context }) => ({ userId: context.userId, viewer: context.viewer })),
     bearer: callers.bearer
       .use(bearerOnlyMiddleware(everyone))
       .handler(({ context }) => ({ userId: context.userId, carried: {} })),
@@ -51,13 +74,22 @@ function routerOver(session: SessionUserIdResolver) {
       userId: context.userId,
       carried: Object.fromEntries(context.sessionHeaders),
     })),
+    tasks: callers.tasks.use(accountMiddleware(session)).effect(function* ({ context }) {
+      const rows = yield* Effect.orDie(context.db.selectTasks({ id: task.id }));
+
+      return rows.map(({ id }) => id);
+    }),
   });
 }
 
 const answer = (session: SessionUserIdResolver, path: string, headers: Record<string, string>) =>
   Effect.gen(function* () {
-    // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
-    const services = Context.empty() as Context.Context<WebServices>;
+    const database = Context.make(SqlClient.SqlClient, yield* SqlClient.SqlClient).pipe(
+      Context.add(Database, yield* Database),
+    );
+
+    // SAFETY: the test procedures read the database alone of the web runtime's services.
+    const services = database as Context.Context<WebServices>;
 
     const response = yield* Effect.promise(() =>
       hostedFetchAsClient(routerOver(session))(
@@ -95,122 +127,160 @@ const openSessions = Effect.gen(function* () {
   };
 });
 
-it.effect(
-  "a bearer-only caller is refused when only a cookie could name it, and read by its bearer",
-  () =>
-    Effect.gen(function* () {
-      assert.deepEqual(
-        yield* answer(sessionOf, BEARER_PATH, { cookie: "session=s1" }),
-        UNAUTHENTICATED,
-      );
-      assert.deepEqual(yield* answer(sessionOf, BEARER_PATH, { authorization: "Bearer t" }), {
-        status: HOSTED_HTTP_STATUS.OK,
-        text: JSON.stringify({ userId: USER_ID, carried: {} }),
-      });
-    }),
-);
-
-it.effect(
-  "a session caller is answered with the credential that carries its session, and refused where the auth service names nobody or cannot answer",
-  () =>
-    Effect.gen(function* () {
-      assert.deepEqual(
-        yield* answer(sessionOf, SESSION_PATH, { cookie: "session=s1", origin: ORIGIN }),
-        {
+it.layer(getTestDB())("the caller middlewares", (it) => {
+  it.effect(
+    "an account caller is handed on as the Member viewer of its session's user, and refused where the session names nobody",
+    () =>
+      Effect.gen(function* () {
+        assert.deepEqual(yield* answer(sessionOf, ACCOUNT_PATH, { cookie: "session=s1" }), {
           status: HOSTED_HTTP_STATUS.OK,
-          text: JSON.stringify({ userId: USER_ID, carried: { cookie: "session=s1" } }),
-        },
-      );
-      const nobody: SessionUserIdResolver = () => Effect.succeedNone;
-      assert.deepEqual(
-        yield* answer(nobody, SESSION_PATH, { cookie: "session=s1" }),
-        UNAUTHENTICATED,
-      );
+          text: JSON.stringify({
+            userId: USER_ID,
+            viewer: Viewer.cases.Member.make({ userId: USER_ID }),
+          }),
+        });
+        assert.deepEqual(yield* answer(sessionOf, ACCOUNT_PATH, {}), UNAUTHENTICATED);
+      }),
+  );
 
-      const down: SessionUserIdResolver = () =>
-        Effect.fail(new Cause.UnknownError("the auth service is down"));
+  it.effect(
+    "a bearer-only caller is refused when only a cookie could name it, and read by its bearer",
+    () =>
+      Effect.gen(function* () {
+        assert.deepEqual(
+          yield* answer(sessionOf, BEARER_PATH, { cookie: "session=s1" }),
+          UNAUTHENTICATED,
+        );
+        assert.deepEqual(yield* answer(sessionOf, BEARER_PATH, { authorization: "Bearer t" }), {
+          status: HOSTED_HTTP_STATUS.OK,
+          text: JSON.stringify({ userId: USER_ID, carried: {} }),
+        });
+      }),
+  );
 
-      assert.deepEqual(yield* answer(down, SESSION_PATH, { cookie: "session=s1" }), {
-        status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-        text: '{"error":"unavailable"}',
-      });
-    }),
-);
+  it.effect(
+    "a session caller is answered with the credential that carries its session, and refused where the auth service names nobody or cannot answer",
+    () =>
+      Effect.gen(function* () {
+        assert.deepEqual(
+          yield* answer(sessionOf, SESSION_PATH, { cookie: "session=s1", origin: ORIGIN }),
+          {
+            status: HOSTED_HTTP_STATUS.OK,
+            text: JSON.stringify({ userId: USER_ID, carried: { cookie: "session=s1" } }),
+          },
+        );
+        const nobody: SessionUserIdResolver = () => Effect.succeedNone;
+        assert.deepEqual(
+          yield* answer(nobody, SESSION_PATH, { cookie: "session=s1" }),
+          UNAUTHENTICATED,
+        );
 
-it.effect(
-  "a request carrying no credential, or only a blank one, is refused as unauthenticated without asking the auth service",
-  () =>
-    Effect.gen(function* () {
-      const anyone: SessionUserIdResolver = () => Effect.succeedSome(USER_ID);
+        const down: SessionUserIdResolver = () =>
+          Effect.fail(new Cause.UnknownError("the auth service is down"));
 
-      const down: SessionUserIdResolver = () =>
-        Effect.fail(new Cause.UnknownError("the auth service is down"));
+        assert.deepEqual(yield* answer(down, SESSION_PATH, { cookie: "session=s1" }), {
+          status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+          text: '{"error":"unavailable"}',
+        });
+      }),
+  );
 
-      for (const headers of [{}, { cookie: "" }, { cookie: "   " }, { origin: ORIGIN }]) {
-        for (const session of [anyone, down]) {
+  it.effect(
+    "a request carrying no credential, or only a blank one, is refused as unauthenticated without asking the auth service",
+    () =>
+      Effect.gen(function* () {
+        const anyone: SessionUserIdResolver = () => Effect.succeedSome(USER_ID);
+
+        const down: SessionUserIdResolver = () =>
+          Effect.fail(new Cause.UnknownError("the auth service is down"));
+
+        for (const headers of [{}, { cookie: "" }, { cookie: "   " }, { origin: ORIGIN }]) {
+          for (const session of [anyone, down]) {
+            assert.deepEqual(
+              yield* answer(session, SESSION_PATH, headers),
+              UNAUTHENTICATED,
+              JSON.stringify(headers),
+            );
+          }
+        }
+      }),
+  );
+
+  it.effect(
+    "an Authorization the auth service did not sign is nobody, never the session the cookie beside it names",
+    () =>
+      Effect.gen(function* () {
+        const { plugin, ada, adaCookie } = yield* openSessions;
+        const junk = "Bearer not-a-token";
+
+        assert.deepEqual(
+          yield* plugin.resolveSessionUserId({
+            headers: new Headers({ authorization: junk, cookie: adaCookie }),
+          }),
+          Option.some(ada),
+        );
+
+        for (const authorization of [junk, "Basic YWRhOmxvdmVsYWNl", ""]) {
           assert.deepEqual(
-            yield* answer(session, SESSION_PATH, headers),
+            yield* answer(plugin.resolveSessionUserId, SESSION_PATH, {
+              authorization,
+              cookie: adaCookie,
+            }),
             UNAUTHENTICATED,
-            JSON.stringify(headers),
+            JSON.stringify(authorization),
           );
         }
-      }
-    }),
-);
+      }),
+  );
 
-it.effect(
-  "an Authorization the auth service did not sign is nobody, never the session the cookie beside it names",
-  () =>
-    Effect.gen(function* () {
-      const { plugin, ada, adaCookie } = yield* openSessions;
-      const junk = "Bearer not-a-token";
+  it.effect(
+    "the Mac's session bearer and a browser's cookie are each the account they name, carried on to the plugin with nothing beside them",
+    () =>
+      Effect.gen(function* () {
+        const { plugin, ada, adaCookie, adaBearer, graceCookie } = yield* openSessions;
 
-      assert.deepEqual(
-        yield* plugin.resolveSessionUserId({
-          headers: new Headers({ authorization: junk, cookie: adaCookie }),
-        }),
-        Option.some(ada),
-      );
-
-      for (const authorization of [junk, "Basic YWRhOmxvdmVsYWNl", ""]) {
         assert.deepEqual(
           yield* answer(plugin.resolveSessionUserId, SESSION_PATH, {
-            authorization,
             cookie: adaCookie,
+            origin: ORIGIN,
           }),
-          UNAUTHENTICATED,
-          JSON.stringify(authorization),
+          {
+            status: HOSTED_HTTP_STATUS.OK,
+            text: JSON.stringify({ userId: ada, carried: { cookie: adaCookie } }),
+          },
+        );
+        assert.deepEqual(
+          yield* answer(plugin.resolveSessionUserId, SESSION_PATH, {
+            authorization: adaBearer,
+            cookie: graceCookie,
+          }),
+          {
+            status: HOSTED_HTTP_STATUS.OK,
+            text: JSON.stringify({ userId: ada, carried: { authorization: adaBearer } }),
+          },
+          "the Mac's own session, whatever session a cookie beside it names",
+        );
+      }),
+  );
+
+  it.effect("a handler's db reads its viewer's rows and refuses a foreign tenant's", () =>
+    Effect.gen(function* () {
+      const { owner, other } = yield* openAccounts;
+      const own = yield* startTask(owner, { name: "Own" });
+      const foreign = yield* startTask(other, { name: "Foreign" });
+
+      for (const [userId, { id }] of [
+        [owner, own],
+        [other, foreign],
+      ] as const) {
+        assert.deepEqual(
+          yield* answer(() => Effect.succeedSome(userId), TASKS_PATH, { cookie: "session=s1" }),
+          {
+            status: HOSTED_HTTP_STATUS.OK,
+            text: JSON.stringify([id]),
+          },
         );
       }
     }),
-);
-
-it.effect(
-  "the Mac's session bearer and a browser's cookie are each the account they name, carried on to the plugin with nothing beside them",
-  () =>
-    Effect.gen(function* () {
-      const { plugin, ada, adaCookie, adaBearer, graceCookie } = yield* openSessions;
-
-      assert.deepEqual(
-        yield* answer(plugin.resolveSessionUserId, SESSION_PATH, {
-          cookie: adaCookie,
-          origin: ORIGIN,
-        }),
-        {
-          status: HOSTED_HTTP_STATUS.OK,
-          text: JSON.stringify({ userId: ada, carried: { cookie: adaCookie } }),
-        },
-      );
-      assert.deepEqual(
-        yield* answer(plugin.resolveSessionUserId, SESSION_PATH, {
-          authorization: adaBearer,
-          cookie: graceCookie,
-        }),
-        {
-          status: HOSTED_HTTP_STATUS.OK,
-          text: JSON.stringify({ userId: ada, carried: { authorization: adaBearer } }),
-        },
-        "the Mac's own session, whatever session a cookie beside it names",
-      );
-    }),
-);
+  );
+});

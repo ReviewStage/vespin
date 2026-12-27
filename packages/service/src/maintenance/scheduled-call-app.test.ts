@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { memorySandbox, memoryVercelSnapshots } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
@@ -13,6 +14,7 @@ import {
   WORKSPACE_DRIVE_RECONCILE_PATH,
 } from "./maintenance-bounds.js";
 import { maintenanceReconcileApp } from "./maintenance-reconcile.js";
+import { scheduledCallApp } from "./scheduled-call-app.js";
 import { workspaceDriveReconcileApp } from "./workspace-drive-reconcile-app.js";
 
 const CRON_SECRET = "cron-secret-1";
@@ -33,7 +35,7 @@ const SCHEDULED_CALLS = [
   { name: "maintenance reconcile", path: MAINTENANCE_RECONCILE_PATH, app: maintenanceReconcileApp },
 ] as const;
 
-type ScheduledCall = (typeof SCHEDULED_CALLS)[number];
+type ScheduledCall = Pick<(typeof SCHEDULED_CALLS)[number], "app"> & { readonly path: string };
 
 const called = (call: ScheduledCall, cronSecret: string | undefined, bearer: string) =>
   Effect.gen(function* () {
@@ -73,4 +75,25 @@ it.effect.each(SCHEDULED_CALLS)("the $name, called by other than the cron, runs 
   Effect.gen(function* () {
     assert.equal(yield* called(call, CRON_SECRET, "not-the-secret"), 401);
   }),
+);
+
+it.effect(
+  "a cron call runs its job on the system handle that names it, once its secret holds",
+  () =>
+    Effect.gen(function* () {
+      const jobs: unknown[] = [];
+
+      const call = {
+        path: "/api/test/scheduled",
+        app: () =>
+          scheduledCallApp("/api/test/scheduled", "test-job", () =>
+            Effect.map(Database, (db) => ({ heard: jobs.push("job" in db && db.job) })),
+          ),
+      };
+
+      assert.equal(yield* called(call, CRON_SECRET, "not-the-secret"), 401);
+      assert.deepEqual(jobs, []);
+      assert.equal(yield* called(call, CRON_SECRET, CRON_SECRET), 200);
+      assert.deepEqual(jobs, ["test-job"]);
+    }),
 );

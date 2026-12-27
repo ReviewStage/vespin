@@ -1,11 +1,17 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   readAgentRouting,
   recordAgentNativeSession,
 } from "@repo/database/models/agent-store";
-import { holdsSession, markSessionBroken } from "@repo/database/models/claude-session-entries";
+import {
+  holdsSession,
+  markSessionBroken,
+  sessionBroken,
+} from "@repo/database/models/claude-session-entries";
 import { readNativeRewind } from "@repo/database/models/conversation-rewind";
 import { holdsSessionClearedMark } from "@repo/database/models/message-reads";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { Effect, Option } from "effect";
 import type { MachineLayout } from "../machine/agent-machine.js";
 import type { RunnerContext } from "./runner-context.js";
@@ -51,10 +57,11 @@ export const resumedSessionWhen = <CE, CR>(
 ) =>
   Effect.gen(function* () {
     const { conversationId } = agent;
+    const { sessions } = HARNESS_SPEC[ctx.harness.harness];
 
     if (yield* movedSinceSession(ctx, agent)) return { replay: true } satisfies ResumedSession;
 
-    if (ctx.harness.cutsSession === false) {
+    if (!sessions.cut) {
       const rewind = yield* readNativeRewind({ userId: ctx.userId, conversationId });
 
       if (Option.isSome(rewind)) return { replay: true } satisfies ResumedSession;
@@ -72,9 +79,10 @@ export const resumedSessionWhen = <CE, CR>(
       }
 
       const fromDisk =
-        ctx.harness.sessionsOnDisk &&
-        (layout.diskSessions || ctx.harness.sessionsInPlace === true) &&
-        !(yield* created);
+        sessions.onDisk &&
+        (layout.diskSessions || sessions.inPlace) &&
+        !(yield* created) &&
+        !(yield* sessionBroken(yield* memberDb(ctx.userId), conversationId, own));
 
       return (fromDisk ? { resume: own, fromDisk } : { replay: true }) satisfies ResumedSession;
     }
@@ -108,7 +116,7 @@ export const queuedSessionOf = (
   hasPlace: boolean,
 ) =>
   Effect.gen(function* () {
-    const inPlace = ctx.harness.sessionsInPlace === true;
+    const { inPlace } = HARNESS_SPEC[ctx.harness.harness].sessions;
 
     const from = yield* resumedSessionOf(ctx, agent, layout, inPlace && !hasPlace);
 

@@ -45,7 +45,7 @@ import {
   type PosthogPerson,
   postBatchEffect,
 } from "../providers/posthog.js";
-import { DEPLOYMENT_VARIABLE, deploymentNamed, WORKSPACE_GROUP_TYPE } from "./events.js";
+import { deploymentNamed, WORKSPACE_GROUP_TYPE } from "./events.js";
 
 export const SERVER_EVENT = {
   TASK_CREATE: "task:create",
@@ -626,7 +626,7 @@ const productAnalyticsOfEnvironment = Layer.effect(
     }
 
     const host = environment.posthogIngestHost;
-    const deployment = deploymentNamed(process.env[DEPLOYMENT_VARIABLE]);
+    const deployment = deploymentNamed(environment.deployment);
     const named = new Map<string, number>();
 
     const post = (items: readonly PosthogBatchItem[]) =>
@@ -850,7 +850,9 @@ export function turnEndCounted(
 
 const turnEndCounting = Layer.succeed(SettledTurnListener, { heard: turnEndCounted });
 
-function turnPauseCounted(turn: PausedAgentTurn): Effect.Effect<void, never, DatabaseServices> {
+export function turnPauseCounted(
+  turn: PausedAgentTurn,
+): Effect.Effect<void, never, DatabaseServices> {
   return recordServerEventOf(
     SERVER_EVENT.TURN_PAUSE,
     Effect.map(
@@ -867,7 +869,7 @@ function turnPauseCounted(turn: PausedAgentTurn): Effect.Effect<void, never, Dat
   );
 }
 
-export const pausedTurnListener = Layer.succeed(PausedTurnListener, { heard: turnPauseCounted });
+const turnPauseCounting = Layer.succeed(PausedTurnListener, { heard: turnPauseCounted });
 
 export const productAnalyticsFromEnvironment = productAnalyticsOfEnvironment;
 
@@ -882,7 +884,7 @@ export function recordingProductAnalytics() {
       nameWorkspace: () => Effect.void,
     }),
     turnEndCounting,
-    pausedTurnListener,
+    turnPauseCounting,
   );
 
   return { layer, recorded, responses };

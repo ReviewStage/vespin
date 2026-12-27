@@ -1,8 +1,11 @@
+import { AGENT_KIND, closedToSome } from "@repo/features/agent-wire";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
+import { tasksOpenedLine } from "@repo/features/tasks-model";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { Effect } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
-import { agentArgument } from "../flags.js";
+import { Argument, Command } from "effect/cli";
+import { agentArgument, yesFlag } from "../flags.js";
 import { answer, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
 
@@ -53,20 +56,33 @@ export const rewindCommand = Command.make(
   ]),
 );
 
+const tasksOpenedBy = Effect.fnUntraced(function* (id: string) {
+  const { hosted } = yield* session;
+  const { agent } = yield* askService(hosted.agents.read, { id });
+
+  if (agent.kind !== AGENT_KIND.MANAGER || !closedToSome(agent) || isChiefOfStaff(agent)) {
+    return undefined;
+  }
+
+  const { taskCount } = yield* askService(hosted.managerMembers.list, { id });
+
+  return tasksOpenedLine({ taskCount, workspace: undefined });
+});
+
 export const deleteCommand = Command.make(
   "delete",
   {
     agent: agentArgument,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Delete"),
   },
   ({ agent: id, yes }) =>
     Effect.gen(function* () {
-      yield* confirmOrYes(`Delete agent ${id} for good?`, yes);
       const { hosted } = yield* session;
+      const opened = yes ? undefined : yield* tasksOpenedBy(id);
+      yield* confirmOrYes(
+        [`Delete agent ${id} for good?`, opened].filter((each) => each !== undefined).join(" "),
+        yes,
+      );
       yield* askService(hosted.agents.delete, { id });
       yield* answer({ json: { id, deleted: true }, lines: [`Deleted agent ${id}.`], ids: [id] });
     }),

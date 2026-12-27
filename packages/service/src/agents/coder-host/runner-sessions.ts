@@ -1,5 +1,9 @@
 import { INPUT_LINE, type InputLine, type RunnerEnd } from "@repo/agent-runner/protocol";
 import {
+  forgetAgentRunnerRecord,
+  readAgentRunnerRecord,
+} from "@repo/database/models/agent-runner-record";
+import {
   agentSandboxBeatsOf,
   agentSandboxHeld,
   agentSandboxHolds,
@@ -29,9 +33,10 @@ import {
   type AgentSandboxBeatKind,
 } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
-import { ENDED_STATUSES, Sandbox } from "@repo/sandbox";
+import { failureKind } from "@repo/runtime/effect";
+import { Sandbox } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Clock, Duration, Effect, Option, Schedule } from "effect";
+import { Clock, Duration, Effect, Exit, Option, Schedule } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import {
@@ -41,9 +46,9 @@ import {
 } from "../agent-sandbox-open.js";
 import { AgentMachine, type MachineLifecycle, RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
+import { hasEnded } from "../machine/sandbox-state.js";
 import { onSessionSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { recordedSandboxStopped } from "../sandbox-use.js";
-import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { CODER } from "./bounds.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { answerApproval, retuneRunner } from "./runner-answer.js";
@@ -71,10 +76,10 @@ export type {
 
 export { runnerContent } from "./runner-message.js";
 
-export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
+export const runnerSessions = (
   harness: LaunchAdapter,
   options: RunnerSessionsOptions,
-): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
+): Effect.Effect<NativeSessions, never, RunnerServices> =>
   Effect.gen(function* () {
     const ctx: RunnerContext = {
       harness,
@@ -84,9 +89,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       services: yield* Effect.context<RunnerServices>(),
     };
 
-    const sessions: NativeSessions<Turn> = {
+    const sessions: NativeSessions = {
       open: (message) => openSession(ctx, message),
-      boot: (conversationId) => bootSession(ctx, conversationId),
+      boot: (conversationId, attempt) => bootSession(ctx, conversationId, attempt),
       send: (sessionId, message) => sendToSession(ctx, sessionId, message),
       retry: (sessionId, message, replayed) => retrySend(ctx, sessionId, message, replayed),
       cancel: (sessionId, turnId) => cancelTurn(ctx, sessionId, turnId),
@@ -117,7 +122,7 @@ const runnerMayBeAtWork = (agentId: string) =>
 
     if (Option.isNone(standing)) return false;
 
-    if (standing.value.endedAt === null) return true;
+    if (!standing.value.ended) return true;
 
     return yield* hasOpenTurn(standing.value.conversationId);
   });
@@ -226,7 +231,16 @@ const keptForChat = (machine: MachineLifecycle, unheld: UnheldSandbox, sandboxNa
     return (
       Option.isSome(after) && after.value.name === sandboxName && after.value.running !== undefined
     );
-  }).pipe(Effect.orElseSucceed(() => false));
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          `a put-away sandbox's chat hold was not read, so it is not recorded as put away: ${failureKind(failure)}`,
+        ).pipe(Effect.annotateLogs({ sandboxName })),
+        true,
+      ),
+    ),
+  );
 
 const stoppedHolding = (
   machine: MachineLifecycle,
@@ -362,18 +376,64 @@ export const sandboxPutAwayClaimed = Effect.fn("web/sandboxPutAwayClaimed")(func
   return yield* stoppedHolding(machine, unheld, undefined, unheld.sandboxName);
 });
 
+export const pausedRunnerRetired = <A, E, R>(
+  paused: UnheldSandbox & { readonly sandboxName: string },
+  killed: (command: string | undefined) => Effect.Effect<A | undefined, E, R>,
+) => {
+  const { userId, agentId, sessionId, sandboxName } = paused;
+
+  return Effect.acquireUseRelease(
+    runnerRetiredIfIdle(userId, agentId, IDLE_RUNNER_TOKEN.CLEARED, (heldBy) =>
+      stopDeclined(sandboxName, heldBy),
+    ),
+    (retired) =>
+      Effect.gen(function* () {
+        if (Option.isNone(retired)) return undefined;
+        const record = Option.getOrUndefined(yield* readAgentRunnerRecord(userId, sessionId));
+        const own = record?.sandboxName === sandboxName ? record : undefined;
+        const done = yield* killed(own?.commandId ?? undefined);
+
+        return done === undefined ? undefined : { done, own };
+      }),
+    (retired, exit) =>
+      Option.isNone(retired) ||
+      retired.value === null ||
+      (Exit.isSuccess(exit) && exit.value !== undefined)
+        ? Effect.void
+        : restoreAgentRunnerToken(userId, agentId, retired.value).pipe(
+            Effect.tapError(logStoreFailure),
+            Effect.ignore,
+          ),
+  ).pipe(
+    Effect.tap((retired) =>
+      retired?.own === undefined
+        ? Effect.void
+        : forgetAgentRunnerRecord(userId, sessionId, sandboxName),
+    ),
+    Effect.map((retired) => retired?.done),
+    Effect.withSpan("web/pausedRunnerRetired"),
+  );
+};
+
 const settledStopped = (sessionId: string) =>
   Effect.gen(function* () {
     const standing = yield* agentSandboxOf(yield* sessionPlacedSandbox(sessionId), sessionId);
 
-    return ENDED_STATUSES.has(standing?.status);
+    return standing !== undefined && hasEnded(standing.state);
   }).pipe(
     Effect.repeat({
       schedule: Schedule.spaced(CODER.RESUME_WHILE_ENDING.SPACING),
       times: CODER.RESUME_WHILE_ENDING.TRIES,
       until: (stopped) => stopped,
     }),
-    Effect.orElseSucceed(() => false),
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          `a resized sandbox's state was not read, so it is taken as still up: ${failureKind(failure)}`,
+        ).pipe(Effect.annotateLogs({ sessionId })),
+        false,
+      ),
+    ),
   );
 
 export interface ResizedSandbox extends UnheldSandbox {

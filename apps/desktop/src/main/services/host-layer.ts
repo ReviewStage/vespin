@@ -3,6 +3,8 @@ import os from "node:os";
 import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
 import type { LoopbackConsentOptions } from "@repo/credentials";
 import { loopbackConsent } from "@repo/credentials/node";
+import { deviceConcernsLayer } from "@repo/device/concerns";
+import { armedWatchLayer, mirrorPlatform } from "@repo/device/node";
 import type { ServiceReach } from "@repo/features";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
@@ -28,13 +30,12 @@ import {
   reporterLayer,
   SecretCipher,
   ServiceOrigin,
-  ShutdownSignal,
   SignInConsent,
   StateRoot,
   TerminalSocket,
 } from "@repo/host/effect";
 import { LocalDatabaseDriver } from "@repo/host/local-database";
-import { armedWatchLayer, mirrorPlatform, nodeSqliteDriverLayer } from "@repo/host/node";
+import { nodeSqliteDriverLayer } from "@repo/host/node";
 import { ConfigProvider, Effect, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { net } from "electron";
@@ -92,12 +93,13 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     Layer.succeed(LoopbackListener, listenOnLoopbackOverNet),
     Layer.effect(
       MirrorPlatform,
-      Effect.map(matchMirrorsInUtilityProcess(config.resourceDirectory), (match) => ({
+      Effect.map(matchMirrorsInUtilityProcess(config.resourceDirectory), (matcher) => ({
         ...mirrorPlatform(os.homedir()),
         tracer: mainSentryTracer,
-        match,
+        matcher,
       })),
     ),
+    deviceConcernsLayer,
     thisMacHostLayer({
       stateRoot: config.stateRoot,
       appVersion: config.appVersion,
@@ -109,7 +111,6 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
       oauthAccountSourceLayer,
       Layer.merge(Layer.succeed(SecretCipher, cipher), consent),
     ),
-    Layer.succeed(ShutdownSignal, { notify: () => config.quit() }),
     Layer.succeed(GateWatch, watchLaunchGate),
     Layer.succeed(FirstDrawn, launchDrawn),
   );

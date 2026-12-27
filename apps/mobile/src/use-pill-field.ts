@@ -17,25 +17,14 @@ import {
   usePicturesView,
 } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
-import { File } from "expo-file-system";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cachedPicture } from "./cached-media.js";
-import type { AttachedPictures } from "./use-attached-pictures.js";
+import { type AttachedPictures, deleteSaved } from "./use-attached-pictures.js";
 import type { MentionPills } from "./use-mention-offer.js";
 
 const HELD_PICTURE_PREFIX = "held-picture";
 
 const DATA_ADDRESS = /^data:([^;,]+);base64,(.+)$/u;
-
-function deleteWritten(file: string) {
-  try {
-    const written = new File(file);
-
-    if (written.exists) written.delete();
-  } catch (error: unknown) {
-    console.error("A held picture's file was not deleted.", error);
-  }
-}
 
 function useHeldPictureFiles(
   attached: readonly AttachedPicture[],
@@ -51,7 +40,7 @@ function useHeldPictureFiles(
     const stale = [...written].filter(([id, file]) => held.get(id) !== file.address);
 
     if (stale.length > 0) {
-      for (const [, file] of stale) deleteWritten(file.file);
+      for (const [, file] of stale) deleteSaved(file.file);
       setWritten(new Map([...written].filter(([id, file]) => held.get(id) === file.address)));
 
       return;

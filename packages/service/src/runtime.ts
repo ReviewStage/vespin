@@ -6,6 +6,7 @@ import { invitationMailFromEnvironment } from "./accounts/invitation-mail.js";
 import { onboardingEventsFromEnvironment } from "./accounts/onboarding-events.js";
 import { welcomeMailFromEnvironment } from "./accounts/welcome-mail.js";
 import { baseSnapshotBuildsFromEnvironment } from "./agents/base-snapshots.js";
+import { pausedTurnListener } from "./agents/coder-host/paused-turns.js";
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
 import { queuedTurnListener, turnQueueFromEnvironment } from "./agents/coder-host/turn-delivery.js";
@@ -22,7 +23,7 @@ import {
 import { webSqlClient } from "./db/sql-client.js";
 import { dueCheckListener, dueChecksFromEnvironment } from "./due-checks/due-checks.js";
 import { hostedEnvironment } from "./environment.js";
-import { pausedTurnListener, productAnalyticsFromEnvironment } from "./events/server-events.js";
+import { productAnalyticsFromEnvironment } from "./events/server-events.js";
 import { githubAppFromEnvironment } from "./github/github-app.js";
 import { githubHoldStoreLayer } from "./github/github-hold-store.js";
 import { githubDeliveryReadsFromEnvironment } from "./github/github-webhook-app.js";
@@ -47,7 +48,7 @@ import { voiceCallLeasesFromEnvironment } from "./voice/voice-call-lease.js";
 
 const webConfigProvider = ConfigProvider.layer(Effect.sync(() => ConfigProvider.fromEnv()));
 
-const webLogger = Logger.layer([Logger.consoleJson, Logger.tracerLogger, sentryLogger]);
+export const webLogger = Logger.layer([Logger.consoleJson, Logger.tracerLogger, sentryLogger]);
 
 const githubApp = githubAppFromEnvironment.pipe(
   Layer.provide(
@@ -60,7 +61,9 @@ const githubApp = githubAppFromEnvironment.pipe(
 );
 
 const slackBot = slackBotFromEnvironment.pipe(
-  Layer.provide(Layer.merge(FetchHttpClient.layer, integrationConnectFromEnvironment)),
+  Layer.provide(
+    Layer.mergeAll(FetchHttpClient.layer, hostedEnvironment, integrationConnectFromEnvironment),
+  ),
 );
 
 const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transport));
@@ -105,7 +108,6 @@ export const webServices = Layer.mergeAll(
   integrationConnectFromEnvironment,
   slackBot,
   slackAppFromEnvironment,
-  webLogger,
   syncFromEnvironment,
   syncTail.pipe(Layer.provide(webSqlClient)),
   lookLane,
@@ -113,7 +115,9 @@ export const webServices = Layer.mergeAll(
   pageLinksFromEnvironment,
   automationCadenceFromEnvironment,
   queuedTurnListener,
-  pausedTurnListener,
+  pausedTurnListener.pipe(
+    Layer.provide(Layer.mergeAll(FetchHttpClient.layer, githubApp, blobStoreFromEnvironment)),
+  ),
   startedTurnListener.pipe(Layer.provide(apnsSender)),
   turnQueueFromEnvironment,
   sandboxReleasesFromEnvironment,

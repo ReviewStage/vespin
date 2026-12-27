@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { beginTaskWork, readTaskHeader } from "@repo/database/models/task-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { isTaskSettled, TASK_STATUS_ORDER } from "@repo/features/task-wire";
@@ -30,7 +31,10 @@ export function reopenTaskForWork(
   userId: string,
   taskId: string,
 ): Effect.Effect<void, never, DatabaseServices> {
-  return logged("a task's reopening", beginTaskWork(userId, taskId));
+  return logged(
+    "a task's reopening",
+    Effect.flatMap(memberDb(userId), (db) => beginTaskWork(db, taskId)),
+  );
 }
 
 export function settledTaskRefusal(
@@ -39,15 +43,17 @@ export function settledTaskRefusal(
 ): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
   if (taskId === null) return Effect.succeedNone;
 
-  return Effect.map(readTaskHeader(userId, taskId), (header) =>
-    Option.flatMap(header, ({ status }) =>
-      isTaskSettled(status)
-        ? Option.some(
-            `Not sent: that agent's task ${taskId} is ${status}, and a tool never reopens a ` +
-              `task. Move it first with ${AGENT_TOOL.UPDATE_TASK} (taskId ${taskId}, status one of ` +
-              `${OPEN_STATUSES.join(", ")}), then call again.`,
-          )
-        : Option.none(),
-    ),
+  return Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)),
+    (header) =>
+      Option.flatMap(header, ({ status }) =>
+        isTaskSettled(status)
+          ? Option.some(
+              `Not sent: that agent's task ${taskId} is ${status}, and a tool never reopens a ` +
+                `task. Move it first with ${AGENT_TOOL.UPDATE_TASK} (taskId ${taskId}, status one of ` +
+                `${OPEN_STATUSES.join(", ")}), then call again.`,
+            )
+          : Option.none(),
+      ),
   );
 }

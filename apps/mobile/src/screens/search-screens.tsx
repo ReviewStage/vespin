@@ -31,7 +31,6 @@ import {
   searchPlaceholder,
   searchReadingWords,
   searchTallyWords,
-  sectionScope,
   showAllHeard,
   shownOfWords,
 } from "@repo/features/search-found-model";
@@ -49,7 +48,7 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { loadingWords, NO_RESULTS_HINT, noResultsForWords } from "@repo/features/words";
 import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
-import type { SettingsView } from "@repo/settings/settings-views";
+import type { DeviceSettingsRow } from "@repo/settings/settings-views";
 import {
   AutomationRow,
   EmptyState,
@@ -96,7 +95,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useLaunchSettled } from "../host/host-provider.js";
@@ -115,8 +113,13 @@ import {
   useSearchRecent,
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
-import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
-import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
+import {
+  SwitcherBarLead,
+  useAccountBarItem,
+  useOpenSettings,
+  useRailSwitcher,
+} from "../settings-button.js";
+import { phonePage, useFoundSettingsPages } from "../settings-pages.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab, useOwnTab } from "../tab-route.js";
@@ -453,7 +456,7 @@ function FoundAutomationRow({
   );
 }
 
-function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
+function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
   const openSettings = useOpenSettings();
   const page = phonePage(view);
 
@@ -462,7 +465,7 @@ function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
   return (
     <LinkRow
       symbol={page.symbol}
-      label={phonePageTitle(view, page)}
+      label={page.title}
       onPress={() => {
         lowerKeyboard();
         openSettings(page.route);
@@ -494,7 +497,7 @@ function FoundPersonRow({
 }
 
 type FoundHere = SearchFound & {
-  readonly settings: readonly SettingsView[];
+  readonly settings: readonly DeviceSettingsRow[];
   readonly settingsReading: boolean;
 };
 
@@ -502,7 +505,7 @@ function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
   const tokens = searchTokens(found.answered);
   const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
   const { groups, reading } = useFoundSettingsPages(tokens, active);
-  const settings = active ? groups.flatMap(({ pages }) => pages) : [];
+  const settings = active ? groups.flatMap(({ rows }) => rows) : [];
 
   return { ...found, settings, settingsReading: active && reading };
 }
@@ -556,13 +559,12 @@ function FoundList({
   const cut = (kind: SearchSection) => {
     const total = (found[kind] ?? []).length;
     const listed = (shown[kind] ?? []).length;
-    const own = sectionScope(kind);
 
     if (listed >= total) return {};
 
-    if (titled && own !== undefined) {
+    if (titled) {
       return {
-        more: { label: SHOW_ALL, heard: showAllHeard(kind, total), onPress: () => show(own) },
+        more: { label: SHOW_ALL, heard: showAllHeard(kind, total), onPress: () => show(kind) },
       };
     }
 
@@ -621,6 +623,7 @@ function FoundList({
               onMark={mark}
               laterMenu={laterMenu}
               onResolve={resolve}
+              compact
             />
           </ListSection>
         )}
@@ -756,6 +759,7 @@ function useRecentScreen(opens: SearchOpens) {
                           onMark={mark}
                           laterMenu={later.threadMenu}
                           onResolve={resolve}
+                          compact
                         />
                       );
                     case SEARCH_FOUND_KIND.AGENTS:
@@ -870,7 +874,7 @@ function useSearchTabBegun(pushed: boolean): boolean {
 
 function scopeTotal(found: FoundHere, scope: SearchScope): number {
   return Object.values(SEARCH_SECTION)
-    .filter((kind) => scope === SEARCH_SCOPE.ALL || sectionScope(kind) === scope)
+    .filter((kind) => scope === SEARCH_SCOPE.ALL || kind === scope)
     .reduce((sum, kind) => sum + (found[kind] ?? []).length, 0);
 }
 
@@ -983,6 +987,7 @@ function SearchStackScreen(words: SearchWords) {
   const field = useRefilledSearchField(query);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const account = useAccountBarItem();
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const rail = useSideRail();
   const router = useRouter();
@@ -1030,8 +1035,11 @@ function SearchStackScreen(words: SearchWords) {
           onCancelButtonPress={() => setQuery("")}
         />
       </Stack.Screen>
-      {pushed ? null : <SettingsBarButton switcher={switcher} />}
-      <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
+      {pushed ? null : <SwitcherBarLead switcher={switcher} />}
+      <Stack.Toolbar placement="right">
+        {railSwitcher}
+        {pushed || appSidebar ? null : account}
+      </Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound
           {...words}
@@ -1176,17 +1184,9 @@ export function SearchScreen() {
   const shared = useContext(SearchWordsContext);
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
-  return (
-    <FaceAsking>
-      {shared === undefined ? (
-        <SearchOwnRoot />
-      ) : regular ? (
-        <SearchPageScreen {...shared} />
-      ) : (
-        <SearchStackScreen {...shared} />
-      )}
-    </FaceAsking>
-  );
+  if (shared === undefined) return <SearchOwnRoot />;
+
+  return regular ? <SearchPageScreen {...shared} /> : <SearchStackScreen {...shared} />;
 }
 
 function SearchOwnRoot() {

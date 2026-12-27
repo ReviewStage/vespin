@@ -55,8 +55,6 @@ import {
   type OutlineMarks,
   PaneBar,
   PaneBarActions,
-  PlaceholderScope,
-  RESIZE_EDGE_SIDE,
   ResizeEdge,
   Skeleton,
   SkeletonRegion,
@@ -65,13 +63,7 @@ import {
   TEXT_VARIANT,
   Text,
   Tooltip,
-  useResizeEdge,
 } from "@repo/ui";
-import {
-  commentsHome,
-  type DescriptionCommentsControl,
-  openThread,
-} from "@repo/ui/description-comments";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -110,11 +102,7 @@ import {
 import { useCopyToast } from "../copy-feedback.js";
 import { useLinkItems, useLinkWorkspace } from "../copy-link-item.js";
 import { barMenu, type MenuAction } from "../desktop/action-menu.js";
-import {
-  PAGE_COMMENTS_WIDTH,
-  usePageCommentsWidth,
-  usePagePinsHidden,
-} from "../desktop/folded-groups.js";
+import { usePagePinsHidden } from "../desktop/folded-groups.js";
 import {
   PAGE_COMMENT_LAYER,
   PAGE_COMMENTS,
@@ -131,6 +119,7 @@ import {
   useFindSource,
 } from "../find-in-tab.js";
 import { openPageInBrowserItem } from "../open-in-browser-item.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useToast } from "../toast.js";
@@ -147,18 +136,24 @@ import {
   unreadLabel,
   withQuote,
 } from "./comment-focus.js";
-import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
+import { ReviewTo } from "./comment-recipients.js";
+import {
+  COMMENTS_COLUMN,
+  COMMENTS_WIDTH,
+  useCommentsColumn,
+  useCommentsEdge,
+} from "./comments-column.js";
 import type { PageComments } from "./description-comments.js";
+import {
+  commentsHome,
+  type DescriptionCommentsControl,
+  openThread,
+} from "./description-comments-control.js";
 import { useSaveText } from "./file-menu.js";
 import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";
 import { PageOutline, usePageOutline } from "./page-outline.js";
-import {
-  CommentReviewPress,
-  PAGE_REVIEW_LEAD,
-  type PageReviewControl,
-  usePageReview,
-} from "./page-review.js";
+import { CommentReviewPress, type PageReviewControl, usePageReview } from "./page-review.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
 import {
   settlePageComment,
@@ -807,12 +802,6 @@ const PAGE_PINS_WORDS = {
   SHOW: "Show comment pins",
 } as const;
 
-const COMMENTS_SHARE = 0.5;
-
-function pageReserve(row: HTMLElement): number {
-  return row.getBoundingClientRect().width * (1 - COMMENTS_SHARE);
-}
-
 function threadMarks(
   threads: readonly DescriptionCommentThread[],
   held: PageReviewControl["held"],
@@ -972,7 +961,6 @@ function PagePaneBody({
   const unreadThreads =
     comments === undefined ? 0 : unreadComments(comments.control.threads, comments.doors.me);
 
-  const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
 
   const openByElement = threadsByElement(threads ?? []);
@@ -998,15 +986,7 @@ function PagePaneBody({
           },
         };
 
-  const commentsEdge = useResizeEdge({
-    side: RESIZE_EDGE_SIDE.LEFT,
-    width: commentsWidth.width,
-    bounds: PAGE_COMMENTS_WIDTH,
-    reserve: pageReserve,
-    label: "Resize comments",
-    onResize: commentsWidth.onResize,
-    onToggleCollapsed: commenting.toggleColumn,
-  });
+  const commentsColumn = useCommentsEdge(COMMENTS_WIDTH.PAGE, commenting.toggleColumn);
 
   const comment = () => {
     if (commenting.picking) return commenting.stopPick();
@@ -1153,7 +1133,9 @@ function PagePaneBody({
           {review.held.length > 0 ? (
             <CommentReviewPress
               review={review}
-              lead={PAGE_REVIEW_LEAD}
+              toOf={(summary) => (
+                <ReviewTo control={comments.control} held={review.held} summary={summary} />
+              )}
               pendingOf={(held, busy) => (
                 <PENDING_PAGE_COMMENT
                   comment={held}
@@ -1269,9 +1251,9 @@ function PagePaneBody({
               className="page-comments-column"
               aria-label="Comments"
               data-aside={commenting.picking ? "" : undefined}
-              style={cssCustomProperties({ "--page-comments-width": `${commentsWidth.width}px` })}
+              style={cssCustomProperties({ "--page-comments-width": `${commentsColumn.width}px` })}
             >
-              <ResizeEdge edge={commentsEdge} />
+              <ResizeEdge edge={commentsColumn.edge} />
               <PAGE_COMMENTS
                 control={comments.control}
                 doors={comments.doors}

@@ -1,14 +1,11 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { andList } from "@repo/features/words";
-import { workspaceInvitationSchema } from "@repo/features/workspace-invitation-wire";
 import {
-  formerMemberSchema,
   WORKSPACE_BOUNDS,
   WORKSPACE_ROLE,
   WORKSPACE_SLUG_PROBLEM,
   type Workspace,
   type WorkspaceSlugProblem,
-  workspaceMemberSchema,
 } from "@repo/features/workspace-wire";
 import { isGithubHost } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
@@ -58,16 +55,8 @@ export const WORKSPACE_SLUG_REFUSAL = {
   [WORKSPACE_SLUG_PROBLEM.TAKEN]: "Another workspace already uses that link.",
 } as const satisfies Record<WorkspaceSlugProblem, string>;
 
-const _workspaceMembersSchema = EffectSchema.Array(workspaceMemberSchema);
-const _formerMembersSchema = EffectSchema.Array(formerMemberSchema);
-
-const _workspaceInvitationsSchema = EffectSchema.Array(workspaceInvitationSchema);
-
 export const GITHUB_LAST_SIGN_IN_REFUSAL =
   `GitHub is the only way you sign in to this ${PRODUCT_NAME} account, so it cannot be disconnected.` as const;
-
-export const ALREADY_INVITED_REFUSAL =
-  "That address is already in this workspace or invited." as const;
 
 function exactText(max: number): EffectSchema.Codec<string, string> {
   return EffectSchema.String.check(

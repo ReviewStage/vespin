@@ -1,18 +1,17 @@
 import { queryBuilder } from "@repo/database/core/query";
-import { agentReachableBy } from "@repo/database/models/workspace-store";
-import { agentTable } from "@repo/database/schemas/agent";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
-import { and, eq, isNotNull, ne, notExists, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, notExists, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
-import { admitManagerTopics, CHAT_READS, managerChatTopics } from "./manager-chat.js";
+import { LIVE_SCOPE } from "../live-scope.js";
+import { CHAT_READS, managerChatTopics } from "./manager-chat.js";
 
 const later = alias(inboxMessage, "later_in_thread");
 
 const threadRootOf = sql<string>`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`;
 
-function suggestionStatement(userId: string, id: string) {
+function suggestionStatement(id: string, reached: SQL) {
   const laterReply = queryBuilder
     .select({ id: later.id })
     .from(later)
@@ -37,11 +36,10 @@ function suggestionStatement(userId: string, id: string) {
       queryBuilder
         .select(selection)
         .from(inboxMessage)
-        .innerJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))
         .where(
           and(
             eq(inboxMessage.agentId, id),
-            agentReachableBy(userId),
+            reached,
             isNotNull(inboxMessage.suggestion),
             ne(inboxMessage.suggestion, ""),
             notExists(laterReply),
@@ -51,9 +49,9 @@ function suggestionStatement(userId: string, id: string) {
 }
 
 export const agentSuggestionRead = bindLiveRead(AGENT_SUGGESTION_READ, {
+  scope: { of: LIVE_SCOPE.MANAGER, id: "id" },
   reads: CHAT_READS,
-  topics: managerChatTopics,
-  statements: ({ userId, id }) => ({ suggestion: suggestionStatement(userId, id) }),
+  homeTopics: managerChatTopics,
+  statements: ({ id }, reached) => ({ suggestion: suggestionStatement(id, reached) }),
   delta: WHOLE_ON_MOVE,
-  admitTopics: admitManagerTopics,
 });

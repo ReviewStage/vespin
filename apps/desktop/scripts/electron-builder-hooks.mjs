@@ -22,10 +22,7 @@ import {
   releaseDmgFileName,
   releaseZipFileName,
   resolveNotaryCredentials,
-  STAPLE_ATTEMPTS,
-  STAPLE_RETRY_INTERVAL_MS,
   stapleArguments,
-  stapleWithRetry,
 } from "./release-config.mjs";
 
 const ELECTRON_BUILDER_NOTARIZE_ENV = "APP_ELECTRON_BUILDER_NOTARIZE";
@@ -34,6 +31,9 @@ const BLOCK_MAP_VERSION = "2";
 
 const SIGN_ATTEMPTS = 4;
 const SIGN_RETRY_INTERVAL_MS = 5_000;
+
+const STAPLE_ATTEMPTS = 6;
+const STAPLE_RETRY_INTERVAL_MS = 30_000;
 
 function sleep(milliseconds) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
@@ -92,12 +92,17 @@ async function submitForNotarization(artifactPath, credentials) {
 }
 
 function staple(artifactPath) {
-  return stapleWithRetry({
-    staple: () => execFileSync("xcrun", stapleArguments(artifactPath), { stdio: "inherit" }),
-    wait: sleep,
-    attempts: STAPLE_ATTEMPTS,
-    intervalMs: STAPLE_RETRY_INTERVAL_MS,
-  });
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      execFileSync("xcrun", stapleArguments(artifactPath), { stdio: "inherit" });
+
+      return;
+    } catch (error) {
+      if (attempt >= STAPLE_ATTEMPTS) throw error;
+      process.stderr.write(`staple attempt ${attempt} of ${STAPLE_ATTEMPTS} failed; retrying\n`);
+      sleep(STAPLE_RETRY_INTERVAL_MS);
+    }
+  }
 }
 
 export function electronBuilderSignOptions(configuration, { appId, teamIds }) {
@@ -229,7 +234,7 @@ export async function notarizeElectronBuilderApp(context) {
       stdio: "inherit",
     });
     await submitForNotarization(submissionPath, credentials);
-    await staple(appPath);
+    staple(appPath);
   } finally {
     fs.rmSync(submissionDirectory, { recursive: true, force: true });
   }
@@ -296,7 +301,7 @@ export async function finalizeElectronBuilderArtifacts(buildResult) {
   if (shouldNotarize()) {
     const credentials = resolveNotaryCredentials(process.env);
     await submitForNotarization(dmgPath, credentials);
-    await staple(dmgPath);
+    staple(dmgPath);
   }
 
   artifacts.push(writeSha256(dmgPath), writeSha256(zipPath));

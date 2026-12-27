@@ -1,25 +1,7 @@
-import { Schema as EffectSchema } from "effect";
-import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
+import { isPinPosition, PIN_POSITION_BOUNDS } from "@repo/wire";
+import { generateNKeysBetween } from "fractional-indexing";
 
-const PIN_POSITION_BOUNDS = {
-  MAX_CHARS: 100,
-} as const;
-
-const KEY_DIGITS = /^[0-9A-Za-z]+$/;
-
-function isPinPosition(key: string): boolean {
-  if (key.length > PIN_POSITION_BOUNDS.MAX_CHARS || !KEY_DIGITS.test(key)) return false;
-
-  try {
-    generateKeyBetween(key, null);
-
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export const pinPositionSchema = EffectSchema.String.check(EffectSchema.makeFilter(isPinPosition));
+export { pinPositionSchema } from "@repo/wire";
 
 export interface PinPlace {
   readonly position?: string | undefined;

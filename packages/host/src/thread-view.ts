@@ -1,4 +1,5 @@
 import { isChatPinned } from "@repo/features/manager-chat-live";
+import { rootMissesReplies } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
@@ -24,6 +25,16 @@ function sendingStill(reply: DrawnMessage): boolean {
 
 function shownReply(reply: DrawnMessage): boolean {
   return reply.settlesAsk !== true && (reply.itemId === null || reply.answers === null);
+}
+
+export function threadMissesReplies(rows: readonly DrawnMessage[], root: string): boolean {
+  const rootRow = rows.find((row) => row.chatId === root);
+
+  if (rootRow === undefined) return false;
+
+  const held = rows.filter((row) => row.threadRoot === root && row.seq !== UNSEQUENCED);
+
+  return rootMissesReplies(chatMessageOfRow(rootRow), held.map(chatMessageOfRow));
 }
 
 function keptNone(): boolean {

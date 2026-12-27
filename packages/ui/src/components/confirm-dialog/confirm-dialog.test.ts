@@ -2,7 +2,7 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { neverBusyAct } from "../../confirm-state.js";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { KeptPane } from "../kept-pane/kept-pane.js";
@@ -12,10 +12,6 @@ import {
   type DialogQuestion,
   useConfirmDialog,
 } from "./confirm-dialog.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const QUESTION = {
   title: "Delete this agent?",
@@ -33,10 +29,6 @@ const NO_FAILURE = {
 let root: Root | undefined;
 
 let ask: (() => void) | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

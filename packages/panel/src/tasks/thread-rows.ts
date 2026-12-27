@@ -10,7 +10,11 @@ import {
   standingAsk,
 } from "@repo/features/inbox-wire";
 import { chatMessageOfRow } from "@repo/features/messages-live";
-import type { OlderAskNamed } from "@repo/features/older-reads";
+import {
+  type OlderAskNamed,
+  type OlderReadStanding,
+  olderAskedHere,
+} from "@repo/features/older-reads";
 import { SURFACE_FAMILY, type SurfaceKind } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
@@ -21,11 +25,11 @@ import {
   type PoolKindRows,
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
-import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
+import { type ReadWindow, WINDOW_READ, windowRows } from "@repo/host/read-window";
+import { threadMissesReplies } from "@repo/host/thread-view";
 import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { usePoolRowsRead, usePoolThreadRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
@@ -43,6 +47,15 @@ export interface ThreadOlder<Ask extends OlderAsk> {
   readonly isError: boolean;
   readonly variables: Ask | undefined;
   readonly data: { readonly landed: boolean } | { readonly failure: unknown } | undefined;
+}
+
+export function olderStanding<Ask extends OlderAsk>(
+  older: ThreadOlder<Ask>,
+  here: Ask | undefined,
+): OlderReadStanding | undefined {
+  const { isPending, isError, data, variables } = older;
+
+  return olderAskedHere({ pending: isPending, threw: isError, answer: data, of: variables }, here);
 }
 
 export interface ThreadRows<Ask extends OlderAsk> {
@@ -221,30 +234,23 @@ interface RowsOlderRead {
   readonly isPending: boolean;
   readonly isError: boolean;
   readonly variables: unknown;
-  readonly data: OlderAnswer | undefined;
+  readonly data: { readonly more: boolean } | undefined;
 }
 
 interface RowsRead {
   readonly window: ReadWindow<PooledMessage>;
   readonly held: string | undefined;
+  readonly mayHoldOlder: boolean;
   readonly retry: () => void;
   readonly readOlder: (answered: (more: boolean) => void) => void;
   readonly olderRead: RowsOlderRead;
 }
 
-type OlderAnswer =
-  | ActResult<typeof ACT_KIND.POOL_ROWS_OLDER>
-  | ActResult<typeof ACT_KIND.POOL_THREAD_OLDER>;
-
-function moreOf(answer: OlderAnswer | undefined): boolean | undefined {
-  return answer !== undefined && "more" in answer ? answer.more : undefined;
-}
-
 function useRowsChat<Ask extends OlderAsk>(read: RowsRead): ThreadRows<Ask> {
-  const { window, held, retry, readOlder, olderRead } = read;
+  const { window, held, mayHoldOlder, retry, readOlder, olderRead } = read;
   const [whole, setWhole] = useState<string | undefined>(undefined);
   const [asked, setAsked] = useState<Ask | undefined>(undefined);
-  const more = held !== undefined && whole !== held;
+  const more = mayHoldOlder && held !== undefined && whole !== held;
   const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
 
   const chat = useMemo(
@@ -263,7 +269,7 @@ function useRowsChat<Ask extends OlderAsk>(read: RowsRead): ThreadRows<Ask> {
     [held, readOlder],
   );
 
-  const landed = moreOf(olderRead.data);
+  const landed = olderRead.data?.more;
 
   return {
     chat,
@@ -292,13 +298,20 @@ export function useThreadRows<Ask extends OlderAsk>(
       if (value === undefined) return;
       readEarlier(
         { kind: POOL_KIND.MESSAGE, index, value },
-        { onSuccess: (answer) => answered(moreOf(answer) ?? true) },
+        { onSuccess: (answer) => answered(answer.more) },
       );
     },
     [readEarlier, index, value],
   );
 
-  return useRowsChat<Ask>({ window, held: value, retry, readOlder, olderRead });
+  return useRowsChat<Ask>({
+    window,
+    held: value,
+    mayHoldOlder: true,
+    retry,
+    readOlder,
+    olderRead,
+  });
 }
 
 export function usePoolThread<Ask extends OlderAsk>(
@@ -312,12 +325,17 @@ export function usePoolThread<Ask extends OlderAsk>(
   const readOlder = useCallback(
     (answered: (more: boolean) => void) => {
       if (root === undefined) return;
-      readEarlier({ agentId, root }, { onSuccess: (answer) => answered(moreOf(answer) ?? true) });
+      readEarlier({ agentId, root }, { onSuccess: (answer) => answered(answer.more) });
     },
     [readEarlier, agentId, root],
   );
 
-  return useRowsChat<Ask>({ window, held: root, retry, readOlder, olderRead });
+  const mayHoldOlder = useMemo(
+    () => root !== undefined && threadMissesReplies(windowRows(window), root),
+    [window, root],
+  );
+
+  return useRowsChat<Ask>({ window, held: root, mayHoldOlder, retry, readOlder, olderRead });
 }
 
 export interface MessagesOpen {

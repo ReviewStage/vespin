@@ -2,13 +2,20 @@ import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { claimQueueHead, queueSentLine } from "@repo/database/models/agent-queue-store";
 import {
+  type Agent,
   createAgent,
+  readAgent,
   readAgentOfConversation,
   readChosenIdHolder,
 } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
+import { chiefOfStaffOf, ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
+import { makeManagerPrivate } from "@repo/database/models/manager-member-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -33,7 +40,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
-import { slackAgentThread } from "@repo/database/schemas/slack-installation";
+import { slackAgentThread, slackHeardMessage } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import {
   CONVERSATION_RUNTIME,
@@ -49,10 +56,11 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_FIELD, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, SLACK_UNSENT } from "@repo/features/manager-chat-live";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
@@ -63,6 +71,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import {
   Clock,
   ConfigProvider,
+  Context,
   DateTime,
   Effect,
   Exit,
@@ -78,7 +87,9 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
+import { sendQueued } from "../agents/coder-host/agent-queue.js";
 import { runReactChat } from "../agents/coder-host/manager-chat-tools.js";
+import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { runSendToUser } from "../agents/coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { runOnMacTool } from "../agents/machine-command.js";
@@ -121,11 +132,7 @@ import { postTurnToSlack, slackEventInbound } from "./slack-agent-starts.js";
 import { runReactSlack } from "./slack-agent-tools.js";
 import { SlackBot, SlackBotFailure, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { SlackChoiceSchema } from "./slack-chat-asks.js";
-import {
-  editChatAnswerInSlack,
-  mirrorChatReactionToSlack,
-  postChatReplyToSlack,
-} from "./slack-chat-mirror.js";
+import { mirrorChatReactionToSlack, postChatReplyToSlack } from "./slack-chat-mirror.js";
 import { slackEventsApp, slackManagerEventsApp } from "./slack-events-app.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
 
@@ -142,7 +149,7 @@ const messagedAt = (userId: string) =>
 const postedOnSlack = (turn: SettledAgentTurn) =>
   Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
     postTurnToSlack(turn, agent),
-  );
+  ).pipe(Effect.provideService(HostedEnvironment, ENVIRONMENT));
 
 const ORIGIN = "https://app.test";
 const EVENTS = "/api/slack/events";
@@ -160,11 +167,6 @@ const OUTSIDE_SLACK_USER = {
   ID: "U0OUTSIDE",
   NAME: "Hunter *ops*",
   AVATAR: "https://avatars.slack-edge.com/2026-01-01/hunter_192.png",
-} as const;
-
-const MEMBER_FACE = {
-  SLACK: "https://avatars.slack-edge.com/2026-01-01/ada_192.png",
-  VESPIN: "https://avatars.githubusercontent.com/u/1?v=4",
 } as const;
 
 interface SlackCall {
@@ -312,59 +314,34 @@ function askButton(
   };
 }
 
-const openAskedMember = (
-  _bot: Layer.Layer<SlackBot>,
-  ask: Parameters<typeof postInboxThread>[1]["ask"] = PICK_ONE,
-) =>
+const openAskedMember = (ask: Parameters<typeof postInboxThread>[1]["ask"] = PICK_ONE) =>
   Effect.gen(function* () {
-    const owner = yield* openGithubUser();
-    const task = yield* startTask(owner, { name: "Teammate invitations" });
+    const { owner, agentId, conversationId, organizationId } = yield* openManagerApp;
     yield* connectAgentApiKeys(owner);
-
-    const started = yield* createAgent(owner, {
-      taskId: task.id,
-      idempotencyKey: randomUUID(),
-      model: "anthropic/claude-opus-5.5",
-      effort: "high",
-      descriptionSnapshot: "# Teammate invitations\n",
-      prompt: null,
-      repository: null,
-      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-      payer: AGENT_PAYER.API_KEY,
-    });
-
-    assert.ok(Option.isSome(started));
-    const agent = started.value.agent;
     yield* claimRuntimeSession(
-      { userId: owner, conversationId: agent.conversationId },
+      { userId: owner, conversationId },
       `wrun_${randomUUID()}`,
       yield* DateTime.nowAsDate,
     );
-    const organizationId = task.workspaceId;
-    yield* linkSlackInstallation({
-      organizationId,
-      teamId: "T0001",
-      teamName: "Team",
-      userId: owner,
-    });
-
-    const poster = { userId: owner, taskId: task.id, agentId: agent.id };
 
     const item = Result.getOrThrow(
-      yield* postInboxThread(poster, {
-        key: "invite-expiry",
-        title: "How long should an invitation last?",
-        body: "Pick how long an invitation stays open.",
-        ask,
-        needsReply: true,
-      }),
+      yield* postInboxThread(
+        { userId: owner, taskId: null, agentId },
+        {
+          key: "invite-expiry",
+          title: "How long should an invitation last?",
+          body: "Pick how long an invitation stays open.",
+          ask,
+          needsReply: true,
+        },
+      ),
     );
 
     const askId = item.thread?.find((message) => message.ask)?.id ?? "";
     const slackUserId = `U-${yield* ownerEmail(owner)}`;
     yield* recordSlackMemberLookup(organizationId, owner, slackUserId);
 
-    return { owner, item, askId, slackUserId, poster };
+    return { owner, item, askId, slackUserId, agentId };
   });
 
 const RELAY_INSTALLATION: InstallationFixture = {
@@ -443,10 +420,30 @@ const answer = answerOn(slackEventsApp);
 
 const answerManager = answerOn(slackManagerEventsApp);
 
+const answerOwnApp =
+  (agentId: string): typeof answer =>
+  (bot, request, after, blobs) =>
+    Effect.flatMap(
+      Effect.promise(() => request.text()),
+      (body) =>
+        answerManager(
+          bot,
+          slackRequest(
+            "application/json",
+            body,
+            MANAGER_SIGNING_SECRET,
+            `/api/slack/managers/events?id=${agentId}`,
+          ),
+          after,
+          blobs,
+        ),
+    );
+
 function press(
+  agentId: string,
   button: { readonly action_id: string; readonly value: string },
   slackUserId: string,
-  secret: string = SIGNING_SECRET,
+  secret: string = MANAGER_SIGNING_SECRET,
   state: WireRecord = {},
 ): Request {
   const payload = {
@@ -462,6 +459,7 @@ function press(
     "application/x-www-form-urlencoded",
     new URLSearchParams({ payload: JSON.stringify(payload) }).toString(),
     secret,
+    `/api/slack/managers/interactivity?id=${agentId}`,
   );
 }
 
@@ -523,11 +521,39 @@ function threadReply(
   return slackEvent(payload);
 }
 
-const openManagerApp = Effect.gen(function* () {
+const connectOwnApp = Effect.fnUntraced(function* (manager: Agent) {
+  const app = {
+    organizationId: manager.organizationId,
+    agentId: manager.id,
+    appId: `A0${randomUUID()}`,
+  };
+
+  yield* createSlackManagerApp(RING, yield* memberDb(manager.userId), {
+    ...app,
+    teamId: "T0001",
+    clientId: "1.2",
+    clientSecret: Redacted.make("manager-client-secret-fixture"),
+    signingSecret: Redacted.make(MANAGER_SIGNING_SECRET),
+  });
+
+  yield* installSlackManagerApp(RING, {
+    ...app,
+    botToken: Redacted.make("xoxb-manager"),
+    botUserId: "U0MANAGER",
+    botId: "B0MANAGER",
+    scopes: ["chat:write"],
+  });
+
+  return app;
+});
+
+const openAppOf = Effect.fnUntraced(function* <E, R>(
+  opens: (userId: string, workspaceId: string) => Effect.Effect<Agent, E, R>,
+) {
   const owner = yield* openGithubUser();
   const { workspaceId } = yield* startTask(owner, { name: "Manager app" });
-  const manager = yield* openManagerAgent(owner, workspaceId);
-  const app = { organizationId: workspaceId, agentId: manager.id, appId: `A0${randomUUID()}` };
+  const manager = yield* opens(owner, workspaceId);
+  const app = { organizationId: workspaceId, agentId: manager.id };
   const database = yield* Database;
 
   yield* database
@@ -546,6 +572,7 @@ const openManagerApp = Effect.gen(function* () {
     organizationId: workspaceId,
     teamId: "T0001",
     teamName: "Team",
+    teamUrl: "https://team.slack.com/",
     userId: owner,
   });
 
@@ -561,24 +588,42 @@ const openManagerApp = Effect.gen(function* () {
     isEnterpriseInstall: false,
   });
 
-  yield* createSlackManagerApp(RING, {
-    ...app,
-    teamId: "T0001",
-    clientId: "1.2",
-    clientSecret: Redacted.make("manager-client-secret-fixture"),
-    signingSecret: Redacted.make(MANAGER_SIGNING_SECRET),
-    createdByUserId: owner,
-  });
+  const { appId } = yield* connectOwnApp(manager);
 
-  yield* installSlackManagerApp(RING, {
-    ...app,
-    botToken: Redacted.make("xoxb-manager"),
-    botUserId: "U0MANAGER",
-    botId: "B0MANAGER",
-    scopes: ["chat:write"],
-  });
+  return { ...app, appId, owner, conversationId: manager.conversationId, chip };
+});
 
-  return { ...app, owner, conversationId: manager.conversationId, chip };
+const openManagerApp = openAppOf(openManagerAgent);
+
+const openPrivateManagerApp = Effect.gen(function* () {
+  const opened = yield* openManagerApp;
+  yield* makeManagerPrivate(yield* memberDb(opened.owner), opened.agentId);
+  yield* connectAgentApiKeys(opened.owner);
+
+  return { ...opened, slackUserId: `U-${yield* ownerEmail(opened.owner)}` };
+});
+
+const openChiefOfStaffApp = Effect.gen(function* () {
+  const opened = yield* openAppOf((userId, workspaceId) =>
+    Effect.gen(function* () {
+      yield* ensureChiefOfStaff(
+        { userId, workspaceId },
+        {
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+        },
+      );
+      const id = Option.getOrThrow(yield* chiefOfStaffOf({ userId, workspaceId }));
+
+      return Option.getOrThrow(yield* readAgent(userId, id));
+    }),
+  );
+
+  yield* connectAgentApiKeys(opened.owner);
+
+  return { ...opened, slackUserId: `U-${yield* ownerEmail(opened.owner)}` };
 });
 
 const openProductApp = Effect.fnUntraced(function* (owner: string, organizationId: string) {
@@ -586,13 +631,12 @@ const openProductApp = Effect.fnUntraced(function* (owner: string, organizationI
   const app = { organizationId, agentId: id, appId: `A-${id}` };
   const database = yield* Database;
   yield* database.update(agentTable).set({ title: "Product" }).where(eq(agentTable.id, id));
-  yield* createSlackManagerApp(RING, {
+  yield* createSlackManagerApp(RING, yield* memberDb(owner), {
     ...app,
     teamId: "T0001",
     clientId: "3.4",
     clientSecret: Redacted.make("product-client-secret-fixture"),
     signingSecret: Redacted.make("product-signing-secret-fixture"),
-    createdByUserId: owner,
     handle: "Product Manager",
   });
   yield* installSlackManagerApp(RING, {
@@ -691,6 +735,7 @@ const openThreadAgent = (threadTs: string) =>
       organizationId: task.workspaceId,
       teamId: "T0001",
       teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId: owner,
     });
     yield* recordSlackAgentThread({
@@ -743,6 +788,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -801,10 +847,27 @@ it.layer(SUITE)("our Slack route", (it) => {
         managerRequest(agentId, "interactivity", { type: "block_actions" }),
       );
 
+      const unparsed = [
+        yield* answerManager(
+          bot,
+          slackRequest(
+            "application/json",
+            "{",
+            SIGNING_SECRET,
+            `/api/slack/managers/events?id=${agentId}`,
+          ),
+        ),
+        yield* answer(bot, slackRequest("application/json", "{", "another-secret")),
+      ];
+
       assert.deepEqual(own, {
         status: HOSTED_HTTP_STATUS.OK,
         body: { challenge: "challenge-fixture" },
       });
+      assert.deepEqual(
+        unparsed.map(({ status }) => status),
+        [HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_HTTP_STATUS.UNAUTHORIZED],
+      );
       assert.deepEqual(shared, {
         status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
         body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
@@ -833,7 +896,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   it.effect("a Manager app's uninstall forgets its own bot and leaves the shared bot", () =>
     Effect.gen(function* () {
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
-      const { organizationId, agentId, appId } = yield* openManagerApp;
+      const { owner, organizationId, agentId, appId } = yield* openManagerApp;
 
       const uninstall = {
         type: "event_callback",
@@ -845,7 +908,10 @@ it.layer(SUITE)("our Slack route", (it) => {
       };
 
       const answered = yield* answerManager(bot, managerRequest(agentId, "events", uninstall));
-      const app = Option.getOrThrow(yield* slackManagerAppOfAgent(RING, organizationId, agentId));
+
+      const app = Option.getOrThrow(
+        yield* slackManagerAppOfAgent(RING, yield* memberDb(owner), { organizationId, agentId }),
+      );
 
       assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: {} });
       assert.equal(app.state, SLACK_MANAGER_APP_STATE.CREATED);
@@ -854,79 +920,347 @@ it.layer(SUITE)("our Slack route", (it) => {
     }),
   );
 
-  it.effect("a DM to a Manager's own app reaches that Manager's conversation as the member's", () =>
-    Effect.gen(function* () {
-      const shared = slackBotOver(fakeSlack([]));
+  it.effect(
+    "a DM to a Manager's own app reaches that Manager's conversation once, as the member's, when Slack sends it twice",
+    () =>
+      Effect.gen(function* () {
+        const shared = slackBotOver(fakeSlack([]));
 
-      const bot = Layer.succeed(SlackBot, {
-        ...shared,
-        forAgent: (agent) =>
-          Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
-      });
+        const bot = Layer.succeed(SlackBot, shared);
 
-      const { agentId, owner, conversationId, organizationId, chip } = yield* openManagerApp;
-      yield* connectAgentApiKeys(owner);
-      const database = yield* Database;
-      const teammate = `user-${randomUUID()}`;
-      yield* database.insert(user).values({ id: teammate, name: "Charles", email: "c@app.test" });
-      yield* joinWorkspace(organizationId, teammate);
-      yield* recordSlackMemberLookup(organizationId, teammate, "U0CHARLES");
-      const product = yield* openProductApp(owner, organizationId);
+        const { agentId, owner, conversationId, organizationId, chip } = yield* openManagerApp;
+        yield* connectAgentApiKeys(owner);
+        const database = yield* Database;
+        const teammate = `user-${randomUUID()}`;
+        yield* database.insert(user).values({ id: teammate, name: "Charles", email: "c@app.test" });
+        yield* joinWorkspace(organizationId, teammate);
+        yield* recordSlackMemberLookup(organizationId, teammate, "U0CHARLES");
+        const product = yield* openProductApp(owner, organizationId);
 
-      const [workspace] = yield* database
-        .select({ slug: organization.slug })
-        .from(organization)
-        .where(eq(organization.id, organizationId));
+        const [workspace] = yield* database
+          .select({ slug: organization.slug })
+          .from(organization)
+          .where(eq(organization.id, organizationId));
 
-      const writer = `U-${yield* ownerEmail(owner)}`;
+        const writer = `U-${yield* ownerEmail(owner)}`;
 
-      const dm = (text: string, ts: string) => ({
-        type: "event_callback",
-        team_id: "T0001",
-        event_id: `Ev${randomUUID()}`,
-        authorizations: [{ user_id: "U0MANAGER" }],
-        event: {
-          type: "message",
-          channel_type: "im",
-          user: writer,
-          text,
-          ts,
-          channel: "D0MANAGER",
-        },
-      });
-
-      yield* answerManager(bot, managerRequest(agentId, "events", dm("<@U0MANAGER>", "1.0")));
-
-      const answered = yield* answerManager(
-        bot,
-        managerRequest(
-          agentId,
-          "events",
-          dm(
-            `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> <@U0PRODUCT> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>, <!subteam^S0123456789|@team> and <!subteam^S0123456790>, not \`<!subteam^S0123456790>\``,
-            "1700000004.000100",
-          ),
-        ),
-      );
-
-      const asked = yield* database
-        .select({ metadata: messages.metadata, sender: messages.senderUserId })
-        .from(messages)
-        .where(eq(messages.conversationId, conversationId));
-
-      assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: {} });
-      assert.deepEqual(asked, [
-        {
-          metadata: {
-            channel: "slack",
-            words: `${chip} where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) [@Product](https://vespin.dev/${workspace?.slug}/agent/${product}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, [@team](mention://slack-usergroup/S0123456789) and [@design](mention://slack-usergroup/S0123456790), not \`<!subteam^S0123456790>\``,
-            url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
+        const dm = (text: string, ts: string) => ({
+          type: "event_callback",
+          team_id: "T0001",
+          event_id: `Ev${randomUUID()}`,
+          authorizations: [{ user_id: "U0MANAGER" }],
+          event: {
+            type: "message",
+            channel_type: "im",
+            user: writer,
+            text,
+            ts,
+            channel: "D0MANAGER",
           },
-          sender: owner,
-        },
-      ]);
-      expect(yield* messagedAt(owner)).toEqual([{ at: new Date(yield* Clock.currentTimeMillis) }]);
-    }),
+        });
+
+        yield* answerManager(bot, managerRequest(agentId, "events", dm("<@U0MANAGER>", "1.0")));
+
+        const asking = dm(
+          `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> <@U0PRODUCT> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>, <!subteam^S0123456789|@team> and <!subteam^S0123456790>, not \`<!subteam^S0123456790>\``,
+          "1700000004.000100",
+        );
+
+        const answered = yield* answerManager(bot, managerRequest(agentId, "events", asking));
+        yield* answerManager(bot, managerRequest(agentId, "events", asking));
+
+        const asked = yield* database
+          .select({ metadata: messages.metadata, sender: messages.senderUserId })
+          .from(messages)
+          .where(eq(messages.conversationId, conversationId));
+
+        assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: {} });
+        assert.deepEqual(asked, [
+          {
+            metadata: {
+              channel: "slack",
+              words: `${chip} where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) [@Product](https://vespin.dev/${workspace?.slug}/agent/${product}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, [@team](mention://slack-usergroup/S0123456789) and [@design](mention://slack-usergroup/S0123456790), not \`<!subteam^S0123456790>\``,
+              url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
+            },
+            sender: owner,
+          },
+        ]);
+        expect(yield* messagedAt(owner)).toEqual([
+          { at: new Date(yield* Clock.currentTimeMillis) },
+        ]);
+      }),
+  );
+
+  it.effect.each([
+    { whose: "a private Manager", opens: openPrivateManagerApp },
+    { whose: "a Chief of Staff", opens: openChiefOfStaffApp },
+  ])(
+    "$whose's own app hears its members' DMs, mentions, thread replies, reactions, edits, and presses, and answers nobody else's",
+    ({ opens }) =>
+      Effect.gen(function* () {
+        const calls: SlackCall[] = [];
+        const shared = slackBotOver(fakeSlack(calls));
+
+        const bot = Layer.succeed(SlackBot, shared);
+
+        const { agentId, owner, conversationId, organizationId, slackUserId } = yield* opens;
+
+        const colleague = `user-${randomUUID()}`;
+        yield* (yield* Database)
+          .insert(user)
+          .values({ id: colleague, name: "Charles", email: `${colleague}@app.test` });
+        yield* joinWorkspace(organizationId, colleague);
+        yield* recordSlackMemberLookup(organizationId, colleague, "U0CHARLES");
+
+        const threadTs = "1700000040.000100";
+
+        const heard = (event: WireRecord) =>
+          answerManager(
+            bot,
+            managerRequest(agentId, "events", {
+              type: "event_callback",
+              team_id: "T0001",
+              event_id: `Ev${randomUUID()}`,
+              authorizations: [{ user_id: "U0MANAGER" }],
+              event,
+            }),
+          );
+
+        const dm = (from: string, text: string, ts: string) =>
+          heard({ type: "message", channel_type: "im", user: from, text, ts, channel: "D0001" });
+
+        const tag = (from: string, text: string, ts: string) =>
+          heard({
+            type: "app_mention",
+            user: from,
+            text: `<@U0MANAGER> ${text}`,
+            ts,
+            channel: "C0001",
+          });
+
+        const reply = (from: string, text: string, ts: string) =>
+          heard({
+            type: "message",
+            channel_type: "channel",
+            user: from,
+            text,
+            ts,
+            thread_ts: threadTs,
+            channel: "C0001",
+          });
+
+        const edit = (from: string, text: string) =>
+          heard({
+            type: "message",
+            subtype: "message_changed",
+            channel: "C0001",
+            channel_type: "channel",
+            ts: "1700000049.000100",
+            message: { user: from, text, ts: threadTs, edited: { ts: "1700000049.000100" } },
+            previous_message: { text: "member tag" },
+          });
+
+        const react = (from: string, reaction: string) =>
+          heard({
+            type: "reaction_added",
+            user: from,
+            reaction,
+            item: { type: "message", channel: "C0001", ts: threadTs },
+          });
+
+        const item = Result.getOrThrow(
+          yield* postInboxThread(
+            { userId: owner, taskId: null, agentId },
+            {
+              key: "pricing",
+              title: "How long should the trial be?",
+              body: "Pick one.",
+              ask: PICK_ONE,
+              needsReply: true,
+            },
+          ),
+        );
+
+        const askId = item.thread?.find((message) => message.ask)?.id ?? "";
+
+        const pressing = (from: string) =>
+          answerManager(
+            bot,
+            managerRequest(agentId, "interactivity", {
+              type: "block_actions",
+              user: { id: from, team_id: "T0001" },
+              team: { id: "T0001" },
+              container: { channel_id: "C0001", message_ts: PRESSED_TS },
+              actions: [askButton(item.id, askId, { choice: "A week" })],
+            }),
+          );
+
+        const answers = Effect.map(readInboxItem(yield* memberDb(owner), item.id), (stored) =>
+          Option.getOrThrow(stored).item.thread?.flatMap((message) =>
+            message.answers === undefined ? [] : [message.answers.choices],
+          ),
+        );
+
+        yield* tag(slackUserId, "member tag", threadTs);
+        const before = yield* conversationWords(conversationId);
+        const saidBefore = calls.length;
+
+        for (const [at, stranger] of ["U0CHARLES", OUTSIDE_SLACK_USER.ID].entries()) {
+          yield* dm(stranger, "stranger dm", `170000004${at + 1}.000100`);
+          yield* tag(stranger, "stranger tag", `170000004${at + 1}.000200`);
+          yield* reply(stranger, "stranger reply", `170000004${at + 1}.000300`);
+          yield* edit(stranger, "stranger edit");
+          yield* react(stranger, "fire");
+          yield* pressing(stranger);
+        }
+
+        expect(before).toHaveLength(1);
+        expect(yield* conversationWords(conversationId)).toEqual(before);
+        expect(yield* answers).toEqual([]);
+        expect(
+          calls
+            .slice(saidBefore)
+            .filter(({ method }) => method.startsWith("chat.post") || method === "reactions.add"),
+        ).toEqual([]);
+
+        yield* dm(slackUserId, "member dm", "1700000045.000100");
+        yield* reply(slackUserId, "member reply", "1700000045.000200");
+        yield* edit(slackUserId, "member edit");
+        yield* react(slackUserId, "eyes");
+        yield* pressing(slackUserId);
+
+        const words = (yield* conversationWords(conversationId)).join("\n");
+
+        for (const said of ["member tag", "member dm", "member reply", "member edit"]) {
+          expect(words).toContain(said);
+        }
+
+        expect(words).not.toContain("stranger");
+        expect(yield* answers).toEqual([["A week"]]);
+
+        const [root] = yield* (yield* Database)
+          .select({ chatId: chatColumns.id })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, agentId), isNotNull(inboxMessage.chatId)))
+          .orderBy(inboxMessage.createdAt)
+          .limit(1);
+
+        const chatId = root?.chatId ?? "";
+        const reactions = yield* readManagerChatReactions(owner, agentId, [chatId]);
+        expect(
+          reactions.get(chatId)?.map(({ kind, reactorUserId }) => [kind, reactorUserId]),
+        ).toEqual([["eyes", owner]]);
+      }),
+  );
+
+  it.effect(
+    "a Manager's own app alone carries its Slack thread: with no app its reply is not posted and says why, as does a member's with no Slack of theirs, and the shared bot hands it neither a reply nor a tag there",
+    () =>
+      Effect.gen(function* () {
+        const sharedCalls: SlackCall[] = [];
+        const ownCalls: SlackCall[] = [];
+        const shared = slackBotOver(fakeSlack(sharedCalls), FILE_TRANSFER);
+        const own = slackBotOver(fakeSlack(ownCalls), FILE_TRANSFER);
+
+        const noApp = Layer.succeed(SlackBot, {
+          ...shared,
+          forAgent: (agent) => slackBotOver(undefined).forWorkspace(agent.organizationId),
+        });
+
+        const ownApp = Layer.succeed(SlackBot, {
+          ...shared,
+          forAgent: (agent) => own.forWorkspace(agent.organizationId),
+        });
+
+        const { agentId, conversationId, slackUserId } = yield* openPrivateManagerApp;
+
+        yield* answerManager(
+          ownApp,
+          managerRequest(agentId, "events", {
+            type: "event_callback",
+            team_id: "T0001",
+            event_id: `Ev${randomUUID()}`,
+            authorizations: [{ user_id: "U0MANAGER" }],
+            event: {
+              type: "app_mention",
+              user: slackUserId,
+              text: "<@U0MANAGER> how is pricing?",
+              ts: "1700000050.000100",
+              channel: "C0001",
+            },
+          }),
+        );
+
+        const roots = (yield* Database)
+          .select({ chatId: chatColumns.id, slackUnsent: inboxMessage.slackUnsent })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, agentId), isNotNull(inboxMessage.chatId)));
+
+        const [root] = yield* roots;
+        const rootId = root?.chatId ?? "";
+
+        const manager = Option.getOrThrow(yield* readChosenIdHolder(agentId));
+
+        const replied = (text: string) =>
+          postChatReplyToSlack(manager, rootId, text, {
+            manager: true,
+            messageId: rootId,
+            pictures: Effect.succeed([{ name: "plan.png", bytes: new Uint8Array([1]) }]),
+          });
+
+        const filesIn = (calls: readonly SlackCall[]) =>
+          calls.flatMap(({ method, args }) =>
+            method === "files.getUploadURLExternal" ? [args.filename] : [],
+          );
+
+        expect(yield* replied("App gone.").pipe(Effect.provide(noApp))).toBe(false);
+        expect((yield* roots)[0]?.slackUnsent).toBe(SLACK_UNSENT.MANAGER);
+
+        const memberReply = postChatReplyToSlack(manager, rootId, "Thanks.", {
+          memberId: manager.userId,
+          messageId: rootId,
+        });
+
+        expect(yield* memberReply.pipe(Effect.provide(ownApp))).toBe(false);
+        expect((yield* roots)[0]?.slackUnsent).toBe(SLACK_UNSENT.MEMBER);
+
+        expect(yield* replied("On track.").pipe(Effect.provide(ownApp))).toBe(true);
+        expect([filesIn(ownCalls), filesIn(sharedCalls)]).toEqual([["plan.png"], []]);
+
+        const heardBefore = yield* conversationWords(conversationId);
+
+        for (const event of [
+          { type: "message", channel_type: "channel", text: "still on Friday?" },
+          { type: "app_mention", text: "<@UBOT> still on Friday?" },
+        ]) {
+          yield* answer(
+            ownApp,
+            slackEvent({
+              type: "event_callback",
+              team_id: "T0001",
+              event_id: `Ev${randomUUID()}`,
+              authorizations: [{ user_id: "UBOT" }],
+              event: {
+                ...event,
+                user: slackUserId,
+                ts: `${event.type === "message" ? "1700000051" : "1700000052"}.000100`,
+                thread_ts: "1700000050.000100",
+                channel: "C0001",
+              },
+            }),
+          );
+        }
+
+        expect(yield* conversationWords(conversationId)).toEqual(heardBefore);
+        expect(
+          sharedCalls.filter(
+            ({ method }) =>
+              method.startsWith("chat.") ||
+              method.startsWith("files.") ||
+              method === "reactions.add",
+          ),
+        ).toEqual([]);
+      }),
   );
 
   it.effect(
@@ -953,11 +1287,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             : fake(method, args),
         );
 
-        const bot = Layer.succeed(SlackBot, {
-          ...shared,
-          forAgent: (agent) =>
-            Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
-        });
+        const bot = Layer.succeed(SlackBot, shared);
 
         const { agentId, owner, conversationId } = yield* openManagerApp;
         yield* connectAgentApiKeys(owner);
@@ -1014,11 +1344,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             : fake(method, args);
         });
 
-        const bot = Layer.succeed(SlackBot, {
-          ...shared,
-          forAgent: (agent) =>
-            Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
-        });
+        const bot = Layer.succeed(SlackBot, shared);
 
         const { agentId, owner, conversationId, chip } = yield* openManagerApp;
         yield* connectAgentApiKeys(owner);
@@ -1117,6 +1443,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
 
@@ -1149,21 +1476,25 @@ it.layer(SUITE)("our Slack route", (it) => {
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
 
       return Effect.gen(function* () {
-        const { owner, item, askId, slackUserId } = yield* openAskedMember(bot);
+        const { owner, item, askId, slackUserId, agentId } = yield* openAskedMember();
         const month = askButton(item.id, askId, { choice: "A month" });
 
         const askStatus = Effect.map(
-          readInboxItem(owner, item.id),
+          readInboxItem(yield* memberDb(owner), item.id),
           (stored) => Option.getOrThrow(stored).item.thread?.find((m) => m.ask)?.ask?.status,
         );
 
-        const forged = yield* answer(bot, press(month, slackUserId, "another-secret"));
+        const forged = yield* answerManager(
+          bot,
+          press(agentId, month, slackUserId, "another-secret"),
+        );
+
         yield* TestClock.adjust("6 minutes");
-        const stale = yield* answer(bot, press(month, slackUserId));
+        const stale = yield* answerManager(bot, press(agentId, month, slackUserId));
         yield* TestClock.setTime(0);
         const stillOpen = yield* askStatus;
         const kept = keptAfterResponse();
-        const signed = yield* answer(bot, press(month, slackUserId), kept.layer);
+        const signed = yield* answerManager(bot, press(agentId, month, slackUserId), kept.layer);
         const atAnswer = yield* askStatus;
         yield* kept.run;
 
@@ -1192,7 +1523,7 @@ it.layer(SUITE)("our Slack route", (it) => {
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
 
       return Effect.gen(function* () {
-        const { owner, item, askId, slackUserId } = yield* openAskedMember(bot, {
+        const { owner, item, askId, slackUserId, agentId } = yield* openAskedMember({
           type: INBOX_ASK.DO,
           steps: Array.from({ length: 12 }, (_, at) => `Step ${at + 1}`),
         });
@@ -1214,14 +1545,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         const pressed = (places: readonly number[]) => {
           const kept = keptAfterResponse();
 
-          return answer(
+          return answerManager(
             bot,
-            press(send, slackUserId, SIGNING_SECRET, ticking(places)),
+            press(agentId, send, slackUserId, MANAGER_SIGNING_SECRET, ticking(places)),
             kept.layer,
           ).pipe(Effect.andThen(kept.run), Effect.andThen(kept.run));
         };
 
-        const answered = Effect.map(readInboxItem(owner, item.id), (stored) =>
+        const answered = Effect.map(readInboxItem(yield* memberDb(owner), item.id), (stored) =>
           Option.getOrThrow(stored).item.thread?.flatMap((m) =>
             m.answers === undefined ? [] : [m.answers],
           ),
@@ -1242,21 +1573,24 @@ it.layer(SUITE)("our Slack route", (it) => {
           [{ reply: INBOX_REPLY.ANSWERED, steps: [0, 11] }],
         );
 
-        const none = yield* openAskedMember(bot, { type: INBOX_ASK.DO, steps: ["Step 1"] });
+        const none = yield* openAskedMember({ type: INBOX_ASK.DO, steps: ["Step 1"] });
         const keptNone = keptAfterResponse();
-        yield* answer(
+        yield* answerManager(
           bot,
           press(
+            none.agentId,
             askButton(none.item.id, none.askId, { reply: INBOX_REPLY.ANSWERED }),
             none.slackUserId,
           ),
           keptNone.layer,
         ).pipe(Effect.andThen(keptNone.run), Effect.andThen(keptNone.run));
 
-        const noneAnswers = Effect.map(readInboxItem(none.owner, none.item.id), (stored) =>
-          Option.getOrThrow(stored).item.thread?.flatMap((m) =>
-            m.answers === undefined ? [] : [{ reply: m.answers.reply, steps: m.answers.steps }],
-          ),
+        const noneAnswers = Effect.map(
+          readInboxItem(yield* memberDb(none.owner), none.item.id),
+          (stored) =>
+            Option.getOrThrow(stored).item.thread?.flatMap((m) =>
+              m.answers === undefined ? [] : [{ reply: m.answers.reply, steps: m.answers.steps }],
+            ),
         );
 
         assert.deepEqual(yield* noneAnswers, [{ reply: INBOX_REPLY.NOT_DONE, steps: [] }]);
@@ -1271,7 +1605,7 @@ it.layer(SUITE)("our Slack route", (it) => {
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
 
       return Effect.gen(function* () {
-        const { owner, item, askId, slackUserId } = yield* openAskedMember(bot, {
+        const { owner, item, askId, slackUserId, agentId } = yield* openAskedMember({
           type: INBOX_ASK.ANSWER,
           fields: [
             {
@@ -1305,14 +1639,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         const pressed = (why: string | null) => {
           const kept = keptAfterResponse();
 
-          return answer(
+          return answerManager(
             bot,
-            press(submit, slackUserId, SIGNING_SECRET, filled(why)),
+            press(agentId, submit, slackUserId, MANAGER_SIGNING_SECRET, filled(why)),
             kept.layer,
           ).pipe(Effect.andThen(kept.run), Effect.andThen(kept.run));
         };
 
-        const answered = Effect.map(readInboxItem(owner, item.id), (stored) =>
+        const answered = Effect.map(readInboxItem(yield* memberDb(owner), item.id), (stored) =>
           Option.getOrThrow(stored).item.thread?.flatMap((m) =>
             m.answers === undefined ? [] : [{ reply: m.answers.reply, values: m.answers.values }],
           ),
@@ -1346,7 +1680,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description in the repository the member last worked in, reacts to it with 👀, says nothing in the thread, and counts as the member's activity and, once however often Slack sends it, as a task made; one from no member starts nothing",
+    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description and no repository, whatever the member last worked in, reacts to it with 👀, says nothing in the thread, and counts as the member's activity and, once however often Slack sends it, as a task made; one from no member starts nothing",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
@@ -1359,6 +1693,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
@@ -1427,21 +1762,25 @@ it.layer(SUITE)("our Slack route", (it) => {
           .innerJoin(messages, eq(messages.conversationId, agentTable.conversationId))
           .where(eq(slackAgentThread.userId, owner));
 
-        assert.equal(startedAgent?.repository, "Acme/Relay");
+        assert.equal(startedAgent?.repository, null);
         assert.deepEqual(others, []);
-        const made = Option.getOrThrow(yield* readTask(owner, startedAgent?.taskId ?? ""));
+
+        const made = Option.getOrThrow(
+          yield* readTask(yield* memberDb(owner), startedAgent?.taskId ?? ""),
+        );
+
         assert.deepEqual(
           {
             name: made.task.name,
             assignee: made.task.assignee?.userId,
-            repository: made.task.repository,
+            repository: made.repository,
             status: made.task.status,
             plan: made.text,
           },
           {
             name: UNTITLED_TASK_NAME,
             assignee: owner,
-            repository: "Acme/Relay",
+            repository: null,
             status: TASK_STATUS.IN_PROGRESS,
             plan: "",
           },
@@ -1497,22 +1836,25 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, workspaceId);
+        yield* connectOwnApp(manager);
+        const answerOwn = answerOwnApp(manager.id);
         const database = yield* Database;
         const slackUserId = `U-${yield* ownerEmail(owner)}`;
 
         const posted = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
         assert.equal(posted.status, "accepted");
         const postedCalls = calls.length;
 
-        yield* answer(
+        yield* answerOwn(
           bot,
           threadReply(
             slackUserId,
@@ -1597,36 +1939,33 @@ it.layer(SUITE)("our Slack route", (it) => {
             },
             unparsedWire({
               text: `Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not \`<@U0NOBODY>\`? <@U0PRODUCT> and <@U0CHARLES> too.`,
-              thread_ts: root,
+              thread: root,
+              intent: "answer",
+              to: `[@Owner](https://vespin.dev/acme/person/${owner})`,
             }),
             () => Promise.reject(new Error("no sandbox")),
           ).pipe(Effect.provide(bot));
 
-        assert.equal((yield* chatAnswer()).thread_ts, root);
+        assert.equal((yield* chatAnswer()).thread, root);
         yield* chatAnswer();
-        yield* postChatReplyToSlack(named, root, "Thanks <!channel>!", {
-          member: "Ada Lovelace",
-        }).pipe(Effect.provide(bot));
 
         const mirroredPosts = calls
           .slice(postedCalls)
           .filter(({ method }) => method === "chat.postMessage");
 
         assert.deepEqual(
-          mirroredPosts.map(({ args }) => [args.channel, args.thread_ts, args.username, args.text]),
+          mirroredPosts.map(({ args }) => [args.channel, args.thread_ts, args.text]),
           [
             [
               "C0001",
               "1700000003.000100",
-              "Pricing",
               `Friday, as planned, <@U0OUTSIDE>, cc <!subteam^S0123456789>, <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not \`<@U0NOBODY>\`? ${productChip} and <@U0CHARLES> too.`,
             ],
-            ["C0001", "1700000003.000100", "Ada Lovelace", "Thanks !channel!"],
           ],
         );
         assert.deepEqual(
           mirroredPosts.map(({ args }) => JSON.stringify(args.blocks).includes("Open in Vespin")),
-          [true, false],
+          [true],
         );
 
         const answered = yield* database
@@ -1650,140 +1989,6 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.match(
           JSON.stringify(mirroredPosts[0]?.args.blocks),
           new RegExp(`/agent/${manager.id}/message/${answerId}\\|Open in Vespin`),
-        );
-        const beforePicture = calls.length;
-        const picturesSlack = fakeSlack(calls, "1700000003.000100");
-
-        const refusesPictureTwo: SlackWebApi = (method, args) =>
-          method === "files.getUploadURLExternal" && args.filename === "Picture 2.png"
-            ? Effect.succeed({ ok: false, error: "file_upload_failed" })
-            : picturesSlack(method, args);
-
-        const picture = (name: string) => ({
-          name,
-          mediaType: AGENT_ATTACHMENT_TYPE.PNG,
-          data: "iVBORw0KGgo=",
-        });
-
-        const withFiles = Layer.succeed(SlackBot, slackBotOver(refusesPictureTwo, FILE_TRANSFER));
-
-        yield* postChatReplyToSlack(named, root, "[Picture 1] [Picture 2] Like this?", {
-          member: "Ada Lovelace",
-          attachments: [picture("Picture 1"), picture("Picture 2")],
-        }).pipe(Effect.provide(withFiles));
-        yield* postChatReplyToSlack(named, root, "", {
-          member: "Ada Lovelace",
-          attachments: [picture("Picture 3")],
-        }).pipe(Effect.provide(withFiles));
-
-        assert.deepEqual(
-          calls.slice(beforePicture).flatMap(({ method, args }) =>
-            method === "chat.postMessage" || method === "files.completeUploadExternal"
-              ? [
-                  {
-                    method,
-                    username: args.username,
-                    files: args.files,
-                    said: args.blocks?.includes("[Picture 2] Like this?"),
-                    shared: args.blocks?.includes("Picture 1]"),
-                  },
-                ]
-              : [],
-          ),
-          [
-            {
-              method: "files.completeUploadExternal",
-              username: "Ada Lovelace",
-              files: JSON.stringify([{ id: "F-Picture 1.png", title: "Picture 1" }]),
-              said: true,
-              shared: false,
-            },
-            {
-              method: "files.completeUploadExternal",
-              username: "Ada Lovelace",
-              files: JSON.stringify([{ id: "F-Picture 3.png", title: "Picture 3" }]),
-              said: undefined,
-              shared: undefined,
-            },
-          ],
-          "a shared picture is in the one message under the member's name, its placeholder gone; one Slack refused keeps its own; a picture sent without words is shared alone",
-        );
-        const beforeFiles = calls.length;
-
-        yield* postChatReplyToSlack(named, root, "[File: spec.pdf] [File: demo.mp4] Both here", {
-          member: "Ada Lovelace",
-          attachments: [
-            { name: "spec.pdf", mediaType: AGENT_ATTACHMENT_TYPE.PDF, data: "JVBERi0=" },
-            { name: "demo.mp4", mediaType: AGENT_ATTACHMENT_TYPE.OTHER, data: "AAAAGGZ0eXA=" },
-          ],
-        }).pipe(Effect.provide(withFiles));
-
-        assert.deepEqual(
-          calls
-            .slice(beforeFiles)
-            .flatMap(({ method, args }) =>
-              method === "chat.postMessage" || method === "files.completeUploadExternal"
-                ? [{ method, files: args.files, marked: args.blocks?.includes("File:") }]
-                : [],
-            ),
-          [
-            {
-              method: "files.completeUploadExternal",
-              files: JSON.stringify([
-                { id: "F-spec.pdf", title: "spec.pdf" },
-                { id: "F-demo.mp4", title: "demo.mp4" },
-              ]),
-              marked: false,
-            },
-          ],
-          "a PDF and a video are shared as Slack files in the one message, their markers gone",
-        );
-        const repliedSlack = fakeSlack(calls, "1700000003.000100");
-
-        const facedReply = (slackProfile: Effect.Effect<WireRecord>) =>
-          Effect.gen(function* () {
-            const before = calls.length;
-
-            const faced = slackBotOver((method, args) =>
-              method === "users.info" && args.user === slackUserId
-                ? slackProfile
-                : repliedSlack(method, args),
-            );
-
-            yield* postChatReplyToSlack(named, root, "On it", {
-              member: "Ada Lovelace",
-              userId: owner,
-            }).pipe(Effect.provide(Layer.succeed(SlackBot, faced)));
-
-            return calls
-              .slice(before)
-              .flatMap(({ method, args }) =>
-                method === "chat.postMessage" ? [[args.username, args.icon_url]] : [],
-              );
-          });
-
-        const slackProfile = (profile: WireRecord) =>
-          Effect.succeed({ ok: true, user: { profile: { display_name: "Ada", ...profile } } });
-
-        const slackRefused = Effect.succeed({ ok: false, error: "user_not_found" });
-
-        const noFace = yield* facedReply(slackRefused);
-        yield* database.update(user).set({ image: MEMBER_FACE.VESPIN }).where(eq(user.id, owner));
-
-        assert.deepEqual(
-          [
-            noFace,
-            yield* facedReply(slackProfile({ image_192: MEMBER_FACE.SLACK })),
-            yield* facedReply(slackProfile({})),
-            yield* facedReply(slackRefused),
-          ],
-          [
-            [["Ada Lovelace", undefined]],
-            [["Ada Lovelace", MEMBER_FACE.SLACK]],
-            [["Ada Lovelace", MEMBER_FACE.VESPIN]],
-            [["Ada Lovelace", MEMBER_FACE.VESPIN]],
-          ],
-          "a member's reply is posted under their own name, with their Slack photo, else their Vespin picture, else none",
         );
         const mirrored = calls.length;
 
@@ -1852,20 +2057,22 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = { ...(yield* openManagerAgent(owner, workspaceId)), title: "Pricing" };
+        yield* connectOwnApp(manager);
+        const answerOwn = answerOwnApp(manager.id);
         const slackUserId = `U-${yield* ownerEmail(owner)}`;
         const database = yield* Database;
         const thread = "1700000007.000100";
-        yield* database.update(user).set({ image: MEMBER_FACE.VESPIN }).where(eq(user.id, owner));
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
-        yield* answer(bot, threadReply(slackUserId, "which tier?", "1700000007.000200", thread));
+        yield* answerOwn(bot, threadReply(slackUserId, "which tier?", "1700000007.000200", thread));
 
         const chatLines = database
           .select({ id: chatColumns.id, text: chatColumns.text, author: chatColumns.authorUserId })
@@ -1885,7 +2092,12 @@ it.layer(SUITE)("our Slack route", (it) => {
               writer: storeWriter({ tools: CODER_TOOL_SET }),
               clientKey,
             },
-            unparsedWire({ text, thread_ts: root, ask: asked }),
+            unparsedWire({
+              text,
+              thread: root,
+              to: `[@Owner](https://vespin.dev/acme/person/${owner})`,
+              ask: asked,
+            }),
             () => Promise.reject(new Error("no sandbox")),
           ).pipe(Effect.provide(bot));
 
@@ -1933,7 +2145,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         const pressedIn = (slackUser: string) => {
           const kept = keptAfterResponse();
 
-          return answer(bot, press(team, slackUser), kept.layer).pipe(
+          return answerManager(bot, press(manager.id, team, slackUser), kept.layer).pipe(
             Effect.andThen(kept.run),
             Effect.andThen(kept.run),
           );
@@ -1990,47 +2202,9 @@ it.layer(SUITE)("our Slack route", (it) => {
           [JSON.stringify(["C0001", thread, true, false, false])],
         );
 
-        const answeredInThread = calls
-          .slice(updatedBefore)
-          .flatMap((call) =>
-            call.method === "chat.postMessage" &&
-            call.args.thread_ts === thread &&
-            call.args.username === "Test User"
-              ? [
-                  [
-                    (call.args.blocks ?? "").includes("✓ *Team*\u2003~Enterprise~"),
-                    call.args.icon_url,
-                  ],
-                ]
-              : [],
-          );
-
-        assert.deepEqual(answeredInThread, [[true, MEMBER_FACE.VESPIN]]);
-
-        const [answerRow] = yield* database
-          .select({ id: inboxMessage.id })
-          .from(inboxMessage)
-          .where(and(eq(inboxMessage.agentId, manager.id), isNotNull(inboxMessage.answers)));
-
-        const editedBefore = calls.length;
-        yield* editInboxMessage(owner, {
-          agentId: manager.id,
-          messageId: answerRow?.id ?? "",
-          text: "Team, for now.",
-          answers: undefined,
-        });
-        yield* editChatAnswerInSlack(answerRow?.id ?? "").pipe(Effect.provide(bot));
-
         assert.ok(
-          calls
-            .slice(editedBefore)
-            .some(
-              (call) =>
-                call.method === "chat.update" &&
-                ["✓ *Team*", "Team, for now.", "(edited)"].every((words) =>
-                  (call.args.blocks ?? "").includes(words),
-                ),
-            ),
+          !calls.slice(updatedBefore).some(({ method }) => method === "chat.postMessage"),
+          "a member who has not connected Slack does not speak there",
         );
 
         const longStep =
@@ -2083,22 +2257,19 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
           [1, 1, 1],
         );
-        yield* answer(
+        yield* answerOwn(
           bot,
           threadReply(slackUserId, "Sent before the ask.", "1700000007.000050", thread),
         );
         const beforeAsk = yield* askStatuses;
         const kept = keptAfterResponse();
-        const repliedBefore = calls.length;
-        yield* answer(
+        yield* answerOwn(
           bot,
           threadReply(slackUserId, "Flipped it on staging only.", "1700000007.000300", thread),
           kept.layer,
         );
         yield* kept.run;
         yield* kept.run;
-
-        assert.ok(!calls.slice(repliedBefore).some((call) => call.args.username === "Test User"));
 
         assert.deepEqual(beforeAsk, [INBOX_ASK_STATUS.ANSWERED, INBOX_ASK_STATUS.OPEN]);
         assert.deepEqual(yield* askStatuses, [
@@ -2133,16 +2304,22 @@ it.layer(SUITE)("our Slack route", (it) => {
         );
 
         const keptShort = keptAfterResponse();
-        yield* answer(
+        yield* answerManager(
           bot,
-          press(sendShort ?? { action_id: "", value: "" }, slackUserId, SIGNING_SECRET, {
-            steps: {
-              picks: {
-                type: "checkboxes",
-                selected_options: [{ value: "0" }, { value: "1" }],
+          press(
+            manager.id,
+            sendShort ?? { action_id: "", value: "" },
+            slackUserId,
+            MANAGER_SIGNING_SECRET,
+            {
+              steps: {
+                picks: {
+                  type: "checkboxes",
+                  selected_options: [{ value: "0" }, { value: "1" }],
+                },
               },
             },
-          }),
+          ),
           keptShort.layer,
         ).pipe(Effect.andThen(keptShort.run), Effect.andThen(keptShort.run));
 
@@ -2193,13 +2370,16 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, task.workspaceId);
+        yield* connectOwnApp(manager);
+        const answerOwn = answerOwnApp(manager.id);
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
@@ -2238,7 +2418,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const delivered = Effect.gen(function* () {
           const kept = keptAfterResponse();
-          yield* answer(bot, slackEvent(shared), kept.layer, blobs.layer);
+          yield* answerOwn(bot, slackEvent(shared), kept.layer, blobs.layer);
           yield* kept.run;
         });
 
@@ -2304,11 +2484,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           : fake(method, args),
       );
 
-      const bot = Layer.succeed(SlackBot, {
-        ...shared,
-        forAgent: (agent) =>
-          Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
-      });
+      const bot = Layer.succeed(SlackBot, shared);
 
       return Effect.gen(function* () {
         const { agentId, owner, conversationId, organizationId } = yield* openManagerApp;
@@ -2354,13 +2530,14 @@ it.layer(SUITE)("our Slack route", (it) => {
               writer: storeWriter({ tools: CODER_TOOL_SET }),
               clientKey,
             },
-            unparsedWire({ thread_ts: root?.id, ...asked }),
+            unparsedWire({ thread: root?.id, ...asked }),
             () => Promise.reject(new Error("no sandbox")),
           ).pipe(Effect.provide(bot));
 
         const before = calls.length;
         yield* ask("call-ask", {
           text: "Which place?",
+          to: `[@Owner](https://vespin.dev/acme/person/${owner})`,
           ask: { type: INBOX_ASK.DECIDE, options: [{ label: "Nopa" }, { label: "Zuni" }] },
         });
 
@@ -2439,23 +2616,15 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
         assert.deepEqual(heard.at(-1), { sender: MESSAGE_SENDER.SLACK, name: "Hunter" });
         assert.ok(rewritten.some((blocks) => blocks.includes("Answered")));
-        assert.ok(
-          calls
-            .slice(updatedBefore)
-            .some(
-              (call) =>
-                call.method === "chat.postMessage" &&
-                call.args.thread_ts === thread &&
-                call.args.username === "Hunter",
-            ),
-        );
 
         const [asked] = yield* database
           .select({ id: inboxItem.id })
           .from(inboxItem)
           .where(eq(inboxItem.agentId, agentId));
 
-        const answered = Option.getOrThrow(yield* readInboxItem(owner, asked?.id ?? ""));
+        const answered = Option.getOrThrow(
+          yield* readInboxItem(yield* memberDb(owner), asked?.id ?? ""),
+        );
 
         assert.deepEqual(
           answered.item.thread?.flatMap((message) =>
@@ -2466,7 +2635,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const hunterAnswer = answered.item.thread?.find((message) => message.answers !== undefined);
 
-        const ownerEdit = yield* editInboxMessage(owner, {
+        const ownerEdit = yield* editInboxMessage(yield* memberDb(owner), {
           agentId,
           messageId: hunterAnswer?.id ?? "",
           text: "Owner's words",
@@ -2501,11 +2670,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
     const bot = Layer.succeed(SlackBot, {
       ...shared,
-      forAgent: (agent) =>
-        Effect.map(own.forWorkspace(agent.organizationId), (held) => ({
-          ...held,
-          managerApp: true,
-        })),
+      forAgent: (agent) => own.forWorkspace(agent.organizationId),
     });
 
     return Effect.gen(function* () {
@@ -2516,9 +2681,11 @@ it.layer(SUITE)("our Slack route", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       const manager = yield* openManagerAgent(owner, workspaceId);
+      yield* connectOwnApp(manager);
       yield* recordSlackAgentThread({
         organizationId: workspaceId,
         channelId: "C0001",
@@ -2527,7 +2694,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         userId: owner,
         origin: SLACK_THREAD_ORIGIN.START,
       });
-      yield* answer(
+      yield* answerOwnApp(manager.id)(
         bot,
         threadReply(
           `U-${yield* ownerEmail(owner)}`,
@@ -2565,7 +2732,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   });
 
   it.effect(
-    "an edit in Slack of a message a Manager heard rewrites its chat copy, marked edited",
+    "an edit in Slack of a message a Manager heard rewrites its chat copy, marked edited, and one the shared bot hears does not reach it",
     () => {
       const calls: SlackCall[] = [];
 
@@ -2584,23 +2751,26 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, task.workspaceId);
+        yield* connectOwnApp(manager);
+        const answerOwn = answerOwnApp(manager.id);
         const slackUserId = `U-${yield* ownerEmail(owner)}`;
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
         const reply = { ts: "1700000021.000200", threadTs: "1700000021.000100" };
-        yield* answer(
+        yield* answerOwn(
           bot,
           threadReply(slackUserId, "is pricing on track?", reply.ts, reply.threadTs),
         );
-        yield* answer(
+        yield* answerOwn(
           bot,
           slackEdit(slackUserId, {
             ...reply,
@@ -2621,6 +2791,22 @@ it.layer(SUITE)("our Slack route", (it) => {
             { text: "Pricing ships Friday.", edited: false },
             { text: "is pricing still on track for Friday?", edited: true },
           ],
+        );
+
+        yield* (yield* Database)
+          .update(slackHeardMessage)
+          .set({ chatId: null })
+          .where(eq(slackHeardMessage.agentId, manager.id));
+        const before = yield* conversationWords(manager.conversationId);
+        yield* answer(
+          bot,
+          slackEdit(slackUserId, { ...reply, before: "on track?", after: "on track for Monday?" }),
+        );
+
+        assert.deepEqual(
+          yield* conversationWords(manager.conversationId),
+          before,
+          "the shared bot hands a Manager no edit",
         );
       });
     },
@@ -2721,6 +2907,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -2730,22 +2917,25 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: otherTask.workspaceId,
           teamId: "T_OTHER",
           teamName: "Other",
+          teamUrl: "https://team.slack.com/",
           userId: outsider,
         });
 
         const manager = yield* openManagerAgent(owner, task.workspaceId);
+        yield* connectOwnApp(manager);
+        const answerOwn = answerOwnApp(manager.id);
         const slackUserId = `U-${yield* ownerEmail(owner)}`;
         const outsiderSlackId = `U-${yield* ownerEmail(outsider)}`;
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-react-1" },
-          { text: "Launch checklist ready.", channel: "C0001" },
+          { text: "Launch checklist ready.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
         const rootTs = "1700000030.000100";
         const replyTs = "1700000030.000200";
-        yield* answer(bot, threadReply(slackUserId, "Looks great!", replyTs, rootTs));
+        yield* answerOwn(bot, threadReply(slackUserId, "Looks great!", replyTs, rootTs));
 
         const chatRows = yield* (yield* Database)
           .select({ chatId: chatColumns.id })
@@ -2759,16 +2949,19 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const wordsBefore = yield* conversationWords(manager.conversationId);
 
-        yield* answer(
+        yield* answerOwn(
           bot,
           slackEvent(reactionPayload("reaction_added", slackUserId, "+1::skin-tone-3", rootTs)),
         );
-        yield* answer(
+        yield* answerOwn(
           bot,
           slackEvent(reactionPayload("reaction_added", slackUserId, "rocket", replyTs)),
         );
-        yield* answer(bot, slackEvent(reactionPayload("reaction_added", "UBOT", "eyes", rootTs)));
-        yield* answer(
+        yield* answerOwn(
+          bot,
+          slackEvent(reactionPayload("reaction_added", "UBOT", "eyes", rootTs)),
+        );
+        yield* answerOwn(
           bot,
           slackEvent(reactionPayload("reaction_added", outsiderSlackId, "fire", rootTs, "T_OTHER")),
         );
@@ -2786,7 +2979,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         ]);
         expect(yield* conversationWords(manager.conversationId)).toEqual(wordsBefore);
 
-        yield* answer(
+        yield* answerOwn(
           bot,
           slackEvent(reactionPayload("reaction_removed", slackUserId, "+1", rootTs)),
         );
@@ -2880,11 +3073,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       const bot = Layer.succeed(SlackBot, {
         ...shared,
-        forAgent: (agent) =>
-          Effect.map(own.forWorkspace(agent.organizationId), (held) => ({
-            ...held,
-            managerApp: true,
-          })),
+        forAgent: (agent) => own.forWorkspace(agent.organizationId),
       });
 
       const reactionPayload = (
@@ -2896,12 +3085,12 @@ it.layer(SUITE)("our Slack route", (it) => {
         type: "event_callback",
         team_id: teamId,
         event_id: `Ev${randomUUID()}`,
-        authorizations: [{ user_id: "UMGRBOT" }],
+        authorizations: [{ user_id: "U0MANAGER" }],
         event: {
           type,
           user: slackUserId,
           reaction,
-          item_user: "UMGRBOT",
+          item_user: "U0MANAGER",
           item: { type: "message", channel: "C0001", ts: rootTs },
         },
       });
@@ -2914,35 +3103,18 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, task.workspaceId);
 
-        yield* createSlackManagerApp(RING, {
-          agentId: manager.id,
-          organizationId: task.workspaceId,
-          teamId: "T0001",
-          appId: "AMGR1",
-          clientId: "CMGR1",
-          clientSecret: Redacted.make("secret-client"),
-          signingSecret: Redacted.make(MANAGER_SIGNING_SECRET),
-          createdByUserId: owner,
-        });
-        yield* installSlackManagerApp(RING, {
-          agentId: manager.id,
-          organizationId: task.workspaceId,
-          appId: "AMGR1",
-          botUserId: "UMGRBOT",
-          botId: "BMGRBOT",
-          botToken: Redacted.make("xoxb-mgr"),
-          scopes: ["chat:write", "reactions:read", "reactions:write"],
-        });
+        yield* connectOwnApp(manager);
 
         const slackUserId = `U-${yield* ownerEmail(owner)}`;
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "mgr-call-1" },
-          { text: "Release cut.", channel: "C0001" },
+          { text: "Release cut.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
@@ -2967,7 +3139,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           managerRequest(
             manager.id,
             "events",
-            reactionPayload("reaction_added", "UMGRBOT", "eyes"),
+            reactionPayload("reaction_added", "U0MANAGER", "eyes"),
           ),
         );
         yield* answerManager(
@@ -3031,7 +3203,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a member who connected their own Slack account replies and reacts there as themselves, is never heard back as a new message even when Slack tells of the reply before its post returns, and falls back to the bot once Slack refuses their token",
+    "a member who connected their own Slack account replies and reacts there as themselves, is never heard back as a new message even when Slack tells of the reply before its post returns, and no bot speaks for them once Slack refuses their token",
     () => {
       const calls: SlackCall[] = [];
       const memberCalls: SlackCall[] = [];
@@ -3047,6 +3219,21 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         if (refusal !== undefined) {
           return Effect.fail(new SlackBotFailure({ method: "chat.postMessage", code: refusal }));
+        }
+
+        if (method === "files.getUploadURLExternal") {
+          return Effect.succeed({
+            ok: true,
+            upload_url: "https://files.slack.test/upload",
+            file_id: `F-${args.filename}`,
+          });
+        }
+
+        if (method === "files.info") {
+          return Effect.succeed({
+            ok: true,
+            file: { shares: { public: { C0001: [{ ts: "1700000004.000150" }] } } },
+          });
         }
 
         if (method !== "chat.postMessage") return Effect.succeed({ ok: true });
@@ -3070,6 +3257,8 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         borrowedPosts.push([method, memberSubject, args.text]);
 
+        if (method.startsWith("files.")) return botApi(method, args);
+
         return Effect.succeed({
           ok: true,
           channel: args.channel ?? "C0001",
@@ -3077,7 +3266,19 @@ it.layer(SUITE)("our Slack route", (it) => {
         });
       };
 
-      const slack = slackBotOver(sharedApi, undefined, {
+      const uploadsInTransaction: boolean[] = [];
+
+      const transfer = slackFileTransferFake({}, () =>
+        Effect.gen(function* () {
+          const context = yield* Effect.context<never>();
+          const client = Option.getOrThrow(Context.getOption(context, SqlClient.SqlClient));
+          uploadsInTransaction.push(
+            Option.isSome(yield* Effect.serviceOption(client.transactionService)),
+          );
+        }),
+      );
+
+      const slack = slackBotOver(sharedApi, transfer, {
         ring: RING,
         api: () => memberApi,
       });
@@ -3093,15 +3294,18 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, organizationId);
+        yield* connectOwnApp(manager);
+        const answerOwn = answerOwnApp(manager.id);
         const database = yield* Database;
         const slackUserId = `U-${yield* ownerEmail(owner)}`;
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
-          { text: "Pricing ships Friday.", channel: "C0001" },
+          { text: "Pricing ships Friday.", channel: "C0001", thread: "new" },
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
@@ -3123,9 +3327,15 @@ it.layer(SUITE)("our Slack route", (it) => {
           }),
         );
 
-        const memberReply = (id: string, text: string) =>
+        const picture = {
+          name: "Picture 1",
+          mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          data: Buffer.from("png").toString("base64"),
+        };
+
+        const memberReply = (id: string, text: string, attachments: readonly HandedFile[] = []) =>
           Effect.gen(function* () {
-            yield* writeManagerChatMessage(owner, {
+            yield* writeManagerChatMessage(yield* memberDb(owner), {
               agentId: manager.id,
               id,
               clientKey: randomUUID(),
@@ -3142,9 +3352,9 @@ it.layer(SUITE)("our Slack route", (it) => {
             });
 
             return yield* postChatReplyToSlack(manager, rootId, text, {
-              member: "Ada Lovelace",
-              userId: owner,
+              memberId: owner,
               messageId: id,
+              attachments,
             }).pipe(Effect.provide(bot));
           });
 
@@ -3155,7 +3365,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         hearReply = (ts, text) =>
           Effect.gen(function* () {
             const hearing = Effect.runForkWith(outside)(
-              answer(bot, threadReply(slackUserId, text, ts, thread)),
+              answerOwn(bot, threadReply(slackUserId, text, ts, thread)),
             );
 
             heard.push(hearing);
@@ -3174,13 +3384,13 @@ it.layer(SUITE)("our Slack route", (it) => {
           .from(messages)
           .where(eq(messages.conversationId, manager.conversationId));
 
-        assert.equal(yield* memberReply("m-own", "On it"), true);
+        assert.equal(yield* memberReply("m-own", "On it <!channel>"), true);
         hearReply = undefined;
         yield* Fiber.joinAll(heard);
 
         assert.deepEqual(
           memberCalls.map(({ method, args }) => [method, args.channel, args.thread_ts, args.text]),
-          [["chat.postMessage", "C0001", thread, "On it"]],
+          [["chat.postMessage", "C0001", thread, "On it !channel"]],
           "the reply goes out once, through the member's own token",
         );
         assert.deepEqual(
@@ -3201,8 +3411,62 @@ it.layer(SUITE)("our Slack route", (it) => {
             .select({ text: chatColumns.text })
             .from(inboxMessage)
             .where(eq(inboxMessage.agentId, manager.id))).map(({ text }) => text),
-          ["Pricing ships Friday.", "On it"],
+          ["Pricing ships Friday.", "On it <!channel>"],
           "nor lands in the Manager's chat a second time",
+        );
+
+        const filedBefore = memberCalls.length;
+        assert.equal(yield* memberReply("m-file", "[Picture 1] as drawn", [picture]), true);
+        assert.deepEqual(
+          memberCalls.slice(filedBefore).map(({ method, args }) => [method, args.thread_ts]),
+          [
+            ["files.getUploadURLExternal", undefined],
+            ["files.completeUploadExternal", thread],
+            ["files.info", undefined],
+          ],
+          "a file in the reply goes to Slack as the member",
+        );
+        assert.deepEqual(uploadsInTransaction, [false], "no transaction waits on the upload");
+        assert.match(memberCalls[filedBefore + 1]?.args.blocks ?? "", /"as drawn"/u);
+
+        memberRefusals.push("missing_scope");
+        assert.equal(yield* memberReply("m-unfiled", "Second try", [picture]), true);
+        assert.equal(
+          memberCalls.at(-1)?.args.text,
+          "[Picture 1] Second try",
+          "a member who connected before files were asked for still replies, the file only named",
+        );
+
+        const queuedBefore = memberCalls.length;
+        const services = yield* routeServices(bot);
+
+        for (const [id, text, line] of [
+          ["m-queued", "Sent while you were starting", {}],
+          [
+            "m-heard",
+            "Said in Slack",
+            { metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "Said in Slack" } },
+          ],
+        ] as const) {
+          yield* queueSentLine(manager.id, owner, {
+            id: randomUUID(),
+            sendKey: randomUUID(),
+            text,
+            attachments: [],
+            line: {
+              sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+              ...line,
+              chat: { id, threadRoot: rootId },
+            },
+          });
+          const held = Option.getOrThrow(yield* claimQueueHead(manager.id));
+          yield* sendQueued(routedSessions, manager, held).pipe(Effect.provide(services));
+        }
+
+        assert.deepEqual(
+          memberCalls.slice(queuedBefore).map(({ args }) => [args.thread_ts, args.text]),
+          [[thread, "Sent while you were starting"]],
+          "a reply queued in Vespin is posted once it is delivered, and one heard in Slack is not posted back",
         );
 
         const reactedBefore = memberCalls.length;
@@ -3226,35 +3490,30 @@ it.layer(SUITE)("our Slack route", (it) => {
           calls
             .slice(botReactedBefore)
             .flatMap(({ method }) => (method.startsWith("reactions.") ? [method] : [])),
-          ["reactions.remove"],
-          "the bot only takes off a reaction it may have left before the member connected",
+          [],
+          "the bot does not react for them",
         );
 
         const botPosts = () =>
           calls.flatMap(({ method, args }) =>
-            method === "chat.postMessage" && args.thread_ts === thread
-              ? [[args.username, args.text]]
-              : [],
+            method === "chat.postMessage" && args.thread_ts === thread ? [args.text] : [],
           );
 
         memberRefusals.push("internal_error");
         assert.equal(yield* memberReply("m-unsure", "Maybe posted"), false);
 
         memberRefusals.push("not_in_channel");
-        assert.equal(yield* memberReply("m-outside", "Looks good"), true);
-        assert.equal(yield* slackMemberTokenSaved(organizationId, owner), true);
+        assert.equal(yield* memberReply("m-outside", "Looks good"), false);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(owner), organizationId), true);
 
         memberRefusals.push("token_revoked");
-        assert.equal(yield* memberReply("m-revoked", "Shipping now"), true);
-        assert.equal(yield* slackMemberTokenSaved(organizationId, owner), false);
+        assert.equal(yield* memberReply("m-revoked", "Shipping now"), false);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(owner), organizationId), false);
 
         assert.deepEqual(
           botPosts(),
-          [
-            ["Ada Lovelace", "Looks good"],
-            ["Ada Lovelace", "Shipping now"],
-          ],
-          "an error that leaves the post in doubt is never posted again, while a channel the member is not in, or a revoked token, falls back to the bot, which forgets only the revoked token",
+          [],
+          "a reply Slack refuses as the member is posted by no bot, and only a revoked token is forgotten",
         );
 
         const account = firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK);
@@ -3262,13 +3521,17 @@ it.layer(SUITE)("our Slack route", (it) => {
         yield* beginIntegrationSignIn(held, account, `s-${owner}`);
         yield* completeIntegrationSignIn(held, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
 
-        assert.equal(yield* memberReply("m-borrowed", "Through my agents' Slack"), true);
+        assert.equal(yield* memberReply("m-borrowed", "Through my agents' Slack", [picture]), true);
         assert.deepEqual(
           borrowedPosts,
-          [["chat.postMessage", account.connectSubject, "Through my agents' Slack"]],
+          [
+            ["files.getUploadURLExternal", account.connectSubject, undefined],
+            ["files.completeUploadExternal", account.connectSubject, undefined],
+            ["files.info", account.connectSubject, undefined],
+          ],
           "with no Slack account of their own, the member's reply goes out through the Slack sign-in their agents use",
         );
-        assert.equal(botPosts().length, 2, "the bot does not post it as well");
+        assert.deepEqual(botPosts(), [], "the bot does not post it as well");
       });
     },
   );
