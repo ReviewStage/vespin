@@ -87,8 +87,11 @@ env:
 - tapOn:
     id: "settings-notifications"
 - waitForAnimationToEnd
-- assertVisible: "Notifications, On"
-- assertVisible: "Open iOS notification settings"
+- assertVisible:
+    id: "notifications-ios-settings"
+    text: "Notifications.*"
+- assertVisible: "On"
+- assertNotVisible: "Open iOS notification settings"
 - takeScreenshot: settings-notifications
 - tapOn: "Always"
 - waitForAnimationToEnd
@@ -309,3 +312,15 @@ env:
 - assertNotVisible:
     id: "settings-about"
 - takeScreenshot: settings-search-feedback
+- eraseText
+- inputText: "notifications"
+- waitForAnimationToEnd
+- tapOn:
+    id: "settings-notifications"
+- waitForAnimationToEnd
+- tapOn:
+    id: "notifications-ios-settings"
+- extendedWaitUntil:
+    visible: "Allow Notifications"
+    timeout: 10000
+- takeScreenshot: settings-notifications-ios
