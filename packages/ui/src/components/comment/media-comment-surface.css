@@ -5,9 +5,8 @@
   z-index: 2;
 }
 
-[data-slot="dialog-viewport"]:has(.ui-media-comment-surface[data-picking="true"]),
-[data-slot="dialog-viewport"]:has(.ui-media-comment-surface[data-picking="true"])
-  [data-dialog-veil] {
+[data-region-picking="true"],
+[data-region-picking="true"] [data-dialog-veil] {
   touch-action: none;
 }
 

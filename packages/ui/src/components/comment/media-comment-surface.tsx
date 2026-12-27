@@ -350,10 +350,12 @@ export function MediaCommentSurface({
       );
     };
 
+    room.dataset.regionPicking = "true";
     room.addEventListener("pointerdown", down);
     room.addEventListener("pointermove", move);
 
     return () => {
+      delete room.dataset.regionPicking;
       room.removeEventListener("pointerdown", down);
       room.removeEventListener("pointermove", move);
     };
