@@ -9,6 +9,7 @@ import {
 } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
@@ -74,5 +75,40 @@ test("a member not offered the Slack integration still links their account to th
   await act(async () => button?.click());
 
   expect(connect).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+});
+
+test("an account's name beside its sign-in status stays out of session replay", async () => {
+  const provider = INTEGRATION_PROVIDER.NOTION;
+  handState({});
+  holdIntegrations(() => ({
+    rows: {
+      integrations: { ...offeredWithoutSlack(), [provider]: INTEGRATION_STATUS.CONNECTED },
+      accounts: [
+        { provider, connection: provider, label: "Relay", status: INTEGRATION_STATUS.CONNECTED },
+        {
+          provider,
+          connection: `${provider}-2`,
+          label: "Personal",
+          status: INTEGRATION_STATUS.PENDING,
+        },
+      ],
+    },
+  }));
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => Promise.resolve({ servers: [] }),
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  act(() => root.render(withQueryClient(createElement(IntegrationsSection, { signedIn: true }))));
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Personal: "));
+
+  for (const masked of container.querySelectorAll(`.${REPLAY_PRIVATE}`)) masked.remove();
+
+  expect(container.textContent).toContain("Notion");
+  expect(container.textContent).not.toContain("Personal");
   act(() => root.unmount());
 });

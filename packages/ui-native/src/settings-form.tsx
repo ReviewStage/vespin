@@ -1473,6 +1473,7 @@ type ConnectionRowProps = {
       }
     | undefined;
   readonly menu?: readonly MemberRowAct[] | undefined;
+  readonly warning?: string | undefined;
   readonly onOpen?: (() => void) | undefined;
   readonly goes?: PushRowGoes | undefined;
 };
@@ -1563,11 +1564,18 @@ export function ConnectionRow({
   lines,
   act,
   menu = [],
+  warning,
   onOpen,
   goes = PUSH_ROW_GOES.PAGE,
 }: ConnectionRowProps) {
   const colors = useColors();
-  const said = lines.map((line) => line.text).join(", ");
+
+  const said = [
+    ...lines.map((line) => line.text),
+    ...(warning === undefined ? [] : [warning]),
+  ].join(", ");
+
+  const more = menu.length > 0 ? <RowMoreMenu acts={menu} /> : null;
 
   const drawn = (
     <ConnectionBody
@@ -1576,19 +1584,29 @@ export function ConnectionRow({
       lines={lines}
       end={
         onOpen !== undefined ? (
-          <GoesMark goes={goes} />
+          <HStack spacing={SPACE_OFF_GRID.S2_5}>
+            {warning === undefined ? null : (
+              <GlyphImage
+                glyph={GLYPH.FAILED}
+                textStyle={TYPE_ROLE.ROW_LINE}
+                color={colors.ATTENTION}
+              />
+            )}
+            <GoesMark goes={goes} />
+          </HStack>
         ) : act === undefined ? (
-          menu.length > 0 ? (
-            <RowMoreMenu acts={menu} />
-          ) : null
+          more
         ) : (
-          <Button
-            label={act.label}
-            look={BUTTON_LOOK.BORDERED}
-            size={BUTTON_SIZE.SMALL}
-            disabled={act.disabled}
-            onPress={act.onPress}
-          />
+          <HStack spacing={SPACE_OFF_GRID.S2_5}>
+            <Button
+              label={act.label}
+              look={BUTTON_LOOK.BORDERED}
+              size={BUTTON_SIZE.SMALL}
+              disabled={act.disabled}
+              onPress={act.onPress}
+            />
+            {more}
+          </HStack>
         )
       }
     />
