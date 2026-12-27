@@ -11,7 +11,7 @@ export type ClientGap = (typeof CLIENT_GAP)[keyof typeof CLIENT_GAP];
 
 const YES = { offered: true } as const;
 
-interface ClientGapCell {
+export interface ClientGapCell {
   readonly offered: false;
   readonly gap: ClientGap;
   readonly why: string;
@@ -25,9 +25,13 @@ interface ClientParityRow {
   readonly ios: ClientCell;
 }
 
-const notYet = (why: string): ClientGapCell => ({ offered: false, gap: CLIENT_GAP.NOT_YET, why });
+export const notYet = (why: string): ClientGapCell => ({
+  offered: false,
+  gap: CLIENT_GAP.NOT_YET,
+  why,
+});
 
-const byDesign = (why: string): ClientGapCell => ({
+export const byDesign = (why: string): ClientGapCell => ({
   offered: false,
   gap: CLIENT_GAP.BY_DESIGN,
   why,
@@ -137,8 +141,12 @@ const IOS = {
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
-  CHANGELOG: byDesign("iOS opens the changelog in its own Safari sheet (Settings › What's new)"),
-  CONTACT_MAIL: byDesign("iOS writes the contact mail itself through openURL (Settings › Email)"),
+  CHANGELOG: byDesign(
+    "iOS opens the changelog in its own Safari sheet (Settings › About › What's new)",
+  ),
+  CONTACT_MAIL: byDesign(
+    "iOS writes the contact mail itself through openURL (Settings › About › Email us)",
+  ),
   LINKS: byDesign("iOS opens a link through the system itself (openURL)"),
   MACHINE_SETTINGS: notYet(
     "iOS's Machines page lists the hosts; each machine's own settings for agents' commands and apps are the desktop's and the web's for now",

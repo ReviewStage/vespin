@@ -147,6 +147,12 @@ export function planPayerOfHarness(harness: Harness): AgentPayer {
   return plan === undefined ? AGENT_PAYER.API_KEY : PLAN_PAYER[plan];
 }
 
+export function providerOfRuntime(runtime: AgentRuntime | undefined): ModelProvider | undefined {
+  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
+    ? undefined
+    : HARNESS_SPEC[runtime].provider;
+}
+
 export function planPayerOf(runtime: AgentRuntime | undefined): AgentPayer | undefined {
   return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
     ? undefined

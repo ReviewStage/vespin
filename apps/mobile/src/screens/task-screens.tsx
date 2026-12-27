@@ -140,7 +140,6 @@ import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-mana
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
-import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AddRow,
   AGENT_ROW_STATE,
@@ -290,7 +289,7 @@ import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.
 import {
   useAgentPullRequestRow,
   useAgentPullRequestsOf,
-  useAgentWindow,
+  useAgentsStartedBy,
 } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
@@ -2526,7 +2525,7 @@ function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking 
 }
 
 function useManagerPreviewFacts(agent: ListedAgent, name: string) {
-  const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: agent.id });
+  const listedAgents = useAgentsStartedBy(agent.id);
 
   const pullRequests = useAgentPullRequestsOf(
     useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),

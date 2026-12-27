@@ -31,7 +31,7 @@ import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import type { RepositoryCredential } from "./github-credential.js";
+import { seedCredentials } from "./box-git-env.js";
 import { HostSandbox } from "./machine/host-sandbox.js";
 import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
 import {
@@ -299,13 +299,22 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
 });
 
 const cloneCredentials = (
+  builder: SeedBuilder,
   reached: Effect.Success<ReturnType<typeof credentialsOf>>["reached"],
-): readonly RepositoryCredential[] =>
-  reached.map(({ token }) => ({
-    token: token.bearer.token,
-    fullName: token.repository.fullName,
-    access: token.access,
-  }));
+) =>
+  seedCredentials(
+    {
+      workspaceId: builder.organizationId,
+      provider: SANDBOX_PROVIDER.HOST,
+      name: builder.name,
+      running: builder.running,
+    },
+    reached.map(({ token }) => ({
+      token: token.bearer.token,
+      fullName: token.repository.fullName,
+      access: token.access,
+    })),
+  );
 
 export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (builder: SeedBuilder) {
   yield* keptUp(builder);
@@ -338,7 +347,7 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
     runningOf(builder),
     builder.mark,
     copies,
-    cloneCredentials(reached),
+    yield* cloneCredentials(builder, reached),
     COPY_HELD.REFRESH,
     REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
   );
@@ -385,7 +394,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
       api,
       runningOf(builder),
       round.run,
-      cloneCredentials(minted.reached),
+      yield* cloneCredentials(builder, minted.reached),
     );
   }
 

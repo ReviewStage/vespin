@@ -37,7 +37,7 @@ class FakeAudioContext {
   }
 
   createAnalyser() {
-    return { fftSize: 0 };
+    return { fftSize: 0, getByteTimeDomainData: () => undefined };
   }
 
   createMediaStreamSource() {

@@ -15,6 +15,7 @@ import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   BUTTON_VARIANT,
   Button,
@@ -50,7 +51,9 @@ import { renameWrite } from "../rename-write.js";
 import { ManagerSlackAppRow } from "../settings/manager-slack-app-row.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
+import { SelectRow } from "../settings/select-row.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { MODE_GLYPH, MODE_GROUP } from "../tasks/agent-approvals.js";
 import { type AgentBox, useAgentBox } from "../tasks/agent-box.js";
 import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
@@ -279,13 +282,44 @@ function ModelRow({ agent, box }: { agent: SettingsManager; box: AgentBox }): Re
             readModels={box.readModels}
             usage={undefined}
             owner={box.owner}
-            permissions={box.mode}
             look={CHIP_LOOK.FIELD}
             width={CHIP_WIDTH.FIELD}
           />
         )
       }
     </SettingsRow>
+  );
+}
+
+function PermissionsRow({
+  agent,
+  box,
+}: {
+  agent: SettingsManager;
+  box: AgentBox;
+}): React.JSX.Element | null {
+  const control = box.managerMode;
+
+  if (control === undefined) return null;
+
+  return (
+    <SelectRow
+      label={MODE_GROUP}
+      value={control.mode}
+      options={control.modes.map((mode) => {
+        const Glyph = MODE_GLYPH[mode];
+
+        return {
+          value: mode,
+          label: PERMISSION_MODE_LABEL[mode],
+          icon: <Glyph />,
+          hint: PERMISSION_MODE_HINT[mode],
+        };
+      })}
+      parse={(token) => control.modes.find((mode) => mode === token)}
+      error={refusedShown(control.note, FAILURE_SURFACE.MANAGER_SETTINGS, { agentId: agent.id })}
+      onChange={control.choose}
+    />
   );
 }
 
@@ -444,6 +478,7 @@ function GeneralSection({
         <IdentityRow agent={agent} agents={agents} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
+        <PermissionsRow agent={agent} box={box} />
         <UsageRow agent={agent} me={agents.me} agents={agents} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onReread} />
         {agent.workspaceId === undefined ? null : (
@@ -541,7 +576,7 @@ function AutomationsSection({
       ) : (
         <>
           {aimed.length === 0 ? (
-            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />} framed>
               {WORDS.NO_AUTOMATIONS}
             </EmptyState>
           ) : null}

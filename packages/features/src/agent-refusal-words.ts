@@ -20,7 +20,7 @@ import {
 } from "./device-agent-wire.js";
 import { devicePlatformOf } from "./device-platform.js";
 import { FAILURE_REASON, type Failure } from "./failure-remedy.js";
-import { planPayerOf } from "./harness-spec.js";
+import { planPayerOf, providerOfRuntime } from "./harness-spec.js";
 import { MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { REPOSITORY_UNREACHED, type RepositoryUnreached } from "./repository-reach-wire.js";
@@ -681,10 +681,11 @@ export function messageRefusalWords(
 ): string {
   const payer = planPayerOf(agent?.runtime);
   const starter = teammateStarter(agent?.startedBy, readerId);
+  const named = { ...refused, provider: refused.provider ?? providerOfRuntime(agent?.runtime) };
 
-  const note = messageRefusalNote(refused, agent?.taskId ?? null, payer, starter);
+  const note = messageRefusalNote(named, agent?.taskId ?? null, payer, starter);
 
-  return wordsAlone(refused, note, ACTION.MESSAGE);
+  return wordsAlone(named, note, ACTION.MESSAGE);
 }
 
 function messageNoteWords(failure: AgentCallFailure): string {

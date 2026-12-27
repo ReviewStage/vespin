@@ -19,7 +19,7 @@ import {
   sourceCheckout,
   sourceSandbox,
 } from "../../testing/source-sandbox.js";
-import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
+import { githubCommandEnv, type SandboxCredential } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { SNAPSHOT, SNAPSHOT_MISS, snapshotSource } from "./snapshot.js";
 
@@ -48,7 +48,7 @@ function standing({ checkout, sh }: SourceCheckout) {
   };
 }
 
-function copy(sandbox: SourceSandbox, credential: RepositoryCredential = CREDENTIAL.APP) {
+function copy(sandbox: SourceSandbox, credential: SandboxCredential = CREDENTIAL.APP) {
   return Effect.gen(function* () {
     yield* Effect.flatMap(Database, (db) =>
       db

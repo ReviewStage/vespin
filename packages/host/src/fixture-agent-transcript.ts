@@ -4,6 +4,7 @@ import { AGENT_CALL_FAILURE, type AgentInboxAttachmentView } from "@repo/feature
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_MESSAGE_LEAD,
+  AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
   type AgentMessageReaction,
@@ -699,7 +700,24 @@ export function fixtureManagerTranscript(
   return {
     messages,
     cursor: "1:0",
-    word: { status: AGENT_STATUS.COMPLETED, runStartedAt: startedAt, title, caughtUp: true },
+    word: {
+      status: AGENT_STATUS.COMPLETED,
+      runStartedAt: startedAt,
+      title,
+      caughtUp: true,
+      payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+      payerSubscriptionId: "subscription-claude-team",
+      usage: { inputTokens: 5_310_000, outputTokens: 62_400, costUsd: 12.4 },
+      context: {
+        windowTokens: 200_000,
+        compactionThresholdTokens: 160_000,
+        inputTokens: 84_000,
+        outputTokens: 1_240,
+        cachedInputTokens: 79_500,
+        estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
+        measuredAt: startedAt + 4 * MINUTE,
+      },
+    },
     pages: 1,
   };
 }

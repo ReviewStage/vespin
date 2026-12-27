@@ -91,6 +91,7 @@ import { agentPaidBy } from "../../testing/agent-payer.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
+import { coderInstructionsWith } from "../coder-host/native-agent-sessions.js";
 import { NATIVE_SESSION_PREFIX } from "../coder-host/native-runtime.js";
 import {
   NativeAgentSessions,
@@ -101,6 +102,7 @@ import {
 import { settledTurnListener } from "../coder-host/settled-turns.js";
 import { agentFailureOf } from "../coder-host/status.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
+import { recordNativePromptHeld } from "../coder-host/turn-message.js";
 import {
   MACHINE_UP,
   SESSION_CANCEL_OUTCOME,
@@ -466,6 +468,21 @@ it.layer(SUITE)("the runner events route", (it) => {
         const events = workflowTurn(agent.lineId);
         yield* updateTask(agent.userId, agent.taskId, { status: TASK_STATUS.DONE });
 
+        const launched = yield* coderInstructionsWith(
+          agent.userId,
+          Option.getOrThrow(yield* readAgent(agent.userId, agent.agentId)),
+          CONVERSATION_RUNTIME.CLAUDE_CODE,
+          { cwd: "/work", checkoutPath: "/work", sharedFiles: "/tmp/shared" },
+          Effect.succeed({
+            authorship: undefined,
+            unconnected: [],
+            connections: [],
+            repositories: [],
+          }),
+        );
+
+        yield* recordNativePromptHeld(agent.target, launched.held, true);
+
         const first = yield* post(agent.bearer, events.slice(0, 11));
         const midway = yield* transcriptOf(agent.target.conversationId);
         const reopened = yield* taskStatusOf(agent.userId, agent.taskId);
@@ -522,10 +539,10 @@ it.layer(SUITE)("the runner events route", (it) => {
         const routing = yield* readAgentRouting(agent.userId, agent.agentId);
         assert.equal(Option.getOrThrow(routing).nativeSession, SESSION);
         const context = yield* readAgentContext(agent.userId, agent.agentId);
-        assert.equal(
-          Option.getOrThrow(context).lastStep?.briefTokens,
-          Math.ceil(Buffer.byteLength(JSON.stringify(BRIEF)) / 4),
-        );
+        const step = Option.getOrThrow(context).lastStep;
+        assert.equal(step?.briefTokens, Math.ceil(Buffer.byteLength(JSON.stringify(BRIEF)) / 4));
+        assert.equal(step?.systemPromptTokens, Math.ceil(Buffer.byteLength(launched.text) / 4));
+        assert.ok((step?.toolDefinitionTokens ?? 0) > 1_000);
         assert.deepEqual(
           ANALYTICS.recorded
             .filter(
@@ -1129,13 +1146,13 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
   it.effect.each([
     {
-      said: "refuses it fails the turn saying so and marks the key invalid",
+      said: "refuses it fails the turn saying so and leaves the key unverified",
       ending: {
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.FAILED,
         detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
       },
-      status: PROVIDER_KEY_STATUS.INVALID,
+      status: PROVIDER_KEY_STATUS.UNVERIFIED,
       failed: true,
     },
     {
@@ -1307,7 +1324,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     {
       said: "refused",
       detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
-      status: PROVIDER_KEY_STATUS.INVALID,
+      status: PROVIDER_KEY_STATUS.UNVERIFIED,
     },
     {
       said: "on Cursor's free plan",
@@ -1315,7 +1332,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       status: PROVIDER_KEY_STATUS.INELIGIBLE,
     },
   ])(
-    "a Cursor API key $said before the launch accepts its line fails as a model error, marks the key $status, and opens no issue",
+    "a Cursor API key $said before the launch accepts its line fails as a model error, leaves the key $status, and opens no issue",
     ({ detail, status }) =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
@@ -1391,7 +1408,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
-    "a runner launched before an API key is replaced cannot mark the replacement key invalid when its turn opens after the replacement, and a later turn finished on the key verifies it",
+    "a runner launched before an API key is replaced cannot mark the replacement key out of credit when its turn opens after the replacement, and a later turn finished on the key verifies it",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -1437,7 +1454,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           placement: { subscriptionId: key },
         });
 
-        const refused401 = (lineId: string, from: number): readonly RunnerEvent[] =>
+        const outOfCredit = (lineId: string, from: number): readonly RunnerEvent[] =>
           (
             [
               { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
@@ -1445,17 +1462,19 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
                 type: "assistant",
                 message: {
                   id: "msg_refused",
-                  content: [{ type: "text", text: "API Error: 401 invalid x-api-key" }],
+                  content: [
+                    { type: "text", text: "API Error: 400 Your credit balance is too low" },
+                  ],
                 },
-                error: "authentication_failed",
-                api_error_status: 401,
+                error: "billing_error",
+                api_error_status: 400,
               },
               {
                 type: "result",
                 subtype: "success",
                 is_error: true,
-                api_error_status: 401,
-                result: "API Error: 401 invalid x-api-key",
+                api_error_status: 400,
+                result: "API Error: 400 Your credit balance is too low",
               },
               { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
             ] satisfies readonly WireValue[]
@@ -1465,7 +1484,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           );
 
         yield* TestClock.setTime(3_000);
-        yield* post(agent.bearer, refused401(agent.lineId, 0));
+        yield* post(agent.bearer, outOfCredit(agent.lineId, 0));
 
         const afterStale = yield* listProviderKeyRows(
           agent.userId,
@@ -1482,7 +1501,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(relaunched));
 
         yield* TestClock.setTime(5_000);
-        yield* post(relaunched, refused401(agent.lineIds[1] ?? "", 4), RECORDED_LAUNCH + 1);
+        yield* post(relaunched, outOfCredit(agent.lineIds[1] ?? "", 4), RECORDED_LAUNCH + 1);
 
         const afterFresh = yield* listProviderKeyRows(
           agent.userId,
@@ -1491,7 +1510,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         );
 
         expect(afterFresh.map((row) => [row.sealedKey, row.status])).toEqual([
-          ["sealed-new-key", PROVIDER_KEY_STATUS.INVALID],
+          ["sealed-new-key", PROVIDER_KEY_STATUS.QUOTA_EXCEEDED],
         ]);
 
         yield* TestClock.setTime(6_000);

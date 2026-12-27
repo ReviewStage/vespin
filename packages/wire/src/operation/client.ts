@@ -22,6 +22,12 @@ export interface OperationSent {
   readonly idempotencyKey?: string;
 }
 
+type MutationSent = Required<OperationSent>;
+
+type SentBeside<Kind extends Operation["kind"]> = Kind extends typeof OPERATION_KIND.MUTATION
+  ? [sent: MutationSent]
+  : [];
+
 export type OperationTransport<Failure, Requirements> = (
   operation: AnsweredOnce,
   input: UnparsedWireValue,
@@ -36,11 +42,10 @@ type InputArguments<Entry extends Operation> = Entry extends {
 
 type OperationArguments<Entry extends Operation> = Entry extends {
   readonly kind: typeof OPERATION_KIND.MUTATION;
+  readonly input: undefined;
 }
-  ? Entry extends { readonly input: undefined }
-    ? [input?: undefined, sent?: OperationSent]
-    : [...InputArguments<Entry>, sent?: OperationSent]
-  : InputArguments<Entry>;
+  ? [input: undefined, sent: MutationSent]
+  : [...InputArguments<Entry>, ...SentBeside<Entry["kind"]>];
 
 type OperationClient<Table extends OperationTable, Failure, Requirements> = {
   readonly [Name in keyof Table as Table[Name] extends AnsweredOnce ? Name : never]: (
@@ -48,8 +53,15 @@ type OperationClient<Table extends OperationTable, Failure, Requirements> = {
   ) => Effect.Effect<Table[Name]["output"]["Type"], Failure | OperationMismatch, Requirements>;
 };
 
-export function operationCall<Input, Output, Failure, Requirements>(
+export function operationCall<
+  Kind extends AnsweredOnce["kind"],
+  Input,
+  Output,
+  Failure,
+  Requirements,
+>(
   operation: AnsweredOnce & {
+    readonly kind: Kind;
     readonly input?: Schema.Codec<Input, unknown> | undefined;
     readonly output: Schema.Codec<Output, unknown>;
   },
@@ -61,7 +73,8 @@ export function operationCall<Input, Output, Failure, Requirements>(
   const mismatch = (part: OperationMismatch["part"]) => () =>
     new OperationMismatch({ operation: operation.name, part });
 
-  return Effect.fnUntraced(function* (input?: Input, sent: OperationSent = {}) {
+  return Effect.fnUntraced(function* (input: Input, ...beside: SentBeside<Kind>) {
+    const [sent = {}]: [sent?: OperationSent] = beside;
     const encoded = yield* Effect.mapError(encode(input), mismatch(OPERATION_PART.INPUT));
     // SAFETY: an operation's input schema encodes to the JSON its request carries.
     const answer = yield* transport(operation, encoded as UnparsedWireValue, sent);

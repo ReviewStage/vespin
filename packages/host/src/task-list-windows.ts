@@ -1,26 +1,14 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { type ListedPullRequest, TASK_SETTLED, type TaskSummary } from "@repo/features/task-wire";
-import {
-  and,
-  eq,
-  gte,
-  type IR,
-  inArray,
-  isNull,
-  isUndefined,
-  not,
-  or,
-  type Ref,
-} from "@tanstack/db";
+import { and, eq, gte, type IR, inArray, isUndefined, not, or, type Ref } from "@tanstack/db";
 
 export const TASK_WINDOW = {
   OPEN: "open",
   IDS: "ids",
   NUMBERS: "numbers",
-  PAGE: "page",
   PERSON: "person",
   ABOUT_AGENT: "about-agent",
-  FROM_MANAGER: "from-manager",
   RECENT: "recent",
   WORKSPACE: "workspace",
 } as const;
@@ -29,11 +17,6 @@ export type TaskWindow =
   | { readonly kind: typeof TASK_WINDOW.OPEN; readonly workspaceId: string | undefined }
   | { readonly kind: typeof TASK_WINDOW.IDS; readonly ids: readonly string[] }
   | { readonly kind: typeof TASK_WINDOW.NUMBERS; readonly numbers: readonly number[] }
-  | {
-      readonly kind: typeof TASK_WINDOW.PAGE;
-      readonly taskId: string;
-      readonly related: readonly string[];
-    }
   | {
       readonly kind: typeof TASK_WINDOW.PERSON;
       readonly workspaceId: string | undefined;
@@ -44,23 +27,17 @@ export type TaskWindow =
       readonly workspaceId: string | undefined;
       readonly agentId: string;
     }
-  | { readonly kind: typeof TASK_WINDOW.FROM_MANAGER; readonly agentId: string }
   | { readonly kind: typeof TASK_WINDOW.RECENT; readonly since: number }
   | { readonly kind: typeof TASK_WINDOW.WORKSPACE; readonly workspaceId: string | undefined };
 
 export const AGENT_WINDOW = {
   IDS: "ids",
-  STARTED_BY_AGENT: "started-by-agent",
-  FROM_MANAGER: "from-manager",
   WORKING_FOR_MEMBER: "working-for-member",
   WORKSPACE: "workspace",
-  MANAGERS: "managers",
 } as const;
 
 export type AgentWindow =
   | { readonly kind: typeof AGENT_WINDOW.IDS; readonly ids: readonly string[] }
-  | { readonly kind: typeof AGENT_WINDOW.STARTED_BY_AGENT; readonly agentId: string }
-  | { readonly kind: typeof AGENT_WINDOW.FROM_MANAGER; readonly agentId: string }
   | {
       readonly kind: typeof AGENT_WINDOW.WORKING_FOR_MEMBER;
       readonly workspaceId: string | undefined;
@@ -70,8 +47,7 @@ export type AgentWindow =
       readonly kind: typeof AGENT_WINDOW.WORKSPACE;
       readonly workspaceId: string | undefined;
       readonly archived: boolean;
-    }
-  | { readonly kind: typeof AGENT_WINDOW.MANAGERS; readonly workspaceId: string };
+    };
 
 const EVERY_ROW: IR.BasicExpression<boolean> = eq(true, true);
 
@@ -101,6 +77,38 @@ export function taskOfPullRequest(listed: ListedPullRequest): string {
   return listed.taskId;
 }
 
+export function managerAskedForTask(task: TaskSummary): string | undefined {
+  return task.fromMessage?.agentId;
+}
+
+export function managerAskedForAgent(agent: ListedAgent): string | undefined {
+  return agent.fromMessage?.agentId;
+}
+
+export function starterOfAgent(agent: ListedAgent): string | undefined {
+  return agent.archivedAt === undefined ? agent.startedByAgentId : undefined;
+}
+
+export function workspaceOfAgent(agent: ListedAgent): string | undefined {
+  return agent.archivedAt === undefined ? agent.workspaceId : undefined;
+}
+
+export function workspaceOfManager(agent: ListedAgent): string | undefined {
+  return agent.kind === AGENT_KIND.MANAGER && agent.taskId === null
+    ? workspaceOfAgent(agent)
+    : undefined;
+}
+
+export function pullRequestPlace(repository: string, number: number): string {
+  return `${repository.toLowerCase()}#${number}`;
+}
+
+export function placeOfPullRequest(listed: ListedPullRequest): string | undefined {
+  const address = pullRequestAddressOf(listed.pullRequest.url);
+
+  return address === undefined ? undefined : pullRequestPlace(address.repository, address.number);
+}
+
 function inWorkspace(
   workspaceId: string | undefined,
   of: (workspaceId: string) => IR.BasicExpression<boolean>,
@@ -126,12 +134,6 @@ export function taskWindowWhere(
       return inArray(task.id, [...window.ids]);
     case TASK_WINDOW.NUMBERS:
       return inArray(task.number, [...window.numbers]);
-    case TASK_WINDOW.PAGE:
-      return or(
-        eq(task.id, window.taskId),
-        eq(task.parentTaskId, window.taskId),
-        inArray(task.id, [...window.related]),
-      );
     case TASK_WINDOW.PERSON:
       return and(
         inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id)),
@@ -146,8 +148,6 @@ export function taskWindowWhere(
         inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id)),
         or(eq(task.origin?.agentId, window.agentId), eq(task.manager?.agentId, window.agentId)),
       );
-    case TASK_WINDOW.FROM_MANAGER:
-      return eq(task.fromMessage?.agentId, window.agentId);
     case TASK_WINDOW.RECENT:
       return or(gte(task.createdAt, window.since), taskOpen(task));
     case TASK_WINDOW.WORKSPACE:
@@ -174,10 +174,6 @@ export function agentWindowWhere(
   switch (window.kind) {
     case AGENT_WINDOW.IDS:
       return inArray(agent.id, [...window.ids]);
-    case AGENT_WINDOW.STARTED_BY_AGENT:
-      return and(eq(agent.startedByAgentId, window.agentId), unarchived);
-    case AGENT_WINDOW.FROM_MANAGER:
-      return eq(agent.fromMessage?.agentId, window.agentId);
     case AGENT_WINDOW.WORKING_FOR_MEMBER:
       return and(
         inWorkspace(window.workspaceId, (id) => eq(agent.workspaceId, id)),
@@ -191,12 +187,5 @@ export function agentWindowWhere(
             inWorkspace(window.workspaceId, (id) => eq(agent.workspaceId, id)),
             unarchived,
           );
-    case AGENT_WINDOW.MANAGERS:
-      return and(
-        eq(agent.kind, AGENT_KIND.MANAGER),
-        isNull(agent.taskId),
-        eq(agent.workspaceId, window.workspaceId),
-        unarchived,
-      );
   }
 }

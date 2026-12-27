@@ -401,7 +401,10 @@ const variableCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
 });
 
 const serverCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
-  const { servers } = yield* listCustomMcpServersAnswer(undefined, reach.db);
+  const { servers } = yield* listCustomMcpServersAnswer(undefined, {
+    organizationId: reach.workspaceId,
+    userId: reach.db.userId,
+  });
 
   if (!servers.some((each) => each.name === id)) return yield* Effect.fail(NOT_FOUND);
 
@@ -497,7 +500,10 @@ function listed(
       return listWorkspaceEnvironment(undefined, db, workspaceId);
     case S.MCP_SERVERS:
       return Effect.gen(function* () {
-        const { servers } = yield* listCustomMcpServersAnswer(undefined, yield* memberDb(userId));
+        const { servers } = yield* listCustomMcpServersAnswer(undefined, {
+          organizationId: workspaceId,
+          userId,
+        });
 
         return { servers: servers.map(({ url: _url, ...server }) => server) };
       });

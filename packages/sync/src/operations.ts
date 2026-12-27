@@ -308,7 +308,7 @@ export function mutationWrite<
     keys,
     change,
     send: (input, { key }) =>
-      Effect.match(call(input, key === undefined ? {} : { idempotencyKey: key }), {
+      Effect.match(call(input, { idempotencyKey: key }), {
         onFailure: (failure) => ({
           refused: { status: MUTATION_STATUS.REFUSED, failure },
           ...(!(failure instanceof OperationMismatch) && failure.unanswered

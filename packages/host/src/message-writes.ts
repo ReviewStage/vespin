@@ -215,11 +215,7 @@ function queuedInboxSendOf(
 }
 
 function refusedSendOf(send: AppQueuedMessageSend, refusal: MessageRefusal): AppRefusedMessageSend {
-  return {
-    ...send,
-    failure: refusal.failure,
-    ...(refusal.cause === undefined ? undefined : { cause: refusal.cause }),
-  };
+  return { ...send, ...refusal };
 }
 
 export const isChosenId = Schema.is(wireUuidSchema);
@@ -471,7 +467,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const stood = dependencies.stood ?? Effect.void;
   const taskIdOf = dependencies.taskIdOf ?? (() => null);
   const refused = new Map<string, AppRefusedMessageSend>();
-  let told = "";
+  let told: string | undefined;
 
   const queuedSendOf = (
     entry: ReturnType<EntityPool["queued"]>[number],
@@ -523,6 +519,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
 
   const recordRefused = (send: AppQueuedMessageSend, refusal: MessageRefusal) => {
     refused.set(send.key, refusedSendOf(send, refusal));
+    told = undefined;
     tellNow();
   };
 

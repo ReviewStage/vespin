@@ -1,5 +1,6 @@
 import { hkdfSync } from "node:crypto";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Config, Effect, Option, Redacted, Schema } from "effect";
 import { AUTH_SECRET_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { signToken, verifyToken } from "../auth/signed-token.js";
@@ -10,6 +11,8 @@ export const GIT_CREDENTIAL_PATH = HOSTED_SERVICE_PATH.GIT_CREDENTIAL;
 const BOX_TOKEN_PURPOSE = "sandbox-git-credential-v1";
 
 const BOX_PROXY_TOKEN_PURPOSE = "sandbox-git-proxy-v1";
+
+const SEED_PROXY_TOKEN_PURPOSE = "sandbox-git-proxy-seed-v1";
 
 const BOX_KEY = {
   INFO: "vespin sandbox git credential key v1",
@@ -25,6 +28,17 @@ const BoxClaimsJson = Schema.fromJsonString(
 );
 
 export type BoxClaims = typeof BoxClaimsJson.Type;
+
+const SeedClaimsJson = Schema.fromJsonString(
+  Schema.Struct({
+    workspaceId: Schema.String,
+    provider: Schema.Literals(Object.values(SANDBOX_PROVIDER)),
+    name: Schema.String,
+    running: Schema.String,
+  }),
+);
+
+export type SeedClaims = typeof SeedClaimsJson.Type;
 
 export interface BoxGitCredential {
   readonly url: string;
@@ -51,27 +65,31 @@ export const boxGitCredentialKey: Effect.Effect<Option.Option<Redacted.Redacted<
   );
 
 const tokenFor =
-  (purpose: string) =>
-  (key: Redacted.Redacted<string>, claims: BoxClaims): Redacted.Redacted<string> =>
-    Redacted.make(signToken(key, purpose, Schema.encodeSync(BoxClaimsJson)(claims)));
+  <A>(purpose: string, claimsJson: Schema.Codec<A, string>) =>
+  (key: Redacted.Redacted<string>, claims: A): Redacted.Redacted<string> =>
+    Redacted.make(signToken(key, purpose, Schema.encodeSync(claimsJson)(claims)));
 
 const claimsFor =
-  (purpose: string) =>
-  (key: Redacted.Redacted<string>, token: string): BoxClaims | undefined => {
+  <A>(purpose: string, claimsJson: Schema.Codec<A, string>) =>
+  (key: Redacted.Redacted<string>, token: string): A | undefined => {
     const claims = verifyToken(key, purpose, token);
 
     if (claims === undefined) return undefined;
 
-    return Option.getOrUndefined(Schema.decodeUnknownOption(BoxClaimsJson)(claims));
+    return Option.getOrUndefined(Schema.decodeUnknownOption(claimsJson)(claims));
   };
 
-export const boxGitCredentialToken = tokenFor(BOX_TOKEN_PURPOSE);
+export const boxGitCredentialToken = tokenFor(BOX_TOKEN_PURPOSE, BoxClaimsJson);
 
-export const boxGitCredentialClaims = claimsFor(BOX_TOKEN_PURPOSE);
+export const boxGitCredentialClaims = claimsFor(BOX_TOKEN_PURPOSE, BoxClaimsJson);
 
-export const boxGitProxyToken = tokenFor(BOX_PROXY_TOKEN_PURPOSE);
+export const boxGitProxyToken = tokenFor(BOX_PROXY_TOKEN_PURPOSE, BoxClaimsJson);
 
-export const boxGitProxyClaims = claimsFor(BOX_PROXY_TOKEN_PURPOSE);
+export const boxGitProxyClaims = claimsFor(BOX_PROXY_TOKEN_PURPOSE, BoxClaimsJson);
+
+export const seedGitProxyToken = tokenFor(SEED_PROXY_TOKEN_PURPOSE, SeedClaimsJson);
+
+export const seedGitProxyClaims = claimsFor(SEED_PROXY_TOKEN_PURPOSE, SeedClaimsJson);
 
 export const boxGitCredential = (
   claims: BoxClaims,

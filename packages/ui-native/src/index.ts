@@ -475,6 +475,8 @@ export {
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
+export { OfflineStrip } from "./offline-strip.js";
+
 export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 
 export {

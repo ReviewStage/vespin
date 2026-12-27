@@ -44,6 +44,7 @@ import {
   MESSAGE_SEARCH_KIND,
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
@@ -5021,6 +5022,22 @@ it.effect(
           },
         ],
       });
+
+      for (const provider of [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI]) {
+        const refusal = { failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING, provider };
+        chatSend.mockReturnValueOnce(Effect.succeed(refusal));
+
+        yield* harness.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          text: "Status update?",
+          clientKey: SENT_KEY,
+        });
+        yield* settled;
+        expect(harness.messageSends().at(-1)).toMatchObject({
+          queued: [],
+          refused: [{ key: SENT_KEY, ...refusal }],
+        });
+      }
 
       yield* harness.acts.AGENTS_CHAT_UNSEND({ agentId: AGENT_ID, clientKey: SENT_KEY });
       yield* settled;

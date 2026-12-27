@@ -65,7 +65,7 @@ export function contextHint(context: AgentContext): string {
 }
 
 export function contextFullLine(context: AgentContext): string {
-  return `${contextPercent(context)}% full`;
+  return `Context ${contextPercent(context)}% full`;
 }
 
 export function contextTotalLine(context: AgentContext): string {

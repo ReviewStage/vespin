@@ -87,7 +87,7 @@ const AccessSchema = Schema.Struct({
 
 type SlackAccess = typeof AccessSchema.Type;
 
-const AuthTestSchema = Schema.Struct({ bot_id: Schema.String });
+const AuthTestSchema = Schema.Struct({ bot_id: Schema.String, url: Schema.String });
 
 const MemberAccessSchema = Schema.Struct({
   authed_user: Schema.Struct({
@@ -204,7 +204,7 @@ const keepInstall = Effect.fn("web/slackKeepInstall")(function* (
   userId: string,
   organizationId: string,
   access: SlackAccess,
-  team: { readonly id: string; readonly name: string },
+  team: GrantedSlackBot["team"],
   botId: string,
 ) {
   const ring = yield* hostedKeyRing;
@@ -216,6 +216,7 @@ const keepInstall = Effect.fn("web/slackKeepInstall")(function* (
         organizationId,
         teamId: team.id,
         teamName: team.name,
+        teamUrl: team.url,
         userId,
       });
 
@@ -240,7 +241,7 @@ const keepInstall = Effect.fn("web/slackKeepInstall")(function* (
 
 interface GrantedSlackBot {
   readonly access: SlackAccess;
-  readonly team: { readonly id: string; readonly name: string };
+  readonly team: { readonly id: string; readonly name: string; readonly url: string };
   readonly botId: string;
 }
 
@@ -266,7 +267,7 @@ export const grantedSlackBot = Effect.fn("web/grantedSlackBot")(function* (
     SLACK_CALL_AUTH.bearer(token),
   );
 
-  return Option.some({ access, team: access.team, botId: bot.bot_id });
+  return Option.some({ access, team: { ...access.team, url: bot.url }, botId: bot.bot_id });
 });
 
 export const slackInstallFailureLanding = Effect.fn("web/slackInstallFailureLanding")(function* (

@@ -12,17 +12,6 @@ export const WORKSPACE_DRIVE_RECONCILE = {
 
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 
-export const MAINTENANCE_TRANSCRIPT_SECRET_SCRUB_PATH = "/api/maintenance/transcript-secret-scrub";
-
-export const TRANSCRIPT_SECRET_SCRUB = {
-  WRITE_PARAMETER: "write",
-  WRITE_VALUE: "true",
-  CONVERSATIONS_PER_BATCH: 25,
-  ROWS_PER_READ: 50,
-  CALL_BUDGET_MILLIS: 20_000,
-  MAX_CURSOR_CHARS: 1_000_000,
-} as const;
-
 export const MAINTENANCE_ORPHANED_DRIVES_PATH = "/api/maintenance/orphaned-drives";
 
 export const MAINTENANCE_ORPHANED_SNAPSHOTS_PATH = "/api/maintenance/orphaned-snapshots";
@@ -71,7 +60,6 @@ export const CRON_JOB = {
   WORKSPACE_DRIVES: "workspace-drives",
   RED_PULL_REQUESTS: "red-pull-requests",
   PROVIDER_KEYS_REWRAP: "provider-keys-rewrap",
-  TRANSCRIPT_SECRET_SCRUB: "transcript-secret-scrub",
   ORPHANED_DRIVES: "orphaned-drives",
   ORPHANED_SNAPSHOTS: "orphaned-snapshots",
 } as const;

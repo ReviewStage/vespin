@@ -22,7 +22,6 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { SERVER_TASK_SOURCE } from "../../events/server-events.js";
 import { createTaskAsked } from "../../tasks/task-create-relation.js";
 import { GITHUB_APP_WITH_TOKENS, overNoGitHub } from "../../testing/github-app-fake.js";
 import { taskPagesServed } from "./pages.js";
@@ -226,17 +225,13 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
         const owner = yield* openUser;
         const organizationId = yield* openWorkspace(owner);
 
-        const created = yield* createTaskAsked(
-          yield* memberDb(owner),
-          {
-            name: "Teammate invitations",
-            organizationId,
-            text: "## Invites\n\nThey expire.",
-            relations: [],
-            writer: { actor: DESCRIPTION_ACTOR.DEVELOPER },
-          },
-          SERVER_TASK_SOURCE.SIDEBAR,
-        );
+        const created = yield* createTaskAsked(yield* memberDb(owner), {
+          name: "Teammate invitations",
+          organizationId,
+          text: "## Invites\n\nThey expire.",
+          relations: [],
+          writer: { actor: DESCRIPTION_ACTOR.DEVELOPER },
+        });
 
         const taskId = created.task.task.id;
         const [before] = (yield* liveRecordOf(owner, taskId)).description;

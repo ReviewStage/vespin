@@ -421,6 +421,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
               organizationId: workspaceId,
               teamId: externalId,
               teamName: "Team",
+              teamUrl: "https://team.slack.com/",
               userId: owner,
             });
           } else {
