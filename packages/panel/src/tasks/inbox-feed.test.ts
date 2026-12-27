@@ -510,7 +510,9 @@ test("Mail opens no thread on its own and reads each thread the reader opens, ta
   await settleWindow();
 
   const rows = () => [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   const dotted = () =>
@@ -601,7 +603,9 @@ test("Mail rows draw a pull request's state in their previews, as the thread doe
   await settleWindow();
 
   const rows = [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   expect(
@@ -718,7 +722,9 @@ test("Mail lists a read thread with no open ask only until the reader moves off 
   await settleWindow();
 
   const rows = () => [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   const listed = () =>
@@ -795,7 +801,9 @@ test("Mail keeps an answered thread open and in place until the reader steps off
   await settleWindow();
 
   const rows = () => [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   const listed = () =>
@@ -933,7 +941,9 @@ test("Mail on a Manager's Inbox tab opens one of its threads and steps to the ne
   await settleWindow();
 
   const rows = () => [
-    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key]:not([inert])',
+    ),
   ];
 
   const open = async (words: string) => {

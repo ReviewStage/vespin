@@ -53,6 +53,13 @@ import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQueries } from "@tanstack/react-query";
 import {
+  AnimatePresence,
+  domMax,
+  type HTMLMotionProps,
+  LazyMotion,
+  MotionConfig,
+} from "motion/react";
+import {
   Fragment,
   type ReactNode,
   useCallback,
@@ -118,6 +125,17 @@ const LIST_BOUNDS = { MIN: 240, MAX: 520, DEFAULT: 340 } as const;
 const DETAIL_MIN = 360;
 
 const ROW_SELECTOR = "[data-place-key]";
+
+const ROW_SLIDE = 12;
+
+const ROW_GLIDE = { duration: 0.2, ease: "easeOut" } as const;
+
+const ROW_MOTION = {
+  layout: "position",
+  initial: { opacity: 0, x: -ROW_SLIDE },
+  animate: { opacity: 1, x: 0 },
+  exit: { opacity: 0, x: ROW_SLIDE },
+} as const satisfies HTMLMotionProps<"li">;
 
 function rowOf(list: HTMLElement | null, key: string): HTMLElement | undefined {
   if (list === null) return undefined;
@@ -341,6 +359,7 @@ function CardMentions({
 
 function ThreadRow({
   card,
+  order,
   current,
   agents,
   models,
@@ -349,6 +368,7 @@ function ThreadRow({
   onPick,
 }: {
   card: InboxDeckCard;
+  order: string;
   current: boolean;
   agents: readonly AgentSummary[] | undefined;
   models: AgentsControl["models"];
@@ -410,6 +430,7 @@ function ThreadRow({
         currentLook={LIST_ROW_CURRENT_LOOK.FILL}
         unread={card.unread}
         placeKey={card.key}
+        motion={{ ...ROW_MOTION, layoutDependency: order }}
         onPress={() => onPick(card.key)}
       />
     </CardMentions>
@@ -592,6 +613,8 @@ function MailPanes({
     );
   }
 
+  const order = remaining.map((card) => card.key).join(" ");
+
   const listPane = (
     <NewAboveFrame
       scroller={list}
@@ -600,25 +623,32 @@ function MailPanes({
       <ScrollArea ref={list}>
         <div className="p-row-inset">
           <ReplayPrivate>
-            <List
-              label={MAIL_WORDS.LIST}
-              inset={LIST_INSET.ROW}
-              onStepTo={pickKey}
-              rovingStop={ROVING_STOP.CHOSEN}
-            >
-              {remaining.map((card) => (
-                <ThreadRow
-                  key={card.key}
-                  card={card}
-                  current={card.key === currentKey}
-                  agents={agents.agents}
-                  models={agents.models}
-                  readerId={readerId}
-                  readImage={readImage}
-                  onPick={openKey}
-                />
-              ))}
-            </List>
+            <LazyMotion features={domMax}>
+              <MotionConfig reducedMotion="user" transition={ROW_GLIDE}>
+                <List
+                  label={MAIL_WORDS.LIST}
+                  inset={LIST_INSET.ROW}
+                  onStepTo={pickKey}
+                  rovingStop={ROVING_STOP.CHOSEN}
+                >
+                  <AnimatePresence initial={false} mode="popLayout">
+                    {remaining.map((card) => (
+                      <ThreadRow
+                        key={card.key}
+                        card={card}
+                        order={order}
+                        current={card.key === currentKey}
+                        agents={agents.agents}
+                        models={agents.models}
+                        readerId={readerId}
+                        readImage={readImage}
+                        onPick={openKey}
+                      />
+                    ))}
+                  </AnimatePresence>
+                </List>
+              </MotionConfig>
+            </LazyMotion>
           </ReplayPrivate>
         </div>
       </ScrollArea>
