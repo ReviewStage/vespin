@@ -6,7 +6,9 @@ import { memorySandbox, memoryVercelSnapshots } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
+import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { fixtureGitHubApp, overNoGitHub } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import {
@@ -32,7 +34,11 @@ const SCHEDULED_CALLS = [
     path: WORKSPACE_DRIVE_RECONCILE_PATH,
     app: workspaceDriveReconcileApp,
   },
-  { name: "maintenance reconcile", path: MAINTENANCE_RECONCILE_PATH, app: maintenanceReconcileApp },
+  {
+    name: "maintenance reconcile",
+    path: MAINTENANCE_RECONCILE_PATH,
+    app: () => maintenanceReconcileApp(Layer.succeed(AgentImage, fixtureAgentImage())),
+  },
 ] as const;
 
 type ScheduledCall = Pick<(typeof SCHEDULED_CALLS)[number], "app"> & { readonly path: string };
