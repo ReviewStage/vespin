@@ -50,7 +50,7 @@ interface SetupDestined {
 }
 
 export function useSetupSettings(
-  connectionOf: (provider: IntegrationProvider) => string | undefined,
+  isConnected: (provider: IntegrationProvider) => boolean,
 ): (asked: SetupDestined) => (() => void) | undefined {
   const router = useRouter();
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
@@ -78,11 +78,9 @@ export function useSetupSettings(
           : integrationProviderFromWire(key);
 
       if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
-        const connection = connectionOf(provider);
-
-        return connection === undefined
-          ? () => router.push(SETTINGS_ROUTE.CONNECTED_ACCOUNTS)
-          : () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
+        return isConnected(provider)
+          ? () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } })
+          : () => router.push(SETTINGS_ROUTE.CONNECTED_ACCOUNTS);
       }
 
       const page = drawnOnPhone(link.page, key, place.anchor) ? phonePage(link.page) : undefined;
@@ -106,6 +104,6 @@ export function useSetupSettings(
           ),
         );
     },
-    [router, chosen, choose, workspaces, connectionOf],
+    [router, chosen, choose, workspaces, isConnected],
   );
 }

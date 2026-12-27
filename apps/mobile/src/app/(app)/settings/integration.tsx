@@ -1,10 +1,16 @@
-import { SERVER_ROW } from "@repo/features/agent-servers-model";
+import { SERVER_ROW, type ServerRow } from "@repo/features/agent-servers-model";
 import {
   INTEGRATION_ROW_WORDS,
   INTEGRATIONS_PAGE_WORDS,
 } from "@repo/features/integration-settings-words";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
-import { INTEGRATION_PURPOSE, INTEGRATION_STATUS } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_PURPOSE,
+  INTEGRATION_STATUS,
+  type IntegrationProvider,
+  integrationProviderFromWire,
+} from "@repo/features/integration-wire";
 import { loadingWords } from "@repo/features/words";
 import {
   ActionRow,
@@ -33,15 +39,116 @@ const READING = loadingWords("the integrations");
 
 const NO_BAR_TITLE = "";
 
+type IntegrationsPage = ReturnType<typeof useIntegrations>["page"];
+
+function OneAccount({
+  row,
+  page,
+  onDisconnect,
+}: {
+  readonly row: ServerRow;
+  readonly page: IntegrationsPage;
+  readonly onDisconnect: () => void;
+}) {
+  const busy = page.busy.has(row.connection);
+  const lines = rowLines(row, page.refusals.get(row.connection));
+
+  const said =
+    lines.length === 0 ? [{ text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED] }] : lines;
+
+  const acts = [
+    page.actOf(row),
+    page.addOf([row]),
+    ...page
+      .menuOf(row, true)
+      .filter((each) => each.destructive !== true)
+      .map((each) => ({ label: each.label, disabled: busy, onPress: each.onPress })),
+  ].filter((each) => each !== undefined);
+
+  return (
+    <SettingsForm>
+      <ListSection footer={INTEGRATION_PURPOSE[row.provider]}>
+        <ConnectionRow
+          name={row.accountName ?? row.name}
+          mark={INTEGRATION_MARK_ASSET[row.provider]}
+          lines={said}
+        />
+      </ListSection>
+      {acts.length === 0 ? null : (
+        <ListSection>
+          {acts.map((each) => (
+            <ActionRow
+              key={each.label}
+              label={each.label}
+              disabled={each.disabled}
+              onPress={each.onPress}
+            />
+          ))}
+        </ListSection>
+      )}
+      {row.kind === SERVER_ROW.SIGNING_IN ? null : (
+        <ListSection>
+          <ActionRow
+            label={INTEGRATION_ROW_WORDS.DISCONNECT}
+            destructive
+            centered
+            disabled={busy}
+            onPress={onDisconnect}
+          />
+        </ListSection>
+      )}
+    </SettingsForm>
+  );
+}
+
+function SeveralAccounts({
+  provider,
+  rows,
+  page,
+}: {
+  readonly provider: IntegrationProvider;
+  readonly rows: readonly ServerRow[];
+  readonly page: IntegrationsPage;
+}) {
+  const add = page.addOf(rows);
+
+  return (
+    <SettingsForm>
+      <ListSection
+        title={`${INTEGRATION_NAME[provider]} accounts`}
+        footer={INTEGRATION_PURPOSE[provider]}
+      >
+        {rows.map((row) => (
+          <ConnectionRow
+            key={row.connection}
+            name={row.accountName ?? row.name}
+            mark={INTEGRATION_MARK_ASSET[provider]}
+            lines={rowLines(row, page.refusals.get(row.connection))}
+            act={page.actOf(row)}
+            menu={page.menuOf(row)}
+          />
+        ))}
+      </ListSection>
+      {add === undefined ? null : (
+        <ListSection>
+          <ActionRow label={add.label} disabled={add.disabled} onPress={add.onPress} />
+        </ListSection>
+      )}
+    </SettingsForm>
+  );
+}
+
 export default function IntegrationScreen() {
-  const { connection = "" } = useLocalSearchParams<{ connection: string }>();
+  const asks = useLocalSearchParams<{ provider: string }>();
+  const provider = integrationProviderFromWire(asks.provider);
   const { statuses, page, rows, asked, setAsked } = useIntegrations();
-  const row = rows.find((each) => each.connection === connection);
+  const own = rows.filter((row) => row.provider === provider);
+  const only = own.length === 1 ? own[0] : undefined;
 
   const shown =
     statuses.answer !== undefined &&
-    row !== undefined &&
-    (opensPage(row, statuses) || row.kind === SERVER_ROW.SIGNING_IN);
+    provider !== undefined &&
+    (opensPage(own, statuses) || own.some((row) => row.kind === SERVER_ROW.SIGNING_IN));
 
   const gone = statuses.answer !== undefined && !shown;
 
@@ -49,7 +156,7 @@ export default function IntegrationScreen() {
 
   const question = disconnectAsked(asked);
 
-  if (!shown || row === undefined) {
+  if (!shown) {
     return (
       <>
         <Stack.Screen options={{ title: NO_BAR_TITLE }} />
@@ -69,57 +176,15 @@ export default function IntegrationScreen() {
     );
   }
 
-  const busy = page.busy.has(row.connection);
-  const act = page.actOf(row);
-  const lines = rowLines(row, page.refusals.get(row.connection));
-
-  const said =
-    lines.length === 0 ? [{ text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED] }] : lines;
-
-  const acts = [
-    ...(act === undefined ? [] : [act]),
-    ...page
-      .menuOf(row, true)
-      .filter((each) => each.destructive !== true)
-      .map((each) => ({ label: each.label, disabled: busy, onPress: each.onPress })),
-  ];
-
   return (
     <>
-      <Stack.Screen options={{ title: row.name }} />
+      <Stack.Screen options={{ title: INTEGRATION_NAME[provider] }} />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm>
-          <ListSection footer={INTEGRATION_PURPOSE[row.provider]}>
-            <ConnectionRow
-              name={row.name}
-              mark={INTEGRATION_MARK_ASSET[row.provider]}
-              lines={said}
-            />
-          </ListSection>
-          {acts.length === 0 ? null : (
-            <ListSection>
-              {acts.map((each) => (
-                <ActionRow
-                  key={each.label}
-                  label={each.label}
-                  disabled={each.disabled}
-                  onPress={each.onPress}
-                />
-              ))}
-            </ListSection>
-          )}
-          {row.kind === SERVER_ROW.SIGNING_IN ? null : (
-            <ListSection>
-              <ActionRow
-                label={INTEGRATION_ROW_WORDS.DISCONNECT}
-                destructive
-                centered
-                disabled={busy}
-                onPress={() => setAsked(row)}
-              />
-            </ListSection>
-          )}
-        </SettingsForm>
+        {only === undefined ? (
+          <SeveralAccounts provider={provider} rows={own} page={page} />
+        ) : (
+          <OneAccount row={only} page={page} onDisconnect={() => setAsked(only)} />
+        )}
       </Screen>
       <ConfirmAsk
         title={question?.title ?? ""}

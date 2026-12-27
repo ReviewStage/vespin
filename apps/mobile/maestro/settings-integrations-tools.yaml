@@ -6,11 +6,16 @@ tags: [integrations]
     element: "Integrations"
 - tapOn: "Integrations"
 - waitForAnimationToEnd
-- assertVisible: "Couldn't load the tools."
-- takeScreenshot: settings-integrations-tools
-- tapOn: "Notion · Personal"
+- tapOn: "Notion"
 - waitForAnimationToEnd
+- assertVisible: "Notion accounts"
+- assertVisible: "Couldn't load the tools."
 - assertVisible: "Try again"
+- assertVisible: "Add another account"
+- takeScreenshot: settings-integrations-tools
+- tapOn:
+    text: "More"
+    index: 0
 - tapOn: "Rename"
 - assertVisible: "Rename Notion account"
 - takeScreenshot: settings-integrations-rename

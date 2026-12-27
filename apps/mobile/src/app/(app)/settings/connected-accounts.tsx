@@ -1,11 +1,11 @@
 import {
+  foundProviderGroups,
   SERVER_ROW,
   type ServerRow,
-  searchServers,
-  serverGroups,
 } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS, FEEDBACK_KIND } from "@repo/features/feedback";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
+import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { loadingWords } from "@repo/features/words";
 import {
   ConnectionRow,
@@ -22,6 +22,7 @@ import {
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import {
+  appLines,
   opensPage,
   rowLines,
   useIntegrations,
@@ -74,10 +75,10 @@ export default function IntegrationsScreen() {
   const router = useRouter();
   const { statuses, page, rows } = useIntegrations();
   const [query, setQuery] = useState("");
-  const found = searchServers(rows, query);
+  const found = foundProviderGroups(rows, query);
 
-  const open = (connection: string) =>
-    router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
+  const open = (provider: IntegrationProvider) =>
+    router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
 
   const request = {
     label: CONNECTION_REQUEST_WORDS.OPEN,
@@ -114,21 +115,27 @@ export default function IntegrationsScreen() {
       />
     ) : (
       <SettingsForm>
-        {serverGroups(found).map((group) => (
-          <ListSection key={group.heading ?? ""} title={group.heading} count={group.rows.length}>
-            {group.rows.map((row) =>
-              opensPage(row, statuses) ? (
+        {found.map((group) => (
+          <ListSection
+            key={group.heading ?? ""}
+            title={group.heading}
+            count={group.providers.length}
+          >
+            {group.providers.map((own) => {
+              const provider = own[0]?.provider;
+
+              return provider !== undefined && opensPage(own, statuses) ? (
                 <ConnectionRow
-                  key={row.connection}
-                  name={row.name}
-                  mark={INTEGRATION_MARK_ASSET[row.provider]}
-                  lines={rowLines(row, page.refusals.get(row.connection))}
-                  onOpen={() => open(row.connection)}
+                  key={provider}
+                  name={INTEGRATION_NAME[provider]}
+                  mark={INTEGRATION_MARK_ASSET[provider]}
+                  lines={appLines(provider, own, statuses)}
+                  onOpen={() => open(provider)}
                 />
               ) : (
-                <IntegrationRow key={row.connection} row={row} page={page} />
-              ),
-            )}
+                own.map((row) => <IntegrationRow key={row.connection} row={row} page={page} />)
+              );
+            })}
           </ListSection>
         ))}
         <ListSection footer={CONNECTION_REQUEST_WORDS.LEAD}>

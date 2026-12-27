@@ -29,6 +29,7 @@ import {
   integrationAccountLabel,
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
+import { andList } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   askForName,
@@ -297,9 +298,6 @@ function useIntegrationActs(
       ...(row.accounts > 1 && account !== undefined
         ? [{ label: INTEGRATION_ROW_WORDS.RENAME, onPress: () => askRename(row, account) }]
         : []),
-      ...(statuses.canAdd(row.provider)
-        ? [{ label: INTEGRATION_ROW_WORDS.ADD_ACCOUNT, onPress: () => connect(row, true) }]
-        : []),
       ...(row.kind === SERVER_ROW.SWITCH
         ? [{ label: INTEGRATION_ROW_WORDS.RECONNECT, onPress: () => connect(row) }]
         : []),
@@ -312,6 +310,22 @@ function useIntegrationActs(
     ];
   };
 
+  const addOf = (
+    rows: readonly ServerRow[],
+  ): { label: string; disabled: boolean; onPress: () => void } | undefined => {
+    const first = rows[0];
+
+    if (first === undefined || !opensPage(rows, statuses) || !statuses.canAdd(first.provider)) {
+      return undefined;
+    }
+
+    return {
+      label: INTEGRATION_ROW_WORDS.ADD_ACCOUNT,
+      disabled: busy.has(first.connection),
+      onPress: () => connect({ ...first, name: INTEGRATION_NAME[first.provider] }, true),
+    };
+  };
+
   const retry = () => {
     const { workspaceId } = statuses;
 
@@ -322,17 +336,49 @@ function useIntegrationActs(
     );
   };
 
-  return { refusals, busy, actOf, menuOf, disconnect, retry };
+  return { refusals, busy, actOf, menuOf, addOf, disconnect, retry };
 }
 
-export function opensPage(row: ServerRow, statuses: IntegrationStatuses): boolean {
-  const status = statuses.statusOf(row.connection);
+function heldRows(rows: readonly ServerRow[], statuses: IntegrationStatuses): readonly ServerRow[] {
+  return rows.filter((row) => {
+    const status = statuses.statusOf(row.connection);
 
-  return (
-    !bySignIn(row.provider) &&
-    row.kind !== SERVER_ROW.SIGNING_IN &&
-    (status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED)
+    return status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED;
+  });
+}
+
+export function opensPage(rows: readonly ServerRow[], statuses: IntegrationStatuses): boolean {
+  return heldRows(rows, statuses).some((row) => !bySignIn(row.provider));
+}
+
+export function appLines(
+  provider: IntegrationProvider,
+  rows: readonly ServerRow[],
+  statuses: IntegrationStatuses,
+): readonly ConnectionLine[] {
+  const held = heldRows(rows, statuses);
+  const names = held.flatMap((row) => row.accountName ?? []);
+
+  const needing = held.find(
+    (row) =>
+      row.problem !== undefined ||
+      row.kind === SERVER_ROW.RECONNECT ||
+      row.kind === SERVER_ROW.SIGNING_IN,
   );
+
+  const owner = held.length > 1 ? needing?.accountName : undefined;
+  const purpose = INTEGRATION_PURPOSE[provider];
+
+  const standing =
+    needing === undefined
+      ? purpose === undefined
+        ? []
+        : [{ text: purpose }]
+      : rowLines(needing, undefined).map((line, at) =>
+          at === 0 && owner !== undefined ? { ...line, text: `${owner}: ${line.text}` } : line,
+        );
+
+  return [...(names.length === 0 ? [] : [{ text: andList(names) }]), ...standing];
 }
 
 export function disconnectAsked(asked: ServerRow | undefined) {

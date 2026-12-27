@@ -1,8 +1,7 @@
 import {
+  foundProviderGroups,
   namedServers,
-  providerGroups,
   type ServerRow,
-  searchServers,
   serverRows,
 } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
@@ -10,7 +9,6 @@ import { type ConnectionHealth, connectionHealth } from "@repo/features/integrat
 import { integrationFound } from "@repo/features/integration-search";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
-  INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
@@ -177,13 +175,10 @@ function IntegrationRows({
     accountsOf: statuses.accountsOf,
     readFailed: statuses.readFailed,
     disabled: [],
-  }).toSorted((one, other) =>
-    INTEGRATION_NAME[one.provider].localeCompare(INTEGRATION_NAME[other.provider], "en"),
-  );
+  });
 
   const tokens = searchTokens(query);
-  const foundProviders = new Set(searchServers(rows, query).map((row) => row.provider));
-  const found = providerGroups(rows.filter((row) => foundProviders.has(row.provider)));
+  const found = foundProviderGroups(rows, query);
 
   const yourSlackShown =
     connectedSlacks.length > 0 && integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);

@@ -8,7 +8,7 @@ tags: [integrations]
 - waitForAnimationToEnd
 - assertVisible: "Connected"
 - assertVisible: "Not connected"
-- assertVisible: "Notion · Relay"
+- assertVisible: "Relay and Personal, Personal: Couldn't load the tools."
 - takeScreenshot: settings-integrations
 - tapOn: "Sentry"
 - waitForAnimationToEnd
