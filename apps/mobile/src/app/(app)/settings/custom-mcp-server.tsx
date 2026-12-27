@@ -37,6 +37,7 @@ import {
 import { useLocalSearchParams } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { READING_SERVERS } from "../../../integrations/custom-mcp-section.js";
+import { useSignedInWorkspace } from "../../../integrations/signed-in-workspace.js";
 import {
   useCustomMcpServers,
   useCustomMcpWrites,
@@ -71,7 +72,13 @@ interface Refusal {
 }
 
 export default function CustomMcpServerScreen() {
-  const { server: name } = useLocalSearchParams<{ server?: string }>();
+  const { server } = useLocalSearchParams<{ server?: string }>();
+  const { accountId, workspaceId } = useSignedInWorkspace();
+
+  return <WorkspaceServer key={`${accountId}:${workspaceId}`} name={server} />;
+}
+
+function WorkspaceServer({ name }: { readonly name: string | undefined }) {
   const read = useCustomMcpServers();
   const live = read.data?.servers.find((each) => each.name === name);
 
