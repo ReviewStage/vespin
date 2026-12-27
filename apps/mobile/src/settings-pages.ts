@@ -25,6 +25,7 @@ import {
   type SettingsView,
   settingsPageFormerTitles,
   TOUCH_GIT_FIELDS,
+  TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -45,6 +46,8 @@ const GIT_WORDS = [
   GITHUB_WAKES_LABEL,
   GITHUB_WAKES_SEARCH_WORDS,
 ];
+
+const PREFERENCE_WORDS = TOUCH_PREFERENCE_FIELDS.flatMap((field) => settingLabel(field) ?? []);
 
 const ABOUT_WORDS = ["Version", "What's new", "Help", "Email us"];
 
@@ -84,6 +87,12 @@ const PHONE_PAGE = {
     route: SETTINGS_ROUTE.ACCOUNT,
     symbol: GLYPH.PERSON,
     words: ["Sign out", "Delete account", "Share usage data"],
+  },
+  [SETTINGS_VIEW.PREFERENCES]: {
+    route: SETTINGS_ROUTE.PREFERENCES,
+    symbol: GLYPH.OPTIONS,
+    words: PREFERENCE_WORDS,
+    testId: "settings-preferences",
   },
   [SETTINGS_VIEW.GIT]: {
     route: SETTINGS_ROUTE.GIT,
@@ -128,9 +137,6 @@ const PHONE_PAGE = {
     words: [],
     testId: "settings-experimental",
   },
-  [SETTINGS_VIEW.PREFERENCES]: notYet(
-    "Theme and where pull requests open are set on the desktop and the web first; iOS follows as its own task",
-  ),
   [SETTINGS_VIEW.USAGE]: notYet(
     "Usage's charts are read on the desktop and the web first; iOS follows as its own task",
   ),

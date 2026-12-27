@@ -38,7 +38,7 @@ env:
 - runFlow:
     file: subflows/switcher.yaml
 - assertVisible: "New workspace"
-- assertVisible: "Workspace settings"
+- assertNotVisible: "Workspace settings"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-view-switcher-menu
 - tapOn: "Relay, 6 members"
