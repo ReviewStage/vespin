@@ -47,16 +47,15 @@ function notionWords(
   }).filter((row) => row.provider === NOTION);
 
   return appWords(
-    NOTION,
     rows,
     { statusOf },
     new Map(refused === undefined ? [] : [["notion-2", refused]]),
   );
 }
 
-const HEALTHY_LINES = [{ text: "Relay and Personal" }, { text: "Pages, databases, and comments" }];
+const HEALTHY_LINES = [{ text: "Relay and Personal" }];
 
-test("an app's row names its accounts and says what the app is for", () => {
+test("an app's row names its accounts", () => {
   expect(notionWords(INTEGRATION_STATUS.CONNECTED)).toEqual({
     lines: HEALTHY_LINES,
     warning: undefined,
@@ -94,7 +93,7 @@ test("an app's row warns of a failed sign-in to an account not connected yet", (
   expect(
     notionWords(INTEGRATION_STATUS.DISCONNECTED, { signIn: { kind: SIGN_IN.FAILED, since: 0 } }),
   ).toEqual({
-    lines: [{ text: "Relay" }, { text: "Pages, databases, and comments" }],
+    lines: [{ text: "Relay" }],
     warning: expect.stringMatching(/^Personal: /),
   });
 });

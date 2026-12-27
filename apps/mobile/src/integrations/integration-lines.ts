@@ -1,10 +1,6 @@
 import { SERVER_ROW, type ServerRow } from "@repo/features/agent-servers-model";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
-import {
-  INTEGRATION_PURPOSE,
-  INTEGRATION_STATUS,
-  type IntegrationProvider,
-} from "@repo/features/integration-wire";
+import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { andList } from "@repo/features/words";
 import type { ConnectionLine } from "@repo/ui-native";
 import type { IntegrationStatuses } from "./use-integration-statuses.js";
@@ -12,8 +8,6 @@ import type { IntegrationStatuses } from "./use-integration-statuses.js";
 type Statuses = Pick<IntegrationStatuses, "statusOf">;
 
 export function rowLines(row: ServerRow, refusal: string | undefined): readonly ConnectionLine[] {
-  const purpose = INTEGRATION_PURPOSE[row.provider];
-
   const standing: ConnectionLine | undefined =
     row.problem !== undefined
       ? { text: row.problem, problem: true }
@@ -21,9 +15,7 @@ export function rowLines(row: ServerRow, refusal: string | undefined): readonly 
         ? { text: row.note }
         : row.kind === SERVER_ROW.RECONNECT
           ? { text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED], problem: true }
-          : row.kind === SERVER_ROW.CONNECT && purpose !== undefined
-            ? { text: purpose }
-            : undefined;
+          : undefined;
 
   return [
     ...(standing === undefined ? [] : [standing]),
@@ -46,16 +38,14 @@ export interface AppWords {
 }
 
 export function appWords(
-  provider: IntegrationProvider,
   rows: readonly ServerRow[],
   statuses: Statuses,
   refusals: ReadonlyMap<string, string>,
 ): AppWords {
   const names = heldRows(rows, statuses).flatMap((row) => row.accountName ?? []);
-  const purpose = INTEGRATION_PURPOSE[provider];
 
   const standing = rows.flatMap((row) => {
-    const line = row.kind === SERVER_ROW.CONNECT ? undefined : rowLines(row, undefined)[0];
+    const line = rowLines(row, undefined)[0];
 
     if (line === undefined) return [];
     const owner = rows.length > 1 ? row.accountName : undefined;
@@ -63,7 +53,7 @@ export function appWords(
     return [owner === undefined ? line : { ...line, text: `${owner}: ${line.text}` }];
   });
 
-  const said = standing.find((line) => line.problem !== true)?.text ?? purpose;
+  const said = standing.find((line) => line.problem !== true)?.text;
 
   const warnings = [
     ...standing.flatMap((line) => (line.problem === true ? [line.text] : [])),

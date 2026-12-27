@@ -1,8 +1,4 @@
-import {
-  foundProviderGroups,
-  SERVER_ROW,
-  type ServerRow,
-} from "@repo/features/agent-servers-model";
+import { foundProviderGroups } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS, FEEDBACK_KIND } from "@repo/features/feedback";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
@@ -21,8 +17,8 @@ import {
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { appWords, rowLines } from "../../../integrations/integration-lines.js";
-import { opensPage, useIntegrations } from "../../../integrations/use-integrations-page.js";
+import { appWords } from "../../../integrations/integration-lines.js";
+import { useIntegrations } from "../../../integrations/use-integrations-page.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -30,42 +26,6 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 const READING = loadingWords("the integrations");
 
 const INTEGRATIONS_SYMBOL = GLYPH.PLUG;
-
-const CONNECTS: ReadonlySet<ServerRow["kind"]> = new Set([
-  SERVER_ROW.CONNECT,
-  SERVER_ROW.RECONNECT,
-  SERVER_ROW.TRY_AGAIN,
-]);
-
-function IntegrationRow({
-  row,
-  page,
-}: {
-  readonly row: ServerRow;
-  readonly page: ReturnType<typeof useIntegrations>["page"];
-}) {
-  const act = page.actOf(row);
-  const lines = rowLines(row, page.refusals.get(row.connection));
-  const mark = INTEGRATION_MARK_ASSET[row.provider];
-
-  if (act !== undefined && CONNECTS.has(row.kind)) {
-    return (
-      <ConnectionRow
-        name={row.name}
-        mark={mark}
-        lines={lines}
-        goes={PUSH_ROW_GOES.OUT}
-        onOpen={() => {
-          if (!act.disabled) act.onPress();
-        }}
-      />
-    );
-  }
-
-  return (
-    <ConnectionRow name={row.name} mark={mark} lines={lines} act={act} menu={page.menuOf(row)} />
-  );
-}
 
 export default function IntegrationsScreen() {
   const router = useRouter();
@@ -120,16 +80,14 @@ export default function IntegrationsScreen() {
             {group.providers.map((own) => {
               const provider = own[0]?.provider;
 
-              return provider !== undefined && opensPage(own, statuses) ? (
+              return provider === undefined ? null : (
                 <ConnectionRow
                   key={provider}
                   name={INTEGRATION_NAME[provider]}
                   mark={INTEGRATION_MARK_ASSET[provider]}
-                  {...appWords(provider, own, statuses, page.refusals)}
+                  {...appWords(own, statuses, page.refusals)}
                   onOpen={() => open(provider)}
                 />
-              ) : (
-                own.map((row) => <IntegrationRow key={row.connection} row={row} page={page} />)
               );
             })}
           </ListSection>

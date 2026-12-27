@@ -1,8 +1,5 @@
-import { SERVER_ROW, type ServerRow } from "@repo/features/agent-servers-model";
-import {
-  INTEGRATION_ROW_WORDS,
-  INTEGRATIONS_PAGE_WORDS,
-} from "@repo/features/integration-settings-words";
+import type { ServerRow } from "@repo/features/agent-servers-model";
+import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import {
   INTEGRATION_NAME,
@@ -26,11 +23,7 @@ import {
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { rowLines } from "../../../integrations/integration-lines.js";
-import {
-  disconnectAsked,
-  opensPage,
-  useIntegrations,
-} from "../../../integrations/use-integrations-page.js";
+import { disconnectAsked, useIntegrations } from "../../../integrations/use-integrations-page.js";
 import { useBackWhenGone } from "../../../workspace-people.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -44,23 +37,27 @@ type IntegrationsPage = ReturnType<typeof useIntegrations>["page"];
 function OneAccount({
   row,
   page,
-  onDisconnect,
+  connected,
 }: {
   readonly row: ServerRow;
   readonly page: IntegrationsPage;
-  readonly onDisconnect: () => void;
+  readonly connected: boolean;
 }) {
   const busy = page.busy.has(row.connection);
   const lines = rowLines(row, page.refusals.get(row.connection));
 
   const said =
-    lines.length === 0 ? [{ text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED] }] : lines;
+    lines.length === 0 && connected
+      ? [{ text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED] }]
+      : lines;
+
+  const menu = page.menuOf(row, true);
+  const disconnect = menu.find((each) => each.destructive === true);
 
   const acts = [
     page.actOf(row),
     page.addOf([row]),
-    ...page
-      .menuOf(row, true)
+    ...menu
       .filter((each) => each.destructive !== true)
       .map((each) => ({ label: each.label, disabled: busy, onPress: each.onPress })),
   ].filter((each) => each !== undefined);
@@ -86,14 +83,14 @@ function OneAccount({
           ))}
         </ListSection>
       )}
-      {row.kind === SERVER_ROW.SIGNING_IN ? null : (
+      {disconnect === undefined ? null : (
         <ListSection>
           <ActionRow
-            label={INTEGRATION_ROW_WORDS.DISCONNECT}
+            label={disconnect.label}
             destructive
             centered
             disabled={busy}
-            onPress={onDisconnect}
+            onPress={disconnect.onPress}
           />
         </ListSection>
       )}
@@ -145,10 +142,7 @@ export default function IntegrationScreen() {
   const own = rows.filter((row) => row.provider === provider);
   const only = own.length === 1 ? own[0] : undefined;
 
-  const shown =
-    statuses.answer !== undefined &&
-    provider !== undefined &&
-    (opensPage(own, statuses) || own.some((row) => row.kind === SERVER_ROW.SIGNING_IN));
+  const shown = statuses.answer !== undefined && provider !== undefined && own.length > 0;
 
   const gone = statuses.answer !== undefined && !shown;
 
@@ -183,7 +177,11 @@ export default function IntegrationScreen() {
         {only === undefined ? (
           <SeveralAccounts provider={provider} rows={own} page={page} />
         ) : (
-          <OneAccount row={only} page={page} onDisconnect={() => setAsked(only)} />
+          <OneAccount
+            row={only}
+            page={page}
+            connected={statuses.statusOf(only.connection) === INTEGRATION_STATUS.CONNECTED}
+          />
         )}
       </Screen>
       <ConfirmAsk

@@ -286,7 +286,12 @@ function useIntegrationActs(
   ): { label: string; disabled: boolean; onPress: () => void } | undefined => {
     const first = rows[0];
 
-    if (first === undefined || !opensPage(rows, statuses) || !statuses.canAdd(first.provider)) {
+    if (
+      first === undefined ||
+      bySignIn(first.provider) ||
+      heldRows(rows, statuses).length === 0 ||
+      !statuses.canAdd(first.provider)
+    ) {
       return undefined;
     }
 
@@ -308,10 +313,6 @@ function useIntegrationActs(
   };
 
   return { refusals, busy, actOf, menuOf, addOf, disconnect, retry };
-}
-
-export function opensPage(rows: readonly ServerRow[], statuses: IntegrationStatuses): boolean {
-  return heldRows(rows, statuses).some((row) => !bySignIn(row.provider));
 }
 
 export function disconnectAsked(asked: ServerRow | undefined) {

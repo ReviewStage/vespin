@@ -7,6 +7,7 @@ import {
 import {
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_NAME,
+  INTEGRATION_PURPOSE,
   INTEGRATION_STATUS,
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
@@ -160,6 +161,7 @@ export function IntegrationProviderPage({
     <Stack gap={GAP.PAGE}>
       <SettingsSection
         {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: `${name} accounts` })}
+        caption={INTEGRATION_PURPOSE[provider]}
         action={
           addable ? (
             <Button

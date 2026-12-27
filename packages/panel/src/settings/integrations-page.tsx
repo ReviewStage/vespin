@@ -42,7 +42,7 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { ShownWorkspaceProvider } from "../current-workspace.js";
-import { INTEGRATION_ROW_NAMED, IntegrationLinkRow, IntegrationRow } from "../integration-row.js";
+import { IntegrationLinkRow } from "../integration-row.js";
 import {
   type IntegrationStatuses,
   IntegrationStatusesProvider,
@@ -79,7 +79,7 @@ const INTEGRATIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
     rows: INTEGRATION_PROVIDER_LIST.slice(0, CONNECTED_SKELETON_ROWS).map(() => ({
-      described: true,
+      described: false,
       mark: SETTINGS_ROW_MARK_WIDTH,
       controls: [],
       end: [SETTINGS_SKELETON_CONTROL.MORE],
@@ -88,9 +88,10 @@ const INTEGRATIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
     rows: INTEGRATION_PROVIDER_LIST.slice(CONNECTED_SKELETON_ROWS).map(() => ({
-      described: true,
+      described: false,
       mark: SETTINGS_ROW_MARK_WIDTH,
       controls: [SETTINGS_SKELETON_CONTROL.BUTTON],
+      end: [SETTINGS_SKELETON_CONTROL.MORE],
     })),
   },
 ];
@@ -244,42 +245,18 @@ function ProviderRows({
   if (first === undefined) return null;
   const { provider } = first;
 
-  const held = rows.some((row) => {
-    const status = statuses.statusOf(row.connection);
-
-    return status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED;
-  });
-
-  if (held) {
-    return (
-      <Stack gap={GAP.NONE}>
-        <IntegrationLinkRow
-          provider={provider}
-          rows={rows}
-          statuses={statuses}
-          healthOf={healthOf}
-          tokens={tokens}
-          onRetryTools={onRetryTools}
-          onOpen={() => onOpen(provider)}
-        />
-      </Stack>
-    );
-  }
-
   return (
-    <>
-      {rows.map((row) => (
-        <IntegrationRow
-          key={row.connection}
-          row={row}
-          named={INTEGRATION_ROW_NAMED.PROVIDER}
-          health={healthOf(row.connection)}
-          statuses={statuses}
-          tokens={tokens}
-          onRetryTools={() => onRetryTools(row.connection)}
-        />
-      ))}
-    </>
+    <Stack gap={GAP.NONE}>
+      <IntegrationLinkRow
+        provider={provider}
+        rows={rows}
+        statuses={statuses}
+        healthOf={healthOf}
+        tokens={tokens}
+        onRetryTools={onRetryTools}
+        onOpen={() => onOpen(provider)}
+      />
+    </Stack>
   );
 }
 
