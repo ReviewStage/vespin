@@ -13,6 +13,7 @@ import {
   Toolbar,
   ToolbarItem,
   useNativeState,
+  VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -669,12 +670,21 @@ export function ListColumn({
   );
 }
 
-export function SidebarColumn({ view }: { readonly view: ReactNode }) {
+export function SidebarColumn({
+  view,
+  foot,
+}: {
+  readonly view: ReactNode;
+  readonly foot: ReactNode;
+}) {
   const colors = useColors();
 
   return (
-    <Host style={{ flex: 1 }} modifiers={[tint(colors.TEXT)]}>
-      {view}
+    <Host style={{ flex: 1 }} ignoreSafeArea="keyboard" modifiers={[tint(colors.TEXT)]}>
+      <VStack spacing={0}>
+        {view}
+        {foot}
+      </VStack>
     </Host>
   );
 }
