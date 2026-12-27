@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byReadingOrder, mediaGrid, mediaRuns, tileHeard } from "./media-grid-model.js";
+import { byReadingOrder, gridRows, mediaGrid, mediaRuns, tileHeard } from "./media-grid-model.js";
 
 const items = (count: number) => Array.from({ length: count }, (_, index) => index);
 
@@ -12,6 +12,16 @@ describe("mediaGrid", () => {
   it("draws four of any more and keeps the rest behind the fourth", () => {
     expect(mediaGrid(items(5))).toEqual({ tiles: [0, 1, 2, 3], behind: [4] });
     expect(mediaGrid(items(8)).behind).toEqual([4, 5, 6, 7]);
+  });
+});
+
+describe("gridRows", () => {
+  it("stands tiles two to a row, the odd one alone", () => {
+    expect(gridRows(items(3))).toEqual([[0, 1], [2]]);
+    expect(gridRows(items(4))).toEqual([
+      [0, 1],
+      [2, 3],
+    ]);
   });
 });
 

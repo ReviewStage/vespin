@@ -1,5 +1,7 @@
 export const GRID_TILES = 4;
 
+const GRID_COLUMNS = 2;
+
 export interface MediaGrid<Item> {
   readonly tiles: readonly Item[];
   readonly behind: readonly Item[];
@@ -7,6 +9,12 @@ export interface MediaGrid<Item> {
 
 export function mediaGrid<Item>(items: readonly Item[]): MediaGrid<Item> {
   return { tiles: items.slice(0, GRID_TILES), behind: items.slice(GRID_TILES) };
+}
+
+export function gridRows<Item>(tiles: readonly Item[]): readonly (readonly Item[])[] {
+  return Array.from({ length: Math.ceil(tiles.length / GRID_COLUMNS) }, (_, row) =>
+    tiles.slice(row * GRID_COLUMNS, (row + 1) * GRID_COLUMNS),
+  );
 }
 
 export function mediaRuns<Item>(

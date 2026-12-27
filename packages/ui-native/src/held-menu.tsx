@@ -178,6 +178,10 @@ export function PictureOriginProvider({
   return <OriginDoor value={origin}>{children}</OriginDoor>;
 }
 
+export function usePictureOrigin(): PictureOrigin | undefined {
+  return useContext(OriginDoor);
+}
+
 export function PictureSetProvider({
   apart = false,
   children,

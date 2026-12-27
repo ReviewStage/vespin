@@ -2,7 +2,7 @@ import { type ComponentRef, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { type ThumbnailRef, useMediaView, usePictureView } from "./held-menu.js";
 import { MEDIA_BOUNDS, type MediaSize } from "./media-frame.js";
-import { mediaGrid, tileHeard } from "./media-grid-model.js";
+import { gridRows, mediaGrid, tileHeard } from "./media-grid-model.js";
 import type { GridTile } from "./more-veil.js";
 import { Picture } from "./picture.js";
 import { type PictureRef, pictureUri, usePictureRef } from "./picture-source.js";
@@ -16,9 +16,9 @@ const TILE_SIDE = (MEDIA_BOUNDS.WIDTH - TILE_GAP) / 2;
 const UNNAMED = "Picture";
 
 const styles = StyleSheet.create({
-  set: { flexDirection: "row", flexWrap: "wrap", gap: TILE_GAP, maxWidth: MEDIA_BOUNDS.WIDTH },
-  tile: { width: TILE_SIDE },
-  atEnd: { justifyContent: "flex-end" },
+  set: { maxWidth: MEDIA_BOUNDS.WIDTH, gap: TILE_GAP },
+  row: { flexDirection: "row", gap: TILE_GAP },
+  tile: { flexBasis: TILE_SIDE, flexGrow: 0, flexShrink: 1 },
 });
 
 export type SetPicture = {
@@ -114,22 +114,32 @@ export function PictureSet({
   const { tiles, behind } = mediaGrid(pictures);
 
   return (
-    <View style={[styles.set, atEnd ? styles.atEnd : null]}>
-      {tiles.map((picture, index) => {
-        const ends = index === tiles.length - 1;
-        const more = ends ? behind.length : 0;
+    <View style={styles.set}>
+      {gridRows(tiles).map((row) => {
+        const spare = row.length === 1 ? <View style={styles.tile} /> : null;
 
         return (
-          <View
-            key={picture.key}
-            ref={ends ? last : undefined}
-            collapsable={false}
-            style={styles.tile}
-          >
-            <SetMedia
-              picture={picture}
-              tile={{ heard: tileHeard(nameOf(picture), captionOf(picture), more), more }}
-            />
+          <View key={row[0]?.key} style={styles.row}>
+            {atEnd ? spare : null}
+            {row.map((picture) => {
+              const ends = picture === tiles.at(-1);
+              const more = ends ? behind.length : 0;
+
+              return (
+                <View
+                  key={picture.key}
+                  ref={ends ? last : undefined}
+                  collapsable={false}
+                  style={styles.tile}
+                >
+                  <SetMedia
+                    picture={picture}
+                    tile={{ heard: tileHeard(nameOf(picture), captionOf(picture), more), more }}
+                  />
+                </View>
+              );
+            })}
+            {atEnd ? null : spare}
           </View>
         );
       })}
