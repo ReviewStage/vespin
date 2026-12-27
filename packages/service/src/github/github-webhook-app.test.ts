@@ -1720,16 +1720,64 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
   );
 
   it.effect(
+    "a failing suite that finishes the head tells the agent once, and one that leaves checks running still tells it",
+    () =>
+      Effect.gen(function* () {
+        const failed = { name: "test", status: "completed", conclusion: "failure" };
+
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "failure",
+          required: ["test"],
+          runs: [failed, { name: "build", status: "in_progress", conclusion: null }],
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        yield* beginAgentBoot(agent.id, new Date(yield* Clock.currentTimeMillis), undefined);
+
+        const failingSuite = () =>
+          answer(
+            github,
+            SECRET,
+            delivery("check_suite", {
+              action: "completed",
+              repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+              check_suite: {
+                head_branch: ref,
+                head_sha: HEAD_SHA,
+                conclusion: "failure",
+                app: { slug: "github-actions", id: 15_368 },
+                pull_requests: [{ number: 41, head: { ref } }],
+              },
+            }),
+          );
+
+        const told = Effect.map(agentQueueNow(agent.id), ({ messages: lines }) =>
+          lines.map(({ text }) => text.split(/[`:]/u)[0]?.trim()),
+        );
+
+        yield* failingSuite();
+        expect(yield* told).toEqual(["A check failed on your branch"]);
+
+        pull.runs = [failed, { name: "build", status: "completed", conclusion: "success" }];
+        yield* failingSuite();
+        expect(yield* told).toEqual(["A check failed on your branch", "Every check finished on"]);
+      }),
+  );
+
+  it.effect(
     "strictly allowlists known boilerplate [bot] issue_comment wakes while never filtering failed deploys, actionable bot comments, human comments, or pull_request_review findings",
     () =>
       Effect.gen(function* () {
         const now = Date.parse("2026-12-11T12:00:00Z");
 
-        const prComment = (login: string, body: string) =>
+        const prComment = (login: string, body: string, editedFrom?: string) =>
           agentWakeOf(
             "issue_comment",
             {
-              action: "created",
+              action: editedFrom === undefined ? "created" : "edited",
+              ...(editedFrom !== undefined && { changes: { body: { from: editedFrom } } }),
               repository,
               sender: { login },
               comment: {
@@ -1806,6 +1854,39 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n## Walkthrough",
           ),
         ).toBeDefined();
+
+        const qodo = "qodo-free-for-open-source-projects[bot]";
+        const placeholder = "<h3>Qodo is busy working</h3>\n\nCheck back in a few minutes.";
+        const summary = "<h3>PR Summary by Qodo</h3>\n\nfix: expire invitations later";
+        const findings = "<h3>Code Review by Qodo</h3>\n\n<code>🐞 Bugs (1)</code>";
+
+        const superseded =
+          '<h3>Code Review by Qodo</h3>\n\n<img src="line.svg" height="10%">\n\n<h3>New Review Started</h3>\nThis review has been superseded by a new analysis';
+
+        for (const noise of [placeholder, summary, superseded]) {
+          expect(yield* prComment(qodo, noise)).toBeUndefined();
+          expect(yield* prComment(qodo, noise, placeholder)).toBeUndefined();
+          expect(yield* prComment("dean", noise)).toBeDefined();
+        }
+
+        for (const result of [
+          findings,
+          `${summary}\n${findings}`,
+          `${findings}\nThe test quotes <h3>New Review Started</h3> and <h3>PR Summary by Qodo</h3>.`,
+          "<h3>Code Review by Qodo</h3>\n<h3>Great, no issues found!</h3>",
+          "[Code review](https://github.com) by qodo was updated up to the latest commit",
+        ]) {
+          expect(yield* prComment(qodo, result)).toBeDefined();
+        }
+
+        expect(yield* prComment(qodo, findings, placeholder)).toMatchObject({ words: findings });
+        expect(yield* prComment(qodo, findings, findings)).toBeUndefined();
+        expect(yield* prComment("dean", findings, placeholder)).toBeUndefined();
+
+        expect(yield* prComment("dean", "/qodo-review\n")).toBeUndefined();
+        expect(yield* prComment("dean", "/agentic_review")).toBeUndefined();
+        expect(yield* prComment("dean", "/qodo-review missed the null case")).toBeDefined();
+        expect(yield* prComment("dean", "/rebase")).toBeDefined();
 
         expect(
           yield* agentWakeOf(

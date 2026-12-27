@@ -153,6 +153,7 @@ export type AgentWake =
 const WAKE_ACTION = {
   SUBMITTED: "submitted",
   CREATED: "created",
+  EDITED: "edited",
   COMPLETED: "completed",
   DEQUEUED: "dequeued",
   CLOSED: "closed",
@@ -247,8 +248,37 @@ const VERCEL_READY_MARKER =
 const VERCEL_FAILURE_MARKER =
   /!\[(?:Error|Failed)\]\(|status\/(?:error|failed)\.svg|❌|\|\s*(?:Failed|Error)\b|\[(?:Failed|Error)\]\(https:\/\/vercel\.com\/|\b(?:build|deployment)\s+failed\b|\bfailed\s+to\s+(?:build|deploy)\b/i;
 
+const QODO_LOGIN_PREFIX = "qodo-";
+
+const QODO_REVIEW_HEADING = "Code Review by Qodo";
+
+const QODO_SUMMARY_HEADING = /^\s*<h3>PR Summary by Qodo<\/h3>/i;
+
+const QODO_PLACEHOLDER_HEADING = /^\s*<h3>Qodo is busy working<\/h3>/i;
+
+const QODO_SUPERSEDED_HEADING =
+  /^\s*<h3>Code Review by Qodo<\/h3>\s*(?:<img[^>]*>\s*)*<h3>New Review Started<\/h3>/i;
+
+const REVIEW_BOT_COMMANDS: ReadonlySet<string> = new Set(["/qodo-review", "/agentic_review"]);
+
+function isQodoLogin(login: string): boolean {
+  return isBotLogin(login) && login.toLowerCase().startsWith(QODO_LOGIN_PREFIX);
+}
+
+function isQodoPlaceholder(login: string, body: string): boolean {
+  return isQodoLogin(login) && QODO_PLACEHOLDER_HEADING.test(body);
+}
+
 function isBoilerplateBotComment(login: string, body: string): boolean {
   if (!isBotLogin(login)) return false;
+
+  if (isQodoLogin(login)) {
+    return (
+      isQodoPlaceholder(login, body) ||
+      QODO_SUPERSEDED_HEADING.test(body) ||
+      (QODO_SUMMARY_HEADING.test(body) && !body.includes(QODO_REVIEW_HEADING))
+    );
+  }
 
   switch (login.toLowerCase()) {
     case BOILERPLATE_BOT_LOGIN.CODERABBIT:
@@ -350,15 +380,23 @@ function commentWake(
   read: GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.ISSUE_COMMENT>,
   now: number,
 ): CommentWake | undefined {
-  if (read.action !== WAKE_ACTION.CREATED || read.issue.pull_request === undefined) {
-    return undefined;
-  }
-
-  const { repository, sender, comment, issue } = read;
+  if (read.issue.pull_request === undefined) return undefined;
+  const { action, repository, sender, comment, issue } = read;
 
   if (sender === undefined || comment?.id === undefined) return undefined;
 
-  if (isBoilerplateBotComment(sender.login, comment.body)) return undefined;
+  const placeholderFilled =
+    action === WAKE_ACTION.EDITED &&
+    isQodoPlaceholder(sender.login, read.changes?.body?.from ?? "");
+
+  if (action !== WAKE_ACTION.CREATED && !placeholderFilled) return undefined;
+
+  if (
+    isBoilerplateBotComment(sender.login, comment.body) ||
+    REVIEW_BOT_COMMANDS.has(comment.body.trim().toLowerCase())
+  ) {
+    return undefined;
+  }
 
   return {
     kind: AGENT_WAKE.COMMENT,

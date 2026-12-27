@@ -112,6 +112,11 @@ const IssueCommentSchema = Schema.Struct({
       ),
     }),
   ),
+  changes: Schema.optionalKey(
+    Schema.Struct({
+      body: Schema.optionalKey(Schema.Struct({ from: Schema.String })),
+    }),
+  ),
 });
 
 const IssueSchema = Schema.Struct({
