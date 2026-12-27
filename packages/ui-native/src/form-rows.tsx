@@ -7,6 +7,7 @@ import {
   Menu,
   Picker,
   SecureField,
+  type SecureFieldProps,
   TextField,
   Toggle,
   useNativeState,
@@ -21,16 +22,19 @@ import {
   disabled,
   frame,
   keyboardType,
+  labelsHidden,
   lineLimit,
   listRowBackground,
+  listRowInsets,
   menuIndicator,
   pickerStyle,
+  tag,
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { useEffect, useRef } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
-import { noteFieldFocus, useTrackedField } from "./field-focus.js";
+import { noteFieldFocus, useTrackedField, useTrackedSecret } from "./field-focus.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, PickOption as PickedOption, PickedValue } from "./glyph-label.js";
@@ -69,6 +73,20 @@ type WordsFieldProps = {
   readonly look?: WordsLook | undefined;
   readonly maxLength?: number | undefined;
 };
+
+function SecretWordsField(props: Omit<SecureFieldProps, "ref" | "onFocusChange">) {
+  const field = useTrackedSecret();
+
+  return (
+    <SecureField
+      {...props}
+      ref={field}
+      onFocusChange={(holds) => {
+        if (field.current !== null) noteFieldFocus(field.current, holds);
+      }}
+    />
+  );
+}
 
 export function WordsField({
   placeholder,
@@ -112,7 +130,7 @@ export function WordsField({
 
   if (look === WORDS_LOOK.SECRET) {
     return (
-      <SecureField
+      <SecretWordsField
         text={text}
         placeholder={placeholder}
         autoFocus={autoFocus}
@@ -296,6 +314,38 @@ export function MenuPickRow({
         )}
       </Menu>
     </LabeledContent>
+  );
+}
+
+export function SegmentedRow({
+  label,
+  options,
+  picked,
+  onPick,
+  disabled: off = false,
+}: PickRowProps) {
+  const picker = useHeldSelection<string | null>(picked ?? null, (id) => {
+    if (id !== null) onPick(id);
+  });
+
+  return (
+    <Picker<string | null>
+      label={label}
+      {...picker}
+      modifiers={[
+        pickerStyle("segmented"),
+        labelsHidden(),
+        disabled(off),
+        listRowBackground("clear"),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+      ]}
+    >
+      {options.map((option) => (
+        <Text key={option.id} modifiers={[tag(option.id)]}>
+          {option.label}
+        </Text>
+      ))}
+    </Picker>
   );
 }
 

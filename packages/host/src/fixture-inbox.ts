@@ -91,6 +91,7 @@ import {
   type GitHubRepositoryIssueAnswer,
   type GitHubRepositoryPullRequestAnswer,
   ISSUE_STATE,
+  type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
@@ -401,7 +402,7 @@ import {
 } from "./fixture-worker-agent.js";
 import { threadMarkChange } from "./manager-threads-follow.js";
 
-export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
+export { FIXTURE_RECORDING_ID, fixtureManagerPlan } from "./fixture-agent-transcript.js";
 
 export {
   type PostedComments,
@@ -2300,6 +2301,7 @@ const MEMORIES: readonly MemorySummary[] = [
     source: null,
     recalls30d: 14,
     lastRecalledAt: LANDED - 2 * HOUR,
+    pinned: true,
   },
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a62",
@@ -2308,7 +2310,12 @@ const MEMORIES: readonly MemorySummary[] = [
     forgettable: true,
     createdAt: LANDED - 2 * DAY,
     updatedAt: LANDED - 2 * DAY,
-    source: null,
+    source: {
+      agentId: AGENT.INVITES,
+      messageId: null,
+      taskId: TASK.INVITES,
+      taskName: FIXTURE_TASK_NAME,
+    },
     recalls30d: 3,
     lastRecalledAt: LANDED - DAY,
   },
@@ -2440,14 +2447,26 @@ function workspaceMachinesOf(userId: string | undefined): readonly WorkspaceMach
     : WORKSPACE_MACHINES.filter((machine) => machine.userId === userId);
 }
 
-const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
-  id: host.id,
-  name: host.name,
-  ...(host.platform === undefined ? undefined : { platform: host.platform }),
-  host: true,
-  listening: host.away !== true,
-  isDefault: index === 0,
-}));
+const MACHINES: readonly MachineLine[] = [
+  ...HOSTS.map((host, index) => ({
+    id: host.id,
+    name: host.name,
+    ...(host.platform === undefined ? undefined : { platform: host.platform }),
+    host: true,
+    listening: host.away !== true,
+    isDefault: index === 0,
+    settings: { commandMode: MACHINE_COMMAND_MODE.ASK, alwaysAllowedApps: [] },
+  })),
+  {
+    id: "b2d4f6a8-1c3e-4a5b-8d7f-9e0c2b4d6f81",
+    name: "MacBook Air",
+    platform: DEVICE_PLATFORM.DARWIN,
+    host: false,
+    listening: true,
+    isDefault: false,
+    settings: { commandMode: MACHINE_COMMAND_MODE.ASK, alwaysAllowedApps: [] },
+  },
+];
 
 const MACHINE_ASKS: readonly MachineAskLine[] = [
   {
@@ -2835,6 +2854,7 @@ const ATLAS_WORKSPACE: Workspace = {
   slug: "atlas",
   role: WORKSPACE_ROLE.MEMBER,
   github: null,
+  githubApprovalRequestedAt: LANDED - DAY,
   memberCount: 3,
   photoVersion: ATLAS_PHOTO.version,
 };
@@ -2848,13 +2868,43 @@ const BRAMBLE_WORKSPACE: Workspace = {
   id: "workspace-bramble",
   name: "Bramble",
   slug: "bramble",
-  role: WORKSPACE_ROLE.MEMBER,
+  role: WORKSPACE_ROLE.OWNER,
   github: null,
   memberCount: 4,
   photoVersion: BRAMBLE_PHOTO.version,
 };
 
-const FIXTURE_PREFERENCE_WORKSPACES = [
+const BRAMBLE_MEMBERS: WorkspaceMembersAnswer = {
+  members: [
+    {
+      userId: DEAN.userId,
+      name: DEAN.name,
+      email: LIVED_IN_ME.email,
+      role: WORKSPACE_ROLE.OWNER,
+      pictureUrl: LIVED_IN_ME.pictureUrl,
+    },
+    {
+      userId: "user-priya",
+      name: "Priya Shah",
+      email: "priya@example.com",
+      role: WORKSPACE_ROLE.ADMIN,
+    },
+    {
+      userId: "user-marco",
+      name: "Marco Silva",
+      email: "marco@example.com",
+      role: WORKSPACE_ROLE.ADMIN,
+    },
+    {
+      userId: "user-lena",
+      name: "Lena Fischer",
+      email: "lena@example.com",
+      role: WORKSPACE_ROLE.MEMBER,
+    },
+  ],
+};
+
+const LISTED_WORKSPACE_IDS = [
   FIXTURE_WORKSPACE.id,
   PERSONAL_WORKSPACE.id,
   TEAM_WORKSPACE.id,
@@ -4929,6 +4979,7 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
       status: INTEGRATION_STATUS.EXPIRED,
     },
   ],
+  addable: [INTEGRATION_PROVIDER.LINEAR, INTEGRATION_PROVIDER.NOTION],
 };
 
 const WORKSPACE_INTEGRATION_TOOLS = {
@@ -5007,6 +5058,15 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   ],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
+
+const TOKEN_REPOSITORIES: readonly WorkspaceTokenRepository[] = [
+  {
+    fullName: "charleslpan/stage-scripts",
+    addedBy: LIVED_IN_PEOPLE.CHARLES.name,
+    addedAt: LANDED - 6 * DAY,
+    removable: true,
+  },
+];
 
 export function inboxAppState(
   state: AppStateSnapshot,
@@ -5177,14 +5237,14 @@ function stagedInboxAppState(
     },
     [LIVE_READ.MODELS]: {
       [DEAN.userId]: Object.fromEntries(
-        FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),
+        LISTED_WORKSPACE_IDS.map((workspaceId) => [workspaceId, { rows: MODELS }]),
       ),
     },
     [LIVE_READ.ACCOUNT_PREFERENCES]: {
       ...state[LIVE_READ.ACCOUNT_PREFERENCES],
       [DEAN.userId]: {
         ...Object.fromEntries(
-          FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [
+          LISTED_WORKSPACE_IDS.map((workspaceId) => [
             workspaceId,
             { rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])) },
           ]),
@@ -5202,7 +5262,10 @@ function stagedInboxAppState(
           : INTEGRATIONS,
     }),
     [LIVE_READ.INTEGRATION_TOOLS]: inFixtureWorkspaces(WORKSPACE_INTEGRATION_TOOLS),
-    [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
+    [LIVE_READ.WORKSPACE_MEMBERS]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS },
+      [BRAMBLE_WORKSPACE.id]: { rows: BRAMBLE_MEMBERS },
+    },
     [LIVE_READ.PERSON_MACHINES]: {
       [FIXTURE_IDS.WORKSPACE]: {
         [DEAN.userId]: { rows: workspaceMachinesOf(DEAN.userId) },
@@ -5232,6 +5295,7 @@ function stagedInboxAppState(
         rows: { hosts: HOSTS, installScriptUrl: "https://vespin.dev/install-host.sh" },
       },
     },
+    [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows: MACHINES } },
     [LIVE_READ.HISTORY]: { ...state[LIVE_READ.HISTORY], [TASK.INVITES]: { rows: INVITES_HISTORY } },
     [LIVE_READ.WORKSPACE_PHOTOS]: {
       ...state[LIVE_READ.WORKSPACE_PHOTOS],
@@ -5239,7 +5303,10 @@ function stagedInboxAppState(
       [ATLAS_WORKSPACE.id]: { rows: ATLAS_PHOTO },
       [BRAMBLE_WORKSPACE.id]: { rows: BRAMBLE_PHOTO },
     },
-    [LIVE_READ.WORKSPACE_INVITATIONS]: { [FIXTURE_IDS.WORKSPACE]: { rows: INVITATIONS } },
+    [LIVE_READ.WORKSPACE_INVITATIONS]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: INVITATIONS },
+      [BRAMBLE_WORKSPACE.id]: { rows: [] },
+    },
     [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: {
       [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SIZE },
     },
@@ -5258,6 +5325,10 @@ function stagedInboxAppState(
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
+    [LIVE_READ.TOKEN_REPOSITORIES]: {
+      ...noneHeldIn(LISTED_WORKSPACE_IDS),
+      [FIXTURE_IDS.WORKSPACE]: { rows: TOKEN_REPOSITORIES },
+    },
   };
 }
 
@@ -5844,7 +5915,21 @@ export function threadMarksAppState(state: AppStateSnapshot, marks: ThreadMarks)
   return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
 }
 
-export type SavedMemoryWords = ReadonlyMap<string, string>;
+interface SavedMemoryWrite {
+  readonly text: string;
+  readonly pinned?: boolean | undefined;
+}
+
+export type SavedMemories = ReadonlyMap<string, SavedMemoryWrite>;
+
+export function defaultMachineAppState(
+  state: AppStateSnapshot,
+  defaultId: string,
+): AppStateSnapshot {
+  const rows = MACHINES.map((machine) => ({ ...machine, isDefault: machine.id === defaultId }));
+
+  return { ...state, [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows } } };
+}
 
 export function machineAskAppState(
   state: AppStateSnapshot,
@@ -5852,7 +5937,6 @@ export function machineAskAppState(
 ): AppStateSnapshot {
   return {
     ...state,
-    [LIVE_READ.MACHINES]: { ...state[LIVE_READ.MACHINES], [DEAN.userId]: { rows: MACHINES } },
     [LIVE_READ.MACHINE_ASKS]: {
       ...state[LIVE_READ.MACHINE_ASKS],
       [DEAN.userId]: { rows: MACHINE_ASKS.filter((ask) => !answered.has(ask.id)) },
@@ -5862,26 +5946,31 @@ export function machineAskAppState(
 
 export function savedMemoriesAppState(
   state: AppStateSnapshot,
-  words: SavedMemoryWords,
+  writes: SavedMemories,
 ): AppStateSnapshot {
   const workspace = state[LIVE_READ.MEMORIES][FIXTURE_IDS.WORKSPACE];
   const held = workspace?.[WORKSPACE_OWN_MEMORIES];
   const rows = held?.rows;
 
-  if (words.size === 0 || held === undefined || rows === undefined) return state;
+  if (writes.size === 0 || held === undefined || rows === undefined) return state;
 
   const corrected = rows.map((memory) => {
-    const text = words.get(memory.id);
+    const write = writes.get(memory.id);
 
-    return text === undefined ? memory : { ...memory, text, updatedAt: LANDED };
+    if (write === undefined) return memory;
+    const pinned = write.pinned ?? memory.pinned === true;
+
+    return write.text === memory.text
+      ? { ...memory, pinned }
+      : savedMemory(write.text, memory, pinned);
   });
 
-  const added = words.get(NEW_MEMORY_ID);
+  const added = writes.get(NEW_MEMORY_ID);
 
   const saved =
     added === undefined || rows.some((memory) => memory.id === NEW_MEMORY_ID)
       ? corrected
-      : [savedMemory(added, undefined), ...corrected];
+      : [savedMemory(added.text, undefined, added.pinned), ...corrected];
 
   return {
     ...state,
@@ -6971,6 +7060,7 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => CLOUD_ENVIRONMENT.SETUP,
   [ACT_KIND.MACHINE_ASK_ANSWER]: ({ decision, note }) =>
     note === undefined ? { decision } : { decision, note },
+  [ACT_KIND.MACHINES_CHANGE]: () => ({ done: true as const }),
   [ACT_KIND.HOSTS_PAIRING_READ]: ({ code }) => pairingAnswer(code, PENDING_PAIRING),
   [ACT_KIND.HOSTS_PAIRING_APPROVE]: ({ code }) =>
     pairingAnswer(code, { deviceId: "00000000-0000-4000-8000-0000000000a1" }),

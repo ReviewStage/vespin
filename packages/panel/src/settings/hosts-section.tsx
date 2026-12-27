@@ -5,7 +5,7 @@ import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_UNINSTALL_COMMAND, hostInstallCommand } from "@repo/features/host-wire";
 import type { MachineLine } from "@repo/features/machine-live";
-import { isThisMac, type ListedMachine, machineName, THIS_MAC } from "@repo/features/machine-name";
+import { isThisMac, listedMachineOf, machineName, THIS_MAC } from "@repo/features/machine-name";
 import {
   type HostStanding,
   MACHINE_SETTINGS_WORDS,
@@ -83,7 +83,6 @@ import {
   MachineAgentRows,
   MachineRemoveRow,
   MachineRunsAgentsRow,
-  machineListedOf,
   useMachineRemove,
   useMachineSettings,
 } from "./machine-settings-section.js";
@@ -129,10 +128,6 @@ const TURN_OFF_REFUSED: ActionResult = {
   status: ACTION_RESULT_STATUS.REJECTED,
   reason: "Could not turn off this Mac. Try again.",
 };
-
-function machineOf(host: HostLine): ListedMachine {
-  return { deviceId: host.id, name: host.name, machineId: host.machineId, model: host.model };
-}
 
 function standingOf(host: HostLine, book: PresenceBook, joined: boolean): HostStanding | undefined {
   const standing =
@@ -564,7 +559,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       ? undefined
       : hosts?.find((host) =>
           thisMac.deviceId === undefined
-            ? isThisMac(machineOf(host), thisMac)
+            ? isThisMac(listedMachineOf(host), thisMac)
             : host.id === thisMac.deviceId,
         );
 
@@ -628,7 +623,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
 
   const switchThisMac = (next: boolean) => (next ? turnThisMacOn() : askRemoveThisMac());
 
-  const listed = hosts?.map(machineOf) ?? [];
+  const listed = hosts?.map(listedMachineOf) ?? [];
   const machineSettings = useMachineSettings(signedIn);
 
   const machineRemove = useMachineRemove();
@@ -644,7 +639,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       ? undefined
       : machines.find((machine) =>
           thisMac.deviceId === undefined
-            ? isThisMac(machineListedOf(machine), thisMac)
+            ? isThisMac(listedMachineOf(machine), thisMac)
             : machine.id === thisMac.deviceId,
         );
 
@@ -655,7 +650,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       machine.settings !== undefined && machine !== thisMacMachine && !hostIds.has(machine.id),
   );
 
-  const named = [...listed, ...commandOnly.map(machineListedOf)];
+  const named = [...listed, ...commandOnly.map(listedMachineOf)];
 
   const empty =
     others.length === 0 &&
@@ -739,7 +734,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
             </div>
           )}
           {others.map((host) => {
-            const label = machineName(machineOf(host), named, naming);
+            const label = machineName(listedMachineOf(host), named, naming);
 
             return (
               <div key={host.id} id={machineRowsId(host.id)}>
@@ -770,7 +765,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
             );
           })}
           {commandOnly.map((machine) => {
-            const label = machineName(machineListedOf(machine), named, naming);
+            const label = machineName(listedMachineOf(machine), named, naming);
 
             return (
               <div key={machine.id} id={machineRowsId(machine.id)}>
@@ -819,7 +814,9 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     <AddHostSection
       installScriptUrl={installScriptUrl}
       joined={
-        lastJoined === undefined ? undefined : machineName(machineOf(lastJoined), named, naming)
+        lastJoined === undefined
+          ? undefined
+          : machineName(listedMachineOf(lastJoined), named, naming)
       }
     />
   ) : null;

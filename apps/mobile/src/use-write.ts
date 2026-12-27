@@ -58,6 +58,7 @@ export const WRITE_SUBJECT = {
   AGENT_PIN: "agent-pin",
   AGENT_NAME: "agent-name",
   AGENT_DEFAULT_MACHINE: "agent-default-machine",
+  DEFAULT_MACHINE: "default-machine",
   AGENT_READ: "agent-read",
   TASK_READ: "task-read",
   TASK_NAME: "task-name",

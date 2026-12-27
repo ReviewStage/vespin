@@ -1,6 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { CLI_WORDS } from "@repo/features/cli-words";
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { MCP_CLIENTS_WORDS } from "@repo/features/mcp-clients-words";
 import {
   PUSH_NOTIFICATIONS_STATE,
@@ -8,7 +9,13 @@ import {
   pushNotifyLabel,
 } from "@repo/features/push-device-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import type { Workspace } from "@repo/features/workspace-wire";
+import {
+  LEAVE_WORDS,
+  TRANSFER_WORDS,
+  WORKSPACE_DELETE_WORDS,
+  WORKSPACE_URL_WORDS,
+} from "@repo/features/workspace-settings-words";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { byDesign, type ClientGapCell, notYet } from "@repo/host/contract";
 import { HELD_STANDING } from "@repo/host/held-read";
@@ -60,6 +67,16 @@ const VOICE_WORDS = [APP_SETTING_SCHEMA.voice.field].flatMap((field) => settingL
 
 const ABOUT_WORDS = ["Version", "What's new", "Help", "Email us"];
 
+function ownedWords(workspace: Workspace | undefined): readonly string[] {
+  if (workspace === undefined) return [];
+
+  if (workspace.role !== WORKSPACE_ROLE.OWNER) return [LEAVE_WORDS.LABEL];
+
+  return workspace.personal === true
+    ? [WORKSPACE_URL_WORDS.LABEL]
+    : [WORKSPACE_URL_WORDS.LABEL, TRANSFER_WORDS.VERB, WORKSPACE_DELETE_WORDS.VERB];
+}
+
 interface PhonePage {
   readonly route: SettingsRoute;
   readonly symbol: Glyph;
@@ -106,7 +123,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.GIT]: {
     route: SETTINGS_ROUTE.GIT,
     symbol: GLYPH.BRANCH,
-    words: GIT_WORDS,
+    words: [...GIT_WORDS, GITHUB_TOKEN_WORDS.LABEL, GITHUB_TOKEN_WORDS.SEARCH],
     testId: "settings-git",
   },
   [SETTINGS_VIEW.AGENTS]: {
@@ -286,6 +303,7 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
         page.title,
         ...settingsPageFormerTitles(row),
         ...page.words,
+        ...(row === SETTINGS_VIEW.WORKSPACE ? ownedWords(chosen) : []),
         ...sections.flatMap((entry) =>
           entry.page === row ? [entry.label, ...entry.haystack] : [],
         ),

@@ -20,6 +20,11 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import {
+  GITHUB_TOKEN_STATUS,
+  type GitHubTokenSummary,
+  pastedTokenHint,
+} from "@repo/features/github-token-wire";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -67,10 +72,12 @@ import {
   agentDefaultAppState,
   automationSwitchOf,
   chosenTasksView,
+  defaultMachineAppState,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  fixtureManagerPlan,
   fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
@@ -110,7 +117,7 @@ import {
   pullRequestPartsAppState,
   queueAfter,
   queuedAppState,
-  type SavedMemoryWords,
+  type SavedMemories,
   STREAMED_AGENT_CHANGE,
   STREAMED_AGENT_ID,
   type StagedThreadMark,
@@ -310,9 +317,11 @@ const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
 
-const MEMORY_WORDS = new WeakMap<object, SavedMemoryWords>();
+const DEFAULT_MACHINE = new WeakMap<object, string>();
 
-const NO_MEMORY_WORDS: SavedMemoryWords = new Map();
+const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
+
+const NO_SAVED_MEMORIES: SavedMemories = new Map();
 
 const SWITCHES = new WeakMap<object, AutomationSwitches>();
 
@@ -645,15 +654,22 @@ function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateS
   return { ...held.network, updateNeeded: true };
 }
 
+const MANAGER_PLAN = fixtureManagerPlan(Date.now());
+
 function stagedKeys(
   held: AppStateSnapshot,
-  resetCredits: boolean,
+  { resetCredits, setupOwed }: { readonly resetCredits: boolean; readonly setupOwed: boolean },
 ): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
   if (accountId === undefined) return keys;
-  const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
+
+  const subscriptions = [
+    ...(setupOwed ? [] : [MANAGER_PLAN]),
+    ...(resetCredits ? [fixtureResetPlan(Date.now())] : []),
+  ];
+
   const kept = keys[accountId] ?? {};
 
   return {
@@ -665,6 +681,46 @@ function stagedKeys(
       ...kept,
     },
   };
+}
+
+const GITHUB_TOKENS = new WeakMap<object, GitHubTokenSummary>();
+
+const FIXTURE_TOKEN_LIFE_MS = 60 * 86_400_000;
+
+function stagedGitHubToken(
+  state: FixtureState,
+  held: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.GITHUB_TOKEN] {
+  const accountId = signedInAccountId(held.account);
+
+  return accountId === undefined
+    ? held[LIVE_READ.GITHUB_TOKEN]
+    : { [accountId]: { rows: { token: GITHUB_TOKENS.get(state) ?? null } } };
+}
+
+function keepGitHubToken(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.GITHUB_TOKEN_SAVE> | undefined {
+  if (act.kind === ACT_KIND.GITHUB_TOKEN_SAVE) {
+    const at = Date.now();
+    GITHUB_TOKENS.set(state, {
+      login: "dean",
+      hint: pastedTokenHint(act.payload.token),
+      status: GITHUB_TOKEN_STATUS.VERIFIED,
+      statusAt: at,
+      addedAt: at,
+      expiresAt: at + FIXTURE_TOKEN_LIFE_MS,
+    });
+  } else if (act.kind === ACT_KIND.GITHUB_TOKEN_REMOVE) {
+    GITHUB_TOKENS.delete(state);
+  } else {
+    return undefined;
+  }
+
+  stageFixture(state);
+
+  return { token: GITHUB_TOKENS.get(state) ?? null };
 }
 
 const FIXTURE_BILLING: BillingStatusAnswer = {
@@ -993,7 +1049,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       ),
       INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS,
     ),
-    MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
+    SAVED_MEMORIES.get(state) ?? NO_SAVED_MEMORIES,
   );
 
   const sendsKept = threadRemindersAppState(
@@ -1027,9 +1083,14 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     landedRows,
   );
 
+  const defaultMachine = DEFAULT_MACHINE.get(state);
+
+  const machined =
+    defaultMachine === undefined ? switched : defaultMachineAppState(switched, defaultMachine);
+
   const reminded = MACHINE_ASKED.has(state)
-    ? machineAskAppState(switched, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
-    : switched;
+    ? machineAskAppState(machined, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
+    : machined;
 
   const reading = TASKS_READ_HELD.get(state);
 
@@ -1061,8 +1122,12 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       : chosen[LIVE_READ.MANAGER_CHAT],
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
-    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
+    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, {
+      resetCredits: RESET_CREDITS.has(state),
+      setupOwed: SETUP_OWED.has(state),
+    }),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
+    [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
   };
 
   const withUnsent = withUnsentSends(state, laid);
@@ -1567,6 +1632,12 @@ function keepInboxReadMark(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
+function keepDefaultMachine(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.MACHINES_CHANGE || act.payload.makeDefault !== true) return;
+  DEFAULT_MACHINE.set(state, act.payload.id);
+  stageFixture(state);
+}
+
 function keepMachineAnswer(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.MACHINE_ASK_ANSWER) return;
   const { id } = act.payload;
@@ -1576,10 +1647,12 @@ function keepMachineAnswer(state: FixtureState, act: PortActCall): void {
 
 function keepMemory(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.MEMORIES_SAVE) return;
-  const { text, replaces } = act.payload;
+  const { text, replaces, pinned } = act.payload;
 
   const id = replaces ?? NEW_MEMORY_ID;
-  MEMORY_WORDS.set(state, new Map(MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS).set(id, text));
+  const saved = SAVED_MEMORIES.get(state) ?? NO_SAVED_MEMORIES;
+  const write = { text, pinned: pinned ?? saved.get(id)?.pinned };
+  SAVED_MEMORIES.set(state, new Map(saved).set(id, write));
   stageFixture(state);
 }
 
@@ -1796,11 +1869,14 @@ const REFUSED_WRITES: ReadonlyMap<
   [ACT_KIND.TASKS_SET_STANDING, () => false],
   [ACT_KIND.TASKS_PIN, () => false],
   [ACT_KIND.AGENTS_START, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
+  [ACT_KIND.AGENTS_MANAGER_CHANGE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.TASKS_ADD_FOLLOWER, () => ({ failure: FOLLOWER_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.MEMORIES_FORGET, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.AGENTS_INBOX_REMIND, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.AGENTS_INBOX_MESSAGE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.FEEDBACK_SEND, () => ({ delivered: false })],
+  [ACT_KIND.GITHUB_TOKEN_SAVE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
+  [ACT_KIND.GITHUB_TOKEN_REMOVE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [
     ACT_KIND.PULL_REQUESTS_ACTION,
     () => ({ outcome: PULL_REQUEST_WRITE_OUTCOME.REFUSED, words: PULL_REQUEST_REFUSED_WORDS }),
@@ -1862,6 +1938,10 @@ export function fixtureActs(
 
         if (keepViewChoice(state, act)) return Promise.resolve({});
 
+        const token = keepGitHubToken(state, act);
+
+        if (token !== undefined) return Promise.resolve(token);
+
         const later = keepLater(state, act);
 
         if (later !== undefined) return Promise.resolve(later);
@@ -1900,6 +1980,7 @@ export function fixtureActs(
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);
+        keepDefaultMachine(state, act);
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);

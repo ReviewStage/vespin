@@ -121,6 +121,18 @@ describe("heldThreadRead", () => {
     expect(heldThreadRead(MANAGER, ROOT.id, [settling], [listed])?.before).toBe(HELD_GAP);
   });
 
+  it("holds a thread whole beside a withdraw note its root counts, and short beside an answer its root leaves out", () => {
+    const withdrawn = said(5, { threadRoot: ROOT.id, settlesAsk: true });
+    const answer = { ...withdrawn, authorKind: MANAGER_CHAT_AUTHOR.PERSON };
+
+    const beside = (settling: ManagerChatLiveMessage) =>
+      heldThreadRead(MANAGER, ROOT.id, [settling, REPLY, counted(2)], undefined);
+
+    expect(beside(withdrawn)?.before).toBeUndefined();
+    expect(beside(withdrawn)?.messages).toEqual([REPLY]);
+    expect(beside(answer)?.before).toBe(HELD_GAP);
+  });
+
   it("holds nothing of a thread neither read names, or of another Manager's", () => {
     expect(heldThreadRead("manager-2", ROOT.id, [], [CARD])).toBeUndefined();
   });

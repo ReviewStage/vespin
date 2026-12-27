@@ -106,6 +106,10 @@ export function machinesOfLiveRows(rows: readonly MachineLiveRow[]): readonly Ma
   });
 }
 
+export function commandMachines(machines: readonly MachineLine[]): readonly MachineLine[] {
+  return machines.filter((machine) => machine.settings !== undefined);
+}
+
 export function machineLetsAgents(machine: MachineLine): boolean {
   const settings = machine.settings;
 

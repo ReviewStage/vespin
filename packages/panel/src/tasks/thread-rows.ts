@@ -10,7 +10,11 @@ import {
   standingAsk,
 } from "@repo/features/inbox-wire";
 import { chatMessageOfRow } from "@repo/features/messages-live";
-import type { OlderAskNamed } from "@repo/features/older-reads";
+import {
+  type OlderAskNamed,
+  type OlderReadStanding,
+  olderAskedHere,
+} from "@repo/features/older-reads";
 import { SURFACE_FAMILY, type SurfaceKind } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
@@ -43,6 +47,15 @@ export interface ThreadOlder<Ask extends OlderAsk> {
   readonly isError: boolean;
   readonly variables: Ask | undefined;
   readonly data: { readonly landed: boolean } | { readonly failure: unknown } | undefined;
+}
+
+export function olderStanding<Ask extends OlderAsk>(
+  older: ThreadOlder<Ask>,
+  here: Ask | undefined,
+): OlderReadStanding | undefined {
+  const { isPending, isError, data, variables } = older;
+
+  return olderAskedHere({ pending: isPending, threw: isError, answer: data, of: variables }, here);
 }
 
 export interface ThreadRows<Ask extends OlderAsk> {
