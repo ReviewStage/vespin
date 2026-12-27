@@ -27,6 +27,7 @@ tags: [account]
 - assertVisible: "Codex"
 - assertVisible: "Gemini"
 - assertVisible: "Grok Build"
+- assertNotVisible: "Not connected"
 - takeScreenshot: setup-agent
 - tapOn: "Gemini"
 - waitForAnimationToEnd

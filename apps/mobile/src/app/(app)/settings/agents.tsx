@@ -32,7 +32,6 @@ import {
   settingFromOption,
   settingRowsForPage,
 } from "@repo/settings";
-import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import {
   ActionRow,
   footerToneOf,
@@ -293,10 +292,7 @@ export default function AgentsScreen() {
             {pickRow(row)}
           </ListSection>
         ))}
-        <ProvidersSection
-          title={SETTINGS_SECTIONS[SECTION.PROVIDERS].head}
-          route={SETTINGS_ROUTE.PROVIDER}
-        />
+        <ProvidersSection route={SETTINGS_ROUTE.PROVIDER} />
         {voiceRows.map((row) => (
           <ListSection
             key={row.entry.id}

@@ -396,7 +396,7 @@ function AgentStep({ read, at, forward }: StepProps) {
         disabled: !connected,
       }}
     >
-      <ProvidersSection route={SETUP_PROVIDER_ROUTE} />
+      <ProvidersSection route={SETUP_PROVIDER_ROUTE} bareUntilConnected />
     </StepFrame>
   );
 }

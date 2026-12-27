@@ -10,7 +10,8 @@ tags: [settings]
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Grok Build"
-- assertVisible: "Providers"
+- assertVisible: "Not connected"
+- assertNotVisible: "Connected"
 - assertVisible: "Claude"
 - assertVisible: "Codex"
 - assertVisible: "Gemini"

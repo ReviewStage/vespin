@@ -1,4 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { SERVER_SECTION, type ServerSection } from "./agent-servers-model.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
@@ -121,7 +122,6 @@ export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Couldn't load your keys.",
-  NOT_CONNECTED: "Not connected",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   ADD: "Add",
   ADDING: "Adding",
@@ -535,15 +535,15 @@ export function credentialsLine(
   ].join(" · ");
 }
 
-export function providerLine(
+function connectedLine(
   provider: CredentialProvider,
   answer: ProviderKeysAnswer,
   now: number,
-): string {
+): string | undefined {
   const plans = plansOf(answer, provider);
   const keys = keysOf(answer, provider);
 
-  if (plans.length + keys.length === 0) return CREDENTIAL_WORDS.NOT_CONNECTED;
+  if (plans.length + keys.length === 0) return undefined;
 
   if (harnessReady(answer, provider)) return credentialsLine(provider, plans, keys);
 
@@ -553,4 +553,27 @@ export function providerLine(
   ];
 
   return problems.find((words) => words !== undefined) ?? credentialsLine(provider, plans, keys);
+}
+
+export interface ProviderSection {
+  readonly heading: ServerSection;
+  readonly rows: readonly {
+    readonly provider: CredentialProvider;
+    readonly line: string | undefined;
+  }[];
+}
+
+export function providerSections(
+  answer: ProviderKeysAnswer,
+  now: number,
+): readonly ProviderSection[] {
+  const rows = HARNESSES_DRAWN.map((provider) => ({
+    provider,
+    line: connectedLine(provider, answer, now),
+  }));
+
+  return [
+    { heading: SERVER_SECTION.CONNECTED, rows: rows.filter((row) => row.line !== undefined) },
+    { heading: SERVER_SECTION.NOT_CONNECTED, rows: rows.filter((row) => row.line === undefined) },
+  ].filter((section) => section.rows.length > 0);
 }

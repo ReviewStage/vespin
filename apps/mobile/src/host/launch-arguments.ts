@@ -23,6 +23,7 @@ const LAUNCH_ARGUMENT = {
   FLIP_MARKS: "flipMarks",
   HOLD_TASKS_READ: "holdTasksRead",
   RESET_CREDITS: "resetCredits",
+  PROVIDER_ACCOUNTS: "providerAccounts",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   PULL_REQUEST_CHIPS: "pullRequestChips",
   MACHINE_CHIPS: "machineChips",
@@ -101,6 +102,7 @@ export interface FixtureScenario {
   readonly unsentSends: boolean;
   readonly holdTasksRead: boolean;
   readonly resetCredits: boolean;
+  readonly providerAccounts: boolean;
   readonly descriptionDiagram: boolean;
   readonly refusesWrites: boolean;
   readonly mediaOrigin: string | undefined;
@@ -295,6 +297,7 @@ export function launchFixtureScenario(): FixtureScenario {
     unsentSends: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.UNSENT_SENDS),
     holdTasksRead: launchHoldsTasksRead(),
     resetCredits: launchSaysTrue(LAUNCH_ARGUMENT.RESET_CREDITS),
+    providerAccounts: launchSaysTrue(LAUNCH_ARGUMENT.PROVIDER_ACCOUNTS),
     descriptionDiagram: launchSaysTrue(LAUNCH_ARGUMENT.DESCRIPTION_DIAGRAM),
     refusesWrites: launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES),
     mediaOrigin: launchLoopbackOrigin(LAUNCH_ARGUMENT.MEDIA_ORIGIN),

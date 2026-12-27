@@ -13,8 +13,9 @@ import {
   PLAN_DISCONNECT_WORDS,
   planProblemWords,
   plansOf,
-  providerLine,
+  providerSections,
 } from "@repo/features/agent-credentials-model";
+import { SERVER_SECTION } from "@repo/features/agent-servers-model";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import {
@@ -42,7 +43,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactElement, useMemo, useState } from "react";
+import { type ReactElement, type ReactNode, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -259,11 +260,7 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
   return { ask, remove: setAsked };
 }
 
-function KeysRead({
-  children,
-}: {
-  readonly children: (answer: AppProviderKeyList) => ReactElement;
-}) {
+function KeysRead({ children }: { readonly children: (answer: AppProviderKeyList) => ReactNode }) {
   const { answer, failed, retry } = useAgentKeys();
 
   if (answer !== undefined) return children(answer);
@@ -285,30 +282,42 @@ function KeysRead({
 }
 
 export function ProvidersSection({
-  title,
   route,
+  bareUntilConnected = false,
 }: {
-  readonly title?: string | undefined;
   readonly route: ProviderRoute;
+  readonly bareUntilConnected?: boolean | undefined;
 }) {
   const router = useRouter();
   const now = useMinute();
 
   return (
     <KeysRead>
-      {(answer) => (
-        <ListSection title={title}>
-          {HARNESSES_DRAWN.map((provider) => (
-            <NoteRow
-              key={provider}
-              harness={provider}
-              words={HARNESS_INFO[provider].name}
-              line={providerLine(provider, answer, now)}
-              onPress={() => router.push({ pathname: route, params: { provider } })}
-            />
-          ))}
-        </ListSection>
-      )}
+      {(answer) => {
+        const sections = providerSections(answer, now);
+
+        const bare =
+          bareUntilConnected &&
+          sections.every((section) => section.heading === SERVER_SECTION.NOT_CONNECTED);
+
+        return sections.map(({ heading, rows }) => (
+          <ListSection
+            key={heading}
+            title={bare ? undefined : heading}
+            count={bare ? undefined : rows.length}
+          >
+            {rows.map(({ provider, line }) => (
+              <NoteRow
+                key={provider}
+                harness={provider}
+                words={HARNESS_INFO[provider].name}
+                line={line}
+                onPress={() => router.push({ pathname: route, params: { provider } })}
+              />
+            ))}
+          </ListSection>
+        ));
+      }}
     </KeysRead>
   );
 }

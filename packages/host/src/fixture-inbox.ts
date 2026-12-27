@@ -411,7 +411,7 @@ export {
   threadResolveOf,
 } from "./fixture-pull-requests.js";
 
-export { fixtureResetPlan } from "./fixture-usage-limit-agent.js";
+export { fixtureProviderAccounts, fixtureResetPlan } from "./fixture-usage-limit-agent.js";
 
 const LANDED = Date.now();
 const MINUTE = 60_000;

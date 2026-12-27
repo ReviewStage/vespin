@@ -7,7 +7,7 @@ import {
   keepsPlan,
   keyLineWords,
   PLAN_DISCONNECT_WORDS,
-  providerLine,
+  providerSections,
 } from "./agent-credentials-model.js";
 import {
   PLAN_NAME,
@@ -92,24 +92,45 @@ describe("anyHarnessReady", () => {
   });
 });
 
-describe("providerLine", () => {
-  const held = (status: ProviderKeyStatus, hint: string) => ({
+describe("providerSections", () => {
+  const held = (
+    status: ProviderKeyStatus,
+    hint: string,
+    provider: CredentialProvider = PROVIDER_KEY_PROVIDER.GOOGLE,
+  ) => ({
     id: hint,
-    provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    provider,
     hint,
     addedAt: 0,
     status,
     statusAt: 0,
   });
 
-  const line = (...keys: ReturnType<typeof held>[]) =>
-    providerLine(PROVIDER_KEY_PROVIDER.GOOGLE, { keys }, 0);
+  const sections = (...keys: ReturnType<typeof held>[]) => providerSections({ keys }, 0);
+
+  const line = (...keys: ReturnType<typeof held>[]) => sections(...keys)[0]?.rows[0]?.line;
+
+  const works = held(PROVIDER_KEY_STATUS.VERIFIED, "…7f2c");
+  const refused = held(PROVIDER_KEY_STATUS.INVALID, "…91ab");
+
+  it("parts the connected providers from the rest, leaving out a section nothing is in", () => {
+    const parted = (...keys: ReturnType<typeof held>[]) =>
+      sections(...keys).map(({ heading, rows }) => [heading, rows.map((row) => row.provider)]);
+
+    const others = HARNESSES_DRAWN.filter((one) => one !== PROVIDER_KEY_PROVIDER.GOOGLE);
+
+    expect(parted()).toEqual([["Not connected", HARNESSES_DRAWN]]);
+    expect(parted(works)).toEqual([
+      ["Connected", [PROVIDER_KEY_PROVIDER.GOOGLE]],
+      ["Not connected", others],
+    ]);
+    expect(
+      parted(...HARNESSES_DRAWN.map((one) => held(PROVIDER_KEY_STATUS.VERIFIED, "…7f2c", one))),
+    ).toEqual([["Connected", HARNESSES_DRAWN]]);
+  });
 
   it("says what is connected, and what is wrong only once nothing works", () => {
-    const works = held(PROVIDER_KEY_STATUS.VERIFIED, "…7f2c");
-    const refused = held(PROVIDER_KEY_STATUS.INVALID, "…91ab");
-
-    expect(line()).toBe("Not connected");
+    expect(line()).toBeUndefined();
     expect(line(works)).toBe("API key · …7f2c");
     expect(line(works, refused)).toBe("2 API keys");
     expect(line(refused)).toBe("Gemini rejected this key.");

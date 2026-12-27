@@ -68,6 +68,7 @@ import {
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  fixtureProviderAccounts,
   fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
@@ -241,6 +242,8 @@ const LONG_LIST_AUTOMATIONS = [
 ] as const;
 
 const RESET_CREDITS = new WeakSet<object>();
+
+const PROVIDER_ACCOUNTS = new WeakSet<object>();
 
 const DESCRIPTION_DIAGRAM = new WeakSet<object>();
 
@@ -642,21 +645,24 @@ function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateS
 
 function stagedKeys(
   held: AppStateSnapshot,
-  resetCredits: boolean,
+  state: FixtureState,
 ): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
   if (accountId === undefined) return keys;
-  const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
+  const now = Date.now();
+
+  const rows = PROVIDER_ACCOUNTS.has(state)
+    ? fixtureProviderAccounts(now)
+    : { keys: [], subscriptions: RESET_CREDITS.has(state) ? [fixtureResetPlan(now)] : [] };
+
   const kept = keys[accountId] ?? {};
 
   return {
     ...keys,
     [accountId]: {
-      ...Object.fromEntries(
-        held.tasks.workspaces.map(({ id }) => [id, { rows: { keys: [], subscriptions } }]),
-      ),
+      ...Object.fromEntries(held.tasks.workspaces.map(({ id }) => [id, { rows }])),
       ...kept,
     },
   };
@@ -898,6 +904,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.resetCredits) RESET_CREDITS.add(state);
 
+  if (scenario.providerAccounts) PROVIDER_ACCOUNTS.add(state);
+
   if (scenario.longLists) LONG_LISTS.add(state);
 
   if (scenario.descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
@@ -1000,7 +1008,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       : chosen[LIVE_READ.MANAGER_CHAT],
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
-    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
+    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
 
