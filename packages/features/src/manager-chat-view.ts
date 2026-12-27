@@ -435,6 +435,7 @@ export function chatWorkWords(shown: boolean): string {
 
 export interface ManagerWorkingLine {
   readonly words: string;
+  readonly live?: string | undefined;
   readonly waiting: boolean;
   readonly work: boolean;
 }
@@ -450,6 +451,7 @@ export function managerWorkingLine(
     readonly name: string;
     readonly waiting: number;
     readonly phase?: string | undefined;
+    readonly live?: string | undefined;
   },
 ): ManagerWorkingLine | undefined {
   if (!standing.working) return undefined;
@@ -458,7 +460,12 @@ export function managerWorkingLine(
   if (standing.waiting > 0)
     return { words: waitingOnYouWords(standing.waiting), waiting: true, work };
 
-  return { words: standing.phase ?? managerWorkingWords(standing.name), waiting: false, work };
+  return {
+    words: standing.phase ?? managerWorkingWords(standing.name),
+    live: standing.live,
+    waiting: false,
+    work,
+  };
 }
 
 export function managerChatView(

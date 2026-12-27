@@ -240,6 +240,8 @@ export * from "./components/list-row/list-row-hint.js";
 
 export * from "./components/list-row/row-fold.js";
 
+export * from "./components/live-status/live-status.js";
+
 export * from "./components/mac-app-card/mac-app-card.js";
 
 export * from "./components/mark-strip/mark-strip.js";
