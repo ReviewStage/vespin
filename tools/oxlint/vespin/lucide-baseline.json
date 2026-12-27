@@ -9,7 +9,6 @@
   "packages/panel/src/desktop/person-page.tsx": 1,
   "packages/panel/src/desktop/sidebar-foot.tsx": 1,
   "packages/panel/src/desktop/tasks-board.tsx": 1,
-  "packages/panel/src/desktop/tasks-page.tsx": 1,
   "packages/panel/src/find-in-tab.tsx": 1,
   "packages/panel/src/link-menu.tsx": 1,
   "packages/panel/src/settings/experimental-page.tsx": 1,
