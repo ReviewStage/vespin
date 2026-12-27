@@ -8,6 +8,7 @@
     "seed": "tsx seed.ts",
     "serve": "tsx serve.ts",
     "budgets": "tsx budgets.ts",
+    "opens": "tsx opens.ts",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

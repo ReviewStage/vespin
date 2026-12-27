@@ -1,0 +1,61 @@
+appId: dev.vespin.ios
+env:
+  ROUNDS: ${ROUNDS || '5'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- waitForAnimationToEnd
+- repeat:
+    times: ${ROUNDS}
+    commands:
+      - runFlow:
+          file: ../subflows/open-row.yaml
+          env:
+            ROW: "Release manager"
+      - extendedWaitUntil:
+          visible: "Clear the release backlog.*"
+          timeout: 15000
+      - waitForAnimationToEnd
+      - runFlow:
+          file: ../subflows/scroll-in.yaml
+          env:
+            ELEMENT: "3 replies.*"
+            DIRECTION: UP
+      - waitForAnimationToEnd
+      - tapOn: "3 replies.*"
+      - extendedWaitUntil:
+          visible: "Which pull request is it?"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - runFlow:
+          file: ../subflows/leave-thread.yaml
+      - runFlow:
+          file: ../subflows/tab.yaml
+          env:
+            TAB: Tasks
+      - runFlow:
+          file: ../subflows/open-row.yaml
+          env:
+            ROW: "Teammate invitations"
+      - extendedWaitUntil:
+          visible: "Created"
+          timeout: 15000
+      - runFlow:
+          file: ../subflows/open-row.yaml
+          env:
+            ROW: "Build teammate invitations"
+      - extendedWaitUntil:
+          visible: "Waiting on you · 1 approval"
+          timeout: 15000
+      - runFlow:
+          file: ../subflows/tab.yaml
+          env:
+            TAB: Agents
+      - extendedWaitUntil:
+          visible: "Chief of Staff"
+          timeout: 15000
