@@ -247,7 +247,9 @@ env:
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      id: "settings-preferences"
+      id: "settings-git"
+- waitForAnimationToEnd
+- takeScreenshot: settings-personal
 - tapOn:
     id: "settings-preferences"
 - waitForAnimationToEnd
