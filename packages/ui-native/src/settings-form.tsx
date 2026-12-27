@@ -53,7 +53,7 @@ import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
+import { actContent, GlyphImage, LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
 import { keepsPlace, replayPrivate, softTopEdge } from "./interactions.js";
@@ -1008,6 +1008,7 @@ export function PersonPickRows({ options, onPick }: PersonPickRowsProps) {
 
 export interface MenuRowAct {
   readonly label: string;
+  readonly detail?: string | undefined;
   readonly symbol?: Glyph | undefined;
   readonly destructive?: boolean | undefined;
   readonly onPress: () => void;
@@ -1143,8 +1144,8 @@ export function FollowerRow({ name, id, picture, role, machines, heard }: Follow
 function RowActs({ acts }: { readonly acts: readonly MenuRowAct[] }) {
   return acts.map((act) => (
     <SwiftUIButton
-      key={act.label}
-      {...actContent(act.label, act.symbol)}
+      key={`${act.label} ${act.detail ?? ""}`}
+      {...menuActContent(act.label, act.symbol, act.detail)}
       role={act.destructive === true ? "destructive" : "default"}
       onPress={act.onPress}
     />
@@ -1153,7 +1154,7 @@ function RowActs({ acts }: { readonly acts: readonly MenuRowAct[] }) {
 
 type MenuRowProps = {
   readonly label: string;
-  readonly symbol: Glyph;
+  readonly symbol?: Glyph | undefined;
   readonly lead?: ChoiceMark | undefined;
   readonly person?: { readonly id: string; readonly picture: string | undefined } | undefined;
   readonly detail?: string | undefined;
@@ -1170,15 +1171,15 @@ export function MenuRow({ label, symbol, lead, person, detail, value, acts }: Me
     <HStack spacing={SPACE_OFF_GRID.S2_5}>
       {person !== undefined ? (
         <Avatar name={label} id={person.id} picture={person.picture} size={personSize} />
-      ) : (
+      ) : lead !== undefined ? (
         <RowLead>
-          {lead === undefined ? (
-            <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
-          ) : (
-            <LeadMark lead={lead} />
-          )}
+          <LeadMark lead={lead} />
         </RowLead>
-      )}
+      ) : symbol !== undefined ? (
+        <RowLead>
+          <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
+        </RowLead>
+      ) : null}
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={person === undefined ? 0 : SPACE.S1}>

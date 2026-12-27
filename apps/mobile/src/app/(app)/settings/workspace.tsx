@@ -45,7 +45,6 @@ import {
   ListSection,
   LoadingRow,
   MemberRow,
-  MenuPickRow,
   MenuRow,
   NoteRow,
   PUSH_ROW_GOES,
@@ -223,7 +222,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
   const membersFailed = membersHeld.standing === HELD_STANDING.NEVER_FAILED;
   const invitationsFailed = invitationsHeld.standing === HELD_STANDING.NEVER_FAILED;
   const [asking, setAsking] = useState<Asking | undefined>(undefined);
-  const [heirId, setHeirId] = useState<string | undefined>(undefined);
   const write = useWrite();
   const rename = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const leave = useAsyncAction(() => ACT_UNREACHED_WORDS);
@@ -251,13 +249,14 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
     );
 
   const dismiss = () => setAsking(undefined);
+  const askTransfer = (member: WorkspaceMember) => setAsking({ kind: ASKING.TRANSFER, member });
 
   const admins = readerFirst(
     (members ?? []).filter((member) => member.role === WORKSPACE_ROLE.ADMIN),
     undefined,
   );
 
-  const heir = admins.find((admin) => admin.userId === heirId) ?? admins[0];
+  const heir = admins[0];
   const ownerAlone = owner && !personal && members !== undefined && heir === undefined;
 
   const openMember = (member: WorkspaceMember) =>
@@ -404,22 +403,26 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               footer={transfer.refusal ?? LEAVE_WORDS.OWNER}
               footerTone={footerToneOf(transfer.refusal)}
             >
-              <MenuPickRow
-                label={TRANSFER_WORDS.NEW_OWNER}
-                options={admins.map((admin) => ({
-                  id: admin.userId,
-                  label: admin.name,
-                  act: admin.email,
-                }))}
-                picked={heir.userId}
-                onPick={setHeirId}
-                disabled={transfer.running}
-              />
-              <ActionRow
-                label={TRANSFER_WORDS.VERB}
-                disabled={transfer.running}
-                onPress={() => setAsking({ kind: ASKING.TRANSFER, member: heir })}
-              />
+              {admins.length === 1 ? (
+                <ActionRow
+                  label={TRANSFER_WORDS.VERB}
+                  disabled={transfer.running}
+                  onPress={() => askTransfer(heir)}
+                />
+              ) : (
+                <MenuRow
+                  label={TRANSFER_WORDS.VERB}
+                  acts={
+                    transfer.running
+                      ? []
+                      : admins.map((admin) => ({
+                          label: admin.name,
+                          detail: admin.email,
+                          onPress: () => askTransfer(admin),
+                        }))
+                  }
+                />
+              )}
             </ListSection>
           ) : null}
           {personal || owner ? null : (
