@@ -91,6 +91,7 @@ import {
   type GitHubRepositoryIssueAnswer,
   type GitHubRepositoryPullRequestAnswer,
   ISSUE_STATE,
+  type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
@@ -2853,6 +2854,7 @@ const ATLAS_WORKSPACE: Workspace = {
   slug: "atlas",
   role: WORKSPACE_ROLE.MEMBER,
   github: null,
+  githubApprovalRequestedAt: LANDED - DAY,
   memberCount: 3,
   photoVersion: ATLAS_PHOTO.version,
 };
@@ -2902,7 +2904,7 @@ const BRAMBLE_MEMBERS: WorkspaceMembersAnswer = {
   ],
 };
 
-const FIXTURE_PREFERENCE_WORKSPACES = [
+const LISTED_WORKSPACE_IDS = [
   FIXTURE_WORKSPACE.id,
   PERSONAL_WORKSPACE.id,
   TEAM_WORKSPACE.id,
@@ -5057,6 +5059,15 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
+const TOKEN_REPOSITORIES: readonly WorkspaceTokenRepository[] = [
+  {
+    fullName: "charleslpan/stage-scripts",
+    addedBy: LIVED_IN_PEOPLE.CHARLES.name,
+    addedAt: LANDED - 6 * DAY,
+    removable: true,
+  },
+];
+
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
@@ -5226,14 +5237,14 @@ function stagedInboxAppState(
     },
     [LIVE_READ.MODELS]: {
       [DEAN.userId]: Object.fromEntries(
-        FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),
+        LISTED_WORKSPACE_IDS.map((workspaceId) => [workspaceId, { rows: MODELS }]),
       ),
     },
     [LIVE_READ.ACCOUNT_PREFERENCES]: {
       ...state[LIVE_READ.ACCOUNT_PREFERENCES],
       [DEAN.userId]: {
         ...Object.fromEntries(
-          FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [
+          LISTED_WORKSPACE_IDS.map((workspaceId) => [
             workspaceId,
             { rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])) },
           ]),
@@ -5314,6 +5325,10 @@ function stagedInboxAppState(
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
+    [LIVE_READ.TOKEN_REPOSITORIES]: {
+      ...noneHeldIn(LISTED_WORKSPACE_IDS),
+      [FIXTURE_IDS.WORKSPACE]: { rows: TOKEN_REPOSITORIES },
+    },
   };
 }
 
