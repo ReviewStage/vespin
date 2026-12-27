@@ -37,6 +37,27 @@ tags: [settings, account]
 - assertVisible: "ChatGPT Pro"
 - assertVisible: "API key · …91ab"
 - takeScreenshot: settings-provider-accounts-codex
+- longPressOn: "ChatGPT Pro"
+- waitForAnimationToEnd
+- assertVisible: "Disconnect"
+- takeScreenshot: settings-provider-accounts-menu
+- runFlow: subflows/dismiss.yaml
+- assertNotVisible: "Disconnect"
+- swipe:
+    from:
+      text: "ChatGPT Pro"
+    direction: LEFT
+- waitForAnimationToEnd
+- assertVisible: "Disconnect"
+- takeScreenshot: settings-provider-accounts-swipe
+- tapOn: "Disconnect"
+- waitForAnimationToEnd
+- assertVisible: "Disconnect your Codex plan?"
+- takeScreenshot: settings-provider-accounts-disconnect
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Disconnect your Codex plan?"
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd

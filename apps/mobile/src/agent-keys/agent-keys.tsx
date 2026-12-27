@@ -39,6 +39,7 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  StackTitleMenu,
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -301,11 +302,7 @@ export function ProvidersSection({
           sections.every((section) => section.heading === SERVER_SECTION.NOT_CONNECTED);
 
         return sections.map(({ heading, rows }) => (
-          <ListSection
-            key={heading}
-            title={bare ? undefined : heading}
-            count={bare ? undefined : rows.length}
-          >
+          <ListSection key={heading} title={bare ? undefined : heading}>
             {rows.map(({ provider, line }) => (
               <NoteRow
                 key={provider}
@@ -328,10 +325,22 @@ export function ProviderScreen() {
   const provider = HARNESSES_DRAWN.find((one) => one === asked);
 
   if (provider === undefined) return <Redirect href="/" />;
+  const title = HARNESS_INFO[provider].name;
 
   return (
     <>
-      <Stack.Screen options={{ title: HARNESS_INFO[provider].name }} />
+      <Stack.Screen
+        options={{
+          title,
+          headerTitle: () => (
+            <StackTitleMenu
+              title={title}
+              menu={undefined}
+              face={{ face: undefined, harness: provider, working: false }}
+            />
+          ),
+        }}
+      />
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           <KeysRead>
