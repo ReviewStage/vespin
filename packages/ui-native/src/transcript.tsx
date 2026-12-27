@@ -57,7 +57,14 @@ import { BUTTON_LOOK } from "./button.js";
 import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
-import { BUBBLE_PADDING, BUBBLE_SHARE, BubbleHead, ChatBubble, chatRunOf } from "./chat-bubble.js";
+import {
+  BUBBLE_CORNER,
+  BUBBLE_PADDING,
+  BUBBLE_SHARE,
+  Bubble,
+  BubbleHead,
+  chatRunOf,
+} from "./chat-bubble.js";
 import { chatMessageMenu } from "./chat-message-menu-model.js";
 import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
 import { ChipMarkView, MarkImage, useChipMarkOf } from "./chip-mark.js";
@@ -729,7 +736,7 @@ function ChannelSaid({
                 groups={reacting}
                 undelivered={undelivered}
                 foot={lastWords ? undeliveredUnder : undefined}
-                width={width}
+                hugs={width}
               >
                 <View>
                   <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
@@ -738,6 +745,7 @@ function ChannelSaid({
                         words={piece.text}
                         look={MARKDOWN_LOOK.CONVERSATION}
                         typed
+                        hugged
                         linkCards
                         repository={drawing.repository}
                         onOpenLink={drawing.onOpenLink}
@@ -2217,8 +2225,12 @@ function SaidCarried({
   );
 }
 
+function bubbleWidth(column: number): number {
+  return Math.floor(rowWidth(column) * BUBBLE_SHARE);
+}
+
 function bubbleWordsWidth(column: number): number {
-  return Math.floor(rowWidth(column) * BUBBLE_SHARE) - BUBBLE_PADDING.HORIZONTAL * 2;
+  return bubbleWidth(column) - BUBBLE_PADDING.HORIZONTAL * 2;
 }
 
 function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
@@ -2284,11 +2296,12 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
           groups={drawing.messageGroups?.(item)}
           undelivered={undelivered}
           foot={undeliveredUnder}
-          width={rowWidth(drawing.column)}
+          ownCorner={BUBBLE_CORNER}
         >
-          <ChatBubble
+          <Bubble
             side={item.received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
             run={chatRunOf(item.joinsAbove, item.joinsBelow)}
+            maxWidth={bubbleWidth(drawing.column)}
           >
             <MessageWords>
               <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
@@ -2303,7 +2316,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
                 />
               </PictureOriginProvider>
             </MessageWords>
-          </ChatBubble>
+          </Bubble>
         </MessageMenu>
       )}
       {item.body === undefined ? null : <OriginBody body={item.body} />}
@@ -2387,7 +2400,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
             groups={drawing.messageGroups?.(item)}
             undelivered={undelivered}
             foot={undeliveredUnder}
-            width={width}
+            hugs={width}
           >
             <View>
               <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
@@ -2396,6 +2409,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
                     words={item.drawn ?? item.words}
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
+                    hugged
                     repository={drawing.repository}
                     onOpenLink={drawing.onOpenLink}
                     width={width}
@@ -2550,12 +2564,13 @@ function RowBody({
         <View
           style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE_OFF_GRID.S1_5 }]}
         >
-          <CopyWordsMenu words={item.words} width={rowWidthOf(item, drawing)}>
+          <CopyWordsMenu words={item.words} hugs={rowWidthOf(item, drawing)}>
             <View>
               <MessageWords>
                 <Markdown
                   words={item.words}
                   quoteLines
+                  hugged
                   repository={drawing.repository}
                   onOpenLink={drawing.onOpenLink}
                   width={rowWidthOf(item, drawing)}
