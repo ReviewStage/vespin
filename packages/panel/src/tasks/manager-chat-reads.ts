@@ -1,13 +1,13 @@
 import { threadOlderBefore } from "@repo/features/manager-chat-thread-read";
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
+import { threadReadOf } from "@repo/host/message-chat";
 import { POOL_INDEX } from "@repo/host/pool-rows";
 import { useMutation } from "@tanstack/react-query";
 import { actMutation } from "../act-mutations.js";
 import { managerChatQuery, managerChatThreadQuery, useLiveRead } from "../live-reads.js";
 import {
   type ThreadOlder,
-  threadReadOf,
   useMessagesFromDevice,
   usePoolThread,
   useThreadRows,
@@ -40,7 +40,7 @@ export function useManagerChatReads(agentId: string, held: boolean, thread: stri
 
   const threadPage =
     threadOnDevice && thread !== undefined
-      ? threadReadOf(pooledThread.chat, thread)
+      ? pooledThread.chat && threadReadOf(pooledThread.chat, thread)
       : heldValue(threadRead);
 
   const liveOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
