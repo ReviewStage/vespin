@@ -63,6 +63,18 @@ tags: [smoke, navigation, agents, messages, manager-chat]
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: offline-chat-waiting
+- tapOn:
+    id: "composer-field"
+- inputText: "Then ship it on Thursday."
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible:
+      text: "Waiting for connection"
+      index: 1
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: offline-chat-waiting-run
 - launchApp:
     clearState: true
     arguments:
