@@ -221,13 +221,12 @@ test("the right-click menu prints each item's key and offers reactions through A
   expect(itemOf(menu, "Thumbs down")).toBeUndefined();
 });
 
-test("without the message-forwarding flag, neither the right-click menu nor the bar offers Forward", () => {
+test.each(BOTH_MENUS)("without the message-forwarding flag, the %s menu has no Forward", (kind) => {
   flagsOff();
   draw(doorsOf());
 
-  expect(document.querySelector('[data-bar] button[aria-label="Forward"]')).toBeNull();
-  const menu = openMenu(MENU.RIGHT_CLICK);
-  expect(itemOf(menu, "Reply in thread")).toBeDefined();
+  const menu = openMenu(kind);
+  expect(itemOf(menu, "Copy")).toBeDefined();
   expect(itemOf(menu, "Forward")).toBeUndefined();
 });
 

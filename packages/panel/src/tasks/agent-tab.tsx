@@ -562,7 +562,9 @@ function LineMessage({
 }): ReactNode {
   const place = useMessagePlace(message.id);
   const actions = useMessageActions({ words, link: place, forwards });
-  const menu = forwardable && place !== undefined ? actions.contextMenu : undefined;
+
+  const menu =
+    forwardable && place !== undefined && actions.forwards ? actions.contextMenu : undefined;
 
   return (
     <>

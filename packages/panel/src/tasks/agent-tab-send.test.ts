@@ -17,6 +17,7 @@ import {
   type AgentTranscriptMessage,
   type MessageComment,
 } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -31,6 +32,8 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import { messageFormatted } from "../message-clipboard.js";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState, type ListedAppState, stateWith } from "../testing/app-state.js";
@@ -114,6 +117,8 @@ let laid: HTMLStyleElement | undefined;
 
 beforeAll(() => Effect.runPromise(editorBundleLanded));
 
+let flagsOff: () => void = () => undefined;
+
 beforeEach(() => {
   installScrollIntoView();
   installEditorLayout();
@@ -124,6 +129,8 @@ afterEach(() => {
   laid = undefined;
 
   for (const root of roots.splice(0)) act(() => root.unmount());
+  flagsOff();
+  flagsOff = () => undefined;
   document.body.innerHTML = "";
   window.localStorage.clear();
   vi.restoreAllMocks();
@@ -787,7 +794,7 @@ test("a message from another agent draws the reaction this agent gave it", async
   expect(reactions?.textContent).toBe("👍1");
 });
 
-test("the agent's reply and a member's message forward from the ⋯ menu, the right-click menu, and F, and a line the app wrote does not", async () => {
+async function forwardingTab() {
   const typed: AgentTranscriptMessage = {
     id: "row-typed",
     role: MESSAGE_ROLE.USER,
@@ -866,6 +873,24 @@ test("the agent's reply and a member's message forward from the ⋯ menu, the ri
     await settle();
   };
 
+  const pressF = async () => {
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true, cancelable: true }),
+      );
+    });
+    await settle();
+  };
+
+  return { previewed, hover, bar, rightClick, dialogOpen, dismissed, pressF };
+}
+
+test("the agent's reply and a member's message forward from the ⋯ menu, the right-click menu, and F, and a line the app wrote does not", async () => {
+  flagsOff = installFlagClient(fixtureFlagClient([FEATURE_FLAG.MESSAGE_FORWARDING]));
+
+  const { previewed, hover, bar, rightClick, dialogOpen, dismissed, pressF } =
+    await forwardingTab();
+
   expect(await bar("row-wakeup")).toBeUndefined();
 
   for (const id of ["turn-1", "row-typed"]) {
@@ -885,15 +910,30 @@ test("the agent's reply and a member's message forward from the ⋯ menu, the ri
   }
 
   await hover("turn-1");
-  await act(async () => {
-    document.body.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true, cancelable: true }),
-    );
-  });
-  await settle();
+  await pressF();
   expect(dialogOpen()).toBe(true);
   await dismissed();
 
   await rightClick("row-wakeup");
   expect(document.querySelector('[role="menuitem"]')).toBeNull();
 });
+
+test.each([
+  { flag: "off", client: fixtureFlagClient() },
+  { flag: "not answered yet", client: undefined },
+])(
+  "with the message-forwarding flag $flag, a transcript message has no ⋯ menu and no right-click menu, and F opens nothing",
+  async ({ client }) => {
+    if (client !== undefined) flagsOff = installFlagClient(client);
+    const { previewed, bar, rightClick, dialogOpen, pressF } = await forwardingTab();
+
+    for (const id of ["turn-1", "row-typed"]) {
+      expect(await bar(id)).toBeUndefined();
+      await pressF();
+      await rightClick(id);
+      expect(document.querySelector('[role="menuitem"]')).toBeNull();
+    }
+
+    expect({ open: dialogOpen(), previewed }).toEqual({ open: false, previewed: [] });
+  },
+);

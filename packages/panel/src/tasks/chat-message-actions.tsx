@@ -105,6 +105,7 @@ export interface MessageOffers {
 export interface ChatMessageActions {
   readonly bar: ReactNode;
   readonly contextMenu: ContextMenuProps | undefined;
+  readonly forwards: boolean;
   readonly held: boolean;
   readonly menu: ReactNode;
 }
@@ -288,6 +289,7 @@ export function useMessageActions({
   return {
     bar,
     contextMenu: offered ? menu.contextMenu() : undefined,
+    forwards: forward !== undefined,
     held: menu.open !== undefined || more.open !== undefined || reactions?.picking === true,
     menu: (
       <>

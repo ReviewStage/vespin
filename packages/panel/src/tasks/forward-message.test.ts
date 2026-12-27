@@ -286,7 +286,7 @@ test.each([
   { flag: "off", client: fixtureFlagClient() },
   { flag: "not answered yet", client: undefined },
 ])(
-  "with the message-forwarding flag $flag, a message has no Forward and F opens nothing",
+  "with the message-forwarding flag $flag, a message whose only action is Forward has no ⋯ menu, and F opens nothing",
   async ({ client }) => {
     flagsOff();
 
@@ -295,7 +295,7 @@ test.each([
     await hoverMessage();
     await pressF();
 
-    expect(document.querySelector('button[aria-label="Forward"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="Message actions"]')).toBeNull();
     expect(dialog()).toBeNull();
   },
 );
