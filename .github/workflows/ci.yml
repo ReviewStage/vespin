@@ -101,8 +101,10 @@ jobs:
             task: test:vitest --filter=@repo/web
           - slice: database
             task: test:vitest --filter=@repo/database
+          - slice: ui, host, desktop and mobile
+            task: test:vitest --filter=@repo/ui --filter=@repo/host --filter=@repo/desktop --filter=@repo/mobile
           - slice: the rest
-            task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database
+            task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database --filter=!@repo/ui --filter=!@repo/host --filter=!@repo/desktop --filter=!@repo/mobile
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup
