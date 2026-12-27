@@ -1,6 +1,7 @@
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
 import { HOST_CONNECT_WORDS } from "@repo/features/host-connect-words";
 import { PUSH_NOTIFICATIONS_TITLE } from "@repo/features/push-device-model";
+import { WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { SETTINGS_PAGE_TITLE, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   SheetFitContext,
@@ -135,6 +136,7 @@ export default function SettingsLayout() {
             name="workspace"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.WORKSPACE] }}
           />
+          <Stack.Screen name="workspace-url" options={{ title: WORKSPACE_URL_WORDS.LABEL }} />
           <Stack.Screen
             name="billing"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.BILLING] }}
@@ -142,6 +144,8 @@ export default function SettingsLayout() {
           <Stack.Screen name="member" />
           <Stack.Screen name="invitation" />
           <Stack.Screen name="github" options={{ title: GITHUB_WORDS.NAME }} />
+          <Stack.Screen name="github-account" />
+          <Stack.Screen name="github-repositories" options={{ title: GITHUB_WORDS.REPOSITORIES }} />
           <Stack.Screen name="notifications" options={{ title: PUSH_NOTIFICATIONS_TITLE }} />
           <Stack.Screen
             name="agents"
@@ -158,6 +162,7 @@ export default function SettingsLayout() {
             name="machines"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.HOSTS] }}
           />
+          <Stack.Screen name="machine" />
           <Stack.Screen name="machine-connect" options={{ title: HOST_CONNECT_WORDS.TITLE }} />
           <Stack.Screen
             name="skills"
@@ -167,10 +172,12 @@ export default function SettingsLayout() {
           <Stack.Screen name="skill-edit" />
           <Stack.Screen name="mcp" options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MCP] }} />
           <Stack.Screen name="mcp-app" />
+          <Stack.Screen name="mcp-connect" />
           <Stack.Screen
             name="cloud-environment"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ENVIRONMENT] }}
           />
+          <Stack.Screen name="script" />
           <Stack.Screen name="variable" />
           <Stack.Screen
             name="memory"

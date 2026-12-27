@@ -211,7 +211,7 @@ export const READ_CHAT_THREAD_TOOL = {
   name: AGENT_TOOL.READ_CHAT_THREAD,
   description:
     "Read a thread of your chat: its parent message and all replies, oldest first. Use " +
-    "chat_read_messages or chat_search to find message ids. Use chat_send with thread_ts to " +
+    "chat_read_messages or chat_search to find message ids. Use chat_send with thread to " +
     "reply to a thread.",
   inputSchema: READ_THREAD_INPUT,
 } as const;
@@ -298,7 +298,7 @@ function shown(
   answer: string | undefined,
 ): WireRecord {
   const from = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? YOU : message.authorName;
-  const thread = message.threadRoot === null ? undefined : { thread_ts: message.threadRoot };
+  const thread = message.threadRoot === null ? undefined : { thread: message.threadRoot };
 
   const concise = {
     message_id: message.id,

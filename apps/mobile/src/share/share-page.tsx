@@ -25,6 +25,7 @@ import {
   RowList,
   Screen,
   useColors,
+  useShortWindow,
 } from "@repo/ui-native/share-sheet";
 import { type ComponentType, useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -35,6 +36,8 @@ const SHARE_PAGE_TEST_ID = {
   FIELD: "share-field",
   ADD: "share-add",
   TO: "share-to",
+  CLOSE: "share-close",
+  BACK: "share-back",
 } as const;
 
 const styles = StyleSheet.create({ page: { flex: 1 } });
@@ -47,6 +50,7 @@ const NO_HELD: ReadonlyMap<string, readonly ManagerChatReactionPress[]> = new Ma
 
 export interface SharePageBarProps {
   readonly title: string;
+  readonly hidden: boolean;
   readonly onBack: (() => void) | undefined;
   readonly onCancel: () => void;
 }
@@ -88,6 +92,7 @@ export function SharePage(props: SharePageProps) {
   const [held, setHeld] = useState(NO_HELD);
   const [toRoom, setToRoom] = useState(0);
   const colors = useColors();
+  const short = useShortWindow();
   const opensToRecipient = (props.initialPicks ?? []).length > 0;
   const addressed = chosen === undefined ? opensToRecipient : chosen.id !== undefined;
 
@@ -216,13 +221,35 @@ export function SharePage(props: SharePageProps) {
     />
   );
 
+  const onBack = thread === undefined ? undefined : closeThread;
+
+  const acts =
+    onBack === undefined
+      ? {
+          close: {
+            label: SHARE_PAGE_WORDS.CANCEL,
+            symbol: GLYPH.CLOSE,
+            onPress: onCancel,
+            testId: SHARE_PAGE_TEST_ID.CLOSE,
+          },
+        }
+      : {
+          back: {
+            label: SHARE_PAGE_WORDS.BACK,
+            symbol: GLYPH.BACK,
+            onPress: onBack,
+            testId: SHARE_PAGE_TEST_ID.BACK,
+          },
+        };
+
   return (
     <>
       <Bar
+        hidden={short}
         title={
           thread === undefined ? SHARE_PAGE_WORDS.TITLE : shareThreadTitle(chat, thread, threadRead)
         }
-        onBack={thread === undefined ? undefined : closeThread}
+        onBack={onBack}
         onCancel={onCancel}
       />
       <GlassDock
@@ -266,7 +293,8 @@ export function SharePage(props: SharePageProps) {
             onTyped={setTyped}
             onUnpick={() => pick(undefined)}
             autoFocus={!props.opening && !opensToRecipient}
-            barRoom={props.barRoom}
+            barRoom={short ? undefined : props.barRoom}
+            acts={short ? acts : undefined}
             onRoom={setToRoom}
             testId={SHARE_PAGE_TEST_ID.TO}
           />

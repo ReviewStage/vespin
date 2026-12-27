@@ -1,12 +1,10 @@
 import {
-  GITHUB_ACCESS,
-  type GitHubRepositoriesAnswer,
-  type GitHubRepository,
-} from "@repo/features/github-repositories-wire";
+  listedGitHubAccounts,
+  type ShownGitHubAccount,
+} from "@repo/features/github-repository-choice";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { githubAccountPictureUrl } from "@repo/features/tasks-model";
 import { countWords, loadingWords, readFailedWords, TERM } from "@repo/features/words";
-import type { WorkspaceGithubInstallation } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { ANNOUNCE, type RepositoryLineEntry, RepositoryLines, SettingsRowMark } from "@repo/ui";
 import type { ReactNode } from "react";
@@ -23,60 +21,10 @@ const WORDS = {
   NOT_READ: readFailedWords(TERM.REPOSITORY.many),
 } as const;
 
-const NONE: readonly GitHubRepository[] = [];
-
 const NO_LINES: readonly RepositoryLineEntry[] = [];
-
-export type ShownConnection = Pick<WorkspaceGithubInstallation, "login" | "active"> &
-  Partial<Pick<WorkspaceGithubInstallation, "installationId">>;
 
 export function repositoryCount(count: number): string {
   return countWords(count, TERM.REPOSITORY);
-}
-
-function repositoriesByOwner(
-  repositories: readonly GitHubRepository[],
-): ReadonlyMap<string, readonly GitHubRepository[]> {
-  const byOwner = new Map<string, GitHubRepository[]>();
-
-  for (const one of repositories) {
-    if (one.access === GITHUB_ACCESS.TOKEN) continue;
-    const key = one.owner.toLowerCase();
-    const owned = byOwner.get(key);
-
-    if (owned === undefined) byOwner.set(key, [one]);
-    else owned.push(one);
-  }
-
-  return byOwner;
-}
-
-function listedOf(answer: GitHubRepositoriesAnswer, connection: ShownConnection) {
-  return answer.installations?.find((one) => one.installationId === connection.installationId);
-}
-
-interface ListedAccount {
-  readonly key: string | number;
-  readonly login: string;
-  readonly repositories: readonly GitHubRepository[];
-}
-
-function listedAccounts(
-  answer: GitHubRepositoriesAnswer,
-  connections: readonly ShownConnection[],
-): readonly ListedAccount[] {
-  const byOwner = repositoriesByOwner(answer.repositories);
-
-  return connections.map((connection) => {
-    const listed = listedOf(answer, connection);
-    const login = listed?.login ?? connection.login;
-
-    return {
-      key: connection.installationId ?? connection.login,
-      login,
-      repositories: byOwner.get(login.toLowerCase()) ?? NONE,
-    };
-  });
 }
 
 export function AccountMark({ login }: { login: string }): React.JSX.Element {
@@ -135,7 +83,7 @@ export function GitHubAccountRows({
   connections,
 }: {
   workspaceId: string;
-  connections: readonly ShownConnection[];
+  connections: readonly ShownGitHubAccount[];
 }): React.JSX.Element | null {
   if (connections.length === 0) return null;
 
@@ -147,7 +95,7 @@ function ListedAccountRows({
   connections,
 }: {
   workspaceId: string;
-  connections: readonly ShownConnection[];
+  connections: readonly ShownGitHubAccount[];
 }): React.JSX.Element {
   const { held, retry } = useLiveRead(repositoryListsQuery(workspaceId));
   const answer = heldValue(held);
@@ -166,7 +114,7 @@ function ListedAccountRows({
               repositories={NO_LINES}
             />
           ))
-        : listedAccounts(answer, connections).map((account) => (
+        : listedGitHubAccounts(answer, connections).map((account) => (
             <GitHubOwnerRow
               key={account.key}
               login={account.login}

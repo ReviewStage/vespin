@@ -1,7 +1,12 @@
 import { foundProviderGroups } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS, FEEDBACK_KIND } from "@repo/features/feedback";
+import { integrationFound } from "@repo/features/integration-search";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
-import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
+  type IntegrationProvider,
+} from "@repo/features/integration-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { loadingWords } from "@repo/features/words";
 import {
@@ -23,6 +28,7 @@ import { CustomMcpSection } from "../../../integrations/custom-mcp-section.js";
 import { appWords } from "../../../integrations/integration-lines.js";
 import { useCustomMcpServers } from "../../../integrations/use-custom-mcp-servers.js";
 import { useIntegrations } from "../../../integrations/use-integrations-page.js";
+import { useConnectedSlacks, YourSlackSection } from "../../../integrations/your-slack-section.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -35,6 +41,7 @@ export default function IntegrationsScreen() {
   const router = useRouter();
   const { statuses, page, rows } = useIntegrations();
   const [query, setQuery] = useState("");
+  const connectedSlacks = useConnectedSlacks();
   const found = foundProviderGroups(rows, query);
   const servers = useCustomMcpServers();
   const tokens = searchTokens(query);
@@ -53,6 +60,9 @@ export default function IntegrationsScreen() {
       />
     );
 
+  const yourSlackShown =
+    connectedSlacks.length > 0 && integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
+
   const open = (provider: IntegrationProvider) =>
     router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
 
@@ -65,17 +75,20 @@ export default function IntegrationsScreen() {
       }),
   };
 
+  const yourSlack = yourSlackShown ? <YourSlackSection connected={connectedSlacks} /> : null;
+
   const body =
     statuses.answer === undefined ? (
       statuses.readFailed ? (
         <SettingsForm privateContent>
           <ReadFailedSection words={INTEGRATIONS_PAGE_WORDS.READ_FAILED} onRetry={page.retry} />
+          {yourSlack}
           {custom}
         </SettingsForm>
       ) : (
         <EmptyState title={READING} symbol={INTEGRATIONS_SYMBOL} loading />
       )
-    ) : searching && found.length === 0 && custom === null ? (
+    ) : searching && found.length === 0 && custom === null && !yourSlackShown ? (
       <EmptyState
         title={INTEGRATIONS_PAGE_WORDS.NO_MATCH(query)}
         symbol={GLYPH.SEARCH}
@@ -83,9 +96,10 @@ export default function IntegrationsScreen() {
       />
     ) : (
       <SettingsForm privateContent>
-        {rows.length === 0 ? (
+        {rows.length === 0 && !yourSlackShown ? (
           <ListSection footer={INTEGRATIONS_PAGE_WORDS.NONE_OFFERED}>{null}</ListSection>
         ) : null}
+        {yourSlack}
         {found.map((group) => (
           <ListSection
             key={group.heading ?? ""}

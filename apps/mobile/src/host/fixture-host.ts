@@ -20,6 +20,11 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import {
+  GITHUB_TOKEN_STATUS,
+  type GitHubTokenSummary,
+  pastedTokenHint,
+} from "@repo/features/github-token-wire";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -67,6 +72,7 @@ import {
   agentDefaultAppState,
   automationSwitchOf,
   chosenTasksView,
+  defaultMachineAppState,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
@@ -310,6 +316,8 @@ const SETUP_START = setupPlaceStored({ audience: SETUP_AUDIENCE.ME, at: 0 });
 const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
+
+const DEFAULT_MACHINE = new WeakMap<object, string>();
 
 const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
 
@@ -675,6 +683,46 @@ function stagedKeys(
   };
 }
 
+const GITHUB_TOKENS = new WeakMap<object, GitHubTokenSummary>();
+
+const FIXTURE_TOKEN_LIFE_MS = 60 * 86_400_000;
+
+function stagedGitHubToken(
+  state: FixtureState,
+  held: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.GITHUB_TOKEN] {
+  const accountId = signedInAccountId(held.account);
+
+  return accountId === undefined
+    ? held[LIVE_READ.GITHUB_TOKEN]
+    : { [accountId]: { rows: { token: GITHUB_TOKENS.get(state) ?? null } } };
+}
+
+function keepGitHubToken(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.GITHUB_TOKEN_SAVE> | undefined {
+  if (act.kind === ACT_KIND.GITHUB_TOKEN_SAVE) {
+    const at = Date.now();
+    GITHUB_TOKENS.set(state, {
+      login: "dean",
+      hint: pastedTokenHint(act.payload.token),
+      status: GITHUB_TOKEN_STATUS.VERIFIED,
+      statusAt: at,
+      addedAt: at,
+      expiresAt: at + FIXTURE_TOKEN_LIFE_MS,
+    });
+  } else if (act.kind === ACT_KIND.GITHUB_TOKEN_REMOVE) {
+    GITHUB_TOKENS.delete(state);
+  } else {
+    return undefined;
+  }
+
+  stageFixture(state);
+
+  return { token: GITHUB_TOKENS.get(state) ?? null };
+}
+
 const FIXTURE_BILLING: BillingStatusAnswer = {
   live: true,
   setUp: true,
@@ -1035,9 +1083,14 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     landedRows,
   );
 
+  const defaultMachine = DEFAULT_MACHINE.get(state);
+
+  const machined =
+    defaultMachine === undefined ? switched : defaultMachineAppState(switched, defaultMachine);
+
   const reminded = MACHINE_ASKED.has(state)
-    ? machineAskAppState(switched, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
-    : switched;
+    ? machineAskAppState(machined, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
+    : machined;
 
   const reading = TASKS_READ_HELD.get(state);
 
@@ -1074,6 +1127,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       setupOwed: SETUP_OWED.has(state),
     }),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
+    [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
   };
 
   const withUnsent = withUnsentSends(state, laid);
@@ -1578,6 +1632,12 @@ function keepInboxReadMark(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
+function keepDefaultMachine(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.MACHINES_CHANGE || act.payload.makeDefault !== true) return;
+  DEFAULT_MACHINE.set(state, act.payload.id);
+  stageFixture(state);
+}
+
 function keepMachineAnswer(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.MACHINE_ASK_ANSWER) return;
   const { id } = act.payload;
@@ -1613,6 +1673,15 @@ function keepChoice(state: FixtureState, act: PortActCall): void {
   const change = { ...held.get(changed.agentId), ...changed.change };
   CHOICES.set(state, new Map(held).set(changed.agentId, change));
   stageFixture(state);
+}
+
+function keepFollowers(state: FixtureState, kind: PortActKind): void {
+  if (
+    kind === ACT_KIND.AGENTS_FOLLOW ||
+    kind === ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES ||
+    kind === ACT_KIND.AGENTS_HAND_OVER
+  )
+    stageFixture(state);
 }
 
 function keepAgentDefault(state: FixtureState, act: PortActCall): void {
@@ -1815,6 +1884,8 @@ const REFUSED_WRITES: ReadonlyMap<
   [ACT_KIND.AGENTS_INBOX_REMIND, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.AGENTS_INBOX_MESSAGE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.FEEDBACK_SEND, () => ({ delivered: false })],
+  [ACT_KIND.GITHUB_TOKEN_SAVE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
+  [ACT_KIND.GITHUB_TOKEN_REMOVE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [
     ACT_KIND.PULL_REQUESTS_ACTION,
     () => ({ outcome: PULL_REQUEST_WRITE_OUTCOME.REFUSED, words: PULL_REQUEST_REFUSED_WORDS }),
@@ -1876,6 +1947,10 @@ export function fixtureActs(
 
         if (keepViewChoice(state, act)) return Promise.resolve({});
 
+        const token = keepGitHubToken(state, act);
+
+        if (token !== undefined) return Promise.resolve(token);
+
         const later = keepLater(state, act);
 
         if (later !== undefined) return Promise.resolve(later);
@@ -1910,10 +1985,12 @@ export function fixtureActs(
         keepThreadMark(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
+        keepFollowers(state, act.kind);
         keepAgentDefault(state, act);
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);
+        keepDefaultMachine(state, act);
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);

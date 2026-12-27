@@ -3,7 +3,7 @@ import { GITHUB_APPROVAL_WORDS, githubApprovalPending } from "@repo/features/git
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { orListParts } from "@repo/features/words";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
-import { SETTINGS_SECTION, SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
+import { GITHUB_TOKEN_LINK, SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { INLINE_REF_FIT, InlineRefFitScope } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
@@ -117,7 +117,7 @@ export function useRepositoryMend(chooser: RepositoryChooser): RepositoryMend | 
           sub: INTEGRATION_PROVIDER.GITHUB,
           workspaceId: scope,
         }
-      : { page: SETTINGS_VIEW.ACCOUNT, section: SETTINGS_SECTION.GITHUB_TOKEN };
+      : GITHUB_TOKEN_LINK;
 
   return {
     state,

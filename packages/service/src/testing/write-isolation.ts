@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { getOpenAPIMeta } from "@orpc/openapi";
 import type { TestTenant } from "@repo/database/testing";
 import { hostedContract } from "@repo/features/contract";
@@ -89,11 +89,12 @@ const SLOW_AGENT_TOOL_CI_SECONDS: Partial<Record<ServedTool, number>> = {
   start_agent: 34,
   inbox_list_threads: 29,
   save_automation: 26,
+  chat_send: 24,
   read_agent: 20,
   list_agents: 16,
   create_task: 15,
+  edit_run_action: 15,
   update_comment: 15,
-  chat_send: 13,
   message_agent: 13,
   read_comments: 13,
   read_agent_changes: 12,
@@ -298,8 +299,6 @@ const provesIsolation = (procedure: Procedure) =>
   });
 
 function register(procedures: readonly Procedure[]) {
-  vi.stubEnv("BETTER_AUTH_SECRET", "isolation-test-secret-with-enough-length");
-
   it.layer(isolationTenants, { excludeTestServices: true })(
     "a member of tenant one naming tenant two's rows",
     (it) => {

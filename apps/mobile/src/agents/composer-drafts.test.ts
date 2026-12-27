@@ -1,6 +1,7 @@
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
-import { expect, it, vi } from "vitest";
+import { AppState } from "react-native";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { type DraftStores, type KeptStore, keepDraftsIn } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 import {
@@ -8,15 +9,18 @@ import {
   discardAgentDraft,
   followDraftsAccount,
   heardAgentDraft,
+  heardDrafts,
   keepDraft,
   keepPicks,
   keepPictures,
+  keepTypedDraft,
   keptDraft,
   keptPicks,
   keptPictures,
   lapseThreadPicks,
   localAgentDrafts,
   localDraftAgents,
+  restoreKeptDraft,
   standingPicks,
 } from "./composer-drafts.js";
 
@@ -264,4 +268,101 @@ it("forgets the drafts kept on the device when the account signs out", () => {
 
   followDraftsAccount(false);
   expect([device.words.read().length, device.files.read().length]).toEqual([0, 0]);
+});
+
+function typing() {
+  vi.useFakeTimers();
+  const device = deviceInMemory();
+  keepOn(device);
+  let left: (() => void) | undefined;
+
+  const appState = vi.spyOn(AppState, "addEventListener").mockImplementation((_, listener) => {
+    left = () => listener("background");
+
+    return {
+      remove: () => {
+        left = undefined;
+      },
+    };
+  });
+
+  const heard = vi.fn();
+  const stop = heardDrafts(heard);
+
+  onTestFinished(() => {
+    stop();
+    followDraftsAccount(false);
+    appState.mockRestore();
+    vi.useRealTimers();
+  });
+
+  return {
+    heard,
+    onDevice: () => device.words.read().map((kept) => kept.text),
+    leaveApp: () => left?.(),
+  };
+}
+
+it.each([
+  ["agent-t", undefined],
+  ["manager-t", "thread-t"],
+])(
+  "tells no list and writes no file per key typed to %s, then once typing rests",
+  (agentId, thread) => {
+    const { heard, onDevice } = typing();
+
+    for (const words of ["S", "Sh", "Shi", "Ship"]) {
+      keepTypedDraft(agentId, thread, { words });
+      vi.advanceTimersByTime(200);
+      expect(keptDraft(agentId, thread)?.words).toBe(words);
+    }
+
+    expect(heard).not.toHaveBeenCalled();
+    expect([localAgentDrafts(), onDevice()]).toEqual([[], []]);
+
+    vi.runAllTimers();
+    expect(heard).toHaveBeenCalledOnce();
+    expect(localAgentDrafts().map((draft) => draft.text)).toEqual(["Ship"]);
+    expect(onDevice()).toEqual(["Ship"]);
+  },
+);
+
+it("keeps typed words on the device as the app leaves the screen", () => {
+  const { onDevice, leaveApp } = typing();
+
+  keepTypedDraft("manager-t", "thread-t", { words: "Ship" });
+  leaveApp();
+  expect(onDevice()).toEqual(["Ship"]);
+});
+
+it("lists nothing after a send that came before typing rested", () => {
+  const { heard, onDevice } = typing();
+
+  keepTypedDraft("manager-t", "thread-t", { words: "Ship" });
+  clearSentAgentDraft("manager-t", "thread-t");
+  vi.runAllTimers();
+  expect(heard).toHaveBeenCalledOnce();
+  expect([localAgentDrafts(), onDevice()]).toEqual([[], []]);
+});
+
+it("restores no older words over the ones just typed", () => {
+  typing();
+
+  keepTypedDraft("manager-t", "thread-t", { words: "Typed since" });
+  restoreKeptDraft(
+    { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: "manager-t", thread: "thread-t" },
+    {
+      place: {
+        kind: COMPOSER_DRAFT_PLACE.AGENT,
+        taskId: null,
+        agentId: "manager-t",
+        thread: "thread-t",
+      },
+      text: "Kept before",
+      choices: [],
+      values: [],
+      updatedAt: 1,
+    },
+  );
+  expect(keptDraft("manager-t", "thread-t")?.words).toBe("Typed since");
 });

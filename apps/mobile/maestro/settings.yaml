@@ -153,6 +153,7 @@ env:
 - waitForAnimationToEnd
 - assertVisible: "Share usage data"
 - assertVisible: "Sign out"
+- assertNotVisible: "GitHub personal access token"
 - takeScreenshot: settings-account
 - tapOn: "Delete account"
 - waitForAnimationToEnd
@@ -355,7 +356,36 @@ env:
 - assertVisible: "Commit author"
 - assertVisible: "Wake agents on GitHub activity"
 - assertVisible: "Merges and closes"
+- assertVisible: "GitHub personal access token"
 - takeScreenshot: settings-git
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible:
+      id: "github-token-field"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "Create a classic token"
+- takeScreenshot: settings-github-token-paste
+- tapOn:
+    id: "github-token-field"
+- inputText: "synthetic-classic-token-0000wxyz"
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible:
+      id: "github-token-field"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "Expires .*"
+- takeScreenshot: settings-github-token
+- tapOn: "More"
+- waitForAnimationToEnd
+- tapOn: "Disconnect"
+- waitForAnimationToEnd
+- assertVisible: "Disconnect your GitHub token\\?"
+- takeScreenshot: settings-github-token-disconnect
+- tapOn: "Disconnect token"
+- waitForAnimationToEnd
+- assertVisible: "Add"
 - tapOn:
     id: "github-wake-comment"
     point: "84%, 50%"
@@ -433,3 +463,63 @@ env:
     visible: "Accessibility"
     timeout: 10000
 - takeScreenshot: settings-notifications-ios
+- launchApp:
+    stopApp: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Bramble, 4 members"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- tapOn:
+    id: "settings-workspace"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "workspace-url"
+- takeScreenshot: settings-workspace-owner
+- tapOn:
+    id: "workspace-url"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "workspace-url-path"
+- takeScreenshot: settings-workspace-url
+- tapOn:
+    id: "workspace-url-path"
+- inputText: "-"
+- assertVisible: "Use lowercase letters and numbers.*"
+- takeScreenshot: settings-workspace-url-refused
+- eraseText: 1
+- assertVisible: "vespin.dev/bramble"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Delete workspace"
+- assertVisible: "Transfer ownership"
+- takeScreenshot: settings-workspace-owner-foot
+- assertNotVisible: "New owner"
+- tapOn: "Transfer ownership"
+- waitForAnimationToEnd
+- takeScreenshot: settings-workspace-new-owner
+- tapOn:
+    text: "Priya Shah.*"
+    index: -1
+- waitForAnimationToEnd
+- assertVisible: "Transfer ownership of Bramble to Priya Shah\\?"
+- takeScreenshot: settings-workspace-transfer
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- tapOn: "Delete workspace"
+- waitForAnimationToEnd
+- assertVisible: "Delete Bramble\\?"
+- takeScreenshot: settings-workspace-delete
+- tapOn: "Cancel"
+- waitForAnimationToEnd

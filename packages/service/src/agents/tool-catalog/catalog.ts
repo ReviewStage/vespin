@@ -131,7 +131,12 @@ import { LIST_OPEN_ASKS_TOOL, runListOpenAsks } from "../coder-host/open-asks-to
 import { OPEN_PULL_REQUEST_TOOL, openPullRequestToolOf } from "../coder-host/pull-request.js";
 import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
-import { runSendToUser, SEND_TO_USER_TOOL } from "../coder-host/send-to-user-tool.js";
+import {
+  RETIRED_SEND_KEYS,
+  runSendToUser,
+  SEND_TO_USER_TOOL,
+  withThreadNamed,
+} from "../coder-host/send-to-user-tool.js";
 import { SHOW_MEDIA_TOOL, showMediaToolOf } from "../coder-host/show-media.js";
 import {
   CLAUDE_CODE_KEYS,
@@ -264,6 +269,7 @@ export interface CatalogTool<Name extends string = string> {
   readonly refused?: (words: string) => WorkspaceMcpToolResult;
   readonly linkedKeys?: ReadonlySet<string>;
   readonly refusedKeys?: readonly string[];
+  readonly renamed?: (input: UnparsedWireValue) => UnparsedWireValue;
   readonly variant?: (open: ReadonlySet<ToolGate>) => ToolSpec<string>;
 }
 
@@ -283,6 +289,7 @@ type Served = Pick<
   | "refused"
   | "linkedKeys"
   | "refusedKeys"
+  | "renamed"
   | "variant"
 >;
 
@@ -716,6 +723,8 @@ const CATALOG = [
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
     linkedKeys: SENT_TEXT,
+    refusedKeys: RETIRED_SEND_KEYS,
+    renamed: withThreadNamed,
     gates: [TOOL_GATE.MANAGER],
   }),
   agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, { gates: [TOOL_GATE.MANAGER] }),
@@ -836,12 +845,13 @@ function answerOf(tool: CatalogTool, result: WorkspaceMcpToolResult): ToolCallAn
 export function callTool(
   admitted: AdmittedConversation,
   name: ServedTool,
-  input: UnparsedWireValue,
+  sent: UnparsedWireValue,
   context: WorkspaceMcpCallContext,
 ): Effect.Effect<ToolCallAnswer, StoreFailure, WorkspaceMcpToolServices> {
   const tool = TOOL_CATALOG.get(name);
 
   if (tool === undefined) return Effect.die(new Error(`${name} has no catalog entry`));
+  const input = tool.renamed?.(sent) ?? sent;
 
   return Effect.flatMap(standingOf(admitted), (standing) => {
     const { inputSchema } = tool.variant?.(standing.open) ?? { inputSchema: tool.input };

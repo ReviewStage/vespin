@@ -7,6 +7,7 @@ import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/comp
 import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { useEffect, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 import { draftStores, type KeptDraftWords, listedDraftsKept } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 
@@ -148,7 +149,28 @@ function sameMembers(one: ReadonlySet<string>, other: ReadonlySet<string>): bool
   return one.size === other.size && [...one].every((member) => other.has(member));
 }
 
+const TYPING_PAUSE_MS = 250;
+
+let typedUntold: (() => void) | undefined;
+
+function draftTyped(): void {
+  typedUntold?.();
+  const timer = setTimeout(draftsChanged, TYPING_PAUSE_MS);
+
+  const subscription = AppState.addEventListener("change", (state) => {
+    if (state === "inactive" || state === "background") draftsChanged();
+  });
+
+  typedUntold = () => {
+    clearTimeout(timer);
+    subscription.remove();
+    typedUntold = undefined;
+  };
+}
+
 function draftsChanged(): void {
+  typedUntold?.();
+
   const agents = new Set([
     ...unsentReplies.keys(),
     ...unsentReplyPictures.keys(),
@@ -385,15 +407,23 @@ export function keepDraft(
   thread: string | undefined,
   draft: UnsentDraft | undefined,
 ): void {
-  keepDraftInternal(agentId, thread, draft, true);
+  if (holdWords(agentId, thread, draft, true)) draftsChanged();
 }
 
-function keepDraftInternal(
+export function keepTypedDraft(
+  agentId: string,
+  thread: string | undefined,
+  draft: UnsentDraft | undefined,
+): void {
+  if (holdWords(agentId, thread, draft, true)) draftTyped();
+}
+
+function holdWords(
   agentId: string,
   thread: string | undefined,
   draft: UnsentDraft | undefined,
   localEdit: boolean,
-): void {
+): boolean {
   const key = agentDraftKey(agentId, thread);
   const was = keptDraft(agentId, thread);
   const wordsChanged = was?.words !== draft?.words;
@@ -411,9 +441,7 @@ function keepDraftInternal(
     if (draft === undefined) unsentWords.delete(agentId);
     else unsentWords.set(agentId, draft);
 
-    if (wordsChanged) draftsChanged();
-
-    return;
+    return wordsChanged;
   }
 
   const replies = unsentReplies.get(agentId) ?? new Map<string, UnsentDraft>();
@@ -424,7 +452,7 @@ function keepDraftInternal(
   if (replies.size === 0) unsentReplies.delete(agentId);
   else unsentReplies.set(agentId, replies);
 
-  if (wordsChanged) draftsChanged();
+  return wordsChanged;
 }
 
 export function keptPictures(agentId: string, thread: string | undefined): readonly HeldPicture[] {
@@ -467,6 +495,8 @@ export function restoreKeptDraft(place: AgentDraftPlace, kept: KeptDraftWords): 
   const { agentId, thread } = place;
   const key = agentDraftKey(agentId, thread);
 
+  if (typedUntold !== undefined) draftsChanged();
+
   if (localAgentDraftsSnapshot.some((draft) => draft.placeKey === key)) return;
   const { text, choices, values, steps, press, revision, updatedAt } = kept;
   const picks = { choices, values, steps, press };
@@ -476,7 +506,7 @@ export function restoreKeptDraft(place: AgentDraftPlace, kept: KeptDraftWords): 
     holdPicks(agentId, thread, { picks, revision });
   }
 
-  if (text !== "") keepDraftInternal(agentId, thread, { words: text }, false);
+  if (text !== "") holdWords(agentId, thread, { words: text }, false);
   draftsChanged();
   tellBox(agentId, thread, text);
 }
@@ -501,7 +531,9 @@ export function restoreKeptPictures(
   );
 
   if (existing?.words === words) return;
-  keepDraftInternal(agentId, thread, { words }, false);
+
+  if (holdWords(agentId, thread, { words }, false)) draftsChanged();
+
   tellBox(agentId, thread, words);
 }
 

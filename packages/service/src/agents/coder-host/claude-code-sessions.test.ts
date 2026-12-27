@@ -22,8 +22,14 @@ import {
   claimAgentRunnerLease,
   releaseAgentRunnerLease,
 } from "@repo/database/models/agent-runner-lease";
-import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
-import { pausedAgentSandboxesUnused } from "@repo/database/models/agent-sandboxes";
+import {
+  forgetAgentRunnerRecord,
+  readAgentRunnerRecord,
+} from "@repo/database/models/agent-runner-record";
+import {
+  pausedAgentSandboxesUnused,
+  recordAgentSandboxBooting,
+} from "@repo/database/models/agent-sandboxes";
 import {
   adoptedSessionSandbox,
   sessionSandboxOf,
@@ -47,7 +53,7 @@ import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { recordHostVersion } from "@repo/database/models/host-store";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
-import { saveProviderKey } from "@repo/database/models/provider-key-store";
+import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
 import {
   claimRuntimeSession,
   recordedRuntimeSession,
@@ -4600,6 +4606,20 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       yield* sessions.deliverTurn(sessionId, agent.conversationId);
     });
 
+    const messagedRefused = Effect.gen(function* () {
+      const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+      assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+
+      yield* removeProviderKey(
+        yield* memberDb(userId),
+        agent.organizationId,
+        PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      );
+
+      return yield* sessions.deliverTurn(sessionId, agent.conversationId);
+    });
+
     const snapshotNow = (status: MemorySnapshotStatus) =>
       Effect.sync(() => {
         const taken = placed.memory.state.snapshots.at(-1);
@@ -4641,6 +4661,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     return {
       userId,
       agent,
+      sessionId,
       placed,
       sandboxes,
       swept,
@@ -4649,6 +4670,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       openedElsewhere,
       leftAtUnseal,
       messaged,
+      messagedRefused,
       snapshotNow,
       standing,
       alive,
@@ -4693,6 +4715,96 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* idledAndReleased(at.agent).pipe(Effect.provide(at.sandboxes));
         assert.deepEqual(at.standing(), ["gone", "gone"]);
         assert.ok(at.placed.goneSnapshots.has(saved));
+      }),
+  );
+
+  it.effect(
+    "a sandbox left marked as booting by a dead launch is paused, saved, deleted, and restored, and one whose launch is under way is neither paused nor saved",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        yield* at.openedElsewhere;
+        const name = at.placed.sandboxes[0]?.name;
+        assert.ok(name !== undefined);
+        const launchedAt = new Date(yield* Clock.currentTimeMillis);
+        yield* recordAgentSandboxBooting(at.agent.id, name, launchedAt);
+
+        yield* TestClock.adjust(Duration.minutes(30));
+        yield* at.swept;
+        const launching = at.standing();
+        yield* TestClock.adjust(Duration.minutes(31));
+        yield* at.swept;
+        const stale = at.standing();
+
+        yield* TestClock.adjust(Duration.hours(25));
+        const wokenAt = new Date(yield* Clock.currentTimeMillis);
+        yield* recordAgentSandboxBooting(at.agent.id, name, wokenAt);
+        yield* at.swept;
+        const packedWhileLaunching = at.tempRuns();
+
+        yield* recordAgentSandboxBooting(at.agent.id, name, launchedAt);
+        yield* at.swept;
+        yield* TestClock.adjust(Duration.minutes(7));
+        const saved = yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.READY);
+        yield* at.swept;
+        const onceSaved = at.standing();
+        yield* at.messaged;
+
+        assert.deepEqual(
+          {
+            launching,
+            stale,
+            packedWhileLaunching,
+            onceSaved,
+            restored: at.standing(),
+            from: at.placed.sandboxes.map((each) => each.sourceSnapshotId).at(-1),
+            tempRuns: at.tempRuns(),
+          },
+          {
+            launching: [SANDBOX_STATUS.RUNNING],
+            stale: [SANDBOX_STATUS.STOPPED],
+            packedWhileLaunching: [],
+            onceSaved: ["gone"],
+            restored: ["gone", SANDBOX_STATUS.RUNNING],
+            from: saved,
+            tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.UNPACKED],
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "a sandbox woken for a launch its model refuses is not left marked as booting, and is paused again",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+
+        const name = at.placed.sandboxes[0]?.name;
+        assert.ok(name !== undefined);
+        yield* forgetAgentRunnerRecord(at.agent.userId, at.sessionId, name);
+
+        const handed = yield* at.messagedRefused;
+
+        const [row] = yield* Database.use((db) =>
+          db
+            .select({ bootingSince: agentSandboxTable.bootingSince })
+            .from(agentSandboxTable)
+            .where(eq(agentSandboxTable.sandboxName, name)),
+        );
+
+        const woken = at.standing();
+        yield* TestClock.adjust(Duration.minutes(10));
+        yield* at.swept;
+
+        assert.deepEqual(
+          { handed, row, woken, after: at.standing() },
+          {
+            handed: TURN_HANDOVER.FAILED,
+            row: { bootingSince: null },
+            woken: [SANDBOX_STATUS.RUNNING],
+            after: [SANDBOX_STATUS.STOPPED],
+          },
+        );
       }),
   );
 
