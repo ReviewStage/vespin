@@ -429,7 +429,7 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
 
         const outsider = yield* memberAwayPhone;
 
-        const post = (key: string, to = userId) =>
+        const post = (key: string, to = userId, asked = true) =>
           pushThreadPost({
             item: {
               id: randomUUID(),
@@ -449,11 +449,21 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
                   createdAt: 1,
                   ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
                 },
+                ...(asked
+                  ? []
+                  : [
+                      {
+                        id: randomUUID(),
+                        author: INBOX_MESSAGE_AUTHOR.AGENT,
+                        text: "Still waiting.",
+                        createdAt: 2,
+                      },
+                    ]),
               ],
               postedAt: 1,
               updatedAt: 1,
             },
-            asked: true,
+            asked,
             taskId: randomUUID(),
             workspaceId,
           });
@@ -462,6 +472,7 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
         yield* post(reply.chatId);
         yield* post("deadbeef");
         yield* post(reply.chatId, outsider);
+        yield* post(reply.chatId, userId, false);
 
         yield* noticeManagerSaid(manager, {
           messageId: reply.chatId,
@@ -473,6 +484,7 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
         expect(sender.sent.map(({ payload }) => [payload.chatId, payload.threadRoot])).toEqual([
           [root.chatId, undefined],
           [reply.chatId, root.chatId],
+          [undefined, undefined],
           [undefined, undefined],
           [undefined, undefined],
           [reply.chatId, root.chatId],

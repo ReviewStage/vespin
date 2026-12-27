@@ -283,15 +283,17 @@ function readChatPlace(
   userId: string,
   agentId: string,
   chatId: string,
-): Effect.Effect<Option.Option<PushChatPlace>, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const said = yield* readManagerChatMessage(yield* memberDb(userId), agentId, chatId);
-
-    return Option.map(said, ({ threadRoot }) => ({
-      chatId,
-      ...(threadRoot === null ? undefined : { threadRoot }),
-    }));
-  });
+): Effect.Effect<Option.Option<PushChatPlace>, never, DatabaseServices> {
+  return Effect.flatMap(memberDb(userId), (db) => readManagerChatMessage(db, agentId, chatId)).pipe(
+    Effect.map(
+      Option.map(({ threadRoot }) => ({
+        chatId,
+        ...(threadRoot === null ? undefined : { threadRoot }),
+      })),
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => Option.none()),
+  );
 }
 
 function readSaidPlace(userId: string, agentId: string, chatId: string) {
@@ -571,7 +573,7 @@ function threadPostNotification(
       },
       kind,
       ...ids,
-      ...place,
+      ...(kind === PUSH_KIND.ASK ? place : undefined),
       ...actions,
     };
 
