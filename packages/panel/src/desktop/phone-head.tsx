@@ -13,6 +13,7 @@ import {
   type ToolbarPickUp,
   type ToolbarProps,
   type ToolbarTitleEdit,
+  type ToolbarTitleTrigger,
   Tooltip,
   useMenu,
 } from "@repo/ui";
@@ -66,6 +67,7 @@ export interface PhoneHeadSlots {
   titleStart?: React.ReactNode;
   titleEnd?: React.ReactNode;
   titleEdit?: ToolbarTitleEdit | undefined;
+  titleTrigger?: ToolbarTitleTrigger | undefined;
   titleReplayMasked?: boolean | undefined;
   pickUp?: ToolbarPickUp | undefined;
   tag?: React.ReactNode;
