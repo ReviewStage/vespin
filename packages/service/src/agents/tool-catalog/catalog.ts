@@ -131,7 +131,11 @@ import { LIST_OPEN_ASKS_TOOL, runListOpenAsks } from "../coder-host/open-asks-to
 import { OPEN_PULL_REQUEST_TOOL, openPullRequestToolOf } from "../coder-host/pull-request.js";
 import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
-import { runSendToUser, SEND_TO_USER_TOOL } from "../coder-host/send-to-user-tool.js";
+import {
+  RETIRED_SEND_KEYS,
+  runSendToUser,
+  SEND_TO_USER_TOOL,
+} from "../coder-host/send-to-user-tool.js";
 import { SHOW_MEDIA_TOOL, showMediaToolOf } from "../coder-host/show-media.js";
 import {
   CLAUDE_CODE_KEYS,
@@ -716,6 +720,7 @@ const CATALOG = [
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
     linkedKeys: SENT_TEXT,
+    refusedKeys: RETIRED_SEND_KEYS,
     gates: [TOOL_GATE.MANAGER],
   }),
   agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, { gates: [TOOL_GATE.MANAGER] }),

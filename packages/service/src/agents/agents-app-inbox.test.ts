@@ -1524,7 +1524,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const { lines } = yield* transcript();
         const answer = lines.find((line) => line?.includes("Thread answer on")) ?? "";
         const reply = lines.find((line) => line?.includes("Thread message on")) ?? "";
-        const noted = `(key ${key}; this ask stands on your chat message ${key}: reply with chat_send in thread_ts ${key}):`;
+        const noted = `(key ${key}; this ask stands on your chat message ${key}: reply with chat_send in thread ${key}):`;
 
         assert.ok(answer.includes(noted), answer);
         assert.ok(reply.includes(noted), reply);
