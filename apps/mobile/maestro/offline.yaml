@@ -106,7 +106,7 @@ tags: [smoke, navigation, agents, messages, manager-chat]
     visible: "Which pull request is it?"
     timeout: 10000
 - tapOn:
-    id: "composer-field"
+    id: "thread-composer-field"
 - inputText: "Hold the release for the audit log."
 - tapOn: "Send"
 - extendedWaitUntil:
