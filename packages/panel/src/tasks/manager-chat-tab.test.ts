@@ -487,6 +487,7 @@ test("reaching Earlier messages in a device's thread reads its older replies fro
   const pooled = vi.fn<FakeActPort[typeof ACT_KIND.POOL_THREAD_OLDER]>(() =>
     Promise.resolve({ more: false }),
   );
+
   const live = vi.fn(() => Promise.resolve({ landed: true }));
   Object.assign(fakeActPortCalls(), {
     [ACT_KIND.POOL_THREAD_OLDER]: pooled,

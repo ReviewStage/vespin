@@ -898,12 +898,14 @@ function ChatGap({ agentId, gap }: { agentId: string; gap: ManagerChatGap }): Re
 }
 
 function ThreadGap({
-  older,
+  pooled,
   ask,
 }: {
-  older: ThreadOlder<ThreadOlderAsk>;
+  pooled: ThreadOlder<ThreadOlderAsk> | undefined;
   ask: ThreadOlderAsk;
 }): ReactNode {
+  const live = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
+  const older: ThreadOlder<ThreadOlderAsk> = pooled ?? live;
   const standing = olderStanding(older, ask);
 
   return (
@@ -2350,7 +2352,10 @@ function ManagerThreadTabBody({
 
     if (row.kind === CHAT_ROW.GAP)
       return (
-        <ThreadGap older={threadOlder} ask={{ agentId: agent.id, root, before: row.gap.above }} />
+        <ThreadGap
+          pooled={fromDevice ? threadOlder : undefined}
+          ask={{ agentId: agent.id, root, before: row.gap.above }}
+        />
       );
 
     if (row.kind === CHAT_ROW.ANSWER) {
