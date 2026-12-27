@@ -17,6 +17,7 @@ import {
   ListSection,
   PUSH_ROW_GOES,
   PushRow,
+  ReadFailedSection,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -56,9 +57,16 @@ export default function IntegrationsScreen() {
       }),
   };
 
+  const yourSlack = yourSlackShown ? <YourSlackSection connected={connectedSlacks} /> : null;
+
   const body =
     statuses.answer === undefined ? (
-      statuses.readFailed ? (
+      statuses.readFailed && yourSlackShown ? (
+        <SettingsForm>
+          <ReadFailedSection words={INTEGRATIONS_PAGE_WORDS.READ_FAILED} onRetry={page.retry} />
+          {yourSlack}
+        </SettingsForm>
+      ) : statuses.readFailed ? (
         <EmptyState
           title={INTEGRATIONS_PAGE_WORDS.READ_FAILED}
           symbol={GLYPH.FAILED}
@@ -82,7 +90,7 @@ export default function IntegrationsScreen() {
       />
     ) : (
       <SettingsForm>
-        {yourSlackShown ? <YourSlackSection connected={connectedSlacks} /> : null}
+        {yourSlack}
         {found.map((group) => (
           <ListSection
             key={group.heading ?? ""}
