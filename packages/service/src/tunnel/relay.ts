@@ -202,6 +202,19 @@ export function relayTunnel(
       return yield* close(TUNNEL_CLOSE.NOT_RUNNING, CLOSE_WHY.NOT_RUNNING);
     }
 
+    const unanswered = (why: CloseWhy) =>
+      Effect.gen(function* () {
+        const after = yield* Effect.option(
+          deps.open(sessionId).pipe(Effect.withSpan(TUNNEL_SPAN.OPEN)),
+        );
+
+        const putAway = Option.isSome(after) && after.value.state !== SANDBOX_STATE.RUNNING;
+
+        return yield* putAway
+          ? close(TUNNEL_CLOSE.NOT_RUNNING, CLOSE_WHY.NOT_RUNNING)
+          : close(TUNNEL_CLOSE.UNAVAILABLE, why);
+      });
+
     const connected = yield* Effect.result(
       deps
         .connect(sessionId, sandbox.running, ask.bridge)
@@ -209,7 +222,7 @@ export function relayTunnel(
     );
 
     if (Result.isFailure(connected)) {
-      return yield* close(TUNNEL_CLOSE.UNAVAILABLE, CLOSE_WHY.CONNECT_FAILED);
+      return yield* unanswered(CLOSE_WHY.CONNECT_FAILED);
     }
 
     const bridge = connected.success;
@@ -227,7 +240,7 @@ export function relayTunnel(
     if (notReady !== undefined) {
       yield* bridge.close(NORMAL_CLOSE);
 
-      return yield* close(TUNNEL_CLOSE.UNAVAILABLE, notReady);
+      return yield* unanswered(notReady);
     }
 
     const end = yield* Effect.raceAll([deviceToBridge(device, bridge), Fiber.join(fromBridge)]);

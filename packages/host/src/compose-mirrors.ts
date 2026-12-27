@@ -410,6 +410,8 @@ export function composeMirrors(
     const counted = (agentId: string, mirror: Mirror, dropped: MirrorDropped) =>
       Effect.gen(function* () {
         if (agentListed(agentId) === undefined) return;
+
+        if (dropped.failure === MIRROR_FAILURE.NOT_RUNNING) return;
         const last = mirror.counted;
 
         if (last?.step === dropped.step && last.failure === dropped.failure) return;

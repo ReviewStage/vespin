@@ -3,6 +3,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { fixedBearer } from "@repo/features";
 import { PRODUCT_EVENT } from "@repo/features/analytics";
+import { MIRROR_STANDING } from "@repo/features/mirror-steps";
 import {
   MIRROR_FRAME,
   type MirrorFrame,
@@ -19,7 +20,16 @@ import { serveMirrorMatch } from "./mirror-match-worker.js";
 
 const SCRIPT_FAILS = () => "exit 1";
 
-const refusedMirror = (listed: boolean) =>
+const REFUSED = { refused: 404 };
+
+const closedWith = (close: number) => ({
+  socket: { arrivals: Stream.make({ close }), send: () => Effect.void },
+});
+
+const failedMirror = (
+  listed: boolean,
+  opening: typeof REFUSED | ReturnType<typeof closedWith> = REFUSED,
+) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -33,12 +43,12 @@ const refusedMirror = (listed: boolean) =>
       kernel: {
         hostedServiceBaseUrl: "https://app.test",
         emit: (_event, payload) => {
-          if (JSON.stringify(payload).includes("refused")) failed = true;
+          if (JSON.stringify(payload).includes(`"${MIRROR_STANDING.FAILED}"`)) failed = true;
         },
         runMode: { sendsNetwork: true },
       },
       account: { credential: fixedBearer("token-fixture") },
-      openSocket: () => Effect.succeed({ refused: 404 }),
+      openSocket: () => Effect.succeed(opening),
       platform: {
         folder,
         prefetchScript: SCRIPT_FAILS,
@@ -56,7 +66,7 @@ const refusedMirror = (listed: boolean) =>
       agentId,
       counted,
       mirrors,
-      refused: Effect.gen(function* () {
+      settled: Effect.gen(function* () {
         while (!failed) {
           yield* TestClock.adjust(Duration.minutes(1));
           yield* Effect.yieldNow;
@@ -69,9 +79,9 @@ const refusedMirror = (listed: boolean) =>
 
 it.effect("the check of leftover folders counts no mirror failure for a folder no agent owns", () =>
   Effect.gen(function* () {
-    const { counted, mirrors, refused } = yield* refusedMirror(false);
+    const { counted, mirrors, settled } = yield* failedMirror(false);
     yield* mirrors.lifetime;
-    yield* refused;
+    yield* settled;
 
     expect(counted).toEqual([]);
   }).pipe(Effect.provide(NodeServices.layer)),
@@ -79,12 +89,27 @@ it.effect("the check of leftover folders counts no mirror failure for a folder n
 
 it.effect("a listed agent's refused mirror is counted", () =>
   Effect.gen(function* () {
-    const { agentId, counted, mirrors, refused } = yield* refusedMirror(true);
+    const { agentId, counted, mirrors, settled } = yield* failedMirror(true);
     const ensure = mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE];
     yield* Effect.exit(ensure({ agentId }));
-    yield* refused;
+    yield* settled;
 
     expect(counted).toEqual([PRODUCT_EVENT.MIRROR_FAIL]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a mirror closed over a put-away sandbox is not counted, and one unanswered is", () =>
+  Effect.gen(function* () {
+    for (const [code, events] of [
+      [TUNNEL_CLOSE.NOT_RUNNING, []],
+      [TUNNEL_CLOSE.UNAVAILABLE, [PRODUCT_EVENT.MIRROR_FAIL]],
+    ] as const) {
+      const { agentId, counted, mirrors, settled } = yield* failedMirror(true, closedWith(code));
+      yield* Effect.exit(mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId }));
+      yield* settled;
+
+      expect(counted).toEqual(events);
+    }
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
