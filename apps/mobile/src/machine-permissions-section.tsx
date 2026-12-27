@@ -20,7 +20,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { useHostActs } from "./host/host-provider.js";
 import { SETTINGS_ROUTE } from "./settings-button.js";
-import { useLatestWrites } from "./use-write.js";
+import { refusalOf, useLatestWrites, useWrite } from "./use-write.js";
 import type { YourMachine } from "./your-machines.js";
 
 const ROW = {
@@ -28,6 +28,10 @@ const ROW = {
   COMMANDS: "commands",
   COMPUTER_USE: "computer-use",
 } as const;
+
+type Row = (typeof ROW)[keyof typeof ROW];
+
+const NO_ROUNDS: ReadonlyMap<Row, number> = new Map();
 
 const MODE_PICKS = MACHINE_COMMAND_MODE_OPTIONS.map(({ value, label }) => ({ id: value, label }));
 
@@ -38,28 +42,33 @@ function modeOf(id: string): MachineCommandMode | undefined {
 export function MachinePermissionsSection({ machine }: { readonly machine: YourMachine }) {
   const router = useRouter();
   const acts = useHostActs();
+  const write = useWrite();
   const writes = useLatestWrites<string>(rejectionWords);
-  const [round, setRound] = useState(0);
+  const [rounds, setRounds] = useState<ReadonlyMap<Row, number>>(NO_ROUNDS);
   const { id, runsAgents, permissions } = machine;
 
   if (runsAgents === undefined && permissions === undefined) return null;
 
   const refusal = writes.said.join(" ") || undefined;
 
-  const change = (row: string, asked: Omit<MachineChangeParams, "id">) =>
+  const change = (row: Row, asked: Omit<MachineChangeParams, "id">) =>
     void writes
       .run(row, undefined, () =>
-        acts[ACT_KIND.MACHINES_CHANGE]({ id, ...asked }).then(machineChangeRefused),
+        refusalOf(
+          write,
+          () => acts[ACT_KIND.MACHINES_CHANGE]({ id, ...asked }),
+          machineChangeRefused,
+        ),
       )
       .then((landed) => {
-        if (!landed) setRound((last) => last + 1);
+        if (!landed) setRounds((was) => new Map(was).set(row, (was.get(row) ?? 0) + 1));
       });
 
   return (
     <ListSection footer={refusal} footerTone={footerToneOf(refusal)}>
       {runsAgents === undefined ? null : (
         <ToggleRow
-          key={`${ROW.RUNS_AGENTS}-${round}`}
+          key={`${ROW.RUNS_AGENTS}-${rounds.get(ROW.RUNS_AGENTS) ?? 0}`}
           label={MACHINE_SETTINGS_WORDS.RUNS_AGENTS_SWITCH}
           on={runsAgents}
           onChange={(on) => change(ROW.RUNS_AGENTS, { runsAgents: on })}
@@ -68,7 +77,7 @@ export function MachinePermissionsSection({ machine }: { readonly machine: YourM
       )}
       {permissions === undefined ? null : (
         <MenuPickRow
-          key={`${ROW.COMMANDS}-${round}`}
+          key={`${ROW.COMMANDS}-${rounds.get(ROW.COMMANDS) ?? 0}`}
           label={MACHINE_SETTINGS_WORDS.COMMANDS}
           options={MODE_PICKS}
           picked={permissions.commandMode}
@@ -81,7 +90,7 @@ export function MachinePermissionsSection({ machine }: { readonly machine: YourM
       )}
       {permissions?.computerUse === undefined ? null : (
         <ToggleRow
-          key={`${ROW.COMPUTER_USE}-${round}`}
+          key={`${ROW.COMPUTER_USE}-${rounds.get(ROW.COMPUTER_USE) ?? 0}`}
           label={MACHINE_SETTINGS_WORDS.APPS}
           on={permissions.computerUse}
           onChange={(on) => change(ROW.COMPUTER_USE, { computerUse: on })}
