@@ -260,6 +260,7 @@
     "./cli-release": "./src/cli-release.js",
     "./machine-command-live": "./src/machine-command-live.js",
     "./machine-live": "./src/machine-live.js",
+    "./machine-permissions": "./src/machine-permissions.js",
     "./machine-ask-live": "./src/machine-ask-live.js",
     "./machine-ask-wire": "./src/machine-ask-wire.js",
     "./linear-install-wire": "./src/linear-install-wire.js",

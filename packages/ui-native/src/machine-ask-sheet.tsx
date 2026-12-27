@@ -21,13 +21,13 @@ import {
   presentationBackground,
   presentationDetents,
   presentationDragIndicator,
-  resizable,
   scrollDismissesKeyboard,
   textFieldStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { MACHINE_ASK_DECISION, type MachineAskDecision } from "@repo/features/machine-ask-wire";
 import { timeLeftText } from "@repo/features/time-format";
 import { type ReactNode, useState } from "react";
+import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -138,23 +138,7 @@ function AskApp({ app }: { readonly app: MachineAskSheetApp }) {
 
   return (
     <HStack spacing={SPACE_OFF_GRID.S2_5}>
-      {app.icon === undefined ? (
-        <Image
-          {...glyphImage(GLYPH.APP)}
-          size={MARK_SIZE.APP_ICON}
-          color={colors.TEXT_MUTED}
-          modifiers={[accessibilityHidden()]}
-        />
-      ) : (
-        <Image
-          uiImage={app.icon}
-          modifiers={[
-            resizable(),
-            frame({ width: MARK_SIZE.APP_ICON, height: MARK_SIZE.APP_ICON }),
-            accessibilityHidden(),
-          ]}
-        />
-      )}
+      <AppIconMark icon={app.icon} size={MARK_SIZE.APP_ICON} />
       <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
         <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(colors.TEXT)]}>
           {app.name}

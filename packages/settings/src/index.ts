@@ -83,7 +83,7 @@ export {
 
 export { isKeepAwake, KEEP_AWAKE, KEEP_AWAKE_DEFAULT, type KeepAwake } from "./keep-awake.js";
 
-export { MACHINE_COMMAND_MODE_LABEL } from "./machine-commands.js";
+export { MACHINE_COMMAND_MODE_LABEL, MACHINE_COMMAND_MODE_OPTIONS } from "./machine-commands.js";
 
 export {
   isNewAgentServersOffJson,

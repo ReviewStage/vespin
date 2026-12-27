@@ -665,7 +665,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     const machine = machineOfId(id);
 
     return machine === undefined ? null : (
-      <MachineAgentRows machine={machine} apps={machineSettings.appsOf(machine.id)} />
+      <MachineAgentRows machine={machine} looks={machineSettings.looksOf(machine.id)} />
     );
   };
 

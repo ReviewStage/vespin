@@ -2,6 +2,7 @@ import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import {
   AGENT_CALL_FAILURE,
   INBOX_SCOPE_KIND,
+  type MachineChangeParams,
   type ManagerChatSending,
   type SendingMessage,
 } from "@repo/features/agent-view";
@@ -71,8 +72,8 @@ import {
   agentChangeOf,
   agentDefaultAppState,
   automationSwitchOf,
+  changedMachinesAppState,
   chosenTasksView,
-  defaultMachineAppState,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
@@ -317,7 +318,7 @@ const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
 
-const DEFAULT_MACHINE = new WeakMap<object, string>();
+const MACHINE_CHANGES = new WeakMap<object, readonly MachineChangeParams[]>();
 
 const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
 
@@ -1083,10 +1084,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     landedRows,
   );
 
-  const defaultMachine = DEFAULT_MACHINE.get(state);
+  const machineChanges = MACHINE_CHANGES.get(state);
 
   const machined =
-    defaultMachine === undefined ? switched : defaultMachineAppState(switched, defaultMachine);
+    machineChanges === undefined ? switched : changedMachinesAppState(switched, machineChanges);
 
   const reminded = MACHINE_ASKED.has(state)
     ? machineAskAppState(machined, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
@@ -1632,9 +1633,9 @@ function keepInboxReadMark(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
-function keepDefaultMachine(state: FixtureState, act: PortActCall): void {
-  if (act.kind !== ACT_KIND.MACHINES_CHANGE || act.payload.makeDefault !== true) return;
-  DEFAULT_MACHINE.set(state, act.payload.id);
+function keepMachineChange(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.MACHINES_CHANGE) return;
+  MACHINE_CHANGES.set(state, [...(MACHINE_CHANGES.get(state) ?? []), act.payload]);
   stageFixture(state);
 }
 
@@ -1980,7 +1981,7 @@ export function fixtureActs(
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);
-        keepDefaultMachine(state, act);
+        keepMachineChange(state, act);
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);

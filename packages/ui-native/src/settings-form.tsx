@@ -51,6 +51,7 @@ import { Array as Arr } from "effect";
 import { type ReactElement, type ReactNode, useContext } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
+import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
@@ -86,7 +87,7 @@ import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
 import { useReadingColumn } from "./reading-width.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
-import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
+import { CHOICE_MARK, type ChoiceMark, type MenuPhotoFile, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
 import { useSheetFit } from "./sheet-fit.js";
 import { Text } from "./text.js";
@@ -1465,6 +1466,7 @@ export interface ConnectionLine {
 type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
+  readonly app?: { readonly icon: MenuPhotoFile | undefined } | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly act?:
     | {
@@ -1562,6 +1564,7 @@ export function ConnectionBody({
 export function ConnectionRow({
   name,
   mark,
+  app,
   lines,
   act,
   menu = [],
@@ -1570,6 +1573,7 @@ export function ConnectionRow({
   goes = PUSH_ROW_GOES.PAGE,
 }: ConnectionRowProps) {
   const colors = useColors();
+  const appSize = useScaledSize(CONNECTION_MARK_SIZE);
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1580,7 +1584,13 @@ export function ConnectionRow({
 
   const drawn = (
     <ConnectionBody
-      lead={mark === undefined ? null : <ConnectionMark mark={mark} />}
+      lead={
+        app !== undefined ? (
+          <AppIconMark icon={app.icon} size={appSize} />
+        ) : mark === undefined ? null : (
+          <ConnectionMark mark={mark} />
+        )
+      }
       name={name}
       lines={lines}
       end={
