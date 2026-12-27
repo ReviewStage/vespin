@@ -9,20 +9,25 @@ import {
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { organization as organizationTable } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
-import { conversations } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
+import { task } from "@repo/database/schemas/task";
 import {
   createTask,
   DEVICE_LAYOUT,
   joinManager,
   openAgentOnOwnTask,
+  openChiefOfStaff,
   openMigratedPglite,
   openPrivateManager,
+  openPrivateTask,
+  openRunningTurn,
   openTaskAgent,
   sqlClientOverPglite,
 } from "@repo/database/testing";
@@ -34,10 +39,10 @@ import {
 } from "@repo/features/automation-wire";
 import { DEVICE_AGENT_LINE_KIND, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { SANDBOX_PROVIDER, type WireRecord } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
@@ -356,6 +361,117 @@ it.effect(
           [
             "ada left, so grace now owns this Manager, and it runs on their subscriptions and API keys.",
           ],
+        );
+      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
+    }),
+);
+
+it.effect(
+  "deleting an account leaves its agents, transcripts, and automations to the shared workspace without an owner, stopped and with their sandboxes released, and takes what was its alone",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
+        Effect.promise(() => opened.close()),
+      );
+
+      yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const route = yield* openAuthRoute(client);
+        const ada = yield* route.signUp("ada");
+        const grace = yield* route.signUp("grace");
+        const { shared } = yield* openWorkspaces(route, ada.id, grace.id);
+
+        const conversationOf = (agentId: string) =>
+          Effect.map(
+            db
+              .select({ id: agentTable.conversationId })
+              .from(agentTable)
+              .where(eq(agentTable.id, agentId)),
+            ([row]) => {
+              assert.ok(row);
+
+              return row.id;
+            },
+          );
+
+        const agentId = yield* openAgentOnOwnTask(ada.id, shared);
+        const conversationId = yield* conversationOf(agentId);
+        yield* openRunningTurn({ userId: ada.id, conversationId }, [{ member: ada.id }]);
+        yield* db
+          .update(conversations)
+          .set({ runtimeSessionId: "session-of-ada" })
+          .where(eq(conversations.id, conversationId));
+        yield* db.insert(agentSessionSandboxTable).values({
+          sessionId: "session-of-ada",
+          agentId,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "sandbox-of-ada",
+          recordedAt: new Date("2099-01-01T00:00:00.000Z"),
+        });
+
+        const chief = yield* openChiefOfStaff(ada.id, shared);
+        const alone = yield* openPrivateManager(ada.id, shared);
+        const secret = yield* openPrivateTask(ada.id, shared, alone.id, "Private work");
+        const secretAgent = yield* openTaskAgent(ada.id, shared, secret.id);
+
+        const personal = [
+          chief.conversationId,
+          alone.conversationId,
+          yield* conversationOf(secretAgent),
+        ];
+
+        const deleted = yield* route.post("delete-user", {}, ada.cookie);
+        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+
+        assert.deepEqual(
+          yield* db
+            .select({ agent: agentTable.userId, conversation: conversations.userId })
+            .from(agentTable)
+            .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+            .where(eq(agentTable.id, agentId)),
+          [{ agent: null, conversation: null }],
+        );
+        assert.deepEqual(
+          yield* db
+            .select({ owner: messages.userId, sender: messages.senderUserId })
+            .from(messages)
+            .where(eq(messages.conversationId, conversationId)),
+          [{ owner: null, sender: null }],
+        );
+        assert.deepEqual(
+          yield* db
+            .select({ owner: turns.userId, status: turns.status })
+            .from(turns)
+            .where(eq(turns.conversationId, conversationId)),
+          [{ owner: null, status: TURN_STATUS.FAILED }],
+        );
+        assert.deepEqual(
+          yield* db
+            .select({ owner: automation.userId, enabled: automation.enabled })
+            .from(automation)
+            .where(eq(automation.organizationId, shared)),
+          [{ owner: null, enabled: false }],
+        );
+        assert.deepEqual(
+          (yield* dueSandboxReleaseTombstones(
+            { namespace: "", providers: [SANDBOX_PROVIDER.VERCEL] },
+            new Date(),
+            10,
+          )).map(({ instanceId }) => instanceId),
+          ["sandbox-of-ada"],
+        );
+
+        assert.deepEqual(
+          yield* db
+            .select({ id: conversations.id })
+            .from(conversations)
+            .where(inArray(conversations.id, personal)),
+          [],
+        );
+        assert.deepEqual(
+          yield* db.select({ id: task.id }).from(task).where(eq(task.id, secret.id)),
+          [],
         );
       }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
     }),
