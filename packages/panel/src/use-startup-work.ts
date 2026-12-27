@@ -10,6 +10,7 @@ import {
   prefetchManagerSettings,
   releasePullRequestTabPrefetch,
 } from "./desktop/pages-on-demand.js";
+import { useFlagClientWanted } from "./feature-flags.js";
 import { usePrefetchMarkdownHtmlParser } from "./markdown-html-parser.js";
 import type { SessionReplayWord } from "./session-replay.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "./use-when-idle.js";
@@ -41,10 +42,17 @@ export function useSessionReplay(
 
     if (started.current) tell(latest.current);
   }, [run, sessionReplay, usageData, workspaceId, tell]);
-  useWhenIdle(() => {
+
+  const start = useCallback(() => {
     started.current = true;
     tell(latest.current);
-  }, IDLE_TIMEOUT_MS.SESSION_REPLAY);
+  }, [tell]);
+
+  const flagsWanted = useFlagClientWanted();
+  useEffect(() => {
+    if (flagsWanted) start();
+  }, [flagsWanted, start]);
+  useWhenIdle(start, IDLE_TIMEOUT_MS.SESSION_REPLAY);
 }
 
 function sameWord(before: SessionReplayWord | undefined, after: SessionReplayWord): boolean {
