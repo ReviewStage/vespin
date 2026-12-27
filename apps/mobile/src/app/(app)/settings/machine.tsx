@@ -70,7 +70,7 @@ function MachinePage({
   const [asking, setAsking] = useState(false);
   const { listed, settled } = useYourMachines(accountId);
   const machine = listed?.find((each) => each.id === machineId);
-  useBackWhenGone(settled && machine === undefined);
+  const leave = useBackWhenGone(settled && machine === undefined);
 
   if (machine === undefined) return <Stack.Screen options={{ title: NO_BAR_TITLE }} />;
 
@@ -78,6 +78,7 @@ function MachinePage({
 
   const remove = () => {
     const { id } = machine;
+    leave();
 
     void write(
       () =>

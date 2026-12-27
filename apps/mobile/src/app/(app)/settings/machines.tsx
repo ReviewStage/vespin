@@ -67,7 +67,7 @@ function DefaultMachineSection({
   const listed = machines.map(listedMachineOf);
 
   const pick = (id: string) => {
-    if (id === (asked ?? chosen.id)) return;
+    if (id === chosen.id) return;
     setAsked(id);
     void write(() => acts[ACT_KIND.MACHINES_CHANGE]({ id, makeDefault: true }), {
       refused: (answer) =>
@@ -75,7 +75,7 @@ function DefaultMachineSection({
       retry: true,
       went: BUZZ.SELECTION,
       subject: { kind: WRITE_SUBJECT.DEFAULT_MACHINE, id: accountId },
-    }).then(() => setAsked((now) => (now === id ? undefined : now)));
+    }).then(() => setAsked(undefined));
   };
 
   return (
@@ -89,6 +89,7 @@ function DefaultMachineSection({
         }))}
         picked={asked ?? chosen.id}
         onPick={pick}
+        disabled={asked !== undefined}
       />
     </ListSection>
   );

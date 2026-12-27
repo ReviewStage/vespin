@@ -88,7 +88,9 @@ export function useYourMachines(accountId: string): YourMachines {
 
   return {
     listed,
-    settled: hosts !== undefined && machinesRead.standing !== HELD_STANDING.NEVER,
+    settled:
+      hostsRead.standing === HELD_STANDING.NEVER_FAILED ||
+      (hosts !== undefined && machinesRead.standing !== HELD_STANDING.NEVER),
     hostsStanding: hostsRead.standing,
     machinesStanding: machinesRead.standing,
     runsCommands,
