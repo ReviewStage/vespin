@@ -15,6 +15,7 @@ import { CopyRow, ListSection, SCREEN_GROUND, Screen, SettingsForm } from "@repo
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
+import { appTitle } from "../../../app-title.js";
 import { copyWords } from "../../../copy-words.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
@@ -93,7 +94,7 @@ function McpConnectPage({
 
   return (
     <>
-      <Stack.Screen options={{ title: CONNECT_APP_NAME[agent] }} />
+      <Stack.Screen options={appTitle(CONNECT_APP_NAME[agent], agent)} />
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           <ListSection footer={next}>

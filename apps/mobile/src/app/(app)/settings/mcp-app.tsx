@@ -8,6 +8,7 @@ import {
   mcpClientRevokeRefused,
 } from "@repo/features/mcp-clients-words";
 import { agoText, provenanceText } from "@repo/features/time-format";
+import { CONNECT_AGENT, connectAgentOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
 import {
@@ -23,6 +24,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
+import { appTitle } from "../../../app-title.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
@@ -103,7 +105,7 @@ function McpAppPage({
 
   return (
     <>
-      <Stack.Screen options={{ title: name }} />
+      <Stack.Screen options={appTitle(name, connectAgentOf(client.name) ?? CONNECT_AGENT.OTHER)} />
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           <ListSection>

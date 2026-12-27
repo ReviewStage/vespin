@@ -9,11 +9,12 @@ import {
 } from "@repo/features/mcp-clients-words";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { loadingWords } from "@repo/features/words";
-import { CONNECT_AGENT, CONNECT_APP_NAME } from "@repo/features/write-via";
+import { CONNECT_AGENT, CONNECT_APP_NAME, connectAgentOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
 import {
   ActionRow,
+  CHOICE_MARK,
   ConfirmAsk,
   ConnectionRow,
   CopyRow,
@@ -184,12 +185,14 @@ function McpPage({ accountId }: { readonly accountId: string }) {
             <ConnectionRow
               key={client.clientId}
               name={mcpClientName(client)}
+              app={connectAgentOf(client.name) ?? CONNECT_AGENT.OTHER}
               lines={[{ text: MCP_CLIENTS_WORDS.DISCONNECTED }]}
             />
           ) : (
             <ConnectionRow
               key={client.clientId}
               name={mcpClientName(client)}
+              app={connectAgentOf(client.name) ?? CONNECT_AGENT.OTHER}
               lines={[]}
               onOpen={() =>
                 router.push({
@@ -211,6 +214,7 @@ function McpPage({ accountId }: { readonly accountId: string }) {
           symbol={GLYPH.ADD}
           acts={Object.values(CONNECT_AGENT).map((agent) => ({
             label: CONNECT_APP_NAME[agent],
+            mark: { kind: CHOICE_MARK.APP, agent },
             onPress: () => router.push({ pathname: SETTINGS_ROUTE.MCP_CONNECT, params: { agent } }),
           }))}
         />

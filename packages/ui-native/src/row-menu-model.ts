@@ -14,6 +14,7 @@ import {
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
 import { TASK_STATUS, type TaskPriority, type TaskStatus } from "@repo/features/task-wire";
+import type { ConnectAgent } from "@repo/features/write-via";
 import {
   GLYPH,
   type Glyph,
@@ -41,6 +42,7 @@ import {
 } from "./status-mark-model.js";
 import { MARK_SIZE } from "./tokens/space.js";
 import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
+import { APP_MARK, VIA_MARK } from "./via-mark-model.js";
 
 export const ROW_ACTION_TONE = {
   NEUTRAL: "neutral",
@@ -84,6 +86,7 @@ export const CHOICE_MARK = {
   INTEGRATION: "integration",
   MANAGER: "manager",
   HARNESS: "harness",
+  APP: "app",
   REPOSITORY: "repository",
   SECTION_GLYPH: "section-glyph",
 } as const;
@@ -100,6 +103,7 @@ export type ChoiceMark =
       readonly face: ManagerFace;
     }
   | { readonly kind: typeof CHOICE_MARK.HARNESS; readonly provider: ModelProvider }
+  | { readonly kind: typeof CHOICE_MARK.APP; readonly agent: ConnectAgent }
   | {
       readonly kind: typeof CHOICE_MARK.REPOSITORY;
       readonly repository: string;
@@ -218,6 +222,14 @@ export function markLook(mark: ChoiceMark): ChoiceLook {
       return { kind: MENU_ICON.MARK, asset: INTEGRATION_MARK_ASSET[mark.provider], sized: false };
     case CHOICE_MARK.HARNESS:
       return { kind: MENU_ICON.MARK, asset: HARNESS_MARK_ASSET[mark.provider], sized: true };
+    case CHOICE_MARK.APP: {
+      const app = APP_MARK[mark.agent];
+
+      return app.kind === VIA_MARK.ASSET
+        ? { kind: MENU_ICON.MARK, asset: app.asset, sized: true }
+        : { kind: MENU_ICON.GLYPH, glyph: app.glyph };
+    }
+
     case CHOICE_MARK.REPOSITORY:
       return mark.picture === undefined
         ? { kind: MENU_ICON.GLYPH, glyph: GLYPH.REPOSITORY }

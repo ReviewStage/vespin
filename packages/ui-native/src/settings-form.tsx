@@ -46,6 +46,7 @@ import {
 } from "@repo/features/automation-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import type { ConnectAgent } from "@repo/features/write-via";
 import { Array as Arr } from "effect";
 import { type ReactElement, type ReactNode, useContext } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
@@ -61,6 +62,7 @@ import { keepsPlace, replayPrivate, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
+  choiceContent,
   LongPressMenu,
   RailWell,
   ROW_ACTION_TONE,
@@ -72,6 +74,7 @@ import {
 } from "./list-row.js";
 import {
   Avatar,
+  ConnectAppMark,
   FailedMark,
   HarnessMark,
   MANAGER_FACE_SEAT,
@@ -887,6 +890,8 @@ function LeadMark({ lead }: { readonly lead: ChoiceMark }) {
   switch (lead.kind) {
     case CHOICE_MARK.REPOSITORY:
       return <RepositoryPicture repository={lead.repository} size={size} />;
+    case CHOICE_MARK.APP:
+      return <ConnectAppMark agent={lead.agent} size={size} />;
     case CHOICE_MARK.HARNESS:
       return <HarnessMark provider={lead.provider} size={size} />;
     default:
@@ -1077,6 +1082,7 @@ export function PersonPickRows({ options, onPick }: PersonPickRowsProps) {
 
 export interface MenuRowAct {
   readonly label: string;
+  readonly mark?: ChoiceMark | undefined;
   readonly symbol?: Glyph | undefined;
   readonly destructive?: boolean | undefined;
   readonly onPress: () => void;
@@ -1210,10 +1216,14 @@ export function FollowerRow({ name, id, picture, role, machines, heard }: Follow
 }
 
 function RowActs({ acts }: { readonly acts: readonly MenuRowAct[] }) {
+  const colors = useColors();
+
   return acts.map((act) => (
     <SwiftUIButton
       key={act.label}
-      {...actContent(act.label, act.symbol)}
+      {...(act.mark === undefined
+        ? actContent(act.label, act.symbol)
+        : choiceContent({ label: act.label, mark: act.mark }, colors))}
       role={act.destructive === true ? "destructive" : "default"}
       onPress={act.onPress}
     />
@@ -1478,6 +1488,7 @@ export interface ConnectionLine {
 type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
+  readonly app?: ConnectAgent | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly act?:
     | {
@@ -1574,6 +1585,7 @@ export function ConnectionBody({
 export function ConnectionRow({
   name,
   mark,
+  app,
   lines,
   act,
   menu = [],
@@ -1582,10 +1594,19 @@ export function ConnectionRow({
 }: ConnectionRowProps) {
   const colors = useColors();
   const said = lines.map((line) => line.text).join(", ");
+  const appSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   const drawn = (
     <ConnectionBody
-      lead={mark === undefined ? null : <ConnectionMark mark={mark} />}
+      lead={
+        app !== undefined ? (
+          <RowLead>
+            <ConnectAppMark agent={app} size={appSize} />
+          </RowLead>
+        ) : mark === undefined ? null : (
+          <ConnectionMark mark={mark} />
+        )
+      }
       name={name}
       lines={lines}
       end={
