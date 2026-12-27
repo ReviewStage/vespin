@@ -740,11 +740,11 @@ function pageButton(label: string): HTMLElement {
   return button;
 }
 
-async function drawPhoneTasks(): Promise<void> {
+async function drawPhoneTasks(listed: ListedTasksView = GROUPED_TASKS): Promise<void> {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 390, 844),
   );
-  await drawSidebar(GROUPED_TASKS, TASK_PLACE);
+  await drawSidebar(listed, TASK_PLACE);
   await vi.waitFor(() => pageButton("Search tasks"));
 }
 
@@ -758,6 +758,20 @@ test("a phone's task list stands in Unread, Pinned, Following and My tasks, each
     ["My tasks", ["Loose end", "Try a sketch"]],
     ["Ideas", ["Try a sketch"]],
   ]);
+});
+
+test("a phone's task list with no tasks still draws its unread and pinned Managers", async () => {
+  await drawPhoneTasks({
+    ...LISTED,
+    taskAgents: [{ ...RELEASE, markedUnread: true }, SUPPORT],
+    taskAgentPins: [{ agentId: SUPPORT.id, taskId: null, pinnedAt: 1 }],
+  });
+
+  const section = (label: string) =>
+    tasksPage().querySelector(`section[aria-label="${label}"]`)?.textContent;
+
+  expect(section("Unread")).toContain(RELEASE.title);
+  expect(section("Pinned")).toContain(SUPPORT.title);
 });
 
 test("a phone's task list searches every task from its bar, and closing the search brings the sections back", async () => {
@@ -781,7 +795,9 @@ test("a phone's task list searches every task from its bar, and closing the sear
   expect(tasksPage().textContent).not.toContain("Loose end");
 
   await type("nowhere");
-  expect(tasksPage().textContent).toContain("No results for");
+  expect(tasksPage().querySelector(".ph-mask .ui-empty-state")?.textContent).toContain(
+    "No results for",
+  );
 
   await click(pageButton("Close search"));
   expect(Object.keys(taskSections())).toContain("My tasks");

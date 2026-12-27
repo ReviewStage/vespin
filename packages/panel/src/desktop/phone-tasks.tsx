@@ -668,9 +668,11 @@ function FoundTasks({
 
   if (rows.length === 0) {
     return (
-      <EmptyState icon={<GLYPH.SEARCH />} title={noResultsForWords(search)}>
-        {NO_RESULTS_HINT}
-      </EmptyState>
+      <ReplayPrivate>
+        <EmptyState icon={<GLYPH.SEARCH />} title={noResultsForWords(search)}>
+          {NO_RESULTS_HINT}
+        </EmptyState>
+      </ReplayPrivate>
     );
   }
 
@@ -733,6 +735,8 @@ export function PhoneTasksList({
     [listed, taskSections, workspaceId, tasks.me, tasksHead, view, managers, taskAgentPins],
   );
 
+  const nothing = listed.length === 0 && home.unread.length === 0 && home.pinned.length === 0;
+
   const sought = search ?? "";
   const tokens = useMemo(() => searchTokens(sought), [sought]);
   useServiceTaskSearch(sought, tasks.shown && tasks.listRead);
@@ -775,7 +779,7 @@ export function PhoneTasksList({
           </div>
         )
       }
-      state={collectionState(tasks, listed.length === 0)}
+      state={collectionState(tasks, nothing)}
       loadingLabel={loadingWords(TERM.TASK.many)}
       empty={<TasksEmpty icon={<EntityGlyph kind={ENTITY_KIND.BOARD} />} />}
       error={
