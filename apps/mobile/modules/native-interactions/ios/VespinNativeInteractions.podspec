@@ -12,11 +12,15 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
   s.dependency 'ExpoUI'
+  s.dependency 'React-RCTFabric'
   s.frameworks = 'GameController', 'AVKit'
 
-  s.source_files = '*.swift'
+  s.source_files = '*.{swift,mm}'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
-    'SWIFT_COMPILATION_MODE' => 'wholemodule'
+    'SWIFT_COMPILATION_MODE' => 'wholemodule',
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20'
   }
+
+  install_modules_dependencies(s)
 end
