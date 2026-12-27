@@ -1,12 +1,9 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BarItem, BarItems, MENU_KEEPS_CLEAR, SearchIcon } from "@repo/ui";
-import { raiseKeyboard } from "@repo/ui/command";
 import { GLYPH } from "@repo/ui/icons";
 import { InboxIcon, ListTodoIcon } from "lucide-react";
 import { useAdminView } from "../admin/admin-route.js";
 import { type AdminView, adminSection } from "../admin/routing.js";
-import { runAppCommand } from "../app-commands.js";
 import { useAutomationsPlace } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HOME_WORDS } from "../history-titles.js";
@@ -16,6 +13,7 @@ import { ROUTED_PLACE, type RoutedPlace, useWindowPlace } from "../places/routed
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { type AutomationsPlace, automationsTab } from "../tasks/automations-place.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { openPhoneSearch, SEARCH_WORDS } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
 
 export interface BarStanding {
@@ -123,16 +121,9 @@ export function MobileBar({
         <BarItem
           icon={<SearchIcon />}
           current={searching}
-          onPress={
-            searching
-              ? () => undefined
-              : go(() => {
-                  raiseKeyboard();
-                  runAppCommand(APP_COMMAND.COMMAND_PALETTE);
-                })
-          }
+          onPress={searching ? () => undefined : go(openPhoneSearch)}
         >
-          Search
+          {SEARCH_WORDS}
         </BarItem>
       </BarItems>
     </nav>

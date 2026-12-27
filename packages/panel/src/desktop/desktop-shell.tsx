@@ -116,7 +116,7 @@ import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
 import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
-import { PhoneAccount } from "./phone-account.js";
+import { PhoneWorkspace } from "./phone-account.js";
 import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
@@ -912,7 +912,7 @@ interface ShellPlacesInput {
   readonly watched: string | undefined;
   readonly mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
   readonly chipCards: React.ComponentProps<typeof ChipCards>["value"];
-  readonly phoneAccount: React.JSX.Element | null;
+  readonly phoneWorkspace: React.JSX.Element | null;
   readonly away: { readonly label: string; readonly onPress: () => void };
   readonly descriptionToggle: boolean;
   readonly taskDrawn: boolean;
@@ -1076,20 +1076,9 @@ export function DesktopShell({
     };
   }, [onShowAgent, onSelect, me, workspaces, typedNames, cardModels, taskRows]);
 
-  const { onSignOut } = settings;
-  const demo = useAppStateSlice(selectDemoRun) === true;
-
-  const phoneAccount = useMemo(
-    () =>
-      room === SHELL_ROOM.NARROW && tasks.signedIn ? (
-        <PhoneAccount
-          tasks={tasks}
-          account={account}
-          onSettings={demo ? undefined : () => onTabChange(APP_PANEL_TAB.SETTINGS)}
-          onSignOut={onSignOut}
-        />
-      ) : null,
-    [room, tasks, account, onTabChange, onSignOut, demo],
+  const phoneWorkspace = useMemo(
+    () => (room === SHELL_ROOM.NARROW && tasks.signedIn ? <PhoneWorkspace tasks={tasks} /> : null),
+    [room, tasks],
   );
 
   const detailsShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
@@ -1174,7 +1163,7 @@ export function DesktopShell({
     watched: lookedAt?.id,
     mentionedAgents,
     chipCards,
-    phoneAccount,
+    phoneWorkspace,
     away,
     descriptionToggle,
     taskDrawn,
@@ -1238,7 +1227,7 @@ export function ShellPlaces(): React.JSX.Element {
     setToggleRoom,
     focusHolder,
     inboxKept,
-    phoneAccount,
+    phoneWorkspace,
     watched,
   } = places;
 
@@ -1344,7 +1333,7 @@ export function ShellPlaces(): React.JSX.Element {
                 chipCards={chipCards}
                 mentionedAgents={mentionedAgents}
               >
-                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
+                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneWorkspace} />
               </KeptPage>
             ) : null}
           </main>
