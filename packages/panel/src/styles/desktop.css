@@ -1,10 +1,5 @@
 :root {
-  --ui-stage-top: calc(
-    var(--ui-viewport-top) +
-    env(safe-area-inset-top, 0px) +
-    var(--top-strip-height, 0px) +
-    var(--ios-app-bar-height, 0px)
-  );
+  --ui-stage-bars: calc(var(--top-strip-height, 0px) + var(--ios-app-bar-height, 0px));
   --secondary-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap) + 1px);
   --sidebar-plan-mark: var(--ui-space-24);
   --zoom: 1;

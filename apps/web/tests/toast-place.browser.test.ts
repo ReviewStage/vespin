@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vitest";
 
 const BAR_HEIGHT = 50;
+const STRIP_HEIGHT = 30;
 
 Object.assign(document.documentElement.dataset, { uiProfile: "web", uiDensity: "compact" });
 
@@ -12,6 +13,7 @@ async function stacked(room: "narrow" | "wide"): Promise<{ front: DOMRect; behin
   const page = document.documentElement;
   page.dataset.uiRoom = room;
   page.style.setProperty("--ui-toolbar-height", `${BAR_HEIGHT}px`);
+  page.style.setProperty("--top-strip-height", `${STRIP_HEIGHT}px`);
   const manager = createToastManager<object>();
   const root = createRoot(document.body.appendChild(document.createElement("div")));
 
@@ -19,6 +21,7 @@ async function stacked(room: "narrow" | "wide"): Promise<{ front: DOMRect; behin
     act(() => root.unmount());
     delete page.dataset.uiRoom;
     page.style.removeProperty("--ui-toolbar-height");
+    page.style.removeProperty("--top-strip-height");
   });
 
   act(() =>
@@ -59,7 +62,7 @@ async function stacked(room: "narrow" | "wide"): Promise<{ front: DOMRect; behin
 test("a phone's toasts stand under the top bar and stack down the page", async () => {
   const { front, behind } = await stacked("narrow");
 
-  expect(front.top).toBeGreaterThanOrEqual(BAR_HEIGHT);
+  expect(front.top).toBeGreaterThanOrEqual(STRIP_HEIGHT + BAR_HEIGHT);
   expect(front.bottom).toBeLessThan(window.innerHeight / 2);
   expect(behind.bottom).toBeGreaterThan(front.bottom);
 });
