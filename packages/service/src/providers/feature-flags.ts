@@ -1,16 +1,22 @@
 import type { FeatureFlag } from "@repo/features/feature-flags";
 import { waitUntil } from "@vercel/functions";
-import { Effect, Redacted } from "effect";
+import { Config, Effect, Redacted } from "effect";
 import { PostHog } from "posthog-node";
-import { HostedEnvironment } from "../environment.js";
+import { plain, secret } from "../environment.js";
 import { WORKSPACE_GROUP_TYPE } from "../events/events.js";
+import { POSTHOG_ENVIRONMENT } from "./posthog.js";
+
+const projectConfig = Config.all({
+  key: secret(POSTHOG_ENVIRONMENT.PROJECT_API_KEY),
+  host: plain(POSTHOG_ENVIRONMENT.HOST),
+});
 
 export const featureEnabled = Effect.fnUntraced(function* (
   flag: FeatureFlag,
   userId: string,
   workspaceId?: string,
 ) {
-  const { posthogProjectApiKey: key, posthogIngestHost: host } = yield* HostedEnvironment;
+  const { key, host } = yield* Effect.orDie(projectConfig);
 
   if (key === undefined) return false;
 

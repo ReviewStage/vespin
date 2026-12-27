@@ -7,8 +7,8 @@ import {
   sessionSandboxProviderOf,
 } from "@repo/database/models/agent-sandbox-placement";
 import { sessionAgentOf, sessionSandboxOf } from "@repo/database/models/agent-session-sandboxes";
-import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { readWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   SANDBOX_PLACEMENT,
   Sandbox,
@@ -18,9 +18,11 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { Effect, Option } from "effect";
+import { featureEnabled } from "../providers/feature-flags.js";
+
+const SERVICE_DISTINCT_ID = "vespin-service";
 
 const PLACEMENT = {
   UNREAD: "the agent's sandbox placement could not be read",
@@ -45,9 +47,10 @@ function cloudPlaceable(
     : undefined;
 }
 
-const experimentProvider = (registry: SandboxRegistryService, organizationId: string) =>
-  Effect.map(storeRead(workspaceExperimentOn(organizationId, EXPERIMENT.SANDBOX_INSTABOX)), (on) =>
-    on ? cloudPlaceable(registry, SANDBOX_PROVIDER.INSTABOX) : undefined,
+const flaggedProvider = (registry: SandboxRegistryService, organizationId: string) =>
+  Effect.map(
+    featureEnabled(FEATURE_FLAG.SANDBOX_INSTABOX, SERVICE_DISTINCT_ID, organizationId),
+    (on) => (on ? cloudPlaceable(registry, SANDBOX_PROVIDER.INSTABOX) : undefined),
   );
 
 const cloudDefault = (registry: SandboxRegistryService, organizationId: string) =>
@@ -56,7 +59,7 @@ const cloudDefault = (registry: SandboxRegistryService, organizationId: string) 
 
     return placeable === undefined
       ? Effect.map(
-          experimentProvider(registry, organizationId),
+          flaggedProvider(registry, organizationId),
           (trying) => trying ?? registry.deploymentDefault,
         )
       : Effect.succeed(placeable);
