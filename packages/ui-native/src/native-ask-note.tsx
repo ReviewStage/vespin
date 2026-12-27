@@ -25,7 +25,12 @@ export function NativeAskNote({ words }: { readonly words: string }) {
         size={glyphBox(GLYPH.FAILED, size)}
         tintColor={colors.ATTENTION}
       />
-      <NativeText style={[styles.words, { color: colors.TEXT_MUTED }]}>{words}</NativeText>
+      <NativeText
+        dynamicTypeRamp="subheadline"
+        style={[styles.words, { color: colors.TEXT_MUTED }]}
+      >
+        {words}
+      </NativeText>
     </View>
   );
 }

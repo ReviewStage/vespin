@@ -1,5 +1,5 @@
 import { SymbolView } from "expo-symbols";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet, Text, type TextProps } from "react-native";
 import { useBoldText, useSizeScale } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, type ButtonAccent } from "./button.js";
 import { type Glyph, glyphSymbol } from "./glyph.js";
@@ -62,6 +62,11 @@ const regular = StyleSheet.create({
   padded: { paddingHorizontal: SPACE.S3, paddingVertical: SPACE_OFF_GRID.S1_5 },
   label: { fontSize: TEXT_SIZE.BODY },
 });
+
+const SIZE_RAMP = {
+  [BUTTON_SIZE.SMALL]: "subheadline",
+  [BUTTON_SIZE.REGULAR]: undefined,
+} as const satisfies Record<NativeButtonSize, TextProps["dynamicTypeRamp"]>;
 
 const SIZE_STYLES = {
   [BUTTON_SIZE.SMALL]: small,
@@ -147,7 +152,7 @@ export function NativeButton({
         />
       )}
       <Text
-        dynamicTypeRamp={ramp}
+        dynamicTypeRamp={SIZE_RAMP[size] ?? ramp}
         style={[styles.label, sized.label, bold ? styles.boldLabel : undefined, { color: ink }]}
       >
         {label}

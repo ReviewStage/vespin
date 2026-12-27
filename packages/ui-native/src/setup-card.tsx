@@ -2,7 +2,7 @@ import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { SETUP_CARD_WORDS } from "@repo/features/setup-card-model";
 import { type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
-import { type HostInstance, Image, StyleSheet, View } from "react-native";
+import { type HostInstance, Image, StyleSheet, Text as SystemText, View } from "react-native";
 import { useAccessibilitySize, useBoldText, useScaledSize, useTextScale } from "./accessibility.js";
 import { ASK_ACTS_LAYOUT, askActsLayout, roomMoved } from "./ask-acts-fit-model.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
@@ -39,6 +39,7 @@ const styles = StyleSheet.create({
   room: { minWidth: SPACE.S2 },
   filling: { flexGrow: 1 },
   title: { fontSize: ROLE_SIZE.ROW_TITLE },
+  boldTitle: { fontWeight: "600" },
   line: { fontSize: ROLE_SIZE.ROW_LINE },
   presses: { flexDirection: "row", alignItems: "center", flexShrink: 0, gap: SPACE.S1 },
   wrapped: { flexWrap: "wrap", rowGap: SPACE.S2 },
@@ -187,6 +188,7 @@ function SetupBody({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
+  const bold = useBoldText();
   const shrinks = natural ? styles.natural : styles.wrapping;
 
   const presses =
@@ -206,14 +208,23 @@ function SetupBody({
     <View style={styles.body}>
       <SetupLead mark={mark} />
       <View ref={large ? end : undefined} style={[styles.words, shrinks]}>
-        <Text
+        <SystemText
+          dynamicTypeRamp="body"
           numberOfLines={large ? TITLE_LINES.ACCESSIBILITY : TITLE_LINES.STANDARD}
-          style={[styles.title, { color: settled ? colors.TEXT_MUTED : colors.TEXT }]}
+          style={[
+            styles.title,
+            bold ? styles.boldTitle : undefined,
+            { color: settled ? colors.TEXT_MUTED : colors.TEXT },
+          ]}
         >
           {title}
-        </Text>
+        </SystemText>
         {lines.map(({ text }) => (
-          <Text key={text} style={[styles.line, { color: colors.TEXT_MUTED }]}>
+          <Text
+            key={text}
+            dynamicTypeRamp="subheadline"
+            style={[styles.line, { color: colors.TEXT_MUTED }]}
+          >
             {text}
           </Text>
         ))}
