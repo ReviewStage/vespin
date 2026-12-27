@@ -88,11 +88,11 @@ import { DEVICE_LAUNCH_UNSTARTED } from "@repo/features/device-agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type FailureReason } from "@repo/features/failure-remedy";
 import { GOAL_REACH, planPayerOf } from "@repo/features/harness-spec";
-import { threadLineWords } from "@repo/features/inbox-wire";
 import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { messageFileChips } from "@repo/features/message-files";
+import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import type { MessageReactions } from "@repo/features/message-reactions";
 import {
   type CatalogModel,
@@ -143,9 +143,10 @@ import {
   agentMessageOf,
   carryOnLineOf,
   commentLineOf,
-  commentLineWords,
   githubLineOf,
   isWakeupLine,
+  mayForwardLine,
+  shownLineWords,
   slackLineOf,
   suggestedByOf,
   suggestionStartOf,
@@ -251,6 +252,7 @@ import {
 import {
   Message,
   MessageContent,
+  type MessageProps,
   MessageToolbar,
   RECEIVED_MESSAGE_CLASS,
 } from "../ai-elements/message.js";
@@ -378,6 +380,7 @@ import {
   MessagePlaceProvider,
   transcriptLineOf,
   useMessageAsked,
+  useMessagePlace,
   useMessageReveal,
 } from "./message-links.js";
 import { FallbackQuoteHolder } from "./message-preview-read.js";
@@ -544,6 +547,36 @@ function useLiveDoors(
   return useContext(LiveDoors) ?? doors;
 }
 
+function LineMessage({
+  message,
+  words,
+  forwardable,
+  forwards,
+  children,
+  ...drawn
+}: MessageProps & {
+  message: AgentTranscriptMessage;
+  words: string;
+  forwardable: boolean;
+  forwards?: LinkedMessageKey | undefined;
+}): ReactNode {
+  const place = useMessagePlace(message.id);
+  const actions = useMessageActions({ words, link: place, forwards });
+  const menu = forwardable && place !== undefined ? actions.contextMenu : undefined;
+
+  return (
+    <>
+      <Message
+        {...drawn}
+        {...withContextMenu<HTMLDivElement>(yieldingToInner(menu, opensAsLink), {})}
+      >
+        {children}
+      </Message>
+      {actions.menu}
+    </>
+  );
+}
+
 function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): ReactNode {
   const agentId = useContext(TranscriptAgent);
   const messageId = message.clientId ?? message.id;
@@ -562,7 +595,11 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
   const sender = lineSender(message.sentBy, undefined, undefined);
 
   return (
-    <Message
+    <LineMessage
+      message={message}
+      words={words}
+      forwardable
+      forwards={holder}
       from={MESSAGE_ROLE.ASSISTANT}
       className={RECEIVED_MESSAGE_CLASS}
       data-agent-message=""
@@ -603,7 +640,7 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
           />
         }
       />
-    </Message>
+    </LineMessage>
   );
 }
 
@@ -1772,6 +1809,7 @@ function AgentMessage({
   wakeupDelay?: number | undefined;
 }): ReactNode {
   const words = messageWords(message);
+  const forwardable = mayForwardLine(message);
   const forkOffered = useForkOffered();
   const sending = useLineSending(message.id);
   const marked = useLineMarked(message.id);
@@ -1844,16 +1882,7 @@ function AgentMessage({
 
     const suggested = suggestedByOf(message);
 
-    const shown =
-      comment !== undefined
-        ? commentLineWords(comment)
-        : slack !== undefined
-          ? slack.words
-          : suggested !== undefined
-            ? suggestionWords(words)
-            : thread === undefined
-              ? words
-              : threadLineWords(words, thread.event);
+    const shown = shownLineWords(message);
 
     if (drawnEditor !== undefined) {
       return (
@@ -1890,6 +1919,7 @@ function AgentMessage({
         words={shown}
         copyable={shown !== ""}
         messageId={message.id}
+        forwardable={forwardable}
         rewind={editsInPlace(message, shown) ? REWIND_ACTION.EDIT : undefined}
       />
     );
@@ -1905,7 +1935,10 @@ function AgentMessage({
     return (
       <SentMessage files={messageFileChips(message)} words={shown} sending={sending}>
         {(body) => (
-          <Message
+          <LineMessage
+            message={message}
+            words={shown}
+            forwardable={forwardable}
             from={received ? MESSAGE_ROLE.ASSISTANT : message.role}
             className={received ? RECEIVED_MESSAGE_CLASS : undefined}
             data-message-id={message.id}
@@ -1928,7 +1961,7 @@ function AgentMessage({
               time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
               actions={copy}
             />
-          </Message>
+          </LineMessage>
         )}
       </SentMessage>
     );
@@ -1970,6 +2003,7 @@ function AgentMessage({
               copyable={copyable}
               messageId={message.id}
               forkable={forkable}
+              forwardable={forwardable}
               rewind={REWIND_ACTION.REVERT}
             />
           ) : null
@@ -2001,8 +2035,11 @@ function AgentMessage({
     const opens = index === 0 && first;
 
     return (
-      <Message
+      <LineMessage
         key={index === 0 ? message.id : (stretch.rows[0]?.key ?? message.id)}
+        message={message}
+        words={words}
+        forwardable={forwardable && !moving}
         from={message.role}
         data-message-id={opens ? message.id : undefined}
       >
@@ -2012,7 +2049,7 @@ function AgentMessage({
         </MessageContent>
         {ends ? foot : null}
         {ends ? <ForkedToLine messageId={message.id} /> : null}
-      </Message>
+      </LineMessage>
     );
   });
 }

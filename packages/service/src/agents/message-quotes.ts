@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   type LinkedAgentLine,
@@ -6,8 +7,14 @@ import {
   readLinkedMessage,
 } from "@repo/database/models/message-previews";
 import { keepMessageQuotes, type MessageQuoteWrite } from "@repo/database/models/message-quotes";
+import { readMessageById } from "@repo/database/models/message-reads";
+import { coderOpenToWorkspace } from "@repo/database/models/workspace-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { AGENT_KIND, agentMessageWords } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type AgentTranscriptMessage,
+  agentMessageWords,
+} from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -20,12 +27,16 @@ import {
   QUOTE_PLACE,
 } from "@repo/features/message-preview-wire";
 import { agentName } from "@repo/features/model-label";
+import { transcriptLinePreview } from "@repo/features/transcript-line-preview";
+import { shownLineWords } from "@repo/features/transcript-lines";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { cutText, isUuid } from "@repo/wire";
+import { cutText, isUuid, type Viewer } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Array as Arr, DateTime, Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type AgentViewer, answerableAgents, viewerDb } from "./answer-reach.js";
+import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { transcriptMessagesOf } from "./coder-host/transcript.js";
 import { workspaceAgent } from "./workspace-agents.js";
 
 type QuoteHolderPlace =
@@ -85,6 +96,62 @@ export function agentLinePreviewOf(agent: Agent, line: LinkedAgentLine): Message
   };
 }
 
+interface TranscriptLineRead {
+  readonly preview: MessagePreview;
+  readonly words: string;
+}
+
+const readCoderLine = Effect.fnUntraced(function* (source: Agent, messageId: string) {
+  if (source.kind === AGENT_KIND.MANAGER || !isUuid(messageId))
+    return Option.none<TranscriptLineRead>();
+
+  const target = { userId: source.userId, conversationId: source.conversationId };
+
+  const read = yield* readMessageById(
+    target.userId,
+    target.conversationId,
+    CODER_TOOL_SET,
+    messageId,
+  );
+
+  const [record] = read.ok ? read.value : [];
+
+  if (record === undefined) return Option.none<TranscriptLineRead>();
+
+  // SAFETY: every part and metadata is the JSON its row stored, which the SDK's part types only name more narrowly.
+  const [line] = (yield* transcriptMessagesOf(target, [
+    record,
+  ])) as readonly AgentTranscriptMessage[];
+
+  if (line === undefined) return Option.none<TranscriptLineRead>();
+
+  return Option.map(
+    Option.fromUndefinedOr(
+      transcriptLinePreview(
+        agentName(source),
+        line,
+        (record.finishedAt ?? record.placedAt).getTime(),
+      ),
+    ),
+    (preview): TranscriptLineRead => ({ preview, words: shownLineWords(line) }),
+  );
+});
+
+export const readTranscriptLine = Effect.fnUntraced(function* (
+  userId: string,
+  source: Agent,
+  messageId: string,
+) {
+  const line = yield* readLinkedAgentLine(userId, { agentId: source.id, messageId });
+
+  return Option.isSome(line)
+    ? Option.some<TranscriptLineRead>({
+        preview: agentLinePreviewOf(source, line.value),
+        words: agentLineWords(line.value),
+      })
+    : yield* readCoderLine(source, messageId);
+});
+
 export interface MessageReader {
   readonly userId: string;
   readonly workspaceId: string;
@@ -133,14 +200,8 @@ export const readMessageAs = Effect.fnUntraced(function* (
 
   if (Option.isNone(linked)) {
     return Option.map(
-      yield* readLinkedAgentLine(userId, key),
-      (line): MessageRead => ({
-        key,
-        source,
-        inChat: true,
-        preview: agentLinePreviewOf(source, line),
-        words: agentLineWords(line),
-      }),
+      yield* readTranscriptLine(userId, source, messageId),
+      (line): MessageRead => ({ key, source, inChat: true, ...line }),
     );
   }
 
@@ -160,27 +221,52 @@ export const readMessageAs = Effect.fnUntraced(function* (
   });
 });
 
-function forwardKeepsCopy({ source, inChat }: MessageRead, holderAgentId: string): boolean {
+const forwardKeepsCopy = Effect.fnUntraced(function* (
+  sender: Viewer,
+  { source, inChat }: MessageRead,
+  holder: Pick<Agent, "id" | "organizationId">,
+) {
   if (!inChat) return false;
 
-  if (source.id === holderAgentId) return true;
+  if (source.id === holder.id) return true;
 
-  return (
-    source.kind === AGENT_KIND.MANAGER &&
-    source.privateManagerId === null &&
-    !isChiefOfStaff(source)
+  if (source.kind !== AGENT_KIND.MANAGER) {
+    return yield* coderOpenToWorkspace(yield* viewerDb(sender), {
+      id: source.id,
+      organizationId: holder.organizationId,
+    });
+  }
+
+  return source.privateManagerId === null && !isChiefOfStaff(source);
+});
+
+const forwardedKept = Effect.fnUntraced(function* (
+  sender: Viewer,
+  holder: Pick<Agent, "id" | "organizationId">,
+  messageId: string,
+  forwarded: readonly MessageRead[],
+) {
+  const kept = yield* Effect.filter(forwarded, (message) =>
+    forwardKeepsCopy(sender, message, holder),
   );
-}
 
-export function keepForwardedCopies(holder: LinkedMessageKey, forwarded: readonly MessageRead[]) {
-  const quotes = forwarded.flatMap((message): MessageQuoteWrite[] =>
-    forwardKeepsCopy(message, holder.agentId)
-      ? [{ holder, linked: message.key, preview: message.preview }]
-      : [],
+  yield* keepMessageQuotes(
+    kept.map(({ key, preview }) => ({
+      holder: { agentId: holder.id, messageId },
+      linked: key,
+      preview,
+    })),
+    yield* DateTime.nowAsDate,
   );
+});
 
-  return DateTime.nowAsDate.pipe(
-    Effect.flatMap((now) => keepMessageQuotes(quotes, now)),
+export function keepForwardedCopies(
+  sender: Viewer,
+  holder: Pick<Agent, "id" | "organizationId">,
+  messageId: string,
+  forwarded: readonly MessageRead[],
+) {
+  return forwardedKept(sender, holder, messageId, forwarded).pipe(
     Effect.tapError(logStoreFailure),
     Effect.ignore,
   );
@@ -206,6 +292,28 @@ const keepsWordsOf = Effect.fnUntraced(function* (send: QuotedSend, source: Agen
   );
 });
 
+const coderQuoteOf = Effect.fnUntraced(function* (send: QuotedSend, key: LinkedMessageKey) {
+  if (!send.showLinked) return Option.none<MessageQuoteWrite>();
+  const source = yield* readVisibleAgent(send.senderUserId, key.agentId);
+  const holder = yield* readVisibleAgent(send.senderUserId, send.place.agentId);
+
+  if (
+    Option.isNone(source) ||
+    Option.isNone(holder) ||
+    !(yield* coderOpenToWorkspace(yield* memberDb(send.senderUserId), {
+      id: source.value.id,
+      organizationId: holder.value.organizationId,
+    }))
+  ) {
+    return Option.none<MessageQuoteWrite>();
+  }
+
+  return Option.map(
+    yield* readTranscriptLine(send.senderUserId, source.value, key.messageId),
+    ({ preview }): MessageQuoteWrite => ({ holder: send.holder, linked: key, preview }),
+  );
+});
+
 const quoteOf = Effect.fnUntraced(function* (send: QuotedSend, key: LinkedMessageKey) {
   if (!isUuid(key.agentId)) return Option.none<MessageQuoteWrite>();
 
@@ -215,7 +323,7 @@ const quoteOf = Effect.fnUntraced(function* (send: QuotedSend, key: LinkedMessag
     rowId: isUuid(key.messageId) ? key.messageId : null,
   });
 
-  if (Option.isNone(linked)) return Option.none<MessageQuoteWrite>();
+  if (Option.isNone(linked)) return yield* coderQuoteOf(send, key);
 
   if (!send.showLinked && !readByEveryReaderOfHolder(send.place, key, linked.value)) {
     return Option.none<MessageQuoteWrite>();

@@ -1,5 +1,6 @@
 import { REWIND_ACTION, type RewindAction } from "@repo/features/agent-rewind-model";
 import { fileMarkers } from "@repo/features/file-marker";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { BUTTON_SIZE, CopyButton } from "@repo/ui";
 import { LinkIcon } from "lucide-react";
@@ -47,6 +48,7 @@ export function CopyMessageAction({
   forkable = false,
   lead,
   rewind,
+  forwardable = false,
   forwards,
 }: {
   words: string;
@@ -55,12 +57,16 @@ export function CopyMessageAction({
   forkable?: boolean;
   lead?: ReactNode;
   rewind?: RewindAction | undefined;
+  forwardable?: boolean;
   forwards?: LinkedMessageKey | undefined;
 }): ReactNode {
   const place = useMessagePlace(messageId ?? "");
   const copyLink = useCopyLink();
   const copy = useMessageCopy();
-  const forward = useForward(forwards);
+
+  const forward = useForward(
+    forwardable && place?.kind === LINK_DESTINATION.MESSAGE ? place : forwards,
+  );
 
   return (
     <MessageActions>

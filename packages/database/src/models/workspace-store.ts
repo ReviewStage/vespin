@@ -27,6 +27,7 @@ import {
   ne,
   not,
   notExists,
+  or,
   type SQL,
   type SQLWrapper,
   sql,
@@ -835,6 +836,45 @@ function agentTaskReachedBy(userId: string): SQL {
   );
 
   return sql`(${isNull(agentTable.taskId)} or ${taskReached})`;
+}
+
+const AGENT_TASK_IS_GITHUB_SCOPED = exists(
+  queryBuilder
+    .select({ one: task.id })
+    .from(task)
+    .where(and(eq(task.id, agentTable.taskId), ne(task.githubAccess, GITHUB_ACCESS.APP))),
+);
+
+const WORKSPACE_HOLDS_TOKEN_REPOSITORY = exists(
+  queryBuilder
+    .select({ one: workspaceTokenRepository.id })
+    .from(workspaceTokenRepository)
+    .where(eq(workspaceTokenRepository.organizationId, agentTable.organizationId)),
+);
+
+const CODER_OPEN_TO_WORKSPACE = and(
+  ne(agentTable.kind, AGENT_KIND.MANAGER),
+  not(AGENT_IS_PRIVATE),
+  eq(agentTable.githubAccess, GITHUB_ACCESS.APP),
+  not(AGENT_TASK_IS_GITHUB_SCOPED),
+  or(isNotNull(primaryRepositoryOf(agentTable)), not(WORKSPACE_HOLDS_TOKEN_REPOSITORY)),
+);
+
+export function coderOpenToWorkspace(
+  db: ScopedDatabase,
+  coder: { readonly id: string; readonly organizationId: string },
+): WorkspaceStoreEffect<boolean> {
+  return Effect.map(
+    db.selectAgents(
+      { id: agentTable.id },
+      and(
+        eq(agentTable.id, coder.id),
+        eq(agentTable.organizationId, coder.organizationId),
+        CODER_OPEN_TO_WORKSPACE,
+      ),
+    ),
+    (rows) => rows.length > 0,
+  );
 }
 
 function taskSeenBy(userId: string): SQL {

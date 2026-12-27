@@ -44,7 +44,7 @@ const TRAILING_PUNCTUATION = /[.,;:!?*_~]+$/u;
 export function linkedMessageOf(target: string): LinkedMessageKey | undefined {
   const place = readLink(target)?.place;
 
-  return place?.kind === LINK_DESTINATION.MESSAGE && place.taskId === undefined
+  return place?.kind === LINK_DESTINATION.MESSAGE
     ? { agentId: place.agentId, messageId: place.messageId }
     : undefined;
 }

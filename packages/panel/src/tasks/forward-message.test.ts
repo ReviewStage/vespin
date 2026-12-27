@@ -71,7 +71,12 @@ const WORKER = agentOf("8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21", "Search ranking",
   taskId: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
 });
 
-const AGENTS = [RELEASES, PRODUCT, CHIEF, PRIVATE, WORKER];
+const HIRING = agentOf("9c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21", "Interview notes", {
+  taskId: "8b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
+  isPrivate: true,
+});
+
+const AGENTS = [RELEASES, PRODUCT, CHIEF, PRIVATE, WORKER, HIRING];
 
 const CHAT_MESSAGE = "11111111";
 
@@ -329,7 +334,7 @@ test.each([
   { from: "a Chief of Staff's chat", linked: { agentId: CHIEF.id, messageId: CHAT_MESSAGE } },
   { from: "a private Manager's chat", linked: { agentId: PRIVATE.id, messageId: CHAT_MESSAGE } },
   { from: "an Inbox thread", linked: { agentId: RELEASES.id, messageId: THREAD_MESSAGE } },
-  { from: "a coding agent", linked: { agentId: WORKER.id, messageId: CHAT_MESSAGE } },
+  { from: "a private task's agent", linked: { agentId: HIRING.id, messageId: THREAD_MESSAGE } },
 ])("a message from $from is forwarded with no copy of its words", async ({ linked }) => {
   const sent = await draw(linked);
   await forwardTo(PRODUCT, "");
@@ -342,6 +347,20 @@ test.each([
       clientKey: expect.any(String),
     })),
   );
+});
+
+test("a coding agent's message forwarded to a Manager keeps a copy", async () => {
+  const sent = await draw({ agentId: WORKER.id, messageId: THREAD_MESSAGE });
+  await forwardTo(PRODUCT, "");
+
+  expect(sent.map(({ payload }) => payload)).toEqual([
+    {
+      agentId: PRODUCT.id,
+      text: linkTo(WORKER.id, THREAD_MESSAGE),
+      clientKey: expect.any(String),
+      showLinked: true,
+    },
+  ]);
 });
 
 test("a forward that does not go through keeps the dialog and its note, and goes again as the same send", async () => {

@@ -28,6 +28,7 @@ import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
 import { agentName } from "@repo/features/model-label";
 import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
+import { transcriptLinePreview } from "@repo/features/transcript-line-preview";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -459,6 +460,17 @@ function chatPreview(agentId: string, messageId: string): MessagePreview | undef
   };
 }
 
+function transcriptPreview(agentId: string, messageId: string): MessagePreview | undefined {
+  const agent = playedAgents(LIVED_IN_AGENTS).find((each) => each.id === agentId);
+  const transcript = playedTranscripts().get(agentId) ?? LIVED_IN_TRANSCRIPTS.get(agentId);
+  const line = transcript?.messages.find((each) => each.id === messageId);
+
+  if (agent === undefined || line === undefined) return undefined;
+  const at = line.sentAt ?? line.finishedAt ?? agent.createdAt;
+
+  return transcriptLinePreview(agentName(agent), line, at);
+}
+
 export function livedInActAnswer(
   profile: string,
   kind: PortActKind,
@@ -510,7 +522,8 @@ export function livedInActAnswer(
   }
 
   if (act.kind === ACT_KIND.AGENTS_MESSAGE_PREVIEW) {
-    const preview = chatPreview(act.payload.agentId, act.payload.messageId);
+    const { agentId, messageId } = act.payload;
+    const preview = chatPreview(agentId, messageId) ?? transcriptPreview(agentId, messageId);
 
     return preview === undefined ? undefined : { answer: { preview } };
   }

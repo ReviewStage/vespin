@@ -9,6 +9,7 @@ import {
 import {
   AGENT_BRIEF,
   AGENT_FAILURE,
+  AGENT_SENDER,
   AGENT_STATUS,
   type AgentMessageReaction,
   type AgentStatus,
@@ -26,9 +27,10 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes } from "@repo/wire/testing";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { Effect } from "effect";
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { messageFormatted } from "../message-clipboard.js";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState, type ListedAppState, stateWith } from "../testing/app-state.js";
@@ -44,6 +46,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
 import { AgentTab } from "./agent-tab.js";
+import { ForwardProvider } from "./forward-message.js";
 import type { MessageSender } from "./use-agent-composer.js";
 
 function menuItem(label: string): HTMLElement {
@@ -133,6 +136,7 @@ async function drawnTab(
   state?: Partial<ListedAppState>,
   readOnly = false,
   reactions: readonly AgentMessageReaction[] = [],
+  around: (tab: ReactNode) => ReactNode = (tab) => tab,
 ) {
   fakeAppBridge({});
 
@@ -193,15 +197,17 @@ async function drawnTab(
             "div",
             null,
             open
-              ? createElement(AgentTab, {
-                  agent: drawn,
-                  control,
-                  shown: true,
-                  readOnly,
-                  onOpenSubagent: () => undefined,
-                  onOpenTarget: () => undefined,
-                  onHeld: () => undefined,
-                })
+              ? around(
+                  createElement(AgentTab, {
+                    agent: drawn,
+                    control,
+                    shown: true,
+                    readOnly,
+                    onOpenSubagent: () => undefined,
+                    onOpenTarget: () => undefined,
+                    onHeld: () => undefined,
+                  }),
+                )
               : null,
             createElement(ToastHost),
           ),
@@ -779,4 +785,112 @@ test("a message from another agent draws the reaction this agent gave it", async
   for (const drum of reactions?.querySelectorAll(`[${FIND_SKIP_ATTRIBUTE}]`) ?? []) drum.remove();
 
   expect(reactions?.textContent).toBe("👍1");
+});
+
+test("the agent's reply and a member's message forward from the hover bar, the right-click menu, and F, and a line the app wrote does not", async () => {
+  const typed: AgentTranscriptMessage = {
+    id: "row-typed",
+    role: MESSAGE_ROLE.USER,
+    parts: [{ type: "text", text: "Now the dark variant." }],
+    metadata: { channel: MESSAGE_CHANNEL.TYPED },
+    sentBy: { name: "Dean Stratakos", userId: "user-dean" },
+    sentAt: 90_000,
+  };
+
+  const wakeup: AgentTranscriptMessage = {
+    id: "row-wakeup",
+    role: MESSAGE_ROLE.USER,
+    parts: [{ type: "text", text: "Read the checks." }],
+    metadata: { channel: MESSAGE_CHANNEL.APP },
+    sentBy: { name: "Vespin", kind: AGENT_SENDER.APP },
+    sentAt: 91_000,
+  };
+
+  const tab = await drawnTab(
+    [typed, wakeup],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    (drawn) =>
+      createElement(LinkWorkspaceProvider, {
+        value: "stage",
+        children: createElement(ForwardProvider, { readerId: undefined, children: drawn }),
+      }),
+  );
+
+  await tab.landRow();
+
+  const previewed: string[] = [];
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: ({ messageId }) => {
+      previewed.push(messageId);
+
+      return Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+    },
+  });
+
+  const line = (id: string) =>
+    tab.container.querySelector<HTMLElement>(`[data-message-id="${id}"]`) ??
+    assert.fail(`${id} is drawn`);
+
+  const hover = (id: string) =>
+    act(async () => void line(id).dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+
+  const bar = async (id: string) => {
+    await hover(id);
+
+    return line(id).querySelector<HTMLElement>("[data-forward-message] button") ?? undefined;
+  };
+
+  const rightClick = async (id: string) => {
+    await act(
+      async () =>
+        void line(id).dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        ),
+    );
+  };
+
+  const dialogOpen = () => document.querySelector("[role=dialog]") !== null;
+
+  const dismissed = async () => {
+    const cancel = [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find(
+      (button) => button.textContent === "Cancel",
+    );
+
+    await act(async () => cancel?.click());
+    await settle();
+  };
+
+  expect(await bar("row-wakeup")).toBeUndefined();
+
+  for (const id of ["turn-1", "row-typed"]) {
+    previewed.length = 0;
+    const button = (await bar(id)) ?? assert.fail(`${id} offers Forward`);
+    await act(async () => button.click());
+    await settle();
+    expect({ open: dialogOpen(), previewed }).toEqual({ open: true, previewed: [id] });
+    await dismissed();
+
+    await rightClick(id);
+    await act(async () => menuItem("Forward").click());
+    await settle();
+    expect(dialogOpen()).toBe(true);
+    await dismissed();
+  }
+
+  await hover("turn-1");
+  await act(async () => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true, cancelable: true }),
+    );
+  });
+  await settle();
+  expect(dialogOpen()).toBe(true);
+  await dismissed();
+
+  await rightClick("row-wakeup");
+  expect(document.querySelector('[role="menuitem"]')).toBeNull();
 });

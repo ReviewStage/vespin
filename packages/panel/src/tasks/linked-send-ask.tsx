@@ -22,6 +22,7 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { confirmFailure } from "../failure-report.js";
+import { useTaskListCollections } from "../task-list-collections.js";
 import { QuotesAsSent, splitByReach } from "./message-preview-read.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
@@ -120,6 +121,7 @@ export function useLinkedSendAsk(place: QuotePlace, chat: LinkedSendChat): Linke
   const pending = useRef<((shown: LinkedShown) => void) | undefined>(undefined);
   const [standing, setStanding] = useState(false);
   const client = useQueryClient();
+  const { agents } = useTaskListCollections();
   const [asked, setAsked] = useState<Asked>(NOTHING_ASKED);
   const [choice, setChoice] = useState<LinkedSendChoice>(LINKED_SEND_CHOICE.SHOWN);
 
@@ -169,6 +171,7 @@ export function useLinkedSendAsk(place: QuotePlace, chat: LinkedSendChat): Linke
       const { readable, unreadable } = await splitByReach(
         client,
         privateLinkTargetsIn(text, place),
+        (agentId) => agents.get(agentId),
       );
 
       if (mine !== attempt.current) return undefined;

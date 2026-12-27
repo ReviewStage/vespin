@@ -84,7 +84,9 @@ function unanswered(cause: unknown): Refusal {
 }
 
 function keepsCopy({ messageId }: LinkedMessageKey, source: AgentSummary | undefined): boolean {
-  return source !== undefined && isManager(source) && !closedToSome(source) && !isUuid(messageId);
+  if (source === undefined || closedToSome(source)) return false;
+
+  return !isManager(source) || !isUuid(messageId);
 }
 
 function useSendForward(linked: LinkedMessageKey, readerId: string | undefined) {
