@@ -57,7 +57,12 @@ function ownedWords(workspace: Workspace | undefined): readonly string[] {
 
   return workspace.personal === true
     ? [WORKSPACE_URL_WORDS.LABEL]
-    : [WORKSPACE_URL_WORDS.LABEL, TRANSFER_WORDS.VERB, WORKSPACE_DELETE_WORDS.VERB];
+    : [
+        WORKSPACE_URL_WORDS.LABEL,
+        TRANSFER_WORDS.VERB,
+        TRANSFER_WORDS.NEW_OWNER,
+        WORKSPACE_DELETE_WORDS.VERB,
+      ];
 }
 
 interface PhonePage {
