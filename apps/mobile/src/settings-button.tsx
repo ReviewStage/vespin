@@ -23,6 +23,7 @@ export const SETTINGS_ROUTE = {
   ABOUT: "/settings/about",
   ACCOUNT: "/settings/account",
   AGENTS: "/settings/agents",
+  PROVIDER: "/settings/provider",
   BILLING: "/settings/billing",
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
   SCRIPT: "/settings/script",

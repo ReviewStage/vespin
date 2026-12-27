@@ -708,9 +708,17 @@ export function MeterRow({
   );
 }
 
-export function CodeRow({ code, testId }: { readonly code: string; readonly testId?: string }) {
+export function CodeRow({
+  code,
+  spelled = true,
+  testId,
+}: {
+  readonly code: string;
+  readonly spelled?: boolean | undefined;
+  readonly testId?: string;
+}) {
   const colors = useColors();
-  const spelled = [...code].filter((letter) => letter !== "-").join(" ");
+  const letters = [...code].filter((letter) => letter !== "-").join(" ");
 
   return (
     <Text
@@ -718,7 +726,7 @@ export function CodeRow({ code, testId }: { readonly code: string; readonly test
         font({ textStyle: TYPE_ROLE.PAGE_HEADING, design: "monospaced", weight: "semibold" }),
         foregroundStyle(colors.TEXT),
         listRowBackground(colors.RAISED),
-        accessibilityLabel(spelled),
+        accessibilityLabel(spelled ? letters : code),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
@@ -835,7 +843,19 @@ export function ScriptRow({
   );
 }
 
+export const ROW_GROUND = {
+  RAISED: "raised",
+  SYSTEM: "system",
+} as const;
+
+export type RowGround = (typeof ROW_GROUND)[keyof typeof ROW_GROUND];
+
+function rowGround(ground: RowGround, colors: BrandColors) {
+  return ground === ROW_GROUND.SYSTEM ? [] : [listRowBackground(colors.RAISED)];
+}
+
 type ActionRowProps = {
+  readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly destructive?: boolean | undefined;
@@ -854,13 +874,14 @@ export function ActionRow({
   heard = label,
   detail,
   centered = false,
+  ground = ROW_GROUND.RAISED,
   onPress,
 }: ActionRowProps) {
   const colors = useColors();
   const role = destructive ? "destructive" : "default";
 
   const modifiers = [
-    listRowBackground(colors.RAISED),
+    ...rowGround(ground, colors),
     disabled(off),
     accessibilityLabel(heard),
     ...(detail === undefined ? [] : [accessibilityValue(detail)]),
@@ -1396,6 +1417,7 @@ type NoteStatus = { readonly tone: StatusTone; readonly words: string };
 type NoteRowAct = Omit<RowAction, "tone">;
 
 type NoteRowProps = {
+  readonly ground?: RowGround | undefined;
   readonly code?: boolean;
   readonly symbol?: Glyph | undefined;
   readonly status?: NoteStatus | undefined;
@@ -1424,6 +1446,7 @@ export function NoteRow({
   onPress,
   edit,
   remove,
+  ground = ROW_GROUND.RAISED,
   acts = NO_NOTE_ACTS,
 }: NoteRowProps) {
   const colors = useColors();
@@ -1490,7 +1513,7 @@ export function NoteRow({
     pressed === undefined ? content : <SwiftUIButton onPress={pressed}>{content}</SwiftUIButton>;
 
   const placed = [
-    listRowBackground(colors.RAISED),
+    ...rowGround(ground, colors),
     accessibilityElement("combine"),
     accessibilityLabel(words),
     accessibilityValue(

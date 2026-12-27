@@ -162,7 +162,7 @@ export const SERVER_SECTION = {
   NOT_CONNECTED: "Not connected",
 } as const;
 
-type ServerSection = (typeof SERVER_SECTION)[keyof typeof SERVER_SECTION];
+export type ServerSection = (typeof SERVER_SECTION)[keyof typeof SERVER_SECTION];
 
 export interface ServerGroup {
   readonly heading: ServerSection | undefined;

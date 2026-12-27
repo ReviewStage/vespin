@@ -181,7 +181,7 @@ const IOS = {
     "Every client disconnects a GitHub account on GitHub, from Manage on GitHub",
   ),
   AGENT_KEYS: notYet(
-    "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
+    "iOS's Agents page adds and removes every provider's keys and the Claude and Codex plans; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
   GEMINI_PLAN: notYet("Gemini's plan connects from the desktop's and the web's Settings for now"),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
