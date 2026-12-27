@@ -29,6 +29,7 @@ export const SETTINGS_ROUTE = {
   GITHUB: "/settings/github",
   CONNECTED_ACCOUNTS: "/settings/connected-accounts",
   INTEGRATION: "/settings/integration",
+  CUSTOM_MCP_SERVER: "/settings/custom-mcp-server",
   MACHINES: "/settings/machines",
   MACHINE_CONNECT: "/settings/machine-connect",
   MCP: "/settings/mcp",

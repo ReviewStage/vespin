@@ -99,9 +99,6 @@ const IOS = {
   DESCRIPTION_DRAFT: notYet(
     "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
   ),
-  CUSTOM_MCP_SERVERS: notYet(
-    "Members add their own MCP servers from the desktop's and the web's Settings for now",
-  ),
   ADMIN: byDesign("iOS v1 opens the admin dashboard in Safari"),
   RAW_TEXT: byDesign(
     "A message's Raw text is a developer tool on the desktop and the web; iOS has no developer mode",
@@ -519,11 +516,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.MCP_CLIENTS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.MCP_CLIENTS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.MCP_CLIENTS_REVOKE]: EVERYWHERE,
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_READ]: panel(IOS.CUSTOM_MCP_SERVERS),
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: panel(IOS.CUSTOM_MCP_SERVERS),
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: panel(IOS.CUSTOM_MCP_SERVERS),
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]: panel(IOS.CUSTOM_MCP_SERVERS),
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: panel(IOS.CUSTOM_MCP_SERVERS),
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_READ]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: EVERYWHERE,
 
   [PORT_ACT_KIND.MACHINE_COMMAND_ANSWER]: desktopOnly(WEB.MACHINE_COMMAND, IOS.MACHINE_COMMAND),
   [PORT_ACT_KIND.COMPUTER_USE_STATUS]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),

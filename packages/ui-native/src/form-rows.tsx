@@ -67,6 +67,7 @@ type WordsFieldProps = {
   readonly disabled?: boolean | undefined;
   readonly verbatim?: boolean | undefined;
   readonly email?: boolean | undefined;
+  readonly url?: boolean | undefined;
   readonly look?: WordsLook | undefined;
   readonly maxLength?: number | undefined;
 };
@@ -96,6 +97,7 @@ export function WordsField({
   disabled = false,
   verbatim = false,
   email = false,
+  url = false,
   look = WORDS_LOOK.ROW,
   maxLength,
 }: WordsFieldProps) {
@@ -159,6 +161,7 @@ export function WordsField({
         ...bounds,
         ...(verbatim ? [autocorrectionDisabled(), textInputAutocapitalization("never")] : []),
         ...(email ? [keyboardType("email-address")] : []),
+        ...(url ? [keyboardType("url")] : []),
       ]}
     />
   );
