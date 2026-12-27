@@ -260,6 +260,15 @@ if [[ -n "$sandbox_sdk_escapes" || -n "$sandbox_repository_reaches" ]]; then
     exit 1
 fi
 
+durable_testing_imports=$(grep -rnE 'from "@repo/durable-agent/testing"' --include='*.ts' --include='*.tsx' \
+    --exclude-dir=node_modules "$APP_REPO_ROOT/apps" "$APP_REPO_ROOT/packages" |
+    grep -vE '\.test\.tsx?:' || true)
+if [[ -n "$durable_testing_imports" ]]; then
+    printf 'error: @repo/durable-agent/testing is for tests alone; production code never imports it:\n%s\n' \
+        "$durable_testing_imports" >&2
+    exit 1
+fi
+
 renderer_escapes=$(grep -ranE 'from "(#main/|node:)' \
     "$APP_REPO_ROOT/apps/desktop/src/renderer" "$APP_REPO_ROOT/packages/panel/src" |
     grep -vE '\.test\.tsx?:[0-9]+:import .*"node:' || true)

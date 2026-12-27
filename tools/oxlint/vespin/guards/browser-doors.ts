@@ -11,6 +11,7 @@ interface BrowserDoor {
   readonly forbidden: RegExp;
   readonly globals?: RegExp;
   readonly follows?: readonly string[];
+  readonly confined?: true;
 }
 
 const NODE_GLOBALS = /\b(?:Buffer|process)\.\w+/u;
@@ -54,6 +55,14 @@ const DOORS: readonly BrowserDoor[] = [
     follows: ["packages/credentials", "packages/sync", "packages/wire"],
   },
   {
+    name: "@repo/durable-agent, which imports nothing outside itself",
+    root: "packages/durable-agent/src",
+    entries: ["index.ts", "in-process/index.ts", "testing/index.ts"],
+    forbidden: /^[^.]/u,
+    confined: true,
+    globals: NODE_GLOBALS,
+  },
+  {
     name: "@repo/features relay doors the host composes",
     root: "packages/features/src",
     entries: ["relay-socket.ts", "relay-credential.ts", "port-forward-tunnel.ts"],
@@ -81,7 +90,13 @@ export function browserDoorProblems(root: string, door: BrowserDoor): readonly s
         continue;
       }
       const target = resolveRelative(file, specifier) ?? followed.get(specifier);
-      if (target !== undefined) reached.add(target);
+      if (
+        door.confined &&
+        target !== undefined &&
+        !target.startsWith(path.join(root, door.root, path.sep))
+      )
+        problems.push(`${door.name}: ${named} imports ${specifier}, outside ${door.root}`);
+      else if (target !== undefined) reached.add(target);
       else if (specifier.startsWith("."))
         problems.push(`${door.name}: ${named} imports ${specifier}, which names no module`);
     }
