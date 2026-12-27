@@ -129,7 +129,7 @@ export function SwipeCardScreen() {
             ))}
             <Markdown words={`**${WORDS.ASK}**`} onOpenLink={openLink} />
           </ScrollView>
-          <InlineHost matchContents={{ vertical: true }} style={styles.options}>
+          <View style={styles.options}>
             <ChoiceList
               choices={OPTIONS}
               recommended={RECOMMENDED}
@@ -138,7 +138,7 @@ export function SwipeCardScreen() {
               repository={null}
               onOpenLink={openLink}
             />
-          </InlineHost>
+          </View>
         </View>
       </SwipeCard>
       <View style={styles.acts}>

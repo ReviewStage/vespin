@@ -89,6 +89,7 @@ import {
   GLYPH,
   HeadedAsk,
   HeldAsk,
+  HostedCard,
   type MessageParts,
   OpenAskCard,
   type OptionMediaDoors,
@@ -325,44 +326,48 @@ function AskControls({
     const picks = sends ? [] : draft.choices;
 
     return (
-      <ChoiceList
-        choices={ask.options.map((option) =>
-          "source" in doors
-            ? cardChoice(option, doors)
-            : { label: option.label, detail: option.detail },
-        )}
-        recommended={recommended}
-        picked={picks}
-        multiple={ask.multiple === true}
-        title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
-        look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
-        onChange={pick}
-        repository={doors.repository}
-        onOpenLink={doors.openLink}
-        none={
-          cards
-            ? {
-                label: NONE_OF_THESE,
-                picked: picksNone(draft),
-                onPress: () => onDraft(withNoneOfThese(draft)),
-              }
-            : undefined
-        }
-      />
+      <HostedCard>
+        <ChoiceList
+          choices={ask.options.map((option) =>
+            "source" in doors
+              ? cardChoice(option, doors)
+              : { label: option.label, detail: option.detail },
+          )}
+          recommended={recommended}
+          picked={picks}
+          multiple={ask.multiple === true}
+          title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
+          look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
+          onChange={pick}
+          repository={doors.repository}
+          onOpenLink={doors.openLink}
+          none={
+            cards
+              ? {
+                  label: NONE_OF_THESE,
+                  picked: picksNone(draft),
+                  onPress: () => onDraft(withNoneOfThese(draft)),
+                }
+              : undefined
+          }
+        />
+      </HostedCard>
     );
   }
 
   if (ask.type === INBOX_ASK.DO) {
     return (
-      <StepList
-        steps={doSteps(ask, title)}
-        ticked={shownTicks(ask, draft)}
-        all={allStepsTicked(ask, draft)}
-        onToggle={(at) => onDraft(withTick(ask, draft, at))}
-        onAll={() => onDraft(withAllSteps(ask, draft))}
-        repository={doors.repository}
-        onOpenLink={doors.openLink}
-      />
+      <HostedCard>
+        <StepList
+          steps={doSteps(ask, title)}
+          ticked={shownTicks(ask, draft)}
+          all={allStepsTicked(ask, draft)}
+          onToggle={(at) => onDraft(withTick(ask, draft, at))}
+          onAll={() => onDraft(withAllSteps(ask, draft))}
+          repository={doors.repository}
+          onOpenLink={doors.openLink}
+        />
+      </HostedCard>
     );
   }
 
@@ -564,7 +569,11 @@ export function heldChatAsk(
 
   const scoped = held?.files.scope === undefined ? card : held.files.scope(card);
 
-  return forOther ? <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} /> : scoped;
+  return (
+    <HostedCard>
+      {forOther ? <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} /> : scoped}
+    </HostedCard>
+  );
 }
 
 function undeliveredWords(
