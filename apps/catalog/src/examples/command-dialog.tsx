@@ -1,5 +1,5 @@
 import { APP_COMMAND, commandKeys, SHORTCUT_KEY, shortcutKeys } from "@repo/settings/shortcuts";
-import { BUTTON_VARIANT, Button, Shortcut } from "@repo/ui";
+import { BUTTON_VARIANT, Button, LastLine, Shortcut, Switch } from "@repo/ui";
 import { COMMAND_PRESENTATION, CommandDialog, type CommandGroup } from "@repo/ui/command";
 import { GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
@@ -94,6 +94,9 @@ function CommandDialogExample(): React.JSX.Element {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(false);
   const [pageQuery, setPageQuery] = useState("");
+  const [picker, setPicker] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
+  const [fast, setFast] = useState(false);
 
   return (
     <>
@@ -149,6 +152,38 @@ function CommandDialogExample(): React.JSX.Element {
             ...group,
             act: { label: "Show all", onPress: () => setPage(false) },
           }))}
+        />
+      </CatalogSection>
+      <CatalogSection id="command-dialog-controls" title="Controls and a last line under the list">
+        <Button
+          variant={BUTTON_VARIANT.OUTLINE}
+          aria-haspopup="dialog"
+          onClick={() => {
+            setPickerQuery("");
+            setPicker(true);
+          }}
+        >
+          Open with controls
+        </Button>
+        <CommandDialog
+          open={picker}
+          query={pickerQuery}
+          onQueryChange={setPickerQuery}
+          onOpenChange={setPicker}
+          label="Tasks"
+          placeholder="Search tasks and actions"
+          groups={matching(
+            paletteGroups(() => setPicker(false)),
+            pickerQuery,
+          )}
+          controls={
+            <>
+              <div className="flex items-center gap-control-gap border-t border-border px-ui-12 py-ui-8">
+                Fast <Switch label="Fast" checked={fast} onChange={setFast} />
+              </div>
+              <LastLine line={{ words: "Your Codex plan" }} unmasked />
+            </>
+          }
         />
       </CatalogSection>
     </>
