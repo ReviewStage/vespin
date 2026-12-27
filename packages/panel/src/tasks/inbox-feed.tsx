@@ -2602,6 +2602,14 @@ export function focusReplyIn(card: HTMLElement | null): boolean {
   return true;
 }
 
+export function sendReplyIn(card: HTMLElement | null): void {
+  const form = card?.querySelector(REPLY_EDITOR)?.closest("form");
+  const send = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+
+  if (form === null || form === undefined || send?.disabled === true) focusReplyIn(card);
+  else form.requestSubmit();
+}
+
 export function toggleEntryRead(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   acts: FeedActs,
