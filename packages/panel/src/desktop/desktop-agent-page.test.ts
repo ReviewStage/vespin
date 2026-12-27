@@ -16,6 +16,7 @@ import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { KeptPane } from "@repo/ui";
 import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
+import { relayout } from "@repo/ui/testing/resize-observer";
 import { MESSAGE_ROLE } from "@repo/wire";
 import {
   createMemoryHistory,
@@ -30,6 +31,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { ShellRoomContext } from "../stage-room.js";
 import { type MessageReveal, MessageRevealProvider } from "../tasks/message-links.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import {
@@ -165,6 +168,7 @@ async function mountManagerPage(
   developer = false,
   address = `/acme/agent/${MANAGER.id}`,
   agent: ListedAgent = MANAGER,
+  room: ShellRoom = SHELL_ROOM.WIDE,
   away?: TaskHeadBack,
 ) {
   fakeActs({
@@ -243,7 +247,11 @@ async function mountManagerPage(
               children: createElement(
                 RoutedExitsProvider,
                 null,
-                createElement(RouterProvider, { router }),
+                createElement(
+                  ShellRoomContext,
+                  { value: room },
+                  createElement(RouterProvider, { router }),
+                ),
               ),
             }),
           ),
@@ -340,6 +348,32 @@ test("leaving a Manager with an open thread and returning focuses the main chat 
   expect(threadPane?.contains(document.activeElement)).toBe(true);
 });
 
+test("a Manager's thread opened on a phone leaves its composer unfocused", async () => {
+  const { container, held } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    undefined,
+    MANAGER,
+    SHELL_ROOM.NARROW,
+  );
+
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+  act(() => relayout());
+
+  act(() => {
+    held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id);
+  });
+  await settleQueries();
+  await settleFrames();
+
+  expect(container.querySelector(".manager-thread-pane .composer-editor")).not.toBeNull();
+  expect(container.querySelector("[data-alone] .manager-thread-pane")).not.toBeNull();
+  expect(document.activeElement).toBe(document.body);
+});
+
 test.each([
   {
     whose: "a Chief of Staff's",
@@ -359,10 +393,18 @@ test.each([
 });
 
 test("on a phone, a Manager's Details menu opens its Overview and Inbox as pages that go back to the chat", async () => {
-  const { container } = await mountManagerPage(true, undefined, false, undefined, MANAGER, {
-    label: "Home",
-    onPress: () => undefined,
-  });
+  const { container } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    undefined,
+    MANAGER,
+    SHELL_ROOM.NARROW,
+    {
+      label: "Home",
+      onPress: () => undefined,
+    },
+  );
 
   const press = async (element: HTMLElement | null | undefined) => {
     expect(element).toBeTruthy();
@@ -408,6 +450,7 @@ test("on a phone, an address naming a Mail item opens the Manager's Inbox, and B
     false,
     `/acme/agent/${MANAGER.id}?thread=item-key`,
     MANAGER,
+    SHELL_ROOM.NARROW,
     { label: "Home", onPress: () => undefined },
   );
 

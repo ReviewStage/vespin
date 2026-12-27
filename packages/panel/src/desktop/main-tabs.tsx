@@ -468,7 +468,7 @@ function ChosenRunActions({
   return <RunActionsButton offer={run} agentName={agentName(agent, agents.models)} />;
 }
 
-export function TabCallButton({
+function TabCallButton({
   tab,
   agents: agentsSource,
   views,

@@ -16,6 +16,7 @@ import type {
 } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
+import { HostedRefused, hostedFailureFacts } from "@repo/features/hosted-link";
 import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
@@ -1436,6 +1437,43 @@ it.effect(
           ),
       );
       assert.equal(follow.pool.queued().length, 0);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a send refused over a token the phone could not renew waits in the outbox, and goes out ahead of a later one",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: OLD, next: "10" });
+      yield* chat.until((rows) => rows.length === 3);
+
+      const refused = {
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: hostedFailureFacts(new HostedRefused({ refusal: HOSTED_API_ERROR.INVALID_TOKEN })),
+      };
+
+      yield* Queue.offer(chat.answers, refused);
+      const first = yield* Effect.forkChild(chat.writes.sent(SENT));
+      yield* chat.until(holdsSent);
+      yield* Effect.yieldNow;
+
+      const later = yield* Effect.forkChild(
+        chat.writes.sent({ ...SENT, clientKey: REPLY_KEY, text: "And tell me" }),
+      );
+
+      const drawn = yield* chat.until((rows) => rows.some(({ id }) => id === REPLY_KEY));
+      yield* Effect.yieldNow;
+      assert.ok(drawn.every((row) => row.refused === undefined));
+      assert.equal(follow.pool.queued().length, 2);
+
+      const answerOf = (messageId: string) => ({ agent: AGENT_SUMMARY, messageId });
+      yield* Queue.offerAll(chat.answers, [answerOf(SENT_KEY), answerOf(REPLY_KEY)]);
+      yield* follow.pool.resend;
+      assert.deepEqual(yield* Fiber.join(first), answerOf(SENT_KEY));
+      assert.deepEqual(yield* Fiber.join(later), answerOf(REPLY_KEY));
       yield* follow.close;
     }),
 );

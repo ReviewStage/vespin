@@ -164,18 +164,18 @@ export function composeIntegrations(
 
     const integrations = yield* heldIntegrations({
       seal: (workspaceId, poll, after) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const userId = accountId();
 
-          return userId === undefined
-            ? Effect.succeed(LIVE_SIGNED_OUT)
-            : asked(
-                client.liveRead(
-                  INTEGRATION_STATUSES_READ,
-                  { userId, workspaceId },
-                  poll ? { after } : undefined,
-                ),
-              );
+          if (userId === undefined) return LIVE_SIGNED_OUT;
+
+          return yield* asked(
+            client.liveRead(
+              INTEGRATION_STATUSES_READ,
+              { userId, workspaceId },
+              poll ? { after } : undefined,
+            ),
+          );
         }),
       github: Effect.suspend(() => asked(client.github())),
       settle: (workspaceId) =>

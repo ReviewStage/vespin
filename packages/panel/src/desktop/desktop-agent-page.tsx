@@ -85,6 +85,7 @@ import { HERE } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
 import { useRoutedExits } from "../places/routed-exits.js";
 import { useShortcutTarget } from "../shortcut-target.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import {
   useAgentPending,
@@ -402,8 +403,6 @@ function OwnAgentHead({
     />
   );
 
-  const call = <ListedAgentCallButton agent={agent} control={agents} />;
-
   const settings =
     onSettings === undefined ? null : (
       <Tooltip label={SETTINGS} fixedCopy>
@@ -428,7 +427,7 @@ function OwnAgentHead({
           tag={tag}
           actions={
             <>
-              {call}
+              <ListedAgentCallButton agent={agent} control={agents} />
               {settings}
               {more}
             </>
@@ -445,7 +444,6 @@ function OwnAgentHead({
           titleEnd={!editing && agent.isPrivate === true ? <PrivateLock /> : undefined}
           end={
             <>
-              {call}
               {details}
               {more}
             </>
@@ -823,6 +821,7 @@ function OwnAgentPage({
     return () => root.removeEventListener("focusin", claim);
   }, []);
   const alone = split.alone;
+  const phone = usePhoneRoom();
   useEffect(() => {
     const root = area.current;
 
@@ -835,7 +834,8 @@ function OwnAgentPage({
 
     const pane = root?.querySelector(".manager-thread-pane");
 
-    if (!alone || !tasks.shown || pane === null || pane === undefined || !lost()) return undefined;
+    if (phone || !alone || !tasks.shown || pane === null || pane === undefined || !lost())
+      return undefined;
 
     return focusSeek({
       find: () => pane.querySelector<HTMLElement>(".composer-editor"),
@@ -843,7 +843,7 @@ function OwnAgentPage({
         if (lost()) editor.focus();
       },
     });
-  }, [alone, besideThread, tasks.shown]);
+  }, [phone, alone, besideThread, tasks.shown]);
   useAppCommand(
     APP_COMMAND.CLOSE_THREAD,
     split.open && tasks.shown && !sideFocused ? closeThread : undefined,
