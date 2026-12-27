@@ -1,6 +1,6 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
 import { INBOX_BOX_WORDS, sendPicksWords } from "@repo/features/inbox-ask-words";
-import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxAskingThread, inboxRowOf, inboxRowThread } from "@repo/features/inbox-digest";
 import {
   EMPTY_INBOX_DRAFT,
   type InboxDraft,
@@ -114,15 +114,24 @@ export function asksWithRead(
   read: ReadonlyMap<string, InboxItem> | undefined,
   sentOn: TaskInboxControl["sentOn"],
 ): ReadonlyMap<string, InboxItem> {
-  const newer = [...(read ?? [])].filter(([message, item]) => {
+  const drawn = [...(read ?? [])].flatMap(([message, item]): (readonly [string, InboxItem])[] => {
     const standing = held.get(message);
 
-    return standing === undefined || standing.revision < item.revision;
+    if (standing === undefined || standing.revision < item.revision) {
+      return [[message, sentOn(item)]];
+    }
+
+    return standing.thread !== undefined || item.thread === undefined
+      ? []
+      : [
+          [
+            message,
+            { ...standing, thread: inboxRowThread(inboxRowOf(standing).digest, item.thread) },
+          ],
+        ];
   });
 
-  return newer.length === 0
-    ? held
-    : new Map([...held, ...newer.map(([message, item]) => [message, sentOn(item)] as const)]);
+  return drawn.length === 0 ? held : new Map([...held, ...drawn]);
 }
 
 export function withThreadAsks(
