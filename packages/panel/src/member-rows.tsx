@@ -10,11 +10,6 @@ import type { Directory } from "./member-directory.js";
 
 const YOU_WORD = "You";
 
-export const PEOPLE_FILTER_WORDS = {
-  ANYONE: "Anyone",
-  ME: "Me",
-} as const;
-
 export function memberReadNote(
   reader: Pick<Directory, "reading" | "refused" | "retry">,
 ): React.ReactNode {

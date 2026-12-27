@@ -182,13 +182,18 @@ function toolbarItem(item: NativeMenuItem, at: number): ReactElement {
   );
 }
 
-export function stackBarMenu(menu: BarMenu, key?: string | undefined): ReactElement {
+export function stackBarMenu(
+  menu: BarMenu,
+  key?: string | undefined,
+  tintColor?: string | undefined,
+): ReactElement {
   const item = nativeMenu(menu);
 
   return (
     <Stack.Toolbar.Menu
       key={key}
       icon={glyphSymbol(menu.symbol)}
+      {...(tintColor === undefined ? {} : { tintColor })}
       accessibilityLabel={item.label}
       disabled={item.disabled === true}
     >

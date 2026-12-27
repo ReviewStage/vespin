@@ -28,6 +28,7 @@ import {
 } from "@repo/features/manager-overview-model";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { VERB } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type {
@@ -989,6 +990,34 @@ test("a long thread opened beside the chat draws its root over its newest replie
   await wheelUp(thread);
 
   assert.deepEqual(asked, [98], "the reader's wheel reads the replies under the newest page held");
+});
+
+test("two gaps of a live thread whose reads both failed each keep their own retry", async () => {
+  const root = said(50);
+  const replies = [said(99), said(80)].map((reply) => ({ ...reply, threadRoot: root.id }));
+
+  const { container, threadOlder: asked } = await openKept({ messages: [said(400)] }, [], {
+    root: root.id,
+    thread: { messages: replies, before: 80, gaps: [{ above: 99, below: 80 }], root },
+  });
+
+  const logs = [...container.querySelectorAll("[role='log']")];
+  const thread = logs.at(-1) ?? assert.fail("the thread's log stands");
+
+  await wheelUp(thread);
+  await wheelUp(thread);
+  await settleQueries();
+
+  assert.deepEqual(
+    asked.toSorted((one, other) => one - other),
+    [80, 99],
+  );
+
+  const retries = [...thread.querySelectorAll("button")].filter((button) =>
+    [button.textContent, button.getAttribute("aria-label")].includes(VERB.TRY_AGAIN),
+  );
+
+  assert.equal(retries.length, 2, thread.textContent ?? "");
 });
 
 test("a drawn row's thread summary holds as the reader's threads land a delivery later from what an earlier launch kept, saying fewer replies", async () => {

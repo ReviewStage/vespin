@@ -34,9 +34,10 @@ public protocol ShareExtensionHost: AnyObject {
     emoji: String?,
     glyph: String?
   ) async
-  func setBar(title: String, close: String, back: String?)
+  func setBar(title: String, close: String, back: String?, hidden: Bool)
   func drawn()
   func finish()
+  func cancel()
 }
 
 @MainActor
@@ -135,8 +136,8 @@ public final class ShareExtensionModule: Module {
       )
     }
 
-    AsyncFunction("setBar") { (title: String, close: String, back: String?) async in
-      await ShareExtensionBridge.host?.setBar(title: title, close: close, back: back)
+    AsyncFunction("setBar") { (title: String, close: String, back: String?, hidden: Bool) async in
+      await ShareExtensionBridge.host?.setBar(title: title, close: close, back: back, hidden: hidden)
     }
 
     AsyncFunction("copyWords") { (words: String) in
@@ -149,6 +150,10 @@ public final class ShareExtensionModule: Module {
 
     AsyncFunction("finish") { () async in
       await ShareExtensionBridge.host?.finish()
+    }
+
+    AsyncFunction("cancel") { () async in
+      await ShareExtensionBridge.host?.cancel()
     }
   }
 }

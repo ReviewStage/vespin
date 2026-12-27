@@ -1,3 +1,4 @@
+import { USAGE_WORDS } from "@repo/features/agent-usage-model";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -29,6 +30,7 @@ export interface ManagerMenuDoors {
   readonly stopping?: boolean | undefined;
   readonly onSettings: () => void;
   readonly onPin: (() => void) | undefined;
+  readonly usage?: { readonly detail: string | undefined; readonly onOpen: () => void } | undefined;
   readonly onCopyLink: (() => void) | undefined;
   readonly onStop: (() => void) | undefined;
   readonly onArchive: (() => void) | undefined;
@@ -37,7 +39,7 @@ export interface ManagerMenuDoors {
 }
 
 export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowAction[])[] {
-  const { agent, pinned, onPin, onCopyLink, onStop, onArchive, onDelete } = doors;
+  const { agent, pinned, onPin, usage, onCopyLink, onStop, onArchive, onDelete } = doors;
   const archived = doors.archived ?? agent.archivedAt !== undefined;
   const lasting = isChiefOfStaff(agent);
   const tone = ROW_ACTION_TONE.NEUTRAL;
@@ -62,6 +64,17 @@ export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowActi
             },
           ]),
     ],
+    usage === undefined
+      ? []
+      : [
+          {
+            label: USAGE_WORDS.USAGE,
+            symbol: GLYPH.USAGE,
+            detail: usage.detail,
+            tone,
+            onPress: usage.onOpen,
+          },
+        ],
     onCopyLink === undefined
       ? []
       : [{ label: WORDS.COPY_LINK, symbol: GLYPH.LINK, tone, onPress: onCopyLink }],
@@ -95,14 +108,25 @@ export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowActi
 export function managerBarGroups(doors: ManagerMenuDoors): readonly BarMenuGroup[] {
   return managerMenu(doors).map((group, at) => ({
     ...(at === 0 && group.length > 1 ? { layout: BAR_MENU_GROUP_LAYOUT.ROW } : undefined),
-    items: group.map(({ label, symbol, tone, disabled, onPress }) => ({
+    items: group.map(({ label, symbol, detail, tone, disabled, onPress }) => ({
       label,
       symbol,
+      detail,
       disabled,
       destructive: tone === ROW_ACTION_TONE.DESTRUCTIVE,
       onPress,
     })),
   }));
+}
+
+export function useOpenManagerUsage(): (agent: ListedAgent) => void {
+  const router = useRouter();
+  const handAgent = useHandAgent();
+
+  return (agent) => {
+    handAgent(agent);
+    router.push({ pathname: "/manager-usage", params: { agent: agent.id } });
+  };
 }
 
 export function useOpenManagerSettings(): (agent: ListedAgent) => void {

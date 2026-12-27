@@ -658,6 +658,40 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a GitHub token save answered after another account signed in leaves that account's token as it is",
+  () =>
+    Effect.gen(function* () {
+      let signedIn = "user-dana";
+
+      const { acts, client, githubToken } = yield* subject({ accountId: () => signedIn });
+
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "saveGitHubToken").mockReturnValue(
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+
+          return { token: SAVED_TOKEN };
+        }),
+      );
+
+      const pending = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
+      yield* Deferred.await(started);
+      signedIn = "user-eve";
+      yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
+      yield* settled;
+      yield* Deferred.succeed(release, undefined);
+      const reply = yield* Fiber.join(pending);
+      yield* settled;
+
+      expect(reply).toMatchObject({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      expect(githubToken().at(-1)).toEqual({ "user-eve": { rows: { token: null } } });
+    }),
+);
+
 const LATER_ITEM: LaterRow = {
   id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
   subject: {

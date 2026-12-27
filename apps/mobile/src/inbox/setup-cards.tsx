@@ -121,9 +121,7 @@ function useSetupDoors(provider: IntegrationProvider | undefined) {
   const router = useRouter();
   const statuses = useIntegrationStatuses(provider !== undefined);
 
-  const settingsOf = useSetupSettings(
-    (connected) => newestConnected(statuses, connected)?.connection,
-  );
+  const settingsOf = useSetupSettings();
 
   const account = newestConnected(statuses, provider);
 

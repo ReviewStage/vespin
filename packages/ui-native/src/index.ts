@@ -270,7 +270,7 @@ export {
   feedFootOf,
 } from "./feed-card-model.js";
 
-export { releaseFields } from "./field-focus.js";
+export { emptySecretsAndRelease, releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
 
@@ -674,6 +674,7 @@ export {
   type MemberRowAct,
   MenuRow,
   type MenuRowAct,
+  MeterRow,
   NoteRow,
   type PersonPickOption,
   PersonPickRows,

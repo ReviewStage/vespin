@@ -249,7 +249,30 @@ env:
 - assertNotVisible: "MCP servers"
 - assertNotVisible: "Copy transcript"
 - assertNotVisible: "Change face…"
+- assertVisible: "Usage, 86% of 5-hour limit"
 - takeScreenshot: managers-title-menu
+- tapOn: "Usage, 86% of 5-hour limit"
+- extendedWaitUntil:
+    visible: "Your Claude plan \\(Team\\)"
+    timeout: 10000
+- assertVisible: "5-hour"
+- assertVisible: "Weekly"
+- assertVisible: "This Manager's cost.*"
+- assertVisible: "Context 42% full.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-usage
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible:
+      id: "agent-title-menu"
+    timeout: 10000
+- tapOn:
+    id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Settings…"
+    timeout: 10000
+- waitForAnimationToEnd
 - tapOn: "Settings…"
 - extendedWaitUntil:
     visible:
@@ -258,6 +281,15 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings
+- assertVisible: "Counts against your plans and keys\\."
+- tapOn: "(Usage, )?You"
+- tapOn: "Workspace"
+- extendedWaitUntil:
+    visible: "Uses workspace API keys in Settings › Agents\\."
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-settings-usage-workspace
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:

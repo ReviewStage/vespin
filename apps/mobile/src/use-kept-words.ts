@@ -1,5 +1,6 @@
 import { usePreventRemove } from "expo-router";
 import { useState } from "react";
+import { useLeavePage } from "./leave-page.js";
 
 export const DISCARD_WORDS = {
   QUESTION: "Discard draft?",
@@ -20,6 +21,7 @@ export interface KeptWords {
 }
 
 export function useKeptWords(drafted: boolean): KeptWords {
+  const leavePage = useLeavePage();
   const [letGo, setLetGo] = useState(false);
   const [leave, setLeave] = useState<(() => void) | undefined>(undefined);
   const disable = usePreventRemove(drafted && !letGo, ({ repeat }) => setLeave(() => repeat));
@@ -30,7 +32,8 @@ export function useKeptWords(drafted: boolean): KeptWords {
     discard: () => {
       setLetGo(true);
       setLeave(undefined);
-      leave?.();
+
+      if (leave !== undefined) leavePage(leave);
     },
     stay: () => setLeave(undefined),
     release: () => {

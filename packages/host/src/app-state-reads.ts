@@ -267,6 +267,9 @@ export const selectListedThreads = (accountId: string) => (state: AppStateSnapsh
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
 
+export const selectGitHubToken = (accountId: string) => (state: AppStateSnapshot) =>
+  state[LIVE_READ.GITHUB_TOKEN][accountId];
+
 export const LIVE_MARK = {
   MAC_OFFLINE: "mac-offline",
   SERVICE_OFFLINE: "service-offline",
