@@ -681,7 +681,10 @@ function useNewLine(key: string, ready: boolean, thread: NewLineThread) {
   };
 }
 
-function useItemPlace(holder: InboxAnyHolder, tasks: Pick<TasksControl, "typedNames">): string {
+export function useItemPlace(
+  holder: InboxAnyHolder,
+  tasks: Pick<TasksControl, "typedNames">,
+): string {
   const task = useNamedTask(holderTask(holder)?.id, tasks.typedNames);
 
   return task?.name ?? holderName(holder);
@@ -4181,6 +4184,17 @@ export function ThreadDoneKey({
   );
 }
 
+export type InboxThreadTabKey = ThreadStripTab | InboxThreadStripTab;
+
+type ListedEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
+
+function tabEntry(tab: InboxThreadTabKey): (entry: ListedEntry) => boolean {
+  return (entry) =>
+    tab.kind === STRIP_TAB_KIND.THREAD
+      ? entryHoldsThread(entry, tab)
+      : entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === tab.inboxThread;
+}
+
 export function FeedThreadDoneKey({
   tasks,
   agents,
@@ -4193,14 +4207,9 @@ export function FeedThreadDoneKey({
   agents: AgentsControl;
   groups: readonly InboxGroup<InboxAnyHolder>[];
   workspaceId: string | undefined;
-  tab: ThreadStripTab | InboxThreadStripTab;
+  tab: InboxThreadTabKey;
   keys: boolean;
 }): React.JSX.Element | null {
-  const holds = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) =>
-    tab.kind === STRIP_TAB_KIND.THREAD
-      ? entryHoldsThread(entry, tab)
-      : entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === tab.inboxThread;
-
   return workspaceId === undefined ? null : (
     <GroupsDoneKey
       tasks={tasks}
@@ -4208,10 +4217,88 @@ export function FeedThreadDoneKey({
       groups={groups}
       managerId={undefined}
       workspaceId={workspaceId}
-      holds={holds}
+      holds={tabEntry(tab)}
       keys={keys}
     />
   );
+}
+
+function useHeldEntry({
+  tasks,
+  groups,
+  managerId,
+  workspaceId,
+  holds,
+}: {
+  tasks: FeedTasks;
+  groups: readonly InboxGroup<InboxAnyHolder>[];
+  managerId: string | undefined;
+  workspaceId: string;
+  holds: (entry: ListedEntry) => boolean;
+}): ListedEntry | undefined {
+  const readerId = tasks.me;
+  const now = useMinute();
+  const { threads } = useFeedThreads(readerId, workspaceId);
+
+  const entries = useMemo(
+    () =>
+      inboxFeedEntries({
+        groups,
+        threads,
+        agents: NO_FAILED_AGENTS,
+        readerId,
+        now,
+        managerId,
+      }),
+    [threads, groups, readerId, now, managerId],
+  );
+
+  return entries.find(holds);
+}
+
+interface InboxThreadHeld {
+  readonly entry: DeckCard<InboxAnyHolder, InboxRow> | undefined;
+  readonly settle: { readonly label: string; readonly onSettle: () => void } | undefined;
+}
+
+export function useInboxThreadHeld({
+  tasks,
+  groups,
+  workspaceId,
+  tab,
+}: {
+  tasks: FeedTasks;
+  groups: readonly InboxGroup<InboxAnyHolder>[];
+  workspaceId: string;
+  tab: InboxThreadTabKey;
+}): InboxThreadHeld {
+  const readerId = tasks.me;
+  const now = useMinute();
+  const acts = useFeedActs(useInboxReadMarks({ workspaceId, readerId }));
+  const resolve = useInboxResolver();
+
+  const entry = useHeldEntry({
+    tasks,
+    groups,
+    managerId: undefined,
+    workspaceId,
+    holds: tabEntry(tab),
+  });
+
+  if (entry === undefined || entry.kind === FEED_ENTRY.AGENT_FAILED) {
+    return { entry: undefined, settle: undefined };
+  }
+
+  const mark = feedEntryMark(entry, readerId, now);
+  const settle = mark?.settle;
+
+  return {
+    entry,
+    settle:
+      mark === undefined || settle === undefined
+        ? undefined
+        : { label: mark.label, onSettle: () => settleEntry(entry, settle, acts, resolve) },
+  };
 }
 
 function GroupsDoneKey({
@@ -4228,30 +4315,13 @@ function GroupsDoneKey({
   groups: readonly InboxGroup<InboxAnyHolder>[];
   managerId: string | undefined;
   workspaceId: string;
-  holds: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => boolean;
+  holds: (entry: ListedEntry) => boolean;
   keys: boolean;
 }): React.JSX.Element | null {
-  const readerId = tasks.me;
-  const now = useMinute();
-  const marks = useInboxReadMarks({ workspaceId, readerId });
+  const marks = useInboxReadMarks({ workspaceId, readerId: tasks.me });
   const acts = useFeedActs(marks);
   const resolve = useInboxResolver();
-  const { threads } = useFeedThreads(readerId, workspaceId);
-
-  const entries = useMemo(
-    () =>
-      inboxFeedEntries({
-        groups,
-        threads,
-        agents: NO_FAILED_AGENTS,
-        readerId,
-        now,
-        managerId,
-      }),
-    [threads, groups, readerId, now, managerId],
-  );
-
-  const entry = entries.find(holds);
+  const entry = useHeldEntry({ tasks, groups, managerId, workspaceId, holds });
 
   const doors: CardDoors = useMemo(
     () => ({ tasks, agents, acts, resolve, onViewThread: undefined }),
