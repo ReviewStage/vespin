@@ -1,5 +1,5 @@
 import { type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { causeKind, failureKind } from "@repo/runtime/effect";
+import { causeKind, failureCode, failureKind } from "@repo/runtime/effect";
 import type { WireValue } from "@repo/wire";
 import { send } from "@vercel/queue";
 import { Cause, Clock, Context, Data, Duration, Effect, Layer, Option, Schema } from "effect";
@@ -14,6 +14,8 @@ import {
   type DueCheckServices,
 } from "./due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "./due-check-handlers.js";
+
+const SCHEMA_MISMATCH_CLASS = "42";
 
 const DueCheckMessageSchema = Schema.Struct({
   kind: Schema.String,
@@ -100,7 +102,15 @@ const consumeDueCheck = (message: DueCheckMessage) =>
     }
 
     yield* publishedAgain({ ...message, dueAt: answer.dueAt, leg: 0 }, undefined);
-  }).pipe(Effect.annotateLogs({ dueCheckKind: message.kind, dueCheckId: message.id }));
+  }).pipe(
+    Effect.catchIf(
+      (failure) =>
+        Option.exists(failureCode(failure), (code) => code.startsWith(SCHEMA_MISMATCH_CLASS)),
+      (failure) =>
+        Effect.logWarning(`a due check is left to the reconcile: ${failureKind(failure)}`),
+    ),
+    Effect.annotateLogs({ dueCheckKind: message.kind, dueCheckId: message.id }),
+  );
 
 const consumeDueCheckMessage = /* @__PURE__ */ Effect.fn("web/consumeDueCheckMessage")(function* (
   message: WireValue,
