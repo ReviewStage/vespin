@@ -29,15 +29,7 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
-import {
-  experimentOn,
-  type HostCapability,
-  NO_WORKSPACE_EXPERIMENTS,
-  PULL_REQUEST_OPEN,
-  type WorkspaceExperiment,
-  type WorkspaceExperimentChoices,
-  workspaceExperimentChoicesFrom,
-} from "@repo/settings";
+import { type HostCapability, PULL_REQUEST_OPEN } from "@repo/settings";
 import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
 import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
@@ -975,40 +967,6 @@ export function inboxFeedHolds(state: AppStateSnapshot, itemId: string | undefin
   return [...Object.values(rows[INBOX_SCOPE_KIND.TASK]), ...Object.values(rows.agents ?? {})].some(
     (items) => items.some((item) => item.id === itemId),
   );
-}
-
-interface ChoosingWorkspace {
-  readonly id: string;
-  readonly experiments?: readonly { readonly experiment: string; readonly on: boolean }[];
-}
-
-export function workspaceExperimentChoices(
-  workspaces: readonly ChoosingWorkspace[],
-  workspaceId: string | undefined,
-): WorkspaceExperimentChoices {
-  if (workspaceId === undefined) return NO_WORKSPACE_EXPERIMENTS;
-  const workspace = workspaces.find((each) => each.id === workspaceId);
-
-  return workspace === undefined
-    ? NO_WORKSPACE_EXPERIMENTS
-    : workspaceExperimentChoicesFrom(workspace.experiments);
-}
-
-function workspaceExperimentOnIn(
-  state: AppStateSnapshot | undefined,
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): boolean {
-  const workspaces = state?.tasks.workspaces ?? [];
-
-  return experimentOn(workspaceExperimentChoices(workspaces, workspaceId), experiment);
-}
-
-export function selectWorkspaceExperiment(
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): (state: AppStateSnapshot) => boolean {
-  return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
 }
 
 export type FollowedAgent = ListedAgent;

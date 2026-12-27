@@ -30,6 +30,7 @@ import {
   frame,
   lineLimit,
   listRowBackground,
+  listRowInsets,
   listRowSeparator,
   listSectionSpacing,
   menuIndicator,
@@ -54,6 +55,7 @@ import { type ReactElement, type ReactNode, useContext } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
+import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
@@ -93,7 +95,7 @@ import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
 import { useReadingColumn } from "./reading-width.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
-import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
+import { CHOICE_MARK, type ChoiceMark, type MenuPhotoFile, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
 import { useSheetFit } from "./sheet-fit.js";
 import { Text } from "./text.js";
@@ -927,6 +929,21 @@ export function ActionRow({
   );
 }
 
+export function ButtonsRow({ children }: { readonly children: ReactNode }) {
+  return (
+    <VStack
+      spacing={SPACE_OFF_GRID.S2_5}
+      modifiers={[
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+      ]}
+    >
+      {children}
+    </VStack>
+  );
+}
+
 export function ReadFailedSection({
   title,
   words,
@@ -1606,6 +1623,9 @@ type ConnectionRowProps = {
   readonly mark?: IntegrationMarkAsset | undefined;
   readonly symbol?: Glyph | undefined;
   readonly app?: ConnectAgent | undefined;
+  readonly harness?: ModelProvider | undefined;
+  readonly ground?: RowGround | undefined;
+  readonly macApp?: { readonly icon: MenuPhotoFile | undefined } | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly act?:
     | {
@@ -1615,6 +1635,7 @@ type ConnectionRowProps = {
       }
     | undefined;
   readonly menu?: readonly MemberRowAct[] | undefined;
+  readonly swipeSymbols?: boolean | undefined;
   readonly warning?: string | undefined;
   readonly onOpen?: (() => void) | undefined;
   readonly goes?: PushRowGoes | undefined;
@@ -1658,6 +1679,7 @@ export function ConnectionBody({
   end,
   muted = false,
   wrapsName = false,
+  fillsWords = false,
 }: {
   readonly lead: ReactNode;
   readonly name: string;
@@ -1665,6 +1687,7 @@ export function ConnectionBody({
   readonly end: ReactNode;
   readonly muted?: boolean | undefined;
   readonly wrapsName?: boolean | undefined;
+  readonly fillsWords?: boolean | undefined;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
@@ -1678,35 +1701,47 @@ export function ConnectionBody({
       ]
     : [ink];
 
+  const words = (
+    <VStack
+      alignment="leading"
+      spacing={SPACE.S1}
+      modifiers={
+        fillsWords ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })] : []
+      }
+    >
+      <Text modifiers={nameLook}>{name}</Text>
+      {lines.map((line) =>
+        line.problem === true ? (
+          <ProblemLine key={line.text} text={line.text} />
+        ) : (
+          <Text
+            key={line.text}
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+            ]}
+          >
+            {line.text}
+          </Text>
+        ),
+      )}
+    </VStack>
+  );
+
   return (
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
       {lead}
-      <WordsAndEnd
-        words={
-          <VStack alignment="leading" spacing={SPACE.S1}>
-            <Text modifiers={nameLook}>{name}</Text>
-            {lines.map((line) =>
-              line.problem === true ? (
-                <ProblemLine key={line.text} text={line.text} />
-              ) : (
-                <Text
-                  key={line.text}
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                    foregroundStyle(colors.TEXT_MUTED),
-                  ]}
-                >
-                  {line.text}
-                </Text>
-              ),
-            )}
-          </VStack>
-        }
-        end={end}
-      />
+      {fillsWords ? (
+        <>
+          {words}
+          {end}
+        </>
+      ) : (
+        <WordsAndEnd words={words} end={end} />
+      )}
     </HStack>
   );
 }
@@ -1716,15 +1751,21 @@ export function ConnectionRow({
   mark,
   symbol,
   app,
+  harness,
+  ground = ROW_GROUND.RAISED,
+  macApp,
   lines,
   act,
   menu = [],
+  swipeSymbols = false,
   warning,
   onOpen,
   goes = PUSH_ROW_GOES.PAGE,
 }: ConnectionRowProps) {
   const colors = useColors();
-  const appSize = useScaledSize(LEAD_COLUMN.FORM.mark);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
+  const large = useAccessibilitySize();
+  const macAppSize = useScaledSize(CONNECTION_MARK_SIZE);
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1738,8 +1779,14 @@ export function ConnectionRow({
       lead={
         app !== undefined ? (
           <RowLead>
-            <ConnectAppMark agent={app} size={appSize} />
+            <ConnectAppMark agent={app} size={leadSize} />
           </RowLead>
+        ) : harness !== undefined ? (
+          <RowLead>
+            <HarnessMark provider={harness} size={leadSize} />
+          </RowLead>
+        ) : macApp !== undefined ? (
+          <AppIconMark icon={macApp.icon} size={macAppSize} />
         ) : mark !== undefined ? (
           <ConnectionMark mark={mark} />
         ) : symbol === undefined ? null : (
@@ -1748,6 +1795,7 @@ export function ConnectionRow({
       }
       name={name}
       lines={lines}
+      fillsWords={act !== undefined && !large}
       end={
         onOpen !== undefined ? (
           <HStack spacing={SPACE_OFF_GRID.S2_5}>
@@ -1763,7 +1811,10 @@ export function ConnectionRow({
         ) : act === undefined ? (
           more
         ) : (
-          <HStack spacing={SPACE_OFF_GRID.S2_5}>
+          <HStack
+            spacing={SPACE_OFF_GRID.S2_5}
+            modifiers={large ? [] : [fixedSize({ horizontal: true, vertical: false })]}
+          >
             <Button
               label={act.label}
               look={BUTTON_LOOK.BORDERED}
@@ -1786,7 +1837,7 @@ export function ConnectionRow({
     );
   }
 
-  const placed = [listRowBackground(colors.RAISED), ...spokenValue(said)];
+  const placed = [...rowGround(ground, colors), ...spokenValue(said)];
 
   if (menu.length === 0) return <HStack modifiers={placed}>{drawn}</HStack>;
 
@@ -1807,7 +1858,13 @@ export function ConnectionRow({
       {held}
       <SwipeActions.Actions edge="trailing" allowsFullSwipe={false}>
         {swiped.map((each) => (
-          <SwipeRemove key={each.label} label={each.label} onPress={each.onPress} colors={colors} />
+          <SwipeRemove
+            key={each.label}
+            label={each.label}
+            symbol={swipeSymbols ? each.symbol : undefined}
+            onPress={each.onPress}
+            colors={colors}
+          />
         ))}
       </SwipeActions.Actions>
     </SwipeActions>

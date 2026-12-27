@@ -510,8 +510,6 @@ const CODER_LOADED: Served = { loadsFirstFor: LOADS_FIRST_FOR.CODER };
 
 const MANAGER_LOADED: Served = { loadsFirstFor: LOADS_FIRST_FOR.MANAGER };
 
-const OWN_THREADS_LOADED: Served = { ...CODER_LOADED, gates: OWN_THREAD_GATES };
-
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
 const PUBLIC_ONLY = {
@@ -549,7 +547,8 @@ const CATALOG = [
     (admitted, input, { sandbox }) =>
       runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox }),
     {
-      ...OWN_THREADS_LOADED,
+      ...CODER_LOADED,
+      gates: OWN_THREAD_GATES,
       linkedKeys: POSTED_BODY,
       closedFor: [
         {
@@ -563,10 +562,8 @@ const CATALOG = [
         }),
     },
   ),
-  served(
-    INBOX_TOOLS.LIST,
-    (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.LIST, input }),
-    CODER_LOADED,
+  served(INBOX_TOOLS.LIST, (admitted, input) =>
+    runAgentInbox(admitted, { tool: INBOX_TOOL.LIST, input }),
   ),
   served(INBOX_TOOLS.READ, (admitted, input) =>
     runAgentInbox(admitted, { tool: INBOX_TOOL.READ, input }),
@@ -575,7 +572,7 @@ const CATALOG = [
     INBOX_TOOLS.WITHDRAW,
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.WITHDRAW, input }),
     {
-      ...OWN_THREADS_LOADED,
+      gates: OWN_THREAD_GATES,
       variant: (open) => withdrawToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
@@ -597,7 +594,6 @@ const CATALOG = [
     LOOK_AT_PICTURE_TOOL,
     (admitted, input, { sandbox }) => runAgentLookAtPicture(admitted, input, sandbox),
     {
-      ...CODER_LOADED,
       content: lookedPictureContent,
       refused: pictureNotLooked,
     },
@@ -605,10 +601,7 @@ const CATALOG = [
   served(
     SHOW_MEDIA_TOOL,
     (admitted, input, { sandbox }) => runAgentShowMedia(admitted, input, sandbox),
-    {
-      ...CODER_LOADED,
-      variant: (open) => showMediaToolOf(open.has(TOOL_GATE.MANAGER)),
-    },
+    { variant: (open) => showMediaToolOf(open.has(TOOL_GATE.MANAGER)) },
   ),
   served(
     CODER_SHOW_PAGE_TOOL,
@@ -625,14 +618,14 @@ const CATALOG = [
     ...MANAGER_LOADED,
     refusedKeys: keysOf(RETIRED_LIST_KEYS),
   }),
-  agentTool(CODER_READ_AGENT_TOOL, runReadAgent, LOADED),
+  agentTool(CODER_READ_AGENT_TOOL, runReadAgent, MANAGER_LOADED),
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
   agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, {
     ...LOADED,
     linkedKeys: SENT_TEXT,
     refusedKeys: ["message"],
   }),
-  agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, LOADED),
+  agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, MANAGER_LOADED),
   agentTool(UPDATE_AGENT_TOOL, runUpdateAgent),
   agentTool(ARCHIVE_AGENT_TOOL, runArchiveAgent),
   agentTool(UNARCHIVE_AGENT_TOOL, runUnarchiveAgent),
@@ -654,14 +647,13 @@ const CATALOG = [
   agentTool(DELETE_AUTOMATION_TOOL, runDeleteAutomation),
   agentTool(RUN_AUTOMATION_TOOL, runRunAutomation),
   agentTool(SAVE_MEMORY_TOOL, runAgentRemember, {
-    ...CODER_LOADED,
     variant: (open) =>
       saveMemoryToolOf({
         manager: open.has(TOOL_GATE.MANAGER),
         privateSide: open.has(TOOL_GATE.PRIVATE_MANAGER),
       }),
   }),
-  agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, LOADED),
+  agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, MANAGER_LOADED),
   agentTool(LIST_MEMORIES_TOOL, runAgentListMemories),
   agentTool(FORGET_MEMORY_TOOL, runAgentForget),
   commentTool(READ_COMMENTS_TOOL),
@@ -717,7 +709,6 @@ const CATALOG = [
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer, PUBLIC_ONLY),
   agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { ...PUBLIC_ONLY, gates: [TOOL_GATE.UNMANAGED] }),
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, {
-    ...CODER_LOADED,
     refusedKeys: keysOf(CLAUDE_CODE_KEYS),
   }),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {

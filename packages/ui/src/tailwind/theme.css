@@ -738,6 +738,9 @@
   --spacing-section-leading: var(--ui-type-section-leading);
   --spacing-bar-count-reach: calc(100% - var(--ui-space-8));
   --shadow-bar-count-ring: 0 0 0 var(--ui-space-2) var(--ui-color-ground);
+  --spacing-count-tile: 120px;
+  --color-count-tile-accent: color-mix(in srgb, var(--ui-color-accent) 10%, transparent);
+  --color-count-tile-accent-edge: color-mix(in srgb, var(--ui-color-accent) 25%, transparent);
   --spacing-bar-action: calc(var(--ui-space-48) + 2 * var(--ui-space-4));
   --spacing-pane-bar: var(--ui-pane-bar-height);
   --spacing-workspace-tile: calc(var(--ui-space-32) + var(--ui-space-4));

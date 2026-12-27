@@ -30,6 +30,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { askForName, GLYPH, type MemberRowAct, TRY_AGAIN_WORDS } from "@repo/ui-native";
 import { createContext, type ReactNode, use, useCallback, useEffect, useState } from "react";
+import { cutLabel } from "../cut-label.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
 import { heldRows } from "./integration-lines.js";
@@ -48,17 +49,6 @@ function grantWords(label: string): string {
 
 function renameTitle(provider: IntegrationProvider): string {
   return `${INTEGRATION_ROW_WORDS.RENAME} ${INTEGRATION_NAME[provider]} account`;
-}
-
-function cutLabel(typed: string): string {
-  let kept = "";
-
-  for (const character of typed) {
-    if (kept.length + character.length > INTEGRATION_LABEL_MAX) break;
-    kept += character;
-  }
-
-  return kept.trim();
 }
 
 function bySignIn(provider: IntegrationProvider): boolean {
@@ -193,7 +183,7 @@ function useIntegrationActs(
       act: INTEGRATION_ROW_WORDS.RENAME,
       name: integrationAccountLabel(account),
       onName: (typed) => {
-        const label = cutLabel(typed);
+        const label = cutLabel(typed, INTEGRATION_LABEL_MAX);
         said(row.connection, undefined);
         void write(
           () =>

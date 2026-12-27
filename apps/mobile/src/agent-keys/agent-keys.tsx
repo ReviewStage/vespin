@@ -3,16 +3,27 @@ import {
   anyHarnessReady,
   CLAUDE_LOGIN_WORDS,
   CREDENTIAL_WORDS,
+  type Credential,
   type CredentialProvider,
+  credentialMoved,
+  credentialRenamed,
+  credentialsOf,
+  GEMINI_PLAN_LOGIN_WORDS,
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
   keepsPlan,
   keyLineWords,
   keyRemovalWords,
+  keyStanding,
   keysOf,
+  PLAN_ACTS,
   PLAN_DISCONNECT_WORDS,
+  type PlanProvider,
+  planFixAddsKey,
+  planFixWords,
   planProblemWords,
+  planStanding,
   plansOf,
   providerSections,
 } from "@repo/features/agent-credentials-model";
@@ -23,20 +34,27 @@ import {
   apiKeyName,
   type PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  type ProviderKeySummary,
   type ProviderKeysAnswer,
   planNamesOf,
+  SUBSCRIPTION_LABEL_MAX_CHARS,
+  type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
+import { MOVE_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppProviderKeyList } from "@repo/host/app-state";
+import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { selectAccount, selectProviderKeys } from "@repo/host/app-state-reads";
 import {
   ActionRow,
+  askForName,
   ConfirmAsk,
+  ConnectionRow,
   EmptyState,
   FORM_SPACING,
   GLYPH,
   ListSection,
   LoadingRow,
+  type MenuRowAct,
   NoteRow,
   ROW_GROUND,
   SCREEN_GROUND,
@@ -48,6 +66,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactElement, type ReactNode, useMemo, useState } from "react";
+import { cutLabel } from "../cut-label.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -60,6 +79,7 @@ const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
   ADD_CLAUDE_PLAN: CLAUDE_LOGIN_WORDS.SIGN_IN,
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
+  ADD_GEMINI_PLAN: GEMINI_PLAN_LOGIN_WORDS.SIGN_IN,
   READING: "Loading your keys",
 } as const;
 
@@ -67,7 +87,19 @@ const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
   CLAUDE: "/claude-sign-in",
+  GEMINI: "/gemini-sign-in",
 } as const;
+
+function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return { pathname: AGENT_KEY_ROUTE.CLAUDE, params: { subscriptionId } } as const;
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return { pathname: AGENT_KEY_ROUTE.GEMINI, params: { subscriptionId } } as const;
+  }
+}
 
 type ProviderRoute = typeof SETTINGS_ROUTE.PROVIDER | typeof SETUP_PROVIDER_ROUTE;
 
@@ -78,8 +110,19 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
-export function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
-  return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
+export function agentKeyPasteRoute(
+  provider: CredentialProvider,
+  kind: PasteKind,
+  replacing?: string | undefined,
+) {
+  return {
+    pathname: AGENT_KEY_ROUTE.PASTE,
+    params: {
+      provider,
+      kind,
+      ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
+    },
+  } as const;
 }
 
 interface Removal {
@@ -132,6 +175,53 @@ export function agentConnected(answer: ProviderKeysAnswer | undefined): boolean 
   return answer === undefined ? undefined : anyHarnessReady(answer);
 }
 
+type HeldCredential = Credential<
+  AppSending<SubscriptionKeySummary>,
+  AppSending<ProviderKeySummary>
+>;
+
+interface CredentialWrites {
+  readonly rename: (credential: HeldCredential, name: string) => void;
+  readonly move: (from: number, to: number) => void;
+}
+
+function useCredentialWrites(
+  provider: CredentialProvider,
+  credentials: readonly HeldCredential[],
+): CredentialWrites {
+  const acts = useHostActs();
+  const write = useWrite();
+  const workspaceId = useTasksWorkspace()?.id;
+
+  return {
+    rename: (credential, name) =>
+      askForName({
+        title: "plan" in credential ? CREDENTIAL_WORDS.PLAN_NAME : CREDENTIAL_WORDS.KEY_NAME,
+        act: CREDENTIAL_WORDS.RENAME,
+        name,
+        onName: (typed) => {
+          const label = cutLabel(typed, SUBSCRIPTION_LABEL_MAX_CHARS);
+
+          if (workspaceId === undefined || label === name) return;
+          const renamed = credentialRenamed(provider, credentials, credential.id, label);
+          void write(() => acts[ACT_KIND.SUBSCRIPTION_RENAME]({ ...renamed, workspaceId }), {
+            refused: (answer) => ("failure" in answer ? CREDENTIAL_WORDS.RENAME_FAILED : undefined),
+            unanswered: CREDENTIAL_WORDS.RENAME_FAILED,
+          });
+        },
+      }),
+    move: (from, to) => {
+      const moved = credentialMoved(provider, credentials, from, to);
+
+      if (workspaceId === undefined || moved === undefined) return;
+      void write(() => acts[ACT_KIND.SUBSCRIPTIONS_REORDER]({ ...moved, workspaceId }), {
+        refused: (answer) => ("failure" in answer ? CREDENTIAL_WORDS.REORDER_FAILED : undefined),
+        unanswered: CREDENTIAL_WORDS.REORDER_FAILED,
+      });
+    },
+  };
+}
+
 function ProviderSections({
   provider,
   answer,
@@ -145,62 +235,154 @@ function ProviderSections({
   const now = useMinute();
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
+  const credentials = credentialsOf(plans, keysOf(answer, provider));
+  const writes = useCredentialWrites(provider, credentials);
+  const sending = credentials.some((one) => ("plan" in one ? one.plan : one.key).sending === true);
 
-  const planRows = keepsPlan(provider)
-    ? plans.map((plan) => (
-        <ListSection key={plan.id}>
-          <NoteRow
-            ground={ROW_GROUND.SYSTEM}
-            harness={provider}
-            words={names.get(plan.id) ?? HARNESS_PLAN[provider].planName}
-            line={planProblemWords(provider, plan, now) ?? WORDS.CONNECTED}
-            remove={
-              plan.sending === true
-                ? undefined
-                : {
-                    label: CREDENTIAL_WORDS.DISCONNECT,
-                    onPress: () =>
-                      onRemove({
-                        provider,
-                        kind: HARNESS_PLAN[provider].plan,
-                        subscriptionId: plan.id,
-                        ...PLAN_DISCONNECT_WORDS[provider],
-                      }),
-                  }
-            }
-          />
-        </ListSection>
-      ))
-    : [];
+  const addKey = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY));
 
-  const keyRows = keysOf(answer, provider).map((key) => (
-    <ListSection key={key.id}>
-      <NoteRow
+  const renameAct = (credential: HeldCredential, name: string): MenuRowAct => ({
+    label: CREDENTIAL_WORDS.RENAME,
+    symbol: GLYPH.RENAME,
+    onPress: () => writes.rename(credential, name),
+  });
+
+  const moveActs = (at: number): readonly MenuRowAct[] =>
+    sending
+      ? []
+      : [
+          ...(at === 0
+            ? []
+            : [
+                {
+                  label: MOVE_WORDS.UP,
+                  symbol: GLYPH.MOVE_UP,
+                  onPress: () => writes.move(at, at - 1),
+                },
+              ]),
+          ...(at === credentials.length - 1
+            ? []
+            : [
+                {
+                  label: MOVE_WORDS.DOWN,
+                  symbol: GLYPH.MOVE_DOWN,
+                  onPress: () => writes.move(at, at + 1),
+                },
+              ]),
+        ];
+
+  const planRow = (
+    planProvider: PlanProvider,
+    credential: HeldCredential & { readonly plan: AppSending<SubscriptionKeySummary> },
+    at: number,
+  ) => {
+    const { plan } = credential;
+    const name = names.get(plan.id) ?? HARNESS_PLAN[planProvider].planName;
+    const { renamed, replace } = PLAN_ACTS[planProvider];
+    const signIn = planSignInRoute(planProvider, plan.id);
+    const stands = planStanding(plan);
+
+    const reconnect = () => router.push(signIn);
+
+    const fix = stands
+      ? undefined
+      : planFixAddsKey(planProvider, plan)
+        ? { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: addKey }
+        : { label: planFixWords(planProvider, plan), onPress: reconnect };
+
+    return (
+      <ConnectionRow
         ground={ROW_GROUND.SYSTEM}
+        swipeSymbols
         harness={provider}
-        words={key.label ?? apiKeyName(key)}
-        line={keyLineWords(provider, key, now) ?? WORDS.CONNECTED}
-        remove={
-          key.sending === true
-            ? undefined
-            : {
-                label: CREDENTIAL_WORDS.DELETE_KEY,
-                onPress: () =>
-                  onRemove({
-                    provider,
-                    ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
-                    ...keyRemovalWords(provider),
-                  }),
-              }
+        name={name}
+        lines={[
+          { text: planProblemWords(planProvider, plan, now) ?? WORDS.CONNECTED, problem: !stands },
+        ]}
+        act={plan.sending === true ? undefined : fix}
+        menu={
+          plan.sending === true
+            ? []
+            : [
+                ...(renamed ? [renameAct(credential, name)] : []),
+                ...(replace === undefined
+                  ? []
+                  : [{ label: replace, symbol: GLYPH.RETRY, onPress: reconnect }]),
+                ...moveActs(at),
+                {
+                  label: CREDENTIAL_WORDS.DISCONNECT,
+                  symbol: GLYPH.DELETE,
+                  destructive: true,
+                  onPress: () =>
+                    onRemove({
+                      provider,
+                      kind: HARNESS_PLAN[planProvider].plan,
+                      subscriptionId: plan.id,
+                      ...PLAN_DISCONNECT_WORDS[planProvider],
+                    }),
+                },
+              ]
         }
       />
-    </ListSection>
-  ));
+    );
+  };
+
+  const keyRow = (
+    credential: HeldCredential & { readonly key: AppSending<ProviderKeySummary> },
+    at: number,
+  ) => {
+    const { key } = credential;
+    const name = apiKeyName(key);
+    const stands = keyStanding(key.status);
+    const replace = () => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY, key.id));
+
+    return (
+      <ConnectionRow
+        ground={ROW_GROUND.SYSTEM}
+        swipeSymbols
+        harness={provider}
+        name={name}
+        lines={[{ text: keyLineWords(provider, key, now) ?? WORDS.CONNECTED, problem: !stands }]}
+        act={
+          stands || key.sending === true
+            ? undefined
+            : { label: CREDENTIAL_WORDS.REPLACE_KEY, onPress: replace }
+        }
+        menu={
+          key.sending === true
+            ? []
+            : [
+                ...(key.id === undefined ? [] : [renameAct(credential, name)]),
+                { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
+                ...moveActs(at),
+                {
+                  label: CREDENTIAL_WORDS.DELETE_KEY,
+                  symbol: GLYPH.DELETE,
+                  destructive: true,
+                  onPress: () =>
+                    onRemove({
+                      provider,
+                      ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
+                      ...keyRemovalWords(provider),
+                    }),
+                },
+              ]
+        }
+      />
+    );
+  };
 
   return (
     <>
-      {planRows}
-      {keyRows}
+      {credentials.map((credential, at) => (
+        <ListSection key={credential.id}>
+          {"key" in credential
+            ? keyRow(credential, at)
+            : keepsPlan(provider)
+              ? planRow(provider, credential, at)
+              : null}
+        </ListSection>
+      ))}
       <ListSection>
         {provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (
           <ActionRow
@@ -218,11 +400,19 @@ function ProviderSections({
             onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
           />
         ) : null}
+        {provider === PROVIDER_KEY_PROVIDER.GOOGLE ? (
+          <ActionRow
+            ground={ROW_GROUND.SYSTEM}
+            label={WORDS.ADD_GEMINI_PLAN}
+            symbol={GLYPH.ADD}
+            onPress={() => router.push(AGENT_KEY_ROUTE.GEMINI)}
+          />
+        ) : null}
         <ActionRow
           ground={ROW_GROUND.SYSTEM}
           label={CREDENTIAL_WORDS.ADD_API_KEY}
           symbol={GLYPH.ADD}
-          onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
+          onPress={addKey}
         />
       </ListSection>
     </>

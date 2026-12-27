@@ -162,11 +162,11 @@ export interface PostThreadStanding {
 }
 
 const postThreadWords = ({ slackOn }: PostThreadStanding) =>
-  "Post to the developer's inbox, where they look for anything that needs them: whenever you need something from them or have something ready to look at. " +
+  "Post to the developer's inbox whenever you need something from them or have something ready to look at. " +
   "When someone writes to you on a thread, reply on it. " +
   "key is your own lowercase slug, such as branch-protection: the first post under a key opens its thread and must name title and to, and a later one adds to it. " +
   `to is the member the thread waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it. ` +
-  `body is Markdown. Name a file, a pull request, or an issue as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). ` +
+  "body is Markdown. Name a file, a pull request, or an issue as a mention. " +
   "A link alone on its own line shows as a card, never beside its mention; " +
   `a blob link at a full 40-character commit on GitHub, ending #L<start>-L<end>, shows that code, at most ${INBOX_BOUNDS.MAX_CODE_LINES} lines. ` +
   pictureWords({ pdf: true }) +

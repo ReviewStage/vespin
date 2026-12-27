@@ -18,7 +18,6 @@ import {
 import { lengthCountShown, lengthCountWords } from "@repo/features/length-count";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
-import { type Experiment, isExperiment } from "@repo/settings";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
   AttachRow,
@@ -79,10 +78,10 @@ const NO_WORDS: Readonly<Record<FeedbackKind, string>> = {
 
 const NO_WORKSPACES: readonly never[] = [];
 
-function screenTitle(asked: FeedbackKind, about: Experiment | undefined): string | undefined {
+function screenTitle(asked: FeedbackKind, featureName: string | undefined): string | undefined {
   if (asked === FEEDBACK_KIND.CONNECTION) return CONNECTION_REQUEST_WORDS.TITLE;
 
-  return about === undefined ? undefined : feedbackTitle(about);
+  return featureName === undefined ? undefined : feedbackTitle(featureName);
 }
 
 function screenshotsOf(pictures: AttachedPictures): readonly FeedbackImage[] {
@@ -96,18 +95,21 @@ function screenshotsOf(pictures: AttachedPictures): readonly FeedbackImage[] {
 export default function FeedbackScreen() {
   const colors = useColors();
 
-  const { experiment, kind: askedKind } = useLocalSearchParams<{
+  const {
+    experiment,
+    experimentName,
+    kind: askedKind,
+  } = useLocalSearchParams<{
     experiment?: string;
+    experimentName?: string;
     kind?: string;
   }>();
-
-  const about = isExperiment(experiment) ? experiment : undefined;
 
   const asked =
     askedKind === FEEDBACK_KIND.CONNECTION ? FEEDBACK_KIND.CONNECTION : FEEDBACK_KIND.FEEDBACK;
 
-  const pinned = about !== undefined || asked === FEEDBACK_KIND.CONNECTION;
-  const title = screenTitle(asked, about);
+  const pinned = experiment !== undefined || asked === FEEDBACK_KIND.CONNECTION;
+  const title = screenTitle(asked, experimentName);
   const { data: listed } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(listed ?? NO_WORKSPACES);
 
@@ -193,7 +195,7 @@ export default function FeedbackScreen() {
       () =>
         acts[ACT_KIND.FEEDBACK_SEND]({
           submission: draftSubmission(kind, draft, signature, {
-            experiment: about,
+            experiment,
             workspace: requestWorkspace,
           }),
         }),

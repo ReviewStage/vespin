@@ -3,7 +3,9 @@ import {
   type CredentialProvider,
   HARNESS_INFO,
   keyRejectionWords,
+  keysOf,
   pastedKeyRejectionWords,
+  planPlacement,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
@@ -35,7 +37,7 @@ import { useHostActs, useHostCount } from "../host/host-provider.js";
 import { SheetBar } from "../sheet-bar.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWrite } from "../use-write.js";
-import { PASTE_KIND, type PasteKind } from "./agent-keys.js";
+import { PASTE_KIND, type PasteKind, useAgentKeys } from "./agent-keys.js";
 
 const WORDS = {
   TOKEN_TITLE: "Claude plan",
@@ -52,9 +54,11 @@ const SECRET_FIELD_ID = "agent-key-field";
 export function AgentKeyPaste({
   provider,
   kind,
+  replacing,
 }: {
   readonly provider: CredentialProvider;
   readonly kind: PasteKind;
+  readonly replacing: string | undefined;
 }) {
   const colors = useColors();
   const acts = useHostActs();
@@ -65,6 +69,16 @@ export function AgentKeyPaste({
   const token = kind === PASTE_KIND.TOKEN && provider === PROVIDER_KEY_PROVIDER.ANTHROPIC;
   const failedWords = token ? CREDENTIAL_WORDS.SAVE_TOKEN_FAILED : CREDENTIAL_WORDS.SAVE_KEY_FAILED;
   const save = useAsyncAction<string>(() => failedWords);
+  const { answer: held } = useAgentKeys();
+
+  const [keyWhenOpened] = useState(() =>
+    token || replacing === undefined || held === undefined
+      ? undefined
+      : keysOf(held, provider).find((key) => key.id === replacing),
+  );
+
+  const throughGateway = keyWhenOpened?.baseUrl !== undefined;
+
   const sentAtOnce = useRef(false);
   const workspaceId = useTasksWorkspace()?.id;
 
@@ -84,7 +98,7 @@ export function AgentKeyPaste({
     if (trimmed === "" || workspaceId === undefined) return;
 
     const keyKind = token ? PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN : PROVIDER_KEY_KIND.API_KEY;
-    const checked = validatePastedKey(trimmed, { provider, kind: keyKind });
+    const checked = validatePastedKey(trimmed, { provider, kind: keyKind, throughGateway });
 
     if (!checked.ok) {
       count(PRODUCT_SURFACE_EVENT.PROVIDER_KEY_CLIENT_REJECT, {
@@ -105,10 +119,18 @@ export function AgentKeyPaste({
               provider,
               kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
               key: checked.key,
-              add: true,
+              ...planPlacement(replacing),
               workspaceId,
             }
-          : { provider, key: checked.key, workspaceId },
+          : {
+              provider,
+              key: checked.key,
+              ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
+              ...(keyWhenOpened === undefined
+                ? undefined
+                : { baseUrl: keyWhenOpened.baseUrl ?? null }),
+              workspaceId,
+            },
       );
 
     const refusedIn = (answer: Awaited<ReturnType<typeof sent>>) =>

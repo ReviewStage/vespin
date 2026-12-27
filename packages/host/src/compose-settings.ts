@@ -1,8 +1,6 @@
 import { type CallCredential, lateCredential } from "@repo/features";
 import {
   PRODUCT_EVENT,
-  PRODUCT_EXPERIMENT_SCOPE,
-  PRODUCT_SETTING_VALUE,
   type ProductEventPropertiesFor,
   productEventFromWire,
   type RecordProductEvent,
@@ -20,7 +18,6 @@ import {
   type AppSettingField,
   accountPreferencesToPush,
   accountPreferencesToWrite,
-  EXPERIMENT_COUNTED_AS,
   settingAnalytics,
   snapshotAccountPreferences,
 } from "@repo/settings";
@@ -42,15 +39,12 @@ import {
   PlatformEventCapture,
   SettingsChangedElsewhere,
 } from "./effect/seams.js";
-import { EXPERIMENT_UNANSWERED, experimentWriter } from "./experiment-write.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { ActReporter, type HostActTable } from "./host-acts.js";
 import { removeRetiredStore } from "./retired-store.js";
 import { SettingsStore } from "./settings-store.js";
 
 type StoredSettings = SettingsUpdateResult["settings"]["stored"];
-
-const EXPERIMENT_SIGNED_OUT = "Sign in to turn on an experiment.";
 
 interface SettingsLinks {
   readonly credential: CallCredential;
@@ -190,13 +184,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       accountPreferencesHydrated?.account === account &&
       accountPreferencesHydrated.workspace === workspace;
 
-    const experiments = experimentWriter({
-      client: accountPreferencesClient,
-      store,
-      readAccountKey: () => readAccountPreferenceAccountKey(),
-      confirmAccount: () => confirmAccount(),
-    });
-
     interface AccountPreferencesAction {
       readonly label: string;
       readonly work: Effect.Effect<void, PlatformError>;
@@ -285,15 +272,11 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       const workspaceId = yield* shownWorkspace();
 
       if (!(yield* stillOn(accountKey, workspaceId))) return false;
-      const writesBefore = experiments.writesSent();
       const remote = yield* accountPreferencesClient.readPreferences(workspaceId);
 
       if (!remote || !(yield* stillOn(accountKey, workspaceId))) return false;
 
-      if (
-        experiments.writesSent() === writesBefore &&
-        (yield* store.cacheExperiments(accountKey, remote.experiments))
-      ) {
+      if (yield* store.cacheExperiments(accountKey, remote.experiments)) {
         emitSettingsSnapshot(yield* store.snapshot());
       }
 
@@ -546,27 +529,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
           if (!result.reason && isAccountPreferenceField(field)) pushAccountPreferences();
 
           return result;
-        }),
-      EXPERIMENT_SET: ({ experiment, on }) =>
-        Effect.gen(function* () {
-          const accountKey = yield* readAccountPreferenceAccountKey();
-
-          if (!accountKey) return yield* refusedSettings(EXPERIMENT_SIGNED_OUT);
-
-          return yield* settingsWrite(
-            () => experiments.write(accountKey, experiment, on),
-            (saved) =>
-              Effect.sync(() => {
-                if (saved.reason) return;
-                recordProductEvent(PRODUCT_EVENT.EXPERIMENT_TOGGLE, {
-                  experiment: EXPERIMENT_COUNTED_AS[experiment],
-                  setting_value: on ? PRODUCT_SETTING_VALUE.ON : PRODUCT_SETTING_VALUE.OFF,
-                  experiment_scope: PRODUCT_EXPERIMENT_SCOPE.ACCOUNT,
-                });
-              }),
-            EXPERIMENT_UNANSWERED,
-            yield* ActReporter,
-          );
         }),
       SETTINGS_WORKSPACE_SHOW: ({ workspaceId }) => Effect.orDie(showWorkspace(workspaceId)),
     };

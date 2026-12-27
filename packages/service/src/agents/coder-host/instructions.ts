@@ -150,7 +150,7 @@ function machineLines(machine: CoderMachine, repository: boolean): string[] {
   ];
 }
 
-const WORKSPACE_REPOSITORIES_LINE = `Your workspace's repositories are on your machine at \`${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`;
+const WORKSPACE_REPOSITORIES_LINE = `Your workspace's repositories are on your machine at \`${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one sooner, or it never lands, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, with no token in the command: your machine's network holds the credential. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`;
 
 function macRepositoriesLine(folder: string): string {
   return `Your workspace's repositories are at \`${folder}/<owner>/<name>\`, both in lowercase, each a git worktree like your checkout. Any not there yet are being made in the background, each landing whole. One that never lands could not be made, most often because this machine's own GitHub sign-in does not reach it: say that, never that the workspace has no repositories.`;
@@ -406,9 +406,8 @@ function namingLines(
 
   return [
     `Name what the developer can open as a mention, \`[@name](target)\`, which ${PRODUCT_NAME} draws as a chip:${things}.`,
-    "Name a pull request by that link every time you name one, to people and agents: never `#42` or `PR #42`, plain or in backticks.",
     `Name a thing of ours by the id a tool answered, under \`${home}\`: \`/agent/<agent-id>\`, \`/task/<task-id>\`, \`/automation/<automation-id>\`, \`/person/<user-id>\`,${item} \`/task/<task-id>/page/<page-id>\`, or \`/agent/<agent-id>/page/<page-id>\` for a page on no task.`,
-    "Name a task by that link every time you name one: never its key, such as `ACME-42`, plain or in backticks.",
+    "Name a pull request or a task by its link every time, to people and agents: never `#42`, `PR #42`, or a task's key, such as `ACME-42`, plain or in backticks.",
     "Tag a person by their mention link, never a bare `@Name`.",
     "Write a date or time to people as a date chip, `[@<label>](mention://date/<ISO>)`, with its offset for a time (`mention://date/2026-11-24T20:49-05:00`) and a range as `<start>/<end>`, never as typed UTC.",
   ];
@@ -527,7 +526,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     chats ? chatLine(asks) : replyLine(standing),
     ...(posts && !chats
       ? [
-          `If someone asks you something on a thread, answer on that thread, not just in your reply. Every \`${INBOX_TOOLS.POST.name}\` post reaches the developer as a notification, so never post one that needs nothing of them: no thanks or acknowledgment, no confirmation that you did what they just told you, such as arming auto-merge or queueing a merge, no news that a pull request merged or its checks passed, and no correction of a link or a number, even where they wrote to you on a thread: say it in your reply instead.`,
+          `If someone asks you something on a thread, answer on that thread, not just in your reply. Every \`${INBOX_TOOLS.POST.name}\` post reaches the developer as a notification, so never post one that needs nothing of them: no thanks or acknowledgment, no confirmation that you did what they just told you, such as arming auto-merge or queueing a merge, no news that a pull request merged or its checks passed, and no correction of a link or a number, even where they wrote to you on a thread: say it in your reply instead. Withdraw an ask you no longer need with \`${INBOX_TOOLS.WITHDRAW.name}\`.`,
           ...(own.startedByAgent
             ? [
                 `Another agent started you: post your own threads, and send it each one's mention with \`${AGENT_TOOL.MESSAGE_AGENT}\`, so it posts none of its own on the same thing.`,
@@ -543,6 +542,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     ...(chats
       ? []
       : [
+          `Search workspace memory with \`${AGENT_TOOL.SEARCH_MEMORY}\` once the task comes into focus and when a new area comes up, and keep a settled fact or convention later agents need with \`${AGENT_TOOL.SAVE_MEMORY}\`.`,
           `Save screenshots under \`${machine.sharedFiles}/\` and show them with \`${AGENT_TOOL.SHOW_MEDIA}\`.`,
         ]),
     ...(ownTask === undefined

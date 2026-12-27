@@ -41,6 +41,7 @@ import {
   type AgentTranscriptOlderAnswer,
   type AgentTranscriptOlderParams,
   INBOX_SCOPE_KIND,
+  type MachineChangeParams,
   MEMORY_SAVE_FAILURE,
 } from "@repo/features/agent-view";
 import {
@@ -148,7 +149,11 @@ import type { LinkPreviewView } from "@repo/features/link-preview-view";
 import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
-import { MACHINE_COMMAND_MODE, type MachineUsage } from "@repo/features/machine-command-wire";
+import {
+  type AllowedAppLook,
+  MACHINE_COMMAND_MODE,
+  type MachineUsage,
+} from "@repo/features/machine-command-wire";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
   chatEditPressed,
@@ -218,6 +223,7 @@ import {
   type PictureSourceView,
 } from "@repo/features/picture-source-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { GEMINI_PLAN_LOGIN } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
@@ -326,11 +332,14 @@ import {
   fixtureFallbacksTranscript,
 } from "./fixture-fallbacks-agent.js";
 import {
+  FIXTURE_CHROME_ICON_PNG,
+  FIXTURE_NOTES_ICON_PNG,
   FIXTURE_PICTURE_PNG,
   FIXTURE_PLAN_PDF,
   FIXTURE_SCREENSHOT_PNG,
   FIXTURE_VIDEO_MP4,
   FIXTURE_VIDEO_WEBM,
+  FIXTURE_XCODE_ICON_PNG,
 } from "./fixture-inbox-media.js";
 import {
   fixtureApartManagerThread,
@@ -390,7 +399,11 @@ import {
   fixtureTodosTranscript,
 } from "./fixture-todos-agent.js";
 import {
+  FIXTURE_LIMITED_MANAGER_ID,
   FIXTURE_USAGE_LIMIT_AGENT_ID,
+  fixtureLimitedManager,
+  fixtureLimitedManagerChat,
+  fixtureLimitedManagerTranscript,
   fixtureUsageLimitAgent,
   fixtureUsageLimitTranscript,
 } from "./fixture-usage-limit-agent.js";
@@ -417,6 +430,8 @@ export {
 
 export { fixtureProviderAccounts, fixtureResetPlan } from "./fixture-usage-limit-agent.js";
 
+export { renamedOver, reorderedOver } from "./settings-writes.js";
+
 const LANDED = Date.now();
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -442,6 +457,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_MANAGER_ASKED,
+  RUN_PROFILE.INBOX_MANAGER_LIMIT,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.PERSON,
@@ -1797,6 +1813,11 @@ const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent(
   LANDED,
 );
 
+const LIMITED_MANAGER = fixtureLimitedManager(
+  agentOn(FIXTURE_LIMITED_MANAGER_ID, "", "", AGENT_STATUS.RUNNING, 30 * MINUTE),
+  LANDED,
+);
+
 const THINKING_AGENT_AGO = 2 * DAY;
 
 const THINKING_AGENT = fixtureThinkingAgent(
@@ -2359,6 +2380,8 @@ const MANAGER_MEMORIES: readonly MemorySummary[] = [
   },
 ];
 
+const INSTALL_SCRIPT_URL = "https://vespin.dev/install.sh";
+
 const PENDING_PAIRING_CODE = "BCDFGHJK";
 
 const PENDING_PAIRING: HostPairingAnswer = {
@@ -2372,6 +2395,13 @@ const PENDING_PAIRING: HostPairingAnswer = {
 function pairingAnswer<Answer>(code: string, answer: Answer) {
   return code === PENDING_PAIRING_CODE ? answer : { failure: HOST_PAIRING_CALL_FAILURE.NOT_FOUND };
 }
+
+const PAIRED_HOST: HostLine = {
+  id: "00000000-0000-4000-8000-0000000000a1",
+  name: PENDING_PAIRING.name,
+  platform: DEVICE_PLATFORM.DARWIN,
+  calledIn: false,
+};
 
 const HOSTS: readonly HostLine[] = [
   {
@@ -2448,6 +2478,12 @@ function workspaceMachinesOf(userId: string | undefined): readonly WorkspaceMach
     : WORKSPACE_MACHINES.filter((machine) => machine.userId === userId);
 }
 
+const ALLOWED_LOOKS: readonly AllowedAppLook[] = [
+  { app: "com.google.Chrome", name: "Google Chrome", iconPng: FIXTURE_CHROME_ICON_PNG },
+  { app: "com.apple.Notes", name: "Notes" },
+  { app: "com.apple.dt.Xcode", name: "Xcode", iconPng: FIXTURE_XCODE_ICON_PNG },
+];
+
 const MACHINES: readonly MachineLine[] = [
   ...HOSTS.map((host, index) => ({
     id: host.id,
@@ -2456,7 +2492,10 @@ const MACHINES: readonly MachineLine[] = [
     host: true,
     listening: host.away !== true,
     isDefault: index === 0,
-    settings: { commandMode: MACHINE_COMMAND_MODE.ASK, alwaysAllowedApps: [] },
+    settings: {
+      commandMode: MACHINE_COMMAND_MODE.ASK,
+      alwaysAllowedApps: index === 0 ? ALLOWED_LOOKS.map((look) => look.app) : [],
+    },
   })),
   {
     id: "b2d4f6a8-1c3e-4a5b-8d7f-9e0c2b4d6f81",
@@ -2990,6 +3029,13 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: agent.createdAt,
   }));
 
+  const limitedAgents =
+    profile === RUN_PROFILE.INBOX_MANAGER_LIMIT
+      ? [LIMITED_MANAGER, { ...USAGE_LIMIT_AGENT, startedByAgentId: LIMITED_MANAGER.id }].map(
+          (agent) => ({ ...agent, workspaceId: FIXTURE_IDS.WORKSPACE, repository: null }),
+        )
+      : [];
+
   const failedAgent = {
     ...FAILED_ALERTS_AGENT,
     workspaceId: FIXTURE_IDS.WORKSPACE,
@@ -3025,6 +3071,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       manager,
       chiefOfStaff,
       ...placedManagers,
+      ...limitedAgents,
       failedAgent,
       flakeCheckAgent,
       ...SWEEP_AGENTS.map((agent) => ({
@@ -3634,6 +3681,10 @@ const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
 ]);
+
+const LIMITED_MANAGER_TRANSCRIPT = fixtureLimitedManagerTranscript(LANDED, DEAN);
+
+const LIMITED_MANAGER_CHAT = fixtureLimitedManagerChat(LANDED, DEAN);
 
 const FALLBACKS_AGENT_AGO = 7 * DAY;
 
@@ -4490,6 +4541,10 @@ function stagedTranscripts(
       ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
     },
+    [FIXTURE_LIMITED_MANAGER_ID]: {
+      ...held[FIXTURE_LIMITED_MANAGER_ID],
+      [OWN_TRANSCRIPT]: { rows: LIMITED_MANAGER_TRANSCRIPT },
+    },
     [FIXTURE_THINKING_AGENT_ID]: {
       ...held[FIXTURE_THINKING_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: THINKING_TRANSCRIPT },
@@ -4992,26 +5047,39 @@ const WORKSPACE_INTEGRATION_TOOLS = {
   "notion-2": { failed: true },
 } as const;
 
-const SLACK_TEAMS = {
-  [FIXTURE_WORKSPACE.id]: { id: "T0STAGE", name: "Stage" },
-  [TEAM_WORKSPACE.id]: { id: "T0RELAY", name: "Relay" },
-} as const;
+const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] = {
+  [FIXTURE_WORKSPACE.id]: {
+    rows: {
+      linear: {
+        configured: true,
+        organizations: [{ organizationId: "fixture-linear", name: "Stage" }],
+      },
+      sentry: {
+        configured: true,
+        installations: [{ installationId: "fixture-sentry", account: "stage" }],
+      },
+      slack: { configured: true, team: { id: "T0STAGE", name: "Stage" } },
+    },
+  },
+  [TEAM_WORKSPACE.id]: {
+    rows: {
+      linear: { configured: false, organizations: [] },
+      sentry: { configured: true, installations: [{ installationId: "fixture-sentry" }] },
+      slack: { configured: true, team: { id: "T0RELAY", name: "Relay" } },
+    },
+  },
+  [BRAMBLE_WORKSPACE.id]: {
+    rows: {
+      linear: { configured: true, organizations: [] },
+      sentry: { configured: true, installations: [] },
+      slack: { configured: true },
+    },
+  },
+};
+
+const slackConfigTokensSaved = new Set<string>();
 
 let slackMemberConnected = false;
-
-const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] =
-  Object.fromEntries(
-    Object.entries(SLACK_TEAMS).map(([workspaceId, team]) => [
-      workspaceId,
-      {
-        rows: {
-          linear: { configured: false, organizations: [] },
-          sentry: { configured: true, installations: [{ installationId: "fixture-sentry" }] },
-          slack: { configured: true, team },
-        },
-      },
-    ]),
-  );
 
 function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
   return Object.fromEntries(
@@ -5241,6 +5309,7 @@ function stagedInboxAppState(
             : CHIEF_OF_STAFF_CHAT,
       },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
+      [FIXTURE_LIMITED_MANAGER_ID]: { rows: LIMITED_MANAGER_CHAT },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [DEAN.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
@@ -5315,7 +5384,7 @@ function stagedInboxAppState(
     },
     [LIVE_READ.HOSTS]: {
       [DEAN.userId]: {
-        rows: { hosts: HOSTS, installScriptUrl: "https://vespin.dev/install-host.sh" },
+        rows: { hosts: HOSTS, installScriptUrl: INSTALL_SCRIPT_URL },
       },
     },
     [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows: MACHINES } },
@@ -5946,13 +6015,43 @@ interface SavedMemoryWrite {
 
 export type SavedMemories = ReadonlyMap<string, SavedMemoryWrite>;
 
-export function defaultMachineAppState(
+function machineChanged(machine: MachineLine, change: MachineChangeParams): MachineLine {
+  const isDefault = change.makeDefault === true ? machine.id === change.id : machine.isDefault;
+
+  if (machine.id !== change.id) return { ...machine, isDefault };
+  const { agentsPaused, settings, ...rest } = machine;
+  const paused = change.runsAgents === undefined ? agentsPaused === true : !change.runsAgents;
+  const computerUse = change.computerUse ?? settings?.computerUse;
+
+  return {
+    ...rest,
+    isDefault,
+    ...(paused ? { agentsPaused: true as const } : undefined),
+    ...(settings === undefined
+      ? undefined
+      : {
+          settings: {
+            commandMode: change.commandMode ?? settings.commandMode,
+            ...(computerUse === undefined ? undefined : { computerUse }),
+            alwaysAllowedApps: settings.alwaysAllowedApps.filter((app) => app !== change.removeApp),
+          },
+        }),
+  };
+}
+
+export function changedMachinesAppState(
   state: AppStateSnapshot,
-  defaultId: string,
+  changes: readonly MachineChangeParams[],
 ): AppStateSnapshot {
-  const rows = MACHINES.map((machine) => ({ ...machine, isDefault: machine.id === defaultId }));
+  const rows = MACHINES.map((machine) => changes.reduce(machineChanged, machine));
 
   return { ...state, [LIVE_READ.MACHINES]: { [DEAN.userId]: { rows } } };
+}
+
+export function pairedHostAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const rows = { hosts: [...HOSTS, PAIRED_HOST], installScriptUrl: INSTALL_SCRIPT_URL };
+
+  return { ...state, [LIVE_READ.HOSTS]: { [DEAN.userId]: { rows } } };
 }
 
 export function machineAskAppState(
@@ -6192,6 +6291,7 @@ function stagedAgents(): readonly AgentSummary[] {
     STEERED_AGENT,
     NOTICES_AGENT,
     USAGE_LIMIT_AGENT,
+    LIMITED_MANAGER,
     THINKING_AGENT,
     TODOS_AGENT,
     ORCHESTRATOR,
@@ -7105,9 +7205,16 @@ const ANSWERS: StagedAnswers = {
     note === undefined ? { decision } : { decision, note },
   [ACT_KIND.MACHINES_CHANGE]: () => ({ done: true as const }),
   [ACT_KIND.HOSTS_PAIRING_READ]: ({ code }) => pairingAnswer(code, PENDING_PAIRING),
-  [ACT_KIND.HOSTS_PAIRING_APPROVE]: ({ code }) =>
-    pairingAnswer(code, { deviceId: "00000000-0000-4000-8000-0000000000a1" }),
+  [ACT_KIND.HOSTS_PAIRING_APPROVE]: ({ code }) => pairingAnswer(code, { deviceId: PAIRED_HOST.id }),
   [ACT_KIND.HOSTS_PAIRING_DENY]: ({ code }) => pairingAnswer(code, { done: true as const }),
+  [ACT_KIND.GEMINI_PLAN_START]: () => ({
+    loginId: "gemini-login",
+    intervalSeconds: 3,
+    expiresAt: LANDED + 10 * MINUTE,
+    loginUrl: "https://accounts.google.com/",
+  }),
+  [ACT_KIND.GEMINI_PLAN_CODE]: () => ({ outcome: GEMINI_PLAN_LOGIN.CONNECTED }),
+  [ACT_KIND.GEMINI_PLAN_CANCEL]: () => ({ outcome: GEMINI_PLAN_LOGIN.CANCELED }),
   [ACT_KIND.INTEGRATIONS_RENAME]: ({ provider, connection, label }) => ({
     account: { provider, connection, label, status: INTEGRATION_STATUS.CONNECTED },
   }),
@@ -7361,6 +7468,19 @@ const ANSWERS: StagedAnswers = {
     channelNames: SLACK_CHANNEL_NAMES,
   }),
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
+  [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: ({ workspaceId }) => ({
+    saved: slackConfigTokensSaved.has(workspaceId),
+  }),
+  [ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: ({ workspaceId }) => {
+    slackConfigTokensSaved.add(workspaceId);
+
+    return { saved: true };
+  },
+  [ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: ({ workspaceId }) => {
+    slackConfigTokensSaved.delete(workspaceId);
+
+    return { saved: false };
+  },
   [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: ({ workspaceId }) =>
     workspaceId === TEAM_WORKSPACE.id
       ? { connected: true, throughAgents: true }
@@ -7558,8 +7678,16 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.WORKSPACE_MACHINES_READ]: ({ workspaceId, userId }) => ({
     machines: workspaceId === FIXTURE_IDS.WORKSPACE ? workspaceMachinesOf(userId) : [],
   }),
-  [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
-  [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
+  [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({
+    machines: HOSTS.slice(0, 1).map((host) => ({
+      deviceId: host.id,
+      name: host.name,
+      apps: ALLOWED_LOOKS.map((look) => look.app),
+      looks: ALLOWED_LOOKS,
+    })),
+  }),
+  [ACT_KIND.HOSTS_APP_ICON]: ({ app }) =>
+    app === "com.apple.Notes" ? { iconPng: FIXTURE_NOTES_ICON_PNG } : {},
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {
     const held = stagedAgent(agentId);
 

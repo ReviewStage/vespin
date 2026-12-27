@@ -2,6 +2,7 @@ import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import {
   AGENT_CALL_FAILURE,
   INBOX_SCOPE_KIND,
+  type MachineChangeParams,
   type ManagerChatSending,
   type SendingMessage,
 } from "@repo/features/agent-view";
@@ -50,6 +51,7 @@ import {
   type AppInboxItems,
   type AppInboxRead,
   type AppMessageSends,
+  type AppProviderKeyList,
   type AppStateSnapshot,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
@@ -71,8 +73,8 @@ import {
   agentChangeOf,
   agentDefaultAppState,
   automationSwitchOf,
+  changedMachinesAppState,
   chosenTasksView,
-  defaultMachineAppState,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
@@ -112,12 +114,15 @@ import {
   olderPageAppState,
   type PostedComments,
   type PullRequestMoves,
+  pairedHostAppState,
   postedCommentOf,
   pullRequestChipsAppState,
   pullRequestMovedBy,
   pullRequestPartsAppState,
   queueAfter,
   queuedAppState,
+  renamedOver,
+  reorderedOver,
   type SavedMemories,
   STREAMED_AGENT_CHANGE,
   STREAMED_AGENT_ID,
@@ -253,7 +258,7 @@ const LONG_LIST_AUTOMATIONS = [
 
 const RESET_CREDITS = new WeakSet<object>();
 
-const PROVIDER_ACCOUNTS = new WeakSet<object>();
+const PROVIDER_ACCOUNTS = new WeakMap<object, AppProviderKeyList>();
 
 const DESCRIPTION_DIAGRAM = new WeakSet<object>();
 
@@ -320,7 +325,9 @@ const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
 
-const DEFAULT_MACHINE = new WeakMap<object, string>();
+const MACHINE_CHANGES = new WeakMap<object, readonly MachineChangeParams[]>();
+
+const HOST_PAIRED = new WeakSet<object>();
 
 const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
 
@@ -673,11 +680,9 @@ function stagedKeys(
     ...(RESET_CREDITS.has(state) ? [fixtureResetPlan(Date.now())] : []),
   ];
 
-  const rows = PROVIDER_ACCOUNTS.has(state)
-    ? fixtureProviderAccounts(Date.now())
-    : { keys: [], subscriptions };
-
-  const kept = keys[accountId] ?? {};
+  const accounts = PROVIDER_ACCOUNTS.get(state);
+  const rows = accounts ?? { keys: [], subscriptions };
+  const kept = accounts === undefined ? keys[accountId] : undefined;
 
   return {
     ...keys,
@@ -686,6 +691,29 @@ function stagedKeys(
       ...kept,
     },
   };
+}
+
+function keepProviderAccounts(
+  state: FixtureState,
+  act: PortActCall,
+): AppProviderKeyList | undefined {
+  const accounts = PROVIDER_ACCOUNTS.get(state);
+
+  if (accounts === undefined) return undefined;
+
+  const change =
+    act.kind === ACT_KIND.SUBSCRIPTION_RENAME
+      ? renamedOver(act.payload)
+      : act.kind === ACT_KIND.SUBSCRIPTIONS_REORDER
+        ? reorderedOver(act.payload)
+        : undefined;
+
+  if (change === undefined) return undefined;
+  const changed = change(accounts);
+  PROVIDER_ACCOUNTS.set(state, changed);
+  stageFixture(state);
+
+  return changed;
 }
 
 const GITHUB_TOKENS = new WeakMap<object, GitHubTokenSummary>();
@@ -1014,7 +1042,9 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.resetCredits) RESET_CREDITS.add(state);
 
-  if (scenario.providerAccounts) PROVIDER_ACCOUNTS.add(state);
+  if (scenario.providerAccounts && !PROVIDER_ACCOUNTS.has(state)) {
+    PROVIDER_ACCOUNTS.set(state, fixtureProviderAccounts(Date.now()));
+  }
 
   if (scenario.longLists) LONG_LISTS.add(state);
 
@@ -1090,14 +1120,16 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     landedRows,
   );
 
-  const defaultMachine = DEFAULT_MACHINE.get(state);
+  const machineChanges = MACHINE_CHANGES.get(state);
 
   const machined =
-    defaultMachine === undefined ? switched : defaultMachineAppState(switched, defaultMachine);
+    machineChanges === undefined ? switched : changedMachinesAppState(switched, machineChanges);
+
+  const paired = HOST_PAIRED.has(state) ? pairedHostAppState(machined) : machined;
 
   const reminded = MACHINE_ASKED.has(state)
-    ? machineAskAppState(machined, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
-    : machined;
+    ? machineAskAppState(paired, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
+    : paired;
 
   const reading = TASKS_READ_HELD.get(state);
 
@@ -1636,9 +1668,21 @@ function keepInboxReadMark(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
-function keepDefaultMachine(state: FixtureState, act: PortActCall): void {
-  if (act.kind !== ACT_KIND.MACHINES_CHANGE || act.payload.makeDefault !== true) return;
-  DEFAULT_MACHINE.set(state, act.payload.id);
+function keepPairedHost(
+  state: FixtureState,
+  act: PortActCall,
+  answer: PortActResult<PortActKind>,
+): void {
+  if (act.kind !== ACT_KIND.HOSTS_PAIRING_APPROVE) return;
+
+  if (Predicate.isObject(answer) && "failure" in answer) return;
+  HOST_PAIRED.add(state);
+  stageFixture(state);
+}
+
+function keepMachineChange(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.MACHINES_CHANGE) return;
+  MACHINE_CHANGES.set(state, [...(MACHINE_CHANGES.get(state) ?? []), act.payload]);
   stageFixture(state);
 }
 
@@ -1955,6 +1999,10 @@ export function fixtureActs(
 
         if (token !== undefined) return Promise.resolve(token);
 
+        const accounts = keepProviderAccounts(state, act);
+
+        if (accounts !== undefined) return Promise.resolve(accounts);
+
         const later = keepLater(state, act);
 
         if (later !== undefined) return Promise.resolve(later);
@@ -1994,7 +2042,8 @@ export function fixtureActs(
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);
-        keepDefaultMachine(state, act);
+        keepMachineChange(state, act);
+        keepPairedHost(state, act, staged.answer);
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);

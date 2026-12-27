@@ -1,21 +1,19 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BarItem, BarItems, MENU_KEEPS_CLEAR, SearchIcon } from "@repo/ui";
-import { raiseKeyboard } from "@repo/ui/command";
 import { GLYPH } from "@repo/ui/icons";
 import { InboxIcon, ListTodoIcon } from "lucide-react";
 import { useAdminView } from "../admin/admin-route.js";
 import { type AdminView, adminSection } from "../admin/routing.js";
-import { runAppCommand } from "../app-commands.js";
 import { useAutomationsPlace } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { HOME_WORDS } from "../history-titles.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { useAutomationsDoor, useBoardDoor, useInboxDoor } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace, useWindowPlace } from "../places/routed-places.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { type AutomationsPlace, automationsTab } from "../tasks/automations-place.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { useChiefOfStaff } from "../tasks/workspace-managers.js";
+import { openPhoneSearch, SEARCH_WORDS } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
 
 export interface BarStanding {
@@ -23,24 +21,17 @@ export interface BarStanding {
   readonly inbox: Pick<InboxView, "open" | "chosen">;
   readonly automations: AutomationsPlace | undefined;
   readonly admin: AdminView;
-  readonly chief: string | undefined;
 }
 
-const CHIEF_OF_STAFF = { NAME: "Chief of Staff", SHORT: "Chief" } as const;
-
-export function useBarStanding(
-  tasks: Pick<TasksControl, "workspace" | "me" | "signedIn" | "agentsCarried">,
-): BarStanding {
+export function useBarStanding(tasks: Parameters<typeof useInboxView>[0]): BarStanding {
   const { place } = useWindowPlace();
   const automations = useAutomationsPlace();
-  const chief = useChiefOfStaff(tasks.workspace?.id, tasks.me, tasks.signedIn, tasks.agentsCarried);
 
   return {
     place,
     inbox: useInboxView(tasks),
     automations: automations.open ? automations.place : undefined,
     admin: useAdminView(),
-    chief: chief.agent?.id,
   };
 }
 
@@ -55,7 +46,7 @@ export function mobileBarShown(
 
   if (inbox.open) return inbox.chosen === undefined;
 
-  if (agentView.agentId !== undefined) return agentView.agentId === standing.chief;
+  if (agentView.agentId !== undefined) return false;
 
   if (
     place === ROUTED_PLACE.PERSON ||
@@ -94,18 +85,6 @@ export function MobileBar({
   const inAutomations = among && !inInbox && automationsOpen;
   const inboxCount = useInboxViewCount(tasks);
 
-  const chief = useChiefOfStaff(
-    tasks.workspace?.id,
-    tasks.me,
-    tasks.signedIn,
-    tasks.agentsCarried,
-  ).agent;
-
-  const inChief =
-    among && (chief === undefined ? tasks.atHome : tasks.agentView.agentId === chief.id);
-
-  const openChief = chief === undefined ? tasks.onGoHome : () => tasks.agentView.onOpen(chief.id);
-
   const go = (open: () => void) => () => {
     leave?.();
     open();
@@ -118,13 +97,8 @@ export function MobileBar({
       {...MENU_KEEPS_CLEAR}
     >
       <BarItems>
-        <BarItem
-          icon={<GLYPH.MANAGER />}
-          label={CHIEF_OF_STAFF.NAME}
-          current={inChief}
-          onPress={go(openChief)}
-        >
-          {CHIEF_OF_STAFF.SHORT}
+        <BarItem icon={<GLYPH.HOME />} current={among && tasks.atHome} onPress={go(tasks.onGoHome)}>
+          {HOME_WORDS}
         </BarItem>
         <BarItem
           icon={<InboxIcon />}
@@ -147,16 +121,9 @@ export function MobileBar({
         <BarItem
           icon={<SearchIcon />}
           current={searching}
-          onPress={
-            searching
-              ? () => undefined
-              : go(() => {
-                  raiseKeyboard();
-                  runAppCommand(APP_COMMAND.COMMAND_PALETTE);
-                })
-          }
+          onPress={searching ? () => undefined : go(openPhoneSearch)}
         >
-          Search
+          {SEARCH_WORDS}
         </BarItem>
       </BarItems>
     </nav>

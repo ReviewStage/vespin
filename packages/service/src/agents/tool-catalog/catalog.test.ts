@@ -172,7 +172,7 @@ describe("loadsFirst", () => {
     }
   });
 
-  it("loads a standalone coding agent's core tools upfront", () => {
+  it("loads a standalone coding agent's hot-path tools upfront while keeping deferred tools available", () => {
     const coder = standingWith([
       TOOL_GATE.TASK,
       TOOL_GATE.REPOSITORY,
@@ -181,24 +181,30 @@ describe("loadsFirst", () => {
       TOOL_GATE.SLACK,
     ]);
 
-    expect(eagerToolsOf(coder)).toEqual(
-      [
-        "edit_description",
-        "inbox_list_threads",
-        "inbox_post",
-        "inbox_withdraw_ask",
-        "look_at_picture",
-        "message_agent",
-        "react_to_agent",
-        "read_agent",
-        "read_task",
-        "save_memory",
-        "schedule_wakeup",
-        "search_memory",
-        "show_media",
-        "update_task",
-      ].toSorted(),
+    const eager = eagerToolsOf(coder);
+
+    expect(eager).toEqual(
+      ["edit_description", "inbox_post", "message_agent", "read_task", "update_task"].toSorted(),
     );
+
+    const offered = new Set<string>(offeredTools(coder).map((tool) => tool.name));
+
+    const deferredForCoder = [
+      "inbox_list_threads",
+      "inbox_withdraw_ask",
+      "look_at_picture",
+      "react_to_agent",
+      "read_agent",
+      "save_memory",
+      "schedule_wakeup",
+      "search_memory",
+      "show_media",
+    ];
+
+    for (const name of deferredForCoder) {
+      expect(offered.has(name)).toBe(true);
+      expect(eager).not.toContain(name);
+    }
   });
 });
 

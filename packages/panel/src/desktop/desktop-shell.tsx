@@ -116,7 +116,7 @@ import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
 import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
-import { PhoneAccount } from "./phone-account.js";
+import { PhoneWorkspace } from "./phone-account.js";
 import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
@@ -827,8 +827,7 @@ function usePressedWhileBehind(
 }
 
 function KeptPages(): React.JSX.Element {
-  const { tasks, room, looks, away, sidebar, phoneAccount, mentionedAgents, chipCards, shell } =
-    useShellPlaces();
+  const { tasks, room, looks, away, sidebar, mentionedAgents, chipCards, shell } = useShellPlaces();
 
   const [kept] = useState(() => new PagesKept());
   kept.readBy(tasks.me);
@@ -856,7 +855,6 @@ function KeptPages(): React.JSX.Element {
               held={handed.managerPages}
               away={phoneAway(room, away)}
               staged={sidebar.staged}
-              phoneStart={phoneAccount}
             />
           </LazyBoundary>
         ) : (
@@ -914,7 +912,7 @@ interface ShellPlacesInput {
   readonly watched: string | undefined;
   readonly mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
   readonly chipCards: React.ComponentProps<typeof ChipCards>["value"];
-  readonly phoneAccount: React.JSX.Element | null;
+  readonly phoneWorkspace: React.JSX.Element | null;
   readonly away: { readonly label: string; readonly onPress: () => void };
   readonly descriptionToggle: boolean;
   readonly taskDrawn: boolean;
@@ -1078,20 +1076,9 @@ export function DesktopShell({
     };
   }, [onShowAgent, onSelect, me, workspaces, typedNames, cardModels, taskRows]);
 
-  const { onSignOut } = settings;
-  const demo = useAppStateSlice(selectDemoRun) === true;
-
-  const phoneAccount = useMemo(
-    () =>
-      room === SHELL_ROOM.NARROW && tasks.signedIn ? (
-        <PhoneAccount
-          tasks={tasks}
-          account={account}
-          onSettings={demo ? undefined : () => onTabChange(APP_PANEL_TAB.SETTINGS)}
-          onSignOut={onSignOut}
-        />
-      ) : null,
-    [room, tasks, account, onTabChange, onSignOut, demo],
+  const phoneWorkspace = useMemo(
+    () => (room === SHELL_ROOM.NARROW && tasks.signedIn ? <PhoneWorkspace tasks={tasks} /> : null),
+    [room, tasks],
   );
 
   const detailsShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
@@ -1176,7 +1163,7 @@ export function DesktopShell({
     watched: lookedAt?.id,
     mentionedAgents,
     chipCards,
-    phoneAccount,
+    phoneWorkspace,
     away,
     descriptionToggle,
     taskDrawn,
@@ -1240,7 +1227,7 @@ export function ShellPlaces(): React.JSX.Element {
     setToggleRoom,
     focusHolder,
     inboxKept,
-    phoneAccount,
+    phoneWorkspace,
     watched,
   } = places;
 
@@ -1250,18 +1237,15 @@ export function ShellPlaces(): React.JSX.Element {
   const marks = useShellMarks();
   const shellRef = useMemo(() => joinRefs(shell, marks.ref), [shell, marks.ref]);
   const inboxOpen = bar.inbox.open;
-  const boardOpen = bar.place === ROUTED_PLACE.BOARD;
 
   const panelToggle = descriptionToggle && room !== SHELL_ROOM.NARROW;
   const panelStrip = panelToggle && tasks.sidePanel.open && !tasks.sidePanel.fullScreen;
 
   const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== PANE_FLOAT.CLOSED;
   const barShown = mobileBarShown(room, tasks, bar);
-  const phoneTasks = barShown && boardOpen;
+  const phoneHome = barShown && tasks.atHome;
 
-  const placed = phoneTasks
-    ? { ...sidebar, collapsed: false, overlay: PANE_FLOAT.CLOSED }
-    : sidebar;
+  const placed = phoneHome ? { ...sidebar, collapsed: false, overlay: PANE_FLOAT.CLOSED } : sidebar;
 
   const leaveShellFrame = useCallback(
     (event: React.PointerEvent<HTMLElement>) => leaveFrame(sidebar, event),
@@ -1324,7 +1308,7 @@ export function ShellPlaces(): React.JSX.Element {
           {room === SHELL_ROOM.NARROW ? <DrawerScrim open={drawerOver} /> : null}
           <main
             className="desktop-main"
-            inert={drawerOver || phoneTasks}
+            inert={drawerOver || phoneHome}
             data-inbox-shown={String(inboxOpen)}
           >
             <LeftPageHold places={places} mentionedAgents={mentionedAgents} chipCards={chipCards} />
@@ -1349,7 +1333,7 @@ export function ShellPlaces(): React.JSX.Element {
                 chipCards={chipCards}
                 mentionedAgents={mentionedAgents}
               >
-                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
+                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneWorkspace} />
               </KeptPage>
             ) : null}
           </main>
@@ -1438,24 +1422,21 @@ export function StatePlace(): React.JSX.Element | null {
   return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
 }
 
-export function HomePlace(): React.JSX.Element {
+export function HomePlace(): React.JSX.Element | null {
   const { tasks, room, looks, away } = useShellPlaces();
 
   if (tasks.boundFor !== undefined) {
     return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
   }
 
+  if (room === SHELL_ROOM.NARROW) return null;
+
   return (
     <ChiefOfStaffHomePage tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />
   );
 }
 
-export function BoardRouteLoading(): React.JSX.Element | null {
-  const { tasks, room } = useShellPlaces();
-  const bar = useBarStanding(tasks);
-
-  if (mobileBarShown(room, tasks, bar)) return null;
-
+export function BoardRouteLoading(): React.JSX.Element {
   return (
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}

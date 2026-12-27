@@ -8,7 +8,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
 import { momentText } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
-import { loadingWords, noneYetWords } from "@repo/features/words";
+import { loadingWords, MOVE_WORDS, noneYetWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   type CloudSetupScriptRun,
@@ -831,13 +831,13 @@ function RunActionRow({
           ],
           [
             {
-              label: "Move up",
+              label: MOVE_WORDS.UP,
               icon: <ArrowUpIcon />,
               disabled: busy || place <= 0,
               onSelect: () => onMove?.(-1),
             },
             {
-              label: "Move down",
+              label: MOVE_WORDS.DOWN,
               icon: <ArrowDownIcon />,
               disabled: busy || place === actions.length - 1,
               onSelect: () => onMove?.(1),

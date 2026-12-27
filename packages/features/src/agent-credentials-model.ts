@@ -1,6 +1,10 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { SERVER_SECTION, type ServerSection } from "./agent-servers-model.js";
-import type { ProviderKeysAnswerView } from "./agent-view.js";
+import type {
+  ProviderKeysAnswerView,
+  SubscriptionLabelParams,
+  SubscriptionOrderParams,
+} from "./agent-view.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
@@ -270,6 +274,76 @@ export function keysOf<Key extends ProviderKeySummary>(
   return answer.keys.filter((one) => one.provider === provider);
 }
 
+export type Credential<
+  Plan extends SubscriptionKeySummary = SubscriptionKeySummary,
+  Key extends ProviderKeySummary = ProviderKeySummary,
+> = { readonly plan: Plan; readonly id: string } | { readonly key: Key; readonly id: string };
+
+function placeOf(credential: Credential): number {
+  return "plan" in credential
+    ? credential.plan.position
+    : (credential.key.position ?? Number.POSITIVE_INFINITY);
+}
+
+function addedOf(credential: Credential): number {
+  return "plan" in credential ? credential.plan.addedAt : credential.key.addedAt;
+}
+
+const KEY_WITHOUT_ID = "api-key";
+
+export function credentialsOf<Plan extends SubscriptionKeySummary, Key extends ProviderKeySummary>(
+  plans: readonly Plan[],
+  keys: readonly Key[],
+): readonly Credential<Plan, Key>[] {
+  const all: readonly Credential<Plan, Key>[] = [
+    ...plans.map((plan) => ({ plan, id: plan.id })),
+    ...keys.map((key) => ({ key, id: key.id ?? KEY_WITHOUT_ID })),
+  ];
+
+  return all.toSorted((a, b) => placeOf(a) - placeOf(b) || addedOf(a) - addedOf(b));
+}
+
+function planKindOf(provider: CredentialProvider): SubscriptionOrderParams["kind"] {
+  return keepsPlan(provider) ? HARNESS_PLAN[provider].plan : PROVIDER_KEY_KIND.API_KEY;
+}
+
+export function credentialRenamed(
+  provider: CredentialProvider,
+  credentials: readonly Credential[],
+  subscriptionId: string,
+  label: string,
+): Omit<SubscriptionLabelParams, "workspaceId"> {
+  const plan = credentials.some((one) => "plan" in one && one.id === subscriptionId);
+
+  return {
+    provider,
+    kind: plan ? planKindOf(provider) : PROVIDER_KEY_KIND.API_KEY,
+    subscriptionId,
+    label,
+  };
+}
+
+export function credentialMoved(
+  provider: CredentialProvider,
+  credentials: readonly Credential[],
+  from: number,
+  to: number,
+): Omit<SubscriptionOrderParams, "workspaceId"> | undefined {
+  const ids = credentials.map((credential) => credential.id);
+  const [moved] = ids.splice(from, 1);
+
+  if (moved === undefined || from === to) return undefined;
+  ids.splice(to, 0, moved);
+
+  return { provider, kind: planKindOf(provider), subscriptionIds: ids };
+}
+
+export type PlanPlacement = { readonly subscriptionId: string } | { readonly add: true };
+
+export function planPlacement(subscriptionId: string | undefined): PlanPlacement {
+  return subscriptionId === undefined ? { add: true } : { subscriptionId };
+}
+
 export function planStanding(plan: SubscriptionKeySummary): boolean {
   return (
     plan.status === PROVIDER_KEY_STATUS.UNVERIFIED ||
@@ -333,14 +407,38 @@ function signInWords(plan: SubscriptionKeySummary): string {
   }
 }
 
+export interface PlanActs {
+  readonly renamed: boolean;
+  readonly replace: string | undefined;
+  readonly chatGpt: boolean;
+}
+
+export const PLAN_ACTS = {
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
+    renamed: true,
+    replace: CREDENTIAL_WORDS.RECONNECT,
+    chatGpt: false,
+  },
+  [PROVIDER_KEY_PROVIDER.OPENAI]: {
+    renamed: false,
+    replace: undefined,
+    chatGpt: true,
+  },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    renamed: true,
+    replace: CREDENTIAL_WORDS.RECONNECT,
+    chatGpt: false,
+  },
+} as const satisfies Record<PlanProvider, PlanActs>;
+
 export function planFixAddsKey(provider: PlanProvider, plan: SubscriptionKeySummary): boolean {
   return (
     provider === PROVIDER_KEY_PROVIDER.ANTHROPIC && plan.status === PROVIDER_KEY_STATUS.INELIGIBLE
   );
 }
 
-export function signInFix(plan: SubscriptionKeySummary): string {
-  return plan.status === PROVIDER_KEY_STATUS.INELIGIBLE
+export function planFixWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
+  return provider === PROVIDER_KEY_PROVIDER.OPENAI && plan.status === PROVIDER_KEY_STATUS.INELIGIBLE
     ? CREDENTIAL_WORDS.SIGN_IN_AGAIN
     : CREDENTIAL_WORDS.RECONNECT;
 }
@@ -530,6 +628,18 @@ export function claudeLoginRejectionWords(rejection: ProviderKeyRejection): stri
       return CLAUDE_LOGIN_WORDS.FINISH_FAILED;
   }
 }
+
+export const GEMINI_PLAN_LOGIN_WORDS = {
+  STARTING: "Starting Google sign in. This may take a few seconds.",
+  SIGN_IN: "Sign in with Google",
+  CODE: "Code",
+  SENDING: "Signing in",
+  SIGNING_IN: "Waiting for Gemini to sign in",
+  START_FAILED: "Couldn't start Gemini's sign-in. Try again.",
+  START_UNSUPPORTED: "Gemini's sign-in can't run on this deployment's sandboxes.",
+  WAIT_FAILED: "Couldn't reach Gemini to finish connecting. Try again.",
+  CODE_FAILED: "Couldn't send the code. Try again.",
+} as const;
 
 export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";
 
