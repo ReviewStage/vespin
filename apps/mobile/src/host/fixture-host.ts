@@ -1541,6 +1541,11 @@ function keepChoice(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
+function keepFollowers(state: FixtureState, kind: PortActKind): void {
+  if (kind === ACT_KIND.AGENTS_FOLLOW || kind === ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES)
+    stageFixture(state);
+}
+
 function keepQueue(state: FixtureState, act: PortActCall): void {
   const held = QUEUES.get(state) ?? NO_QUEUES;
   const after = queueAfter(held, act);
@@ -1829,6 +1834,7 @@ export function fixtureActs(
         keepThreadMark(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
+        keepFollowers(state, act.kind);
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);

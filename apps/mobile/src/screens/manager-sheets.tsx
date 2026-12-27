@@ -1,16 +1,12 @@
-import { AGENT_BOUNDS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
   MANAGER_CONNECTIONS_WORDS,
-  MANAGER_MEMBER_FAILURE,
   MANAGER_MEMBERS_WORDS,
   MANAGER_SHARING_WORDS,
-  MANAGER_VISIBILITY_WORDS,
   managerEveryoneWords,
-  managerMadePrivateLine,
-  managerNotMadePrivateNote,
   managerSharedToggled,
 } from "@repo/features/manager-members-view";
 import { agentName } from "@repo/features/model-label";
@@ -20,14 +16,10 @@ import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
-  ActionRow,
   Avatar,
-  BUZZ,
   CHOICE_MARK,
-  ConfirmAsk,
   FailedReadRow,
   FOOTER_TONE,
   GLYPH,
@@ -54,7 +46,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { useState } from "react";
 import { useToneMemory } from "../agents/emoji-tones.js";
 import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
@@ -67,19 +59,15 @@ import {
 } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
-import { useManagerMembers } from "../agents/use-manager-members.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
-import { heldNote } from "../refusal-place.js";
 import { SheetBar } from "../sheet-bar.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { CLOUD, runsOnOptions, runsOnPicked, useModelPick } from "../tasks/use-start.js";
-import { useWrite } from "../use-write.js";
 import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 
 const WORDS = {
@@ -111,7 +99,7 @@ const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 
 const FACE_ROUTE = "/manager-settings/face";
 
-const MEMBERS_ROUTE = "/manager-settings/members";
+const SHARING_ROUTE = "/manager-settings/sharing";
 
 const CONNECTIONS_ROUTE = "/manager-settings/connections";
 
@@ -450,85 +438,6 @@ function NewManagerForm({
   );
 }
 
-interface MakePrivate {
-  readonly section: ReactNode;
-  readonly ask: ReactNode;
-}
-
-function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined {
-  const acts = useHostActs();
-  const { members, people, readerId } = useManagerMembers(agent?.id ?? "");
-  const [asking, setAsking] = useState(false);
-  const [made, setMade] = useState(false);
-
-  const [note, setNote] = useState<string | undefined>(undefined);
-  const [heldOwnNote] = useState(() => heldNote(setNote));
-  useEffect(() => {
-    heldOwnNote.hold();
-
-    return heldOwnNote.letGo;
-  }, [heldOwnNote]);
-
-  const write = useWrite();
-  const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
-
-  if (
-    agent === undefined ||
-    made ||
-    agent.isPrivate === true ||
-    isChiefOfStaff(agent) ||
-    members === undefined ||
-    people === undefined
-  )
-    return undefined;
-
-  const others = members
-    .filter(({ userId }) => userId !== readerId)
-    .map(
-      ({ userId }) =>
-        people.find((person) => person.userId === userId)?.name ?? MANAGER_MEMBERS_WORDS.MEMBER,
-    );
-
-  const make = () => {
-    void making.run(() => {
-      setNote(undefined);
-
-      return write(() => acts[ACT_KIND.AGENTS_MAKE_PRIVATE]({ agentId: agent.id }), {
-        refused: (answer) =>
-          "failure" in answer ? managerNotMadePrivateNote(answer.failure) : undefined,
-        unanswered: managerNotMadePrivateNote(MANAGER_MEMBER_FAILURE.UNANSWERED),
-        went: BUZZ.SUCCESS,
-        done: () => setMade(true),
-        inPlace: heldOwnNote.inPlace,
-      }).then(() => undefined);
-    });
-  };
-
-  return {
-    section: (
-      <ListSection footer={note} footerTone={FOOTER_TONE.FAILURE}>
-        <ValueRow label={MANAGER_VISIBILITY_WORDS.LABEL} value={MANAGER_VISIBILITY_WORDS.PUBLIC} />
-        <ActionRow
-          label={making.running ? MANAGER_VISIBILITY_WORDS.MAKING : MANAGER_VISIBILITY_WORDS.MAKE}
-          disabled={making.running}
-          onPress={() => setAsking(true)}
-        />
-      </ListSection>
-    ),
-    ask: (
-      <ConfirmAsk
-        title={`Make ${agentName(agent)} private?`}
-        message={managerMadePrivateLine(others)}
-        act={MANAGER_VISIBILITY_WORDS.MAKE}
-        destructive
-        presented={asking}
-        onDismiss={() => setAsking(false)}
-        onAct={make}
-      />
-    ),
-  };
-}
-
 export function ManagerSettingsScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
@@ -537,7 +446,6 @@ export function ManagerSettingsScreen() {
   const handed = useHandedAgent(agentId);
   const agent = read.agent ?? (read.settled ? undefined : handed);
   const settled = read.agent !== undefined;
-  const makePrivate = useMakePrivate(read.agent);
   const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
   useAgentTranscript(agentId);
@@ -644,22 +552,19 @@ export function ManagerSettingsScreen() {
                 <RepositoriesRow agentId={agentId} repositories={repositories} />
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
-              {makePrivate?.section}
               {agent.workspaceId === undefined ? null : (
                 <ManagerSlackAppSection workspaceId={agent.workspaceId} agentId={agent.id} />
               )}
               {isChiefOfStaff(agent) ? null : (
                 <ListSection>
-                  {agent.isPrivate === true ? (
-                    <PushRow
-                      label={MANAGER_MEMBERS_WORDS.HEAD}
-                      symbol={GLYPH.PEOPLE}
-                      goes={PUSH_ROW_GOES.PAGE}
-                      onPress={() =>
-                        router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
-                      }
-                    />
-                  ) : null}
+                  <PushRow
+                    label={MANAGER_SHARING_WORDS.HEAD}
+                    symbol={GLYPH.PEOPLE}
+                    goes={PUSH_ROW_GOES.PAGE}
+                    onPress={() =>
+                      router.push({ pathname: SHARING_ROUTE, params: { agent: agentId } })
+                    }
+                  />
                   <PushRow
                     label={MANAGER_CONNECTIONS_WORDS.HEAD}
                     symbol={GLYPH.PLUG}
@@ -668,23 +573,20 @@ export function ManagerSettingsScreen() {
                       router.push({ pathname: CONNECTIONS_ROUTE, params: { agent: agentId } })
                     }
                   />
-                  {agent.isPrivate === true ? (
-                    <PushRow
-                      label={CLOUD_ENVIRONMENT_HEAD.PAGE}
-                      symbol={GLYPH.ENVIRONMENT}
-                      goes={PUSH_ROW_GOES.PAGE}
-                      onPress={() =>
-                        router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })
-                      }
-                    />
-                  ) : null}
+                  <PushRow
+                    label={CLOUD_ENVIRONMENT_HEAD.PAGE}
+                    symbol={GLYPH.ENVIRONMENT}
+                    goes={PUSH_ROW_GOES.PAGE}
+                    onPress={() =>
+                      router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })
+                    }
+                  />
                 </ListSection>
               )}
             </>
           )}
         </SettingsForm>
       </Screen>
-      {makePrivate?.ask}
     </>
   );
 }

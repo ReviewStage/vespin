@@ -53,10 +53,8 @@ export function managerSharedToggled(
 }
 
 export const MANAGER_MEMBERS_WORDS = {
-  HEAD: "Members",
   OWNER: "Owner",
   MEMBER: "Member",
-  REMOVE: "Remove",
   LEAVE: "Leave",
   LEAVING: "Leaving",
   LAST_MEMBER: "You're the last member. It will be archived, and nobody can open it again.",
@@ -108,16 +106,10 @@ export const MANAGER_VISIBILITY_WORDS = {
   LABEL: "Visibility",
   PUBLIC: "Public",
   PRIVATE: "Private",
-  MAKE: "Make private",
-  MAKING: "Making private",
 } as const;
 
 export function managerPrivateToWords(others: readonly string[]): string {
   return `Private to ${andList(["you", ...others])}`;
-}
-
-export function managerMadePrivateLine(others: readonly string[]): string {
-  return `Only ${andList([...others, "you"])} will have access.`;
 }
 
 export function managerNotMadePublicNote(failure: ManagerMemberFailure): string {
