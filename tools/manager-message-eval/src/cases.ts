@@ -119,7 +119,7 @@ export function send(text: string, intent: ManagerChatIntent, extra: SendExtra =
 
   return {
     name: AGENT_TOOL.SEND_TO_USER,
-    input: { text, thread_ts: NEW_THREAD, intent, ...to, ...extra },
+    input: { text, thread: NEW_THREAD, intent, ...to, ...extra },
   };
 }
 
@@ -134,7 +134,7 @@ const OPEN_ASK_HISTORY: readonly Anthropic.MessageParam[] = [
         name: AGENT_TOOL.SEND_TO_USER,
         input: {
           text: "Which pricing table layout should ship?",
-          thread_ts: NEW_THREAD,
+          thread: NEW_THREAD,
           intent: MANAGER_CHAT_INTENT.ASK,
           to: MEMBER_MENTION,
           ask: {
@@ -938,7 +938,7 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
             name: AGENT_TOOL.SEND_TO_USER,
             input: {
               text: "On it: an agent is indexing product titles; I'll measure search again once it lands.",
-              thread_ts: NEW_THREAD,
+              thread: NEW_THREAD,
               intent: MANAGER_CHAT_INTENT.ANSWER,
               to: MEMBER_MENTION,
             },

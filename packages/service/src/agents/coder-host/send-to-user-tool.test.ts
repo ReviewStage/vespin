@@ -101,7 +101,7 @@ import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SCREENSHOT_PATH = "shots/form.png";
 
-const NEW_QUIET = { thread_ts: "new", intent: MANAGER_CHAT_INTENT.QUIET } as const;
+const NEW_QUIET = { thread: "new", intent: MANAGER_CHAT_INTENT.QUIET } as const;
 
 const NO_SLACK = slackBotOver(() => Effect.die("Slack was called"));
 
@@ -438,7 +438,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
       const posted = yield* runSendToUser(
         callOf(manager, randomUUID()),
-        unparsedWire({ ...NEW_QUIET, text: WITH_SCREENSHOT, thread_ts: MIRRORED_ROOT }),
+        unparsedWire({ ...NEW_QUIET, text: WITH_SCREENSHOT, thread: MIRRORED_ROOT }),
         sandboxWithScreenshot,
       ).pipe(Effect.provideService(SlackBot, slack.bot));
 
@@ -468,7 +468,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           unparsedWire({
             ...NEW_QUIET,
             text: `The invite flow.\n\n![The flow](${id})`,
-            thread_ts: MIRRORED_ROOT,
+            thread: MIRRORED_ROOT,
           }),
           sandbox,
         ).pipe(Effect.provideService(SlackBot, slack.bot));
@@ -500,7 +500,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           unparsedWire({
             ...NEW_QUIET,
             text: `All three.\n\n![Flow](${flow})\n\n![Own](${own})\n\n![Open](${open})`,
-            thread_ts: MIRRORED_ROOT,
+            thread: MIRRORED_ROOT,
           }),
           sandboxWithScreenshot,
         ).pipe(Effect.provideService(SlackBot, slack.bot));
@@ -532,7 +532,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           unparsedWire({
             ...NEW_QUIET,
             text: `Both flows.\n\n![One](${one})\n\n![Other](${other})`,
-            thread_ts: MIRRORED_ROOT,
+            thread: MIRRORED_ROOT,
           }),
           sandbox,
         ).pipe(Effect.provideService(SlackBot, slack.bot));
@@ -1455,7 +1455,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
 
         const beside = yield* asked(manager, {
           text: "Which region hosts it?",
-          thread_ts: queueKey,
+          thread: queueKey,
           ask: REGION_ASK,
         });
 
@@ -1495,7 +1495,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
 
         const folded = yield* asked(manager, {
           text: "Which queue sends the invitation emails, and which region hosts it?",
-          thread_ts: queueKey,
+          thread: queueKey,
           ask: { type: INBOX_ASK.ANSWER },
           replaces: queueKey,
         });
@@ -1507,7 +1507,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
 
         const again = yield* asked(manager, {
           text: "Which queue, which region, and who owns the sender domain?",
-          thread_ts: queueKey,
+          thread: queueKey,
           ask: { type: INBOX_ASK.ANSWER },
           replaces: foldedKey,
         });
@@ -1683,7 +1683,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         for (const threadTs of ["new", "a1a1a1a1"]) {
           const refused = yield* asked(manager, {
             text: "Which queue sends the invitation emails?",
-            thread_ts: threadTs,
+            thread: threadTs,
             ask: QUEUE_ASK,
           });
 
@@ -1695,7 +1695,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
 
         const inThread = yield* asked(manager, {
           text: "Which queue sends the invitation emails?",
-          thread_ts: "a1a1a1a1",
+          thread: "a1a1a1a1",
           fromMessage: "a1a1a1a1",
           ask: QUEUE_ASK,
         });
@@ -1750,7 +1750,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         const sent = yield* asked(manager, {
           text: "Which queue?",
           to: person(replier),
-          thread_ts: rootId,
+          thread: rootId,
           ask: QUEUE_ASK,
         });
 
@@ -1766,9 +1766,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
   );
 });
 
-it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts, intent, and to", (it) => {
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread, intent, and to", (it) => {
   const PLACE =
-    'thread_ts is required: pass "<parent_message_id>" to reply in that message\'s thread, or "new" to start a new topic at the top of your chat.';
+    'thread is required: pass "<parent_message_id>" to reply in that message\'s thread, or "new" to start a new topic at the top of your chat.';
 
   const INTENT =
     'intent is required without an ask: pass one of "answer", "result", "alert", "quiet".';
@@ -1780,14 +1780,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts, intent, 
 
   it.effect.each([
     { name: "none of them", fields: {}, reason: `Not sent: ${PLACE} ${INTENT} ${TO}` },
-    { name: "no to on an ask", fields: { thread_ts: "new", ask: QUEUE_ASK } },
-    { name: "a blank to", fields: { thread_ts: "new", intent: "answer", to: " " } },
+    { name: "no to on an ask", fields: { thread: "new", ask: QUEUE_ASK } },
+    { name: "a blank to", fields: { thread: "new", intent: "answer", to: " " } },
     ...["answer", "result", "alert"].map((intent) => ({
       name: `no to on ${intent}`,
-      fields: { thread_ts: "new", intent },
+      fields: { thread: "new", intent },
     })),
     {
-      name: "no thread_ts or to on a result",
+      name: "no thread or to on a result",
       fields: { intent: "result" },
       reason: `Not sent: ${PLACE} ${TO}`,
     },
@@ -1802,21 +1802,27 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts, intent, 
       fields: { ...NEW_QUIET, title: "Queue" },
       reason: "Not sent: title names an ask's thread: add the ask, or leave title out.",
     },
-    { name: "no thread_ts", fields: { intent: "answer", to }, reason: `Not sent: ${PLACE}` },
+    { name: "no thread", fields: { intent: "answer", to }, reason: `Not sent: ${PLACE}` },
     {
-      name: "a blank thread_ts",
-      fields: { thread_ts: " ", intent: "answer", to },
+      name: "a blank thread",
+      fields: { thread: " ", intent: "answer", to },
       reason: `Not sent: ${PLACE}`,
     },
     {
-      name: "no thread_ts on an ask",
+      name: "no thread on an ask",
       fields: { ask: QUEUE_ASK, to },
       reason: `Not sent: ${PLACE}`,
     },
-    { name: "no intent", fields: { thread_ts: "new", to }, reason: `Not sent: ${INTENT}` },
+    ...[{}, { thread: "new" }].map((also) => ({
+      name: `the retired thread_ts ${"thread" in also ? "beside thread" : "alone"}`,
+      fields: { thread_ts: "new", ...also, intent: "answer", to },
+      reason:
+        'Not sent: thread_ts is now thread: pass the same value, a parent message\'s id or "new", as thread, and leave thread_ts out.',
+    })),
+    { name: "no intent", fields: { thread: "new", to }, reason: `Not sent: ${INTENT}` },
     {
       name: "the ask intent without an ask",
-      fields: { thread_ts: "new", intent: "ask", to },
+      fields: { thread: "new", intent: "ask", to },
       reason: `Not sent: ${INTENT}`,
     },
   ])("a call with $name is refused with the values to pass, and writes no chat line", (each) =>
@@ -1911,19 +1917,19 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts, intent, 
             sandboxWithScreenshot,
           ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
-        const topic = yield* said({ thread_ts: "new", intent: "answer" });
-        const reply = yield* said({ thread_ts: chatId, intent: "answer" });
-        const bareAsk = yield* said({ thread_ts: "new", ask: QUEUE_ASK });
-        const namedAsk = yield* said({ thread_ts: "new", intent: "ask", ask: REGION_ASK });
+        const topic = yield* said({ thread: "new", intent: "answer" });
+        const reply = yield* said({ thread: chatId, intent: "answer" });
+        const bareAsk = yield* said({ thread: "new", ask: QUEUE_ASK });
+        const namedAsk = yield* said({ thread: "new", intent: "ask", ask: REGION_ASK });
 
-        expect(
-          [topic, reply, bareAsk, namedAsk].map((sent) => [sent.status, sent.thread_ts]),
-        ).toEqual([
-          [ACTION_RESULT_STATUS.ACCEPTED, null],
-          [ACTION_RESULT_STATUS.ACCEPTED, chatId],
-          [ACTION_RESULT_STATUS.ACCEPTED, null],
-          [ACTION_RESULT_STATUS.ACCEPTED, null],
-        ]);
+        expect([topic, reply, bareAsk, namedAsk].map((sent) => [sent.status, sent.thread])).toEqual(
+          [
+            [ACTION_RESULT_STATUS.ACCEPTED, null],
+            [ACTION_RESULT_STATUS.ACCEPTED, chatId],
+            [ACTION_RESULT_STATUS.ACCEPTED, null],
+            [ACTION_RESULT_STATUS.ACCEPTED, null],
+          ],
+        );
 
         const lines = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
           limit: 10,
@@ -1994,12 +2000,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
 
         const reply = yield* asked(manager, {
           text: "It ships once CI is green.",
-          thread_ts: String(root),
+          thread: String(root),
         });
 
         const firstAsk = yield* asked(manager, {
           text: "Which queue?",
-          thread_ts: String(root),
+          thread: String(root),
           ask: QUEUE_ASK,
         });
 
@@ -2052,10 +2058,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
         expect({
           lines: lines.map((line) => line.threadRoot),
           request: request?.threadRoot,
-          reply: reply.thread_ts,
-          asks: [firstAsk, secondAsk].map((each) => [each.status, each.thread_ts]),
+          reply: reply.thread,
+          asks: [firstAsk, secondAsk].map((each) => [each.status, each.thread]),
           strangerReads: Option.isNone(strangerReads),
-          elsewhere: elsewhere.thread_ts,
+          elsewhere: elsewhere.thread,
         }).toEqual({
           lines: [null, root, root],
           request: root,

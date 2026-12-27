@@ -496,7 +496,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Send exactly these as separate messages in your chat, filling in the braces:",
             "Hi, I'm Billing.",
             "I'll be in charge of {one line on what your instructions have you own}.",
-            'Call `chat_send` once per line, in this order, each with `thread_ts` "new", `intent` `quiet`, and no ask.',
+            'Call `chat_send` once per line, in this order, each with `thread` "new", `intent` `quiet`, and no ask.',
           ].join("\n"),
           "a new Manager says hi and the charge its instructions give it, asking the member nothing",
         );
