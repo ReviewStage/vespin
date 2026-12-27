@@ -1,7 +1,12 @@
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
+import {
+  SLACK_MEMBER_TOKEN_WORDS,
+  type SlackMemberTokenRead,
+  slackMemberConnected,
+  slackMemberLine,
+  slackMemberThroughAgents,
+} from "@repo/features/slack-member-token-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUTTON_VARIANT, Button, SettingsRow } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -14,47 +19,18 @@ import { replayMaskedError } from "./marks.js";
 import { SLACK_MARK, useSignedInAccountId } from "./slack-config-token.js";
 
 const WORDS = {
-  CONNECTED: `Your replies and reactions from ${PRODUCT_NAME} show in Slack as you.`,
-  UNCONNECTED: `Your replies and reactions stay in ${PRODUCT_NAME}. Connect to send them to Slack as you.`,
-  THROUGH_AGENTS: `Your replies and reactions from ${PRODUCT_NAME} show in Slack as you, through the Slack sign-in your agents use.`,
-  CONNECT: "Connect",
-  READ_FAILED: "Couldn't check whether your Slack account is connected.",
   RETRY: "Retry",
   OPENING: "Opening Slack",
-  DISCONNECT: "Disconnect",
   DISCONNECTING: "Disconnecting",
-  DISCONNECT_FAILED: "Your Slack account could not be disconnected. Try again.",
 } as const;
-
-type MemberTokenAnswer = SlackMemberTokenAnswer | { readonly failure: string };
 
 function slackMemberTokenQuery(workspaceId: string, accountId: string | undefined) {
   return {
     queryKey: [ACT_KIND.SLACK_MEMBER_TOKEN_READ, workspaceId, accountId] as const,
-    queryFn: (): Promise<MemberTokenAnswer> =>
+    queryFn: (): Promise<SlackMemberTokenRead> =>
       askAct(ACT_KIND.SLACK_MEMBER_TOKEN_READ, { workspaceId }),
     refetchOnWindowFocus: "always" as const,
   };
-}
-
-function throughAgentsOf(answer: MemberTokenAnswer | undefined): boolean {
-  return answer !== undefined && !("failure" in answer) && answer.throughAgents === true;
-}
-
-function connectedOf(answer: MemberTokenAnswer | undefined): boolean | undefined {
-  return answer === undefined || "failure" in answer ? undefined : answer.connected;
-}
-
-function descriptionOf(
-  connected: boolean | undefined,
-  readFailed: boolean,
-  throughAgents: boolean,
-): string | undefined {
-  if (connected === undefined) return readFailed ? WORDS.READ_FAILED : undefined;
-
-  if (throughAgents) return WORDS.THROUGH_AGENTS;
-
-  return connected ? WORDS.CONNECTED : WORDS.UNCONNECTED;
 }
 
 export function useSlackMemberConnect(workspaceId: string) {
@@ -62,9 +38,10 @@ export function useSlackMemberConnect(workspaceId: string) {
   const accountId = useSignedInAccountId();
   const query = slackMemberTokenQuery(workspaceId, accountId);
   const read = useQuery(query);
-  const connected = connectedOf(read.data);
-  const throughAgents = throughAgentsOf(read.data);
+  const connected = slackMemberConnected(read.data);
+  const throughAgents = slackMemberThroughAgents(read.data);
   const failed = readFailed(read);
+  const line = slackMemberLine(read.data, failed);
 
   const opening = useAsyncAction(rejectionWords);
 
@@ -75,6 +52,7 @@ export function useSlackMemberConnect(workspaceId: string) {
   return {
     connected,
     throughAgents,
+    line,
     failed,
     opening,
     connect: () => void opening.run(() => sendConnect({ workspaceId })),
@@ -91,7 +69,7 @@ export function SlackMemberTokenRow({
   label: string;
   place: string;
 }): React.JSX.Element {
-  const { connected, throughAgents, failed, opening, connect, reread } =
+  const { connected, throughAgents, line, failed, opening, connect, reread } =
     useSlackMemberConnect(workspaceId);
 
   const leaving = useAsyncAction(rejectionWords);
@@ -106,7 +84,7 @@ export function SlackMemberTokenRow({
     void leaving.run(async () => {
       const answer = await sendDisconnect();
 
-      if ("failure" in answer) throw new Error(WORDS.DISCONNECT_FAILED);
+      if ("failure" in answer) throw new Error(SLACK_MEMBER_TOKEN_WORDS.DISCONNECT_FAILED);
     });
 
   return (
@@ -116,7 +94,7 @@ export function SlackMemberTokenRow({
       description={
         <>
           <ReplayPrivate>{place}</ReplayPrivate>
-          {` · ${descriptionOf(connected, failed, throughAgents) ?? ""}`}
+          {` · ${line ?? ""}`}
         </>
       }
       error={replayMaskedError(
@@ -143,7 +121,7 @@ export function SlackMemberTokenRow({
               busyLabel={WORDS.OPENING}
               onClick={connect}
             >
-              {WORDS.CONNECT}
+              {SLACK_MEMBER_TOKEN_WORDS.CONNECT}
             </Button>
           );
         }
@@ -157,7 +135,7 @@ export function SlackMemberTokenRow({
             busyLabel={WORDS.DISCONNECTING}
             onClick={disconnect}
           >
-            {WORDS.DISCONNECT}
+            {SLACK_MEMBER_TOKEN_WORDS.DISCONNECT}
           </Button>
         );
       }}

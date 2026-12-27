@@ -4947,6 +4947,27 @@ const WORKSPACE_INTEGRATION_TOOLS = {
   "notion-2": { failed: true },
 } as const;
 
+const SLACK_TEAMS = {
+  [FIXTURE_WORKSPACE.id]: { id: "T0STAGE", name: "Stage" },
+  [TEAM_WORKSPACE.id]: { id: "T0RELAY", name: "Relay" },
+} as const;
+
+let slackMemberConnected = false;
+
+const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] =
+  Object.fromEntries(
+    Object.entries(SLACK_TEAMS).map(([workspaceId, team]) => [
+      workspaceId,
+      {
+        rows: {
+          linear: { configured: false, organizations: [] },
+          sentry: { configured: true, installations: [{ installationId: "fixture-sentry" }] },
+          slack: { configured: true, team },
+        },
+      },
+    ]),
+  );
+
 function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
   return Object.fromEntries(
     [FIXTURE_WORKSPACE, TEAM_WORKSPACE, ATLAS_WORKSPACE, BRAMBLE_WORKSPACE].map((workspace) => [
@@ -5208,6 +5229,7 @@ function stagedInboxAppState(
           ? fixtureSetupIntegrations(INTEGRATIONS)
           : INTEGRATIONS,
     }),
+    [LIVE_READ.WORKSPACE_INTEGRATIONS]: WORKSPACE_INTEGRATIONS,
     [LIVE_READ.INTEGRATION_TOOLS]: inFixtureWorkspaces(WORKSPACE_INTEGRATION_TOOLS),
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
     [LIVE_READ.PERSON_MACHINES]: {
@@ -7236,6 +7258,18 @@ const ANSWERS: StagedAnswers = {
     channelNames: SLACK_CHANNEL_NAMES,
   }),
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
+  [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: ({ workspaceId }) =>
+    workspaceId === TEAM_WORKSPACE.id
+      ? { connected: true, throughAgents: true }
+      : { connected: slackMemberConnected },
+  [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => {
+    slackMemberConnected = true;
+  },
+  [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => {
+    slackMemberConnected = false;
+
+    return { connected: false };
+  },
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>
     followersMoved(agentId, followerRemoved(DEAN.userId)),
