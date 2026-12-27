@@ -1602,7 +1602,7 @@ const idleSavePausedAgain = (
 
       if (!(yield* forgetSessionSnapshotTaking(taking))) return;
       yield* recordedSessionSandboxPaused(taking.sessionId, taking.sandboxName);
-      yield* Effect.logWarning("an idle sandbox's snapshot failed, and the sandbox is kept").pipe(
+      yield* Effect.logWarning("an idle sandbox's save failed, and the sandbox is kept").pipe(
         Effect.annotateLogs({ snapshotId: snapshotId ?? "none" }),
       );
     }),

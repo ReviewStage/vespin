@@ -5080,7 +5080,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           standing: [SANDBOX_STATUS.STOPPED],
           tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
         });
-        assert.ok(logged.includes("an idle sandbox's snapshot failed, and the sandbox is kept"));
+        assert.ok(logged.includes("an idle sandbox's save failed, and the sandbox is kept"));
         assert.ok(at.placed.goneSnapshots.has(failed));
         assert.deepEqual(at.tempRuns(), [TEMP_RUN.PACKED, TEMP_RUN.THAWED, TEMP_RUN.PACKED]);
       }),
