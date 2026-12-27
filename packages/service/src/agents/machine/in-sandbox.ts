@@ -1,5 +1,7 @@
+import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 
 export interface SandboxedAgent {
   readonly machine?: AgentMachineKind | undefined;
@@ -9,6 +11,11 @@ export interface SandboxedAgent {
 export function runsOnHostVm(agent: SandboxedAgent): boolean {
   return agent.machine === AGENT_MACHINE.DEVICE && agent.sandboxProvider === SANDBOX_PROVIDER.HOST;
 }
+
+export const RUNS_ON_HOST_VM: SQL<boolean> = sql<boolean>`coalesce(${and(
+  eq(agentTable.machine, AGENT_MACHINE.DEVICE),
+  eq(agentTable.sandboxProvider, SANDBOX_PROVIDER.HOST),
+)}, false)`;
 
 export function runsInSandbox(agent: SandboxedAgent): boolean {
   return agent.machine !== AGENT_MACHINE.DEVICE || runsOnHostVm(agent);

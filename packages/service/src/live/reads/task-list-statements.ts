@@ -61,11 +61,11 @@ import {
 } from "@repo/database/sync/tables";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
-import { AGENT_MACHINE, type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
+import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { NO_TASK_OWNER, TASK_LIST_READ } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
 import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
-import { SANDBOX_PROVIDER, Viewer } from "@repo/wire";
+import { Viewer } from "@repo/wire";
 import {
   and,
   asc,
@@ -83,6 +83,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Duration } from "effect";
 import { failureWordOf } from "../../agents/coder-host/status.js";
+import { RUNS_ON_HOST_VM } from "../../agents/machine/in-sandbox.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../../agents/sandbox-home.js";
 import { latestTurnOf, sessionEndedOf } from "../agent-standing.js";
 import { liveRowsStatement, outerJoined } from "../live-read-binding.js";
@@ -257,11 +258,6 @@ export function issuesStatement() {
     (selection) => queryBuilder.select(selection).from(task).where(sql`false`),
   );
 }
-
-const RUNS_ON_HOST_VM = sql<boolean>`coalesce(${and(
-  eq(agentTable.machine, AGENT_MACHINE.DEVICE),
-  eq(agentTable.sandboxProvider, SANDBOX_PROVIDER.HOST),
-)}, false)`;
 
 const PENDING_CHOICE = sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text -> 'choice')`;
 
