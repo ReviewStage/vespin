@@ -125,7 +125,14 @@ const consumeDueCheckMessage = /* @__PURE__ */ Effect.fn("web/consumeDueCheckMes
     return QUEUE_ACKNOWLEDGED;
   }
 
-  yield* consumeDueCheck(decoded.value);
+  const { kind, id } = decoded.value;
+
+  yield* consumeDueCheck(decoded.value).pipe(
+    Effect.tapCause((cause) =>
+      Effect.logWarning(`a due check will be delivered again: ${causeKind(cause)}`),
+    ),
+    Effect.annotateLogs({ dueCheckKind: kind, dueCheckId: id }),
+  );
 
   return QUEUE_ACKNOWLEDGED;
 });
@@ -281,15 +288,5 @@ export const dueCheckListener = Layer.effect(
 export function dueChecksHandler(
   services: Context.Context<DueCheckServices>,
 ): (request: Request) => Promise<Response> {
-  return queueConsumer(
-    services,
-    DUE_CHECK.TOPIC,
-    (message) =>
-      consumeDueCheckMessage(message).pipe(
-        Effect.tapCause((cause) =>
-          Effect.logWarning(`a due check will be delivered again: ${causeKind(cause)}`),
-        ),
-      ),
-    DUE_CHECK.FAILED_AGAIN,
-  );
+  return queueConsumer(services, DUE_CHECK.TOPIC, consumeDueCheckMessage, DUE_CHECK.FAILED_AGAIN);
 }
