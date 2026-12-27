@@ -199,6 +199,8 @@ const CLAUDE_CODE_DENIED_TOOL = {
   REMOTE_TRIGGER: "RemoteTrigger",
   PUSH_NOTIFICATION: "PushNotification",
   ASK_USER_QUESTION: "AskUserQuestion",
+  REPORT_FINDINGS: "ReportFindings",
+  WORKFLOW: "Workflow",
 } as const;
 
 export const CLAUDE_CODE_TOOLS = {
@@ -218,8 +220,22 @@ export const CLAUDE_CODE_TOOLS = {
     CLAUDE_CODE_DENIED_TOOL.REMOTE_TRIGGER,
     CLAUDE_CODE_DENIED_TOOL.PUSH_NOTIFICATION,
     CLAUDE_CODE_DENIED_TOOL.ASK_USER_QUESTION,
+    CLAUDE_CODE_DENIED_TOOL.REPORT_FINDINGS,
     CLAUDE_CODE_TOOL.SCHEDULE_WAKEUP,
   ],
+  MANAGER_DENIED: [CLAUDE_CODE_DENIED_TOOL.WORKFLOW],
+} as const;
+
+export const CLAUDE_CODE_SKILL_OVERRIDES = {
+  ALL: {
+    loop: "off",
+    schedule: "off",
+    "update-config": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+  },
+  MANAGER: { "workflow-authoring": "off" },
 } as const;
 
 export const PERMISSION_MODE = {
