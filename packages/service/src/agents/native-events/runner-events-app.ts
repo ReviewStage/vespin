@@ -59,6 +59,7 @@ import {
   type AgentMachineKind,
   type AgentPayer,
 } from "@repo/features/agent-wire";
+import { DEFAULT_HARNESS } from "@repo/features/harness-spec";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
@@ -225,7 +226,7 @@ type PostingHarness = Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.R
 
 function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness {
   return runtime === undefined || runtime === CONVERSATION_RUNTIME.RETIRED
-    ? CONVERSATION_RUNTIME.CLAUDE_CODE
+    ? DEFAULT_HARNESS
     : runtime;
 }
 

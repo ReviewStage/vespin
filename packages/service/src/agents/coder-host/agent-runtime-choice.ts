@@ -30,7 +30,6 @@ import {
   type ProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   AGENT_MACHINE,
   AGENT_PAYER,
@@ -540,13 +539,6 @@ export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   return [...offers.values()];
 });
 
-const MISSING_HARNESS_REFUSAL = {
-  [CONVERSATION_RUNTIME.CLAUDE_CODE]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
-  [CONVERSATION_RUNTIME.CODEX]: LOCAL_AGENT_REFUSAL.CODEX,
-  [CONVERSATION_RUNTIME.CURSOR]: LOCAL_AGENT_REFUSAL.CURSOR,
-  [CONVERSATION_RUNTIME.GEMINI]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
-} as const satisfies Record<NativeRuntime, LocalAgentRefusal>;
-
 const SETUP_REFUSAL = {
   [DEVICE_SETUP.PREPARING]: LOCAL_AGENT_REFUSAL.PREPARING,
   [DEVICE_SETUP.FAILED]: LOCAL_AGENT_REFUSAL.SETUP_FAILED,
@@ -601,7 +593,7 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (!offer.providers.includes(HARNESS_SPEC[runtime].provider)) {
-    return yield* new LocalAgentRefused({ reason: MISSING_HARNESS_REFUSAL[runtime] });
+    return yield* new LocalAgentRefused({ reason: HARNESS_SPEC[runtime].missingOnMac });
   }
 
   if (inRepository && !(yield* signsInOwnGithub(userId, offer.deviceId))) {
@@ -620,7 +612,7 @@ export const deviceHarnessRefusal = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   if (offer?.providers.includes(HARNESS_SPEC[runtime].provider) === true) return undefined;
 
-  return MISSING_HARNESS_REFUSAL[runtime];
+  return HARNESS_SPEC[runtime].missingOnMac;
 });
 
 const ownLayoutOf = (userId: string, deviceId: string) =>
