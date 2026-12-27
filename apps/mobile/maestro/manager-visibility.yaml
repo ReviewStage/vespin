@@ -21,16 +21,20 @@ env:
       ROW_ID: "none"
 - tapOn: "New Manager"
 - extendedWaitUntil:
-    visible: "Visibility"
+    visible: "Access"
     timeout: 10000
 - inputText: "Launch captain"
 - pressKey: Enter
 - waitForAnimationToEnd
 - takeScreenshot: manager-visibility-public
-- tapOn: "Public"
-- tapOn: "Private"
+- assertVisible:
+    text: "Everyone at Stage"
+    selected: true
+- tapOn: "Everyone at Stage"
 - extendedWaitUntil:
-    visible: "Members"
+    visible:
+      text: "Everyone at Stage"
+      selected: false
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000

@@ -137,7 +137,7 @@ env:
 - takeScreenshot: managers-new-row
 - tapOn: "New Manager"
 - extendedWaitUntil:
-    visible: "Repositories"
+    visible: "Access"
     timeout: 10000
 - inputText: "Launch captain"
 - tapOn:
