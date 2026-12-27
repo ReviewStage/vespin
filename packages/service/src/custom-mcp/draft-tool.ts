@@ -19,6 +19,7 @@ import {
   type AgentReadCall,
   agentToolRejected,
   callerUserId,
+  callerWorkspaceId,
   orStoreRefusal,
 } from "../agents/agent-tools.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
@@ -78,8 +79,12 @@ export function runDraftMcpServer(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const userId = callerUserId(call.caller);
-      const standing = yield* listCustomMcpServers(userId);
+      const owner = {
+        organizationId: callerWorkspaceId(call.caller),
+        userId: callerUserId(call.caller),
+      };
+
+      const standing = yield* listCustomMcpServers(owner);
 
       if (standing.some((each) => each.name === name))
         return agentToolRejected(DRAFT_REFUSAL.TAKEN);
@@ -92,9 +97,8 @@ export function runDraftMcpServer(
 
       if (!(yield* resolvesPublicly(url))) return agentToolRejected(DRAFT_REFUSAL.PRIVATE);
 
-      const kept = yield* addCustomMcpServer({
+      const kept = yield* addCustomMcpServer(owner, {
         id: randomUUID(),
-        userId,
         name,
         url,
         auth: CUSTOM_MCP_AUTH.NONE,

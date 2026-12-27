@@ -1,6 +1,6 @@
-import { atWordAround } from "@repo/features/at-word";
 import { mentionAt, skillTokens } from "@repo/features/skill-mention";
 import { skillWord } from "@repo/features/skill-word";
+import { isComposingKey } from "@repo/ui/composing-key";
 import { Editor, Extension, type JSONContent, Node } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import type { Node as PmNode } from "@tiptap/pm/model";
@@ -38,8 +38,12 @@ import {
   withLineEnding,
 } from "./document-source.js";
 import { MENTION_NODE, pastedMention } from "./mention-node.js";
-
-const COMPOSING_KEY_CODE = 229;
+import {
+  LEAF_CHARACTER,
+  mentionTriggerAt,
+  type TriggerMatch,
+  triggerAt,
+} from "./mention-trigger.js";
 
 const EDITOR_CLASS = "description-document-text prompt-editor-text";
 
@@ -51,8 +55,6 @@ const CHIPPED_META = "prompt-skills-chipped";
 
 const SKILL_NODE = "skill";
 
-const LEAF_CHARACTER = "\uFFFC";
-
 function leafText(node: PmNode): string {
   return node.type.name === "hardBreak" ? "\n" : LEAF_CHARACTER;
 }
@@ -61,12 +63,6 @@ const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
 const MARKDOWN_HINT =
   /(?:^|\n)\s*(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>\s|```|~~~)|`[^`\n]+`|\*\*[^*\n]+\*\*/u;
-
-interface TriggerMatch {
-  readonly trigger: ComposerTrigger;
-  readonly from: number;
-  readonly to: number;
-}
 
 interface PickerState {
   mentionFound: TriggerMatch | undefined;
@@ -141,13 +137,6 @@ function promptSkillNode(drawChip: PromptEditorSkills["drawChip"]) {
   });
 }
 
-function inCodeMark(doc: PmNode, pos: number): boolean {
-  return doc
-    .resolve(pos)
-    .marks()
-    .some((mark) => mark.type.spec.code === true);
-}
-
 function isUnmarkedRange(doc: PmNode, from: number, to: number): boolean {
   let unmarked = true;
   doc.nodesBetween(from, to, (node) => {
@@ -202,67 +191,18 @@ function chipSkills(
   return tr;
 }
 
-function mentionTriggerAt(view: EditorView): TriggerMatch | undefined {
-  const { selection, doc } = view.state;
-
-  if (!selection.empty || !view.hasFocus()) return undefined;
-  const { $from } = selection;
-
-  if ($from.parent.type.spec.code === true) return undefined;
-  const { parent, parentOffset } = $from;
-  const before = parent.textBetween(0, parentOffset, undefined, leafText);
-  const after = parent.textBetween(parentOffset, parent.content.size, undefined, leafText);
-  const word = atWordAround(before, after);
-
-  if (word === undefined) return undefined;
-  const from = $from.start() + before.length - word.query.length - 1;
-
-  if (inCodeMark(doc, from + 1)) return undefined;
-  const box = view.coordsAtPos(from);
-
-  return {
-    trigger: {
-      start: from,
-      query: word.query,
-      rect: { left: box.left, top: box.top, bottom: box.bottom },
-    },
-    from,
-    to: selection.from + word.rest,
-  };
-}
-
 function skillTriggerAt(view: EditorView): TriggerMatch | undefined {
-  const { selection, doc } = view.state;
+  return triggerAt(view, leafText, (before, after) => {
+    const line = before + after;
+    const word = mentionAt(line, before.length);
 
-  if (!selection.empty || !view.hasFocus()) return undefined;
-  const { $from } = selection;
+    if (word === undefined) return undefined;
+    let end = before.length;
 
-  if ($from.parent.type.spec.code === true) return undefined;
-  const { parent, parentOffset } = $from;
-  const before = parent.textBetween(0, parentOffset, undefined, leafText);
-  const after = parent.textBetween(parentOffset, parent.content.size, undefined, leafText);
-  const line = before + after;
-  const caret = before.length;
-  const word = mentionAt(line, caret);
+    while (end < line.length && NAME_CHARACTER.test(line[end] ?? "")) end += 1;
 
-  if (word === undefined) return undefined;
-  const from = $from.start() + word.start;
-
-  if (inCodeMark(doc, from + 1)) return undefined;
-  let end = caret;
-
-  while (end < line.length && NAME_CHARACTER.test(line[end] ?? "")) end += 1;
-  const box = view.coordsAtPos(from);
-
-  return {
-    trigger: {
-      start: from,
-      query: word.query,
-      rect: { left: box.left, top: box.top, bottom: box.bottom },
-    },
-    from,
-    to: $from.start() + end,
-  };
+    return { start: word.start, query: word.query, end };
+  });
 }
 
 function reportPickers(
@@ -272,7 +212,7 @@ function reportPickers(
   skills: PromptEditorSkills | undefined,
 ): void {
   if (mentions !== undefined) {
-    state.mentionFound = mentionTriggerAt(view);
+    state.mentionFound = mentionTriggerAt(view, leafText);
     const next = state.mentionFound?.trigger;
 
     if (!sameTrigger(next, state.mentionReported)) {
@@ -410,7 +350,7 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
         return false;
       },
       handleKeyDown: (view, event) => {
-        if (event.isComposing || view.composing || event.keyCode === COMPOSING_KEY_CODE) {
+        if (view.composing || isComposingKey(event)) {
           return false;
         }
 

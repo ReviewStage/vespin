@@ -1,16 +1,19 @@
 import { PRODUCT_SEARCH_SURFACE, PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { integrationLines } from "@repo/features/integration-search";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { searchHit } from "@repo/features/search-score";
 import { type MatchRange, searchTokens } from "@repo/features/search-tokens";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { LEAVE_WORDS } from "@repo/features/workspace-settings-words";
+import { LEAVE_WORDS, WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   describedSettings,
   GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
   HOST_CAPABILITY,
   LISTED_EXPERIMENTS,
   type SettingsRowsInput,
@@ -22,6 +25,7 @@ import {
   SETTINGS_SEARCH_ANCHOR_ATTRIBUTE,
   SETTINGS_SEARCH_ROW,
 } from "@repo/settings/settings-anchors";
+import { type SettingsSearchEntry, settingsSectionEntries } from "@repo/settings/settings-sections";
 import {
   SETTINGS_PAGE_LIST,
   SETTINGS_SECTION,
@@ -31,10 +35,10 @@ import {
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
-  APP_SHORTCUTS,
   CHAPTERS_GROUP_TITLE,
   CHAPTERS_KEYS,
   CHAPTERS_SHORTCUTS,
+  commandKeys,
   FILES_CHANGED_GROUP_TITLE,
   FILES_CHANGED_KEYS_LISTED,
   FILES_CHANGED_SHORTCUTS,
@@ -51,7 +55,6 @@ import {
   type WritingShortcut,
 } from "@repo/settings/shortcuts";
 import {
-  commandKeyshortcuts,
   GAP,
   LAYOUT_ELEMENT,
   NAV_CURRENT,
@@ -60,6 +63,7 @@ import {
   NoteLine,
   ProviderMark,
   ROVING_ORIENTATION,
+  revealSettingsRow,
   rovingStep,
   SearchField,
   Shortcut,
@@ -68,7 +72,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { land } from "@repo/ui/landed";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import { useEffect, useRef } from "react";
 import { useAppCommand } from "./app-commands.js";
@@ -78,17 +82,8 @@ import { drawnVisibly, focusSeek } from "./focus-seek.js";
 import { focusSearchField, Highlighted } from "./search-field.js";
 import { settingsPageOf } from "./settings/pages.js";
 import { settingsPageShown } from "./settings/settings-rows.js";
-import { settingsSectionEntries } from "./settings/settings-sections.js";
 
 const SETTINGS_SEARCH_INPUT_ID = "settings-search-input";
-
-export interface SettingsSearchEntry {
-  id: string;
-  label: string;
-  replayMaskedFrom?: number;
-  page: SettingsView;
-  haystack: readonly string[];
-}
 
 export type SettingsSearchInput = SettingsRowsInput & {
   workspace?: Workspace | undefined;
@@ -119,7 +114,7 @@ function inContextEntry(key: InContextKey, group: string): SettingsSearchEntry {
     id: key,
     label,
     page: SETTINGS_VIEW.SHORTCUTS,
-    haystack: [label, WINDOW_SHORTCUT_WORDS, group, leaving],
+    haystack: [WINDOW_SHORTCUT_WORDS, group, leaving],
   };
 }
 
@@ -130,174 +125,133 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           id: SETTINGS_SEARCH_ROW.UPDATES,
           label: "Updates",
           page: SETTINGS_VIEW.ABOUT,
-          haystack: [
-            "Updates",
-            "version release download check for updates build commit development",
-          ],
+          haystack: ["version release download check for updates build commit development"],
         }
       : undefined,
     {
       id: SETTINGS_SEARCH_ROW.CHANGELOG,
       label: "What's new",
       page: SETTINGS_VIEW.ABOUT,
-      haystack: ["What's new", "changelog release notes version history what changed"],
+      haystack: ["changelog release notes version history what changed"],
     },
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.SIGN_OUT,
-          label: "Sign out",
-          page: SETTINGS_VIEW.ACCOUNT,
-          haystack: ["Sign out", "account sign out log out"],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
-          label: "GitHub personal access token",
-          page: SETTINGS_VIEW.ACCOUNT,
-          haystack: ["GitHub personal access token", "classic token PAT add manage"],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.GITHUB_WAKES,
-          label: GITHUB_WAKES_LABEL,
-          page: SETTINGS_VIEW.GIT,
-          haystack: [
-            GITHUB_WAKES_LABEL,
-            "reviews comments failed checks finished checks merge queue merges closes pull request",
-          ],
-        }
-      : undefined,
-    ...LISTED_EXPERIMENTS.map((entry) =>
-      input.accountDrawn
-        ? {
+    {
+      id: SETTINGS_SEARCH_ROW.IOS_APP,
+      label: `${PRODUCT_NAME} for iOS`,
+      page: SETTINGS_VIEW.ABOUT,
+      haystack: ["iphone mobile phone app testflight beta qr code download install"],
+    },
+    ...(input.accountDrawn
+      ? [
+          {
+            id: SETTINGS_SEARCH_ROW.SIGN_OUT,
+            label: "Sign out",
+            page: SETTINGS_VIEW.ACCOUNT,
+            haystack: ["account sign out log out"],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
+            label: GITHUB_TOKEN_WORDS.LABEL,
+            page: SETTINGS_VIEW.GIT,
+            haystack: [GITHUB_TOKEN_WORDS.SEARCH],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.GITHUB_WAKES,
+            label: GITHUB_WAKES_LABEL,
+            page: SETTINGS_VIEW.GIT,
+            haystack: [GITHUB_WAKES_SEARCH_WORDS],
+          },
+          ...LISTED_EXPERIMENTS.map((entry) => ({
             id: EXPERIMENT_ANCHOR[entry.key],
             label: entry.name,
             page: SETTINGS_VIEW.EXPERIMENTAL,
-            haystack: [entry.name, entry.detail, EXPERIMENT_WORDS],
-          }
-        : undefined,
-    ),
-    ...INTEGRATION_PROVIDER_LIST.map((provider) =>
-      input.accountDrawn
-        ? {
+            haystack: [entry.detail, EXPERIMENT_WORDS],
+          })),
+          ...INTEGRATION_PROVIDER_LIST.map((provider) => ({
             id: provider,
             label: INTEGRATION_NAME[provider],
             page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
             haystack: [...integrationLines(provider), INTEGRATION_WORDS],
-          }
-        : undefined,
-    ),
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.MCP_CONNECT,
-          label: "Connect an app",
-          page: SETTINGS_VIEW.MCP,
-          haystack: [
-            "Connect an app",
-            "agent mcp server url address claude code codex cursor vs code chatgpt connector external outside",
-          ],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.CLI_INSTALL,
-          label: "Install the vespin command",
-          page: SETTINGS_VIEW.MCP,
-          haystack: [
-            "Install the vespin command",
-            "cli set up setup command-line tool terminal shell npm path reinstall",
-          ],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.DELETE_ACCOUNT,
-          label: "Delete account",
-          page: SETTINGS_VIEW.ACCOUNT,
-          haystack: ["Delete account", "account erase remove"],
-        }
-      : undefined,
+          })),
+          {
+            id: SETTINGS_SEARCH_ROW.MCP_CONNECT,
+            label: "Connect an app",
+            page: SETTINGS_VIEW.MCP,
+            haystack: [
+              "agent mcp server url address claude code codex grok build cursor vs code chatgpt connector external outside",
+            ],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.CLI_INSTALL,
+            label: "Install the vespin command",
+            page: SETTINGS_VIEW.MCP,
+            haystack: ["cli set up setup command-line tool terminal shell npm path reinstall"],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.DELETE_ACCOUNT,
+            label: "Delete account",
+            page: SETTINGS_VIEW.ACCOUNT,
+            haystack: ["account erase remove"],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.MEMORY,
+            label: "Memory",
+            page: SETTINGS_VIEW.MEMORY,
+            haystack: ["remember recall forget facts conventions shared memory"],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.AGENT_MODEL,
+            label: "Model",
+            page: SETTINGS_VIEW.AGENTS,
+            haystack: ["default model new agents agent claude gpt start"],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.AGENT_EFFORT,
+            label: "Effort",
+            page: SETTINGS_VIEW.AGENTS,
+            haystack: ["default effort agent reasoning low medium high max"],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.AGENT_FAST,
+            label: "Fast",
+            page: SETTINGS_VIEW.AGENTS,
+            haystack: ["agent fast version speed quick model"],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.API_KEY_ANTHROPIC,
+            label: "Claude",
+            page: SETTINGS_VIEW.AGENTS,
+            haystack: [
+              "claude code anthropic api key byok own key claude plan subscription setup-token max pro billing provider credential",
+            ],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.API_KEY_OPENAI,
+            label: "Codex",
+            page: SETTINGS_VIEW.AGENTS,
+            haystack: [
+              "openai api key byok own key gpt chatgpt plan subscription billing provider credential",
+            ],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.API_KEY_CURSOR,
+            label: "Grok Build",
+            page: SETTINGS_VIEW.AGENTS,
+            haystack: ["cursor api key byok own key billing provider credential"],
+          },
+          {
+            id: SETTINGS_SEARCH_ROW.API_KEY_GOOGLE,
+            label: "Gemini",
+            page: SETTINGS_VIEW.AGENTS,
+            haystack: ["gemini google api key byok own key ai studio provider credential"],
+          },
+        ]
+      : []),
     input.capabilities.includes(HOST_CAPABILITY.MICROPHONE)
       ? {
           id: SETTINGS_SEARCH_ROW.MICROPHONE,
           label: "Microphone access",
           page: SETTINGS_VIEW.THIS_MAC,
-          haystack: [
-            "Microphone access",
-            "permission access allow privacy system settings dictation dictate",
-          ],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.MEMORY,
-          label: "Memory",
-          page: SETTINGS_VIEW.MEMORY,
-          haystack: ["Memory", "remember recall forget facts conventions shared memory"],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.AGENT_MODEL,
-          label: "Model",
-          page: SETTINGS_VIEW.AGENTS,
-          haystack: ["Model", "default model new agents agent claude gpt start"],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.AGENT_EFFORT,
-          label: "Effort",
-          page: SETTINGS_VIEW.AGENTS,
-          haystack: ["Effort", "default effort agent reasoning low medium high max"],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.AGENT_FAST,
-          label: "Fast",
-          page: SETTINGS_VIEW.AGENTS,
-          haystack: ["Fast", "agent fast version speed quick model"],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.API_KEY_ANTHROPIC,
-          label: "Claude",
-          page: SETTINGS_VIEW.AGENTS,
-          haystack: [
-            "Claude",
-            "claude code anthropic api key byok own key claude plan subscription setup-token max pro billing provider credential",
-          ],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.API_KEY_OPENAI,
-          label: "Codex",
-          page: SETTINGS_VIEW.AGENTS,
-          haystack: [
-            "Codex",
-            "openai api key byok own key gpt chatgpt plan subscription billing provider credential",
-          ],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.API_KEY_CURSOR,
-          label: "Cursor",
-          page: SETTINGS_VIEW.AGENTS,
-          haystack: ["Cursor", "cursor api key byok own key billing provider credential"],
-        }
-      : undefined,
-    input.accountDrawn
-      ? {
-          id: SETTINGS_SEARCH_ROW.API_KEY_GOOGLE,
-          label: "Gemini",
-          page: SETTINGS_VIEW.AGENTS,
-          haystack: ["Gemini", "gemini google api key byok own key ai studio provider credential"],
+          haystack: ["permission access allow privacy system settings dictation dictate"],
         }
       : undefined,
     input.workspace !== undefined && managesWorkspace(input.workspace)
@@ -305,7 +259,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           id: SETTINGS_SECTION.INVITATIONS,
           label: "Invitations",
           page: SETTINGS_VIEW.WORKSPACE,
-          haystack: ["Invitations", "invite people add teammate link pending"],
+          haystack: ["invite people add teammate link pending"],
         }
       : undefined,
     input.workspace !== undefined && input.workspace.role !== WORKSPACE_ROLE.OWNER
@@ -313,7 +267,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           id: SETTINGS_SECTION.LEAVE,
           label: LEAVE_WORDS.LABEL,
           page: SETTINGS_VIEW.WORKSPACE,
-          haystack: [LEAVE_WORDS.LABEL, input.workspace.name, "leave quit exit workspace"],
+          haystack: [input.workspace.name, "leave quit exit workspace"],
         }
       : undefined,
     input.workspace !== undefined &&
@@ -323,15 +277,15 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           id: SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
           label: "Rename workspace",
           page: SETTINGS_VIEW.WORKSPACE,
-          haystack: ["Rename workspace", "rename name change workspace photo"],
+          haystack: ["rename name change workspace photo"],
         }
       : undefined,
     input.workspace?.role === WORKSPACE_ROLE.OWNER
       ? {
           id: SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
-          label: "Workspace URL",
+          label: WORKSPACE_URL_WORDS.LABEL,
           page: SETTINGS_VIEW.WORKSPACE,
-          haystack: ["Workspace URL", "Change URL slug link address workspace"],
+          haystack: ["Change URL slug link address workspace"],
         }
       : undefined,
     ...shownShortcutGroups(input.capabilities).flatMap((group) => [
@@ -339,7 +293,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
         id: command,
         label: shortcutLabel(command),
         page: SETTINGS_VIEW.SHORTCUTS,
-        haystack: [shortcutLabel(command), WINDOW_SHORTCUT_WORDS, group.title],
+        haystack: [WINDOW_SHORTCUT_WORDS, group.title],
       })),
       ...group.keys.map((key) => inContextEntry(key, group.title)),
     ]),
@@ -350,13 +304,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
         id: action,
         label,
         page: SETTINGS_VIEW.SHORTCUTS,
-        haystack: [
-          label,
-          WINDOW_SHORTCUT_WORDS,
-          WRITING_GROUP_TITLE,
-          WRITING_WORDS,
-          markdown ?? "",
-        ],
+        haystack: [WINDOW_SHORTCUT_WORDS, WRITING_GROUP_TITLE, WRITING_WORDS, markdown ?? ""],
       };
     }),
     ...WRITING_KEYS_IN_CONTEXT.filter((key) => inContextShown(key, input.capabilities)).map((key) =>
@@ -366,17 +314,13 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       id: key,
       label: FILES_CHANGED_SHORTCUTS[key].label,
       page: SETTINGS_VIEW.SHORTCUTS,
-      haystack: [
-        FILES_CHANGED_SHORTCUTS[key].label,
-        WINDOW_SHORTCUT_WORDS,
-        FILES_CHANGED_GROUP_TITLE,
-      ],
+      haystack: [WINDOW_SHORTCUT_WORDS, FILES_CHANGED_GROUP_TITLE],
     })),
     ...CHAPTERS_KEYS.map((key) => ({
       id: key,
       label: CHAPTERS_SHORTCUTS[key].label,
       page: SETTINGS_VIEW.SHORTCUTS,
-      haystack: [CHAPTERS_SHORTCUTS[key].label, WINDOW_SHORTCUT_WORDS, CHAPTERS_GROUP_TITLE],
+      haystack: [WINDOW_SHORTCUT_WORDS, CHAPTERS_GROUP_TITLE],
     })),
   ];
 
@@ -398,7 +342,6 @@ export function settingsSearchEntries(input: SettingsSearchInput): readonly Sett
         label: setting.label,
         page: APP_SETTING_SCHEMA[field].page,
         haystack: [
-          setting.label,
           ...(setting.detail === undefined ? [] : [setting.detail]),
           ...offered.map((option) => option.label),
         ],
@@ -511,7 +454,11 @@ export function landOnSettingsRow(id: string, keyboard = true): () => void {
   return focusSeek({
     find: () =>
       document.querySelector<HTMLElement>(`[${SETTINGS_SEARCH_ANCHOR_ATTRIBUTE}="${id}"]`),
-    ready: drawnVisibly,
+    ready: (element) => {
+      revealSettingsRow(element);
+
+      return drawnVisibly(element);
+    },
     act: (element) => {
       element.scrollIntoView({ block: "start" });
 
@@ -628,8 +575,8 @@ export function SettingsSearchField({
         id={SETTINGS_SEARCH_INPUT_ID}
         label="Search settings"
         placeholder="Search"
-        keyShortcuts={find ? commandKeyshortcuts(APP_COMMAND.FIND) : undefined}
-        shortcut={find ? <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.FIND].chord} /> : undefined}
+        keyShortcuts={find ? commandKeys(APP_COMMAND.FIND).aria : undefined}
+        shortcut={find ? <Shortcut keys={commandKeys(APP_COMMAND.FIND)} /> : undefined}
         value={query}
         onChange={(next) => {
           setPlaced(false);
@@ -659,9 +606,9 @@ function ResultLabel({ entry }: { entry: SettingsSearchResult }): React.JSX.Elem
   return (
     <>
       <Highlighted text={entry.label.slice(0, from)} ranges={rangesWithin(entry.marks, 0, from)} />
-      <ReplayMask>
+      <ReplayPrivate>
         <Highlighted text={entry.label.slice(from)} ranges={rangesWithin(entry.marks, from, end)} />
-      </ReplayMask>
+      </ReplayPrivate>
     </>
   );
 }

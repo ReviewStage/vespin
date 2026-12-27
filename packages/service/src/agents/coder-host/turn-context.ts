@@ -51,6 +51,13 @@ const AgentSwitchedSchema = Schema.Struct({
 
 export type AgentSwitched = typeof AgentSwitchedSchema.Type;
 
+const PrefixTokensSchema = Schema.Struct({
+  systemPrompt: Schema.Number,
+  toolDefinitions: Schema.Number,
+});
+
+export type PrefixTokens = typeof PrefixTokensSchema.Type;
+
 export const TurnHandedSchema = Schema.Struct({
   task: Schema.optionalKey(Schema.String),
   spoken: Schema.optionalKey(Schema.Boolean),
@@ -61,6 +68,7 @@ export const TurnHandedSchema = Schema.Struct({
   rules: Schema.optionalKey(Schema.Array(HandedRuleSchema)),
   prefixRules: Schema.optionalKey(Schema.Array(HandedRuleSchema)),
   prefixWorkingStyle: Schema.optionalKey(Schema.String),
+  prefixTokens: Schema.optionalKey(PrefixTokensSchema),
   toldPrompt: Schema.optionalKey(Schema.Boolean),
   experiments: Schema.optionalKey(
     Schema.Struct({
@@ -78,12 +86,17 @@ export type TurnHanded = typeof TurnHandedSchema.Type;
 export interface PromptHeld {
   readonly rules: readonly HandedRule[];
   readonly workingStyle: string;
+  readonly tokens?: PrefixTokens;
 }
 
 export function promptHeldOf(handed: TurnHanded): PromptHeld | undefined {
   if (handed.prefixWorkingStyle === undefined) return undefined;
 
-  return { rules: handed.prefixRules ?? [], workingStyle: handed.prefixWorkingStyle };
+  return {
+    rules: handed.prefixRules ?? [],
+    workingStyle: handed.prefixWorkingStyle,
+    ...(handed.prefixTokens === undefined ? undefined : { tokens: handed.prefixTokens }),
+  };
 }
 
 export function handedToldPrompt(handed: TurnHanded): TurnHanded {
@@ -97,6 +110,7 @@ export function handedWithPrompt(handed: TurnHanded, held: PromptHeld | undefine
     toldPrompt,
     prefixRules: _prefixRules,
     prefixWorkingStyle: _prefixWorkingStyle,
+    prefixTokens: _prefixTokens,
     ...kept
   } = handed;
 
@@ -115,6 +129,7 @@ export function handedWithPrompt(handed: TurnHanded, held: PromptHeld | undefine
     ...told,
     ...(held.rules.length === 0 ? undefined : { prefixRules: held.rules }),
     prefixWorkingStyle: held.workingStyle,
+    ...(held.tokens === undefined ? undefined : { prefixTokens: held.tokens }),
   };
 }
 
@@ -142,6 +157,7 @@ export function handedAfterCompaction(handed: TurnHanded): TurnHanded {
           workingStyle: handed.prefixWorkingStyle,
           prefixWorkingStyle: handed.prefixWorkingStyle,
         }),
+    ...(handed.prefixTokens === undefined ? undefined : { prefixTokens: handed.prefixTokens }),
     ...(handed.toldPrompt === true ? { toldPrompt: true } : undefined),
   };
 }

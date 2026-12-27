@@ -1,3 +1,4 @@
+import { plainWords } from "@repo/features/plain-words";
 import { MARKDOWN_LOOK, Markdown, TaskBox, type TaskBoxItem } from "@repo/ui/markdown";
 import { useState } from "react";
 import type { Example } from "../example";
@@ -42,14 +43,19 @@ function MarkdownExamples(): React.JSX.Element {
   return (
     <>
       <CatalogSection id="markdown-note" title="A note">
-        <Markdown look={MARKDOWN_LOOK.NOTE} words={NOTE} />
+        <Markdown plainWords={plainWords} look={MARKDOWN_LOOK.NOTE} words={NOTE} />
       </CatalogSection>
       <CatalogSection id="markdown-tasks" title="A note whose tasks tick">
-        <Markdown look={MARKDOWN_LOOK.NOTE} words={NOTE} taskBox={savedTaskBox} />
+        <Markdown
+          plainWords={plainWords}
+          look={MARKDOWN_LOOK.NOTE}
+          words={NOTE}
+          taskBox={savedTaskBox}
+        />
       </CatalogSection>
       <CatalogSection id="markdown-narrow" title="A narrow column">
         <div className="catalog-narrow">
-          <Markdown look={MARKDOWN_LOOK.NOTE} words={NOTE} />
+          <Markdown plainWords={plainWords} look={MARKDOWN_LOOK.NOTE} words={NOTE} />
         </div>
       </CatalogSection>
     </>

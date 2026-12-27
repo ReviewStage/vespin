@@ -149,11 +149,5 @@ export function personRows(page: PersonPage): number {
 }
 
 export function personPageEmpty(page: PersonPage): boolean {
-  return (
-    page.working.length === 0 &&
-    page.assigned.length === 0 &&
-    page.created.length === 0 &&
-    page.agents.length === 0 &&
-    page.managers.length === 0
-  );
+  return personRows(page) === 0;
 }

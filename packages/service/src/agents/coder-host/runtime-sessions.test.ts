@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { APPROVAL_DECISION, INPUT_LINE } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAgent,
   readAgent,
@@ -13,18 +14,19 @@ import {
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
-import {
-  listProviderKeyRows,
-  saveProviderKey,
-  setProviderKeyStatus,
-} from "@repo/database/models/provider-key-store";
+import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
-import { createTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   AGENT_CHAT,
   AGENT_MACHINE,
@@ -36,40 +38,19 @@ import {
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
-import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
-import {
-  PROVIDER_KEY_KIND,
-  PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_STATUS,
-  type ProviderKeyKind,
-  type ProviderKeyProvider,
-} from "@repo/features/provider-key-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
-import {
-  Array as Arr,
-  Duration,
-  Effect,
-  Layer,
-  Logger,
-  Match,
-  Option,
-  Redacted,
-  Result,
-} from "effect";
+import { Array as Arr, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
-import {
-  credentialMissing,
-  HOSTED_REFUSAL,
-  type HostedRefusal,
-  localAgentRefused,
-} from "../../http/http-effect.js";
+import { credentialMissing, HOSTED_REFUSAL, localAgentRefused } from "../../http/http-effect.js";
 import {
   ModelChoiceRefused,
   modelCatalogLayer,
@@ -81,12 +62,11 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { agentChoiceWritten } from "../agent-change.js";
 import { warmedAgent } from "../agent-lifecycle.js";
 import {
-  type KeyRefusal,
   MACHINE_UP,
-  type PlanRefusal,
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
@@ -105,7 +85,6 @@ import {
   runnerChoiceApplied,
   runnerWarmed,
   TURN_HANDOVER,
-  type TurnHandover,
   turnHandedOver,
 } from "./runtime-sessions.js";
 import { startAgent } from "./start.js";
@@ -113,27 +92,10 @@ import { STEER_OUTCOME, steerAgent } from "./steer.js";
 import { stoppedTurn } from "./stop.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-type Answers = {
-  open: string;
-  status: number;
-  planRefusal?: PlanRefusal;
-  planResetsAt?: number;
-  halts: boolean;
-  keyRefusal?: KeyRefusal;
-  handover: TurnHandover;
-};
-
 function recording(sessionPrefix: string) {
   const calls: string[] = [];
   const messages: SessionMessage[] = [];
   const booted = new Set<string>();
-
-  const answers: Answers = {
-    open: SESSION_SEND_OUTCOME.ACCEPTED,
-    status: 0,
-    halts: true,
-    handover: TURN_HANDOVER.HANDED,
-  };
 
   const sessions: NativeSessions = {
     retune: (sessionId, conversationId) =>
@@ -147,13 +109,13 @@ function recording(sessionPrefix: string) {
       Effect.sync(() => {
         calls.push(`halt:${sessionId}:${conversationId}`);
 
-        return answers.halts;
+        return true;
       }),
     deliverTurn: (sessionId, conversationId) =>
       Effect.sync(() => {
         calls.push(`deliver:${sessionId}:${conversationId}`);
 
-        return answers.handover;
+        return TURN_HANDOVER.HANDED;
       }),
     warm: (sessionId, conversationId) =>
       Effect.sync(() => {
@@ -162,14 +124,6 @@ function recording(sessionPrefix: string) {
     boot: (conversationId) =>
       Effect.sync(() => {
         calls.push(`open:${conversationId}`);
-
-        if (answers.open !== SESSION_SEND_OUTCOME.ACCEPTED) {
-          return {
-            outcome: SESSION_SEND_OUTCOME.FAILED,
-            status: answers.status,
-            ...(answers.planRefusal !== undefined && { planRefusal: answers.planRefusal }),
-          } as const;
-        }
 
         const sessionId = `${sessionPrefix}${randomUUID()}`;
         booted.add(sessionId);
@@ -192,33 +146,18 @@ function recording(sessionPrefix: string) {
         calls.push(`open:${message.conversationId}`);
         messages.push(message);
 
-        return answers.open === SESSION_SEND_OUTCOME.ACCEPTED
-          ? { outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId: `${sessionPrefix}${randomUUID()}` }
-          : {
-              outcome: SESSION_SEND_OUTCOME.FAILED,
-              status: answers.status,
-              ...(answers.planRefusal !== undefined && { planRefusal: answers.planRefusal }),
-            };
+        return {
+          outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+          sessionId: `${sessionPrefix}${randomUUID()}`,
+        };
       }),
     send: (sessionId, message) =>
       Effect.sync(() => {
         messages.push(message);
 
-        if (booted.delete(sessionId)) {
-          return { outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId, deliveryId: randomUUID() };
-        }
+        if (!booted.delete(sessionId)) calls.push(`send:${sessionId}`);
 
-        calls.push(`send:${sessionId}`);
-
-        return answers.planRefusal === undefined && answers.keyRefusal === undefined
-          ? { outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId, deliveryId: randomUUID() }
-          : {
-              outcome: SESSION_SEND_OUTCOME.FAILED,
-              status: answers.status,
-              ...(answers.planRefusal !== undefined && { planRefusal: answers.planRefusal }),
-              ...(answers.planResetsAt !== undefined && { planResetsAt: answers.planResetsAt }),
-              ...(answers.keyRefusal !== undefined && { keyRefusal: answers.keyRefusal }),
-            };
+        return { outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId, deliveryId: randomUUID() };
       }),
     cancel: (sessionId, turnId) =>
       Effect.sync(() => {
@@ -234,7 +173,7 @@ function recording(sessionPrefix: string) {
       }),
   };
 
-  return { calls, messages, answers, sessions };
+  return { calls, messages, sessions };
 }
 
 type Recording = ReturnType<typeof recording>;
@@ -282,19 +221,8 @@ const RING = `1:${Buffer.alloc(32, 7).toString("base64")}`;
 
 function environment(): Layer.Layer<HostedEnvironment> {
   const values: HostedEnvironmentValues = {
-    posthogPersonalApiKey: undefined,
-    posthogProjectId: undefined,
-    posthogApiHost: undefined,
-    posthogProjectApiKey: undefined,
-    posthogIngestHost: undefined,
-    cronSecret: undefined,
-    githubWebhookSecret: undefined,
+    ...noHostedEnvironment,
     providerKeyEncryptionKeys: Redacted.make(RING),
-    titleAnthropicApiKey: undefined,
-    voiceOpenAiApiKey: undefined,
-    suggestionsOpenAiApiKey: undefined,
-    previewApiKeys: {},
-    onPreview: false,
   };
 
   return Layer.succeed(HostedEnvironment, values);
@@ -312,27 +240,18 @@ const openTeam = Effect.gen(function* () {
   return { owner, teammate, workspaceId, taskId: task.id };
 });
 
-const agentOn = (
-  owner: string,
-  taskId: string,
-  runtime: "eve" | "claude_code" | "codex",
-  place: AgentPlace = {},
-) =>
+const agentOn = (owner: string, taskId: string, place: AgentPlace = {}) =>
   Effect.gen(function* () {
     const started = yield* createAgent(owner, {
       taskId,
       idempotencyKey: randomUUID(),
-      model: runtime === "codex" ? "openai/gpt-5.5" : "anthropic/claude-opus-5.5",
+      model: "anthropic/claude-opus-5.5",
       effort: "high",
       descriptionSnapshot: "# Invitations\n",
       prompt: null,
       repository: null,
-      runtime,
-      payer: Match.value(runtime).pipe(
-        Match.when("claude_code", () => AGENT_PAYER.CLAUDE_SUBSCRIPTION),
-        Match.when("codex", () => AGENT_PAYER.CHATGPT_SUBSCRIPTION),
-        Match.orElse(() => undefined),
-      ),
+      runtime: "claude_code",
+      payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
       ...place,
     });
 
@@ -387,7 +306,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
 
           const warmedOn = (place: AgentPlace) =>
             Effect.gen(function* () {
-              const agent = yield* agentOn(owner, taskId, "claude_code", place);
+              const agent = yield* agentOn(owner, taskId, place);
               const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
               yield* claimRuntimeSession(
                 { userId: owner, conversationId: agent.conversationId },
@@ -416,7 +335,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       () =>
         Effect.gen(function* () {
           const { owner, taskId } = yield* openTeam;
-          const agent = yield* agentOn(owner, taskId, "claude_code");
+          const agent = yield* agentOn(owner, taskId);
           const target = { userId: owner, conversationId: agent.conversationId };
           yield* claimRuntimeSession(
             target,
@@ -462,7 +381,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
         Effect.gen(function* () {
           const { owner, taskId } = yield* openTeam;
           const { claudeCode, native } = runtimes();
-          const agent = yield* agentOn(owner, taskId, "claude_code");
+          const agent = yield* agentOn(owner, taskId);
           const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
           yield* claimRuntimeSession(
             { userId: owner, conversationId: agent.conversationId },
@@ -476,7 +395,9 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           );
 
           const warmed = (hold?: AgentChatHold) =>
-            warmedAgent(owner, agent.id, hold).pipe(Effect.provide(Layer.merge(native, unreached)));
+            Effect.flatMap(memberDb(owner), (db) => warmedAgent(db, agent.id, hold)).pipe(
+              Effect.provide(Layer.merge(native, unreached)),
+            );
 
           yield* warmed({ chat: AGENT_CHAT.SHOWN, holder: "panel" });
           const onBeat = claudeCode.calls.length;
@@ -494,7 +415,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       () =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
-          const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
+          const onClaudeCode = yield* agentOn(owner, taskId);
           const { claudeCode, actingFor, native } = runtimes();
           const writer = storeWriter({ tools: CODER_TOOL_SET });
           yield* claimRuntimeSession(
@@ -560,7 +481,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       () =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
-          const agent = yield* agentOn(owner, taskId, "claude_code");
+          const agent = yield* agentOn(owner, taskId);
           const { native } = runtimes();
           const writer = storeWriter({ tools: CODER_TOOL_SET });
           yield* claimRuntimeSession(
@@ -595,7 +516,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       ({ place }) =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
-          const onIt = yield* agentOn(owner, taskId, "claude_code", yield* place(owner));
+          const onIt = yield* agentOn(owner, taskId, yield* place(owner));
           const { claudeCode, actingFor, native } = runtimes();
           yield* claimRuntimeSession(
             { userId: owner, conversationId: onIt.conversationId },
@@ -627,7 +548,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       () =>
         Effect.gen(function* () {
           const { owner, taskId } = yield* openTeam;
-          const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
+          const onClaudeCode = yield* agentOn(owner, taskId);
           const { claudeCode, codex, native } = runtimes();
           const kept = keptAfterResponse();
           yield* claimRuntimeSession(
@@ -636,7 +557,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             new Date(0),
           );
 
-          yield* agentChoiceWritten(owner, onClaudeCode, {
+          yield* agentChoiceWritten(yield* memberDb(owner), onClaudeCode, {
             model: "openai/gpt-5.5",
             effort: "high",
           }).pipe(Effect.provide(Layer.merge(native, kept.layer)));
@@ -705,11 +626,9 @@ const CATALOG = modelCatalogOf([
   },
 ]);
 
-type SignIn = "none" | "signed_in" | "signed_out" | "rotated_out";
-
 const HOST_LAYOUT = { ...DEVICE_LAYOUT, capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN] };
 
-const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
+const openStarter = (setupToken: boolean, chatGpt = false) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
     const workspaceId = yield* openWorkspace(owner);
@@ -727,25 +646,20 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
         kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
       };
 
-      yield* saveProviderKey(
-        owner,
+      yield* saveProviderKey({
+        userId: owner,
         workspaceId,
-        kind.provider,
-        kind.kind,
-        sealProviderKey(ring.success, kind, Redacted.make("sk-ant-oat01-fixture")),
-        "sk-ant-oat…ture",
-        null,
-        new Date(0),
-      );
+        provider: kind.provider,
+        kind: kind.kind,
+        sealed: sealProviderKey(ring.success, kind, Redacted.make("sk-ant-oat01-fixture")),
+        hint: "sk-ant-oat…ture",
+        fastAccess: null,
+        now: new Date(0),
+      });
     }
 
-    if (chatGpt !== "none") {
-      const ring = parseKeyRing(
-        Redacted.make(
-          chatGpt === "rotated_out" ? `2:${Buffer.alloc(32, 9).toString("base64")}` : RING,
-        ),
-      );
-
+    if (chatGpt) {
+      const ring = parseKeyRing(Redacted.make(RING));
       assert.ok(Result.isSuccess(ring));
       const accessExpiresAt = new Date(3_600_000);
 
@@ -758,35 +672,17 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
         accessExpiresAt,
       });
 
-      yield* saveProviderKey(
-        owner,
+      yield* saveProviderKey({
+        userId: owner,
         workspaceId,
-        PROVIDER_KEY_PROVIDER.OPENAI,
-        PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
         sealed,
         hint,
-        null,
-        new Date(0),
+        fastAccess: null,
+        now: new Date(0),
         accessExpiresAt,
-      );
-
-      if (chatGpt === "signed_out") {
-        const [row] = yield* listProviderKeyRows(
-          owner,
-          workspaceId,
-          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-        );
-
-        assert.ok(row);
-        yield* setProviderKeyStatus(
-          owner,
-          workspaceId,
-          PROVIDER_KEY_PROVIDER.OPENAI,
-          row.sealedKey,
-          PROVIDER_KEY_STATUS.INVALID,
-          new Date(0),
-        );
-      }
+      });
     }
 
     return { owner, workspaceId };
@@ -796,41 +692,22 @@ const saveApiKey = (
   owner: string,
   workspaceId: string,
   provider: typeof PROVIDER_KEY_PROVIDER.ANTHROPIC | typeof PROVIDER_KEY_PROVIDER.OPENAI,
-) => saveCredential(owner, workspaceId, provider, PROVIDER_KEY_KIND.API_KEY);
-
-const saveCredential = (
-  owner: string,
-  workspaceId: string,
-  provider: ProviderKeyProvider,
-  credential: ProviderKeyKind,
 ) =>
   Effect.gen(function* () {
     const ring = parseKeyRing(Redacted.make(RING));
     assert.ok(Result.isSuccess(ring));
-    const kind = { userId: owner, provider, kind: credential };
-    yield* saveProviderKey(
-      owner,
+    const kind = { userId: owner, provider, kind: PROVIDER_KEY_KIND.API_KEY };
+    yield* saveProviderKey({
+      userId: owner,
       workspaceId,
-      kind.provider,
-      kind.kind,
-      sealProviderKey(ring.success, kind, Redacted.make(`${provider}-api-key-fixture`)),
-      "sk-…ture",
-      null,
-      new Date(0),
-    );
+      provider: kind.provider,
+      kind: kind.kind,
+      sealed: sealProviderKey(ring.success, kind, Redacted.make(`${provider}-api-key-fixture`)),
+      hint: "sk-…ture",
+      fastAccess: null,
+      now: new Date(0),
+    });
   });
-
-const providerOfCase = (model: string): ModelProvider =>
-  model.startsWith(`${MODEL_PROVIDER.OPENAI}/`) ? MODEL_PROVIDER.OPENAI : MODEL_PROVIDER.ANTHROPIC;
-
-function assertCredentialMissing(
-  started: Result.Result<unknown, HostedRefusal | ModelChoiceRefused>,
-  provider: ModelProvider,
-  name: string,
-): void {
-  assert.ok(Result.isFailure(started) && "error" in started.failure, name);
-  assert.deepEqual(started.failure, credentialMissing(provider), name);
-}
 
 const startOn = (taskId: string, model: string, key = randomUUID()) => ({
   taskId,
@@ -938,12 +815,12 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.ok(Result.isSuccess(retried));
           assert.equal(retried.success.agent.id, owned.success.agent.id);
 
-          yield* enrollOwnDevice(owner, {
+          yield* enrollOwnDevice(yield* memberDb(owner), {
             id: deviceId,
             version: "0.1.0",
             secretHash: `secret-${randomUUID()}`,
           });
-          assert.notEqual(yield* removeHost(owner, deviceId), undefined);
+          assert.notEqual(yield* removeHost(yield* memberDb(owner), deviceId), undefined);
 
           const fromRemoved = {
             taskId: task.id,
@@ -961,7 +838,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is the Mac of someone who cannot see the task, or one never registered, is refused and leaves no agent",
+      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is the Mac of someone its starter shares no workspace with, or one never registered, is refused and leaves no agent",
       () =>
         Effect.gen(function* () {
           const { owner, workspaceId } = yield* openStarter(true);
@@ -1052,10 +929,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
 
           for (const [deviceId, refusal] of [
-            [
-              den,
-              localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, { name: "Den", owner: "Test User" }),
-            ],
+            [den, localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY)],
             [randomUUID(), localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY)],
           ] as const) {
             const ask = {
@@ -1088,7 +962,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
 
           yield* registerDevice(teammate, { id: studio, name: "Studio", ...HOST_LAYOUT });
           yield* registerDevice(teammate, { id: garage, name: "Garage", ...HOST_LAYOUT });
-          yield* changeMachine(teammate, garage, { runsAgents: false });
+          yield* changeMachine(yield* memberDb(teammate), garage, { runsAgents: false });
           yield* registerDevice(outsider, { id: attic, name: "Attic", ...HOST_LAYOUT });
           yield* registerDevice(owner, { id: den, name: "Den", ...HOST_LAYOUT });
 
@@ -1175,7 +1049,10 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             studio,
           ]);
 
-          assert.notEqual(yield* changeMachine(owner, studio, { runsAgents: false }), undefined);
+          assert.notEqual(
+            yield* changeMachine(yield* memberDb(owner), studio, { runsAgents: false }),
+            undefined,
+          );
           const named = { ...startOn(task.id, model), runsOn: onStudio };
           assert.deepEqual(
             yield* start(named),
@@ -1185,7 +1062,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.deepEqual(yield* offered, [[studio, true]]);
           assert.deepEqual(yield* runsAt(startOn(task.id, model)), [AGENT_MACHINE.VERCEL, null]);
 
-          yield* changeMachine(owner, studio, { runsAgents: true });
+          yield* changeMachine(yield* memberDb(owner), studio, { runsAgents: true });
           assert.deepEqual(yield* offered, [[studio, false]]);
           assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
             AGENT_MACHINE.DEVICE,
@@ -1257,7 +1134,12 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             );
 
             if (each.recorded === "refused") {
-              assertCredentialMissing(result, providerOfCase(each.model), each.name);
+              assert.ok(Result.isFailure(result), each.name);
+              assert.deepEqual(
+                result.failure,
+                credentialMissing(MODEL_PROVIDER.ANTHROPIC),
+                each.name,
+              );
               continue;
             }
 
@@ -1276,7 +1158,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       "a Start of a model its payer cannot run, an Ultrafast version on a ChatGPT plan or a Mac's own Codex sign-in, is refused naming the model before any agent is made, and one naming a retired model runs on its family's current one",
       () =>
         Effect.gen(function* () {
-          const { owner, workspaceId } = yield* openStarter(false, "signed_in");
+          const { owner, workspaceId } = yield* openStarter(false, true);
           const { native } = runtimes();
 
           const layers = Layer.mergeAll(

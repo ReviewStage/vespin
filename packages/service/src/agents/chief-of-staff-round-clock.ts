@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { accountExperimentOn } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
@@ -25,11 +26,13 @@ const ROUNDS_FALLBACK_ZONE = "UTC";
 type RoundsEffect<A = void> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 export const roundsOn = (userId: string): RoundsEffect<boolean> =>
-  accountExperimentOn(userId, EXPERIMENT.CHIEF_OF_STAFF_ROUNDS);
+  Effect.flatMap(memberDb(userId), (db) =>
+    accountExperimentOn(db, EXPERIMENT.CHIEF_OF_STAFF_ROUNDS),
+  );
 
 export const roundsZoneOf = (userId: string): RoundsEffect<string> =>
   Effect.map(
-    readAccountTimeZone(userId),
+    Effect.flatMap(memberDb(userId), readAccountTimeZone),
     Option.getOrElse(() => ROUNDS_FALLBACK_ZONE),
   );
 

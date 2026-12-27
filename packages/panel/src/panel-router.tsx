@@ -110,7 +110,6 @@ function RouteFailed({ reset }: ErrorComponentProps): React.JSX.Element {
 const LAZY_ROUTE = {
   pendingMs: 0,
   pendingMinMs: 0,
-  errorComponent: RouteFailed,
 } as const;
 
 const rootRoute = createRootRouteWithContext<PanelRouterContext>()({ component: App });
@@ -666,6 +665,7 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
     context: { queryClient, access: UNREAD_ROUTE_ACCESS },
     parseSearch: readSearch,
     stringifySearch: writeSearch,
+    defaultErrorComponent: RouteFailed,
   });
 
   const commit = router.commitLocation;

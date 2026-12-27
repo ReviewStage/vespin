@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { registerDevice } from "@repo/database/models/device-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import { checkedAppRepositoryIds } from "@repo/database/models/workspace-repositories";
@@ -13,16 +14,16 @@ import { DEVICE_LAYOUT, joinWorkspace, openAgentOnOwnTask } from "@repo/database
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { orderedLiveParts } from "@repo/features/live-read";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   invitationOfferAnswerSchema,
+  WORKSPACE_INVITE_REFUSAL,
   workspaceInvitationAnswerSchema,
   workspaceInvitationsAnswerSchema,
+  workspaceInviteBatchAnswerSchema,
 } from "@repo/features/workspace-invitation-wire";
-import {
-  WORKSPACE_INVITATIONS_READ,
-  workspaceInvitationsOfLiveRows,
-} from "@repo/features/workspace-live";
+import { pendingInvitationsOf, WORKSPACE_INVITATIONS_READ } from "@repo/features/workspace-live";
 import {
   WORKSPACE_ROLE,
   type Workspace,
@@ -58,7 +59,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { NativeAgentSessions, type NativeSessions } from "../agents/coder-host/runtime-sessions.js";
 import { HostSeedBuilds } from "../agents/host-workspace-seed.js";
-import { SESSION_RESET_OUTCOME, type SessionTurn } from "../agents/sessions/agent-sessions.js";
+import { SESSION_RESET_OUTCOME } from "../agents/sessions/agent-sessions.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { GitHubApp } from "../github/github-app.js";
 import { githubInstallApp } from "../github/github-install-app.js";
@@ -120,7 +121,7 @@ const RECORDED_RESETS = Layer.succeed(NativeAgentSessions, {
     Option.some(
       Effect.succeed(
         // SAFETY: a delete only resets a session here, and any other call fails the test.
-        new Proxy<Partial<NativeSessions<SessionTurn>>>(
+        new Proxy<Partial<NativeSessions>>(
           {
             reset: (sessionId: string) =>
               Effect.sync(() => {
@@ -133,7 +134,7 @@ const RECORDED_RESETS = Layer.succeed(NativeAgentSessions, {
             get: (target, key) =>
               key === "reset" ? target.reset : () => assert.fail(`a delete asked ${String(key)}`),
           },
-        ) as NativeSessions<SessionTurn>,
+        ) as NativeSessions,
       ),
     ),
 });
@@ -218,6 +219,7 @@ const HOSTED_PATHS: ReadonlySet<string> = new Set([
   HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_DISCONNECT,
   HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_MOVE,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS,
+  HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_BATCH,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_CANCEL,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATION_OFFER,
   HOSTED_SERVICE_PATH.WORKSPACES,
@@ -857,7 +859,7 @@ it.effect(
         assert.deepEqual([...(yield* checkedAppRepositoryIds(workspace.id))], []);
         expect(SEEDS_ASKED).toEqual([]);
 
-        yield* setWorkspaceAppRepositories(ada, {
+        yield* setWorkspaceAppRepositories(yield* memberDb(ada), {
           workspaceId: workspace.id,
           repositories: ["acme/relay"],
           checked: true,
@@ -1852,8 +1854,11 @@ const liveInvitationsOf = (readerId: string, workspaceId: string, now: number) =
       invitations: sql.unsafe(statement.sql, [...statement.params]),
     });
 
-    return workspaceInvitationsOfLiveRows(
-      yield* Schema.decodeUnknownEffect(WORKSPACE_INVITATIONS_READ.rows)(rows),
+    return pendingInvitationsOf(
+      orderedLiveParts(
+        WORKSPACE_INVITATIONS_READ,
+        yield* Schema.decodeUnknownEffect(WORKSPACE_INVITATIONS_READ.rows)(rows),
+      ),
       ORIGIN,
       now,
     );
@@ -2082,6 +2087,47 @@ it.effect(
     }),
 );
 
+it.effect(
+  "an invitation stored with no role reads as a member's in both lists and in its offer",
+  () =>
+    Effect.gen(function* () {
+      const plugin = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const alan = yield* openGithubAccount("Alan Turing");
+        const acme = yield* openTeam(plugin.api, ada, []);
+
+        const made = readAs(
+          yield* inviting(plugin, ada, acme, yield* verified(alan), "admin"),
+          workspaceInvitationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        ).invitation;
+
+        yield* Database.use((db) =>
+          db.update(invitation).set({ role: null }).where(eq(invitation.id, made.id)),
+        );
+
+        const listed = readAs(
+          yield* readUnderToken(plugin, ada, invitationsAt(acme)),
+          workspaceInvitationsAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        ).invitations;
+
+        const offered = readAs(
+          yield* readInSession(plugin, alan, offerAt(made.id)),
+          invitationOfferAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        );
+
+        expect(listed.map(({ id, role }) => ({ id, role }))).toEqual([
+          { id: made.id, role: "member" },
+        ]);
+        expect(yield* liveInvitationsOf(ada, acme, yield* Clock.currentTimeMillis)).toEqual(listed);
+        expect("offer" in offered ? offered.offer.role : undefined).toBe("member");
+      }).pipe(Effect.provide(plugin.database));
+    }),
+);
+
 const offeredPicture = (plugin: WorkspacePlugin, userId: string, invitationId: string) =>
   Effect.map(readInSession(plugin, userId, offerAt(invitationId)), (answer) => {
     const read = readAs(answer, invitationOfferAnswerSchema, HOSTED_HTTP_STATUS.OK);
@@ -2157,4 +2203,119 @@ it.effect("the photo's address is not found once the photo it names is replaced 
       assert.equal(removed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
     }).pipe(Effect.provide(plugin.database));
   }),
+);
+
+const invitingBatch = (
+  plugin: WorkspacePlugin,
+  userId: string,
+  workspaceId: string,
+  emails: readonly string[],
+  role = "member",
+) =>
+  postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_BATCH, {
+    workspaceId,
+    emails,
+    role,
+  });
+
+it.effect(
+  "batch invitations accept valid addresses, report per-email refusals, enforce isolation and roles, and keep single-email invitations working",
+  () =>
+    Effect.gen(function* () {
+      const plugin = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const grace = yield* openGithubAccount("Grace Hopper");
+        const sam = yield* openGithubAccount("Sam Member");
+        const outsider = yield* openGithubAccount("Olive Outsider");
+
+        const acme = yield* openTeam(plugin.api, ada, [
+          { userId: grace, role: "admin" },
+          { userId: sam, role: "member" },
+        ]);
+
+        const single = readAs(
+          yield* inviting(plugin, ada, acme, "existing@example.com"),
+          workspaceInvitationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(single.invitation.email).toBe("existing@example.com");
+
+        const mailedBefore = RESEND.requests.length;
+
+        const allOk = readAs(
+          yield* invitingBatch(plugin, ada, acme, ["first@example.com", "second@example.com"]),
+          workspaceInviteBatchAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(allOk.invitations.map((one) => one.email)).toEqual([
+          "first@example.com",
+          "second@example.com",
+        ]);
+        expect(allOk.refused).toEqual([]);
+        expect(RESEND.requests.length - mailedBefore).toBe(2);
+
+        const partial = readAs(
+          yield* invitingBatch(plugin, grace, acme, [
+            "fresh@example.com",
+            "existing@example.com",
+            `${sam}@app.test`,
+            "FRESH@example.com",
+            "not-an-email",
+          ]),
+          workspaceInviteBatchAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(partial.invitations.map((one) => one.email)).toEqual(["fresh@example.com"]);
+        expect(partial.refused).toEqual([
+          { email: "existing@example.com", reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED },
+          { email: `${sam}@app.test`, reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED },
+          { email: "fresh@example.com", reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED },
+          { email: "not-an-email", reason: WORKSPACE_INVITE_REFUSAL.INVALID_EMAIL },
+        ]);
+
+        const adminAskingAdmin = yield* invitingBatch(
+          plugin,
+          grace,
+          acme,
+          ["lead@example.com"],
+          "admin",
+        );
+
+        expect(adminAskingAdmin.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
+
+        const ownerAskingAdmin = readAs(
+          yield* invitingBatch(plugin, ada, acme, ["lead@example.com"], "admin"),
+          workspaceInviteBatchAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(
+          ownerAskingAdmin.invitations.map((one) => ({ email: one.email, role: one.role })),
+        ).toEqual([{ email: "lead@example.com", role: "admin" }]);
+
+        const memberAsking = yield* invitingBatch(plugin, sam, acme, ["nope@example.com"]);
+        expect(memberAsking.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
+
+        const outsiderAsking = yield* invitingBatch(plugin, outsider, acme, ["nope@example.com"]);
+        expect(outsiderAsking.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const listed = readAs(
+          yield* readUnderToken(plugin, ada, invitationsAt(acme)),
+          workspaceInvitationsAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        );
+
+        expect(listed.invitations.map((one) => one.email).toSorted()).toEqual([
+          "existing@example.com",
+          "first@example.com",
+          "fresh@example.com",
+          "lead@example.com",
+          "second@example.com",
+        ]);
+      }).pipe(Effect.provide(plugin.database));
+    }),
 );

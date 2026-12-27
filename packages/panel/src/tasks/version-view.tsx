@@ -27,11 +27,11 @@ import {
   Tooltip,
   usePlaceKept,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { RotateCcwIcon } from "@repo/ui/icons";
 import { MARKDOWN_CLASS, markdownClass } from "@repo/ui/markdown-class";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { useRef, useState } from "react";
+import type { Actor } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
@@ -249,7 +249,6 @@ export function useVersionRestore(
       if (result.status === ACTION_RESULT_STATUS.ACCEPTED) onRestored();
       else {
         toast({
-          replayUnmasked: true,
           words: result.reason,
           tone: STATUS_TONE.DANGER,
           failure: { surface: VERSION_RESTORE.surface, cause: result },

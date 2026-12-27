@@ -1,4 +1,5 @@
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
+import { plainWords } from "@repo/features/plain-words";
 import { matchRanges } from "@repo/features/search-tokens";
 import { keySpansIn } from "@repo/features/workspace-key";
 import { InlineCode, SEARCH_MATCH_CLASS } from "@repo/ui";
@@ -569,6 +570,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   return (
     <FenceEdit value={edit}>
       <Markdown
+        plainWords={plainWords}
         look={inline === true ? MARKDOWN_LOOK.INLINE : MARKDOWN_LOOK.NOTE}
         words={words}
         className={className}

@@ -20,6 +20,7 @@ import {
 } from "./installed-skills.js";
 import { INTEGRATION_ACTS, INTEGRATION_FOLLOWS, integrationActsContract } from "./integrations.js";
 import type { PortActKind } from "./kinds.js";
+import type { AnyLiveFollow } from "./live-follow.js";
 import { macAppActsContract } from "./mac-apps.js";
 import { macPhotoActsContract } from "./mac-photos.js";
 import { macResourcesActsContract } from "./mac-resources.js";
@@ -67,7 +68,14 @@ export { CHAPTERS_ACTS, CHAPTERS_FOLLOWS } from "./chapters.js";
 
 export { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "./cli.js";
 
-export { CLIENT_GAP, type ClientGap, iosExperimentGap } from "./client-parity.js";
+export {
+  byDesign,
+  CLIENT_GAP,
+  type ClientGap,
+  type ClientGapCell,
+  iosExperimentGap,
+  notYet,
+} from "./client-parity.js";
 
 export {
   type ActInput,
@@ -190,6 +198,14 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof WORKSPACE_ACTS &
   typeof WORKSPACE_FOLLOWS;
 
+type HostFollow = Extract<HostActs[keyof HostActs], AnyLiveFollow>;
+
+export type LiveFollowKind = HostFollow["kind"];
+
+export type LiveRetryKind<Follow extends LiveFollowKind> = NonNullable<
+  Extract<HostFollow, { readonly kind: Follow }>["retryKind"]
+>;
+
 export const HOST_ACTS: HostActs = {
   ...ACCOUNT_ACTS,
   ...ACCOUNT_ASK_ACTS,
@@ -279,7 +295,10 @@ export const actPortContract: typeof actContract & typeof pushesContract = {
   ...pushesContract,
 };
 
+export const ACT_PRESS_HEADER = "act-press";
+
 export interface ActPortCallContext {
+  readonly press?: string | undefined;
   readonly trace?: SendTrace | undefined;
 }
 

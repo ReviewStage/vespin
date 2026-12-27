@@ -5,9 +5,9 @@ import { CLI_EXIT } from "@repo/features/cli-exit";
 import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Effect, Layer, Stdio, Stream } from "effect";
+import { Effect, Fiber, Layer, Stdio, Stream } from "effect";
 import { CliConfig, Command } from "effect/cli";
-import { TestConsole } from "effect/testing";
+import { TestClock, TestConsole } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { GLOBAL_FLAGS } from "../flags.js";
 import { COMMANDS } from "./index.js";
@@ -86,12 +86,17 @@ interface Sent {
 
 const PAYROLL_PATH = `/api/agents/${PAYROLL.id}`;
 
+const BILLING_PATH = `/api/agents/${MANAGER.id}`;
+
+const REWIND_PATH = `${PAYROLL_PATH}/rewind`;
+
 const PAYROLL_MEMBERS = {
   agentId: PAYROLL.id,
   members: [
     { userId: ADA.userId, owner: true },
     { userId: LIN.userId, owner: false },
   ],
+  taskCount: 2,
 };
 
 function answerOf(path: string, workspaceId: string | null): Response {
@@ -105,6 +110,23 @@ function answerOf(path: string, workspaceId: string | null): Response {
           repository: null,
         },
       });
+    case BILLING_PATH:
+      return Response.json({
+        agent: {
+          ...MANAGER,
+          automationId: null,
+          workspaceId: PAYROLL_WORKSPACE_ID,
+          repository: null,
+        },
+      });
+    case `${BILLING_PATH}/members`:
+      return Response.json({
+        agentId: MANAGER.id,
+        members: [{ userId: ADA.userId, owner: true }],
+        taskCount: 0,
+      });
+    case REWIND_PATH:
+      return Response.json({ agent: PAYROLL });
     case `${PAYROLL_PATH}/pull-request`:
       return Response.json({ repository: null, pullRequest: null, branch: null });
     case `${PAYROLL_PATH}/private`:
@@ -148,7 +170,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const runVespin = (args: readonly string[], onTerminal = false, stdin = "") =>
+const runVespin = (
+  args: readonly string[],
+  onTerminal = false,
+  stdin = "",
+  untilAnswered: (path: string) => Promise<void> = () => Promise.resolve(),
+) =>
   Effect.gen(function* () {
     const config = yield* temporaryDirectoryScoped("vespin-cli-");
     vi.stubEnv("XDG_CONFIG_HOME", config);
@@ -166,6 +193,8 @@ const runVespin = (args: readonly string[], onTerminal = false, stdin = "") =>
         query: Object.fromEntries(at.searchParams),
         body: text === "" ? undefined : JSON.parse(text),
       });
+
+      await untilAnswered(at.pathname);
 
       return answerOf(at.pathname, at.searchParams.get("workspaceId"));
     });
@@ -347,6 +376,7 @@ it.effect.each([
 
 const PAYROLL_PEOPLE = {
   agentId: PAYROLL.id,
+  everyone: false,
   members: [
     { userId: ADA.userId, name: ADA.name, email: ADA.email, owner: true },
     { userId: LIN.userId, name: LIN.name, email: LIN.email, owner: false },
@@ -438,6 +468,26 @@ it.effect.each([
   }),
 );
 
+it.effect("deleting a private Manager says how many tasks open to everyone", () =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.flip(runVespin(["agent", "delete", PAYROLL.id]));
+
+    expect(refused).toMatchObject({
+      message: expect.stringContaining("Its 2 tasks will be visible to everyone in the workspace."),
+    });
+  }),
+);
+
+it.effect("manager members lists everyone in the workspace on a Manager open to them", () =>
+  Effect.gen(function* () {
+    const shown = yield* runVespin(["manager", "members", MANAGER.id], true);
+    expect(shown.printed).toMatch(/everyone +member +Everyone in the workspace/u);
+
+    const json = yield* runVespin(["manager", "members", MANAGER.id]);
+    expect(json.printed).toContain('"everyone": true');
+  }),
+);
+
 it.effect("manager members remove refuses another member's removal of the owner unasked", () =>
   Effect.gen(function* () {
     const refused = yield* Effect.flip(
@@ -446,7 +496,8 @@ it.effect("manager members remove refuses another member's removal of the owner 
 
     expect(refused).toMatchObject({
       exit: CLI_EXIT.REFUSED,
-      message: "The Manager's owner can't be removed; they alone can leave.",
+      message:
+        "The Manager's owner can't be removed; they alone can leave, and only a private one.",
     });
   }),
 );
@@ -484,4 +535,32 @@ it.effect.each([{ flags: ["--manager", "Billing"] }, { flags: ["--words", "  "] 
 
       expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
     }),
+);
+
+it.effect("agent rewind waits past ten seconds for the service to finish", () =>
+  Effect.gen(function* () {
+    const asked = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+
+    const running = yield* Effect.forkChild(
+      runVespin(
+        ["agent", "rewind", PAYROLL.id, "7d9b3e40-5c6f-4a81-9cbd-2e3f4a5b6c7d"],
+        false,
+        "",
+        (path) => {
+          if (path !== REWIND_PATH) return Promise.resolve();
+          asked.resolve();
+
+          return finished.promise;
+        },
+      ),
+    );
+
+    yield* Effect.promise(() => asked.promise);
+    yield* TestClock.adjust("11 seconds");
+    finished.resolve();
+    const { printed } = yield* Fiber.join(running);
+
+    expect(JSON.parse(printed)).toMatchObject({ id: PAYROLL.id });
+  }),
 );

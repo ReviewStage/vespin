@@ -2,7 +2,6 @@ import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { withPageScripts } from "./page-find.js";
 import {
-  hasPageOutline,
   PAGE_OUTLINE_EVENT,
   PAGE_OUTLINE_MAX_HEADINGS,
   PAGE_OUTLINE_TYPE,
@@ -29,16 +28,6 @@ const THEME: PageTheme = {
   inset: "16px",
   narrowInset: "16px",
 };
-
-describe("hasPageOutline", () => {
-  it("hides the outline only when a page has no headings", () => {
-    expect(hasPageOutline(makeHeadings(0))).toBe(false);
-    expect(hasPageOutline(makeHeadings(1))).toBe(true);
-    expect(hasPageOutline(makeHeadings(2))).toBe(true);
-    expect(hasPageOutline(makeHeadings(3))).toBe(true);
-    expect(hasPageOutline(makeHeadings(8))).toBe(true);
-  });
-});
 
 describe("pageOutlineAnswerSchema", () => {
   it("accepts bounded full outline and scroll-only active heading messages", () => {

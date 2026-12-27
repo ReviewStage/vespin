@@ -1,13 +1,13 @@
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import {
   type WorkspaceEnvironmentAnswer,
   workspaceVariableNameSchema,
 } from "@repo/features/workspace-environment-wire";
 import { Effect, Schema } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns, confirmOrYes, readSecret } from "../output.js";
+import { Argument, Command } from "effect/cli";
+import { yesFlag } from "../flags.js";
+import { answer, columns, confirmOrYes, readSecret, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
@@ -22,10 +22,9 @@ export const variableName = (name: string) =>
   isVariableName(name)
     ? Effect.succeed(name)
     : Effect.fail(
-        new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${name} is not a valid variable name: use a letter or underscore, then letters, digits, and underscores.`,
-        }),
+        usage(
+          `${name} is not a valid variable name: use a letter or underscore, then letters, digits, and underscores.`,
+        ),
       );
 
 export const NAME_ARGUMENT = Argument.String("name").pipe(
@@ -108,11 +107,7 @@ const deleteCommand = Command.make(
   "delete",
   {
     name: NAME_ARGUMENT,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Delete"),
   },
   ({ name, yes }) =>
     Effect.gen(function* () {

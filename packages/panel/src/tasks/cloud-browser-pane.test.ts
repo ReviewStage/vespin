@@ -7,11 +7,7 @@ import {
 } from "@repo/features/browser-live-wire";
 import { Effect, Fiber, Stream } from "effect";
 import { describe, expect, test } from "vitest";
-import {
-  type BrowserLiveListener,
-  CLOUD_BROWSER_PHASE,
-  cloudBrowserLive,
-} from "./cloud-browser-live.js";
+import { type BrowserLiveListener, cloudBrowserLive } from "./cloud-browser-live.js";
 import { viewportPresetOf } from "./cloud-browser-pane.js";
 
 describe("cloud browser viewport presets", () => {
@@ -83,7 +79,6 @@ describe("cloud browser viewport presets", () => {
         { type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET, preset: BROWSER_VIEWPORT_PRESET.TABLET },
         { type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET, preset: BROWSER_VIEWPORT_PRESET.DESKTOP },
       ]);
-      expect(CLOUD_BROWSER_PHASE.LIVE).toBe("live");
     }),
   );
 });

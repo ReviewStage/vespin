@@ -11,8 +11,7 @@ import {
   sniffMediaType,
   sniffPostedFileType,
 } from "@repo/features/media-signature";
-import type { RecordingMark } from "@repo/features/recording-wire";
-import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
+import { joinedBytes, MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
@@ -29,65 +28,32 @@ import {
   storeSandboxPhoneCopy,
 } from "../../storage/attachment-uploads.js";
 import { BlobStore, type BlobStoreFailure, logBlobStoreFailure } from "../../storage/blob-store.js";
-import {
-  PHONE_COPY,
-  type PhoneCopyKind,
-  type RenderedComparison,
-} from "../machine/agent-machine.js";
-import type { FileProbe, SandboxUpload } from "../machine/sandbox-upload.js";
+import { PHONE_COPY, type SelfUpload, type SessionMachine } from "../machine/agent-machine.js";
 
-interface InboxSandbox {
+type NullForUndefined<Value> = Value extends undefined ? null : Value;
+
+type Promised<Methods> = {
+  readonly [Name in keyof Methods]: Methods[Name] extends (
+    ...args: infer Args
+  ) => Effect.Effect<infer Value, unknown, unknown>
+    ? (...args: Args) => PromiseLike<NullForUndefined<Value>>
+    : never;
+};
+
+type InboxSandbox = Partial<
+  Promised<Pick<SessionMachine, "renderRecordingGif" | "renderComparison" | "writeFile">>
+> & {
   readonly checkout: string;
   readonly readFile: (options: {
     readonly path: string;
   }) => PromiseLike<ReadableStream<Uint8Array> | null>;
-  readonly renderRecordingGif?: (options: {
-    readonly bytes: Uint8Array;
-    readonly extension: string;
-    readonly marks: readonly RecordingMark[];
-  }) => PromiseLike<Uint8Array | null>;
-  readonly renderComparison?: (options: {
-    readonly beforeBytes: Uint8Array;
-    readonly beforeExtension: string;
-    readonly beforeMarks: readonly RecordingMark[];
-    readonly afterBytes: Uint8Array;
-    readonly afterExtension: string;
-    readonly afterMarks: readonly RecordingMark[];
-    readonly beforeLabel?: string | undefined;
-    readonly afterLabel?: string | undefined;
-  }) => PromiseLike<RenderedComparison | null>;
-  readonly writeFile?: (file: {
-    readonly name: string;
-    readonly contents: Uint8Array;
-  }) => PromiseLike<string>;
   readonly selfUpload?: SandboxSelfUpload | undefined;
-}
+};
 
-export interface SandboxSelfUpload {
-  readonly probe: (path: string, headBytes: number) => PromiseLike<FileProbe | null>;
-  readonly upload: (path: string, upload: SandboxUpload) => PromiseLike<void>;
-  readonly uploadPhoneCopy: (
-    path: string,
-    kind: PhoneCopyKind,
-    upload: SandboxUpload,
-  ) => PromiseLike<boolean>;
-  readonly uploadBurnedVideo?: (
-    path: string,
-    marks: readonly RecordingMark[],
-    upload: SandboxUpload,
-  ) => PromiseLike<boolean>;
-  readonly uploadBurnedComparisonVideo?: (
-    options: {
-      readonly beforePath: string;
-      readonly afterPath: string;
-      readonly beforeMarks: readonly RecordingMark[];
-      readonly afterMarks: readonly RecordingMark[];
-      readonly beforeLabel?: string | undefined;
-      readonly afterLabel?: string | undefined;
-    },
-    upload: SandboxUpload,
-  ) => PromiseLike<boolean>;
-}
+type BurnUploads = "uploadBurnedVideo" | "uploadBurnedComparisonVideo";
+
+export type SandboxSelfUpload = Promised<Omit<SelfUpload, BurnUploads>> &
+  Partial<Promised<Pick<SelfUpload, BurnUploads>>>;
 
 export type InboxSandboxDoor = () => Promise<InboxSandbox>;
 
@@ -108,18 +74,6 @@ export interface SandboxImageTerms<Type extends string = InboxImageType> {
 interface SandboxImage<Type extends string> {
   readonly contentType: Type;
   readonly bytes: Uint8Array;
-}
-
-function joined(chunks: readonly Uint8Array[], length: number): Uint8Array {
-  const bytes = new Uint8Array(length);
-  let at = 0;
-
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.byteLength;
-  }
-
-  return bytes;
 }
 
 export const STREAM_REFUSAL = {
@@ -150,13 +104,13 @@ export const readImageStream = Effect.fnUntraced(function* <Type extends string>
       if (length > maxBytes) return Result.fail(STREAM_REFUSAL.TOO_LARGE);
 
       if (contentType === undefined && length >= SIGNATURE_BYTES) {
-        contentType = sniff(joined(chunks, length).subarray(0, SIGNATURE_BYTES));
+        contentType = sniff(joinedBytes(chunks).subarray(0, SIGNATURE_BYTES));
 
         if (contentType === undefined) return Result.fail(STREAM_REFUSAL.NOT_IMAGE);
       }
     }
 
-    const bytes = joined(chunks, length);
+    const bytes = joinedBytes(chunks);
     contentType ??= sniff(bytes);
 
     if (contentType === undefined) return Result.fail(STREAM_REFUSAL.NOT_IMAGE);

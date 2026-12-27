@@ -2,7 +2,15 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { Effect, Exit, Option, type Path, Queue, Schema } from "effect";
 import type * as FileSystem from "effect/FileSystem";
 import { type KnownHashes, mirrorMatched } from "./mirror-disk.js";
-import { type mirrorMatchAnswerSchema, mirrorMatchRequestSchema } from "./mirror-match-remote.js";
+import {
+  mirrorForgetSchema,
+  type mirrorMatchAnswerSchema,
+  mirrorMatchRequestSchema,
+} from "./mirror-match-remote.js";
+
+const readSent = Schema.decodeUnknownOption(
+  Schema.Union([mirrorMatchRequestSchema, mirrorForgetSchema]),
+);
 
 export interface MirrorMatchParentPort {
   readonly onMessage: (listener: (message: WireBoundaryInput) => void) => void;
@@ -36,9 +44,12 @@ export function serveMirrorMatch(
 
     return yield* Effect.forever(
       Effect.flatMap(Queue.take(sent), (message) =>
-        Option.match(Schema.decodeUnknownOption(mirrorMatchRequestSchema)(message), {
+        Option.match(readSent(message), {
           onNone: () => Effect.logWarning("The matching process was sent what is not a match"),
-          onSome: answer,
+          onSome: (read) =>
+            "forgotten" in read
+              ? Effect.sync(() => knownByMirror.delete(read.forgotten))
+              : answer(read),
         }),
       ),
     );

@@ -1,13 +1,11 @@
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
 import { HOST_CONNECT_WORDS } from "@repo/features/host-connect-words";
 import { PUSH_NOTIFICATIONS_TITLE } from "@repo/features/push-device-model";
+import { WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { SETTINGS_PAGE_TITLE, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
-  BAR_TITLE,
   SheetFitContext,
   type SheetFitGeometry,
-  useBarScheme,
-  useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -22,6 +20,7 @@ import {
 } from "react-native";
 import { GITHUB_WORDS } from "../../../github/github-connection.js";
 import { IntegrationsProvider } from "../../../integrations/use-integrations-page.js";
+import { useGroupedPageOptions } from "../../../sheet-stack.js";
 import { deduplicatePushRouter } from "../../../stack-router.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -95,8 +94,7 @@ function useFittedHeight(regular: boolean) {
 }
 
 export default function SettingsLayout() {
-  const colors = useColors();
-  const scheme = useBarScheme();
+  const options = useGroupedPageOptions();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const { report, focus, onLayout } = useFittedHeight(regular);
 
@@ -122,26 +120,23 @@ export default function SettingsLayout() {
           UNSTABLE_router={deduplicatePushRouter}
           {...(regular ? { screenLayout } : {})}
           screenListeners={{ focus: (event) => focus(event.target) }}
-          screenOptions={{
-            title: "",
-            headerUserInterfaceStyle: scheme,
-            headerTintColor: colors.TEXT,
-            headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-            headerBackButtonDisplayMode: "minimal",
-            headerShadowVisible: false,
-            contentStyle: { backgroundColor: colors.GROUPED },
-          }}
+          screenOptions={options}
         >
           <Stack.Screen name="index" options={{ title: "Settings" }} />
           <Stack.Screen
             name="account"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ACCOUNT] }}
           />
+          <Stack.Screen
+            name="preferences"
+            options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.PREFERENCES] }}
+          />
           <Stack.Screen name="git" options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.GIT] }} />
           <Stack.Screen
             name="workspace"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.WORKSPACE] }}
           />
+          <Stack.Screen name="workspace-url" options={{ title: WORKSPACE_URL_WORDS.LABEL }} />
           <Stack.Screen
             name="billing"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.BILLING] }}
@@ -149,11 +144,14 @@ export default function SettingsLayout() {
           <Stack.Screen name="member" />
           <Stack.Screen name="invitation" />
           <Stack.Screen name="github" options={{ title: GITHUB_WORDS.NAME }} />
+          <Stack.Screen name="github-account" />
+          <Stack.Screen name="github-repositories" options={{ title: GITHUB_WORDS.REPOSITORIES }} />
           <Stack.Screen name="notifications" options={{ title: PUSH_NOTIFICATIONS_TITLE }} />
           <Stack.Screen
             name="agents"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.AGENTS] }}
           />
+          <Stack.Screen name="voice" />
           <Stack.Screen
             name="connected-accounts"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.CONNECTED_ACCOUNTS] }}
@@ -163,6 +161,7 @@ export default function SettingsLayout() {
             name="machines"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.HOSTS] }}
           />
+          <Stack.Screen name="machine" />
           <Stack.Screen name="machine-connect" options={{ title: HOST_CONNECT_WORDS.TITLE }} />
           <Stack.Screen
             name="skills"
@@ -176,6 +175,8 @@ export default function SettingsLayout() {
             name="cloud-environment"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ENVIRONMENT] }}
           />
+          <Stack.Screen name="script" />
+          <Stack.Screen name="variable" />
           <Stack.Screen
             name="memory"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MEMORY] }}

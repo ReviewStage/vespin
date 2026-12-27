@@ -1,5 +1,5 @@
+import { markdownTooDeep } from "@repo/brand/markdown-nesting";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
-import { markdownTooDeep } from "@repo/features/markdown-nesting";
 import { markdownTree } from "@repo/features/markdown-tree";
 import { isBareLink, linkChipOf, mentionName } from "@repo/features/mention-link";
 import { escapeHtml } from "@repo/features/text-escape";
@@ -147,7 +147,6 @@ function plainOf(node: Nodes): string {
     case "break":
       return NEWLINE;
     case "image":
-    case "imageReference":
       return node.alt ?? "";
     case "footnoteReference":
       return `[${node.identifier}]`;

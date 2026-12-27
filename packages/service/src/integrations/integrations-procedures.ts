@@ -1,6 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
-import type { integrationStatusesReadSchema } from "@repo/features/contract";
+import { hostedOperations, type integrationStatusesReadSchema } from "@repo/features/contract";
 import {
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_ADD_ACCOUNT,
@@ -25,6 +25,7 @@ import { Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
+import { FAN_OUT } from "../fan-out.js";
 import type { GitHubApp } from "../github/github-app.js";
 import {
   HOSTED_REFUSAL,
@@ -34,6 +35,7 @@ import {
 } from "../http/http-effect.js";
 import { type SetupSettleServices, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   GITHUB_GRANT_REFUSAL,
   githubIntegrationStatus,
@@ -78,8 +80,6 @@ import {
   readMcpTool,
 } from "./mcp-tools.js";
 
-export type IntegrationsProcedureSeams = IntegrationsAppSeams;
-
 type IntegrationStatusesRead = typeof integrationStatusesReadSchema.Type;
 
 type IntegrationAccountAnswer = typeof integrationAccountAnswerSchema.Type;
@@ -92,14 +92,25 @@ interface ToolsRead {
   readonly tools: readonly McpTool[];
 }
 
-export type ToolsCache = Map<string, Map<string, ToolsRead>>;
+type ToolsCache = Map<string, Map<string, ToolsRead>>;
 
 interface UnnamedRead {
   readonly at: number;
   readonly connectedAt: number | undefined;
 }
 
-export type UnnamedHold = Map<string, Map<string, UnnamedRead>>;
+type UnnamedHold = Map<string, Map<string, UnnamedRead>>;
+
+export interface IntegrationReads {
+  readonly tools: ToolsCache;
+  readonly unnamed: UnnamedHold;
+}
+
+export const INTEGRATION_READS: IntegrationReads = { tools: new Map(), unnamed: new Map() };
+
+export type IntegrationsProcedureSeams = IntegrationsAppSeams & {
+  readonly integrationReads: IntegrationReads;
+};
 
 function heldReadsSwept(
   cache: Map<string, Map<string, { readonly at: number }>>,
@@ -397,7 +408,7 @@ const providerStanding = /* @__PURE__ */ Effect.fnUntraced(function* (
         };
       });
     },
-    { concurrency: "unbounded" },
+    { concurrency: FAN_OUT.INTEGRATION },
   );
 
   const first = settled.find(({ row }) => row.connectionName === provider);
@@ -475,6 +486,7 @@ const TOOLS_PROBLEM_OF = {
   [MCP_TOOLS_FAILURE.REFUSED]: INTEGRATION_TOOLS_PROBLEM.REFUSED,
   [MCP_TOOLS_FAILURE.REJECTED]: INTEGRATION_TOOLS_PROBLEM.REJECTED,
   [MCP_TOOLS_FAILURE.UNREACHABLE]: INTEGRATION_TOOLS_PROBLEM.UNREACHABLE,
+  [MCP_TOOLS_FAILURE.TIMED_OUT]: INTEGRATION_TOOLS_PROBLEM.UNREACHABLE,
   [MCP_TOOLS_FAILURE.UNREADABLE]: INTEGRATION_TOOLS_PROBLEM.UNREADABLE,
 } as const satisfies Record<McpToolsFailureReason, IntegrationToolsProblemReason>;
 
@@ -551,9 +563,7 @@ const toolsToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isSuccess(issued)) return Result.succeed(issued.success.token);
 
   if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
-    if (row.status === INTEGRATION_ROW_STATUS.CONNECTED) {
-      yield* hostedStoreOrUnavailable(expiredAfterPurge(owner, row.connectionName));
-    }
+    yield* hostedStoreOrUnavailable(expiredAfterPurge(owner, row.connectionName));
 
     return Result.fail(GRANT_REFUSED);
   }
@@ -772,8 +782,7 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { userId } = owner;
   const row = yield* standingGrant(seams, provider, connectionName, owner);
   const grant = row?.connectedAt?.getTime();
-  const holds = INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.CONNECT;
-  const held = holds && row !== undefined ? cache.get(userId)?.get(row.id) : undefined;
+  const held = row !== undefined ? cache.get(userId)?.get(row.id) : undefined;
 
   if (
     held !== undefined &&
@@ -813,7 +822,7 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const tools = listed.success;
   heldReadsSwept(cache, seams.now());
 
-  if (holds && row !== undefined) {
+  if (row !== undefined) {
     const accountReads = cache.get(userId) ?? new Map<string, ToolsRead>();
     accountReads.set(row.id, { at: seams.now(), connectedAt: grant, tools });
     cache.set(userId, accountReads);
@@ -823,44 +832,43 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
-  const cache: ToolsCache = new Map();
-  const unnamed: UnnamedHold = new Map();
-  const integrations = hosted.integrations.use(accountMiddleware(seams.resolveUserId));
+  const { tools: cache, unnamed } = seams.integrationReads;
+  const resource = hosted.integrations.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    statuses: integrations.statuses.effect(function* ({ context, input }) {
-      const owner = yield* askedIntegrationOwner(context.userId, input?.workspaceId);
+  return resource.router({
+    statuses: handle(hostedOperations["integrations.statuses"], function* ({ input, db, request }) {
+      const owner = yield* askedIntegrationOwner(db, input?.workspaceId);
 
-      return yield* statusesAnswer(seams, unnamed, owner, hostedCarriesBearer(context.request));
+      return yield* statusesAnswer(seams, unnamed, owner, hostedCarriesBearer(request));
     }),
-    settle: integrations.settle.effect(function* ({ context, input }) {
-      const owner = yield* askedIntegrationOwner(context.userId, input?.workspaceId);
+    settle: handle(hostedOperations["integrations.settle"], function* ({ input, db }) {
+      const owner = yield* askedIntegrationOwner(db, input?.workspaceId);
 
       return yield* statusesAnswer(seams, unnamed, owner, true);
     }),
-    github: integrations.github.effect(function* ({ context }) {
-      return { status: yield* githubIntegrationStatus(context.userId) };
+    github: handle(hostedOperations["integrations.github"], function* ({ userId }) {
+      return { status: yield* githubIntegrationStatus(userId) };
     }),
-    connect: integrations.connect.effect(function* ({ context, input }) {
+    connect: handle(hostedOperations["integrations.connect"], function* ({ input, db, request }) {
       const asked = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.query?.workspaceId);
       const adding = input.query?.add === INTEGRATION_ADD_ACCOUNT;
 
-      return yield* beginConnect(seams, owner, asked, adding, context.request.url);
+      return yield* beginConnect(seams, owner, asked, adding, request.url);
     }),
-    tools: integrations.tools.effect(function* ({ context, input }) {
+    tools: handle(hostedOperations["integrations.tools"], function* ({ input, db }) {
       const asked = yield* requestedAccount({
         params: { provider: input.provider },
         query: { connection: input.connection },
       });
 
-      const owner = yield* askedIntegrationOwner(context.userId, input.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.workspaceId);
 
       return yield* toolsAnswer(seams, cache, owner, asked);
     }),
-    cancel: integrations.cancel.effect(function* ({ context, input }) {
+    cancel: handle(hostedOperations["integrations.cancel"], function* ({ input, db }) {
       const { provider, connectionName } = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.query?.workspaceId);
 
       const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(owner.userId)))[
         provider
@@ -885,17 +893,17 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
         ...(txid === undefined ? undefined : { txid }),
       };
     }),
-    disconnect: integrations.disconnect.effect(function* ({ context, input }) {
+    disconnect: handle(hostedOperations["integrations.disconnect"], function* ({ input, db }) {
       const asked = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.query?.workspaceId);
 
       return yield* disconnectAccount(seams, owner, asked);
     }),
-    rename: integrations.rename.effect(function* ({ context, input }) {
+    rename: handle(hostedOperations["integrations.rename"], function* ({ input, db }) {
       const asked = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.query?.workspaceId);
 
       return yield* renameAccount(seams, owner, asked, input.body.label);
     }),
-  };
+  });
 }

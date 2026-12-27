@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import { INBOX_ASK, INBOX_REPLY, INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { Effect, Layer, Option, Result } from "effect";
 import {
@@ -18,16 +23,8 @@ import {
 } from "../../inbox/inbox-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 
-const openUser = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-
-  return userId;
-});
-
 const openAgentIn = Effect.gen(function* () {
-  const userId = yield* openUser;
+  const userId = yield* openAccount;
   const task = yield* startTask(userId, { name: "Preview deploys" });
 
   const started = yield* createAgent(userId, {
@@ -72,15 +69,15 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's thread", (it) =
     () =>
       Effect.gen(function* () {
         const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
+        const teammate = yield* openAccount;
         yield* joinWorkspace(workspaceId, teammate);
-        const outsider = yield* openUser;
+        const outsider = yield* openAccount;
         yield* openWorkspace(outsider);
         const item = posted(yield* postInboxThread(agent, REGION));
         const ask = item.thread?.[0]?.id ?? "";
 
-        assert.ok(Option.isNone(yield* readInboxItem(outsider, item.id)));
-        assert.deepEqual(yield* taskInboxItems(outsider, agent.taskId), []);
+        assert.ok(Option.isNone(yield* readInboxItem(yield* memberDb(outsider), item.id)));
+        assert.deepEqual(yield* taskInboxItems(yield* memberDb(outsider), agent.taskId), []);
 
         const sent = {
           answers: { ask, reply: INBOX_REPLY.CHOSE, choices: ["iad1"] },
@@ -88,15 +85,20 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's thread", (it) =
           clientKey: randomUUID(),
         };
 
-        assert.ok(Option.isNone(yield* answerInboxAsk(outsider, item.id, sent)));
+        assert.ok(Option.isNone(yield* answerInboxAsk(yield* memberDb(outsider), item.id, sent)));
         assert.equal(
-          Option.getOrThrow(yield* readInboxItem(agent.userId, item.id)).item.status,
+          Option.getOrThrow(yield* readInboxItem(yield* memberDb(agent.userId), item.id)).item
+            .status,
           INBOX_STATUS.OPEN,
         );
 
-        const [theirs] = yield* taskInboxItems(teammate, agent.taskId);
+        const [theirs] = yield* taskInboxItems(yield* memberDb(teammate), agent.taskId);
         assert.deepEqual(theirs?.thread, item.thread);
-        const taken = Option.getOrThrow(yield* answerInboxAsk(teammate, item.id, sent));
+
+        const taken = Option.getOrThrow(
+          yield* answerInboxAsk(yield* memberDb(teammate), item.id, sent),
+        );
+
         assert.equal(taken.outcome, INBOX_ASK_ANSWER.TAKEN);
       }),
   );

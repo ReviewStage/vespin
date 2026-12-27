@@ -1,6 +1,7 @@
 import { accountPictureAt } from "@repo/features/account-picture";
 import type { AdminUserDetail } from "@repo/features/admin-answer-wire";
 import { formatCount } from "@repo/features/number-format";
+import { SOCIAL_PROVIDER, SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
 import { formatDate, formatDayTick, formatInstant } from "@repo/features/time-format";
 import { readFailedWords } from "@repo/features/words";
 import {
@@ -25,7 +26,7 @@ import {
   Text,
 } from "@repo/ui";
 import { accountLabel } from "@repo/ui/account-initials";
-import { signInMethodLabel } from "@repo/ui/admin-format";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useState } from "react";
 import { AttachmentViewer } from "../../tasks/attachment-viewer.js";
@@ -57,6 +58,14 @@ import { PageSkeleton } from "../chrome/page-skeleton.js";
 import { ADMIN_PAGE, ADMIN_PAGE_WORDS, ADMIN_TAB, accountReadQuery } from "../routing.js";
 import { AccountSandboxUsageSection } from "./account-sandbox-usage.js";
 import { AccountSupportSections } from "./account-support.js";
+
+function signInMethodLabel(providerId: string): string {
+  if (providerId === SOCIAL_PROVIDER.GITHUB) return SOCIAL_PROVIDER_LABEL[SOCIAL_PROVIDER.GITHUB];
+
+  if (providerId === SOCIAL_PROVIDER.GOOGLE) return SOCIAL_PROVIDER_LABEL[SOCIAL_PROVIDER.GOOGLE];
+
+  return providerId;
+}
 
 const ACCOUNT_ERROR = readFailedWords("this account");
 
@@ -299,7 +308,9 @@ function Masthead({ detail }: { detail: AdminUserDetail }): React.JSX.Element {
       }
       email={
         <Inline>
-          <Text tone={TEXT_TONE.MUTED}>{subject.email}</Text>
+          <Text tone={TEXT_TONE.MUTED}>
+            <ReplayPrivate>{subject.email}</ReplayPrivate>
+          </Text>
           {subject.admin ? <Badge tone={STATUS_TONE.NEUTRAL}>Admin</Badge> : null}
         </Inline>
       }
@@ -468,7 +479,7 @@ export function AccountScreen({
     missing: () =>
       frame(
         <AdminPage title={ACCOUNT_TITLE} back={back} subject={id} note={note} controls={controls}>
-          <NotFound replayUnmasked thing={NOT_FOUND_THING.ACCOUNT} />
+          <NotFound thing={NOT_FOUND_THING.ACCOUNT} />
         </AdminPage>,
       ),
     failed: (error) =>
@@ -481,6 +492,7 @@ export function AccountScreen({
       frame(
         <AdminPage
           title={accountLabel(detail.account)}
+          titleReplayMasked
           back={back}
           subject={id}
           note={note}

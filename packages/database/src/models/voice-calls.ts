@@ -5,6 +5,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRow, findRowOption, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { descriptionCommentThread } from "../schemas/attachment.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
@@ -37,7 +38,6 @@ export type StandingVoiceCall = typeof StandingVoiceCallSchema.Type;
 
 export interface VoiceCallOpened {
   readonly liveSessionId: string;
-  readonly callerId: string;
   readonly agentId: string;
   readonly voice: string;
   readonly startedAt: Date;
@@ -311,13 +311,18 @@ const deleteEmptyTask = SqlSchema.void({
     }),
 });
 
-export function insertVoiceCall(opened: VoiceCallOpened): VoiceCallEffect<VoiceCallRow> {
+export function insertVoiceCall(
+  db: MemberDatabase,
+  opened: VoiceCallOpened,
+): VoiceCallEffect<VoiceCallRow> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         yield* lockAgentConversation(opened.agentId);
 
-        return yield* insertOne(opened).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
+        return yield* insertOne({ ...opened, callerId: db.userId }).pipe(
+          Effect.catchTag("NoSuchElementError", Effect.die),
+        );
       }),
     ),
   );
@@ -353,8 +358,8 @@ export function saveVoiceCallState(
   return Effect.map(saveOne({ id, epoch, ...state }), (rows) => rows.length > 0);
 }
 
-export function deleteVoiceCall(callerId: string, id: string): VoiceCallEffect<boolean> {
-  return Effect.map(deleteOfCaller({ callerId, id }), (rows) => rows.length > 0);
+export function deleteVoiceCall(db: MemberDatabase, id: string): VoiceCallEffect<boolean> {
+  return Effect.map(deleteOfCaller({ callerId: db.userId, id }), (rows) => rows.length > 0);
 }
 
 export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<boolean> {

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { BASE_SNAPSHOT_STATE } from "@repo/database/base-snapshot-vocabulary";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { runAsSystem } from "@repo/database/core/scoped-db";
 import {
   type BaseSnapshotBuild,
   type BaseSnapshotKey,
@@ -58,6 +59,7 @@ import {
   PROVISION_FILE,
   type Provision,
 } from "./coder-host/agent-image.js";
+import { sudoLogCleared } from "./sandbox-credentials.js";
 import { leftBehindRecorded } from "./sandbox-left-behind.js";
 
 type BaseSnapshotBuildServices = DatabaseServices | Sandbox | SandboxRegistry | AgentImage;
@@ -279,6 +281,8 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
 
     if (ran.exitCode !== 0) return yield* unprovisioned(ran);
 
+    yield* sudoLogCleared(api, running);
+
     return (yield* api.snapshot(running)).id;
   }).pipe(Effect.scoped);
 
@@ -410,6 +414,7 @@ const deliveredInProcess = (message: BaseSnapshotMessage) =>
         ? Effect.failCause(cause)
         : Effect.logWarning(`a base snapshot build failed in process: ${causeKind(cause)}`),
     ),
+    runAsSystem(BASE_SNAPSHOT_BUILD.TOPIC),
   );
 
 const inProcessPublish = ({
@@ -679,6 +684,7 @@ export function baseSnapshotBuildsHandler(
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
+    BASE_SNAPSHOT_BUILD.TOPIC,
     (message) =>
       Effect.gen(function* () {
         const decoded = yield* Effect.option(decodeBuildMessage(message));

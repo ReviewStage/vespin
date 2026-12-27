@@ -1,4 +1,3 @@
-import { countWords, TERM } from "@repo/features/words";
 import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { useImperativeHandle, useRef } from "react";
 import { cn } from "../../cn.js";
@@ -53,9 +52,7 @@ function tallyLine(tally: SearchTally): string {
 
   if (tally.at !== undefined) return `${tally.at + 1} of ${count}`;
 
-  return tally.more === true
-    ? `${count} ${TERM.RESULT.many}`
-    : countWords(tally.count, TERM.RESULT);
+  return tally.more !== true && tally.count === 1 ? `${count} result` : `${count} results`;
 }
 
 export function SearchField({

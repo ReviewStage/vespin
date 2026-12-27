@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   agentSandboxBeatsOf,
   agentSandboxHeld,
@@ -39,6 +40,7 @@ const UNREACHED = Layer.mergeAll(
     defaultVcpus: 2,
     untouchedLifetime: undefined,
     snapshotRetention: undefined,
+    pausedSavedAfter: undefined,
     portAuth: SANDBOX_PORT_AUTH.NONE,
     gitCredential: SANDBOX_GIT_CREDENTIAL.HELPER,
     capabilities: {
@@ -107,9 +109,10 @@ it.layer(getTestDB())("warming an agent", (it) => {
       yield* db.update(agentTable).set({ archivedAt: BEAT_AT }).where(eq(agentTable.id, agentId));
       assert.equal(yield* agentSandboxHeld(sandboxName, BEAT_AT), true);
 
-      yield* warmedAgent(owner, agentId, { chat: AGENT_CHAT.HIDDEN, holder: beat.holder }).pipe(
-        Effect.provide(UNREACHED),
-      );
+      yield* warmedAgent(yield* memberDb(owner), agentId, {
+        chat: AGENT_CHAT.HIDDEN,
+        holder: beat.holder,
+      }).pipe(Effect.provide(UNREACHED));
 
       assert.equal(yield* agentSandboxHeld(sandboxName, BEAT_AT), false);
     }),
@@ -119,9 +122,10 @@ it.layer(getTestDB())("warming an agent", (it) => {
     Effect.gen(function* () {
       const { owner, agentId, sandboxName } = yield* openedCloudAgent;
 
-      yield* warmedAgent(owner, agentId, { chat: AGENT_CHAT.SHOWN, holder: "panel" }).pipe(
-        Effect.provide(UNREACHED),
-      );
+      yield* warmedAgent(yield* memberDb(owner), agentId, {
+        chat: AGENT_CHAT.SHOWN,
+        holder: "panel",
+      }).pipe(Effect.provide(UNREACHED));
 
       assert.deepEqual(yield* agentSandboxBeatsOf(sandboxName), []);
     }),

@@ -1,5 +1,6 @@
-import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
+import type { ButtonHTMLAttributes, MouseEvent, MouseEventHandler, ReactNode } from "react";
 import { notePictureOrigin } from "../../picture-expand.js";
+import type { HintProps } from "../tooltip/hint.js";
 
 export const PICTURE_TILE_FACE = {
   FRAMED: "framed",
@@ -17,19 +18,6 @@ const TILE =
 const FACE =
   "ui-picture-tile-face relative block min-w-0 max-w-full rounded-control data-[face=round]:rounded-full data-[face=flush]:rounded-none transition-transform duration-(--ui-duration-fast) ease-spring-fast group-active/picture-tile:[transform:scale(0.98)] group-data-[pointer-opens=false]/picture-tile:group-active/picture-tile:[transform:none]";
 
-type HintProps = Pick<
-  ButtonHTMLAttributes<HTMLButtonElement>,
-  | "onPointerEnter"
-  | "onPointerLeave"
-  | "onPointerDown"
-  | "onClick"
-  | "onTouchEnd"
-  | "onFocus"
-  | "onBlur"
-  | "aria-describedby"
-  | "aria-keyshortcuts"
->;
-
 export function PictureTile({
   name,
   onOpen,
@@ -40,8 +28,9 @@ export function PictureTile({
   children,
   onClick,
   ...hinted
-}: HintProps & {
+}: HintProps<ButtonHTMLAttributes<HTMLButtonElement>> & {
   name: string;
+  onClick?: MouseEventHandler<HTMLButtonElement> | undefined;
   onOpen: (event: MouseEvent<HTMLButtonElement>) => void;
   fill?: boolean | undefined;
   face?: PictureTileFace | undefined;

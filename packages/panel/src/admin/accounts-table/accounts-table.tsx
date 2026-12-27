@@ -32,6 +32,7 @@ import {
   type SortingState,
 } from "@repo/ui/data-table";
 import { StarIcon } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { SORT_DIRECTION } from "@repo/ui/sort-direction";
 import { useMemo, useState } from "react";
 import { useAdminDoorsIfAny } from "../admin-doors.js";
@@ -145,7 +146,7 @@ export function AccountCell({
       name={
         <Inline>
           <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
-            {accountLabel(account)}
+            <ReplayPrivate>{accountLabel(account)}</ReplayPrivate>
           </Text>
           {account.admin ? <Badge tone={STATUS_TONE.NEUTRAL}>Admin</Badge> : null}
         </Inline>
@@ -153,7 +154,7 @@ export function AccountCell({
       email={
         accountLabel(account) === account.email ? null : (
           <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {account.email}
+            <ReplayPrivate>{account.email}</ReplayPrivate>
           </Text>
         )
       }

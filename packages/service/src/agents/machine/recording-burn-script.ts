@@ -49,18 +49,12 @@ const COMPARISON_BOUND = Duration.seconds(
   ENCODE_SECONDS + PREVIEW_PASS_SECONDS * GIF_PASSES.length + 30,
 );
 
-const BURN_RENDERER_NODE_SOURCE = `"use strict";
+const BURN_SHARED_NODE_SOURCE = `"use strict";
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-
-const [mode, src, outFile, marksJson, maxBytesArg, workDir] = process.argv.slice(1);
-const maxBytes = Number(maxBytesArg);
-const marks = JSON.parse(marksJson || "[]");
 const P = ${JSON.stringify(BURN_PALETTE)};
 const L = ${JSON.stringify(BURN_LAYOUT)};
-const MP4_PASSES = ${JSON.stringify(MP4_PASSES)};
-const GIF_PASSES = ${JSON.stringify(GIF_PASSES)};
 const FONT = "Geist, 'Liberation Sans', 'DejaVu Sans', sans-serif";
 
 const even = (n) => {
@@ -85,6 +79,31 @@ const trunc = (text, maxChars) => {
   const clean = String(text).replace(/\\s+/gu, " ").trim();
   return clean.length <= maxChars ? clean : clean.slice(0, maxChars - 1) + "\\u2026";
 };
+
+const segmentsOf = (chapters, durationMs, trackX, trackWidth) => {
+  if (chapters.length === 0) {
+    return [{ index: 0, label: "", startMs: 0, endMs: durationMs, x: trackX, width: trackWidth }];
+  }
+  const spans = chapters.map((chapter, i) => {
+    const startMs = i === 0 ? 0 : Math.min(durationMs, Math.max(0, chapter.timeMs));
+    const next = chapters[i + 1];
+    const endMs = next ? Math.min(durationMs, Math.max(startMs, next.timeMs)) : durationMs;
+    return { index: i, label: chapter.text, startMs, endMs };
+  });
+  return spans.map((sp, i) => {
+    const x = trackX + Math.round((sp.startMs / durationMs) * trackWidth);
+    const nextX = i === spans.length - 1 ? trackX + trackWidth : trackX + Math.round((sp.endMs / durationMs) * trackWidth) - L.SCRUBBER_GAP;
+    return { ...sp, x, width: Math.max(2, nextX - x) };
+  });
+};
+`;
+
+const BURN_RENDERER_NODE_SOURCE = `${BURN_SHARED_NODE_SOURCE}
+const [mode, src, outFile, marksJson, maxBytesArg, workDir] = process.argv.slice(1);
+const maxBytes = Number(maxBytesArg);
+const marks = JSON.parse(marksJson || "[]");
+const MP4_PASSES = ${JSON.stringify(MP4_PASSES)};
+const GIF_PASSES = ${JSON.stringify(GIF_PASSES)};
 
 const probe = (file) => {
   const raw = execFileSync("ffprobe", [
@@ -237,24 +256,7 @@ const computeLayout = (srcW, srcH, durationMs, list) => {
   const trackY = videoHeight + L.SCRUBBER_TRACK_Y_OFFSET;
   const trackWidth = Math.max(20, videoWidth - L.SCRUBBER_PAD_X * 2);
 
-  const segments = [];
-  if (!hasChapters) {
-    segments.push({ index: 0, label: "", startMs: 0, endMs: durationMs, x: trackX, width: trackWidth });
-  } else {
-    const spans = [];
-    for (let i = 0; i < chapters.length; i += 1) {
-      const startMs = i === 0 ? 0 : Math.min(durationMs, Math.max(0, chapters[i].timeMs));
-      const next = chapters[i + 1];
-      const endMs = next ? Math.min(durationMs, Math.max(startMs, next.timeMs)) : durationMs;
-      spans.push({ index: i, label: chapters[i].text, startMs, endMs });
-    }
-    for (let i = 0; i < spans.length; i += 1) {
-      const sp = spans[i];
-      const x = trackX + Math.round((sp.startMs / durationMs) * trackWidth);
-      const nextX = i === spans.length - 1 ? trackX + trackWidth : trackX + Math.round((sp.endMs / durationMs) * trackWidth) - L.SCRUBBER_GAP;
-      segments.push({ index: sp.index, label: sp.label, startMs: sp.startMs, endMs: sp.endMs, x, width: Math.max(2, nextX - x) });
-    }
-  }
+  const segments = segmentsOf(chapters, durationMs, trackX, trackWidth);
 
   const activeAt = (items, ms) => {
     let idx = -1;
@@ -265,15 +267,9 @@ const computeLayout = (srcW, srcH, durationMs, list) => {
   const bounds = [...new Set([0, ...ordered.map((m) => Math.max(0, Math.min(durationMs, Math.round(m.timeMs)))), durationMs])].sort((a, b) => a - b);
   const intervals = [];
   for (let i = 0; i < bounds.length - 1; i += 1) {
-    if (bounds[i + 1] <= bounds[i]) continue;
     const ac = Math.max(hasChapters ? 0 : -1, activeAt(chapters, bounds[i]));
     const as = activeAt(steps, bounds[i]);
     intervals.push({ index: intervals.length, startMs: bounds[i], endMs: bounds[i + 1], activeChapterIndex: ac, activeStepIndex: as, rows: layoutRows(groups, ac, as, canvasHeight) });
-  }
-  if (intervals.length === 0) {
-    const ac = Math.max(hasChapters ? 0 : -1, activeAt(chapters, 0));
-    const as = activeAt(steps, 0);
-    intervals.push({ index: 0, startMs: 0, endMs: durationMs, activeChapterIndex: ac, activeStepIndex: as, rows: layoutRows(groups, ac, as, canvasHeight) });
   }
   return { canvasWidth, canvasHeight, videoWidth, videoHeight, railX: videoWidth, railWidth: L.RAIL_WIDTH, scrubberY: videoHeight, scrubberHeight, trackX, trackY, trackWidth, trackHeight: L.SCRUBBER_TRACK_HEIGHT, durationMs, hasChapters, segments, intervals };
 };
@@ -438,11 +434,7 @@ export function burnRecordingMp4UploadAsk(
   };
 }
 
-export function burnRecordingGifAsk(
-  path: string,
-  marks: readonly RecordingMark[],
-  maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
-): CommandAsk {
+export function burnRecordingGifAsk(path: string, marks: readonly RecordingMark[]): CommandAsk {
   return {
     command: "bash",
     args: [
@@ -452,7 +444,7 @@ export function burnRecordingGifAsk(
       "gif",
       path,
       JSON.stringify(marks),
-      String(maxBytes),
+      String(BURN_LAYOUT.GIF_MAX_BYTES),
       BURN_RENDERER_NODE_SOURCE,
     ],
   };
@@ -471,13 +463,12 @@ const GIF_TRAILER_BYTE = 0x3b;
 
 export function validBurnedGifBytes(
   bytes: Uint8Array | undefined,
-  maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
   expectedBytes?: number | undefined,
 ): Uint8Array | undefined {
   if (
     bytes === undefined ||
     bytes.byteLength === 0 ||
-    bytes.byteLength > maxBytes ||
+    bytes.byteLength > BURN_LAYOUT.GIF_MAX_BYTES ||
     (expectedBytes !== undefined && bytes.byteLength !== expectedBytes) ||
     !hasGifSignature(bytes) ||
     bytes[bytes.byteLength - 1] !== GIF_TRAILER_BYTE
@@ -488,56 +479,23 @@ export function validBurnedGifBytes(
   return bytes;
 }
 
-export function burnedGifOf(
-  run: Pick<CommandRun, "exitCode" | "stdout">,
-  maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
-): Uint8Array | undefined {
+export function burnedGifOf(run: Pick<CommandRun, "exitCode" | "stdout">): Uint8Array | undefined {
   if (run.exitCode !== 0) return undefined;
   const bytes = new Uint8Array(Buffer.from(run.stdout.trim(), "base64"));
 
-  return validBurnedGifBytes(bytes, maxBytes);
+  return validBurnedGifBytes(bytes);
 }
 
-const COMPARISON_BURN_NODE_SOURCE = `"use strict";
-const fs = require("node:fs");
-const path = require("node:path");
-const { execFileSync } = require("node:child_process");
-
+const COMPARISON_BURN_NODE_SOURCE = `${BURN_SHARED_NODE_SOURCE}
 const [beforeSrc, afterSrc, outFile, payloadJson, maxBytesArg, workDir] = process.argv.slice(1);
 const maxBytes = Number(maxBytesArg);
 const payload = JSON.parse(payloadJson || "{}");
 const paired = payload.paired || { chapters: [], steps: [], groups: [] };
 const beforeLabel = payload.beforeLabel || ${JSON.stringify(RECORDING_COMPARISON_LABEL.BEFORE)};
 const afterLabel = payload.afterLabel || ${JSON.stringify(RECORDING_COMPARISON_LABEL.AFTER)};
-const P = ${JSON.stringify(BURN_PALETTE)};
-const L = ${JSON.stringify(BURN_LAYOUT)};
 const CL = ${JSON.stringify(COMPARISON_BURN_LAYOUT)};
 const MP4_CRFS = ${JSON.stringify(COMPARISON_MP4_CRFS)};
 const ABSENT_CELL = ${JSON.stringify(PAIRED_STEP_CELL_KIND.ABSENT)};
-const FONT = "Geist, 'Liberation Sans', 'DejaVu Sans', sans-serif";
-
-const even = (n) => {
-  const r = Math.max(2, Math.round(n));
-  return r % 2 === 0 ? r : r - 1;
-};
-
-const esc = (s) =>
-  String(s)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-
-const fmtTime = (ms) => {
-  const s = Math.floor(Math.max(0, ms) / 1000);
-  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-};
-
-const trunc = (text, maxChars) => {
-  if (maxChars <= 1) return "";
-  const clean = String(text).replace(/\\s+/gu, " ").trim();
-  return clean.length <= maxChars ? clean : clean.slice(0, maxChars - 1) + "\\u2026";
-};
 
 const sideHeading = (prefix, label) =>
   label.toLowerCase() === prefix.toLowerCase() ? prefix : prefix + " \\u00b7 " + label;
@@ -586,24 +544,7 @@ const trackY = scrubberY + L.SCRUBBER_TRACK_Y_OFFSET;
 const trackWidth = Math.max(20, canvasWidth - L.SCRUBBER_PAD_X * 2);
 const trackHeight = L.SCRUBBER_TRACK_HEIGHT;
 
-const segments = [];
-if (!hasChapters) {
-  segments.push({ index: 0, label: "", startMs: 0, endMs: durationMs, x: trackX, width: trackWidth });
-} else {
-  const spans = [];
-  for (let i = 0; i < paired.chapters.length; i += 1) {
-    const startMs = i === 0 ? 0 : Math.min(durationMs, Math.max(0, paired.chapters[i].timeMs));
-    const next = paired.chapters[i + 1];
-    const endMs = next ? Math.min(durationMs, Math.max(startMs, next.timeMs)) : durationMs;
-    spans.push({ index: i, label: paired.chapters[i].text, startMs, endMs });
-  }
-  for (let i = 0; i < spans.length; i += 1) {
-    const sp = spans[i];
-    const x = trackX + Math.round((sp.startMs / durationMs) * trackWidth);
-    const nextX = i === spans.length - 1 ? trackX + trackWidth : trackX + Math.round((sp.endMs / durationMs) * trackWidth) - L.SCRUBBER_GAP;
-    segments.push({ index: sp.index, label: sp.label, startMs: sp.startMs, endMs: sp.endMs, x, width: Math.max(2, nextX - x) });
-  }
-}
+const segments = segmentsOf(paired.chapters, durationMs, trackX, trackWidth);
 
 const tableY = scrubberY + scrubberHeight;
 let rem = Math.min(paired.steps.length, CL.MAX_TABLE_STEPS);
@@ -630,10 +571,8 @@ const activeCh = (ms) => { let a = paired.chapters.length > 0 ? paired.chapters[
 const activeSt = (ms) => { let a = -1, best = -1; for (const s of paired.steps) if (s.timeMs <= ms && s.timeMs >= best) { a = s.index; best = s.timeMs; } return a; };
 const intervals = [];
 for (let i = 0; i < bounds.length - 1; i += 1) {
-  if (bounds[i + 1] <= bounds[i]) continue;
   intervals.push({ index: intervals.length, startMs: bounds[i], endMs: bounds[i + 1], ac: activeCh(bounds[i]), as: activeSt(bounds[i]) });
 }
-if (intervals.length === 0) intervals.push({ index: 0, startMs: 0, endMs: durationMs, ac: activeCh(0), as: activeSt(0) });
 
 const beforeHeading = sideHeading("Before", beforeLabel);
 const afterHeading = sideHeading("After", afterLabel);

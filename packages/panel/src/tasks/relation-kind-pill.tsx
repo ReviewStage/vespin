@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { CHANGE_RELATION, REMOVE_RELATION } from "@repo/features/task-relation-model";
 import {
   CHIP_LOOK,
@@ -10,7 +11,6 @@ import {
   SearchableMenu,
   STATUS_TONE,
 } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useId, useRef, useState } from "react";
 
@@ -27,9 +27,7 @@ export function RelationKindPill<Kind extends string>({
   kinds,
   words,
   icon,
-  why,
   attention = false,
-  disabled = false,
   onChange,
   onRemove,
 }: {
@@ -37,9 +35,7 @@ export function RelationKindPill<Kind extends string>({
   kinds: readonly Kind[];
   words: Readonly<Record<Kind, string>>;
   icon: (kind: Kind) => React.JSX.Element;
-  why?: ((kind: Kind) => string | undefined) | undefined;
   attention?: boolean | undefined;
-  disabled?: boolean | undefined;
   onChange: (to: Kind) => void;
   onRemove: () => void;
 }): React.JSX.Element {
@@ -49,16 +45,11 @@ export function RelationKindPill<Kind extends string>({
   const box = useRef<HTMLSpanElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
 
-  const rows: readonly MenuRow[] = kinds.map((each) => {
-    const whyNot = each === kind ? undefined : why?.(each);
-
-    return {
-      id: each,
-      label: words[each],
-      icon: icon(each),
-      ...(whyNot !== undefined && { disabled: whyNot }),
-    };
-  });
+  const rows: readonly MenuRow[] = kinds.map((each) => ({
+    id: each,
+    label: words[each],
+    icon: icon(each),
+  }));
 
   const close = () => {
     setOpen(false);
@@ -84,22 +75,18 @@ export function RelationKindPill<Kind extends string>({
         size={CHIP_SIZE.COMPACT}
         tone={attention ? STATUS_TONE.ATTENTION : undefined}
         chevron
-        disabled={disabled}
         aria-label={`Relation: ${words[kind]}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => {
-          if (!disabled) setOpen(!open);
-        }}
+        onClick={() => setOpen(!open)}
       >
         {icon(kind)}
-        <ChipName>
-          <ReplayUnmask>{words[kind]}</ReplayUnmask>
-        </ChipName>
+        <ChipName>{words[kind]}</ChipName>
       </Chip>
       {drawn.mounted ? (
         <SearchableMenu
+          search={ROW_SEARCH}
           replayUnmasked
           leaving={drawn.leaving}
           ref={drawn.ref}

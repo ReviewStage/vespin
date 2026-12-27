@@ -28,13 +28,7 @@ import {
   repositoryPlaceIn,
 } from "./app-state.js";
 import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
-import {
-  type HeldKeeping,
-  type HeldKeptStore,
-  keptHeld,
-  keptWhile,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs, keptWhile } from "./held-kept.js";
 import { FileAtCommitKey, type KeptContent } from "./kept-content.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -79,43 +73,36 @@ function keptReads(
   store: HeldKeptStore | undefined,
   reaches: (place: RepositoryReadPlace) => boolean,
 ): RepositoryFileKeeping {
-  if (store === undefined) return { files: NOT_STORED, folders: NOT_STORED, paths: NOT_STORED };
   const on = (key: KeyPlace) => reaches(placeOf(key));
 
   return {
     files: keptWhile(
-      keptHeld(store, {
+      keptAsIs(store, {
         read: "repositoryFile",
         version: KEPT_VERSION,
         ...KEPT_BOUND.FILE,
         keyOf: (key: RepositoryFileKey) => JSON.stringify([...keptPlace(key), key.ref, key.path]),
         schema: repositoryFileAnswerSchema,
-        keptOf: (answer: RepositoryFileAnswer) => answer,
-        rowsOf: (answer): RepositoryFileAnswer => answer,
       }),
       on,
     ),
     folders: keptWhile(
-      keptHeld(store, {
+      keptAsIs(store, {
         read: "repositoryFolder",
         version: KEPT_VERSION,
         ...KEPT_BOUND.FOLDER,
         keyOf: (key: RepositoryFolderKey) => JSON.stringify([...keptPlace(key), key.path]),
         schema: taskTreeAnswerSchema,
-        keptOf: (answer: TaskTreeAnswer) => answer,
-        rowsOf: (answer): TaskTreeAnswer => answer,
       }),
       on,
     ),
     paths: keptWhile(
-      keptHeld(store, {
+      keptAsIs(store, {
         read: "repositoryPaths",
         version: KEPT_VERSION,
         ...KEPT_BOUND.PATHS,
         keyOf: (key: RepositoryPathsKey) => JSON.stringify(keptPlace(key)),
         schema: taskTreeAnswerSchema,
-        keptOf: (answer: TaskTreeAnswer) => answer,
-        rowsOf: (answer): TaskTreeAnswer => answer,
       }),
       on,
     ),

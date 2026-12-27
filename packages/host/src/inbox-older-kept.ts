@@ -1,7 +1,7 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { TASK_PAGE_READ, type TaskListLiveRows } from "@repo/features/task-list-live";
 import { Effect, Schema, Semaphore } from "effect";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type PlacedInboxItem, placedInboxItemSchema } from "./inbox-collections.js";
 import type { OlderInboxItems } from "./inbox-older-items.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
@@ -69,15 +69,13 @@ interface InboxOlderKeepDependencies {
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 export function keptInboxOlder(store: HeldKeptStore): HeldKept<string, KeptInboxOlder> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "inbox-older",
     version: 1,
     entries: 1,
     characters: KEPT_CHARACTERS,
     keyOf: (userId) => userId,
     schema: keptInboxOlderSchema,
-    keptOf: (kept) => kept,
-    rowsOf: (kept) => kept,
   });
 }
 

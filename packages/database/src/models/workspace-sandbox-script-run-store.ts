@@ -3,6 +3,7 @@ import { and, eq, lte } from "drizzle-orm";
 import { type Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { WorkspaceDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { workspaceSandboxScriptRun as run } from "../schemas/workspace-sandbox-script-run.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -93,8 +94,7 @@ export function recordScriptRun(
 }
 
 export function listScriptRuns(
-  organizationId: string,
-  readerId: string,
+  db: WorkspaceDatabase,
 ): Effect.Effect<readonly WorkspaceScriptRun[], StoreFailure, DatabaseServices> {
-  return findRuns({ organizationId, readerId });
+  return findRuns({ organizationId: db.workspace.id, readerId: db.userId });
 }

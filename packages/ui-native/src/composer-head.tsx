@@ -4,6 +4,7 @@ import {
   accessibilityHidden,
   accessibilityHint,
   accessibilityLabel,
+  accessibilityValue,
   buttonStyle,
   foregroundStyle,
   frame,
@@ -21,7 +22,9 @@ import {
   AvatarPhoto,
   FileTypeMark,
   HarnessMark,
+  IntegrationMark,
   MANAGER_FACE_SEAT,
+  MachineMark,
   ManagerFace,
 } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -209,6 +212,10 @@ function SuggestionMark({
           modifiers={[square, accessibilityHidden()]}
         />
       );
+    case CHIP_MARK.MACHINE:
+      return <MachineMark glyph={mark.glyph} tone={mark.tone} size={size} />;
+    case CHIP_MARK.PROVIDER:
+      return <IntegrationMark provider={mark.provider} size={size} ink={colors.TEXT_MUTED} />;
     default:
       return (
         <Image
@@ -224,6 +231,8 @@ function SuggestionMark({
 function SuggestionRow({
   glyph,
   mark,
+  owner,
+  heard,
   title,
   detail,
   opens = false,
@@ -231,6 +240,8 @@ function SuggestionRow({
 }: {
   readonly glyph: Glyph;
   readonly mark?: ChipMark | undefined;
+  readonly owner?: ChipMark | undefined;
+  readonly heard?: string | undefined;
   readonly title: string;
   readonly detail?: string | undefined;
   readonly opens?: boolean | undefined;
@@ -241,7 +252,14 @@ function SuggestionRow({
   const colors = useColors();
 
   return (
-    <Button onPress={onPress} modifiers={[buttonStyle("plain"), accessibilityLabel(title)]}>
+    <Button
+      onPress={onPress}
+      modifiers={[
+        buttonStyle("plain"),
+        accessibilityLabel(title),
+        ...(heard === undefined ? [] : [accessibilityValue(heard)]),
+      ]}
+    >
       <HStack
         spacing={GLYPH_GAP.ROW}
         modifiers={[
@@ -255,15 +273,18 @@ function SuggestionRow({
       >
         <SuggestionMark glyph={glyph} mark={mark} />
         <VStack alignment="leading" spacing={0}>
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
-              foregroundStyle(colors.TEXT),
-              ...lines,
-            ]}
-          >
-            {title}
-          </Text>
+          <HStack spacing={SPACE.S1}>
+            {owner === undefined ? null : <SuggestionMark glyph={GLYPH.PERSON} mark={owner} />}
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
+                foregroundStyle(colors.TEXT),
+                ...lines,
+              ]}
+            >
+              {title}
+            </Text>
+          </HStack>
           {detail === undefined || detail === "" ? null : (
             <Text
               modifiers={[
@@ -347,6 +368,8 @@ export type MentionSuggestion = {
   readonly mark?: ChipMark | undefined;
   readonly name: string;
   readonly detail?: string | undefined;
+  readonly owner?: ChipMark | undefined;
+  readonly heard?: string | undefined;
   readonly opens?: boolean | undefined;
   readonly leading?: boolean | undefined;
 };
@@ -407,6 +430,8 @@ export function MentionSuggestions({
                 key={row.id}
                 glyph={row.glyph}
                 mark={row.mark}
+                owner={row.owner}
+                heard={row.heard}
                 title={row.name}
                 detail={row.detail}
                 opens={row.opens}

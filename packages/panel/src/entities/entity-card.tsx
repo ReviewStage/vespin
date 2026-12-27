@@ -40,7 +40,6 @@ export interface EntityCardAt {
   readonly wordsWorkspaceId: string | undefined;
   readonly repository: string | undefined;
   readonly gone: string | undefined;
-  readonly threadRoot?: string | undefined;
 }
 
 type EntityCard<T> = (entity: T, at: EntityCardAt) => ReactNode;
@@ -138,7 +137,6 @@ const ENTITY_CARD: EntityCards = {
       agentId={message.agentId}
       messageId={message.messageId}
       workspace={at.workspace}
-      threadRoot={at.threadRoot}
       reading={reading(at)}
       fallback={<UnreadMessageCard glyph={at.glyph} name={at.name} />}
     />
@@ -199,35 +197,12 @@ export function branchNote(repository: string | undefined): string | undefined {
 }
 
 export function entityHasCard(entity: Entity, hasOwn: boolean): boolean {
-  switch (entity.kind) {
-    case ENTITY_KIND.APP:
-      return false;
-    case ENTITY_KIND.COMMENT:
-    case ENTITY_KIND.WORKER:
-    case ENTITY_KIND.PULL_REQUEST_THREAD:
-    case ENTITY_KIND.ISSUE:
-    case ENTITY_KIND.LINK:
-    case ENTITY_KIND.HOME:
-    case ENTITY_KIND.BOARD:
-    case ENTITY_KIND.INBOX:
-    case ENTITY_KIND.AUTOMATIONS:
-    case ENTITY_KIND.SETTINGS:
-    case ENTITY_KIND.ADMIN:
-    case ENTITY_KIND.FOLDER:
-    case ENTITY_KIND.SKILL:
-    case ENTITY_KIND.REPOSITORY:
-    case ENTITY_KIND.WORKSPACE:
-    case ENTITY_KIND.DATE:
-    case ENTITY_KIND.COMPUTER:
-    case ENTITY_KIND.SLACK_USER:
-    case ENTITY_KIND.SLACK_USERGROUP:
-      return hasOwn;
-    case ENTITY_KIND.SERVER:
-    case ENTITY_KIND.TOOL:
-      return "server" in entity ? hasOwn : true;
-    default:
-      return true;
-  }
+  if (entity.kind === ENTITY_KIND.APP) return false;
+
+  const own =
+    ENTITY_CARD[entity.kind] === OWN_CARD || entity.kind === ENTITY_KIND.LINK || "server" in entity;
+
+  return own ? hasOwn : true;
 }
 
 export function entityCard(entity: Entity, at: EntityCardAt): ReactNode {

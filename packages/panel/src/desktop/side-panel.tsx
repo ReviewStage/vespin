@@ -23,6 +23,7 @@ import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import type { PullRequestMarked } from "@repo/features/pull-request-model";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskPullRequestLine } from "@repo/features/task-wire";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -35,7 +36,7 @@ import {
 import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   CloseIcon,
   CollapseIcon,
@@ -46,10 +47,8 @@ import {
   List,
   ListRow,
   type MenuRow,
-  MenuRowList,
   NOT_FOUND_THING,
   NotFound,
-  PlaceholderScope,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
   RESIZE_EDGE_SIDE,
@@ -74,7 +73,7 @@ import {
 } from "@repo/ui";
 import { GLYPH, ListIcon } from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
   agentTab,
@@ -130,6 +129,7 @@ import { drawnVisibly, focusSeek } from "../focus-seek.js";
 import { panelTabPlace } from "../links-at-hand.js";
 import { pagesQuery, repositoryPullRequestPublishedQuery, useHeld } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { LINK_ROUTED_PLACE } from "../places/link-places.js";
 import { ADDRESS, type Address } from "../places/pressed-address.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
@@ -1061,7 +1061,6 @@ function stripTabs(input: {
     tab,
     look: look(tab, {
       ...tabLook({ kind: TAB_KIND.PANEL, tab, thread: input.thread }),
-      labelReplayUnmasked: true,
       card: hungCard({ kind: TAB_KIND.PANEL, tab }),
     }),
     close: () => panel.onClose(tab),
@@ -1130,7 +1129,6 @@ function stripTabs(input: {
       tab,
       look: look(tab, {
         ...changesLook(tab, input.names),
-        labelReplayUnmasked: input.names(tab.changes) === undefined,
         card: changesCard,
       }),
       close: () => panel.onClose(tab),
@@ -1198,7 +1196,7 @@ function stripTabs(input: {
           look: look(tab, {
             icon: drawn.owner.icon,
             label: cloudBrowserTitleOf(drawn),
-            labelReplayUnmasked: !("tab" in drawn),
+            labelReplayMasked: "tab" in drawn,
             card: hungCard({
               kind: TAB_KIND.BROWSER,
               owner: drawn.owner,
@@ -1451,10 +1449,7 @@ function PanelTabs({
 
   const activityList =
     activity?.slot && activity.onListed !== undefined
-      ? createPortal(
-          <ActivityList strip={strip} offers={offers} onListed={activity.onListed} />,
-          activity.slot,
-        )
+      ? createPortal(<ActivityList strip={strip} onListed={activity.onListed} />, activity.slot)
       : null;
 
   if (taskId === undefined) {
@@ -1535,89 +1530,62 @@ function PanelTabs({
 
 function ActivityList({
   strip,
-  offers,
   onListed,
 }: {
   strip: readonly DrawnTab[];
-  offers: readonly AddEntry[];
   onListed: (listed: boolean) => void;
 }): React.JSX.Element {
-  const more = offers.filter(
-    (entry) => entry.row.section !== undefined || !strip.some((each) => each.tab === entry.row.id),
-  );
-
   return (
     <ScrollArea size={SCROLL_SIZE.CONTENT}>
       <div className="side-panel-activity flex flex-col gap-section-gap px-column-inset py-row-inset">
         {strip.length === 0 ? (
           <div className="mb-control-gap px-row-inset">
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              <ReplayUnmask>Nothing open beside Overview</ReplayUnmask>
+              Nothing open beside Overview
             </Text>
           </div>
         ) : (
-          <ReplayUnmask>
-            <List label="Activity" density={LIST_DENSITY.DENSE}>
-              {strip.map((entry) => (
-                <RowHintOptions key={tabKey(entry.tab)} card={entry.look.card}>
-                  <ListRow
-                    leading={entry.look.icon}
-                    title={entry.look.label}
-                    titleReplayMasked={entry.look.labelReplayUnmasked !== true}
-                    meta={
-                      entry.look.detail === undefined ? undefined : (
-                        <ReplayWords masked={entry.look.labelReplayUnmasked !== true}>
-                          {entry.look.detailTone === undefined ? (
-                            entry.look.detail
-                          ) : (
-                            <RowCount value={entry.look.detail} tone={entry.look.detailTone} />
-                          )}
-                        </ReplayWords>
-                      )
-                    }
-                    unread={entry.look.unread}
-                    hint={
-                      entry.look.card === undefined
-                        ? undefined
-                        : { Hint: RowHint, label: entry.look.label }
-                    }
-                    actions={
-                      <Tooltip label={`Close ${entry.look.label}`}>
-                        <IconButton
-                          icon={<CloseIcon />}
-                          label={`Close ${entry.look.label}`}
-                          onClick={entry.close}
-                        />
-                      </Tooltip>
-                    }
-                    onPress={() => {
-                      onListed(false);
-                      entry.look.onSelect();
-                    }}
-                  />
-                </RowHintOptions>
-              ))}
-            </List>
-          </ReplayUnmask>
-        )}
-        {more.length === 0 ? null : (
-          <div className="side-panel-activity-more flex flex-col">
-            <ReplayUnmask>
-              <div className="pb-ui-4 px-row-inset">
-                <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                  Open more
-                </Text>
-              </div>
-              <MenuRowList
-                label="Open a tab"
-                rows={more.map(entryRow)}
-                onPick={(id) => {
-                  onListed(false);
-                  more.find((entry) => entry.row.id === id)?.onPick();
-                }}
-              />
-            </ReplayUnmask>
-          </div>
+          <List label="Activity" density={LIST_DENSITY.DENSE}>
+            {strip.map((entry) => (
+              <RowHintOptions key={tabKey(entry.tab)} card={entry.look.card}>
+                <ListRow
+                  leading={entry.look.icon}
+                  title={entry.look.label}
+                  titleReplayMasked={entry.look.labelReplayMasked}
+                  meta={
+                    entry.look.detail === undefined ? undefined : (
+                      <ReplayWords masked={entry.look.labelReplayMasked}>
+                        {entry.look.detailTone === undefined ? (
+                          entry.look.detail
+                        ) : (
+                          <RowCount value={entry.look.detail} tone={entry.look.detailTone} />
+                        )}
+                      </ReplayWords>
+                    )
+                  }
+                  unread={entry.look.unread}
+                  hint={
+                    entry.look.card === undefined
+                      ? undefined
+                      : { Hint: RowHint, label: entry.look.label }
+                  }
+                  actions={
+                    <Tooltip label={`Close ${entry.look.label}`}>
+                      <IconButton
+                        icon={<CloseIcon />}
+                        label={`Close ${entry.look.label}`}
+                        onClick={entry.close}
+                      />
+                    </Tooltip>
+                  }
+                  onPress={() => {
+                    onListed(false);
+                    entry.look.onSelect();
+                  }}
+                />
+              </RowHintOptions>
+            ))}
+          </List>
         )}
       </div>
     </ScrollArea>
@@ -1665,6 +1633,7 @@ function ToggleOffers({
 
   const menu = (
     <SearchableMenu
+      search={ROW_SEARCH}
       leaving={drawn.leaving}
       ref={drawn.ref}
       id={menuId}
@@ -1946,6 +1915,7 @@ function TaskPagePane({
     useMemo(() => (taskId === undefined ? { pageId } : { taskId, pageId }), [taskId, pageId]),
     true,
     holder,
+    pane.page.shownBy?.agentId,
   );
 
   return (
@@ -2046,7 +2016,7 @@ function UnlistedPageTab({
     if (failed) failedNow();
   }, [failed, failedNow]);
 
-  if (missing) return <NotFound replayUnmasked thing={NOT_FOUND_THING.PAGE} />;
+  if (missing) return <NotFound thing={NOT_FOUND_THING.PAGE} />;
 
   return (
     <PlaceholderScope surfaces={UNLISTED_PAGE_SURFACES}>
@@ -2356,7 +2326,7 @@ export const SidePanelToggle = memo(function SidePanelToggle({
   return (
     <>
       <div ref={setFullScreenRoom} className="contents" />
-      <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDE_PANEL} fixedCopy>
+      <Tooltip label={label} keys={commandKeys(APP_COMMAND.TOGGLE_SIDE_PANEL)} fixedCopy>
         <IconButton
           icon={closes || (open && inStrip) ? <CloseIcon /> : <SidePanelIcon />}
           label={label}
@@ -2380,7 +2350,7 @@ function FullScreenToggle({
   useAppCommand(APP_COMMAND.TOGGLE_FULL_SCREEN, onToggle);
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.TOGGLE_FULL_SCREEN} fixedCopy>
+    <Tooltip label={label} keys={commandKeys(APP_COMMAND.TOGGLE_FULL_SCREEN)} fixedCopy>
       <IconButton
         icon={fullScreen ? <CollapseIcon /> : <ExpandIcon />}
         label={label}
@@ -2789,7 +2759,7 @@ function SidePanelBody({
       switched={switched}
       close={
         !single || listing || tab === undefined ? undefined : (
-          <Tooltip label="Close" command={APP_COMMAND.CLOSE_TAB} fixedCopy>
+          <Tooltip label="Close" keys={commandKeys(APP_COMMAND.CLOSE_TAB)} fixedCopy>
             <IconButton
               icon={<CloseIcon />}
               label="Close"
@@ -2806,7 +2776,7 @@ function SidePanelBody({
           <PanelPhoneHead
             back={phone}
             title={listing ? TABS : (label ?? PANEL_LABEL)}
-            titleReplayUnmasked={listing || label === undefined}
+            titleReplayMasked={!listing && label !== undefined}
             listing={listing}
             shown={ownShown}
             onList={() => setOwnListed(true)}
@@ -2949,7 +2919,7 @@ const PANEL_LABEL = "Panel";
 function PanelPhoneHead({
   back,
   title,
-  titleReplayUnmasked,
+  titleReplayMasked,
   listing,
   shown,
   onList,
@@ -2957,7 +2927,7 @@ function PanelPhoneHead({
 }: {
   back: { readonly back: string; readonly onBack: () => void };
   title: string;
-  titleReplayUnmasked: boolean;
+  titleReplayMasked: boolean;
   listing: boolean;
   shown: ShownTab | undefined;
   onList: () => void;
@@ -2968,12 +2938,11 @@ function PanelPhoneHead({
       place="panel"
       start={<PhoneBack back={{ label: back.back, onPress: back.onBack }} />}
       title={title}
-      titleReplayUnmasked={titleReplayUnmasked}
+      titleReplayMasked={titleReplayMasked}
       end={
         <PlaceMore
           thing={PANEL_THING}
           shown
-          replayUnmasked={listing || shown === undefined}
           groups={(opener) => {
             const tabActions =
               listing || shown === undefined

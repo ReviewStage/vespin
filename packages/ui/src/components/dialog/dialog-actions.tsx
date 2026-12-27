@@ -1,9 +1,9 @@
-import { type ShortcutChord, shortcutAria } from "@repo/settings/shortcuts";
 import { type Ref, useContext, useLayoutEffect } from "react";
-import { ReplayUnmask, ReplayWords } from "../../session-replay-marks.js";
+import { ReplayWords } from "../../session-replay-marks.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { Shortcut } from "../shortcut/shortcut.js";
-import { DialogChordContext, DialogReplayUnmasked } from "./dialog-foot.js";
+import { DialogChordContext } from "./dialog-foot.js";
 
 export const DIALOG_TONE = {
   DANGER: "danger",
@@ -22,6 +22,7 @@ const DONE = "Done";
 
 export interface DialogAct {
   verb: string;
+  verbReplayMasked?: boolean | undefined;
   tone: DialogTone;
   onPress: () => void;
   running: string;
@@ -31,23 +32,23 @@ export interface DialogAct {
   landed?: boolean | undefined;
   onShown?: (() => void) | undefined;
   ref?: Ref<HTMLButtonElement> | undefined;
-  chord?: ShortcutChord | undefined;
+  keys?: ShortcutKeys | undefined;
 }
 
 function useActChord(act: DialogAct | undefined, settling: boolean): void {
   const held = useContext(DialogChordContext);
-  const chord = act?.chord;
+  const keys = act?.keys;
   const pressable = act !== undefined && !settling && act.disabled !== true;
   const press = act?.onPress;
   useLayoutEffect(() => {
-    if (held === undefined || chord === undefined || !pressable || press === undefined) return;
-    const standing = { chord, press };
+    if (held === undefined || keys === undefined || !pressable || press === undefined) return;
+    const standing = { keys, press };
     held.current = standing;
 
     return () => {
       if (held.current === standing) held.current = undefined;
     };
-  }, [held, chord, pressable, press]);
+  }, [held, keys, pressable, press]);
 }
 
 export type DialogOther = {
@@ -87,14 +88,13 @@ export type DialogActionsProps =
     };
 
 export function DialogActions(props: DialogActionsProps): React.JSX.Element {
-  const unmasked = useContext(DialogReplayUnmasked);
   const shown = props.act;
   useActChord(shown, shown?.busy === true || shown?.landed === true || props.other?.busy === true);
 
   if (props.onDone !== undefined) {
     return (
       <Button ref={props.doneRef} variant={BUTTON_VARIANT.PRIMARY} onClick={props.onDone}>
-        <ReplayUnmask>{DONE}</ReplayUnmask>
+        {DONE}
       </Button>
     );
   }
@@ -106,7 +106,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
         disabled={props.busy === true}
         onClick={props.onCancel}
       >
-        <ReplayUnmask>{CANCEL}</ReplayUnmask>
+        {CANCEL}
       </Button>
     );
   }
@@ -122,7 +122,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
         disabled={settling}
         onClick={props.onCancel}
       >
-        <ReplayUnmask>{CANCEL}</ReplayUnmask>
+        {CANCEL}
       </Button>
       {other === undefined ? null : (
         <Button
@@ -131,7 +131,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
           {...(other.busy === undefined ? {} : { busy: other.busy, busyLabel: other.running })}
           onClick={other.onPress}
         >
-          <ReplayWords unmasked={unmasked}>{other.verb}</ReplayWords>
+          {other.verb}
         </Button>
       )}
       <Button
@@ -144,10 +144,10 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
         done={act.landed}
         onDone={act.onShown}
         onClick={act.onPress}
-        aria-keyshortcuts={act.chord === undefined ? undefined : shortcutAria(act.chord)}
-        trailing={act.chord === undefined ? undefined : <Shortcut chord={act.chord} />}
+        aria-keyshortcuts={act.keys?.aria}
+        trailing={act.keys === undefined ? undefined : <Shortcut keys={act.keys} />}
       >
-        <ReplayWords unmasked={unmasked}>{act.verb}</ReplayWords>
+        <ReplayWords masked={act.verbReplayMasked}>{act.verb}</ReplayWords>
       </Button>
     </>
   );

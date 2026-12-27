@@ -7,10 +7,8 @@ import {
   deckDone,
   deckHandled,
   deckPassAgain,
-  deckPlaceOf,
   deckSendFinishes,
   deckSkipped,
-  deckStep,
   deckTrailBack,
   deckTrailCard,
   deckTrailed,
@@ -33,8 +31,8 @@ import {
   type InboxMessage,
   type InboxStatus,
 } from "./inbox-wire.js";
-import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
+import { managerThreadView } from "./testing/manager-thread-view.js";
 
 const READER = "user-reader";
 const NOW = 1_000;
@@ -72,44 +70,6 @@ function item(
   };
 
   return inboxRowOf(whole);
-}
-
-function managerThread(unread: boolean): ManagerThreadView {
-  return {
-    agentId: "manager",
-    rootId: "root",
-    rootSeq: 1,
-    latestSeq: 1,
-    replyCount: 0,
-    managerTitle: "Release manager",
-    managerFace: null,
-    lastActivityAt: 20,
-    doneThrough: null,
-    unread,
-    readThrough: null,
-    markedUnread: false,
-    remindAt: null,
-    remindThrough: null,
-    root: {
-      id: "root",
-      agentId: "manager",
-      seq: 1,
-      clientKey: "root",
-      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-      authorUserId: null,
-      authorName: "Release manager",
-      text: "Shipped the fix.",
-      attachments: [],
-      threadRoot: null,
-      broadcast: false,
-      turnId: null,
-      lineId: null,
-      createdAt: 1,
-      editedAt: null,
-    },
-    replies: [],
-    askedEarlier: [],
-  };
 }
 
 function cardsOf(
@@ -172,7 +132,7 @@ describe("a reply sent on a card", () => {
   }
 
   function asking(keys: readonly string[]): ManagerThreadView {
-    const thread = managerThread(false);
+    const thread = managerThreadView();
 
     return {
       ...thread,
@@ -228,16 +188,16 @@ test("a card handled on one ask comes back when the same item asks again", () =>
 
 test("a Manager thread with no Inbox item joins the deck, in the order it is handed", () => {
   const open = item("ask", [asked("a1", 10)]);
-  const cards = cardsOf([open], [managerThread(true)]);
+  const cards = cardsOf([open], [managerThreadView({ unread: true })]);
 
   expect(shown(EMPTY_INBOX_DECK, cards).keys).toEqual(["ask", "1"]);
   expect(shown(EMPTY_INBOX_DECK, cards.toReversed()).keys).toEqual(["1", "ask"]);
-  expect(shown(EMPTY_INBOX_DECK, cardsOf([], [managerThread(false)])).keys).toEqual([]);
+  expect(shown(EMPTY_INBOX_DECK, cardsOf([], [managerThreadView()])).keys).toEqual([]);
 });
 
 test("a Manager card the reader answers stays on show until they move on, and comes back only when something new lands", () => {
   const chatId = "a1b2c3d4";
-  const quiet = managerThread(true);
+  const quiet = managerThreadView({ unread: true });
   const thread = { ...quiet, rootId: chatId, root: { ...quiet.root, id: chatId } };
 
   const askOf = (said: readonly InboxMessage[], status: InboxStatus) =>
@@ -264,9 +224,7 @@ test("a Manager card the reader answers stays on show until they move on, and co
   const other = item("other", [asked("o1", 5)]);
   const asking = cardsOf([askOf([asked("m-ask", 10)], INBOX_STATUS.OPEN), other], [thread]);
   const first = deckView(EMPTY_INBOX_DECK, asking, DECK_START, NOW);
-  const onThread = deckPlaceOf(first.remaining, 1) ?? DECK_START;
-
-  expect(onThread.key).toBe("1");
+  const onThread = { key: "1", index: 1 };
 
   const answered = cardsOf([askOf([settledAsk, answer], INBOX_STATUS.ANSWERED), other], [thread]);
   const held = deckView(first.deck, answered, onThread, NOW, onThread.key);
@@ -343,16 +301,15 @@ test("a card read on its own leaves once let go, though put off or done before, 
   ).toBe(0);
 });
 
-test("the place stays on its card as a card ahead of it leaves, and a step wraps around the deck", () => {
+test("the place stays on its card as a card ahead of it leaves", () => {
   const rows = ["one", "two", "three"].map((id, at) => item(id, [asked(`${id}-ask`, at + 10)]));
   const first = deckView(EMPTY_INBOX_DECK, cardsOf(rows), DECK_START, NOW);
-  const onThree = deckPlaceOf(first.remaining, 2) ?? DECK_START;
+  const onThree = { key: "three", index: 2 };
   const answered = item("one", [said("one-ask", 10)], { status: INBOX_STATUS.ANSWERED });
   const after = deckView(first.deck, cardsOf([answered, ...rows.slice(1)]), onThree, NOW);
 
   expect(after.current?.key).toBe("three");
   expect([after.settled, after.whole]).toEqual([1, 3]);
-  expect(deckStep(after.remaining, after.at, 1)).toEqual({ key: "two", index: 0 });
 });
 
 describe("an ask its agent withdrew", () => {
@@ -542,8 +499,7 @@ describe("the card trail", () => {
     const cards = cardsOf(rows);
     const first = deckView(EMPTY_INBOX_DECK, cards, DECK_START, NOW);
     let trail = deckTrailed(deckTrailStart<undefined, InboxRow>(), first.current);
-    const skipped = deckStep(first.remaining, first.at, 1) ?? DECK_START;
-    const onTwo = deckView(first.deck, cards, skipped, NOW);
+    const onTwo = deckView(first.deck, cards, { key: "two", index: 1 }, NOW);
     trail = deckTrailed(trail, onTwo.current);
     const back = deckTrailBack(trail, onTwo.current?.key);
 
@@ -576,7 +532,7 @@ describe("the card trail", () => {
     const cards = cardsOf(rows.slice(0, 2));
     const first = deckView(EMPTY_INBOX_DECK, cards, DECK_START, NOW);
     let trail = deckTrailed(deckTrailStart<undefined, InboxRow>(), first.current);
-    const onTwo = deckView(first.deck, cards, deckStep(first.remaining, 0, 1) ?? DECK_START, NOW);
+    const onTwo = deckView(first.deck, cards, { key: "two", index: 1 }, NOW);
     trail = deckTrailed(trail, onTwo.current);
     trail = deckTrailBack(trail, "two") ?? trail;
 

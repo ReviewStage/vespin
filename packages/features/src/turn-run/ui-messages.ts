@@ -8,7 +8,12 @@ import {
   type UnparsedWireValue,
   type UserMessageMetadata,
 } from "@repo/wire";
-import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
+import {
+  type CanonicalPartField,
+  type CanonicalToolCall,
+  TOOL_PART_STATE,
+  toolPartType,
+} from "@repo/wire/ui-messages";
 import type {
   ReasoningUIPart,
   StepStartUIPart,
@@ -34,17 +39,11 @@ export const UI_PART_STATE = {
 
 const REASONING_PROVIDER_KEY = "openai";
 
-const TOOL_PART_TYPE_PREFIX = "tool-";
-
 type ToolPart = ToolUIPart<UITools>;
 
 type AssistantPart = TextUIPart | ReasoningUIPart | ToolPart | StepStartUIPart;
 
 export const STEP_START_PART: StepStartUIPart = { type: UI_PART_TYPE.STEP_START };
-
-export function toolPartType(name: string): ToolPart["type"] {
-  return `${TOOL_PART_TYPE_PREFIX}${name}`;
-}
 
 export function userMetadataOf(trigger: TurnTrigger): UserMessageMetadata {
   switch (trigger) {
@@ -81,16 +80,23 @@ function resultMetadataOf(settlement: ToolCallSettlement) {
   return settlement.pictures === undefined ? marked : withKeptPictures(marked, settlement.pictures);
 }
 
-export function settledToolPart(part: ToolPart, settlement: ToolCallSettlement): ToolPart {
+export function settledToolPart(
+  part: ToolPart & CanonicalPartField,
+  settlement: ToolCallSettlement,
+  settledCanonical?: CanonicalToolCall,
+): ToolPart & CanonicalPartField {
   const resultProviderMetadata = resultMetadataOf(settlement);
+  const failed = settlement.state === TOOL_CALL_SETTLEMENT.OUTPUT_ERROR;
+  const canonical = settledCanonical ?? (failed ? part.canonical : undefined);
 
   const call = {
     type: part.type,
     toolCallId: part.toolCallId,
     ...(resultProviderMetadata === undefined ? undefined : { resultProviderMetadata }),
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 
-  return settlement.state === TOOL_CALL_SETTLEMENT.OUTPUT_ERROR
+  return failed
     ? {
         ...call,
         state: TOOL_PART_STATE.OUTPUT_ERROR,

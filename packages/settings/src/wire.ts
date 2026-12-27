@@ -89,12 +89,7 @@ export const settingsUpdateResultSchema = Schema.Union([
     reason: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
-    status: Schema.Literal(ACTION_RESULT_STATUS.REJECTED),
-    settings: appSettingsSchema,
-    reason: Schema.String,
-  }),
-  Schema.Struct({
-    status: Schema.Literal(ACTION_RESULT_STATUS.UNSUPPORTED),
+    status: Schema.Literals([ACTION_RESULT_STATUS.REJECTED, ACTION_RESULT_STATUS.UNSUPPORTED]),
     settings: appSettingsSchema,
     reason: Schema.String,
   }),

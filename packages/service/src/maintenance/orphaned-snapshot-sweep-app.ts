@@ -17,16 +17,12 @@ import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { deploymentNamespaceHolds } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment } from "../environment.js";
-import {
-  cronCallRefusal,
-  errorResponse,
-  HOSTED_API_ERROR,
-  HOSTED_HTTP_STATUS,
-  jsonResponse,
-} from "../http/http.js";
+import { errorResponse, HOSTED_API_ERROR, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
+import { cronCall } from "./cron-call.js";
 import {
+  CRON_JOB,
   MAINTENANCE_ORPHANED_SNAPSHOTS_PATH,
   ORPHANED_SNAPSHOT_SWEEP,
 } from "./maintenance-bounds.js";
@@ -286,37 +282,44 @@ const orphanedSnapshotSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedSnaps
   > {
     const { cronSecret } = yield* HostedEnvironment;
 
-    const refused = cronCallRefusal(request, "POST", cronSecret);
+    return yield* cronCall(
+      request,
+      "POST",
+      cronSecret,
+      CRON_JOB.ORPHANED_SNAPSHOTS,
+      Effect.gen(function* () {
+        const namespace = yield* ownDeploymentNamespace;
 
-    if (refused !== undefined) return refused;
+        if (namespace === undefined) {
+          yield* Effect.logError(
+            "the orphaned-snapshot sweep cannot tell its own deployment's snapshots",
+          );
 
-    const namespace = yield* ownDeploymentNamespace;
+          return errorResponse(
+            HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+            HOSTED_API_ERROR.UNAVAILABLE,
+          );
+        }
 
-    if (namespace === undefined) {
-      yield* Effect.logError(
-        "the orphaned-snapshot sweep cannot tell its own deployment's snapshots",
-      );
+        const url = new URL(request.url);
 
-      return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
-    }
+        const deleting =
+          url.searchParams.get(ORPHANED_SNAPSHOT_SWEEP.DELETE_PARAMETER) ===
+          ORPHANED_SNAPSHOT_SWEEP.DELETE_VALUE;
 
-    const url = new URL(request.url);
+        const limitParsed = parseDeleteLimit(url);
 
-    const deleting =
-      url.searchParams.get(ORPHANED_SNAPSHOT_SWEEP.DELETE_PARAMETER) ===
-      ORPHANED_SNAPSHOT_SWEEP.DELETE_VALUE;
+        if (!limitParsed.valid) {
+          return errorResponse(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
+        }
 
-    const limitParsed = parseDeleteLimit(url);
+        const vercelSnapshots = yield* VercelSnapshots;
 
-    if (!limitParsed.valid) {
-      return errorResponse(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
-    }
-
-    const vercelSnapshots = yield* VercelSnapshots;
-
-    return jsonResponse(
-      HOSTED_HTTP_STATUS.OK,
-      yield* orphanedSnapshotsSwept(vercelSnapshots, namespace, deleting, limitParsed.limit),
+        return jsonResponse(
+          HOSTED_HTTP_STATUS.OK,
+          yield* orphanedSnapshotsSwept(vercelSnapshots, namespace, deleting, limitParsed.limit),
+        );
+      }),
     );
   },
 );

@@ -1,4 +1,4 @@
-import { landedBelow } from "@repo/features/new-below-model";
+import { landedBelow } from "@repo/brand/new-below";
 import {
   createContext,
   type ReactNode,

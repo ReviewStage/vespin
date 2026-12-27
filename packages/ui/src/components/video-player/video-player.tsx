@@ -1,12 +1,3 @@
-import { isVideoType } from "@repo/features/conversation-picture-wire";
-import { playheadText } from "@repo/features/time-format";
-import { recordingHasSound } from "@repo/features/video-signature";
-import {
-  IN_CONTEXT_KEY,
-  IN_CONTEXT_SHORTCUTS,
-  SHORTCUT_KEY,
-  type ShortcutChord,
-} from "@repo/settings/shortcuts";
 import {
   type Ref,
   type RefObject,
@@ -34,6 +25,7 @@ import { useMediaPlace } from "../../media-place.js";
 import { motionHeld } from "../../motion-timing.js";
 import { notePictureOrigin } from "../../picture-expand.js";
 import { usePlayingFrames } from "../../playing-frames.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import { isTypingKey } from "../../typing-target.js";
 import { BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
@@ -54,6 +46,7 @@ import {
   speedText,
   toggleOf,
 } from "../media-controls/media-controls.js";
+import { playheadText } from "../media-controls/playhead-text.js";
 import { SLIDER_LENGTH, SLIDER_LOOK, Slider, type SliderSegment } from "../slider/slider.js";
 import { SPINNER_INK, SPINNER_MEANS, SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -97,14 +90,23 @@ const SOUND_HEAD_BASE64_CHARS = 262_144;
 const FLASH_OUT = "ui-video-player-flash-out";
 
 const FRAME_KEYS: ReadonlyMap<string, number> = new Map([
-  [SHORTCUT_KEY.COMMA.key, -1],
-  [SHORTCUT_KEY.PERIOD.key, 1],
+  [",", -1],
+  [".", 1],
 ]);
 
-const FRAME_CHORD = {
-  PREVIOUS: IN_CONTEXT_SHORTCUTS[IN_CONTEXT_KEY.VIDEO_FRAME_BACK].chord,
-  NEXT: IN_CONTEXT_SHORTCUTS[IN_CONTEXT_KEY.VIDEO_FRAME_AHEAD].chord,
-} as const satisfies Record<string, ShortcutChord>;
+function frameKeys(key: string): ShortcutKeys {
+  return {
+    glyphs: [key],
+    worded: false,
+    aria: key,
+    matches: (event) => event.key === key && !modifiedKey(event),
+  };
+}
+
+const FRAME_SHORTCUT = {
+  PREVIOUS: frameKeys(","),
+  NEXT: frameKeys("."),
+} as const;
 
 export const VIDEO_PLAYER_PLACE = {
   INLINE: "inline",
@@ -150,10 +152,6 @@ let soundOff = false;
 
 export function dataUrlMediaType(dataUrl: string): string {
   return dataUrl.slice(dataUrl.indexOf(":") + 1, dataUrl.indexOf(";"));
-}
-
-export function isVideoDataUrl(dataUrl: string): boolean {
-  return isVideoType(dataUrlMediaType(dataUrl));
 }
 
 export function dataUrlBytes(dataUrl: string): Uint8Array<ArrayBuffer> {
@@ -240,14 +238,14 @@ function frameSecondsOf(dataUrl: string): number {
   return FALLBACK_FRAME_S;
 }
 
-function soundOf(dataUrl: string): boolean {
+function soundOf(dataUrl: string, hasSound: (head: Uint8Array) => boolean): boolean {
   const start = dataUrl.indexOf(",") + 1;
   const head = atob(dataUrl.slice(start, start + SOUND_HEAD_BASE64_CHARS));
   const bytes = new Uint8Array(head.length);
 
   for (let at = 0; at < head.length; at += 1) bytes[at] = head.charCodeAt(at);
 
-  return recordingHasSound(bytes);
+  return hasSound(bytes);
 }
 
 type WebKitVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
@@ -318,16 +316,16 @@ function playerKey(
 function BarButton({
   label,
   icon,
-  chord,
+  keys,
   onPress,
 }: {
   label: string;
   icon: React.ReactNode;
-  chord?: ShortcutChord | undefined;
+  keys?: ShortcutKeys | undefined;
   onPress: () => void;
 }): React.JSX.Element {
   return (
-    <Tooltip label={label} chord={chord} fixedCopy>
+    <Tooltip label={label} keys={keys} fixedCopy>
       <IconButton icon={icon} label={label} variant={BUTTON_VARIANT.MEDIA} onClick={onPress} />
     </Tooltip>
   );
@@ -459,13 +457,13 @@ function VideoBar({
         <BarButton
           label={VIDEO_LABEL.PREVIOUS_FRAME}
           icon={<PreviousFrameIcon />}
-          chord={FRAME_CHORD.PREVIOUS}
+          keys={FRAME_SHORTCUT.PREVIOUS}
           onPress={() => onStep(-1)}
         />
         <BarButton
           label={VIDEO_LABEL.NEXT_FRAME}
           icon={<NextFrameIcon />}
-          chord={FRAME_CHORD.NEXT}
+          keys={FRAME_SHORTCUT.NEXT}
           onPress={() => onStep(1)}
         />
       </span>
@@ -499,6 +497,7 @@ function VideoBar({
 export function VideoPlayer({
   dataUrl,
   label,
+  hasSound,
   size,
   place = VIDEO_PLAYER_PLACE.INLINE,
   chapters,
@@ -511,6 +510,7 @@ export function VideoPlayer({
 }: {
   dataUrl: string;
   label: string;
+  hasSound: (head: Uint8Array) => boolean;
   size?: VideoSize | undefined;
   place?: VideoPlayerPlace | undefined;
   chapters?: readonly RecordingChapterMark[] | undefined;
@@ -535,7 +535,7 @@ export function VideoPlayer({
   });
 
   const frameSeconds = useMemo(() => frameSecondsOf(dataUrl), [dataUrl]);
-  const sound = useMemo(() => soundOf(dataUrl), [dataUrl]);
+  const sound = useMemo(() => soundOf(dataUrl, hasSound), [dataUrl, hasSound]);
   const [muted, setMuted] = useState(soundOff);
   const [flash, setFlash] = useState<Flash>();
   const [natural, setNatural] = useState<VideoSize>();

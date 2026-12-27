@@ -4,13 +4,21 @@ import {
   GITHUB_ACCESS,
   type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
+import {
+  removeRepositoryQuestion,
+  repositoryNames,
+  type TokenRepositoryOwner,
+  tokenRepositoryOwners,
+} from "@repo/features/github-repository-choice";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, noMatchWords, readFailedWords, TERM } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, type HeldRead, heldValue, standingHolds } from "@repo/host/held-read";
 import {
   CONFIRM_LOSS,
   ConfirmDialog,
   type MenuRow,
+  type RepositoryPictures,
   repositoryMenuRow,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -20,17 +28,15 @@ import {
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { confirmFailure } from "../failure-report.js";
 import {
   githubTokenQuery,
   repositoryListsQuery,
-  repositoryListsRetryMutation,
-  repositoryScope,
   tokenRepositoriesQuery,
-  tokenRepositoriesRetryMutation,
+  useLiveRead,
 } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
@@ -74,49 +80,40 @@ export interface TokenRepositories {
   readonly error: unknown;
   readonly listed: readonly WorkspaceTokenRepository[];
   readonly retry: () => void;
+  readonly retrying: boolean;
   readonly change: (repository: string, added: boolean) => Promise<string | undefined>;
-  readonly changeEvery: (repositories: readonly string[], added: boolean) => void;
   readonly remove: (repository: string) => void;
 }
 
 function tokenRepositoriesReadOf(
-  read: UseQueryResult<readonly WorkspaceTokenRepository[]>,
+  held: HeldRead<readonly WorkspaceTokenRepository[]>,
 ): TokenRepositoriesRead {
-  if (read.data !== undefined) return TOKEN_REPOSITORIES_READ.READY;
+  if (standingHolds(held.standing)) return TOKEN_REPOSITORIES_READ.READY;
 
-  return read.isError ? TOKEN_REPOSITORIES_READ.FAILED : TOKEN_REPOSITORIES_READ.READING;
+  return held.standing === HELD_STANDING.NEVER_FAILED
+    ? TOKEN_REPOSITORIES_READ.FAILED
+    : TOKEN_REPOSITORIES_READ.READING;
 }
 
 const NONE_LISTED: readonly WorkspaceTokenRepository[] = [];
 
 export function useTokenRepositories(workspaceId: string): TokenRepositories {
-  const { mutateAsync: changeTokenRepository } = useMutation(
-    actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET),
-  );
-
-  const { mutate: changeTokenRepositories } = useMutation(
+  const { mutateAsync: changeTokenRepositories } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET),
   );
 
   const { mutate: removeTokenRepository } = useMutation(
-    pressMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET),
+    pressMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET),
   );
 
-  const read = useQuery(tokenRepositoriesQuery(workspaceId));
-  const { mutate: retry } = useMutation(tokenRepositoriesRetryMutation());
+  const { held, retry, retrying } = useLiveRead(tokenRepositoriesQuery(workspaceId));
 
   const change = useCallback(
     (repository: string, added: boolean) =>
-      changeTokenRepository({ workspaceId, repository, added }).then(
+      changeTokenRepositories({ workspaceId, repositories: [repository], added }).then(
         () => undefined,
         (refused: Error) => refused.message,
       ),
-    [changeTokenRepository, workspaceId],
-  );
-
-  const changeEvery = useCallback(
-    (repositories: readonly string[], added: boolean) =>
-      changeTokenRepositories({ workspaceId, repositories, added }),
     [changeTokenRepositories, workspaceId],
   );
 
@@ -124,19 +121,19 @@ export function useTokenRepositories(workspaceId: string): TokenRepositories {
     (repository: string) =>
       removeTokenRepository({
         workspaceId,
-        repository,
+        repositories: [repository],
         added: false,
       }),
     [removeTokenRepository, workspaceId],
   );
 
   return {
-    read: tokenRepositoriesReadOf(read),
-    error: read.error,
-    listed: read.data ?? NONE_LISTED,
-    retry: () => retry({ workspaceId }),
+    read: tokenRepositoriesReadOf(held),
+    error: held,
+    listed: heldValue(held) ?? NONE_LISTED,
+    retry,
+    retrying,
     change,
-    changeEvery,
     remove,
   };
 }
@@ -147,16 +144,18 @@ type Candidates =
   | { readonly kind: "read"; readonly rows: readonly MenuRow[] };
 
 function candidatesOf(
-  list: UseQueryResult<GitHubRepositoriesAnswer>,
+  held: HeldRead<GitHubRepositoriesAnswer>,
   listed: readonly { readonly fullName: string }[],
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): Candidates {
-  if (list.data === undefined) {
-    return list.isError ? { kind: "failed" } : { kind: "reading" };
+  const list = heldValue(held);
+
+  if (list === undefined) {
+    return held.standing === HELD_STANDING.NEVER_FAILED ? { kind: "failed" } : { kind: "reading" };
   }
 
   const added = new Set(listed.map((one) => one.fullName.toLowerCase()));
-  const { addable, repositories } = list.data;
+  const { addable, repositories } = list;
   const offered = addable ?? repositories.filter((one) => one.access === GITHUB_ACCESS.TOKEN);
 
   const rows = offered
@@ -187,14 +186,13 @@ function AddRepositoryMenu({
   onRefused: (refusal: string | undefined) => void;
 }): React.JSX.Element {
   const pictures = useRepositoryPictures();
-  const list = useQuery(repositoryListsQuery(workspaceId));
-  const { mutate: retry } = useMutation(repositoryListsRetryMutation());
+  const { held, retry } = useLiveRead(repositoryListsQuery(workspaceId));
 
   const read = () => {
-    if (list.isError) retry(repositoryScope(workspaceId));
+    if (held.standing === HELD_STANDING.NEVER_FAILED) void retry();
   };
 
-  const candidates = candidatesOf(list, repositories.listed, pictures);
+  const candidates = candidatesOf(held, repositories.listed, pictures);
   const rows = candidates.kind === "read" ? candidates.rows : [];
 
   const note =
@@ -222,37 +220,11 @@ function AddRepositoryMenu({
   );
 }
 
-interface TokenOwner {
-  readonly login: string;
-  readonly repositories: readonly WorkspaceTokenRepository[];
-}
-
-function nameOf(repository: WorkspaceTokenRepository): string {
-  return repository.fullName.slice(repository.fullName.indexOf("/") + 1);
-}
-
-function tokenOwners(listed: readonly WorkspaceTokenRepository[]): readonly TokenOwner[] {
-  const byOwner = new Map<string, { login: string; repositories: WorkspaceTokenRepository[] }>();
-
-  for (const repository of listed) {
-    const login = repository.fullName.slice(0, repository.fullName.indexOf("/"));
-    const key = login.toLowerCase();
-    const owner = byOwner.get(key);
-
-    if (owner === undefined) byOwner.set(key, { login, repositories: [repository] });
-    else owner.repositories.push(repository);
-  }
-
-  return [...byOwner.values()].sort((one, other) =>
-    one.login.localeCompare(other.login, undefined, { sensitivity: "base" }),
-  );
-}
-
 function TokenOwnerRow({
   owner,
   onRemove,
 }: {
-  owner: TokenOwner;
+  owner: TokenRepositoryOwner;
   onRemove: (repository: string) => void;
 }): React.JSX.Element {
   const [asked, setAsked] = useState<WorkspaceTokenRepository>();
@@ -262,17 +234,17 @@ function TokenOwnerRow({
     owner.repositories.some((one) => one.fullName === asked.fullName && one.removable);
 
   const removal = useConfirmDialog(
-    { subject: standing, surfaceOpen: true },
     neverBusyAct(() => {
       if (asked !== undefined) onRemove(asked.fullName);
     }),
     confirmFailure(FAILURE_SURFACE.WORKSPACE_REPOSITORY_REMOVE),
+    { subject: standing },
   );
 
   const actions = owner.repositories
     .filter((repository) => repository.removable)
     .map((repository) => ({
-      label: `${WORDS.REMOVE} ${nameOf(repository)}`,
+      label: `${WORDS.REMOVE} ${repositoryNames(repository.fullName).name}`,
       replayMasked: true,
       icon: <GLYPH.DELETE />,
       danger: true,
@@ -297,9 +269,8 @@ function TokenOwnerRow({
         open
         confirm={removal}
         question={{
-          title: `Remove ${asked?.fullName ?? ""}?`,
-          body: "Agents in this workspace can't use it until someone adds it again.",
-          verb: "Remove repository",
+          ...removeRepositoryQuestion(asked?.fullName ?? ""),
+          titleReplayMasked: true,
           running: WORDS.REMOVING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
@@ -332,7 +303,7 @@ export function TokenOwnerRows({
 
   return (
     <>
-      {tokenOwners(repositories.listed).map((owner) => (
+      {tokenRepositoryOwners(repositories.listed).map((owner) => (
         <TokenOwnerRow
           key={owner.login.toLowerCase()}
           owner={owner}

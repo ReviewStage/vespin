@@ -3,10 +3,11 @@ import {
   CLOUD_SCRIPT_WORDS,
   scriptLastRunWords,
 } from "@repo/features/cloud-environment-words";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { agentPlace } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
 import { momentText } from "@repo/features/time-format";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords, noneYetWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
@@ -29,7 +30,6 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  type ButtonVariant,
   CONFIRM_LOSS,
   CodeEditor,
   CodePreview,
@@ -45,7 +45,6 @@ import {
   PlayIcon,
   PlusIcon,
   POPOVER_ALIGN,
-  type PopoverAlign,
   RenamableName,
   SETTINGS_ORDER_HANDLE,
   SETTINGS_ROW_CONTROLS,
@@ -62,14 +61,12 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   TrashIcon,
   useConfirmDialog,
 } from "@repo/ui";
 import { GLYPH, StarIcon, StarOffIcon } from "@repo/ui/icons";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult, sameRepository } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
@@ -80,11 +77,12 @@ import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
-import { sandboxSetupHeldQuery, sandboxSetupRetryMutation, useHeld } from "../live-reads.js";
+import { sandboxSetupHeldQuery, useLiveRead } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { Time } from "../time.js";
 import { CloudRepositoriesSection } from "./cloud-repositories-section.js";
 import { CLOUD_SETUP_ASK, CLOUD_SETUP_ASK_WORDS, cloudSetupAskOf } from "./cloud-setup-brief.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
@@ -179,7 +177,7 @@ function ScriptEditor({
   const lines = useTypedCodeColoring(SCRIPT_LANGUAGE, value);
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <CodeEditor
         label={label}
         value={value}
@@ -194,7 +192,7 @@ function ScriptEditor({
         readOnly={!editable || busy}
         autoFocus={autoFocus}
       />
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 
@@ -221,7 +219,7 @@ function LastRun({
       >
         Last ran <Time at={run.ranAt} look={TIME_LOOK.AGO} hint={false} />
         {" in "}
-        <ReplayMask>
+        <ReplayPrivate>
           <InlineRef
             look={INLINE_REF_LOOK.LINK}
             label={agent.name}
@@ -229,15 +227,10 @@ function LastRun({
             onPress={
               openPlace === undefined
                 ? undefined
-                : () =>
-                    openPlace(
-                      agent.taskId === null
-                        ? { kind: LINK_DESTINATION.AGENT, agentId: agent.id }
-                        : { kind: LINK_DESTINATION.AGENT, taskId: agent.taskId, agentId: agent.id },
-                    )
+                : () => openPlace(agentPlace(agent.id, agent.taskId))
             }
           />
-        </ReplayMask>
+        </ReplayPrivate>
         {`, exited ${run.exitCode}`}
       </Text>
     </OneLine>
@@ -267,7 +260,6 @@ function useScriptEdit(workspaceId: string, target: ScriptTarget, script: string
   );
 
   const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     removeAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_SAVE),
   );
@@ -421,7 +413,6 @@ function ScriptSectionEditor({
             verb: "Delete script",
             running: "Deleting",
             loss: CONFIRM_LOSS.IRREVERSIBLE,
-            replayUnmasked: true,
             titleReplayMasked: target.repository !== undefined,
           }}
         />
@@ -450,20 +441,12 @@ function setupWords(repository: string): ScriptSectionWords {
 function AddRepositoryButton({
   workspaceId,
   label,
-  variant = BUTTON_VARIANT.OUTLINE,
-  icon = <PlusIcon />,
-  taken,
-  disabled = false,
-  align = POPOVER_ALIGN.END,
+  disabled,
   onPick,
 }: {
   workspaceId: string;
   label: string;
-  variant?: ButtonVariant;
-  icon?: React.JSX.Element | null;
-  taken: readonly string[];
-  disabled?: boolean;
-  align?: PopoverAlign;
+  disabled: boolean;
   onPick: (repository: string) => void;
 }): React.JSX.Element {
   const chooser = useRepositoriesIn()(workspaceId);
@@ -472,8 +455,7 @@ function AddRepositoryButton({
     value: null,
     chooser,
     onChoose: onPick,
-    omit: taken,
-    align,
+    align: POPOVER_ALIGN.END,
   });
 
   const toggleMenu = menu.press;
@@ -481,8 +463,7 @@ function AddRepositoryButton({
   return (
     <div className="relative inline-flex min-w-0" ref={menu.room}>
       <Button
-        variant={variant}
-        icon={icon ?? undefined}
+        variant={BUTTON_VARIANT.PRIMARY}
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={menu.open}
@@ -786,7 +767,6 @@ function RunActionRow({
   );
 
   const removal = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     removeAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_SAVE),
   );
@@ -933,7 +913,7 @@ function RunActionRow({
             </SettingsRowMark>
           ),
           label: (
-            <ReplayMask>
+            <ReplayPrivate>
               <RenamableName
                 value={action === undefined ? label : (rename.asked ?? label)}
                 label="Run action name"
@@ -964,7 +944,7 @@ function RunActionRow({
                   <OneLine>{label}</OneLine>
                 )}
               </RenamableName>
-            </ReplayMask>
+            </ReplayPrivate>
           ),
           adornment:
             isDefault || availabilityBadge !== undefined ? (
@@ -975,9 +955,9 @@ function RunActionRow({
             ) : undefined,
           description:
             savedCommand === "" ? undefined : (
-              <ReplayMask>
+              <ReplayPrivate>
                 <CodePreview code={savedCommand} lines={previewLines} />
-              </ReplayMask>
+              </ReplayPrivate>
             ),
           controls: SETTINGS_ROW_CONTROLS.BESIDE,
           control: editing ? (
@@ -1017,7 +997,6 @@ function RunActionRow({
             verb: "Delete run action",
             running: "Deleting",
             loss: CONFIRM_LOSS.IRREVERSIBLE,
-            replayUnmasked: true,
             titleReplayMasked: true,
           }}
         />
@@ -1140,14 +1119,13 @@ interface SandboxSetupRead {
 }
 
 function useSandboxSetup(workspaceId: string): SandboxSetupRead {
-  const held = useHeld(sandboxSetupHeldQuery(workspaceId));
-  const { mutate: retryHeld } = useMutation(sandboxSetupRetryMutation());
+  const { held, retry } = useLiveRead(sandboxSetupHeldQuery(workspaceId));
 
   return {
     answer: heldValue(held),
     failed: held.standing === HELD_STANDING.NEVER_FAILED,
     error: held,
-    retry: () => retryHeld({ workspaceId }),
+    retry,
   };
 }
 
@@ -1181,9 +1159,6 @@ export function SetUpWithAgentButton({
       <AddRepositoryButton
         workspaceId={workspace.id}
         label={CLOUD_SETUP_ASK_WORDS[CLOUD_SETUP_ASK.SET_UP]}
-        variant={BUTTON_VARIANT.PRIMARY}
-        icon={null}
-        taken={[]}
         disabled={answer === undefined || agent.starting}
         onPick={(repository) =>
           agent.start({ repository, ...setupAskFor(answer?.setups ?? [], repository) })

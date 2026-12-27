@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { cutInput } from "@repo/agent-runner/approvals";
 import { APPROVAL_INPUT, RUNNER_EVENT } from "@repo/agent-runner/protocol";
-import { listPendingApprovals } from "@repo/database/models/agent-approvals";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, pendingApprovalsOf } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Clock, Effect, Layer } from "effect";
 import { fakeAgentSessions, messagedAgent } from "../../testing/agents-app-support.js";
@@ -35,7 +34,7 @@ it.layer(SUITE)("an approval's over-long input", (it) => {
           yield* Clock.currentTimeMillis,
         );
 
-        const pending = yield* listPendingApprovals(started.owner, started.agent.id);
+        const pending = yield* pendingApprovalsOf(started.agent.id);
         const kept = pending.find((each) => each.requestId === requestId);
 
         assert.deepEqual(cutInput({ command }), { command: `${filler}…` });

@@ -1,12 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
-import { LIVE_POLL_URL } from "@repo/features/live-wire";
+import { liveRowsInSlices } from "@repo/features/live-read";
+import { LIVE_POLL_URL, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { Reporter } from "./effect/seams.js";
 import { firstReadOf, followTakingRows, restarting } from "./live-follow.js";
-import { pushLive } from "./live-push.js";
+import { accountSeal, pushLive } from "./live-push.js";
+
+type Members = typeof WORKSPACE_MEMBERS_READ.rows.Type;
 
 const part = {
   capability: LIVE_POLL_URL,
@@ -69,5 +72,114 @@ it.effect(
         "The live read agentSuggestion did not decode: SchemaError: Composite at suggestion (MissingKey)",
         "The live read workspaceMembers did not decode: SchemaError: Composite at former (MissingKey)",
       ]);
+    }),
+);
+
+it.effect("a row that does not decode is dropped and reported by its read, part, and count", () =>
+  Effect.gen(function* () {
+    const reports: string[] = [];
+    const landed: string[][] = [];
+
+    const member = {
+      id: "1",
+      userId: "ada",
+      name: "Ada",
+      email: "ada@example.com",
+      role: "member",
+      image: null,
+    };
+
+    const answer = {
+      url: LIVE_POLL_URL,
+      queries: {
+        members: { ...part, rows: [member, { ...member, id: 2, name: "Secret name" }] },
+        former: part,
+      },
+    };
+
+    const suggestion = { threadRoot: "root", text: "Ship it" };
+
+    const suggestions = {
+      url: LIVE_POLL_URL,
+      queries: {
+        suggestion: { ...part, rows: [suggestion, { threadRoot: 2, text: "Secret text" }] },
+      },
+    };
+
+    const following = (
+      rows: Parameters<typeof followTakingRows<"members" | "former", Members>>[2],
+    ) =>
+      followTakingRows({ poll: () => Effect.never }, firstReadOf(answer), rows, ({ members }) =>
+        Effect.sync(() => landed.push(members.map(({ name }) => name))),
+      );
+
+    const pushed = pushLive({
+      seal: (poll) => (poll ? Effect.never : Effect.succeed(suggestions)),
+      rows: AGENT_SUGGESTION_READ.rows,
+      decode: (rows) => Schema.decodeUnknownOption(AGENT_SUGGESTION_READ.rows)(rows),
+      publish: (rows) =>
+        Effect.sync(() => landed.push(rows?.suggestion.map(({ text }) => text) ?? [])),
+    });
+
+    const sliced: string[] = [];
+
+    const reporting = Effect.provideService(Reporter, {
+      report: (message) => reports.push(message),
+    });
+
+    const running = yield* Effect.all(
+      [
+        following(WORKSPACE_MEMBERS_READ.rows).pipe(reporting),
+        following(WORKSPACE_MEMBERS_READ.rows).pipe(reporting),
+        following(liveRowsInSlices(WORKSPACE_MEMBERS_READ)).pipe(
+          Effect.provideService(Reporter, { report: (message) => sliced.push(message) }),
+        ),
+        pushed.pipe(reporting),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(Effect.forkChild);
+
+    yield* Effect.repeat(TestClock.adjust("1 second"), { times: 4 });
+    yield* Fiber.interrupt(running);
+
+    expect(landed.toSorted()).toEqual([["Ada"], ["Ada"], ["Ada"], ["Ship it"]]);
+    expect(sliced).toEqual(["The live read workspaceMembers dropped rows: members 1"]);
+    expect(reports.toSorted()).toEqual([
+      "The live read agentSuggestion dropped rows: suggestion 1",
+      "The live read workspaceMembers dropped rows: members 1",
+    ]);
+  }),
+);
+
+it.effect(
+  "a pushed follow reads as the account it began under and ends once another signs in",
+  () =>
+    Effect.gen(function* () {
+      let signedIn: string | undefined = "ada";
+      const asked: string[] = [];
+      let published = 0;
+
+      const following = yield* pushLive({
+        seal: accountSeal({ accountId: () => signedIn, gate: () => true }, (userId) =>
+          Effect.sync(() => {
+            asked.push(userId);
+
+            return { ...LIVE_SIGNED_OUT };
+          }),
+        ),
+        rows: AGENT_SUGGESTION_READ.rows,
+        decode: (rows) => Schema.decodeUnknownOption(AGENT_SUGGESTION_READ.rows)(rows),
+        publish: () => Effect.sync(() => (published += 1)),
+      }).pipe(Effect.forkChild);
+
+      yield* Effect.repeat(TestClock.adjust("1 minute"), { times: 2 });
+      const whileAda = asked.length;
+      signedIn = "grace";
+      yield* Effect.repeat(TestClock.adjust("1 minute"), { times: 2 });
+      yield* Fiber.join(following);
+
+      expect(whileAda).toBeGreaterThan(1);
+      expect(new Set(asked)).toEqual(new Set(["ada"]));
+      expect(published).toBe(asked.length);
     }),
 );

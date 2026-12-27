@@ -2,21 +2,25 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
-  actOnCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
+} from "@repo/database/models/comment-thread-writes";
+import {
+  actOnCommentThread,
   readCommentThread,
-  startDescriptionCommentThread,
-  startMediaCommentThread,
-  startPageCommentThread,
   withdrawCommentThreadAsk,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-threads";
+import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
+import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
+import { startMediaCommentThread } from "@repo/database/models/media-comments";
+import { startPageCommentThread } from "@repo/database/models/page-comments";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openAgentConversation,
@@ -39,8 +43,15 @@ import {
 } from "@repo/features/description-comment-wire";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { sentMessageWords } from "@repo/features/transcript-copy";
+import { commentLineOf } from "@repo/features/transcript-lines";
 import { SandboxRegistry } from "@repo/sandbox";
-import { MESSAGE_ROLE, SANDBOX_PROVIDER, unparsedWire, valueFromJsonText } from "@repo/wire";
+import {
+  COMMENT_LINE_BOUNDS,
+  MESSAGE_ROLE,
+  SANDBOX_PROVIDER,
+  unparsedWire,
+  valueFromJsonText,
+} from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 import { ACTION_RESULT_STATUS } from "../core.js";
@@ -73,7 +84,7 @@ const openThreadedTask = Effect.gen(function* () {
   const workspace = yield* openWorkspace(owner);
   yield* joinWorkspace(workspace, teammate);
   const { id: taskId } = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
-  yield* saveDescriptionText(owner, taskId, DESCRIPTION_TEXT);
+  yield* saveDescriptionText(yield* memberDb(owner), taskId, DESCRIPTION_TEXT);
   const from = DESCRIPTION_TEXT.indexOf(WORDS);
 
   const started = yield* startDescriptionCommentThread(
@@ -647,6 +658,19 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         expect(text).toContain(`\`reply_to_comment\` on thread "${thread.id}".`);
         expect(text).not.toMatch(/\btask\b/u);
 
+        const inThread = { sender: "Charles Pan", chatThread: "a1b2c3d4" } as const;
+        const place = "`thread` `a1b2c3d4`";
+
+        expect(commentAskMessage({ ...inThread, thread })).toContain(place);
+        expect(
+          reviewAskMessage({
+            ...inThread,
+            task: undefined,
+            threads: [thread],
+            media: { id: picture },
+          }),
+        ).toContain(place);
+
         const clientKey = randomUUID();
         const member = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate } as const;
 
@@ -659,7 +683,11 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         );
 
         yield* withdrawCommentThreadAsk(thread.id, clientKey);
-        const withdrawn = Option.getOrThrow(yield* readCommentThread(teammate, thread.id));
+
+        const withdrawn = Option.getOrThrow(
+          yield* readCommentThread(yield* memberDb(teammate), thread.id),
+        );
+
         const kinds = (read: DescriptionCommentThread) => read.entries.map((entry) => entry.kind);
 
         expect(kinds(asked)).toEqual([
@@ -747,7 +775,10 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         });
 
         const threads = yield* Effect.forEach([held.id, threadOf(outcome).id], (id) =>
-          Effect.map(readCommentThread(owner, id), Option.getOrThrow),
+          Effect.map(
+            Effect.flatMap(memberDb(owner), (db) => readCommentThread(db, id)),
+            Option.getOrThrow,
+          ),
         );
 
         expect(answered).toMatchObject({
@@ -762,4 +793,29 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         ]);
       }),
   );
+
+  it("bounds long quote, title, and comment text in commentLineMetadata so transcript decoding succeeds", () => {
+    const metadata = commentLineMetadata({
+      threadId: "22222222-2222-4222-8222-222222222222",
+      mediaId: "11111111-1111-4111-8111-111111111111",
+      quote: "q".repeat(COMMENT_LINE_BOUNDS.QUOTE_CHARS + 50),
+      page: {
+        id: "33333333-3333-4333-8333-333333333333",
+        title: "t".repeat(COMMENT_LINE_BOUNDS.TITLE_CHARS + 50),
+      },
+      words: "w".repeat(COMMENT_LINE_BOUNDS.WORDS_CHARS + 50),
+    });
+
+    const parsed = commentLineOf({
+      id: "msg-1",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: AGENT_PART.TEXT, text: "raw" }],
+      metadata: valueFromJsonText(JSON.stringify(metadata)),
+    });
+
+    expect(parsed).toBeDefined();
+    expect(parsed?.quote?.length).toBeLessThanOrEqual(COMMENT_LINE_BOUNDS.QUOTE_CHARS);
+    expect(parsed?.page_title?.length).toBeLessThanOrEqual(COMMENT_LINE_BOUNDS.TITLE_CHARS);
+    expect(parsed?.words?.length).toBeLessThanOrEqual(COMMENT_LINE_BOUNDS.WORDS_CHARS);
+  });
 });

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { Redacted } from "effect";
+import { type Option, Redacted, Schema } from "effect";
 
 function signatureOf(key: Redacted.Redacted, purpose: string, claims: string): string {
   return createHmac("sha256", Redacted.value(key))
@@ -32,4 +32,13 @@ export function verifyToken(
   if (!sameText(signature, signatureOf(key, purpose, body))) return undefined;
 
   return Buffer.from(body, "base64url").toString("utf8");
+}
+
+export function verifiedClaims<Claims>(
+  key: Redacted.Redacted,
+  purpose: string,
+  claims: Schema.Codec<Claims, string>,
+  token: string,
+): Option.Option<Claims> {
+  return Schema.decodeUnknownOption(claims)(verifyToken(key, purpose, token));
 }

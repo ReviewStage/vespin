@@ -11,8 +11,10 @@ import {
 } from "@repo/features/video-signature";
 import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
+import { Database, inTransaction } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { attachment, ownedByTaskAlone, servedColumns } from "../schemas/attachment.js";
 import { task } from "../schemas/task.js";
 import {
@@ -26,7 +28,7 @@ import {
   storedAttachmentColumns,
 } from "./attachment-body.js";
 import type { TaskStoreEffect } from "./task-store.js";
-import { reachableTask, taskReachableBy } from "./workspace-store.js";
+import { taskReachableBy } from "./workspace-store.js";
 
 export const DESCRIPTION_ATTACHMENT_KEEP = {
   KEPT: "kept",
@@ -54,16 +56,12 @@ const findFileTypes = SqlSchema.findAll({
 });
 
 const lockOpenTask = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String, organizationId: Schema.String }),
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: task.id, organizationId: task.organizationId })
-        .from(task)
-        .where(reachableTask(userId, taskId))
-        .for("update"),
-    ),
+  execute: ({ db, taskId }) =>
+    db
+      .selectTasks({ id: task.id, organizationId: task.organizationId }, eq(task.id, taskId))
+      .for("update"),
 });
 
 const countPictures = SqlSchema.findOne({
@@ -182,37 +180,35 @@ export interface DescriptionAttachmentToKeep {
 }
 
 export function keepDescriptionAttachment(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   picture: DescriptionAttachmentToKeep,
 ): TaskStoreEffect<DescriptionAttachmentKeep> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const locked = yield* lockOpenTask({ userId, taskId });
+  return inTransaction(
+    Effect.gen(function* () {
+      const locked = yield* lockOpenTask({ db, taskId });
 
-        if (Option.isNone(locked)) return { status: DESCRIPTION_ATTACHMENT_KEEP.NO_TASK } as const;
+      if (Option.isNone(locked)) return { status: DESCRIPTION_ATTACHMENT_KEEP.NO_TASK } as const;
 
-        const { count } = yield* countPictures({ taskId }).pipe(
-          Effect.catchTag("NoSuchElementError", Effect.die),
-        );
+      const { count } = yield* countPictures({ taskId }).pipe(
+        Effect.catchTag("NoSuchElementError", Effect.die),
+      );
 
-        if (count >= DESCRIPTION_ATTACHMENT_BOUNDS.MAX_PER_DESCRIPTION) {
-          return { status: DESCRIPTION_ATTACHMENT_KEEP.TOO_MANY } as const;
-        }
+      if (count >= DESCRIPTION_ATTACHMENT_BOUNDS.MAX_PER_DESCRIPTION) {
+        return { status: DESCRIPTION_ATTACHMENT_KEEP.TOO_MANY } as const;
+      }
 
-        yield* insertPicture({
-          stored: picture.stored,
-          taskId,
-          organizationId: locked.value.organizationId,
-          userId,
-          contentType: picture.contentType,
-          createdAt: yield* DateTime.nowAsDate,
-        });
+      yield* insertPicture({
+        stored: picture.stored,
+        taskId,
+        organizationId: locked.value.organizationId,
+        userId: db.userId,
+        contentType: picture.contentType,
+        createdAt: yield* DateTime.nowAsDate,
+      });
 
-        return { status: DESCRIPTION_ATTACHMENT_KEEP.KEPT, id: picture.stored.id } as const;
-      }),
-    ),
+      return { status: DESCRIPTION_ATTACHMENT_KEEP.KEPT, id: picture.stored.id } as const;
+    }),
   );
 }
 

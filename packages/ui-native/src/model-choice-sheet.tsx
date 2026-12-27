@@ -37,6 +37,7 @@ import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features
 import { type ReactNode, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { MenuPickRow } from "./form-rows.js";
+import { softTopEdge } from "./interactions.js";
 import { HarnessMark } from "./marks.js";
 import { FOOTER_TONE, SectionFooter } from "./row-list.js";
 import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
@@ -268,6 +269,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             scrollContentBackground("hidden"),
             background(colors.GROUPED),
             scrollDismissesKeyboard("interactively"),
+            softTopEdge(),
             navigationTitle(CHOICE_WORDS.MODEL),
             navigationBarTitleDisplayMode("inline"),
             searchable(field, {

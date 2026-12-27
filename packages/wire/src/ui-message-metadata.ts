@@ -124,8 +124,6 @@ export const OBSERVATION_SOURCE = {
   RECALLED_NOTES: "recalled_notes",
 } as const;
 
-export type ObservationSource = (typeof OBSERVATION_SOURCE)[keyof typeof OBSERVATION_SOURCE];
-
 const ObservationSourceSchema = EffectSchema.Literals(Object.values(OBSERVATION_SOURCE));
 
 const trimmedText = EffectSchema.Trim.check(EffectSchema.isNonEmpty());
@@ -190,6 +188,7 @@ const COMMENT_LINE_METADATA = EffectSchema.Struct({
   channel: EffectSchema.Literal(MESSAGE_CHANNEL.COMMENT),
   thread_id: identifier,
   task_id: EffectSchema.optional(identifier),
+  agent_id: EffectSchema.optional(identifier),
   quote: EffectSchema.optional(
     EffectSchema.String.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.QUOTE_CHARS)),
   ),
@@ -218,8 +217,6 @@ const SUGGESTION_LINE_METADATA = EffectSchema.Struct({
   suggested_by: SUGGESTED_BY,
 });
 
-export type SuggestionLineMetadata = EffectSchema.Schema.Type<typeof SUGGESTION_LINE_METADATA>;
-
 const START_LINE_STRUCT = EffectSchema.Struct({
   channel: EffectSchema.Literal(MESSAGE_CHANNEL.START),
   brief: EffectSchema.Literals(Object.values(START_LINE_BRIEF)),
@@ -227,7 +224,7 @@ const START_LINE_STRUCT = EffectSchema.Struct({
   suggested_by: EffectSchema.optional(SUGGESTED_BY),
 });
 
-export type StartLineMetadata = EffectSchema.Schema.Type<typeof START_LINE_STRUCT>;
+type StartLineMetadata = EffectSchema.Schema.Type<typeof START_LINE_STRUCT>;
 
 const START_LINE_METADATA = START_LINE_STRUCT.check(
   EffectSchema.makeFilter(
@@ -338,22 +335,7 @@ const OBSERVATION_METADATA = EffectSchema.Struct({
 
 type ObservationMetadata = EffectSchema.Schema.Type<typeof OBSERVATION_METADATA>;
 
-export type UserMessageMetadata =
-  | TypedAskMetadata
-  | SpokenAskMetadata
-  | AgentMessageMetadata
-  | ThreadLineMetadata
-  | CommentLineMetadata
-  | StartLineMetadata
-  | GitHubLineMetadata
-  | AppLineMetadata
-  | CarryOnLineMetadata
-  | AutomationLineMetadata
-  | SlackLineMetadata
-  | SuggestionLineMetadata
-  | ObservationMetadata;
-
-export const USER_MESSAGE_METADATA = EffectSchema.Union([
+export const AWAITING_LINE_METADATA = EffectSchema.Union([
   TYPED_ASK_METADATA,
   SPOKEN_ASK_METADATA,
   AGENT_MESSAGE_METADATA,
@@ -366,6 +348,14 @@ export const USER_MESSAGE_METADATA = EffectSchema.Union([
   AUTOMATION_LINE_METADATA,
   SLACK_LINE_METADATA,
   SUGGESTION_LINE_METADATA,
+]);
+
+export type AwaitingLineMetadata = EffectSchema.Schema.Type<typeof AWAITING_LINE_METADATA>;
+
+export type UserMessageMetadata = AwaitingLineMetadata | ObservationMetadata;
+
+export const USER_MESSAGE_METADATA = EffectSchema.Union([
+  ...AWAITING_LINE_METADATA.members,
   OBSERVATION_METADATA,
 ]).annotate(wireRefusal(SCHEMA_REFUSAL.MALFORMED));
 
@@ -381,12 +371,10 @@ export function isFailingConclusion(conclusion: string): boolean {
   return FAILING_CHECK_CONCLUSIONS.has(conclusion);
 }
 
-export const COMPACTION_METADATA = EffectSchema.Struct({
+const COMPACTION_METADATA = EffectSchema.Struct({
   first_kept_message_id: identifier,
   tokens_before: EffectSchema.optional(nonNegativeInteger),
 });
-
-export type CompactionMetadata = EffectSchema.Schema.Type<typeof COMPACTION_METADATA>;
 
 const ASSISTANT_MESSAGE_STRUCT = EffectSchema.Struct({
   author: EffectSchema.Literals([MESSAGE_AUTHOR.MODEL, MESSAGE_AUTHOR.VOICE_MODEL]),

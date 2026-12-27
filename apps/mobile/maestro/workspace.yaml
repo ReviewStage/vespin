@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [settings, account]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -26,11 +27,9 @@ env:
 - runFlow:
     file: subflows/switcher.yaml
 - assertVisible: "Relay, 6 members"
-- assertVisible: "Settings"
 - assertVisible: "New workspace"
-- assertVisible: "Workspace settings"
+- assertNotVisible: "Workspace settings"
 - assertVisible: "Admin"
-- assertVisible: "(?i)dean stratakos · dean@example\\.com.*"
 - waitForAnimationToEnd
 - takeScreenshot: workspace-menu
 - tapOn: "Relay, 6 members"
@@ -52,7 +51,7 @@ env:
           file: subflows/tab.yaml
           env:
             TAB: Agents
-      - assertVisible: "Relay"
+      - assertVisible: "Workspace: Relay.*"
       - waitForAnimationToEnd
       - takeScreenshot: workspace-switched-home
 - stopApp

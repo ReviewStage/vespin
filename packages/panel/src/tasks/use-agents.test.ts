@@ -42,6 +42,7 @@ interface Standing {
   settledTaskId?: string;
   repository: string | null;
   listedAgents?: readonly AgentSummary[];
+  agentsFollowed?: boolean;
 }
 
 function standingView({ taskId, repository, listedAgents }: Standing): ListedTasksView {
@@ -163,7 +164,7 @@ function mount(initial: Standing, keyPrefix = "key") {
       taskId: held.taskId,
       settledTaskId: held.settledTaskId ?? held.taskId,
       repository: held.repository,
-      agentsFollowed: true,
+      agentsFollowed: held.agentsFollowed ?? true,
       onOpenIntegrations: () => undefined,
       onOpenApiKeys: () => undefined,
       onStarted: (agentId) => started.push(agentId),
@@ -316,8 +317,16 @@ test("a draft asks nothing of the service, one per plan, until its first message
   ]);
   assert.deepEqual(tab.started, [AGENT]);
   assert.equal(tab.control().draft, undefined, "the started draft is let go");
+  assert.deepEqual(tab.control().agentIds, [AGENT], "its tab stands before the list carries it");
   await tab.stand({ taskId: OTHER_TASK });
   assert.equal(tab.control().draft?.id, other, "another plan's draft stands");
+  await tab.stand({ taskId: TASK, listedAgents: [STARTED], agentsFollowed: false });
+  assert.deepEqual(tab.control().agentIds, [AGENT], "nor does a list still loading take it");
+  await tab.stand({ taskId: TASK, listedAgents: [STARTED] });
+  assert.deepEqual(tab.control().agentIds, [AGENT]);
+  await tab.stand({ taskId: OTHER_TASK, listedAgents: [] });
+  await tab.stand({ taskId: TASK, listedAgents: [] });
+  assert.deepEqual(tab.control().agentIds, [], "once listed, only the list keeps it");
 });
 
 test("a plan's Start stands its agent's tab at once under the press's key, which gives way to the agent the list carries once made, or to nothing where it was refused, naming a file whose upload was not kept", async () => {

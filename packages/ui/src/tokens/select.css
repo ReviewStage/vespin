@@ -1,0 +1,88 @@
+:root {
+  --ui-select-ink: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.9));
+  --ui-select-title: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.92));
+  --ui-select-subtle: var(--ui-color-text-muted);
+  --ui-select-faint: light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.3));
+  --ui-select-icon: light-dark(rgba(0, 0, 0, 0.447), rgba(255, 255, 255, 0.5));
+  --ui-select-surface: light-dark(#ffffff, #1c1c1e);
+  --ui-select-menu: light-dark(#ffffff, #1f1f22);
+  --ui-select-glow: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.07));
+  --ui-select-readonly: light-dark(rgba(0, 0, 0, 0.02), rgba(255, 255, 255, 0.03));
+  --ui-select-danger: var(--ui-color-danger-text);
+  --ui-select-danger-edge: color-mix(in srgb, var(--ui-color-danger) 55%, transparent);
+  --ui-select-shadow:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.14)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.1), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-select-shadow-hover:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.13), rgba(255, 255, 255, 0.2)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.12), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ui-select-shadow-open:
+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.28), rgba(255, 255, 255, 0.3)),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ui-select-shadow-invalid:
+    0 0 0 1px var(--ui-select-danger-edge),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-select-shadow-disabled: 0 0 0 0.5px
+    light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.12));
+  --ui-select-shadow-menu:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.12)),
+    0 8px 24px -6px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)),
+    0 2px 6px -2px light-dark(rgba(0, 0, 0, 0.06), transparent);
+
+  --ui-select-height-sm: 28px;
+  --ui-select-height-md: 32px;
+  --ui-select-height-lg: 36px;
+  --ui-select-inset-sm: 8px;
+  --ui-select-inset-md: 10px;
+  --ui-select-inset-lg: 12px;
+  --ui-select-text-sm: 13px;
+  --ui-select-text-md: 13px;
+  --ui-select-text-lg: 14px;
+  --ui-select-text-optional: 12px;
+  --ui-select-text-message: 12px;
+  --ui-select-text-message-leading: 16px;
+  --ui-select-text-option: 13px;
+  --ui-select-text-option-hint: 12px;
+  --ui-select-radius-sm: 6px;
+  --ui-select-radius-md: 7px;
+  --ui-select-radius-lg: 8px;
+  --ui-select-menu-radius: 10px;
+  --ui-select-option-radius: 6px;
+  --ui-select-option-height: 32px;
+
+  --ui-select-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-select-duration-edge: 140ms;
+  --ui-select-duration-chevron: 240ms;
+  --ui-select-duration-enter: 200ms;
+  --ui-select-duration-glide: 180ms;
+  --ui-select-duration-draw: 280ms;
+  --ui-select-delay-draw: 40ms;
+  --ui-select-duration-message: 260ms;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-select-height-sm: 34px;
+    --ui-select-height-md: 38px;
+    --ui-select-height-lg: 40px;
+    --ui-select-text-sm: 16px;
+    --ui-select-text-md: 16px;
+    --ui-select-text-lg: 16px;
+    --ui-select-text-option: 15px;
+    --ui-select-option-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-select-duration-edge: 1ms;
+    --ui-select-duration-chevron: 1ms;
+    --ui-select-duration-enter: 1ms;
+    --ui-select-duration-glide: 1ms;
+    --ui-select-duration-draw: 1ms;
+    --ui-select-delay-draw: 0ms;
+    --ui-select-duration-message: 1ms;
+  }
+}

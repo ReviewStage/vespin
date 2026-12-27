@@ -16,7 +16,7 @@ import {
 } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
-import { latestTurnsOfReached } from "@repo/database/models/message-reads";
+import { latestTurnOfReached } from "@repo/database/models/message-reads";
 import type { WaitedTurn } from "@repo/database/models/turn-state";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -34,6 +34,8 @@ import { Cause, Clock, Data, DateTime, Effect, ErrorReporter, Option } from "eff
 import type { HttpClient } from "effect/http";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { SlackBot } from "../../slack/slack-bot.js";
+import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { handedForOf } from "../agent-reach.js";
 import { runsInCloudSandbox } from "../machine/in-sandbox.js";
 import { agentLogIds } from "./agent-log.js";
@@ -46,7 +48,7 @@ import {
 } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { agentFailureOf, statusOfStanding } from "./status.js";
-import { STEER_DELIVERY, steerAgentWritten, waitedTurnsResumed } from "./steer.js";
+import { STEER_DELIVERY, STEER_OUTCOME, steerAgentWritten, waitedTurnsResumed } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 class CloudSandboxDiskFull extends Data.TaggedError("CloudSandboxDiskFull")<{
@@ -86,12 +88,30 @@ function handedOfQueued(file: QueuedMessageRow["attachments"][number]): HandedFi
 }
 
 const atWork = Effect.fn("web/queueAtWork")(function* (agent: Agent) {
-  const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
+  const turn = yield* latestTurnOfReached(agent.conversationId);
   const boot = Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase;
 
   const status = statusOfStanding(agent, { turn, boot }, yield* Clock.currentTimeMillis);
 
   return agentAtWorkPastBoot(status, boot);
+});
+
+const queuedReplyOnSlack = Effect.fnUntraced(function* (agent: Agent, message: QueuedMessageRow) {
+  const { chat, metadata } = message.line ?? {};
+
+  if (chat === undefined || chat.threadRoot === null || chat.inboxMessageId !== undefined) return;
+
+  if (metadata?.channel === MESSAGE_CHANNEL.SLACK) return;
+
+  const slack = yield* Effect.serviceOption(SlackBot);
+
+  if (Option.isNone(slack)) return;
+
+  yield* postChatReplyToSlack(agent, chat.threadRoot, chat.text ?? message.text, {
+    memberId: message.userId,
+    messageId: chat.id,
+    attachments: message.attachments,
+  }).pipe(Effect.provideService(SlackBot, slack.value));
 });
 
 export const sendQueued = Effect.fn("web/sendQueued")(function* (
@@ -124,6 +144,12 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
         ? undefined
         : { mentionWords: message.line.mentionWords }),
       ...(message.line?.adopts === undefined ? undefined : { adopts: message.line.adopts }),
+      ...(message.line?.waitsOutLimit === undefined
+        ? undefined
+        : { waitsOutLimit: message.line.waitsOutLimit }),
+      ...(message.line?.failsAtOpenLimit === undefined
+        ? undefined
+        : { failsAtOpenLimit: message.line.failsAtOpenLimit }),
       ...(message.line?.chat === undefined ? undefined : { chat: message.line.chat }),
       ...(Option.isSome(handedFor) ? { handedFor: handedFor.value } : undefined),
     },
@@ -165,6 +191,8 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
       Effect.logWarning("agent-queue: a sent message's drop failed", cause),
     ),
   );
+
+  if (outcome === STEER_OUTCOME.SENT) yield* queuedReplyOnSlack(agent, message);
 
   if (handedOff.value) yield* handOnBootHeld(sessionsFor, agent);
 
@@ -284,13 +312,12 @@ export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
 
   const agent = pendingSwitch === undefined ? ended : yield* pendingSwitch(ended);
 
-  const turns = yield* latestTurnsOfReached([agent.conversationId]).pipe(
+  const turn = yield* latestTurnOfReached(agent.conversationId).pipe(
     Effect.catchCause((cause) =>
       Effect.as(Effect.logWarning("agent-queue: a turn read failed", cause), undefined),
     ),
   );
 
-  const turn = turns?.get(agent.conversationId);
   const because = PAUSE_OF_TURN.get(turn?.status ?? "");
 
   if (because !== undefined) {

@@ -2,7 +2,7 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { type StandingCall, VOICE_BOUNDS, VOICE_CALL_PRESS } from "@repo/features/voice-wire";
 import { CallCard, type CallCardSurface } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   createContext,
   type ReactNode,
@@ -145,8 +145,8 @@ export function CallCardDock({
   if (drawn === undefined) return null;
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <CallCard {...drawn} surface={surface} leaving={card === undefined} onLeft={onExited} />
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }

@@ -23,8 +23,7 @@ export function linearTokenOf(userId: string): string {
 
 const ISSUING: ConnectorService = {
   ...CONNECTOR_ASKED_NOTHING,
-  token: (subject) =>
-    Effect.succeed({ token: Redacted.make(linearTokenOf(subject)), expiresAt: Infinity }),
+  token: (subject) => Effect.succeed({ token: Redacted.make(linearTokenOf(subject)) }),
 };
 
 const UNCONFIGURED: ConnectorService = { ...CONNECTOR_ASKED_NOTHING, configured: false };

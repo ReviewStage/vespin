@@ -1,4 +1,5 @@
 import { RUNNER_EXIT } from "@repo/agent-runner/protocol";
+import type { StoreFailure } from "@repo/database/core/query";
 import {
   type LapsedTurnEnd,
   type LostTurnEnd,
@@ -16,6 +17,7 @@ import {
   lapsedAgentBoot,
   lapsedAgentBoots,
 } from "@repo/database/models/agent-boot-store";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import { heldAgentSandboxes } from "@repo/database/models/agent-sandbox-holds";
 import {
   type Agent,
@@ -31,10 +33,10 @@ import {
 import { devicesNamed } from "@repo/database/models/device-store";
 import { readNativeProjection } from "@repo/database/models/native-projection-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import { turnStarted, turnUnstarted } from "@repo/database/models/turn-standing";
 import {
   hasOpenTurn,
   type LapsedTurn,
-  lapsedSince,
   lapsedTurnsOf,
   openTurnDeadline,
   overdueTurnDeadlines,
@@ -44,13 +46,13 @@ import {
   unendedPersistentTurnSandboxes,
 } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
-import { BOOT_FAILURE } from "@repo/features/agent-boot";
+import { BOOT_FAILURE, BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
 import { COMMAND_GONE, type CommandExit, scrubbedOutput } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
-import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
+import { RUN_STATUS, TURN_FAILURE } from "../../core.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -59,7 +61,7 @@ import {
   type DueCheckServices,
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
-import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
+import type { LateCatches } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
 import { RUNNER_ABSENCE, RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
@@ -130,8 +132,10 @@ class RunnerLost extends Data.TaggedError("RunnerLost")<{
 
 const deviceLapse = (agent: ReconciledAgent, now: number) =>
   Effect.gen(function* () {
-    if (agent.machine !== AGENT_MACHINE.DEVICE || agent.deviceId == null) return undefined;
-    const device = (yield* devicesNamed([agent.deviceId])).get(agent.deviceId);
+    const place = agentPlaceOf(agent);
+
+    if (place.kind !== AGENT_PLACE.DEVICE) return undefined;
+    const device = (yield* devicesNamed([place.deviceId])).get(place.deviceId);
     const seenBefore = new Date(now - DEVICE_LEASE.MS);
 
     if (device === undefined || device.lastSeenAt >= seenBefore) return undefined;
@@ -254,7 +258,7 @@ const runnerStanding = (machine: MachineLifecycle, agent: ReconciledAgent) =>
   });
 
 function ownedByLaunch(turn: LapsedTurn, launch: number): boolean {
-  return turn.status === TURN_STATUS.QUEUED || turn.attempt === launch;
+  return turnUnstarted(turn) || turn.attempt === launch;
 }
 
 function endOf(
@@ -284,7 +288,7 @@ function endOf(
     };
   }
 
-  if (turn.status === TURN_STATUS.QUEUED) {
+  if (turnUnstarted(turn)) {
     return runner.kind === RUNNER.EXITED && runner.exit !== RUNNER_EXIT.ENDED
       ? {
           status: RUN_STATUS.FAILED,
@@ -471,7 +475,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
 
     if (settled.size === 0) return [];
     const own = lapsed.filter((turn) => settled.has(turn.id) && ownedByLaunch(turn, launch));
-    const ran = own.some((turn) => turn.status === TURN_STATUS.RUNNING);
+    const ran = own.some(turnStarted);
 
     if (ran || (own.length > 0 && !(yield* hasOpenTurn(agent.conversationId)))) {
       yield* letGo(machine, agent, runner);
@@ -490,7 +494,6 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
 
 const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function* (
   agent: ReconciledAgent,
-  late?: LateCatches,
 ) {
   return yield* Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -504,11 +507,7 @@ const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function*
       reapedHolding(agent, new Set(lapsed.map((turn) => turn.id))),
     );
 
-    const settled = Option.getOrElse(reaped, (): readonly string[] => []);
-
-    late?.add(lateAmong(lapsed.filter((turn) => settled.includes(turn.id)).map(lapsedSince), now));
-
-    return settled;
+    return Option.getOrElse(reaped, (): readonly string[] => []);
   }).pipe(Effect.annotateLogs(agentLogIds(agent)));
 });
 
@@ -566,6 +565,19 @@ export type BootFailureReport = (
   agent: Agent,
   boot: FailedBoot,
 ) => Effect.Effect<void, never, DueCheckServices>;
+
+export type BootAskedAgain = (
+  agent: Agent,
+  attempt: number,
+) => Effect.Effect<boolean, StoreFailure, DueCheckServices>;
+
+const lapsedBootAskedAgain = (boot: AgentBootRow, askedAgain: BootAskedAgain) =>
+  Effect.gen(function* () {
+    if (boot.step !== BOOT_STEP.IMAGE && boot.step !== BOOT_STEP.SANDBOX_LIMIT) return false;
+    const agent = yield* agentOfBoot(boot.agentId);
+
+    return Option.isSome(agent) && (yield* askedAgain(agent.value, boot.attempt));
+  });
 
 const failedLapsedBoot = (boot: AgentBootRow, now: Date, reported: BootFailureReport) =>
   Effect.gen(function* () {
@@ -652,12 +664,17 @@ export const turnDeadlineChecks: DueCheckHandler = {
   overdue: (now, graceMs, limit) => overdueTurnDeadlines(new Date(now - graceMs), limit),
 };
 
-export const agentBootChecks = (reported: BootFailureReport): DueCheckHandler => ({
+export const agentBootChecks = (
+  reported: BootFailureReport,
+  askedAgain: BootAskedAgain,
+): DueCheckHandler => ({
   handle: (agentId) =>
     Effect.gen(function* () {
       const before = yield* bootStanding(agentId);
 
       if ("answer" in before) return before.answer;
+
+      if (yield* lapsedBootAskedAgain(before.lapsed, askedAgain)) return DUE_CHECK_ACTED;
 
       if (yield* failedLapsedBoot(before.lapsed, new Date(before.now), reported)) {
         return DUE_CHECK_ACTED;

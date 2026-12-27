@@ -5,6 +5,7 @@ import {
   agentCopyPolled,
   agentCopyStarted,
 } from "@repo/service/agents/agent-repository-copy";
+import { agentSetupPolled } from "@repo/service/agents/agent-setup-record";
 import type { AgentImage } from "@repo/service/agents/coder-host/agent-image";
 import {
   seedBuildClosed,
@@ -53,17 +54,22 @@ function seedStep<A, E>(deviceId: string, step: Effect.Effect<A, E, WebServices>
               Effect.annotateLogs({ deviceId }),
             ),
       ),
+      Effect.catch(stepFailed),
     ),
   );
 }
 
-function copyStep<A, E>(agentId: string, step: Effect.Effect<A, E, WebServices>): Promise<A> {
+function agentStep<A, E>(
+  agentId: string,
+  label: string,
+  step: Effect.Effect<A, E, WebServices>,
+): Promise<A> {
   return runWeb(
     step.pipe(
       Effect.tapCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.void
-          : Effect.logWarning(`an agent's repository copy step failed: ${causeKind(cause)}`).pipe(
+          : Effect.logWarning(`${label} step failed: ${causeKind(cause)}`).pipe(
               Effect.annotateLogs({ agentId }),
             ),
       ),
@@ -71,6 +77,8 @@ function copyStep<A, E>(agentId: string, step: Effect.Effect<A, E, WebServices>)
     ),
   );
 }
+
+const REPOSITORY_COPY = "an agent's repository copy";
 
 installWorkflowSteps({
   driveBuildOpened: (workspaceId, provider, whenBaseMissing) =>
@@ -82,9 +90,11 @@ installWorkflowSteps({
   driveBuildClosed: (workspaceId, provider, built) =>
     driveStep(workspaceId, driveBuildClosed(workspaceId, provider, built)),
   agentCopyStarted: (agentId, userId, sessionId, run) =>
-    copyStep(agentId, agentCopyStarted(agentId, userId, sessionId, run)),
-  agentCopyPolled: (copy) => copyStep(copy.agentId, agentCopyPolled(copy)),
-  agentCopyEnded: (copy) => copyStep(copy.agentId, agentCopyEnded(copy)),
+    agentStep(agentId, REPOSITORY_COPY, agentCopyStarted(agentId, userId, sessionId, run)),
+  agentCopyPolled: (copy) => agentStep(copy.agentId, REPOSITORY_COPY, agentCopyPolled(copy)),
+  agentCopyEnded: (copy) => agentStep(copy.agentId, REPOSITORY_COPY, agentCopyEnded(copy)),
+  agentSetupPolled: (setup) =>
+    agentStep(setup.agentId, "a cloud setup's run record", agentSetupPolled(setup)),
   seedBuildOpened: (key) => seedStep(key.deviceId, seedBuildOpened(key)),
   seedRoundStarted: (builder) => seedStep(builder.deviceId, seedRoundStarted(builder)),
   seedRoundPolled: (builder, round) => seedStep(builder.deviceId, seedRoundPolled(builder, round)),

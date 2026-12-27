@@ -3,7 +3,8 @@ import { join, relative } from "node:path";
 import { exit } from "node:process";
 import type { JsonSchemaNode } from "@repo/wire";
 import { emitJsonSchema } from "@repo/wire/effect";
-import { MEMBER_MCP_TOOLS, type MemberMcpTool } from "../src/member-mcp/tools.js";
+import type { MemberMcpTool } from "../src/member-mcp/tool.js";
+import { MEMBER_MCP_TOOLS } from "../src/member-mcp/tools.js";
 
 const ROOT = join(import.meta.dirname, "../../..");
 const PAGE = join(ROOT, "apps/docs/mcp-tools.mdx");
@@ -107,12 +108,7 @@ function proseOf(section: string): string {
 }
 
 function pageSource(page: string) {
-  const tools = new Map<string, MemberMcpTool>(
-    MEMBER_MCP_TOOLS.filter((tool) => tool.experiment === undefined).map((tool) => [
-      tool.name,
-      tool,
-    ]),
-  );
+  const tools = new Map<string, MemberMcpTool>(MEMBER_MCP_TOOLS.map((tool) => [tool.name, tool]));
 
   const seen = new Set<string>();
   const problems: string[] = [];

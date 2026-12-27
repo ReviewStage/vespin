@@ -30,71 +30,58 @@ function drawnAt(element: HTMLElement): boolean {
   return element.getClientRects().length > 0;
 }
 
-export function useNearView(
-  holds?: (element: HTMLElement) => boolean,
-  farAt?: number,
-): [(element: HTMLElement | null) => (() => void) | undefined, NearView] {
+export function useNearView(): [
+  (element: HTMLElement | null) => (() => void) | undefined,
+  NearView,
+] {
   const [view, setView] = useState<NearView>(() => ({
     near: typeof IntersectionObserver === "undefined",
-    height: farAt,
+    height: undefined,
   }));
 
-  const place = useCallback(
-    (element: HTMLElement | null) => {
-      if (element === null || typeof IntersectionObserver === "undefined") return undefined;
-      const root = scrollerOf(element);
+  const place = useCallback((element: HTMLElement | null) => {
+    if (element === null || typeof IntersectionObserver === "undefined") return undefined;
+    const root = scrollerOf(element);
 
-      const follow = (near: boolean, box: DOMRectReadOnly) => {
-        if (!drawnAt(element) || (!near && holds?.(element) === true)) return;
+    const follow = (near: boolean, box: DOMRectReadOnly) => {
+      if (!drawnAt(element)) return;
 
-        setView((now) => {
-          if (near) return now.near ? now : { near, height: now.height };
+      setView((now) => {
+        if (near) return now.near ? now : { near, height: now.height };
 
-          return !now.near && now.height !== undefined ? now : { near, height: box.height };
-        });
-      };
+        return !now.near && now.height !== undefined ? now : { near, height: box.height };
+      });
+    };
 
-      const first = element.getBoundingClientRect();
+    const first = element.getBoundingClientRect();
 
-      if (standsNear(first, root)) follow(true, first);
+    if (standsNear(first, root)) follow(true, first);
 
-      const observer = new IntersectionObserver(
-        (entries) => {
-          const entry = entries.at(-1);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
 
-          if (entry !== undefined) follow(entry.isIntersecting, entry.boundingClientRect);
-        },
-        { root, rootMargin: NEAR_MARGIN },
-      );
+        if (entry !== undefined) follow(entry.isIntersecting, entry.boundingClientRect);
+      },
+      { root, rootMargin: NEAR_MARGIN },
+    );
 
-      const askAgain = () => {
-        observer.unobserve(element);
-        observer.observe(element);
-      };
-
-      const left = (event: FocusEvent) => {
-        if (!(event.relatedTarget instanceof Node && element.contains(event.relatedTarget))) {
-          askAgain();
-        }
-      };
-
+    const askAgain = () => {
+      observer.unobserve(element);
       observer.observe(element);
+    };
 
-      const sized =
-        typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(askAgain);
+    observer.observe(element);
 
-      sized?.observe(element);
+    const sized = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(askAgain);
 
-      if (holds !== undefined) element.addEventListener("focusout", left);
+    sized?.observe(element);
 
-      return () => {
-        observer.disconnect();
-        sized?.disconnect();
-        element.removeEventListener("focusout", left);
-      };
-    },
-    [holds],
-  );
+    return () => {
+      observer.disconnect();
+      sized?.disconnect();
+    };
+  }, []);
 
   return [place, view];
 }

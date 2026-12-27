@@ -262,10 +262,6 @@ function pictureOf(node: PmNode): PictureNode {
   };
 }
 
-function uploadName(): string {
-  return crypto.randomUUID();
-}
-
 function altOf(file: File): string {
   if (isPdfUpload(file) && file.name.trim() !== "") return file.name.trim();
   const stem = file.name.replace(/\.[^.]*$/u, "").trim();
@@ -524,7 +520,7 @@ export function laidInPictures(
   const taken: PictureTaken[] = [];
 
   const paragraphs = files.map((file) => {
-    const upload = uploadName();
+    const upload = crypto.randomUUID();
     taken.push({ upload, file });
     const picture = state.schema.node(PICTURE_NODE, { src: "", alt: altOf(file), upload });
 
@@ -611,7 +607,7 @@ export function copiedPictures(slice: Slice, pictures: DescriptionEditorPictures
     const carried = copiedFileOf(src);
 
     if (carried === undefined && !pictures.copies(src)) return picture;
-    const upload = uploadName();
+    const upload = crypto.randomUUID();
 
     taken.push(
       carried === undefined

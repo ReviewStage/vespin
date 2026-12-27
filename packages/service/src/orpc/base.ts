@@ -4,11 +4,18 @@ import { middlewareGen, type WithEffectContext } from "@orpc/experimental-effect
 import {
   implement,
   type MergedContext,
+  os,
   type RouterImplementer,
   type RouterImplementerWithMiddlewares,
 } from "@orpc/server";
 import type { ResponseHeadersHandlerPluginContext } from "@orpc/server/plugins";
-import type { DatabaseServices } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import {
+  type DeviceDatabase,
+  type MemberDatabase,
+  type ScopedDatabase,
+  scopedDb,
+} from "@repo/database/core/scoped-db";
 import { TxidRowSchema } from "@repo/database/core/txid";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
@@ -18,6 +25,7 @@ import {
 } from "@repo/database/models/write-receipts";
 import { IDEMPOTENCY_KEY } from "@repo/features";
 import { type HostedContract, hostedContract } from "@repo/features/contract";
+import { Viewer } from "@repo/wire";
 import {
   Clock,
   Context,
@@ -39,11 +47,7 @@ import {
   presentedHostVersion,
   presentedPollSecret,
 } from "../auth/device-secret.js";
-import {
-  droppedLateSessionCookies,
-  SessionCookies,
-  withoutSessionCookies,
-} from "../auth/session-cookies.js";
+import { droppedLateSessionCookies, SessionCookies } from "../auth/session-cookies.js";
 import { sessionCredential } from "../auth/session-credential.js";
 import { HostedEnvironment } from "../environment.js";
 import {
@@ -66,13 +70,22 @@ export interface HostedContext
   readonly request: Request;
 }
 
-export interface HostedCaller {
+interface HostedCaller {
   readonly userId: string;
 }
 
-type AccountContext<Caller extends HostedCaller> = Caller & WithEffectContext<WebServices>;
+export interface MemberCaller extends HostedCaller {
+  readonly viewer: Viewer;
+}
 
-export interface HostedSessionCaller extends HostedCaller {
+type AccountContext<
+  Caller extends MemberCaller,
+  Db extends ScopedDatabase = MemberDatabase,
+> = Caller & {
+  readonly db: Db;
+} & WithEffectContext<WebServices>;
+
+export interface HostedSessionCaller extends MemberCaller {
   readonly sessionHeaders: Headers;
 }
 
@@ -152,18 +165,37 @@ const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServic
   });
 });
 
-function forAccount(context: HostedContext, userId: string): WithEffectContext<WebServices> {
+function scopedDbOf(context: HostedContext) {
+  return scopedDb(Context.get(context["effect/context"], Database));
+}
+
+function forViewer<Caller extends MemberCaller, Db extends ScopedDatabase>(
+  context: HostedContext,
+  caller: Caller,
+  db: Db,
+): AccountContext<Caller, Db> {
+  const { userId } = caller;
   const services = context["effect/context"];
 
-  for (const caller of Option.toArray(Context.getOption(services, LaneCaller)))
-    caller.userId = Option.some(userId);
+  for (const lane of Option.toArray(Context.getOption(services, LaneCaller)))
+    lane.userId = Option.some(userId);
 
   return {
+    ...caller,
+    db,
     "effect/context": Context.add(services, References.CurrentLogAnnotations, {
       ...Context.get(services, References.CurrentLogAnnotations),
       userId,
     }),
   };
+}
+
+function forMember(context: HostedContext, userId: string): AccountContext<MemberCaller> {
+  return forViewer(
+    context,
+    { userId, viewer: Viewer.cases.Member.make({ userId }) },
+    scopedDbOf(context).forMember(userId),
+  );
 }
 
 export type HostedProcedureContext = MergedContext<HostedContext, WithEffectContext<WebServices>>;
@@ -177,41 +209,39 @@ export const hosted: RouterImplementerWithMiddlewares<
   WithEffectContext<WebServices>
 > = hostedRoot.use(procedureTraced);
 
+export const hostedPart = os.$context<HostedContext>().use(procedureTraced);
+
 export const heldReadMiddleware = middlewareGen<HostedContext, WithEffectContext<WebServices>>(
   function* ({ context, next }) {
     return yield* next({
-      context: { "effect/context": withoutSessionCookies(context["effect/context"]) },
+      context: { "effect/context": Context.omit(SessionCookies)(context["effect/context"]) },
     });
   },
 );
 
 export function accountMiddleware(resolveUserId: UserIdResolver) {
-  return middlewareGen<HostedContext, AccountContext<HostedCaller>>(function* ({ context, next }) {
+  return middlewareGen<HostedContext, AccountContext<MemberCaller>>(function* ({ context, next }) {
     const account = yield* resolvedAccount(resolveUserId, context.request);
 
     if (Option.isNone(account)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
-    return yield* next({
-      context: { userId: account.value, ...forAccount(context, account.value) },
-    });
+    return yield* next({ context: forMember(context, account.value) });
   });
 }
 
 export function bearerOnlyMiddleware(resolveUserId: UserIdResolver) {
-  return middlewareGen<HostedContext, AccountContext<HostedCaller>>(function* ({ context, next }) {
+  return middlewareGen<HostedContext, AccountContext<MemberCaller>>(function* ({ context, next }) {
     if (!hostedCarriesBearer(context.request))
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     const account = yield* resolvedAccount(resolveUserId, context.request);
 
     if (Option.isNone(account)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
-    return yield* next({
-      context: { userId: account.value, ...forAccount(context, account.value) },
-    });
+    return yield* next({ context: forMember(context, account.value) });
   });
 }
 
-export interface DeviceCaller extends HostedCaller {
+export interface DeviceCaller extends MemberCaller {
   readonly deviceId: string;
 }
 
@@ -222,39 +252,42 @@ export interface UpdatingDeviceCaller extends DeviceCaller {
 const deviceCallerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   request: Request,
 ): Effect.fn.Return<UpdatingDeviceCaller, HostedRefusal, DatabaseServices> {
+  if (!hostedCarriesBearer(request)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
   const host = yield* hostCallerOf(request);
 
-  if (Option.isSome(host)) return host.value;
+  if (Option.isSome(host)) {
+    const { userId, deviceId, belowFloor } = host.value;
+
+    return { userId, deviceId, belowFloor, viewer: Viewer.cases.Device.make({ userId, deviceId }) };
+  }
 
   return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 });
 
-export function actsForDevice(caller: DeviceCaller, deviceId: string): boolean {
-  return caller.deviceId === deviceId;
-}
-
 export function updatingDeviceMiddleware() {
-  return middlewareGen<HostedContext, AccountContext<UpdatingDeviceCaller>>(function* ({
-    context,
-    next,
-  }) {
-    if (!hostedCarriesBearer(context.request))
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
-    const caller = yield* deviceCallerOf(context.request);
+  return middlewareGen<HostedContext, AccountContext<UpdatingDeviceCaller, DeviceDatabase>>(
+    function* ({ context, next }) {
+      const caller = yield* deviceCallerOf(context.request);
 
-    return yield* next({ context: { ...caller, ...forAccount(context, caller.userId) } });
-  });
+      return yield* next({
+        context: forViewer(context, caller, scopedDbOf(context).forDevice(caller)),
+      });
+    },
+  );
 }
 
 export function deviceMiddleware() {
-  return middlewareGen<HostedContext, AccountContext<DeviceCaller>>(function* ({ context, next }) {
-    if (!hostedCarriesBearer(context.request))
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
-    const { userId, deviceId, belowFloor } = yield* deviceCallerOf(context.request);
+  return middlewareGen<HostedContext, AccountContext<DeviceCaller, DeviceDatabase>>(function* ({
+    context,
+    next,
+  }) {
+    const { belowFloor, ...caller } = yield* deviceCallerOf(context.request);
 
     if (belowFloor) return yield* Effect.fail(hostUpgradeNeeded(HOST_VERSION.FLOOR));
 
-    return yield* next({ context: { userId, deviceId, ...forAccount(context, userId) } });
+    return yield* next({
+      context: forViewer(context, caller, scopedDbOf(context).forDevice(caller)),
+    });
   });
 }
 
@@ -290,16 +323,9 @@ export const pollSecretMiddleware = middlewareGen<HostedContext, PollingHost>(fu
 export const hostedKeyRing: Effect.Effect<KeyRing, HostedRefusal, HostedEnvironment> = Effect.gen(
   function* () {
     const environment = yield* HostedEnvironment;
-    const configured = environment.providerKeyEncryptionKeys;
+    const ring = parseKeyRing(environment.providerKeyEncryptionKeys);
 
-    if (configured === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-    const ring = parseKeyRing(configured);
-
-    if (Result.isFailure(ring)) {
-      yield* Effect.logError(`The provider key encryption keys cannot be read: ${ring.failure}`);
-
-      return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-    }
+    if (Result.isFailure(ring)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
     return ring.success;
   },
@@ -385,7 +411,7 @@ export function sessionMiddleware(resolveSessionUserId: SessionUserIdResolver) {
     if (Option.isNone(account)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
     return yield* next({
-      context: { userId: account.value, sessionHeaders, ...forAccount(context, account.value) },
+      context: { sessionHeaders, ...forMember(context, account.value) },
     });
   });
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomInt, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -18,6 +19,8 @@ import { it } from "@effect/vitest";
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import {
+  forgetSessionSnapshotTaking,
+  markSessionSnapshotTaking,
   recordSessionSnapshot,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
@@ -32,6 +35,7 @@ import { type CommandRun, SandboxRegistry } from "@repo/sandbox";
 import {
   MEMORY_CALL,
   MEMORY_PROVIDER,
+  type MemoryCommand,
   type MemorySandboxHooks,
   memorySandbox,
   sandboxRegistryOver,
@@ -39,6 +43,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { Brand, Context, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { expect, vi } from "vitest";
+import { HostedEnvironment } from "../../environment.js";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -47,26 +52,36 @@ import {
 } from "../../storage/blob-store.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { pastCredentialFolder, readiesCredentialFolder } from "../../testing/credential-folder.js";
 import {
   connectWorkspaceGitHub,
+  GITHUB_FIXTURE_BOT,
   githubReaching,
   type InstallationFixture,
   NO_GITHUB,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { agentRepositoryRead } from "../coder-host/checkout.js";
+import { mayTakeAgain } from "../coder-host/runner-failure.js";
 import {
   boxGitCredentialClaims,
   boxGitCredentialKey,
   boxGitProxyClaims,
 } from "../sandbox-git-credential-token.js";
-import type { MachineName, MachinePlace, MachineRunning } from "./agent-machine.js";
+import type { MachineName, MachinePlace, MachineRunning, SandboxSetup } from "./agent-machine.js";
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
 const run = promisify(execFile);
 
+const NO_HOSTED = Layer.succeed(HostedEnvironment, noHostedEnvironment);
+
+const OLD_LAYOUT = { cwd: "/workspace/repository", checkoutPath: "/workspace/repository" };
+
 const AGENT_HOME = "/home/agent";
+
+const MEMORY_HOME = "/run/vespin/credentials/agent";
 
 const CREDENTIAL_FOLDER = ".config/vespin";
 
@@ -82,6 +97,7 @@ const BOX_WORKSPACE = "/workspace/";
 
 const SUDO_SHIM = [
   "#!/bin/sh",
+  "if env | grep -q ^VESPIN_HOME_FILE_; then exit 70; fi",
   'while [ "$#" -gt 0 ]; do',
   '  case "$1" in -n) shift ;; -u) shift 2 ;; *) break ;; esac',
   "done",
@@ -144,6 +160,8 @@ const SHIMS = {
   mv: MV_SHIM,
 };
 
+const commandOf = ({ ask }: MemoryCommand) => pastCredentialFolder(ask).command;
+
 const nameOf = Brand.nominal<MachineName>();
 
 const runningOf = Brand.nominal<MachineRunning>();
@@ -161,11 +179,16 @@ const shimmed = async (root: string) => {
   return bin;
 };
 
-function homeSandbox(root: string, bin: string, home: string) {
+const SUDO_REFUSED_SHIM = "#!/bin/sh\necho 'mount: permission denied' >&2; exit 1";
+
+function homeSandbox(root: string, bin: string, home: string, refused: boolean) {
   const sandbox = memorySandbox({
     run: async (command) => {
-      if (command.ask.command !== "bash") return undefined;
-      const [, script = "", name = "", staging = "", ...rest] = command.ask.args;
+      const ask = refused ? command.ask : pastCredentialFolder(command.ask);
+      const { command: shell, args } = ask;
+
+      if (shell !== "bash") return undefined;
+      const [, script = "", name = "", staging = "", ...rest] = args;
 
       for (const { file } of sandbox.state.files.filter((each) =>
         each.file.path.startsWith(`${staging}/`),
@@ -178,16 +201,17 @@ function homeSandbox(root: string, bin: string, home: string) {
         "bash",
         [
           "-c",
-          script.replaceAll(AGENT_HOME, home),
+          script.replaceAll(MEMORY_HOME, home).replaceAll(AGENT_HOME, home),
           name,
           join(root, staging),
           ...rest.map((arg) =>
-            arg === AGENT_HOME ? home : arg.startsWith(BOX_WORKSPACE) ? join(root, arg) : arg,
+            arg === MEMORY_HOME ? home : arg.startsWith(BOX_WORKSPACE) ? join(root, arg) : arg,
           ),
         ],
         {
           env: {
             ...process.env,
+            ...ask.env,
             PATH: `${bin}:${process.env.PATH ?? ""}`,
             REAL_PATH: process.env.PATH ?? "",
             SYNC: join(root, "sync"),
@@ -204,17 +228,21 @@ function homeSandbox(root: string, bin: string, home: string) {
     },
   });
 
-  return { api: sandbox.service, standing: sandbox.stand({ name: "home-sandbox" }) };
+  return {
+    api: sandbox.service,
+    standing: sandbox.stand({ name: "home-sandbox" }),
+    state: sandbox.state,
+  };
 }
 
-const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
+const homeWriting = (t: Parameters<typeof temporaryDirectory>[0], refused = false) =>
   Effect.gen(function* () {
     const root = yield* Effect.promise(async () => realpath(await temporaryDirectory(t, "home-")));
 
     const home = join(root, "home", "agent");
     yield* Effect.promise(() => mkdir(home, { recursive: true }));
     const bin = yield* Effect.promise(() => shimmed(root));
-    const { api, standing } = homeSandbox(root, bin, home);
+    const { api, standing, state } = homeSandbox(root, bin, home, refused);
     const context = yield* Effect.context<DatabaseServices>();
 
     const lifecycle = sandboxLifecycle(
@@ -244,6 +272,9 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
 
     return {
       root,
+      state,
+      session,
+      name: standing.name,
       folder: join(home, CREDENTIAL_FOLDER),
       write: (token: string) =>
         Effect.result(
@@ -252,7 +283,9 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
           ]),
         ),
       attach: (name: string, contents: Uint8Array) =>
-        Effect.result(lifecycle.writeFile(session, { name, contents })),
+        Effect.result(
+          Effect.flatMap(lifecycle.onSession(session), (on) => on.writeFile({ name, contents })),
+        ),
     };
   });
 
@@ -302,11 +335,25 @@ const forkStanding = (startedFrom: string | undefined, hooks: MemorySandboxHooks
     return { sandboxes, userId, agentId, session, standing, context };
   });
 
+it.effect("no file is attached to a sandbox while its snapshot is being taken", (t) =>
+  Effect.gen(function* () {
+    const { attach, session, name } = yield* homeWriting(t);
+    const taking = { sessionId: session, source: randomUUID() };
+    yield* markSessionSnapshotTaking(taking, name, new Date());
+
+    const during = yield* attach("notes.txt", Buffer.from("kept"));
+    yield* forgetSessionSnapshotTaking(taking);
+    const after = yield* attach("notes.txt", Buffer.from("kept"));
+
+    expect([Result.isFailure(during), Result.isSuccess(after)]).toEqual([true, true]);
+  }).pipe(Effect.provide(getTestDB())),
+);
+
 it.effect(
-  "a home file renewed while another renewal removes it still lands whole and private",
+  "a home file renewed while another renewal removes it still lands whole and private, its contents in no argument, upload, or later command's environment",
   (t) =>
     Effect.gen(function* () {
-      const { folder, write } = yield* homeWriting(t);
+      const { folder, write, state } = yield* homeWriting(t);
 
       const written = yield* Effect.all(TOKENS.map(write), { concurrency: "unbounded" });
 
@@ -314,7 +361,11 @@ it.effect(
       const mode = yield* Effect.promise(() => stat(join(folder, TOKEN_NAME)));
       const left = yield* Effect.promise(() => readdir(folder));
 
+      const args = state.commands.flatMap(({ ask }) => ask.args);
+
       expect(written.filter(Result.isFailure)).toEqual([]);
+      expect(state.files).toEqual([]);
+      expect(args.filter((arg) => TOKENS.some((token) => arg.includes(token)))).toEqual([]);
       expect(TOKENS).toContain(landed);
       expect(mode.mode & 0o777).toBe(0o600);
       expect(left.toSorted()).toEqual(HOME_FOLDER_FILES);
@@ -340,11 +391,25 @@ it.effect("a home file write killed midway leaves no copy of it once the next wr
   }).pipe(Effect.provide(getTestDB())),
 );
 
+it.effect("a box that cannot keep credentials in memory is written none, and says so", (t) =>
+  Effect.gen(function* () {
+    const { root, folder, write } = yield* homeWriting(t, true);
+    yield* Effect.promise(() => writeFile(join(root, "bin", "sudo"), SUDO_REFUSED_SHIM));
+
+    const written = yield* write(TOKENS[0] ?? "");
+
+    expect(Result.isFailure(written) ? written.failure.message : "written").toContain(
+      "could not keep credentials in memory",
+    );
+    expect(existsSync(folder)).toBe(false);
+  }).pipe(Effect.provide(getTestDB())),
+);
+
 it.effect("a home file write clears the staging an earlier killed write left behind", (t) =>
   Effect.gen(function* () {
     const { root, write } = yield* homeWriting(t);
     const [token = "", next = ""] = TOKENS;
-    const stale = join(root, "tmp", "vespin-home-stale");
+    const stale = join(root, "dev", "shm", "vespin-home-stale");
     yield* Effect.promise(async () => {
       await mkdir(stale, { recursive: true });
       await writeFile(join(stale, "0"), token);
@@ -352,7 +417,7 @@ it.effect("a home file write clears the staging an earlier killed write left beh
     });
 
     const written = yield* write(next);
-    const left = yield* Effect.promise(() => readdir(join(root, "tmp")));
+    const left = yield* Effect.promise(() => readdir(join(root, "dev", "shm")));
 
     expect(Result.isSuccess(written)).toBe(true);
     expect(left).toEqual([]);
@@ -504,7 +569,12 @@ it.effect(
       expect(checkedOut._tag).toBe("Success");
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -529,6 +599,7 @@ it.effect("starts no runner for a launch whose readying failed", () =>
           userId,
           agentId,
           name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
           ready: Effect.fail(new Error("the launch's files could not be written")),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.succeed(undefined),
@@ -538,21 +609,30 @@ it.effect("starts no runner for a launch whose readying failed", () =>
     );
 
     expect(launched._tag).toBe("Failure");
-    expect(sandboxes.state.commands.filter((each) => each.ask.command === "node")).toEqual([]);
+    expect(sandboxes.state.commands.filter((each) => commandOf(each) === "node")).toEqual([]);
   }).pipe(
     Effect.provide(
-      Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      Layer.mergeAll(
+        getTestDB(),
+        NO_GITHUB,
+        NO_HOSTED,
+        Layer.succeed(AgentImage, fixtureAgentImage()),
+      ),
     ),
   ),
 );
 
 const BOX_DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "box-secret-fixture" } as const;
 
+const BOX_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
+  ...noHostedEnvironment,
+  deploymentOrigin: BOX_DEPLOYMENT.ORIGIN,
+});
+
 it.effect(
   "a ComputeSDK launch writes and runs nothing for GitHub, and its runner starts with git pushes sent through the service's proxy and reads asking the service for a read-only token, both under tokens naming its box",
   () =>
     Effect.gen(function* () {
-      vi.stubEnv("APP_DEPLOYMENT_ORIGIN", BOX_DEPLOYMENT.ORIGIN);
       vi.stubEnv("BETTER_AUTH_SECRET", BOX_DEPLOYMENT.SECRET);
 
       const { sandboxes, userId, agentId, session, standing, context } =
@@ -567,7 +647,7 @@ it.effect(
 
       const before = [sandboxes.state.commands.length, sandboxes.state.files.length];
 
-      yield* sandboxLifecycle(context).writeGitHubCredential(
+      yield* sandboxLifecycle(context).writeGitHubCredentials(
         place,
         Effect.die(new Error("a ComputeSDK launch never waits on a GitHub token")),
       );
@@ -579,13 +659,14 @@ it.effect(
         userId,
         agentId,
         name: nameOf(standing.name),
+        layout: OLD_LAYOUT,
         ready: Effect.succeed("ready"),
         mark: { firstSequence: 0 },
         firstLines: () => Effect.succeed(undefined),
         abandon: () => Effect.void,
       });
 
-      const runner = sandboxes.state.commands.find((each) => each.ask.command === "node");
+      const runner = sandboxes.state.commands.find((each) => commandOf(each) === "node");
       assert.ok(runner !== undefined);
       const env = runner.ask.env ?? {};
       const token = env[RUNNER_ENV.GIT_CREDENTIAL_TOKEN] ?? "";
@@ -625,7 +706,12 @@ it.effect(
     }).pipe(
       Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          BOX_ENVIRONMENT,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -650,6 +736,7 @@ it.effect("a runner whose first lines die is killed rather than left running", (
           userId,
           agentId,
           name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
           ready: Effect.succeed("ready"),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.die(new Error("the runner's first lines broke")),
@@ -658,16 +745,122 @@ it.effect("a runner whose first lines die is killed rather than left running", (
       ),
     );
 
-    const runners = sandboxes.state.commands.filter((each) => each.ask.command === "node");
+    const runners = sandboxes.state.commands.filter((each) => commandOf(each) === "node");
 
     expect(launched._tag).toBe("Failure");
     expect(runners.length).toBe(1);
     expect(runners.map((each) => each.exit === null)).toEqual([false]);
   }).pipe(
     Effect.provide(
-      Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      Layer.mergeAll(
+        getTestDB(),
+        NO_GITHUB,
+        NO_HOSTED,
+        Layer.succeed(AgentImage, fixtureAgentImage()),
+      ),
     ),
   ),
+);
+
+it.effect(
+  "a launch restarts a box whose swap will not turn off and may be taken again, and a token refresh there only fails",
+  () =>
+    Effect.gen(function* () {
+      const { sandboxes, userId, agentId, session, standing, context } = yield* forkStanding(
+        undefined,
+        {
+          run: ({ ask }) => ({
+            exitCode: readiesCredentialFolder(ask) ? 97 : 0,
+            stdout: "",
+            stderr: "",
+          }),
+        },
+      );
+
+      const place = {
+        machine: AGENT_MACHINE.VERCEL,
+        session,
+        name: nameOf(standing.name),
+        running: runningOf(standing.running),
+      };
+
+      const restarts = () =>
+        sandboxes.state.commands.filter((each) =>
+          each.ask.args.some((arg) => arg.includes("systemctl reboot")),
+        ).length;
+
+      const refreshed = yield* Effect.flip(
+        sandboxLifecycle(context).writeHomeFiles(place, [
+          { path: ".codex/auth.json", contents: Redacted.make("made-up") },
+        ]),
+      );
+
+      const restartsAfterRefresh = restarts();
+
+      const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+
+      const checkedOut = yield* Effect.flip(
+        machine.checkOutMissing(
+          place,
+          { userId, conversationId: agent.conversationId },
+          agent,
+          undefined,
+          true,
+        ),
+      );
+
+      const restartsAfterCheckout = restarts();
+
+      const launched = yield* Effect.flip(
+        machine.launchRunner(place, {
+          env: {},
+          userId,
+          agentId,
+          name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
+          ready: Effect.succeed("ready"),
+          mark: { firstSequence: 0 },
+          firstLines: () => Effect.succeed(undefined),
+          abandon: () => Effect.void,
+        }),
+      );
+
+      expect({
+        refreshed: [mayTakeAgain(refreshed), restartsAfterRefresh],
+        checkedOut: [mayTakeAgain(checkedOut), restartsAfterCheckout],
+        launched: [mayTakeAgain(launched), restarts()],
+        runners: sandboxes.state.commands.filter((each) => commandOf(each) === "node").length,
+      }).toEqual({ refreshed: [true, 0], checkedOut: [true, 1], launched: [true, 2], runners: 0 });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "a file an agent names by a relative path is read from its repository's folder, though the agent starts above it",
+  () =>
+    Effect.gen(function* () {
+      const { agentId, session, context } = yield* forkStanding(undefined);
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ cwd: "/workspace", repository: "Acme/Relay" })
+          .where(eq(agentTable.id, agentId)),
+      );
+
+      const machine = yield* sandboxLifecycle(context).onSession(session);
+
+      expect(yield* machine.checkoutPath).toBe("/workspace/acme/relay");
+    }).pipe(Effect.provide(getTestDB())),
 );
 
 it.effect(
@@ -677,24 +870,24 @@ it.effect(
 
     return Effect.gen(function* () {
       const { sandboxes, session, context } = yield* forkStanding(undefined);
-      const lifecycle = sandboxLifecycle(context);
+      const machine = yield* sandboxLifecycle(context).onSession(session);
       const pdf = new TextEncoder().encode("%PDF-1.7 attachment");
       const clip = new TextEncoder().encode("webm-bytes");
 
-      const writtenPath = yield* lifecycle.writeFile(session, {
+      const writtenPath = yield* machine.writeFile({
         name: "description/att-1.pdf",
         contents: pdf,
       });
 
       expect(writtenPath).toBe("/workspace/.agent/attachments/description/att-1.pdf");
 
-      yield* lifecycle.renderRecordingGif(session, {
+      yield* machine.renderRecordingGif({
         bytes: clip,
         extension: "webm",
         marks: [],
       });
 
-      yield* lifecycle.renderComparison(session, {
+      yield* machine.renderComparison({
         beforeBytes: clip,
         beforeExtension: "webm",
         beforeMarks: [],
@@ -755,18 +948,18 @@ it.effect(
             : undefined,
       });
 
-      const lifecycle = sandboxLifecycle(context);
+      const machine = yield* sandboxLifecycle(context).onSession(session);
       const pdf = new TextEncoder().encode("%PDF-1.7 fallback");
       const clip = new TextEncoder().encode("webm-fallback");
 
-      const writtenPath = yield* lifecycle.writeFile(session, {
+      const writtenPath = yield* machine.writeFile({
         name: "description/att-fallback.pdf",
         contents: pdf,
       });
 
       expect(writtenPath).toBe("/workspace/.agent/attachments/description/att-fallback.pdf");
 
-      yield* lifecycle.renderRecordingGif(session, {
+      yield* machine.renderRecordingGif({
         bytes: clip,
         extension: "webm",
         marks: [],
@@ -809,6 +1002,7 @@ const readiedStanding = Effect.gen(function* () {
         userId: standing.userId,
         agentId: standing.agentId,
         name: nameOf(standing.standing.name),
+        layout: OLD_LAYOUT,
         ready: Effect.succeed("ready"),
         mark: { firstSequence: 0 },
         firstLines: () => Effect.succeed(undefined),
@@ -835,11 +1029,16 @@ it.effect(
 
       expect({
         created: resumed.created,
-        commands: sandboxes.state.commands.slice(since).map((each) => each.ask.command),
+        commands: sandboxes.state.commands.slice(since).map(commandOf),
       }).toEqual({ created: false, commands: ["node"] });
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -861,9 +1060,9 @@ it.effect(
         uploaded: sandboxes.state.files
           .slice(filesBefore)
           .map((each) => new TextDecoder().decode(each.file.contents)),
-        last: ran.at(-1)?.ask.command,
+        last: ran.map(commandOf).at(-1),
       }).toEqual({ listed: false, installed: true, uploaded: ["runner two"], last: "node" });
-    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+    }).pipe(Effect.provide(Layer.mergeAll(getTestDB(), NO_GITHUB, NO_HOSTED))),
 );
 
 const RUNNER_UPLOAD_PATH = `/tmp/agent-runner/${RUNNER_FILE}`;
@@ -928,6 +1127,7 @@ it.effect.each([
           name: nameOf(standing.name),
           runnerDigests: digests,
           skills: Effect.succeed([SKILL_FILE]),
+          layout: OLD_LAYOUT,
           ready: Effect.succeed("ready"),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.succeed(undefined),
@@ -941,7 +1141,7 @@ it.effect.each([
       writes: calls.writes,
       listed: sandboxes.state.commands.filter((each) => each.ask.args.includes("sha256sum")).length,
     }).toEqual(expected);
-  }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+  }).pipe(Effect.provide(Layer.mergeAll(getTestDB(), NO_GITHUB, NO_HOSTED))),
 );
 
 const CHECKOUT_CONFIG = "/workspace/repository/.git/config";
@@ -1054,6 +1254,7 @@ const checkoutStanding = (cloned: boolean) =>
           userId,
           agentId,
           name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
           ready: Effect.succeed("ready"),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.succeed(undefined),
@@ -1081,7 +1282,12 @@ it.effect(
       });
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -1101,7 +1307,12 @@ it.effect(
       });
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -1138,16 +1349,37 @@ it.effect(
       expect(setUps()).toBe(1);
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
 
 const BOOT_SECRET = "runner-secret-fixture";
 
-const SETUP_SCRIPTS = { install: "echo installed", repository: "echo set up", environment: {} };
+const setupOf = (folder: string, repository: string, script: string) => ({
+  repository,
+  folder,
+  script,
+});
 
-const freshBoot = (bootstrap: CommandRun) =>
+const SETUP_SCRIPTS: SandboxSetup = {
+  install: "echo installed",
+  repositories: [setupOf("/workspace/repository", "Acme/Api", "echo set up")],
+  environment: {},
+};
+
+const BOOTED: CommandRun = {
+  exitCode: 0,
+  stdout: "\nVESPIN_BOOT_MS handover=40 checkout=2100 ready=90\n",
+  stderr: "",
+};
+
+const freshBoot = (bootstrap: CommandRun, setup = SETUP_SCRIPTS) =>
   Effect.gen(function* () {
     const id = randomInt(100_000, 1_000_000_000);
 
@@ -1207,7 +1439,7 @@ const freshBoot = (bootstrap: CommandRun) =>
             harness: "Claude Code",
             beside: Effect.void,
             repositoryToken: Effect.succeed(read),
-            setup: Effect.succeed(SETUP_SCRIPTS),
+            setup: Effect.succeed(setup),
             skills: Effect.succeed([SKILL_FILE]),
           },
           (place) =>
@@ -1216,6 +1448,7 @@ const freshBoot = (bootstrap: CommandRun) =>
               userId,
               agentId,
               name: place.name,
+              layout: OLD_LAYOUT,
               ready: Effect.succeed("ready"),
               mark: { firstSequence: 0 },
               firstLines: () => Effect.succeed(undefined),
@@ -1242,15 +1475,11 @@ it.effect(
   "a new repository box boots in one write and one command, then starts its setup and its runner with the runner's secrets in no file and no other command",
   () =>
     Effect.gen(function* () {
-      const { opened, sandboxes, calls, logged } = yield* freshBoot({
-        exitCode: 0,
-        stdout: "\nVESPIN_BOOT_MS handover=40 checkout=2100 ready=90\n",
-        stderr: "",
-      });
+      const { opened, sandboxes, calls, logged } = yield* freshBoot(BOOTED);
 
       const { commands, files } = sandboxes.state;
       const paths = files.map((each) => each.file.path);
-      const runner = commands.find((each) => each.ask.command === "node");
+      const runner = commands.find((each) => commandOf(each) === "node");
 
       const elsewhere = JSON.stringify([
         commands.filter((each) => each !== runner).map((each) => each.ask),
@@ -1263,7 +1492,7 @@ it.effect(
         ran: commands.filter((each) => !each.detached).length,
         started: commands
           .filter((each) => each.detached)
-          .map((each) => each.ask.command)
+          .map(commandOf)
           .toSorted(),
         standing: sandboxes.state.sandboxes.size,
       }).toEqual({ writes: 1, ran: 1, started: ["bash", "node"], standing: 1 });
@@ -1273,10 +1502,22 @@ it.effect(
           RUNNER_UPLOAD_PATH,
           SKILL_FILE.path,
           "/tmp/vespin-setup/install.sh",
-          "/tmp/vespin-setup/setup.sh",
+          "/tmp/vespin-setup/setup-0.sh",
         ]),
       );
+      expect(
+        files.some(({ file }) => {
+          const boot = new TextDecoder().decode(file.contents);
+
+          return boot.includes("own=--global") && boot.includes(GITHUB_FIXTURE_BOT.login);
+        }),
+      ).toBe(true);
       expect(runner?.ask.env?.SECRET).toBe(BOOT_SECRET);
+      expect(
+        commands
+          .filter(({ ask }) => /Authorization|SECRET/u.test(JSON.stringify(ask.env)))
+          .map(({ ask }) => readiesCredentialFolder(ask)),
+      ).toEqual([true, true, true]);
       expect(elsewhere).not.toContain(BOOT_SECRET);
       expect(logged).toEqual(
         expect.arrayContaining([
@@ -1285,7 +1526,77 @@ it.effect(
           "launch step ready script: 90 ms, done",
         ]),
       );
-    }).pipe(Effect.provide(getTestDB())),
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
+);
+
+it.effect(
+  "each repository's setup runs in its own folder, one whose copy failed fails at once, and only the failed run again",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "setup-"));
+
+      const { sandboxes } = yield* freshBoot(BOOTED, {
+        repositories: [
+          setupOf("/workspace/repository", "Acme/Api", "pwd; exit 7"),
+          setupOf("/workspace/acme/gone", "Acme/Gone", "pwd"),
+          setupOf("/workspace/acme/web", "Acme/Web", "pwd"),
+        ],
+        environment: {},
+      });
+
+      const here = (text: string) =>
+        text
+          .replaceAll("/workspace", `${root}/workspace`)
+          .replaceAll("/tmp/vespin", `${root}/vespin`);
+
+      for (const { file } of sandboxes.state.files) {
+        if (!file.path.startsWith("/tmp/vespin-setup/")) continue;
+        mkdirSync(dirname(here(file.path)), { recursive: true });
+        writeFileSync(here(file.path), file.contents);
+      }
+
+      for (const folder of ["/workspace/repository", "/workspace/acme/web"]) {
+        mkdirSync(`${here(folder)}/.git`, { recursive: true });
+      }
+
+      const failedMark = here("/workspace/.agent/copy-failed/acme/gone");
+      mkdirSync(dirname(failedMark), { recursive: true });
+      writeFileSync(failedMark, "fatal: not found\n");
+
+      const started = sandboxes.state.commands.find(
+        (each) => each.detached && commandOf(each) === "bash",
+      );
+
+      const setUp = () => {
+        spawnSync(
+          "bash",
+          (started === undefined ? [] : pastCredentialFolder(started.ask).args).map(here),
+          { timeout: 10_000 },
+        );
+
+        const results = readdirSync(root)
+          .filter((name) => name.startsWith("vespin-setup-results-"))
+          .map((name) => join(root, name));
+
+        const exits = results.map((path) => readFileSync(path, "utf8")).join("");
+
+        for (const path of results) rmSync(path);
+
+        return {
+          exits,
+          log: readFileSync(here("/tmp/vespin-setup.log"), "utf8").replaceAll(root, ""),
+        };
+      };
+
+      expect(setUp()).toEqual({
+        exits: "0 7\n1 1\n2 0\n",
+        log: "--- setup script Acme/Api\n/workspace/repository\n--- setup script Acme/Gone\nthe repository was not copied:\nfatal: not found\n--- setup script Acme/Web\n/workspace/acme/web\n--- exit 1\n",
+      });
+      expect(setUp()).toEqual({
+        exits: "0 7\n1 1\n",
+        log: "--- setup script Acme/Api\n/workspace/repository\n--- setup script Acme/Gone\nthe repository was not copied:\nfatal: not found\n--- exit 1\n",
+      });
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
 );
 
 it.effect.each([
@@ -1305,5 +1616,5 @@ it.effect.each([
       expect(Result.isFailure(opened) && opened.failure._tag).toBe(row.failure);
       expect(sandboxes.state.sandboxes.size).toBe(0);
       expect(sandboxes.state.commands.filter((each) => each.detached)).toEqual([]);
-    }).pipe(Effect.provide(getTestDB())),
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
 );

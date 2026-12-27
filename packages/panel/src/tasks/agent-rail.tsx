@@ -1,5 +1,5 @@
-import { QuietWords, TIME_LOOK, Time, TranscriptRail, type TranscriptRailMark } from "@repo/ui";
-import { type Actor, actorName } from "@repo/ui/actor-model";
+import { TIME_LOOK } from "@repo/features/time-look";
+import { QuietWords, TranscriptRail, type TranscriptRailMark } from "@repo/ui";
 import { land } from "@repo/ui/landed";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import {
@@ -13,9 +13,11 @@ import {
   useState,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { type Actor, actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, BotBadge } from "../actor-ref.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { Time } from "../time.js";
 import { useAgentTabBox } from "./agent-tab-frame.js";
 import { drawnMessages, messageElement } from "./message-links.js";
 import type { SentLine } from "./sent-lines.js";

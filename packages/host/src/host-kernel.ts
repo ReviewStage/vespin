@@ -1,9 +1,8 @@
 import { LINK_ORIGIN } from "@repo/features/link-home";
-import { NODE_CAPABILITY_STATUS, NodeRegistry } from "@repo/gateway";
-import { Effect } from "effect";
 import type { EmitGatewayEvent } from "./gateway-payloads.js";
-import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import type { RunMode } from "./run-mode.js";
+
+export type OpenExternal = (url: string, landing?: string, press?: string) => Promise<void>;
 
 export interface HostKernel {
   readonly runMode: RunMode;
@@ -13,9 +12,8 @@ export interface HostKernel {
   readonly report: (message: string) => void;
   readonly accountBaseUrl: string;
   readonly hostedServiceBaseUrl: string;
-  readonly nodes: NodeRegistry;
   readonly emit: EmitGatewayEvent;
-  openExternalThroughNode: (url: string) => Promise<void>;
+  readonly openExternal: OpenExternal;
 }
 
 export const ACCOUNT_BASE_URL_VARIABLE = "APP_ACCOUNT_BASE_URL";
@@ -36,37 +34,6 @@ function hostedServiceBaseUrlFor(accountBaseUrl: string): string {
   return accountBaseUrl.replace(/\/api\/auth\/?$/, "");
 }
 
-export interface HostKernelParts {
-  readonly stateRoot: string;
-  readonly runMode: RunMode;
-  readonly accountBaseUrl: string;
-  readonly now: () => number;
-  readonly createId: () => string;
-  readonly report: (message: string) => void;
-  readonly emit: EmitGatewayEvent;
-}
-
-export function hostKernelOver(parts: HostKernelParts): HostKernel {
-  const { stateRoot, runMode, accountBaseUrl, now, createId, report, emit } = parts;
-  const nodes = new NodeRegistry();
-
-  return {
-    runMode,
-    stateRoot,
-    now,
-    createId,
-    report,
-    accountBaseUrl,
-    hostedServiceBaseUrl: hostedServiceBaseUrlFor(accountBaseUrl),
-    nodes,
-    emit,
-    openExternalThroughNode: async (url) => {
-      const result = await Effect.runPromise(
-        nodes.invoke(HOST_NODE_CAPABILITY.OPEN_EXTERNAL, { url }),
-      );
-
-      if (result.status === NODE_CAPABILITY_STATUS.OK) return;
-      throw new Error(result.reason);
-    },
-  };
+export function hostKernelOver(parts: Omit<HostKernel, "hostedServiceBaseUrl">): HostKernel {
+  return { ...parts, hostedServiceBaseUrl: hostedServiceBaseUrlFor(parts.accountBaseUrl) };
 }

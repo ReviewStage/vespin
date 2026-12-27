@@ -10,6 +10,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
+import { sandboxRegistryOver } from "@repo/sandbox/testing";
 import { Clock, Context, Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -52,7 +53,6 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
     Effect.gen(function* () {
       const sandbox = fakeSandboxApi({
         status: SANDBOX_STATUS.STOPPED,
-        sessionId: REFUSED_SESSION,
         resumeRefusal: failure,
         resumeRefusals: 1,
       });
@@ -60,13 +60,15 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
       yield* recordedFakeSandbox(yield* openAccount, REFUSED_SESSION);
 
       const browser = agentBrowserOver(
-        sandbox.api,
         fakeCdpDialer(yield* fakeCdpPeer()),
         FAKE_IMAGE,
         Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
       );
 
-      const ensuring = yield* Effect.forkChild(Effect.flip(browser.ensure(REFUSED_SESSION)));
+      const ensuring = yield* Effect.forkChild(
+        Effect.flip(Effect.scoped(browser.connect(REFUSED_SESSION))),
+      );
+
       yield* TestClock.adjust(Duration.minutes(2));
       const unreached = yield* Fiber.join(ensuring);
 
@@ -75,7 +77,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
   );
   it.effect("never starts in a running sandbox whose put-away's snapshot is marked", () =>
     Effect.gen(function* () {
-      const sandbox = fakeSandboxApi({ status: "running", sessionId: MARKED_SESSION });
+      const sandbox = fakeSandboxApi({ status: "running" });
       yield* recordedFakeSandbox(yield* openAccount, MARKED_SESSION);
 
       yield* markSessionSnapshotTaking(
@@ -85,13 +87,14 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
       );
 
       const browser = agentBrowserOver(
-        sandbox.api,
         fakeCdpDialer(yield* fakeCdpPeer()),
         FAKE_IMAGE,
         Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
       );
 
-      const ensuring = yield* Effect.forkChild(Effect.flip(browser.ensure(MARKED_SESSION)));
+      const ensuring = yield* Effect.forkChild(
+        Effect.flip(Effect.scoped(browser.connect(MARKED_SESSION))),
+      );
 
       while (ensuring.pollUnsafe() === undefined) yield* TestClock.adjust(Duration.seconds(2));
       yield* Fiber.join(ensuring);
@@ -104,11 +107,10 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
 it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it) => {
   it.effect("starts the browser and the port proxy once each", () =>
     Effect.gen(function* () {
-      const sandbox = fakeSandboxApi({ status: "running", sessionId: SESSION });
+      const sandbox = fakeSandboxApi({ status: "running" });
       yield* recordedFakeSandbox(yield* openAccount, SESSION);
 
       const browser = agentBrowserOver(
-        sandbox.api,
         fakeCdpDialer(yield* fakeCdpPeer()),
         FAKE_IMAGE,
         Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
@@ -134,7 +136,6 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it
       Effect.gen(function* () {
         const sandbox = fakeSandboxApi({
           status: SANDBOX_STATUS.STOPPED,
-          sessionId: RETRIED_SESSION,
         });
 
         yield* recordedFakeSandbox(yield* openAccount, RETRIED_SESSION);
@@ -149,10 +150,13 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it
         };
 
         const browser = agentBrowserOver(
-          api,
           fakeCdpDialer(yield* fakeCdpPeer()),
           FAKE_IMAGE,
-          Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
+          Context.add(
+            yield* Effect.context<DatabaseServices>(),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
         );
 
         const connecting = yield* Effect.forkChild(Effect.scoped(browser.connect(RETRIED_SESSION)));

@@ -27,7 +27,7 @@ export function UploadMeter({
   place,
 }: {
   name: string;
-  progress: number | undefined;
+  progress?: number | undefined;
   place: UploadMeterPlace;
 }): React.JSX.Element {
   const fraction = progress === undefined ? undefined : fractionOf(progress);

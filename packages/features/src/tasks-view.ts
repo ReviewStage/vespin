@@ -1,18 +1,11 @@
 import { optionalReadingUnknown, taskFollowerSchema } from "@repo/wire";
+import { githubConnectionSchema } from "@repo/wire/github";
 import { Schema as EffectSchema } from "effect";
 import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
 import { agentAtWork } from "./agent-status.js";
 import { agentAgentAnswerSchema } from "./agent-view.js";
 import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./agent-wire.js";
-import { agentBrowserTabsContract } from "./contract/agent-browser-tabs.js";
-import { descriptionCommentsContract } from "./contract/description-comments.js";
-import { githubContract } from "./contract/github.js";
-import { mediaCommentsContract } from "./contract/media-comments.js";
-import { repositoryPinsContract } from "./contract/repository-pins.js";
-import { taskFilesContract } from "./contract/task-files.js";
-import { taskFollowersContract } from "./contract/task-followers.js";
-import { taskSectionsContract } from "./contract/task-sections.js";
-import { tasksContract } from "./contract/tasks.js";
+import { operationsContract } from "./contract/operations.js";
 import {
   descriptionAttachmentTypeSchema,
   descriptionFileDataUrlSchema,
@@ -30,7 +23,6 @@ import {
   descriptionEditRequestSchema,
 } from "./description-edit.js";
 import { failureFactsSchema } from "./failure-facts.js";
-import { githubConnectionSchema } from "./github-connection-view.js";
 import {
   githubRepositoryFullNameSchema,
   workspaceTokenRepositoriesAnswerSchema,
@@ -87,12 +79,12 @@ import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
 import {
   workspaceInvitationCancelSchema,
   workspaceInvitationSchema,
+  workspaceInviteBatchRequestSchema,
   workspaceInviteRequestSchema,
 } from "./workspace-invitation-wire.js";
 import {
   formerMemberSchema,
   workspaceAppRepositoriesRequestSchema,
-  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -107,7 +99,6 @@ import {
   workspaceSchema,
   workspaceSlugSetRequestSchema,
   workspaceTokenRepositoriesRequestSchema,
-  workspaceTokenRepositoryRequestSchema,
   workspaceTransferSchema,
 } from "./workspace-wire.js";
 
@@ -253,13 +244,6 @@ export const tasksWriteSectionParamsSchema = EffectSchema.Struct({
 
 export type TasksWriteSectionParams = typeof tasksWriteSectionParamsSchema.Type;
 
-export const tasksSetRepositoryParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
-  repository: EffectSchema.NullOr(githubRepositoryFullNameSchema),
-});
-
-export type TasksSetRepositoryParams = typeof tasksSetRepositoryParamsSchema.Type;
-
 function namesAStanding(params: {
   status?: unknown;
   priority?: unknown;
@@ -345,7 +329,6 @@ export type TasksChangeRelationParams = typeof tasksChangeRelationParamsSchema.T
 export const TASK_RENAMES = {
   [HOSTED_API_ERROR.TASK_PARENT_CYCLE]: "parent-cycle",
   [HOSTED_API_ERROR.TASK_PARENT_HELD]: "parent-held",
-  [HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED]: "parent-repository-differs",
   [HOSTED_API_ERROR.TASK_BLOCK_CYCLE]: "block-cycle",
 } as const;
 
@@ -355,16 +338,16 @@ export const TASK_BLOCK_RENAMES = {
 } as const;
 
 const declaredTaskCalls = {
-  tasks: tasksContract,
-  files: taskFilesContract,
-  sections: taskSectionsContract,
-  pins: repositoryPinsContract,
-  repositories: githubContract.repositories,
-  repositoryFile: githubContract.repositoryFile,
-  repositoryTree: githubContract.repositoryTree,
-  repositorySkills: githubContract.repositorySkills,
-  repositoryPullRequest: githubContract.repositoryPullRequest,
-  repositoryIssue: githubContract.repositoryIssue,
+  tasks: operationsContract.tasks,
+  files: operationsContract.taskFiles,
+  sections: operationsContract.taskSections,
+  pins: operationsContract.repositoryPins,
+  repositories: operationsContract.github.repositories,
+  repositoryFile: operationsContract.github.repositoryFile,
+  repositoryTree: operationsContract.github.repositoryTree,
+  repositorySkills: operationsContract.github.repositorySkills,
+  repositoryPullRequest: operationsContract.github.repositoryPullRequest,
+  repositoryIssue: operationsContract.github.repositoryIssue,
 };
 
 const TASK_FAILURE = failureSetOf(declaredTaskCalls, { as: TASK_RENAMES });
@@ -385,11 +368,8 @@ const REPOSITORY_CALL_FAILURES = [
 
 export type RepositoryCallFailure = (typeof REPOSITORY_CALL_FAILURES)[number];
 
-const repositoryCallFailureSchema = EffectSchema.Literals(REPOSITORY_CALL_FAILURES);
-
 export const TASK_PARENT_FAILURE = {
   CYCLE: TASK_RENAMES[HOSTED_API_ERROR.TASK_PARENT_CYCLE],
-  REPOSITORY_DIFFERS: TASK_RENAMES[HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED],
   HELD: TASK_RENAMES[HOSTED_API_ERROR.TASK_PARENT_HELD],
 } as const;
 
@@ -397,7 +377,6 @@ const START_CALL_FAILURES = [
   ...REPOSITORY_CALL_FAILURES,
   TASK_CALL_FAILURE.NOT_FOUND,
   TASK_CALL_FAILURE.LOCAL_AGENT_REFUSED,
-  TASK_PARENT_FAILURE.REPOSITORY_DIFFERS,
   TASK_PARENT_FAILURE.HELD,
 ] as const;
 
@@ -421,13 +400,6 @@ const REPOSITORY_LIST_FAILURES = [TASK_CALL_FAILURE.UNANSWERED] as const;
 
 export type RepositoryListFailure = (typeof REPOSITORY_LIST_FAILURES)[number];
 
-export const tasksSetRepositoryAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ repository: EffectSchema.NullOr(EffectSchema.String) }),
-  EffectSchema.Struct({ failure: repositoryCallFailureSchema }),
-]);
-
-export type TasksSetRepositoryAnswer = typeof tasksSetRepositoryAnswerSchema.Type;
-
 export const tasksMoveAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ workspaceId: EffectSchema.String }),
   EffectSchema.Struct({ failure: EffectSchema.Literals(Object.values(TASK_CALL_FAILURE)) }),
@@ -440,7 +412,7 @@ export const TASK_BLOCK_FAILURE = {
 } as const;
 
 const BLOCK_CALL_FAILURES = Object.values(
-  failureSetOf(tasksContract.block, { as: TASK_BLOCK_RENAMES }),
+  failureSetOf(operationsContract.tasks.block, { as: TASK_BLOCK_RENAMES }),
 );
 
 export type BlockCallFailure = (typeof BLOCK_CALL_FAILURES)[number];
@@ -456,7 +428,7 @@ export const tasksBlockAnswerSchema = EffectSchema.Union([
 export type TasksBlockAnswer = typeof tasksBlockAnswerSchema.Type;
 
 const PARENT_CALL_FAILURES = Object.values(
-  failureSetOf(tasksContract.parent, { as: TASK_RENAMES }),
+  failureSetOf(operationsContract.tasks.parent, { as: TASK_RENAMES }),
 );
 
 export type ParentCallFailure = (typeof PARENT_CALL_FAILURES)[number];
@@ -468,7 +440,7 @@ export const tasksSetParentAnswerSchema = EffectSchema.Union([
 
 export type TasksSetParentAnswer = typeof tasksSetParentAnswerSchema.Type;
 
-export const FOLLOWER_CALL_FAILURE = failureSetOf(taskFollowersContract);
+export const FOLLOWER_CALL_FAILURE = failureSetOf(operationsContract.taskFollowers);
 
 const FOLLOWER_CALL_FAILURES = Object.values(FOLLOWER_CALL_FAILURE);
 
@@ -484,12 +456,12 @@ export const tasksFollowersAnswerSchema = EffectSchema.Union([
 
 export type TasksFollowersAnswer = typeof tasksFollowersAnswerSchema.Type;
 
-export const tasksMachinesAnswerSchema = answerView(taskFollowersContract.machines);
+export const tasksMachinesAnswerSchema = answerView(operationsContract.taskFollowers.machines);
 
 export type TasksMachinesAnswer = typeof tasksMachinesAnswerSchema.Type;
 
 const RELATION_CALL_FAILURES = Object.values(
-  failureSetOf(tasksContract.relation, { as: TASK_BLOCK_RENAMES }),
+  failureSetOf(operationsContract.tasks.relation, { as: TASK_BLOCK_RENAMES }),
 );
 
 export type RelationCallFailure = (typeof RELATION_CALL_FAILURES)[number];
@@ -618,9 +590,12 @@ export const BROWSER_TAB_RENAMES = {
   [HOSTED_API_ERROR.UPSTREAM_ERROR]: "unreachable",
 } as const;
 
-export const BROWSER_TAB_OPEN_FAILURE = failureSetOf(agentBrowserTabsContract.agentOpen, {
-  as: BROWSER_TAB_RENAMES,
-});
+export const BROWSER_TAB_OPEN_FAILURE = failureSetOf(
+  operationsContract.agentBrowserTabs.agentOpen,
+  {
+    as: BROWSER_TAB_RENAMES,
+  },
+);
 
 export type BrowserTabOpenFailure =
   (typeof BROWSER_TAB_OPEN_FAILURE)[keyof typeof BROWSER_TAB_OPEN_FAILURE];
@@ -632,9 +607,12 @@ export const tasksBrowserTabOpenParamsSchema = EffectSchema.Struct({
 
 export type TasksBrowserTabOpenParams = typeof tasksBrowserTabOpenParamsSchema.Type;
 
-export const tasksBrowserTabOpenAnswerSchema = answerView(agentBrowserTabsContract.agentOpen, {
-  as: BROWSER_TAB_RENAMES,
-});
+export const tasksBrowserTabOpenAnswerSchema = answerView(
+  operationsContract.agentBrowserTabs.agentOpen,
+  {
+    as: BROWSER_TAB_RENAMES,
+  },
+);
 
 export type TasksBrowserTabOpenAnswer = typeof tasksBrowserTabOpenAnswerSchema.Type;
 
@@ -687,17 +665,6 @@ export const tasksPersonPageParamsSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NonEmptyString,
   personId: EffectSchema.NonEmptyString,
 });
-
-export const tasksPersonPageAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    counts: EffectSchema.Struct({
-      assigned: EffectSchema.Finite,
-      created: EffectSchema.Finite,
-      agents: EffectSchema.Finite,
-    }),
-  }),
-  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
-]);
 
 export const tasksRevisionsParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
@@ -760,7 +727,7 @@ export const tasksPictureKeepParamsSchema = EffectSchema.Struct({
 
 export const PICTURE_KEEP_FAILURE = {
   TOO_MANY: "too-many",
-  ...failureSetOf(taskFilesContract.keepPicture),
+  ...failureSetOf(operationsContract.taskFiles.keepPicture),
 } as const;
 
 export const tasksPictureKeepAnswerSchema = EffectSchema.Union([
@@ -901,21 +868,11 @@ export const workspacePeopleFollowSchema = EffectSchema.Struct({ workspaceId: wo
 
 export const tasksWorkspaceTokenRepositoriesParamsSchema = workspaceLeaveRequestSchema;
 
-export const tasksWorkspaceTokenRepositorySetParamsSchema = workspaceTokenRepositoryRequestSchema;
-
-export type TasksWorkspaceTokenRepositorySetParams =
-  typeof tasksWorkspaceTokenRepositorySetParamsSchema.Type;
-
 export const tasksWorkspaceTokenRepositoriesSetParamsSchema =
   workspaceTokenRepositoriesRequestSchema;
 
 export type TasksWorkspaceTokenRepositoriesSetParams =
   typeof tasksWorkspaceTokenRepositoriesSetParamsSchema.Type;
-
-export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepositoryRequestSchema;
-
-export type TasksWorkspaceAppRepositorySetParams =
-  typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
 
 export const tasksWorkspaceAppRepositoriesSetParamsSchema = workspaceAppRepositoriesRequestSchema;
 
@@ -938,6 +895,10 @@ export const tasksWorkspaceInviteParamsSchema = workspaceInviteRequestSchema;
 
 export type TasksWorkspaceInviteParams = typeof tasksWorkspaceInviteParamsSchema.Type;
 
+export const tasksWorkspaceInviteBatchParamsSchema = workspaceInviteBatchRequestSchema;
+
+export type TasksWorkspaceInviteBatchParams = typeof tasksWorkspaceInviteBatchParamsSchema.Type;
+
 export const tasksWorkspaceInvitationCancelParamsSchema = workspaceInvitationCancelSchema;
 
 export type TasksWorkspaceInvitationCancelParams =
@@ -950,13 +911,13 @@ const tasksWorkspaceInvitationsAnswerSchema = EffectSchema.Union([
 
 export type TasksWorkspaceInvitationsAnswer = typeof tasksWorkspaceInvitationsAnswerSchema.Type;
 
-export const tasksGitHubPageAnswerSchema = answerView(githubContract.connect);
+export const tasksGitHubPageAnswerSchema = answerView(operationsContract.github.connect);
 
-export type TasksGitHubPageAnswer = typeof tasksGitHubPageAnswerSchema.Type;
+export const GITHUB_DISCONNECT_FAILURE = failureSetOf(operationsContract.github.disconnect);
 
-export const GITHUB_DISCONNECT_FAILURE = failureSetOf(githubContract.disconnect);
-
-export const DESCRIPTION_COMMENT_CALL_FAILURE = failureSetOf(descriptionCommentsContract);
+export const DESCRIPTION_COMMENT_CALL_FAILURE = failureSetOf(
+  operationsContract.descriptionComments,
+);
 
 export const COMMENT_SUBJECT = {
   DESCRIPTION: "description",
@@ -994,13 +955,13 @@ export const tasksCommentMarkReadParamsSchema = EffectSchema.Struct({
 
 export type TasksCommentMarkReadParams = typeof tasksCommentMarkReadParamsSchema.Type;
 
-const tasksCommentMarkAnswerSchema = answerView(mediaCommentsContract.markRead);
+const tasksCommentMarkAnswerSchema = answerView(operationsContract.mediaComments.markRead);
 
 export type TasksCommentMarkAnswer = typeof tasksCommentMarkAnswerSchema.Type;
 
 export const tasksCommentAnswerSchema = EffectSchema.Union([
-  answerView(descriptionCommentsContract.act),
-  answerView(descriptionCommentsContract.start),
+  answerView(operationsContract.descriptionComments.act),
+  answerView(operationsContract.descriptionComments.start),
 ]);
 
 export type TasksCommentAnswer = typeof tasksCommentAnswerSchema.Type;

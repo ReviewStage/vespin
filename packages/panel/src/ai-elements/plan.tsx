@@ -10,6 +10,7 @@ import {
   OneLine,
   useDisclosurePreviewShown,
 } from "@repo/ui";
+import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode } from "react";
 
 export const PLAN_BODY_LAYOUT = {
@@ -71,7 +72,9 @@ export function PlanTitle({ label, previews = false, children }: TaskTitleProps)
       words={label === undefined ? children : `${label} · ${children}`}
     >
       {label === undefined ? null : <span className="text-muted-foreground">{label} · </span>}
-      <span className="font-ui-medium">{children}</span>
+      <span className="font-ui-medium">
+        <ReplayPrivate>{children}</ReplayPrivate>
+      </span>
     </OneLine>
   );
 }
@@ -88,7 +91,7 @@ export function PlanContent({
   return (
     <DisclosureBody inset={DISCLOSURE_BODY.CARD}>
       <div
-        className="plan-card-body text-body data-[layout=stack]:flex data-[layout=stack]:flex-col data-[layout=stack]:gap-block-gap"
+        className={`plan-card-body ${REPLAY_PRIVATE} text-body data-[layout=stack]:flex data-[layout=stack]:flex-col data-[layout=stack]:gap-block-gap`}
         data-layout={layout}
         {...props}
       >

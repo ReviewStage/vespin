@@ -1,12 +1,14 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, noneYetWords, readFailedWords, TERM } from "@repo/features/words";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { isRepositorySubPage, type RepositorySubPage } from "@repo/settings/settings-views";
 import {
   AVATAR_SIZE,
   GlyphSlot,
   OneLine,
   RepositoryPicture,
+  type RepositoryPictures,
   SETTINGS_ROW_INDENT,
   SettingsLinkRow,
   SettingsRow,
@@ -17,14 +19,9 @@ import {
   SettingsSection,
   ShowMoreRow,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useState } from "react";
-import {
-  repositoryListsQuery,
-  repositoryListsRetryMutation,
-  repositoryScope,
-} from "../live-reads.js";
+import { repositoryListsQuery, useLiveRead } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import {
   type CloudRepository,
@@ -54,7 +51,7 @@ function RepositoryRow({
   onOpen,
 }: {
   repository: CloudRepository;
-  pictures: boolean;
+  pictures: RepositoryPictures;
   onOpen: OpenRepository | undefined;
 }): React.JSX.Element {
   const sub = isRepositorySubPage(repository.repository) ? repository.repository : undefined;
@@ -72,9 +69,9 @@ function RepositoryRow({
       </SettingsRowMark>
     ),
     label: (
-      <ReplayMask>
+      <ReplayPrivate>
         <OneLine>{repository.name}</OneLine>
-      </ReplayMask>
+      </ReplayPrivate>
     ),
     indent: SETTINGS_ROW_INDENT.MARK,
   };
@@ -90,7 +87,7 @@ function OwnerRows({
   onOpen,
 }: {
   owner: CloudRepositoryOwner;
-  pictures: boolean;
+  pictures: RepositoryPictures;
   onOpen: OpenRepository | undefined;
 }): React.JSX.Element {
   const [all, setAll] = useState(false);
@@ -127,7 +124,7 @@ function OwnerRows({
           actions={[]}
           row={{
             leading: <AccountMark login={owner.login} />,
-            label: <ReplayMask>{owner.login}</ReplayMask>,
+            label: <ReplayPrivate>{owner.login}</ReplayPrivate>,
             end: chevron,
           }}
         />
@@ -147,16 +144,16 @@ export function CloudRepositoriesSection({
   read: ReactNode;
   onOpen: OpenRepository | undefined;
 }): React.JSX.Element {
-  const list = useQuery(repositoryListsQuery(workspaceId));
-  const retry = useMutation(repositoryListsRetryMutation());
+  const { held, retry } = useLiveRead(repositoryListsQuery(workspaceId));
+  const list = heldValue(held);
   const pictures = useRepositoryPictures();
-  const failed = list.data === undefined && list.isError;
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
-  const listed = list.data?.repositories.map((each) => each.fullName) ?? NO_REPOSITORIES;
+  const listed = list?.repositories.map((each) => each.fullName) ?? NO_REPOSITORIES;
 
   const owners = cloudRepositoryOwners(listed, setup);
-  const listing = list.data === undefined && !failed;
-  const none = read === undefined && list.data !== undefined && owners.length === 0;
+  const listing = list === undefined && !failed;
+  const none = read === undefined && list !== undefined && owners.length === 0;
 
   return (
     <SettingsSection
@@ -183,8 +180,8 @@ export function CloudRepositoriesSection({
               <ReadFailed
                 line={NOT_LISTED}
                 surface={FAILURE_SURFACE.WORKSPACE_REPOSITORIES_READ}
-                error={list.error}
-                onRetry={() => retry.mutate(repositoryScope(workspaceId))}
+                error={held}
+                onRetry={retry}
               />
             ) : null}
           </>

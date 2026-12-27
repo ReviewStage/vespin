@@ -18,7 +18,7 @@ import type { PortProxyRefused } from "../agents/sandbox-port-proxy.js";
 import type { SandboxOpen } from "../agents/terminal/agent-sandbox.js";
 import { EXCESS_KEYS } from "../core.js";
 import { jsonOf } from "../http/http-effect.js";
-import type { RelaySocket } from "../terminal/relay.js";
+import type { RelaySocket } from "../http/relay-socket.js";
 import { TUNNEL_BRIDGE_WORD, type TunnelBridge } from "./bridge.js";
 import { MIRROR_BRIDGE_STEP, type MirrorBridgeStep } from "./mirror-bridge.js";
 
@@ -55,10 +55,6 @@ const PIPE_END = {
 } as const;
 
 type PipeEnd = (typeof PIPE_END)[keyof typeof PIPE_END];
-
-const CLOSE_OF_END = {
-  [PIPE_END.BRIDGE_LEFT]: TUNNEL_CLOSE.UNAVAILABLE,
-} as const satisfies Record<Exclude<PipeEnd, typeof PIPE_END.DEVICE_LEFT>, number>;
 
 const CLOSE_WHY = {
   REACH_FAILED: "reach-failed",
@@ -242,7 +238,7 @@ export function relayTunnel(
 
     const step = yield* Ref.get(failedStep);
     yield* close(
-      CLOSE_OF_END[end],
+      TUNNEL_CLOSE.UNAVAILABLE,
       step === undefined ? CLOSE_WHY.BRIDGE_LEFT : CLOSE_WHY.BRIDGE_FAILED,
       step,
     );

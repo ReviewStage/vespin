@@ -1,37 +1,10 @@
 // @vitest-environment jsdom
 
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { mount } from "../../testing/mount.js";
 import { OutsideLink } from "../text-link/outside-link.js";
 import { TextPopover } from "./text-popover.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-const roots: Root[] = [];
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
-
-afterEach(() => {
-  act(() => {
-    for (const root of roots.splice(0)) root.unmount();
-  });
-  document.body.replaceChildren();
-});
-
-function mount(element: React.JSX.Element): HTMLDivElement {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return host;
-}
 
 test("clicking opens the popover and keeps links inside it clickable", () => {
   const opened: string[] = [];

@@ -3,6 +3,7 @@ import { HOSTED_API_ERROR, type HostedApiError } from "@repo/features";
 import { BOOT_HOLD, BOOT_PHASE, type BootPhase, bootHold } from "@repo/features/agent-boot";
 import { AGENT_QUEUE_BOUNDS, QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
+import { AWAITING_LINE_METADATA, literalsOrNullReadingUnknown } from "@repo/wire";
 import { and, asc, count, eq, exists, isNotNull, isNull, lte, max, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -13,8 +14,8 @@ import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
 import type { HandedFile } from "./attached-file-parts.js";
 import { StoredAttachmentSchema } from "./attachment-body.js";
+import { LineSenderSchema } from "./line-sender.js";
 import { agentReachableBy } from "./workspace-store.js";
-import type { AwaitingLineMetadata, LineSender } from "./writer.js";
 
 type AgentQueueEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -33,9 +34,31 @@ const QueuedFileSchema = Schema.Struct({
   stored: Schema.optionalKey(StoredAttachmentSchema),
 });
 
+type QueuedFile = typeof QueuedFileSchema.Type;
+
+const QueuedLineSchema = Schema.Struct({
+  sender: LineSenderSchema,
+  metadata: Schema.optional(AWAITING_LINE_METADATA),
+  serverWords: Schema.optional(Schema.String),
+  mentionWords: Schema.optional(Schema.String),
+  adopts: Schema.optional(Schema.Array(Schema.String)),
+  waitsOutLimit: Schema.optional(Schema.Literal(true)),
+  failsAtOpenLimit: Schema.optional(Schema.Literal(true)),
+  chat: Schema.optional(
+    Schema.Struct({
+      id: Schema.String,
+      threadRoot: Schema.NullOr(Schema.String),
+      text: Schema.optional(Schema.String),
+      inboxMessageId: Schema.optional(Schema.String),
+    }),
+  ),
+});
+
+export type QueuedLine = typeof QueuedLineSchema.Type;
+
 const QUEUED_ROW_DECODERS = {
-  attachments: Schema.NullOr(Schema.Array(Schema.Unknown)),
-  line: Schema.NullOr(Schema.Unknown),
+  attachments: Schema.NullOr(Schema.Array(QueuedFileSchema)),
+  line: Schema.NullOr(QueuedLineSchema),
 };
 
 const ROW_COLUMNS = {
@@ -48,24 +71,6 @@ const ROW_COLUMNS = {
   sendKey: queuedMessage.sendKey,
   line: queuedMessage.line,
 };
-
-type QueuedFile = typeof QueuedFileSchema.Type;
-
-export interface QueuedLine {
-  readonly sender: LineSender;
-  readonly metadata?: AwaitingLineMetadata | undefined;
-  readonly serverWords?: string | undefined;
-  readonly mentionWords?: string | undefined;
-  readonly adopts?: readonly string[] | undefined;
-  readonly chat?:
-    | {
-        readonly id: string;
-        readonly threadRoot: string | null;
-        readonly text?: string | undefined;
-        readonly inboxMessageId?: string | undefined;
-      }
-    | undefined;
-}
 
 export interface QueuedMessageRow {
   readonly id: string;
@@ -100,16 +105,12 @@ export type QueueOutcome = (typeof QUEUE_OUTCOME)[keyof typeof QUEUE_OUTCOME];
 const PAUSES: readonly QueuePause[] = Object.values(QUEUE_PAUSE);
 
 function messageOf(row: RowOf<typeof findMessages>): QueuedMessageRow {
-  // SAFETY: the column is written only by `filesColumn`, from a queue change's files, which their schema read.
-  const attachments = (row.attachments ?? []) as readonly QueuedFile[];
-
   return {
     ...row,
-    attachments,
+    attachments: row.attachments ?? [],
     claimedAt: row.claimedAt ?? undefined,
     sendKey: row.sendKey ?? undefined,
-    // SAFETY: the column is written only by `queueWhileBooting` and a queued message spoken on a call, from their own lines.
-    line: (row.line ?? undefined) as QueuedLine | undefined,
+    line: row.line ?? undefined,
   };
 }
 
@@ -150,7 +151,7 @@ const findQueueRow = SqlSchema.findAll({
   Result: Schema.Struct({
     revision: Schema.Number,
     pausedBecause: Schema.NullOr(Schema.Literals(PAUSES)),
-    pausedRefusal: Schema.NullOr(Schema.String),
+    pausedRefusal: literalsOrNullReadingUnknown(Object.values(HOSTED_API_ERROR)),
   }),
   execute: ({ agentId }) =>
     Database.use((db) =>
@@ -386,7 +387,7 @@ const deleteMessage = findRows({
 
 const findFileHolder = SqlSchema.findAll({
   Request: Schema.Struct({ agentId: Schema.String, fileId: Schema.String }),
-  Result: Schema.Struct({ attachments: Schema.NullOr(Schema.Array(Schema.Unknown)) }),
+  Result: Schema.Struct({ attachments: QUEUED_ROW_DECODERS.attachments }),
   execute: ({ agentId, fileId }) =>
     Database.use((db) =>
       db
@@ -494,8 +495,7 @@ export function agentQueueNow(agentId: string): AgentQueueEffect<AgentQueueRead>
           ? undefined
           : {
               because: row.pausedBecause,
-              // SAFETY: the column is written only from a hosted refusal's word for itself.
-              refusal: (row.pausedRefusal ?? undefined) as HostedApiError | undefined,
+              refusal: row.pausedRefusal ?? undefined,
             },
       revision: row?.revision ?? 0,
     };
@@ -528,9 +528,7 @@ export function readQueuedFile(
   fileId: string,
 ): AgentQueueEffect<Option.Option<AgentAttachment>> {
   return Effect.map(findFileHolder({ agentId, fileId }), ([holder]) => {
-    // SAFETY: the column is written only by `filesColumn`, from a queue change's files, which their schema read.
-    const files = (holder?.attachments ?? []) as readonly QueuedFile[];
-    const file = files.find((each) => each.id === fileId);
+    const file = holder?.attachments?.find((each) => each.id === fileId);
 
     return file === undefined
       ? Option.none()
@@ -642,16 +640,18 @@ export function readQueuedSendKeyHolder(
   return findSendKeyHolder({ agentId, sendKey });
 }
 
+interface QueuedSend {
+  readonly id: string;
+  readonly sendKey: string;
+  readonly text: string;
+  readonly attachments?: readonly HandedFile[] | undefined;
+  readonly line: QueuedLine;
+}
+
 export function queueWhileBooting(
   agentId: string,
   userId: string,
-  message: {
-    readonly id: string;
-    readonly sendKey: string;
-    readonly text: string;
-    readonly attachments?: readonly HandedFile[] | undefined;
-    readonly line: QueuedLine;
-  },
+  message: QueuedSend,
 ): AgentQueueEffect<Option.Option<QueueOutcome>> {
   let inserted = false;
 
@@ -678,13 +678,7 @@ export function queueWhileBooting(
 export function queueSentLine(
   agentId: string,
   userId: string,
-  message: {
-    readonly id: string;
-    readonly sendKey: string;
-    readonly text: string;
-    readonly attachments?: readonly HandedFile[] | undefined;
-    readonly line: QueuedLine;
-  },
+  message: QueuedSend,
 ): AgentQueueEffect<QueueOutcome> {
   let inserted = false;
 

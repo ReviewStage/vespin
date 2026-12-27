@@ -9,6 +9,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { descriptionCommentVersion } from "../schemas/description-comment-version.js";
 import { type AttachmentBody, attachmentBodyFields, attachmentBodyOf } from "./attachment-body.js";
@@ -26,10 +27,10 @@ import {
   type DescriptionCommentOutcome,
   type EntryPlace,
   type HeldHome,
-  inTransaction,
   movedOn,
   type StoredDescriptionCommentAction,
 } from "./comment-thread-writes.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import { findPicture, lockPicture, pictureReached, readCommentPicture } from "./media-comments.js";
 import { findPage, pageReached } from "./page-comments.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -78,7 +79,7 @@ const findCommentFileThread = SqlSchema.findOneOption({
 });
 
 function homeReached(
-  userId: string,
+  db: MemberDatabase,
   held: HeldHome & { readonly workspaceId: string },
   reach: Reach,
 ): TaskStoreEffect<Option.Option<ThreadHome>> {
@@ -86,7 +87,7 @@ function homeReached(
     const { taskId, attachmentId, pageId } = held;
 
     if (taskId !== null) {
-      const onTask = yield* taskReached(userId, taskId, reach);
+      const onTask = yield* taskReached(db, taskId, reach);
 
       if (Option.isSome(onTask)) return Option.some({ taskId });
     }
@@ -94,8 +95,8 @@ function homeReached(
     if (attachmentId !== null) {
       const picture =
         reach === REACH.WRITE
-          ? yield* lockPicture({ userId, attachmentId })
-          : yield* findPicture({ userId, attachmentId });
+          ? yield* lockPicture({ db, attachmentId })
+          : yield* findPicture({ db, attachmentId });
 
       return Option.map(pictureReached(picture, undefined), () => ({ attachmentId }));
     }
@@ -104,7 +105,7 @@ function homeReached(
 
     return Option.map(
       Option.filter(
-        yield* pageReached(userId, pageId, reach, held.workspaceId),
+        yield* pageReached(db, pageId, reach, held.workspaceId),
         (reached) => "pageId" in reached.home,
       ),
       (reached) => reached.home,
@@ -113,17 +114,18 @@ function homeReached(
 }
 
 function threadReached(
-  userId: string,
+  db: MemberDatabase,
   threadId: string,
   reach: Reach,
   workspaceId: string | undefined,
 ): TaskStoreEffect<Option.Option<EntryPlace>> {
   return Effect.gen(function* () {
+    if (!isUuid(threadId)) return Option.none();
     const found = yield* findThreadHome({ threadId });
 
     if (Option.isNone(found)) return Option.none();
     const { taskId } = found.value;
-    const reached = yield* homeReached(userId, found.value, reach);
+    const reached = yield* homeReached(db, found.value, reach);
 
     return Option.flatMap(reached, (home) =>
       workspaceId === undefined || found.value.workspaceId === workspaceId
@@ -139,11 +141,10 @@ export function actOnCommentThread(
   request: StoredDescriptionCommentAction,
   workspaceId?: string,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
-      const place = isUuid(threadId)
-        ? yield* threadReached(writer.userId, threadId, REACH.WRITE, workspaceId)
-        : Option.none();
+      const db = yield* memberDb(writer.userId);
+      const place = yield* threadReached(db, threadId, REACH.WRITE, workspaceId);
 
       if (Option.isNone(place)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_THREAD } as const;
 
@@ -153,24 +154,22 @@ export function actOnCommentThread(
 }
 
 export function readCommentThread(
-  userId: string,
+  db: MemberDatabase,
   threadId: string,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<DescriptionCommentThread>> {
   return Effect.gen(function* () {
-    const place = isUuid(threadId)
-      ? yield* threadReached(userId, threadId, REACH.READ, workspaceId)
-      : Option.none();
+    const place = yield* threadReached(db, threadId, REACH.READ, workspaceId);
 
     if (Option.isNone(place)) return Option.none();
-    const [thread] = yield* threadsOf(place.value.home, { ids: [threadId], readerId: userId });
+    const [thread] = yield* threadsOf(place.value.home, { ids: [threadId], readerId: db.userId });
 
     return Option.fromNullishOr(thread);
   });
 }
 
 export function readCommentThreadFile(
-  userId: string,
+  db: MemberDatabase,
   fileId: string,
   workspaceId?: string,
 ): TaskStoreEffect<
@@ -184,7 +183,7 @@ export function readCommentThreadFile(
 
     if (Option.isNone(file)) return Option.none();
     const { threadId, contentType, ...row } = file.value;
-    const place = yield* threadReached(userId, threadId, REACH.READ, workspaceId);
+    const place = yield* threadReached(db, threadId, REACH.READ, workspaceId);
 
     return Option.map(place, () => ({ contentType, body: attachmentBodyOf(row) }));
   });
@@ -194,7 +193,7 @@ export function withdrawCommentThreadAsk(
   threadId: string,
   clientKey: string,
 ): TaskStoreEffect<void> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const withdrawn = yield* Database.use((db) =>
         db
@@ -221,14 +220,12 @@ export interface CommentThreadHome {
 }
 
 export function readCommentThreadHome(
-  userId: string,
+  db: MemberDatabase,
   threadId: string,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<CommentThreadHome>> {
   return Effect.gen(function* () {
-    const place = isUuid(threadId)
-      ? yield* threadReached(userId, threadId, REACH.READ, workspaceId)
-      : Option.none();
+    const place = yield* threadReached(db, threadId, REACH.READ, workspaceId);
 
     return Option.map(place, ({ taskId, workspaceId: homedIn }) => ({
       taskId,
@@ -243,22 +240,20 @@ export interface CommentThreadHolder {
 }
 
 export function readCommentThreadHolder(
-  userId: string,
+  db: MemberDatabase,
   threadId: string,
 ): TaskStoreEffect<Option.Option<CommentThreadHolder>> {
   return Effect.gen(function* () {
-    const place = isUuid(threadId)
-      ? yield* threadReached(userId, threadId, REACH.READ, undefined)
-      : Option.none();
+    const place = yield* threadReached(db, threadId, REACH.READ, undefined);
 
     if (Option.isNone(place)) return Option.none();
     const { home, taskId } = place.value;
 
     if (taskId !== null) return Option.some({ taskId, agentId: null });
 
-    if ("attachmentId" in home) return yield* readCommentPicture(userId, home.attachmentId);
+    if ("attachmentId" in home) return yield* readCommentPicture(db, home.attachmentId);
 
-    return "pageId" in home ? yield* findPage({ userId, pageId: home.pageId }) : Option.none();
+    return "pageId" in home ? yield* findPage({ db, pageId: home.pageId }) : Option.none();
   });
 }
 
@@ -300,13 +295,13 @@ const findCommentVersions = SqlSchema.findAll({
 });
 
 export function readCommentVersions(
-  userId: string,
+  db: MemberDatabase,
   threadId: string,
   entryId: string,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<readonly CommentVersion[]>> {
   return Effect.gen(function* () {
-    const home = yield* readCommentThreadHome(userId, threadId, workspaceId);
+    const home = yield* readCommentThreadHome(db, threadId, workspaceId);
 
     if (Option.isNone(home) || !isUuid(entryId)) return Option.map(home, () => []);
     const versions = yield* findCommentVersions({ threadId, entryId });
@@ -316,19 +311,19 @@ export function readCommentVersions(
 }
 
 export function markCommentThread(
-  userId: string,
+  db: MemberDatabase,
   threadId: string,
   mark: ReadMark,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<CommentThreadReadMark>> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
-      const home = yield* readCommentThreadHome(userId, threadId, workspaceId);
+      const home = yield* readCommentThreadHome(db, threadId, workspaceId);
 
       if (Option.isNone(home)) return Option.none();
       const now = yield* DateTime.nowAsDate;
 
-      return Option.some(yield* commentThreadMarked(userId, threadId, mark, now));
+      return Option.some(yield* commentThreadMarked(db.userId, threadId, mark, now));
     }),
   );
 }

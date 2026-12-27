@@ -4,7 +4,6 @@ import { AGENT_STATUS, type AgentTranscriptMessage } from "@repo/features/agent-
 import type { AppTranscript } from "@repo/host/app-state";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { MESSAGE_ROLE, type WireRecord, type WireValue } from "@repo/wire";
-import { Predicate } from "effect";
 import { rendererPause } from "../renderer-runtime.js";
 import { fixtureMoved } from "./fixture-moves.js";
 
@@ -57,10 +56,6 @@ function pullRequestMention(turn: number): string {
 
 function toolPart(tool: string, callId: string, input: WireRecord, output: WireValue): WireRecord {
   return { type: `tool-${tool}`, toolCallId: callId, state: "output-available", input, output };
-}
-
-function runningPart(tool: string, callId: string, input: WireRecord): WireRecord {
-  return { type: `tool-${tool}`, toolCallId: callId, state: "input-available", input };
 }
 
 function turnWords(turn: number): string {
@@ -283,19 +278,14 @@ function newestJournal(steps: number): AgentTranscriptMessage {
 
   for (let at = 0; at < steps; at += 1) {
     const done = call(turn, at);
+    const { output: _output, ...asked } = done;
     parts.push(
       { type: "step-start" },
-      at === steps - 1 && isRecord(done.input)
-        ? runningPart(String(done.type).slice("tool-".length), String(done.toolCallId), done.input)
-        : done,
+      at === steps - 1 ? { ...asked, state: "input-available" } : done,
     );
   }
 
   return turnJournal(turn, parts, true);
-}
-
-function isRecord(value: WireValue | undefined): value is WireRecord {
-  return Predicate.isObject(value);
 }
 
 let step = 1;

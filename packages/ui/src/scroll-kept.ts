@@ -8,7 +8,6 @@ export const KEPT_SCROLL = {
   DESCRIPTION: "description",
   DETAIL_BODY: "detail-page-body",
   DETAIL_MAIN: "detail-page-main",
-  DETAIL_SIDE: "detail-page-side",
   INBOX_FEED: "inbox-feed",
   SETTINGS: "settings-page",
   VERSION_DOCUMENT: "version-document",

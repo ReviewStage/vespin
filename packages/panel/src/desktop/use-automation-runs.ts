@@ -1,7 +1,5 @@
 import {
   AUTOMATION_CALL_FAILURE,
-  AUTOMATION_FOLLOW,
-  type AutomationFollow,
   type AutomationRunsDailyView,
   type AutomationRunView,
 } from "@repo/features/automation-view";
@@ -12,20 +10,16 @@ import type {
 } from "@repo/features/automation-wire";
 import type { DayRange } from "@repo/features/day-range";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  queryOptions,
-  type UseQueryResult,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import {
   automationRunsQuery,
-  automationsRetryMutation,
   automationWorkspaceRunsQuery,
+  type LiveReadHeld,
+  useLiveRead,
 } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 
@@ -139,14 +133,9 @@ export function useAutomationRunsDaily(
   return { read, retry };
 }
 
-function useRunsRead<Run>(
-  kind: AutomationFollow["kind"],
-  id: string | undefined,
-  held: UseQueryResult<readonly Run[]>,
-) {
-  const { mutateAsync: retry } = useMutation(automationsRetryMutation());
-  const rows = held.data;
-  const failed = held.isError;
+function useRunsRead<Run>(id: string | undefined, { held, retry }: LiveReadHeld<readonly Run[]>) {
+  const rows = heldValue(held);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   const read = useMemo((): { readonly runs: readonly Run[] } | typeof RUNS_FAILED | undefined => {
     if (id === undefined) return undefined;
@@ -156,18 +145,7 @@ function useRunsRead<Run>(
     return failed ? RUNS_FAILED : undefined;
   }, [id, rows, failed]);
 
-  const reload = useCallback(
-    (): Promise<void> =>
-      id === undefined
-        ? Promise.resolve()
-        : retry({ kind, id }).then(
-            () => undefined,
-            () => undefined,
-          ),
-    [retry, kind, id],
-  );
-
-  return { read, reload };
+  return { read, reload: retry };
 }
 
 export interface RunNowOptions {
@@ -178,11 +156,7 @@ export interface RunNowOptions {
 export function useAutomationRuns(automationId: string | undefined, workspaceId?: string) {
   const { mutateAsync: runAutomation } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
 
-  const held = useRunsRead(
-    AUTOMATION_FOLLOW.RUNS,
-    automationId,
-    useQuery(automationRunsQuery(automationId)),
-  );
+  const held = useRunsRead(automationId, useLiveRead(automationRunsQuery(automationId)));
 
   const heldRead = held.read;
 
@@ -265,11 +239,7 @@ export type WorkspaceRunsRead =
   | undefined;
 
 export function useWorkspaceRuns(workspaceId: string | undefined) {
-  return useRunsRead(
-    AUTOMATION_FOLLOW.WORKSPACE_RUNS,
-    workspaceId,
-    useQuery(automationWorkspaceRunsQuery(workspaceId)),
-  );
+  return useRunsRead(workspaceId, useLiveRead(automationWorkspaceRunsQuery(workspaceId)));
 }
 
 export interface OlderWorkspaceRuns {

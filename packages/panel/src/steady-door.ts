@@ -1,6 +1,6 @@
 import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useInsertionEffect, useRef, useState } from "react";
 
 export function useSteadyDoor<Args extends readonly unknown[], Answer>(
   door: (...args: Args) => Answer,
@@ -13,7 +13,9 @@ export function useSteadyDoor<Args extends readonly unknown[], Answer>(
 ): ((...args: Args) => Answer) | undefined {
   const latest = useRef(door);
 
-  if (door !== undefined) latest.current = door;
+  useInsertionEffect(() => {
+    if (door !== undefined) latest.current = door;
+  });
 
   const steady = useCallback((...args: Args): Answer => {
     const newest = latest.current;
@@ -24,6 +26,15 @@ export function useSteadyDoor<Args extends readonly unknown[], Answer>(
   }, []);
 
   return door === undefined ? undefined : steady;
+}
+
+export function useSteadyDrawRead<Args extends readonly unknown[], Answer>(
+  read: (...args: Args) => Answer,
+): (...args: Args) => Answer {
+  const latest = useRef(read);
+  latest.current = read;
+
+  return useCallback((...args: Args): Answer => latest.current(...args), []);
 }
 
 interface KeptPlace {

@@ -2,8 +2,8 @@ import type { AgentPage } from "@repo/features/agent-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { readFailed } from "@repo/features/read-failed";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { shownAgentQuery, shownAgentRetryMutation, useHeld } from "../live-reads.js";
+import { useQuery } from "@tanstack/react-query";
+import { shownAgentQuery, useLiveRead } from "../live-reads.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 
 export interface ManagerSettingsPage {
@@ -17,37 +17,25 @@ export interface ManagerSettingsPage {
 
 export function useManagerSettingsPage(agentId: string, reading: boolean): ManagerSettingsPage {
   const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading });
-  const held = useHeld(shownAgentQuery(reading ? agentId : undefined));
-  const { mutate: retryHeld } = useMutation(shownAgentRetryMutation());
+
+  const { held, retry: retryHeld } = useLiveRead(shownAgentQuery(reading ? agentId : undefined));
+
   const answer = read.data;
   const answered = answer === undefined || "failure" in answer ? undefined : answer.agent;
   const failed = readFailed(read);
 
-  if (answered === undefined) {
-    const standing = heldValue(held);
-    const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
-
-    return {
-      agent: standing,
-      kept: standing !== undefined,
-      confirmFailed: standing !== undefined && failed,
-      failed: standing === undefined && (heldFailed || failed),
-      cause: heldFailed && standing === undefined ? held.cause : agentPageFailure(read),
-      retry: () => {
-        retryHeld({ agentId });
-        void read.refetch();
-      },
-    };
-  }
+  const standing = answered === undefined ? heldValue(held) : undefined;
+  const agent = answered ?? standing;
+  const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   return {
-    agent: answered,
-    kept: false,
-    confirmFailed: false,
-    failed,
-    cause: agentPageFailure(read),
+    agent,
+    kept: standing !== undefined,
+    confirmFailed: standing !== undefined && failed,
+    failed: standing === undefined && (failed || (agent === undefined && heldFailed)),
+    cause: agent === undefined && heldFailed ? held.cause : agentPageFailure(read),
     retry: () => {
-      retryHeld({ agentId });
+      void retryHeld();
       void read.refetch();
     },
   };

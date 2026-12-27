@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { type RunnerHandshake, type RunnerProtocolRefusal, valueFromJsonText } from "@repo/wire";
 import { type FakeResponder, fakeHttpClientLayer } from "@repo/wire/testing";
+import { CANONICAL_CALLS_KEY, canonicalCallsOf } from "@repo/wire/ui-messages";
 import { Deferred, Exit } from "effect";
 import {
   RUNNER_EVENTS_MAX_BYTES,
@@ -16,6 +18,23 @@ export const ANSWER = {
 } as const;
 
 export type Answer = (typeof ANSWER)[keyof typeof ANSWER];
+
+export function nativeEvents(events: readonly RunnerEvent[]): readonly RunnerEvent[] {
+  return events.map((event) => {
+    const message = { ...event.message };
+    Reflect.deleteProperty(message, CANONICAL_CALLS_KEY);
+
+    return { ...event, message };
+  });
+}
+
+export function canonicalToolsOf(events: readonly RunnerEvent[]): readonly string[] {
+  return events.flatMap(({ message }) =>
+    [...canonicalCallsOf(valueFromJsonText(JSON.stringify(message)) ?? null).values()].map(
+      ({ tool, output }) => (output === undefined ? `${tool} running` : `${tool} answered`),
+    ),
+  );
+}
 
 function mcpAnswer(tools: readonly unknown[], init: RequestInit): Response {
   if (init.method !== "POST") return new Response(null, { status: 405 });
@@ -41,6 +60,7 @@ export function makeFakeService(options: {
   readonly answers?: readonly Answer[] | undefined;
   readonly watchFor?: string | undefined;
   readonly picturesUrl?: string | undefined;
+  readonly protocolRefused?: string | undefined;
   readonly mcp?: { readonly url: string; readonly tools: readonly unknown[] } | undefined;
 }) {
   const answers = options.answers ?? [];
@@ -48,6 +68,7 @@ export function makeFakeService(options: {
   const bearers: (string | null)[] = [];
   const bodies: string[] = [];
   const pictures: Uint8Array[] = [];
+  const handshakes: RunnerHandshake[] = [];
   let posts = 0;
   const seen = Deferred.makeUnsafe<void>();
 
@@ -64,6 +85,22 @@ export function makeFakeService(options: {
 
     assert.equal(url, options.url);
     bearers.push(new Headers(init.headers).get("authorization"));
+
+    const attaching: { handshake?: RunnerHandshake; events: RunnerEvent[] } = JSON.parse(
+      String(init.body),
+    );
+
+    if (attaching.handshake !== undefined && attaching.events.length === 0) {
+      handshakes.push(attaching.handshake);
+
+      return options.protocolRefused === undefined
+        ? new Response(null, { status: 204 })
+        : Response.json(
+            { protocolRefused: options.protocolRefused } satisfies RunnerProtocolRefusal,
+            { status: 426 },
+          );
+    }
+
     const answer = answers[posts] ?? ANSWER.TAKE;
     posts += 1;
 
@@ -102,6 +139,7 @@ export function makeFakeService(options: {
     bearers,
     bodies,
     pictures,
+    handshakes,
     posts: () => posts,
     seen: Deferred.await(seen),
   };

@@ -57,28 +57,7 @@ export function besidePool<Rows>(
   kind: FetchedKind<Rows>,
   tell: (slice: FetchedSlice<Rows>) => void,
 ): Effect.Effect<(slice: FetchedSlice<Rows>) => void, never, Scope.Scope> {
-  return Effect.gen(function* () {
-    let told: FetchedSlice<Rows> | undefined;
-    let standing: () => readonly FetchedChange<Rows>[] = () => [];
-
-    const toldNow = () => {
-      if (told !== undefined) tell(drawnSlice(told, standing()));
-    };
-
-    const writes = yield* pool.stand(kind, {
-      kept: ephemeral(NOT_KEPT.HOLDER),
-      redraw: () => Effect.sync(toldNow),
-      confirmation: () => undefined,
-      beside: { shows: () => true, take: () => undefined },
-    });
-
-    standing = writes.standing;
-
-    return (slice) => {
-      told = slice;
-      toldNow();
-    };
-  });
+  return besidePoolDrawn(pool, kind, tell, drawnSlice);
 }
 
 export interface KeyedChange<Rows> {
@@ -116,15 +95,15 @@ export function keyedFetchedKind<Rows>(): KeyedFetchedKind<Rows> {
   return { key: (row) => row.key, drawn: () => undefined };
 }
 
-function besidePoolDrawn<Slice, Rows>(
+function besidePoolDrawn<Slice, Change>(
   pool: EntityPool,
-  kind: KeyedFetchedKind<Rows>,
+  kind: RowKind<UnheldRow, Change>,
   tell: (slice: Slice) => void,
-  drawn: (slice: Slice, standing: readonly KeyedChange<Rows>[]) => Slice,
+  drawn: (slice: Slice, standing: readonly Change[]) => Slice,
 ): Effect.Effect<(slice: Slice) => void, never, Scope.Scope> {
   return Effect.gen(function* () {
     let told: Slice | undefined;
-    let standing: () => readonly KeyedChange<Rows>[] = () => [];
+    let standing: () => readonly Change[] = () => [];
 
     const toldNow = () => {
       if (told !== undefined) tell(drawn(told, standing()));

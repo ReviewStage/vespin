@@ -1,15 +1,23 @@
 import { shellQuoted } from "@repo/features/shell-quote";
-import type { CommandAsk, CommandRun, SandboxFile } from "@repo/sandbox";
+import {
+  type CommandAsk,
+  type CommandRun,
+  SANDBOX_TEMP,
+  type SandboxFile,
+  sudoCommand,
+} from "@repo/sandbox";
 import { Duration, Effect } from "effect";
-import { AGENT_USER_SUDO, SUDO_PRESERVE_ENV } from "../agent-user-command.js";
+import { AGENT_USER_SUDO } from "../agent-user-command.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_SHELL_BOUNDS } from "../repository-shell.js";
+import { SERVICE_TEMP } from "../sandbox-temp-names.js";
 import { LAUNCH_STEP, type LaunchStep, launchStepLogged, STEP_OUTCOME } from "./launch-steps.js";
 import { HOST_NAMED_HANDOVER_BOUND } from "./sandbox-checkout.js";
 
 export const BOOT_STAGE = {
   HANDOVER: "handover",
   CHECKOUT: "checkout",
+  IDENTITY: "identity",
   CREDENTIAL: "credential",
   READY: "ready",
 } as const;
@@ -19,6 +27,7 @@ type BootStage = (typeof BOOT_STAGE)[keyof typeof BOOT_STAGE];
 const LAUNCH_STEP_OF = {
   [BOOT_STAGE.HANDOVER]: LAUNCH_STEP.WORKSPACE_HANDOVER,
   [BOOT_STAGE.CHECKOUT]: LAUNCH_STEP.CHECKOUT,
+  [BOOT_STAGE.IDENTITY]: LAUNCH_STEP.GIT_IDENTITY,
   [BOOT_STAGE.CREDENTIAL]: LAUNCH_STEP.GITHUB_TOKEN,
   [BOOT_STAGE.READY]: LAUNCH_STEP.READY_SCRIPT,
 } as const satisfies Record<BootStage, LaunchStep>;
@@ -27,7 +36,7 @@ const BOOT_STAGES: readonly BootStage[] = Object.values(BOOT_STAGE);
 
 const BOOT_MARK = { MS: "VESPIN_BOOT_MS", FAIL: "VESPIN_BOOT_FAIL" } as const;
 
-const BOOT_FOLDER_PREFIX = "/tmp/.vespin-boot-";
+const BOOT_FOLDER_PREFIX = `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.BOOT_PREFIX}`;
 
 const BOOTSTRAP_MODE = 0o700;
 
@@ -48,7 +57,7 @@ export interface StagedCommand {
 const LANDED_THEN_ROOT = [
   'said="$(bash -c "$1" 2>&1)" || { printf "%s\\n" "$said" >&2; exit 1; }',
   "shift",
-  'exec sudo -n "$@"',
+  'exec "$@"',
 ].join("\n");
 
 export function landedThenRoot(
@@ -56,8 +65,6 @@ export function landedThenRoot(
   command: readonly string[],
   env: Readonly<Record<string, string>> = {},
 ): CommandAsk {
-  const names = Object.keys(env);
-
   return {
     command: "bash",
     args: [
@@ -65,27 +72,21 @@ export function landedThenRoot(
       LANDED_THEN_ROOT,
       "landed",
       landing,
-      ...(names.length === 0 ? [] : [`${SUDO_PRESERVE_ENV}${names.join(",")}`]),
-      "--",
-      ...command,
+      ...sudoCommand(["-n"], Object.keys(env), command),
     ],
     env,
   };
 }
 
 export function checkoutCommand(script: string, envNames: readonly string[]): readonly string[] {
-  return [
-    "sudo",
-    ...AGENT_USER_SUDO,
-    `${SUDO_PRESERVE_ENV}${envNames.join(",")}`,
-    "--",
+  return sudoCommand(AGENT_USER_SUDO, envNames, [
     "timeout",
     `--kill-after=${CHECKOUT_KILL_AFTER_SECONDS}`,
     String(Duration.toSeconds(REPOSITORY_SHELL_BOUNDS.CHECKOUT_TIMEOUT)),
     "bash",
     "-c",
     script,
-  ];
+  ]);
 }
 
 export function bootstrapFile(id: string, stages: readonly StagedCommand[]): SandboxFile {

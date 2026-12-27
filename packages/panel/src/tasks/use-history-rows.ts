@@ -6,7 +6,7 @@ import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { windowRows } from "@repo/host/read-window";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
-import { historyQuery, useHeld } from "../live-reads.js";
+import { historyQuery, useLiveRead } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import {
   beginSurfaceOpen,
@@ -26,11 +26,12 @@ export interface DrawnHistory {
   readonly local: boolean;
   readonly from: FirstDraw | undefined;
   readonly applied: boolean;
+  readonly retry: () => void;
 }
 
 export function useHistoryRows(taskId: string | undefined): DrawnHistory {
   const read = useQuery(historyQuery(taskId));
-  const held = useHeld(historyQuery(taskId));
+  const { held, retry } = useLiveRead(historyQuery(taskId));
   const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const keptTask = applied ? taskId : undefined;
   const kept = usePoolRows(POOL_KIND.REVISION, POOL_INDEX.TASK, keptTask);
@@ -62,13 +63,14 @@ export function useHistoryRows(taskId: string | undefined): DrawnHistory {
         local: true,
         from: FIRST_DRAW.STORED,
         applied,
+        retry,
       };
     }
 
     const from = rows === undefined ? undefined : heldKept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE;
 
-    return { rows, failed: isError, pageable: true, local: heldLive, from, applied };
-  }, [rows, refused, stored, isError, heldLive, heldKept, applied]);
+    return { rows, failed: isError, pageable: true, local: heldLive, from, applied, retry };
+  }, [rows, refused, stored, isError, heldLive, heldKept, applied, retry]);
 }
 
 export function useHistoryOpenSpan(

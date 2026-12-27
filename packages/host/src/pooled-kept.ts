@@ -6,6 +6,8 @@ import {
   NOT_KEPT,
   type RowCollection,
   type RowKind,
+  type RowWindow,
+  rowOf,
 } from "@repo/sync";
 import { Cause, Effect, type Order, type Scope, Semaphore } from "effect";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
@@ -62,6 +64,31 @@ export function preloadedRows<Found>(
 
       return query.toArray;
     }),
+  );
+}
+
+export function rowsNow<Row extends object, Change>(
+  pool: EntityPool,
+  kind: RowKind<Row, Change>,
+  window: RowWindow<keyof Row & string>,
+): Effect.Effect<readonly Row[] | undefined> {
+  return Effect.catch(
+    Effect.try(() => pool.rowsNow(kind, window)),
+    ({ cause }) =>
+      Effect.as(Effect.logWarning("Kept rows could not be read at once", cause), undefined),
+  );
+}
+
+export function windowRows<Row extends object, Change>(
+  pool: EntityPool,
+  kind: RowKind<Row, Change>,
+  window: RowWindow<keyof Row & string>,
+  made: () => QueriedRows<object>,
+): Effect.Effect<readonly Row[]> {
+  return Effect.flatMap(rowsNow(pool, kind, window), (now) =>
+    now === undefined
+      ? Effect.map(preloadedRows(made), (found) => found.map((row) => rowOf<Row, object>(row)))
+      : Effect.succeed(now),
   );
 }
 

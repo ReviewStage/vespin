@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
 import { inboxThreadMessages } from "./inbox-list-model.js";
 import { inboxAnsweredAsks } from "./inbox-settled-asks.js";
 import {
@@ -7,6 +8,7 @@ import {
   undeliveredAnswers,
   undeliveredRetryRevision,
   undeliveredSettled,
+  undeliveredTakenBack,
   withoutUndeliveredAnswers,
   withUndelivered,
 } from "./inbox-undelivered.js";
@@ -153,4 +155,12 @@ describe("an answer that was not delivered", () => {
     expect(undeliveredRetryRevision(notice, { revision: 2 })).toBe(2);
     expect(undeliveredRetryRevision(asking, { revision: undefined })).toBeUndefined();
   });
+});
+
+it("takes a reply back a blank line ahead of the words written since", () => {
+  const noted = (note: string) => ({ ...EMPTY_INBOX_DRAFT, note });
+
+  expect(undeliveredTakenBack(noted("Then fix CI"), noted("Rebase on main")).note).toBe(
+    "Rebase on main\n\nThen fix CI",
+  );
 });

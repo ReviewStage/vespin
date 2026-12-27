@@ -1,10 +1,10 @@
-import { formatCount } from "@repo/features/number-format";
 import { Predicate } from "effect";
 import * as React from "react";
 import type { TooltipValueType } from "recharts";
 import * as RechartsPrimitive from "recharts";
 import { cn } from "../cn.js";
 import { MenuCardFrame } from "../components/card/card.js";
+import { countText } from "../number-text.js";
 import { isSafeChartCssColor, isSafeChartCssKey } from "./chart-css.js";
 
 const THEMES = { light: "", dark: '[data-ui-theme="dark"]' } as const;
@@ -268,7 +268,7 @@ function ChartTooltipContent({
                   item.value == null ? null : (
                     <span className="ui-chart-tooltip-value">
                       {Number.isFinite(item.value)
-                        ? (valueFormatter?.(Number(item.value)) ?? formatCount(Number(item.value)))
+                        ? (valueFormatter?.(Number(item.value)) ?? countText(Number(item.value)))
                         : String(item.value)}
                     </span>
                   )

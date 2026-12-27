@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { readServedDescriptionAttachment } from "@repo/database/models/description-attachments";
 import { readDescriptionCommentFile } from "@repo/database/models/description-comments";
@@ -57,7 +58,9 @@ const attachmentEndpoint = /* @__PURE__ */ Effect.fn("web/descriptionAttachmentE
     const found: Option.Option<{ readonly contentType: string; readonly body: AttachmentBody }> =
       Option.isSome(picture)
         ? picture
-        : yield* hostedStoreOrUnavailable(readDescriptionCommentFile(userId, taskId, attachmentId));
+        : yield* hostedStoreOrUnavailable(
+            readDescriptionCommentFile(yield* memberDb(userId), taskId, attachmentId),
+          );
 
     if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

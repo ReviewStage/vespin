@@ -2,6 +2,7 @@ import { AGENT_USER, RUNNER_DIRECTORY, RUNNER_UNIT } from "@repo/agent-runner/pi
 import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { Duration, Effect, Option, type Tracer } from "effect";
 import { agentUserCommand } from "../agent-user-command.js";
+import { ranWithCredentialFolder } from "../credential-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type { RepositorySandbox, SandboxRunOptions } from "../repository-shell.js";
 import { HOST_NAME_RESOLVED_FIRST } from "../sandbox-host-name.js";
@@ -14,6 +15,8 @@ const SEED = REPOSITORY_SANDBOX_CONTRACT.PATH.SEED;
 const STATE_FOLDER = `${WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
 
 const STATE_FOLDER_TO_AGENT = `if [ -d ${STATE_FOLDER} ] && [ ! -L ${STATE_FOLDER} ]; then chown ${AGENT_USER} ${STATE_FOLDER}; fi`;
+
+const COPY_FAILURES_CLEARED = `rm -rf ${WORKSPACE}/${REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT_FAILED} ${WORKSPACE}/${REPOSITORY_SANDBOX_CONTRACT.PATH.COPIES_FAILED}`;
 
 export const SAFE_DIRECTORY_DECLARED = `{ git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'; }; chmod a+r "\${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"`;
 
@@ -34,6 +37,7 @@ const TO_AGENT = [
   "set -e",
   `chown ${AGENT_USER} ${WORKSPACE}`,
   STATE_FOLDER_TO_AGENT,
+  COPY_FAILURES_CLEARED,
   SAFE_DIRECTORY_DECLARED,
   ...foldersToAgent(WORKSPACE),
   `if mountpoint -q ${SEED}; then`,
@@ -59,6 +63,7 @@ export const WORKSPACE_OPENED_TO_AGENT: CommandAsk = asRoot([
   "set -e",
   `chown ${AGENT_USER} ${WORKSPACE}`,
   STATE_FOLDER_TO_AGENT,
+  COPY_FAILURES_CLEARED,
   SAFE_DIRECTORY_DECLARED,
 ]);
 
@@ -100,15 +105,15 @@ export function repositorySandboxOver(
   run: SandboxRunner,
 ): RepositorySandbox {
   return {
-    run: (ask, parent) =>
+    run: ({ secrets, ...ask }, parent) =>
       runUnder(
         run,
         Option.fromNullishOr(parent),
-        Effect.map(api.run(place, asAgent(ask)), (ran) => ({
-          exitCode: ran.exitCode,
-          stdout: ran.stdout,
-          stderr: ran.stderr,
-        })),
+        secrets === undefined
+          ? api.run(place, asAgent(ask))
+          : ranWithCredentialFolder(api, place, (folder) =>
+              asAgent({ ...ask, env: { ...ask.env, ...folder.opened(secrets) } }),
+            ),
       ),
   };
 }

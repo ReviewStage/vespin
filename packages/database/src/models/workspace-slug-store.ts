@@ -3,6 +3,7 @@ import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { OwnedWorkspaceDatabase } from "../core/scoped-db.js";
 import { member, organization } from "../schemas/auth.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 
@@ -141,9 +142,11 @@ export function formerSlugHeld(slug: string): WorkspaceSlugEffect<boolean> {
 }
 
 export function setWorkspaceSlug(
-  organizationId: string,
+  db: OwnedWorkspaceDatabase,
   slug: string,
 ): WorkspaceSlugEffect<void, WorkspaceSlugTaken> {
+  const organizationId = db.workspace.id;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {

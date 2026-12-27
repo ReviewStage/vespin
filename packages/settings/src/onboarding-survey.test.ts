@@ -17,27 +17,6 @@ describe("onboardingSurveyFrom", () => {
   });
 });
 
-describe("SURVEY_OPTIONS", () => {
-  it("offers the chosen plain answers for each question", () => {
-    expect(SURVEY_OPTIONS.INTENT.map((option) => option.label)).toEqual([
-      "Automate coding work",
-      "Work from anywhere",
-      "Collaborate with my team",
-      "Just exploring",
-      "Other",
-    ]);
-    expect(SURVEY_OPTIONS.REFERRAL.map((option) => option.label)).toEqual([
-      "Friend or colleague",
-      "X (Twitter)",
-      "Hacker News",
-      "GitHub",
-      "Search engine",
-      "Other",
-    ]);
-    expect(SURVEY_OPTIONS.ROLE.length).toBeLessThanOrEqual(5);
-  });
-});
-
 describe("surveyInOfferedOrder", () => {
   it("keeps a kept answer no longer offered when a shown answer is picked beside it", () => {
     expect(

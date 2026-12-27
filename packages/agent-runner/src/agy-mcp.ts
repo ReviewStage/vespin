@@ -25,6 +25,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Array as Arr, Duration, Effect, Option, Redacted, Schema } from "effect";
 import { forwardMessage, mcpTransport } from "./mcp-client.js";
 import type { McpServer } from "./mcp-servers.js";
+import { AGY_FOLDER } from "./pins.js";
 import { AGY_EAGER_TOOL, type AgyToolListing, MCP_SERVER } from "./protocol.js";
 
 export const AGY_MCP_RELAY_ARG = "mcp-relay";
@@ -37,7 +38,7 @@ const LISTED_WAIT = Duration.seconds(20);
 
 const INTEGRATIONS_LISTED_WAIT = Duration.seconds(5);
 
-const AGY_MCP_CONFIG = join(".gemini", "config", "mcp_config.json");
+export const AGY_MCP_CONFIG = join(AGY_FOLDER.CONFIG, "mcp_config.json");
 
 const AGY_TOOL_NAME_LENGTH = 64;
 

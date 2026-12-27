@@ -17,3 +17,7 @@ export function teammateRef(
 
   return startedBy;
 }
+
+export function firstNameOf(name: string | undefined): string | undefined {
+  return name?.trim().split(/\s+/u)[0] || undefined;
+}

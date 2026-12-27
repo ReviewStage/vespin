@@ -62,6 +62,31 @@ function isHttpsOn(url: string, host: string | undefined): boolean {
   );
 }
 
+export const sendSlackFile: SlackFileTransfer["send"] = (url, body) =>
+  Effect.gen(function* () {
+    if (!isHttpsOn(url, undefined)) return yield* Effect.fail(new SlackFileFailure());
+    const fetch = yield* FetchHttpClient.Fetch;
+
+    const init: RequestInit & { readonly duplex: "half" } = {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-length": String(body.byteCount),
+      },
+      body: body.stream,
+      duplex: "half",
+    };
+
+    const answer = yield* Effect.tryPromise({
+      try: (signal) => fetch(url, { ...init, signal }),
+      catch: () => new SlackFileFailure(),
+    });
+
+    yield* Effect.promise(() => answer.body?.cancel().catch(() => undefined) ?? Promise.resolve());
+
+    if (!answer.ok) return yield* Effect.fail(new SlackFileFailure());
+  });
+
 export function slackFileTransfer(
   token: Redacted.Redacted<string>,
   client: HttpClient.HttpClient,
@@ -69,32 +94,7 @@ export function slackFileTransfer(
   const failed = () => new SlackFileFailure();
 
   return {
-    send: (url, body) =>
-      Effect.gen(function* () {
-        if (!isHttpsOn(url, undefined)) return yield* Effect.fail(failed());
-        const fetch = yield* FetchHttpClient.Fetch;
-
-        const init: RequestInit & { readonly duplex: "half" } = {
-          method: "POST",
-          headers: {
-            "content-type": "application/octet-stream",
-            "content-length": String(body.byteCount),
-          },
-          body: body.stream,
-          duplex: "half",
-        };
-
-        const answer = yield* Effect.tryPromise({
-          try: (signal) => fetch(url, { ...init, signal }),
-          catch: failed,
-        });
-
-        yield* Effect.promise(
-          () => answer.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
-        );
-
-        if (!answer.ok) return yield* Effect.fail(failed());
-      }),
+    send: sendSlackFile,
     read: (url, maxBytes) =>
       Effect.gen(function* () {
         if (!isHttpsOn(url, SLACK_FILE_HOST)) return yield* Effect.fail(failed());

@@ -19,7 +19,7 @@ import {
 } from "@repo/features/drafts-sent-model";
 import type { SentRow } from "@repo/features/sent-wire";
 import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "@repo/features/unsent-sends";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { inboxItemAt, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ConfirmAsk,
   DraftRow,
@@ -41,7 +41,7 @@ import { useChosenWorkspace } from "../chosen-workspace.js";
 import {
   agentLookOf,
   agentPlaceName,
-  findWorkspaceInboxItem,
+  unsentInboxIdsOf,
   useDraftsSentActions,
   useDraftsSentAgents,
   useDraftsSentInboxItems,
@@ -50,6 +50,7 @@ import {
   useWorkspaceUnsentSends,
 } from "../drafts/use-drafts-sent.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { inboxDraftIdsOf } from "../inbox/inbox-answers.js";
 import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 
 function draftKey(draft: ListedComposerDraft): string {
@@ -100,15 +101,14 @@ export function DraftsScreen() {
   const workspaceId = chosen?.id;
   const drafts = useWorkspaceDrafts(workspaceId);
 
-  const unsentInbox = useUnsentSends().all.some(
-    (send) => send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE,
-  );
+  const sends = useUnsentSends();
 
-  const inboxItems = useDraftsSentInboxItems(
-    unsentInbox || drafts.some((draft) => draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX),
-  );
+  const inboxItems = useDraftsSentInboxItems([
+    ...inboxDraftIdsOf(drafts),
+    ...unsentInboxIdsOf(sends.all),
+  ]);
 
-  const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems);
+  const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems, sends);
   const [tab, setTab] = useState<DraftsTab>(() => initialDraftsTab(unsent.failedCount));
   const [deleting, setDeleting] = useState<ListedComposerDraft | undefined>(undefined);
   const sent = useSentMessages(workspaceId, tab === DRAFTS_TAB.SENT);
@@ -170,9 +170,7 @@ export function DraftsScreen() {
 
   const renderUnsentRow = (send: UnsentSend) => {
     const item =
-      send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE
-        ? findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId)
-        : undefined;
+      send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE ? inboxItemAt(inboxItems, send) : undefined;
 
     const agentId = unsentAgentId(send, item?.agentId);
     const agent = agentId === undefined ? undefined : agents.get(agentId);
@@ -241,12 +239,7 @@ export function DraftsScreen() {
 
                   const item =
                     draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX
-                      ? findWorkspaceInboxItem(
-                          inboxItems,
-                          draft.place.itemId,
-                          draft.place.agentId,
-                          draft.place.taskId,
-                        )
+                      ? inboxItemAt(inboxItems, draft.place)
                       : undefined;
 
                   return (

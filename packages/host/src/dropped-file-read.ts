@@ -5,34 +5,16 @@ import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 
 const HELD_FOR_MS = 120_000;
 
-const DROPPED_FILE = {
-  FILE: "file",
-  ELSEWHERE: "elsewhere",
-} as const;
-
-type DroppedFileLook =
-  | { readonly kind: typeof DROPPED_FILE.FILE; readonly inCloud: boolean }
-  | { readonly kind: typeof DROPPED_FILE.ELSEWHERE };
-
-const ELSEWHERE: DroppedFileLook = { kind: DROPPED_FILE.ELSEWHERE };
-
-async function lookAt(file: string): Promise<DroppedFileLook> {
-  const stats = await lstat(file).catch(() => undefined);
-
-  if (stats === undefined || !stats.isFile() || stats.size > MAX_MEDIA_FILE_BYTES) return ELSEWHERE;
-
-  return { kind: DROPPED_FILE.FILE, inCloud: stats.size > 0 && stats.blocks === 0 };
-}
-
 async function readAt(
   file: string,
   download: (file: string) => Promise<boolean>,
 ): Promise<Uint8Array | undefined> {
-  const look = await lookAt(file);
+  const look = await lstat(file).catch(() => undefined);
 
-  if (look.kind !== DROPPED_FILE.FILE) return undefined;
+  if (look === undefined || !look.isFile() || look.size > MAX_MEDIA_FILE_BYTES) return undefined;
+  const inCloud = look.size > 0 && look.blocks === 0;
 
-  if (look.inCloud && !(await download(file))) return undefined;
+  if (inCloud && !(await download(file))) return undefined;
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => undefined);
 
   if (handle === undefined) return undefined;

@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { isComposingKey } from "../../composing-key.js";
+import { escapeDismisses } from "../../escape-dismisses.js";
 import { MOTION_TOKEN, milliseconds } from "../../motion-timing.js";
 import { trappedTab } from "../../trapped-tab.js";
 import { useWait } from "../../wait.js";
@@ -49,8 +49,6 @@ const OVER_PANE_STATE = {
 const OVER_PANE_ARRIVAL = {
   PEEK: "peek",
 } as const;
-
-const KEY_LAYERS = '[role="menu"], [role="dialog"], [role="alertdialog"]';
 
 const PANE =
   "ui-over-pane absolute z-1 flex w-over-pane min-w-0 flex-col bg-popover shadow-menu outline-none not-data-[edge=bottom]:inset-y-0 data-[width=column]:w-over-pane-column data-[width=full]:w-full data-[width=full]:shadow-none data-[edge=left]:left-0 data-[edge=left]:not-data-[width=full]:border-r data-[edge=left]:border-border-strong data-[edge=right]:right-0 data-[edge=right]:not-data-[width=full]:border-l data-[edge=right]:border-border-strong data-[edge=bottom]:inset-x-0 data-[edge=bottom]:bottom-0 data-[edge=bottom]:h-over-pane-low data-[edge=bottom]:w-full data-[edge=bottom]:border-t data-[edge=bottom]:border-border-strong";
@@ -172,10 +170,9 @@ function useEscapedPeek(peeking: boolean, onClose: () => void): void {
     if (!peeking) return undefined;
 
     const onEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
-      const target = event.target instanceof Element ? event.target : null;
+      if (!escapeDismisses(event)) return;
 
-      if (target?.closest(`${KEY_LAYERS}, .ui-over-pane`) != null) return;
+      if (event.target instanceof Element && event.target.closest(".ui-over-pane") !== null) return;
       event.preventDefault();
       close.current();
     };
@@ -224,9 +221,7 @@ export function OverPane({
       return;
     }
 
-    if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
-
-    if (event.target instanceof Element && event.target.closest(KEY_LAYERS) !== null) return;
+    if (!escapeDismisses(event)) return;
     event.preventDefault();
     event.stopPropagation();
     onClose();

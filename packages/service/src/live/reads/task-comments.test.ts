@@ -1,22 +1,22 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  type DescriptionCommentWriterRef,
-  readDescriptionCommentThreads,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-thread-writes";
+import { readDescriptionCommentThreads } from "@repo/database/models/description-comments";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { taskSync } from "@repo/database/sync/tables";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { TASK_COMMENTS_READ, threadsOfLiveRows } from "@repo/features/description-comment-live";
 import {
@@ -29,7 +29,6 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import type { SyncMoved } from "../../sync/live-query.js";
 import {
@@ -37,6 +36,7 @@ import {
   startDescriptionCommentThread,
 } from "../../tasks/description-comment-writes.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { runLive } from "../../testing/live-statement.js";
 import { taskCommentsRead } from "./task-comments.js";
 
 interface TaskCommentsSubject {
@@ -70,9 +70,6 @@ function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread 
 
   return outcome.answer.thread;
 }
-
-const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
 const liveThreadsOf = (reader: string, subject: TaskCommentsSubject) =>
   Effect.gen(function* () {
@@ -112,7 +109,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
           name: "Invites",
         });
 
-        yield* saveDescriptionText(owner, taskId, DESCRIPTION_TEXT);
+        yield* saveDescriptionText(yield* memberDb(owner), taskId, DESCRIPTION_TEXT);
 
         const agent = yield* createAgent(owner, {
           taskId,
@@ -148,7 +145,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
           Effect.gen(function* () {
             const held = Option.getOrThrow(
               yield* readDescriptionCommentThreads(
-                owner,
+                yield* memberDb(owner),
                 taskId,
                 subject.pageId !== undefined
                   ? { pageId: subject.pageId }

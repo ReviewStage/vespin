@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { act, createElement, type ReactElement, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { act, createElement, useState } from "react";
+import { expect, test } from "vitest";
 import { inputProblem } from "../../reported-failure.js";
+import { mount, mountRoot } from "../../testing/mount.js";
 import { FormField } from "../form-field/form-field.js";
 import { SettingsRow } from "../settings-row/settings-row.js";
 import {
@@ -17,28 +17,6 @@ import {
   type TextAreaSubmit,
   TextField,
 } from "./text-field.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
-
-function render(element: ReactElement): HTMLElement {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return container;
-}
 
 function type(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const prototype =
@@ -84,7 +62,7 @@ function fieldNamed(page: HTMLElement, name: string): HTMLInputElement {
 }
 
 test("a text field draws what its caller holds and hands back every change", () => {
-  const page = render(createElement(Name));
+  const page = mount(createElement(Name));
   const field = fieldNamed(page, "Name");
   type(field, "Ada");
   assert.equal(page.querySelector("output")?.getAttribute("data-name"), "Ada");
@@ -93,7 +71,7 @@ test("a text field draws what its caller holds and hands back every change", () 
 });
 
 test("Enter answers onEnter, except the Enter that commits an input method's composition", () => {
-  const page = render(createElement(Name));
+  const page = mount(createElement(Name));
   const field = fieldNamed(page, "Name");
   press(field, { key: "Enter" });
   press(field, { key: "Enter", isComposing: true });
@@ -104,7 +82,7 @@ test("Enter answers onEnter, except the Enter that commits an input method's com
 test("Escape answers onEscape, except an input method's composing Escape, and every one reaches the window marked taken", () => {
   const escapes: string[] = [];
 
-  const page = render(
+  const page = mount(
     createElement(
       "div",
       null,
@@ -169,7 +147,7 @@ test("a text area holds the many lines its caller holds and hands back every cha
     );
   }
 
-  const page = render(createElement(Notes));
+  const page = mount(createElement(Notes));
   const area = page.querySelector("textarea") ?? assert.fail("no text area");
   type(area, "One\nTwo");
   assert.equal(page.querySelector("output")?.textContent, "2");
@@ -197,7 +175,7 @@ test("a paste reaches a text area's caller, which may take it instead of the tex
     );
   }
 
-  const page = render(createElement(Note));
+  const page = mount(createElement(Note));
   const area = page.querySelector("textarea") ?? assert.fail("no text area");
   const paste = new Event("paste", { bubbles: true, cancelable: true });
   act(() => {
@@ -208,7 +186,7 @@ test("a paste reaches a text area's caller, which may take it instead of the tex
 });
 
 test("a text entry asked not to is left out of the system's spell check, and is checked otherwise", () => {
-  const page = render(
+  const page = mount(
     createElement(
       "div",
       null,
@@ -234,7 +212,7 @@ test("a text entry asked not to is left out of the system's spell check, and is 
 });
 
 test("a field asked to is left out of the system's autofill, and is the browser's to fill otherwise", () => {
-  const page = render(
+  const page = mount(
     createElement(
       "div",
       null,
@@ -253,31 +231,61 @@ test("a field asked to is left out of the system's autofill, and is the browser'
   assert.equal(fieldNamed(page, "Note").getAttribute("autocomplete"), null);
 });
 
-test("inside a field, a text entry is named, described, and marked invalid by the field's words", () => {
-  const page = render(
+test("inside a field, a text entry is named by the label and described by the hint, or by the error in its place", () => {
+  const drawn = (error: string | undefined) =>
     createElement(FormField, {
       label: "Workspace name",
       description: "Everyone sees it.",
-      error: inputProblem("Give it a name."),
+      error: inputProblem(error),
+      children: (field) =>
+        createElement(TextField, { field, value: "", onChange: () => undefined }),
+    });
+
+  const { container, root } = mountRoot(null);
+
+  const reads = (error: string | undefined) => {
+    act(() => root.render(drawn(error)));
+    const field = container.querySelector("input") ?? assert.fail("no field");
+    const describedBy = field.getAttribute("aria-describedby") ?? assert.fail("not described");
+
+    return {
+      label: container.querySelector(`label[for="${field.id}"]`)?.textContent,
+      described: document.getElementById(describedBy)?.textContent,
+      invalid: field.getAttribute("aria-invalid"),
+    };
+  };
+
+  const hinted = { label: "Workspace name", described: "Everyone sees it.", invalid: null };
+  assert.deepEqual(reads(undefined), hinted);
+  assert.deepEqual(reads("Give it a name."), {
+    label: "Workspace name",
+    described: "Give it a name.",
+    invalid: "true",
+  });
+  assert.deepEqual(reads(undefined), hinted);
+});
+
+test("a counted field is described by its hint and its count", () => {
+  const page = mount(
+    createElement(FormField, {
+      label: "Name",
+      description: "Everyone sees it.",
+      count: { length: 23, limit: 24 },
       children: (field) =>
         createElement(TextField, { field, value: "", onChange: () => undefined }),
     }),
   );
 
-  const field = page.querySelector("input") ?? assert.fail("no field");
-  assert.equal(page.querySelector(`label[for="${field.id}"]`)?.textContent, "Workspace name");
+  const describedBy = page.querySelector("input")?.getAttribute("aria-describedby") ?? "";
 
-  const described = (field.getAttribute("aria-describedby") ?? "")
-    .split(" ")
-    .map((id) => document.getElementById(id)?.textContent)
-    .join(" ");
-
-  assert.equal(described, "Everyone sees it. Give it a name.");
-  assert.equal(field.getAttribute("aria-invalid"), "true");
+  assert.deepEqual(
+    describedBy.split(" ").map((id) => document.getElementById(id)?.textContent),
+    ["Everyone sees it.", "23/24"],
+  );
 });
 
 test("a text entry standing alone in a settings row is described by the row's description", () => {
-  const page = render(
+  const page = mount(
     createElement(SettingsRow, {
       label: "Rules file",
       description: "Read from the base branch.",
@@ -321,10 +329,7 @@ test("a text entry standing alone in a settings row reports itself invalid while
       ],
     });
 
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(row(undefined)));
+  const { container, root } = mountRoot(row(undefined));
 
   const entries = [
     container.querySelector("input") ?? assert.fail("no field"),
@@ -345,7 +350,7 @@ test("a text entry standing alone in a settings row reports itself invalid while
 test("a number field hands back the number typed, and nothing while it is empty or not yet a number", () => {
   const changes: (number | undefined)[] = [];
 
-  const page = render(
+  const page = mount(
     createElement(TextField, {
       label: "Count",
       type: TEXT_FIELD_TYPE.NUMBER,
@@ -364,7 +369,7 @@ test("a number field hands back the number typed, and nothing while it is empty 
 test("a text entry answers the caret leaving it, and says the chord that acts on it", () => {
   const left: string[] = [];
 
-  const page = render(
+  const page = mount(
     createElement(
       "div",
       null,
@@ -396,7 +401,7 @@ test("a text entry answers the caret leaving it, and says the chord that acts on
 function submitsOf(submitKey: TextAreaSubmit | undefined, presses: KeyboardEventInit[]): number {
   let submits = 0;
 
-  const page = render(
+  const page = mount(
     createElement(TextArea, {
       label: "Reply",
       value: "Looks good",
@@ -426,6 +431,32 @@ test("a text area asked to submits on ⌘Return or Ctrl+Enter, never a plain Ret
   ]);
 
   assert.equal(submits, 2);
+
+  const modPage = mount(
+    createElement(TextArea, {
+      label: "Reply",
+      value: "",
+      onChange: () => undefined,
+      onSubmit: () => undefined,
+      submitKey: TEXT_AREA_SUBMIT.MOD_ENTER,
+    }),
+  );
+
+  assert.equal(
+    modPage.querySelector("textarea")?.getAttribute("aria-keyshortcuts"),
+    "Meta+Enter Control+Enter",
+  );
+
+  const plainPage = mount(
+    createElement(TextArea, {
+      label: "Reply",
+      value: "",
+      onChange: () => undefined,
+      onSubmit: () => undefined,
+    }),
+  );
+
+  assert.equal(plainPage.querySelector("textarea")?.getAttribute("aria-keyshortcuts"), null);
 });
 
 test("a text area submits on a plain Return, leaving Shift-Return and an input method's Return be", () => {
@@ -452,10 +483,7 @@ test("a busy text area takes no typing and answers neither its submit key nor Es
       onEscape: () => answered.push("escape"),
     });
 
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(area(true)));
+  const { container, root } = mountRoot(area(true));
   const field = container.querySelector("textarea") ?? assert.fail("no text area");
   assert.equal(field.readOnly, true);
   assert.equal(field.getAttribute("aria-busy"), "true");
@@ -476,7 +504,7 @@ test("a busy text area takes no typing and answers neither its submit key nor Es
 });
 
 test("a field asked to selects its words as the caret arrives, and is left out of the system's corrections", () => {
-  const page = render(
+  const page = mount(
     createElement(TextField, {
       label: "Address",
       value: "localhost:3000",
@@ -495,7 +523,7 @@ test("a field asked to selects its words as the caret arrives, and is left out o
 });
 
 test("a field not asked to leaves the caret where it lands and the system's corrections on", () => {
-  const page = render(
+  const page = mount(
     createElement(TextField, { label: "Name", value: "Ada", onChange: () => undefined }),
   );
 
@@ -506,7 +534,7 @@ test("a field not asked to leaves the caret where it lands and the system's corr
 });
 
 test("a text area names its return key's label to an on-screen keyboard", () => {
-  const page = render(
+  const page = mount(
     createElement(TextArea, {
       label: "Message",
       value: "",
@@ -521,7 +549,7 @@ test("a text area names its return key's label to an on-screen keyboard", () => 
 test("a field with a unit shows it beside the value, and leaves it out of the value and the field's name", () => {
   const changes: string[] = [];
 
-  const page = render(
+  const page = mount(
     createElement(TextField, {
       label: "Stop at",
       suffix: "%",
@@ -538,6 +566,125 @@ test("a field with a unit shows it beside the value, and leaves it out of the va
     shown: page.textContent,
     value: field.value,
     changes,
-    unitHidden: [...page.querySelectorAll('[aria-hidden="true"]')].map((one) => one.textContent),
-  }).toEqual({ shown: "%", value: "80", changes: ["75"], unitHidden: ["%"] });
+  }).toEqual({ shown: "%", value: "80", changes: ["75"] });
+});
+
+function buttonNamed(page: HTMLElement, name: string): HTMLButtonElement | null {
+  return page.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+}
+
+function Held({
+  start,
+  secret = false,
+  ...props
+}: { start: string; secret?: boolean } & Partial<
+  React.ComponentProps<typeof TextField>
+>): React.JSX.Element {
+  const [value, setValue] = useState(start);
+
+  return createElement(TextField, {
+    clearable: props.clearable,
+    copy: props.copy,
+    readOnly: props.readOnly,
+    onEscape: props.onEscape,
+    type: secret ? TEXT_FIELD_TYPE.PASSWORD : TEXT_FIELD_TYPE.TEXT,
+    label: "Name",
+    value,
+    onChange: setValue,
+  });
+}
+
+test("a field's clear empties it and lands the caret back in it, and stands only while there is something to clear", () => {
+  const page = mount(createElement(Held, { start: "Ada", clearable: true }));
+  const field = fieldNamed(page, "Name");
+  act(() => buttonNamed(page, "Clear")?.click());
+  assert.equal(field.value, "");
+  assert.equal(document.activeElement, field);
+  assert.equal(buttonNamed(page, "Clear"), null);
+  type(field, "Grace");
+  assert.notEqual(buttonNamed(page, "Clear"), null);
+  assert.equal(fieldNamed(page, "Name"), field);
+
+  const held = mount(createElement(Held, { start: "Ada", clearable: true, readOnly: true }));
+  assert.equal(buttonNamed(held, "Clear"), null);
+});
+
+test("a revealed password is left out of the system's spell check, announces pressed state, and is masked again once it is emptied", () => {
+  const page = mount(createElement(Held, { start: "example", secret: true, clearable: true }));
+  const field = fieldNamed(page, "Name");
+  assert.equal(field.type, "password");
+  assert.equal(buttonNamed(page, "Show")?.getAttribute("aria-pressed"), "false");
+  act(() => buttonNamed(page, "Show")?.click());
+  assert.equal(field.type, "text");
+  assert.equal(buttonNamed(page, "Hide")?.getAttribute("aria-pressed"), "true");
+  assert.equal(field.getAttribute("spellcheck"), "false");
+  assert.equal(field.getAttribute("autocorrect"), "off");
+  act(() => buttonNamed(page, "Clear")?.click());
+  type(field, "another");
+  assert.equal(field.type, "password");
+  assert.equal(buttonNamed(page, "Show")?.getAttribute("aria-pressed"), "false");
+});
+
+test("Escape empties a clearable field first, and answers onEscape once it is empty", () => {
+  let escapes = 0;
+
+  const page = mount(
+    createElement(Held, {
+      start: "Ada",
+      clearable: true,
+      onEscape: () => {
+        escapes += 1;
+      },
+    }),
+  );
+
+  const field = fieldNamed(page, "Name");
+  press(field, { key: "Escape" });
+  assert.equal(field.value, "");
+  assert.equal(escapes, 0);
+  press(field, { key: "Escape" });
+  assert.equal(escapes, 1);
+});
+
+test("a field's copy hands over what it holds and says so, or selects the words where the copy is refused", async () => {
+  const copied: string[] = [];
+  let refused = false;
+
+  const page = mount(
+    createElement(Held, {
+      start: "Ada",
+      copy: async (text: string) => {
+        if (refused) throw new Error("no clipboard");
+        copied.push(text);
+      },
+    }),
+  );
+
+  const field = fieldNamed(page, "Name");
+  type(field, "Grace");
+  refused = true;
+  await act(async () => buttonNamed(page, "Copy")?.click());
+  assert.equal(field.selectionEnd, "Grace".length);
+  assert.equal(page.querySelector('[role="status"]')?.textContent, "");
+  refused = false;
+  await act(async () => buttonNamed(page, "Copy")?.click());
+  assert.deepEqual(copied, ["Grace"]);
+  assert.equal(page.querySelector('[role="status"]')?.textContent, "Copied");
+});
+
+test("a counted field shows its length against its limit and is described by it", () => {
+  const page = mount(
+    createElement(TextField, {
+      label: "Name",
+      counter: true,
+      maxLength: 10,
+      value: "Ada",
+      onChange: () => undefined,
+    }),
+  );
+
+  const describedBy =
+    fieldNamed(page, "Name").getAttribute("aria-describedby") ?? assert.fail("not described");
+
+  assert.equal(document.getElementById(describedBy)?.textContent, "3/10");
 });

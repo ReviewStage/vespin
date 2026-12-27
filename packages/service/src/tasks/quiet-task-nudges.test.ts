@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { bookAgentWakeup, deleteAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { createTask } from "@repo/database/models/task-store";
 import { inboxItem, taskStall, workspaceExperiment } from "@repo/database/schemas";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   openAccount,
   openManagerAgent,
@@ -247,7 +248,7 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
         yield* TestClock.setTime(answeredAt);
         armed.length = 0;
 
-        yield* answerInboxAsk(owner, itemId, {
+        yield* answerInboxAsk(yield* memberDb(owner), itemId, {
           answers: { ask: askId, reply: INBOX_REPLY.DONE },
           text: "",
           clientKey: randomUUID(),
@@ -308,7 +309,7 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
         armed.length = 0;
 
         const answered = yield* answerInboxAsk(
-          owner,
+          yield* memberDb(owner),
           itemId,
           {
             answers: { ask: askId, reply: INBOX_REPLY.DONE },

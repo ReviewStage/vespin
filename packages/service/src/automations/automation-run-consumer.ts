@@ -23,6 +23,7 @@ import {
   automationFiringMessageSchema,
   recordFiring,
 } from "./automation-cadence.js";
+import { AUTOMATION_RUNS } from "./automation-run-bounds.js";
 import { actOnAutomationRun, type SessionsForAccount } from "./automation-runs.js";
 
 const scheduleMessageSchema = Schema.Struct({
@@ -110,7 +111,7 @@ const consumeAutomationRunMessage = /* @__PURE__ */ Effect.fn("web/consumeAutoma
 export function automationRunsHandler(
   services: Context.Context<StartServices>,
 ): (request: Request) => Promise<Response> {
-  return queueConsumer(services, (message) =>
+  return queueConsumer(services, AUTOMATION_RUNS.TOPIC, (message) =>
     consumeAutomationRunMessage(routedSessions, message).pipe(
       Effect.as(QUEUE_ACKNOWLEDGED),
       Effect.tapCause((cause) =>

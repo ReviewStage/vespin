@@ -82,6 +82,14 @@ export function SettingsFoldRow({
   );
 }
 
+const revealRows = new WeakMap<HTMLElement, () => void>();
+
+export function revealSettingsRow(row: HTMLElement): void {
+  const fold = row.closest<HTMLElement>(".ui-settings-rows-fold[hidden]");
+
+  if (fold !== null) revealRows.get(fold)?.();
+}
+
 export function SettingsRowsFold({
   label,
   head,
@@ -119,7 +127,13 @@ export function SettingsRowsFold({
         )}
       </SettingsRowFoldPress>
       {folds ? (
-        <div className="ui-settings-rows-fold" hidden={!state.open}>
+        <div
+          className="ui-settings-rows-fold"
+          hidden={!state.open}
+          ref={(element) => {
+            if (element !== null) revealRows.set(element, () => setOpen(true));
+          }}
+        >
           <div className="ui-disclosure-body">{rows}</div>
         </div>
       ) : null}

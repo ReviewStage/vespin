@@ -73,13 +73,13 @@ function storeFailed(failed: CliStoreFailed): CliAccountFailed {
   return new CliAccountFailed({ exit: CLI_EXIT.REFUSED, message: failed.message });
 }
 
-function readOrNothing(store: CliAccountStore): Effect.Effect<CliAccount | undefined> {
-  return Effect.orElseSucceed(store.read, () => undefined);
+function refreshFailed(failed: AccountClientFailure | CliStoreFailed): AccountRefreshFailed {
+  return new AccountRefreshFailed({ message: failed.message });
 }
 
 function renewed(store: CliAccountStore, client: AccountClient) {
   return Effect.gen(function* () {
-    const account = yield* readOrNothing(store);
+    const account = yield* Effect.mapError(store.read, refreshFailed);
 
     if (account === undefined) {
       return yield* new AccountRefreshFailed({ message: "Not signed in." });
@@ -90,35 +90,48 @@ function renewed(store: CliAccountStore, client: AccountClient) {
     if (Result.isSuccess(refreshed)) {
       return yield* Effect.mapError(
         store.write({ ...account, ...refreshed.success }),
-        (failed) => new AccountRefreshFailed({ message: failed.message }),
+        refreshFailed,
       );
     }
 
-    const now = yield* readOrNothing(store);
+    const now = yield* Effect.mapError(store.read, refreshFailed);
 
     if (now !== undefined && now.refreshToken !== account.refreshToken) return;
 
     if (accountFailureAction(refreshed.failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT) {
-      yield* Effect.ignore(store.clear);
+      yield* Effect.mapError(
+        store.clear,
+        (failed) =>
+          new AccountRefreshFailed({
+            message: `The sign-in was refused (${refreshed.failure.message}) and could not be removed: ${failed.message}`,
+          }),
+      );
     }
 
-    return yield* new AccountRefreshFailed({ message: refreshed.failure.message });
+    return yield* refreshFailed(refreshed.failure);
   });
 }
 
-export function storedAccountCredential(
+export const storedAccountCredential = Effect.fnUntraced(function* (
   store: CliAccountStore,
   client: AccountClient,
-): CallCredential {
+  report: (message: string) => Effect.Effect<void>,
+) {
+  yield* Effect.mapError(store.read, storeFailed);
+
+  const current = Effect.catch(store.read, (failed) =>
+    Effect.as(report(failed.message), undefined),
+  );
+
   return {
     authorization: () =>
-      Effect.map(readOrNothing(store), (account) =>
+      Effect.map(current, (account) =>
         account === undefined ? undefined : `Bearer ${account.accessToken}`,
       ),
-    renew: () => renewed(store, client),
-    holder: () => Effect.map(readOrNothing(store), (account) => account?.id ?? account?.email),
-  };
-}
+    renew: () => Effect.tapError(renewed(store, client), (failed) => report(failed.message)),
+    holder: () => Effect.map(current, (account) => account?.id ?? account?.email),
+  } satisfies CallCredential;
+});
 
 export const cliIdentity = Effect.fnUntraced(function* (
   accountBaseUrl: string,
@@ -195,7 +208,7 @@ function storedSignIn(options: CliSignInOptions, tokens: AccountTokens) {
       yield* Effect.ignore(options.client.revoke(replaced.refreshToken));
     }
 
-    return { ...tokens, ...identity } satisfies CliAccount;
+    return identity;
   });
 }
 
@@ -207,20 +220,20 @@ export function cliSignIn(
   return Effect.gen(function* () {
     const services = yield* Effect.context<HttpClient.HttpClient>();
 
-    const consent = options.openConsent<CliAccount>({
+    const consent = options.openConsent<CliIdentity>({
       callbackPath: CALLBACK_PATH,
       pages: CLI_SIGN_IN_PAGES,
       reasons: { refused: "Sign-in was not completed.", timedOut: "Sign-in timed out." },
       authorizationUrl: ({ state, redirectUri, codeChallenge }) =>
         client.authorizeUrl({ state, redirectUri, codeChallenge }),
       exchange: (input) =>
-        withIssuedAccountTokens<CliAccount, CliAccountFailed>({
+        withIssuedAccountTokens<CliIdentity, CliAccountFailed>({
           issue: client.exchangeCode(input),
           use: (tokens) => Effect.provideContext(storedSignIn(options, tokens), services),
           revoke: (refreshToken) => client.revoke(refreshToken),
         }).pipe(
           Effect.catch(
-            (failed): Effect.Effect<LoopbackConsentOutcome<CliAccount>> =>
+            (failed): Effect.Effect<LoopbackConsentOutcome<CliIdentity>> =>
               Effect.succeed({ reason: accountFailed(failed).message }),
           ),
         ),
@@ -233,11 +246,7 @@ export function cliSignIn(
       return yield* new CliAccountFailed({ exit: CLI_EXIT.AUTH, message: outcome.reason });
     }
 
-    return {
-      ...(outcome.id === undefined ? undefined : { id: outcome.id }),
-      email: outcome.email,
-      ...(outcome.name === undefined ? undefined : { name: outcome.name }),
-    } satisfies CliIdentity;
+    return outcome;
   });
 }
 

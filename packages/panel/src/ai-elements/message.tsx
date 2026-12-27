@@ -1,3 +1,4 @@
+import { plainWords } from "@repo/features/plain-words";
 import { BUTTON_SIZE, cn, HeldMessageAction, IconButton, MessageFrame, Tooltip } from "@repo/ui";
 import { MARKDOWN_LOOK, Markdown, type MarkdownProps } from "@repo/ui/markdown";
 import { useQuery } from "@tanstack/react-query";
@@ -43,68 +44,52 @@ export function MessageContent({ children, className, ...props }: MessageContent
   );
 }
 
-export function MessageBeside({
-  mark,
-  children,
-}: {
-  mark: ReactNode;
-  children: ReactNode;
-}): ReactNode {
-  return (
-    <div className="message-beside flex min-w-0 max-w-full items-center justify-end gap-tight-gap">
-      {children}
-      {mark}
-    </div>
-  );
-}
+export { MessageActions } from "@repo/ui";
 
-export type MessageActionProps = {
-  label: string;
-  tooltip?: boolean | string;
-  card?: ReactNode;
-  pressed?: boolean | undefined;
-  disabled?: boolean | undefined;
-  onClick: () => void;
-  children: ReactNode;
-};
+export type MessageActionProps =
+  | {
+      label: string;
+      tooltip?: string | undefined;
+      pressed?: boolean | undefined;
+      disabled?: boolean | undefined;
+      onClick: () => void;
+      children: ReactNode;
+    }
+  | { render: ReactNode };
 
-export function MessageAction({
-  label,
-  tooltip = false,
-  card,
-  pressed,
-  disabled,
-  onClick,
-  children,
-}: MessageActionProps): ReactNode {
-  const button = (
-    <IconButton
-      icon={children}
-      label={label}
-      size={BUTTON_SIZE.COMPACT}
-      pressed={pressed}
-      disabled={disabled}
-      focusableWhenDisabled={disabled}
-      onClick={onClick}
-    />
-  );
+export function MessageAction(props: MessageActionProps): ReactNode {
+  if ("render" in props) return <HeldMessageAction>{props.render}</HeldMessageAction>;
 
-  if (card !== undefined) {
-    return (
-      <HeldMessageAction>
-        <Tooltip label={label} card={card}>
-          {button}
-        </Tooltip>
-      </HeldMessageAction>
-    );
-  }
-
-  if (tooltip === false) return <HeldMessageAction>{button}</HeldMessageAction>;
+  const { label, tooltip = label, pressed, disabled, onClick, children } = props;
 
   return (
     <HeldMessageAction>
-      <Tooltip label={tooltip === true ? label : tooltip}>{button}</Tooltip>
+      <Tooltip label={tooltip}>
+        <IconButton
+          icon={children}
+          label={label}
+          size={BUTTON_SIZE.COMPACT}
+          pressed={pressed}
+          disabled={disabled}
+          focusableWhenDisabled={disabled}
+          onClick={onClick}
+        />
+      </Tooltip>
     </HeldMessageAction>
+  );
+}
+
+export type MessageToolbarProps = HTMLAttributes<HTMLDivElement>;
+
+export function MessageToolbar({ className, ...props }: MessageToolbarProps): ReactNode {
+  return (
+    <div
+      className={cn(
+        "mt-tight-gap flex w-full items-center justify-between gap-tight-gap *:min-w-0",
+        className,
+      )}
+      {...props}
+    />
   );
 }
 
@@ -119,6 +104,7 @@ export const MessageResponse = memo(
     return (
       <Markdown
         key={String(parsed)}
+        plainWords={plainWords}
         look={line ? MARKDOWN_LOOK.TRANSCRIPT_LINE : MARKDOWN_LOOK.TRANSCRIPT}
         className="transcript-markdown"
         {...props}

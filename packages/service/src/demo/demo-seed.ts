@@ -1,11 +1,12 @@
 import type { DB } from "@better-auth/drizzle-adapter";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  type DescriptionCommentWriterRef,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-thread-writes";
 import { enrollOwnDevice } from "@repo/database/models/host-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey, setProviderKeyForAgents } from "@repo/database/models/provider-key-store";
@@ -22,8 +23,7 @@ import {
   saveDescriptionText,
   type TaskAssigneeNotMember,
   type TaskManagerRefused,
-  type TaskTreeRepositoryLocked,
-  updateTask,
+  updateTaskCommitted,
 } from "@repo/database/models/task-store";
 import { type WorkspaceSeams, workspaceSeams } from "@repo/database/models/workspace-seams";
 import { createWorkspace, ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
@@ -33,7 +33,6 @@ import {
   type StoreWriter,
   storeWriter,
 } from "@repo/database/models/writer";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, type AgentMachineKind, MESSAGE_SENDER } from "@repo/features/agent-wire";
 import {
@@ -41,6 +40,7 @@ import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_SCOPE,
 } from "@repo/features/description-comment-wire";
+import { DEFAULT_HARNESS } from "@repo/features/harness-spec";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { INBOX_REPLY, openAskOf } from "@repo/features/inbox-wire";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
@@ -162,7 +162,6 @@ type DemoSeedEffect<A> = Effect.Effect<
   | StoreFailure
   | TaskAssigneeNotMember
   | TaskManagerRefused
-  | TaskTreeRepositoryLocked
   | TaskBlockSelf
   | TaskBlockAcrossWorkspaces
   | TaskBlockCycle
@@ -400,7 +399,7 @@ function seedTask(
   return Effect.gen(function* () {
     const made = yield* clock.ago(
       task.createdAgo,
-      createTaskOnce(task.creator.id, {
+      createTaskOnce(yield* memberDb(task.creator.id), {
         id: task.id,
         organizationId: workspaceId,
         name: task.name,
@@ -417,7 +416,7 @@ function seedTask(
 
     const saved = yield* clock.ago(
       task.savedAgo,
-      saveDescriptionText(task.creator.id, task.id, task.description),
+      saveDescriptionText(yield* memberDb(task.creator.id), task.id, task.description),
     );
 
     yield* written(`${task.name}'s description`, saved);
@@ -431,7 +430,9 @@ function seedTask(
 
     const settled = yield* clock.ago(
       task.settledAgo,
-      updateTask(task.assignee.id, task.id, { status: task.status }),
+      Effect.flatMap(memberDb(task.assignee.id), (db) =>
+        updateTaskCommitted(db, task.id, { status: task.status }),
+      ),
     );
 
     yield* written(`${task.name} moved to ${task.status}`, settled);
@@ -445,10 +446,12 @@ function seedBlocks(clock: SeedClock) {
     Effect.flatMap(
       clock.ago(
         block.ago,
-        addTaskBlock(block.by.id, {
-          blockerTaskId: block.blocker.id,
-          blockedTaskId: block.blocked.id,
-        }),
+        Effect.flatMap(memberDb(block.by.id), (db) =>
+          addTaskBlock(db, {
+            blockerTaskId: block.blocker.id,
+            blockedTaskId: block.blocked.id,
+          }),
+        ),
       ),
       (added) => written(`${block.blocker.name} blocking ${block.blocked.name}`, added),
     ),
@@ -643,7 +646,7 @@ function seededRuntime(userId: string, workspaceId: string, model: string) {
   return Effect.catchTag(
     agentRuntimeChoice(userId, workspaceId, model),
     "AgentCredentialMissing",
-    () => Effect.succeed({ runtime: CONVERSATION_RUNTIME.CLAUDE_CODE, payer: undefined }),
+    () => Effect.succeed({ runtime: DEFAULT_HARNESS, payer: undefined }),
   );
 }
 
@@ -776,7 +779,7 @@ function seedAnswer(
 
     const answered = yield* clock.ago(
       answer.ago,
-      answerInboxAsk(answer.by.id, itemId, {
+      answerInboxAsk(yield* memberDb(answer.by.id), itemId, {
         answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: [...answer.choices] },
         text: answer.text,
         clientKey: key(),
@@ -821,7 +824,12 @@ function seedThread(thread: DemoThread, poster: InboxAgent, clock: SeedClock, ke
 
     for (const reply of thread.replies) {
       const message = { text: reply.text, clientKey: key() };
-      const replied = yield* clock.ago(reply.ago, postInboxMessage(reply.by.id, item.id, message));
+
+      const replied = yield* clock.ago(
+        reply.ago,
+        postInboxMessage(yield* memberDb(reply.by.id), item.id, message),
+      );
+
       yield* written(`a reply on ${thread.title}`, replied);
     }
 
@@ -830,7 +838,7 @@ function seedThread(thread: DemoThread, poster: InboxAgent, clock: SeedClock, ke
 
     const nodded = yield* clock.ago(
       ago,
-      acknowledgeInboxItem(by.id, item.id, item.revision, key()),
+      acknowledgeInboxItem(yield* memberDb(by.id), item.id, item.revision, key()),
     );
 
     yield* written(`the nod on ${thread.title}`, nodded);
@@ -852,7 +860,7 @@ function seedThreads(agents: ReadonlyMap<DemoAgent, Agent>, clock: SeedClock, ke
     for (const opened of DEMO_MEMBER_THREADS) {
       const started = yield* clock.ago(
         opened.ago,
-        startInboxThread(opened.by.id, yield* posterOf(opened.agent), {
+        startInboxThread(yield* memberDb(opened.by.id), yield* posterOf(opened.agent), {
           title: opened.title,
           text: opened.text,
           clientKey: key(),
@@ -890,19 +898,19 @@ function seedCredential(
 ) {
   return Effect.gen(function* () {
     const now = yield* Effect.map(Clock.currentTimeMillis, (at) => new Date(at));
-    yield* saveProviderKey(
-      owner.userId,
+    yield* saveProviderKey({
+      userId: owner.userId,
       workspaceId,
-      owner.provider,
-      owner.kind,
+      provider: owner.provider,
+      kind: owner.kind,
       sealed,
       hint,
-      null,
+      fastAccess: null,
       now,
-    );
+    });
 
     const marked = yield* setProviderKeyForAgents(
-      owner.userId,
+      yield* memberDb(owner.userId),
       workspaceId,
       owner.provider,
       owner.kind,
@@ -921,7 +929,7 @@ export function demoHostSecret(): MintedSecret {
 
 function seedHost(host: DemoHost) {
   return Effect.gen(function* () {
-    const enrolled = yield* enrollOwnDevice(DEMO_DEAN.id, {
+    const enrolled = yield* enrollOwnDevice(yield* memberDb(DEMO_DEAN.id), {
       id: DEMO_HOST.id,
       version: HOST_VERSION.FLOOR,
       secretHash: host.secretHash,

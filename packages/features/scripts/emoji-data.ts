@@ -4,13 +4,21 @@ import { argv, exit } from "node:process";
 import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
 import {
+  EMOJI_SKIN_TONE,
   type EmojiDataEmoji,
   type EmojiDataGroup,
+  type EmojiTones,
   NEWEST_EMOJI_VERSION,
 } from "../src/emoji-model.js";
 import type { SlackEmojiTable } from "../src/slack-emoji.js";
 
 const COMPONENT_GROUP = "component";
+
+const EmojibaseSkin = Schema.Struct({
+  emoji: Schema.String,
+  version: Schema.Number,
+  tone: Schema.ArrayEnsure(Schema.Number),
+});
 
 const EmojibaseEmoji = Schema.Struct({
   emoji: Schema.String,
@@ -20,6 +28,7 @@ const EmojibaseEmoji = Schema.Struct({
   order: Schema.optionalKey(Schema.Number),
   group: Schema.optionalKey(Schema.Number),
   tags: Schema.optionalKey(Schema.Array(Schema.String)),
+  skins: Schema.optionalKey(Schema.Array(EmojibaseSkin)),
 });
 
 const EMOJIBASE_FILE = {
@@ -46,6 +55,28 @@ async function emojibase<S extends Schema.Decoder<unknown>>(
 
 function groupName(message: string): string {
   return message.replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
+}
+
+function tonesOf(one: typeof EmojibaseEmoji.Type): EmojiTones | undefined {
+  const skins = (one.skins ?? []).filter((skin) => skin.version <= NEWEST_EMOJI_VERSION);
+
+  if (skins.length === 0) return undefined;
+
+  const wearing = (tone: number): string => {
+    const skin = skins.find((each) => each.tone.every((worn) => worn === tone));
+
+    if (skin === undefined) throw new Error(`emoji-data: ${one.label} lacks skin tone ${tone}`);
+
+    return skin.emoji;
+  };
+
+  return {
+    [EMOJI_SKIN_TONE.LIGHT]: wearing(1),
+    [EMOJI_SKIN_TONE.MEDIUM_LIGHT]: wearing(2),
+    [EMOJI_SKIN_TONE.MEDIUM]: wearing(3),
+    [EMOJI_SKIN_TONE.MEDIUM_DARK]: wearing(4),
+    [EMOJI_SKIN_TONE.DARK]: wearing(5),
+  };
 }
 
 interface EmojiTables {
@@ -81,15 +112,18 @@ async function emojiTables(): Promise<EmojiTables> {
 
   const groups = grouped.map(({ name, emojis }) => ({
     name,
-    emojis: emojis.map(
-      (one): EmojiDataEmoji => ({
+    emojis: emojis.map((one): EmojiDataEmoji => {
+      const tones = tonesOf(one);
+
+      return {
         emoji: one.emoji,
         name: one.label,
         version: one.version,
         keywords: one.tags ?? [],
         shortcodes: github[one.hexcode] ?? [],
-      }),
-    ),
+        ...(tones === undefined ? undefined : { tones }),
+      };
+    }),
   }));
 
   const slackNames = grouped
@@ -129,7 +163,7 @@ function emojiDataText({ version, groups }: EmojiTables): string {
     ...header(version),
     'import type { EmojiDataGroup } from "../emoji-model.js";',
     "",
-    "/** Every base emoji by Unicode's categories: its CLDR name, emoji version, CLDR keywords, and GitHub shortcodes. */",
+    "/** Every base emoji by Unicode's categories: its CLDR name, emoji version, CLDR keywords, GitHub shortcodes, and skin tones. */",
     "export const EMOJI_DATA: readonly EmojiDataGroup[] = [",
     ...groups.map(group),
     "];",

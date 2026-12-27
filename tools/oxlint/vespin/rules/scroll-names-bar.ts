@@ -1,6 +1,6 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
-import { attributeName, calleeName, isNode } from "../shared/jsx.ts";
+import { attributeName, calleeName, childNodesOf, moduleName } from "../shared/jsx.ts";
 import {
   BAR_FOLLOWS_MODIFIER,
   isScrollWatched,
@@ -10,12 +10,6 @@ import {
 } from "../shared/scroll-bar-guard.ts";
 
 const HORIZONTAL = "horizontal";
-
-function importedName(specifier: ESTree.ImportSpecifier): string {
-  return specifier.imported.type === "Identifier"
-    ? specifier.imported.name
-    : String(specifier.imported.value);
-}
 
 function attributeOf(
   element: ESTree.JSXOpeningElement,
@@ -41,11 +35,7 @@ function runsSideways(element: ESTree.JSXOpeningElement): boolean {
 function callsWithin(node: ESTree.Node, name: string): boolean {
   if (node.type === "CallExpression" && calleeName(node.callee) === name) return true;
 
-  return Object.entries(node).some(([key, value]) => {
-    if (key === "parent") return false;
-    if (Array.isArray(value)) return value.some((item) => isNode(item) && callsWithin(item, name));
-    return isNode(value) && callsWithin(value, name);
-  });
+  return childNodesOf(node).some((child) => callsWithin(child, name));
 }
 
 export const scrollNamesBarRule = defineRule({
@@ -77,7 +67,7 @@ export const scrollNamesBarRule = defineRule({
         if (node.source.value !== SWIFT_UI_MODULE) return;
         for (const specifier of node.specifiers) {
           if (specifier.type !== "ImportSpecifier") continue;
-          const name = importedName(specifier);
+          const name = moduleName(specifier.imported);
           if (name === SCROLL_VIEW) scrolls.add(specifier.local.name);
           if (name === LIST_VIEW) lists.add(specifier.local.name);
         }

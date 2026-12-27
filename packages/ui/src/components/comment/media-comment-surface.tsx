@@ -1,5 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Box } from "../anchored-popover/popover-place.js";
+import { dialogRoomOf, isDialogVeil } from "../dialog/dialog.js";
 
 const DRAG_THRESHOLD_PX = 6;
 
@@ -182,6 +184,32 @@ export function normalizeDragRegion(
   };
 }
 
+function pickedRegion(
+  content: PixelRect,
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+): MediaRegionBox | undefined {
+  const right = content.left + content.width;
+  const bottom = content.top + content.height;
+
+  const startsInside =
+    startX >= content.left && startX <= right && startY >= content.top && startY <= bottom;
+
+  const dragged = Math.hypot(endX - startX, endY - startY) >= DRAG_THRESHOLD_PX;
+
+  const crosses =
+    Math.min(startX, endX) < right &&
+    Math.max(startX, endX) > content.left &&
+    Math.min(startY, endY) < bottom &&
+    Math.max(startY, endY) > content.top;
+
+  return startsInside || (dragged && crosses)
+    ? normalizeDragRegion(content, startX, startY, endX, endY)
+    : undefined;
+}
+
 export function isBoxRegion(region: MediaRegionBox): boolean {
   return region.width > 0 || region.height > 0;
 }
@@ -225,6 +253,8 @@ export function MediaCommentSurface({
   onRegionHover?: ((id: string | undefined) => void) | undefined;
 }): React.JSX.Element {
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const captureRef = useRef<HTMLButtonElement>(null);
+  const beforePick = useRef(onBeforePick);
   const [frame, setFrame] = useState<PixelRect | undefined>(undefined);
   const [drag, setDrag] = useState<DragState | undefined>(undefined);
 
@@ -275,7 +305,60 @@ export function MediaCommentSurface({
   }, [media, layoutKey]);
 
   useEffect(() => {
+    beforePick.current = onBeforePick;
+  });
+
+  useEffect(() => {
     if (!picking) setDrag(undefined);
+    const room = picking ? dialogRoomOf(surfaceRef.current) : null;
+
+    if (room === null) return undefined;
+    let press: { pointerId: number; x: number; y: number } | undefined;
+
+    const down = (event: PointerEvent) => {
+      press =
+        event.button === 0 && isDialogVeil(event.target)
+          ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+          : undefined;
+    };
+
+    const move = (event: PointerEvent) => {
+      const capture = captureRef.current;
+
+      if (press === undefined || capture === null || event.pointerId !== press.pointerId) return;
+
+      if ((event.buttons & 1) === 0) {
+        press = undefined;
+
+        return;
+      }
+
+      const { pointerId, x, y } = press;
+
+      if (Math.hypot(event.clientX - x, event.clientY - y) < DRAG_THRESHOLD_PX) return;
+      press = undefined;
+      beforePick.current?.();
+      capture.setPointerCapture?.(pointerId);
+      flushSync(() =>
+        setDrag({
+          pointerId,
+          startX: x,
+          startY: y,
+          currentX: event.clientX,
+          currentY: event.clientY,
+        }),
+      );
+    };
+
+    room.dataset.regionPicking = "true";
+    room.addEventListener("pointerdown", down);
+    room.addEventListener("pointermove", move);
+
+    return () => {
+      delete room.dataset.regionPicking;
+      room.removeEventListener("pointerdown", down);
+      room.removeEventListener("pointermove", move);
+    };
   }, [picking]);
 
   const draftRegion =
@@ -286,13 +369,7 @@ export function MediaCommentSurface({
 
           if (content === undefined) return undefined;
 
-          return normalizeDragRegion(
-            content,
-            drag.startX,
-            drag.startY,
-            drag.currentX,
-            drag.currentY,
-          );
+          return pickedRegion(content, drag.startX, drag.startY, drag.currentX, drag.currentY);
         })();
 
   const regionStyle = (region: MediaRegionBox) =>
@@ -367,6 +444,7 @@ export function MediaCommentSurface({
       )}
       {picking && frame !== undefined ? (
         <button
+          ref={captureRef}
           type="button"
           className="ui-media-comment-capture"
           aria-label="Select region to comment"
@@ -409,15 +487,16 @@ export function MediaCommentSurface({
             setDrag(undefined);
 
             if (content === undefined) return;
-            onPick(
-              normalizeDragRegion(
-                content,
-                finished.startX,
-                finished.startY,
-                event.clientX,
-                event.clientY,
-              ),
+
+            const region = pickedRegion(
+              content,
+              finished.startX,
+              finished.startY,
+              event.clientX,
+              event.clientY,
             );
+
+            if (region !== undefined) onPick(region);
           }}
           onPointerCancel={(event) => {
             if (drag !== undefined && event.pointerId === drag.pointerId) setDrag(undefined);

@@ -44,6 +44,7 @@ import { type HostedApiError, hostedErrorSchema, readServiceAnswer } from "./ser
 import {
   WORKSPACE_SLACK_BOT_QUERY,
   type WorkspaceSlackBot,
+  type WorkspaceSlackBotChannels,
   workspaceSlackBotRequestSchema,
 } from "./slack-bot-wire.js";
 import type { TaskCallResult } from "./task-client.js";
@@ -61,7 +62,9 @@ import {
 } from "./workspace-environment-wire.js";
 import {
   type WorkspaceInvitation,
+  type WorkspaceInviteBatchAnswer,
   workspaceInvitationCancelSchema,
+  workspaceInviteBatchRequestSchema,
   workspaceInviteRequestSchema,
 } from "./workspace-invitation-wire.js";
 import {
@@ -77,11 +80,12 @@ import {
 } from "./workspace-sandbox-size-wire.js";
 import {
   type Workspace,
+  type WorkspaceAppRepositoriesRequest,
   type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
+  type WorkspaceTokenRepositoriesRequest,
   workspaceAppRepositoriesRequestSchema,
-  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -96,7 +100,6 @@ import {
   workspaceRenameRequestSchema,
   workspaceSlugSetRequestSchema,
   workspaceTokenRepositoriesRequestSchema,
-  workspaceTokenRepositoryRequestSchema,
   workspaceTransferSchema,
 } from "./workspace-wire.js";
 
@@ -347,6 +350,17 @@ export class HostedWorkspaceClient {
     );
   }
 
+  slackChannels(
+    workspaceId: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBotChannels>, never, HttpClient.HttpClient> {
+    return resultOf(
+      hostedCall(this.#hosted.workspaceSlackBot.channels, {
+        [WORKSPACE_SLACK_BOT_QUERY.WORKSPACE_ID]: workspaceId,
+      }),
+      (answer) => answer,
+    );
+  }
+
   slackBotInstall(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
@@ -410,73 +424,27 @@ export class HostedWorkspaceClient {
     );
   }
 
-  setTokenRepository(
-    workspaceId: string,
-    repository: string,
-    added: boolean,
-  ): Effect.Effect<
-    WorkspaceCallResult<readonly WorkspaceTokenRepository[]>,
-    never,
-    HttpClient.HttpClient
-  > {
-    return resultOf(
-      admittedCall(
-        workspaceTokenRepositoryRequestSchema,
-        { workspaceId, repository, added },
-        (admitted) =>
-          hostedCall(this.#hosted.github.setTokenRepository, admitted, { as: WORKSPACE_RENAMES }),
-      ),
-      (answer) => answer.repositories,
-    );
-  }
-
   setTokenRepositories(
-    workspaceId: string,
-    repositories: readonly string[],
-    added: boolean,
+    change: WorkspaceTokenRepositoriesRequest,
   ): Effect.Effect<
     WorkspaceCallResult<readonly WorkspaceTokenRepository[]>,
     never,
     HttpClient.HttpClient
   > {
     return resultOf(
-      admittedCall(
-        workspaceTokenRepositoriesRequestSchema,
-        { workspaceId, repositories, added },
-        (admitted) =>
-          hostedCall(this.#hosted.github.setTokenRepositories, admitted, { as: WORKSPACE_RENAMES }),
+      admittedCall(workspaceTokenRepositoriesRequestSchema, change, (admitted) =>
+        hostedCall(this.#hosted.github.setTokenRepositories, admitted, { as: WORKSPACE_RENAMES }),
       ),
       (answer) => answer.repositories,
-    );
-  }
-
-  setAppRepository(
-    workspaceId: string,
-    repository: string,
-    checked: boolean,
-  ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
-    return resultOf(
-      admittedCall(
-        workspaceAppRepositoryRequestSchema,
-        { workspaceId, repository, checked },
-        (admitted) =>
-          hostedCall(this.#hosted.github.setAppRepository, admitted, { as: WORKSPACE_RENAMES }),
-      ),
-      (answer) => answer,
     );
   }
 
   setAppRepositories(
-    workspaceId: string,
-    repositories: readonly string[],
-    checked: boolean,
+    change: WorkspaceAppRepositoriesRequest,
   ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
     return resultOf(
-      admittedCall(
-        workspaceAppRepositoriesRequestSchema,
-        { workspaceId, repositories, checked },
-        (admitted) =>
-          hostedCall(this.#hosted.github.setAppRepositories, admitted, { as: WORKSPACE_RENAMES }),
+      admittedCall(workspaceAppRepositoriesRequestSchema, change, (admitted) =>
+        hostedCall(this.#hosted.github.setAppRepositories, admitted, { as: WORKSPACE_RENAMES }),
       ),
       (answer) => answer,
     );
@@ -756,6 +724,19 @@ export class HostedWorkspaceClient {
         hostedCall(this.#hosted.workspaceInvitations.invite, admitted),
       ),
       (answer) => answer.invitation,
+    );
+  }
+
+  inviteBatch(
+    workspaceId: string,
+    emails: readonly string[],
+    role: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceInviteBatchAnswer>, never, HttpClient.HttpClient> {
+    return resultOf(
+      admittedCall(workspaceInviteBatchRequestSchema, { workspaceId, emails, role }, (admitted) =>
+        hostedCall(this.#hosted.workspaceInvitations.inviteBatch, admitted),
+      ),
+      (answer) => answer,
     );
   }
 

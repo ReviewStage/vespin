@@ -1,5 +1,5 @@
 import { createORPCErrorConstructorMap } from "@orpc/contract";
-import type { AnyProcedure, ContractedRouter } from "@orpc/server";
+import type { ContractedRouter } from "@orpc/server";
 import { Cause, Effect, Schema as EffectSchema, Option } from "effect";
 import {
   ACT_ERROR,
@@ -10,7 +10,7 @@ import {
   isLiveFollow,
 } from "../contract/index.js";
 import { type ActHandler, ActRefused, type HostActTable } from "../host-acts.js";
-import { type ActPortContext, actPort } from "./base.js";
+import { type ActPortContext, builderOf } from "./base.js";
 
 type DeclaredProcedures<
   Acts extends Readonly<Record<string, AnyHostAct | AnyLiveFollow>>,
@@ -25,12 +25,6 @@ type DeclaredProcedures<
   },
   ActPortContext
 >;
-
-interface DeclaredProcedureBuilder {
-  effect(
-    body: (options: { readonly input: unknown }) => Generator<unknown, unknown, never>,
-  ): AnyProcedure;
-}
 
 function isActRefused(error: unknown): error is ActRefused {
   return error instanceof ActRefused;
@@ -82,12 +76,9 @@ export function declaredActProcedures<
 
     if (act === undefined || handler === undefined || isLiveFollow(act) || act.byHand) continue;
 
-    // SAFETY: a declared act's kind keys its own procedure in the contract `actPort` implements.
-    const builder = actPort[act.kind as keyof typeof actPort] as DeclaredProcedureBuilder;
-
     procedures.set(
       act.kind,
-      builder.effect(function* ({ input }) {
+      builderOf(act.kind).effect(function* ({ input }) {
         // SAFETY: the port read `input` with the act's own input schema before this body runs, and the handler is the act's own.
         return yield* declaredAnswer(
           act,

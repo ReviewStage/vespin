@@ -124,13 +124,15 @@ export function useItemThread(
   const pendingReplies = replies?.pendingReplies;
   const undeliveredHeld = replies?.undelivered;
 
-  const overlayPending = useMemo(
-    () =>
-      pendingReplies === undefined || item === undefined
-        ? NO_PENDING
-        : pendingRepliesOn(pendingReplies, item),
-    [pendingReplies, item],
-  );
+  const fromPool = pooled.rows !== undefined;
+
+  const overlayPending = useMemo(() => {
+    if (pendingReplies === undefined || item === undefined) return NO_PENDING;
+
+    return fromPool
+      ? (pendingReplies.get(item.id) ?? NO_PENDING)
+      : pendingRepliesOn(pendingReplies, item);
+  }, [pendingReplies, item, fromPool]);
 
   const overlayUndelivered = useMemo(
     () =>

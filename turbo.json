@@ -2,8 +2,12 @@
   "$schema": "https://turborepo.com/schema.json",
   "ui": "stream",
   "envMode": "strict",
-  "globalEnv": ["APP_TURBO_PLATFORM"],
-  "globalDependencies": [".nvmrc", "tsconfig.base.json", "tsconfig.package.json"],
+  "globalDependencies": [
+    ".nvmrc",
+    "tsconfig.base.json",
+    "tsconfig.package.json",
+    "turbo-platform.json"
+  ],
   "tasks": {
     "transit": {
       "dependsOn": ["^transit"]

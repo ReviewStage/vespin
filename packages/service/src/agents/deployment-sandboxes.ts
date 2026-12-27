@@ -6,6 +6,7 @@ import {
   recordSandboxInNamespace,
   sandboxRecordedInNamespace,
 } from "@repo/database/models/sandbox-namespace-records";
+import { parsedUrl } from "@repo/features/parsed-url";
 import {
   guardedSandboxRegistry,
   namespacedSandbox,
@@ -35,11 +36,7 @@ const PREVIEW_NAMESPACE = {
 function hostOf(url: string | undefined): string | undefined {
   if (url === undefined || url.trim() === "") return undefined;
 
-  try {
-    return new URL(url.trim()).host || undefined;
-  } catch {
-    return undefined;
-  }
+  return parsedUrl(url.trim())?.host || undefined;
 }
 
 function onPreview(environment: Readonly<Record<string, string | undefined>>): boolean {

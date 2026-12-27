@@ -11,12 +11,6 @@ import {
   type VirtualRowsHandle,
 } from "./virtual-rows.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const ROW_PX = 40;
 
 const KEYS = Array.from({ length: 20 }, (_, index) => `row-${index}`);

@@ -7,7 +7,6 @@ import { useHostActs } from "../host/host-provider.js";
 
 export interface QuickAddInto {
   readonly workspaceId: string | undefined;
-  readonly repository?: string | undefined;
   readonly sectionId?: string | undefined;
   readonly parentTaskId?: string | undefined;
 }
@@ -50,7 +49,6 @@ export function useQuickAdd(
     const answer = await acts[ACT_KIND.TASKS_START]({
       name,
       ...(into.workspaceId === undefined ? undefined : { workspaceId: into.workspaceId }),
-      ...(into.repository === undefined ? undefined : { repository: into.repository }),
       ...(into.parentTaskId === undefined ? undefined : { parentTaskId: into.parentTaskId }),
       planning: false,
       quiet: true,

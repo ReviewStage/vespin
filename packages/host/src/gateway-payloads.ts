@@ -1,6 +1,10 @@
 import { accountSnapshotSchema } from "@repo/credentials/snapshot";
 import type { AccountPreferencesLive } from "@repo/features/account-preferences-live";
-import { AGENT_CALL_FAILURE, agentAccountInboxAnswerViewSchema } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  agentAccountInboxAnswerViewSchema,
+  agentChatSendAnswerViewSchema,
+} from "@repo/features/agent-view";
 import type { AgentAttachment, ListedAgent } from "@repo/features/agent-wire";
 import {
   browserLiveClosedEventSchema,
@@ -84,6 +88,7 @@ const queuedChatSendSchema = Schema.Struct({
 });
 
 const refusedFields = {
+  ...agentChatSendAnswerViewSchema.members[1].fields,
   failure: callFailureSchema,
   cause: Schema.optional(failureFactsSchema),
 };
@@ -180,7 +185,7 @@ export const GATEWAY_PAYLOAD = {
   [GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED]: machineCommandAsksSchema,
   [GATEWAY_EVENT.MACHINE_COMMAND_DEVICE_CHANGED]: machineCommandDeviceSchema,
 } as const satisfies {
-  readonly [Kind in Exclude<GatewayEventKind, typeof GATEWAY_EVENT.NODE_CHANGED>]: Schema.Top;
+  readonly [Kind in GatewayEventKind]: Schema.Top;
 };
 
 export type HostEventKind = keyof typeof GATEWAY_PAYLOAD;

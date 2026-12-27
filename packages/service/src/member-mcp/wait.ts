@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentAtWork } from "@repo/features/agent-status";
@@ -55,7 +56,7 @@ const snapshotOf = (call: AgentReadCall, agentId: string) =>
     if (Option.isNone(found)) return Option.none();
     const userId = callerUserId(call.caller);
     const { reading, manager, turnId, newestMessageId, conversationId, edge } = found.value;
-    const items = yield* memberAgentInboxItems(userId, agentId, INBOX_STATUS.OPEN);
+    const items = yield* memberAgentInboxItems(yield* memberDb(userId), agentId, INBOX_STATUS.OPEN);
 
     const asks = items.flatMap((item): WaitAsk[] => {
       if (item.status !== INBOX_STATUS.OPEN) return [];
@@ -132,7 +133,7 @@ const replyOf = (snapshot: Snapshot) =>
   Effect.gen(function* () {
     if (!snapshot.manager || snapshot.turnId === null) return undefined;
 
-    const [said] = yield* queryManagerChat(snapshot.userId, snapshot.reading.id, {
+    const [said] = yield* queryManagerChat(yield* memberDb(snapshot.userId), snapshot.reading.id, {
       from: { manager: true },
       writtenIn: snapshot.turnId,
       limit: 1,

@@ -17,7 +17,6 @@ import { causeKind } from "@repo/runtime/effect";
 import { EXCESS_KEYS, MESSAGE_CHANNEL, TURN_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Exit, Option, Predicate, Result } from "effect";
-import { onPrivateSide } from "../agents/answer-reach.js";
 import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import {
@@ -34,8 +33,7 @@ import { SlackBot, type SlackMessageContent, type SlackTeammate } from "./slack-
 import { type EventCallback, EventCallbackSchema } from "./slack-event-callback.js";
 import { actOnSlackEdit, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
-import { memberIn } from "./slack-member.js";
-import { slackSenderOf } from "./slack-sender.js";
+import { agentHears, memberIn } from "./slack-member.js";
 import { plainReply, told } from "./slack-thread-replies.js";
 import { slackPostFiring } from "./slack-trigger.js";
 
@@ -61,6 +59,12 @@ function postedFromVespin(organizationId: string, addressed: SlackAddressed) {
     addressed.ts,
   );
 }
+
+const heldByManager = (agentId: string) =>
+  Effect.map(
+    readChosenIdHolder(agentId),
+    Option.exists((agent) => agent.kind === AGENT_KIND.MANAGER),
+  );
 
 const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
   const slack = yield* SlackBot;
@@ -92,7 +96,9 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
 
       if (Option.isNone(kept)) continue;
 
-      if (!bot.connected || (yield* postedFromVespin(organizationId, addressed))) return;
+      if (!bot.connected || (yield* heldByManager(kept.value.agentId))) return;
+
+      if (!(yield* agentHears(kept.value.agentId, addressed))) return;
       const member = yield* memberIn(bot, email, organizationId, addressed);
 
       if (Option.isNone(member)) {
@@ -103,13 +109,7 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
         return;
       }
 
-      yield* sendToAgent(
-        { ...bot, managerApp: false },
-        addressed,
-        organizationId,
-        member.value,
-        kept.value.agentId,
-      );
+      yield* sendToAgent(bot, addressed, organizationId, member.value, kept.value.agentId);
 
       return;
     }
@@ -153,7 +153,7 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
 
   const bot = yield* slack.forAgent(manager.value);
 
-  if (!bot.connected || !bot.managerApp) return;
+  if (!bot.connected) return;
   const email = bot.userEmail(addressed.slackUserId);
   const member = yield* memberIn(bot, email, organizationId, addressed);
 
@@ -196,7 +196,6 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
     agentId: managerId,
     userId,
     origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
-    startTs: addressed.ts,
   });
   yield* sendToAgent(
     bot,
@@ -345,7 +344,7 @@ export function postTurnToSlack(
 
     if (!slack.configured) return;
 
-    if (Option.isNone(agent) || onPrivateSide(agent.value)) return;
+    if (Option.isNone(agent)) return;
     const bot = yield* slack.forAgent(agent.value);
 
     if (!bot.connected) return;
@@ -354,9 +353,6 @@ export function postTurnToSlack(
     if (Option.isNone(thread)) return;
 
     const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
-    const sender = yield* slackSenderOf(agent.value).pipe(Effect.orElseSucceed(() => undefined));
-    const from = sender === undefined ? undefined : { sender };
-
     const { channelId, threadTs } = thread.value;
 
     const notice =
@@ -368,7 +364,6 @@ export function postTurnToSlack(
       yield* bot.reply(channelId, threadTs, {
         text: notice.value.text,
         blocks: [...notice.value.blocks, slackOpenInBlock(link)],
-        ...from,
       });
     }
   }).pipe(

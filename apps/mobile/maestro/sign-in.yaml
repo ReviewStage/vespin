@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [account]
 ---
 - launchApp:
     clearState: true
@@ -35,13 +36,7 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: home-account
 - runFlow:
-    file: subflows/switcher.yaml
-- scrollUntilVisible:
-    element: "(?-i:Settings)"
-- runFlow:
     file: subflows/account-settings.yaml
-    env:
-      SHORT_MENU: "true"
 - assertVisible: "Dean Stratakos"
 - assertVisible: "Dean's workspace"
 - waitForAnimationToEnd

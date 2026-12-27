@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import type {
   AgentOverviewConversation,
@@ -276,7 +277,7 @@ function publishedPart(reached: Reached) {
 
 const overviewOfReached = <A, R>(reached: Reached, userId: string, read: OverviewRead<A, R>) =>
   reached.by === REACHED_BY.REPOSITORY
-    ? overviewOf(reached.reached, userId, read)
+    ? Effect.flatMap(memberDb(userId), (db) => overviewOf(reached.reached, db, read))
     : overviewPart(reached.agent, reached.published.pullRequest, userId, read);
 
 const changesOfReached = (reached: Reached, userId: string) =>
@@ -286,7 +287,7 @@ const changesOfReached = (reached: Reached, userId: string) =>
 
 const viewedOfReached = (reached: Reached, userId: string) =>
   reached.by === REACHED_BY.REPOSITORY
-    ? viewedOf(userId, reached.query)
+    ? Effect.flatMap(memberDb(userId), (db) => viewedOf(db, reached.query))
     : viewedOfAgent(userId, reached.agent, reached.published.pullRequest);
 
 const changesPart = (reached: Reached, userId: string, asked: ReadPullRequestInput) =>
@@ -384,7 +385,7 @@ const partOf = (
 
 const reachedByRepository = (userId: string, query: PullRequestQuery) =>
   Effect.map(
-    reachedPullRequest(userId, query),
+    Effect.flatMap(memberDb(userId), (db) => reachedPullRequest(db, query)),
     (reached): Reached => ({ by: REACHED_BY.REPOSITORY, reached, query }),
   );
 
@@ -484,7 +485,9 @@ export const runMarkFilesViewed = (
 ) => {
   const query: PullRequestQuery = { workspaceId, ...named };
 
-  return markEach(REACHED_BY.REPOSITORY, asked, (request) => actionOn(userId, query, request));
+  return markEach(REACHED_BY.REPOSITORY, asked, (request) =>
+    Effect.flatMap(memberDb(userId), (db) => actionOn(db, query, request)),
+  );
 };
 
 export const runMarkAgentFilesViewed = (

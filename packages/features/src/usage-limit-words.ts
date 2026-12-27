@@ -11,6 +11,13 @@ import {
 } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
 
+const LIMITED_NAME = {
+  [USAGE_LIMIT_AGENT.CLAUDE]: "Claude",
+  [USAGE_LIMIT_AGENT.CODEX]: "Codex",
+  [USAGE_LIMIT_AGENT.CURSOR]: "Grok Build",
+  [USAGE_LIMIT_AGENT.GEMINI]: "Gemini",
+} as const satisfies Record<UsageLimitAgent, string>;
+
 export const RESET_CREDIT_WORDS = {
   VERB: "Use reset",
   RUNNING: "Using reset",
@@ -36,7 +43,7 @@ export function usageHoldWords(
 ): string {
   const cap = capPercent === undefined ? "usage cap" : `${capPercent}% cap`;
   const at = hold.onCap ? cap : "usage limit";
-  const held = agent === undefined ? `At ${at}` : `${agent} at ${at}`;
+  const held = agent === undefined ? `At ${at}` : `${LIMITED_NAME[agent]} at ${at}`;
 
   return `${held}. Resets ${dueText(hold.resetsAt, now)}`;
 }
@@ -44,7 +51,7 @@ export function usageHoldWords(
 export function usageLimitTitle(notice: UsageLimitNotice): string {
   const on = notice.moved === undefined ? "" : ` on ${notice.moved.from}`;
 
-  return `${notice.agent} usage limit reached${on}`;
+  return `${LIMITED_NAME[notice.agent]} usage limit reached${on}`;
 }
 
 const EMAIL_IN_BRACKETS = /\s*\([^()\s]+@[^()\s]+\)$/u;
@@ -64,8 +71,8 @@ export interface UsageLimitLine {
   readonly names: string | undefined;
 }
 
-export function usageLimitLine(notice: UsageLimitNotice, now: number = Date.now()): UsageLimitLine {
-  const plan = `${notice.agent} plan`;
+export function usageLimitLine(notice: UsageLimitNotice, now: number): UsageLimitLine {
+  const plan = `${LIMITED_NAME[notice.agent]} plan`;
 
   if (notice.moved === undefined) {
     return {
@@ -89,10 +96,7 @@ export function usageLimitLine(notice: UsageLimitNotice, now: number = Date.now(
   };
 }
 
-export function usageLimitPauseStanding(
-  notice: UsageLimitNotice,
-  now: number = Date.now(),
-): boolean {
+export function usageLimitPauseStanding(notice: UsageLimitNotice, now: number): boolean {
   return (
     notice.agent === USAGE_LIMIT_AGENT.CODEX && notice.resetsAt !== null && notice.resetsAt > now
   );

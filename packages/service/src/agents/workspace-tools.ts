@@ -1,7 +1,7 @@
 import type { Agent } from "@repo/database/models/agent-store";
 import { machineOwnerOf } from "@repo/database/models/machine-command-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
@@ -38,7 +38,7 @@ export function runOnMacStanding(agent: Agent, target: ConversationTarget) {
     }
 
     const userId = yield* machineOwnerOf(target);
-    const owner = { userId, name: (yield* readAccountNames([userId])).get(userId) ?? "" };
+    const owner = { userId, name: (yield* readAccountName(userId)) ?? "" };
 
     const standing: RunOnMacStanding = { on: false, reason: RUN_ON_MAC_OFF.MAC_AWAY, owner };
 

@@ -2,9 +2,11 @@ import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type {
   CollectionsStore,
   KeptAnswer,
+  OpenReplica,
   OutboxStore,
   PoolStore,
   QueuedEntry,
+  ReplicaStorage,
   RowsStore,
 } from "@repo/sync";
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Result, Scope, Stream } from "effect";
@@ -12,13 +14,8 @@ import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import {
-  type HeardWords,
-  heardWords,
-  type KeptWords,
-  keptWordsInMemory,
-  keptWordsOnceOpen,
-} from "./kept-words.js";
+import { keptRowsNow } from "./kept-rows-now.js";
+import { heardWords, type KeptWords, keptWordsInMemory, keptWordsOnceOpen } from "./kept-words.js";
 import {
   KEEPS_EVERY_KIND,
   KEPT_KINDS,
@@ -60,8 +57,9 @@ export interface LocalQueues {
   readonly drafts: LocalDrafts;
 }
 
-export interface LocalStoreOpened {
-  readonly rows: RowsStore;
+type LocalStoreFailure = LocalDatabaseFailed | LocalQueueReadFailed;
+
+export interface LocalStoreOpened extends OpenReplica<LocalStoreFailure> {
   readonly queues: LocalQueues | undefined;
   readonly held?: HeldKeptStore | undefined;
   readonly collections: Effect.Effect<
@@ -96,7 +94,7 @@ export function inboxKeepingOf(keeps: KeepsInbox, switchedOn: boolean): InboxKee
     : INBOX_KEEPING.WHOLE;
 }
 
-export interface LocalStoreBackendSeam {
+export interface LocalStoreBackendSeam extends ReplicaStorage<LocalStoreFailure> {
   readonly open: (
     accountId: string,
     keeps: KeepsKind,
@@ -116,20 +114,6 @@ export interface LocalOpening {
   readonly keeps?: KeepsKind;
 }
 
-interface LocalCopy {
-  readonly store: PoolStore;
-  readonly open: (
-    accountId: string,
-    refused: RefusedMessages,
-    opening?: LocalOpening,
-  ) => Effect.Effect<readonly QueuedEntry[] | undefined>;
-  readonly forget: Effect.Effect<void>;
-  readonly keepsInbox: KeepsInbox;
-  readonly words: HeardWords;
-  readonly held: HeldKeptStore;
-  readonly drafts: DraftStore;
-}
-
 interface Opened {
   readonly rows: RowsStore;
   readonly outbox: OutboxStore | undefined;
@@ -142,10 +126,7 @@ interface Opened {
   readonly scope: Scope.Closeable;
 }
 
-function reported(
-  kind: string,
-  failure: LocalDatabaseFailed | LocalQueueReadFailed,
-): Effect.Effect<void> {
+function reported(kind: string, failure: LocalStoreFailure): Effect.Effect<void> {
   return reportUnexpected(kind, { failure: failure._tag, cause: failureKind(failure.cause) });
 }
 
@@ -193,12 +174,33 @@ const keptOpened = (
 
     settle(
       {
-        collections: { keep: keep.keep, scope, heldRows: keep.heldRows },
+        collections: {
+          keep: keep.keep,
+          rowsNow: keep.readNow === undefined ? undefined : keptRowsNow(keep.readNow),
+          scope,
+          heldRows: keep.heldRows,
+        },
         unparked: keep.unparked ?? Effect.void,
       },
       keep.words,
     );
   });
+
+export const queuedWritesKept = (
+  backend: LocalStoreBackendSeam,
+  accountId: string,
+): Effect.Effect<number | undefined> =>
+  Effect.scoped(
+    Effect.flatMap(
+      backend.open(accountId, KEEPS_EVERY_KIND),
+      ({ queues }) => queues?.outbox.restored ?? Effect.succeed([]),
+    ),
+  ).pipe(
+    Effect.map((queued) => queued.length),
+    Effect.catch((failure) =>
+      Effect.as(reported(LOCAL_DATABASE_REPORT.OUTBOX_UNREAD, failure), undefined),
+    ),
+  );
 
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
   const { keepsInbox } = backend;
@@ -225,7 +227,21 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   yield* Effect.addFinalizer(() => close);
 
-  const store: PoolStore = {
+  const forget = Effect.gen(function* () {
+    yield* openingStopped;
+    yield* close;
+    unopenedWords = keptWordsInMemory();
+    const forgotten = account;
+    account = undefined;
+
+    if (forgotten === undefined) return;
+
+    yield* backend
+      .forget(forgotten)
+      .pipe(Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.FORGET_FAILED, failure)));
+  });
+
+  const store: PoolStore & { readonly forget: Effect.Effect<void> } = {
     outbox: {
       added: (entry: QueuedEntry) => opened?.outbox?.added(entry) ?? Effect.void,
       removed: (entry: QueuedEntry) => opened?.outbox?.removed(entry) ?? Effect.void,
@@ -239,6 +255,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     },
     collections: () => opened?.collections,
     settled: Effect.suspend(() => opened?.settled ?? Effect.void),
+    forget,
   };
 
   const held: HeldKeptStore = {
@@ -397,29 +414,14 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       return Cause.hasInterruptsOnly(exit.cause) ? undefined : yield* exit;
     });
 
-  const forget = Effect.gen(function* () {
-    yield* openingStopped;
-    yield* close;
-    unopenedWords = keptWordsInMemory();
-    const forgotten = account;
-    account = undefined;
-
-    if (forgotten === undefined) return;
-
-    yield* backend
-      .forget(forgotten)
-      .pipe(Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.FORGET_FAILED, failure)));
-  });
-
   const words = heardWords(() => opened?.words ?? unopenedWords);
 
   return {
     store,
     open,
-    forget,
     keepsInbox,
     words,
     held,
     drafts,
-  } satisfies LocalCopy;
+  };
 });

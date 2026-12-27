@@ -30,7 +30,6 @@ import {
   SettingsSection,
   STATUS_TONE,
   Stack,
-  SteppedBack,
   Text,
   TextLink,
 } from "@repo/ui";
@@ -383,30 +382,6 @@ function ChoiceLists(): React.JSX.Element {
           settled
           pickedNote="Your pick"
         />
-      </CatalogSection>
-      <CatalogSection id="choice-list-stepped-back" title="Stepped back, as an ask taken back">
-        <SteppedBack>
-          <Stack gap={GAP.CONTROL}>
-            <ChoiceList
-              legend="What was asked"
-              options={RETRIES}
-              value={[]}
-              select={CHOICE_SELECT.ONE}
-              look={CHOICE_LOOK.MARKED}
-              readOnly
-              onChange={() => undefined}
-            />
-            <Checkbox checked={false} readOnly onChange={() => undefined}>
-              Select all
-            </Checkbox>
-            <Checkbox checked={false} readOnly onChange={() => undefined}>
-              Open the repository's settings, then add the secret.
-            </Checkbox>
-            <Checkbox checked={false} readOnly onChange={() => undefined}>
-              Rerun the failed check.
-            </Checkbox>
-          </Stack>
-        </SteppedBack>
       </CatalogSection>
       <CatalogSection id="choice-list-select-all" title="Select all, some ticked">
         <SelectAllSteps />

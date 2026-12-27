@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import {
@@ -36,8 +37,7 @@ import {
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { cutText } from "@repo/wire";
-import { Clock, Context, Duration, Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { Clock, Duration, Effect, Option, Schema } from "effect";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -51,6 +51,7 @@ import {
   inboxWaitingCount,
   taskThreadMembers,
 } from "../inbox/inbox-store.js";
+import { outsideTransaction } from "../queues/in-process-delivery.js";
 import {
   APNS_DELIVERY,
   APNS_LIVE_ACTIVITY_EVENT,
@@ -232,7 +233,7 @@ function shownStateOf(
 
     const state = {
       running: running.length,
-      waiting: yield* inboxWaitingCount(userId, now),
+      waiting: yield* inboxWaitingCount(yield* memberDb(userId), now),
       agents: running.length === 0 ? [] : yield* listedAgents(userId, running),
       ...(yield* managerRowsOf(userId, running)),
     };
@@ -746,13 +747,6 @@ function dueRecordedOn(
     return { dueAt, moved };
   });
 }
-
-const outsideTransaction = <A, E>(work: Effect.Effect<A, E, DatabaseServices>) =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
-      Context.omit(client.transactionService)(context),
-    ),
-  );
 
 const armedFor = (userId: string, dueAt: number) =>
   outsideTransaction(armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }));

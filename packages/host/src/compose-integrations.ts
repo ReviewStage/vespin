@@ -39,7 +39,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -85,15 +85,13 @@ const UNANSWERED = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED } as const;
 
 const CUSTOM_MCP_NOT_OPENED = { failure: CUSTOM_MCP_CALL_FAILURE.NOT_OPENED } as const;
 
-function keptMcpClients(store: HeldKeptStore): HeldKept<string, McpClientsAnswer> {
-  return keptHeld(store, {
+function keptMcpClients(store: HeldKeptStore | undefined): HeldKeeping<string, McpClientsAnswer> {
+  return keptAsIs(store, {
     read: "mcpClients",
     version: 1,
     entries: 1,
     keyOf: (userId: string) => userId,
     schema: mcpClientsAnswerSchema,
-    keptOf: (answer: McpClientsAnswer) => answer,
-    rowsOf: (answer): McpClientsAnswer => answer,
   });
 }
 
@@ -104,15 +102,15 @@ class ToolsKey extends Data.Class<{
   readonly server: string;
 }> {}
 
-function keptIntegrationTools(store: HeldKeptStore): HeldKept<ToolsKey, IntegrationToolsAnswer> {
-  return keptHeld(store, {
+function keptIntegrationTools(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<ToolsKey, IntegrationToolsAnswer> {
+  return keptAsIs(store, {
     read: "integrationTools",
     version: 2,
     entries: KEPT_TOOL_SERVERS,
     keyOf: (key: ToolsKey) => JSON.stringify([key.workspaceId, key.server]),
     schema: integrationToolsAnswerSchema,
-    keptOf: (answer: IntegrationToolsAnswer) => answer,
-    rowsOf: (kept): IntegrationToolsAnswer => kept,
   });
 }
 
@@ -190,7 +188,7 @@ export function composeIntegrations(
     });
 
     const tools = yield* heldFetch<typeof LIVE_READ.INTEGRATION_TOOLS, ToolsKey>({
-      kept: dependencies.held === undefined ? NOT_STORED : keptIntegrationTools(dependencies.held),
+      kept: keptIntegrationTools(dependencies.held),
       empty: NO_KEYS_HELD,
       path: ({ workspaceId, server }) => [workspaceId, server],
       gate,
@@ -230,7 +228,7 @@ export function composeIntegrations(
         MCP_CLIENTS_KIND,
         liveTold(kernel.emit, INTEGRATION_FOLLOWS.MCP_CLIENTS_FOLLOW),
       ),
-      kept: dependencies.held === undefined ? NOT_STORED : keptMcpClients(dependencies.held),
+      kept: keptMcpClients(dependencies.held),
     });
 
     return composed(dependencies, asked, {
@@ -362,7 +360,7 @@ function composed(
           return { ...asked, id: held?.id };
         }),
     }),
-    CUSTOM_MCP_SERVERS_READ: () => asked(customMcp.list()),
+    CUSTOM_MCP_SERVERS_READ: (params) => asked(customMcp.list(params)),
     CUSTOM_MCP_SERVERS_ADD: (params) =>
       Effect.gen(function* () {
         const answer = yield* asked(customMcp.add(params));

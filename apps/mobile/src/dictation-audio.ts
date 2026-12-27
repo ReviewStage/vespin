@@ -104,6 +104,8 @@ export interface DictationRecorderSeam {
   readonly prepareToRecordAsync: () => Promise<void>;
   readonly record: () => void;
   readonly stop: () => Promise<void>;
+  readonly getStatus: () => { readonly metering?: number | undefined };
+  readonly release: () => void;
 }
 
 interface DictationSessionNotes {
@@ -116,7 +118,7 @@ interface DictationSessionNotes {
 export interface DictationSessionSeam {
   readonly audio: DictationAudioCoordinator;
   readonly permission: DictationPermissionCache;
-  readonly recorder: DictationRecorderSeam;
+  readonly createRecorder: () => DictationRecorderSeam;
   readonly maxDurationMs: number;
   readonly autoStopMs: number;
   readonly notes: DictationSessionNotes;
@@ -143,8 +145,9 @@ export interface DictationSession {
   readonly send: (sendAfter: DictationSendAfter) => Promise<void>;
   readonly cancel: () => void;
   readonly blur: () => void;
-  readonly dispose: () => void;
+  readonly dispose: () => Promise<void>;
   readonly isRecorderActive: () => boolean;
+  readonly readPower: () => number | undefined;
 }
 
 export function createDictationSession(seam: DictationSessionSeam): DictationSession {
@@ -155,6 +158,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
   let standing = true;
   let busy = false;
   let capturing = false;
+  let recorder: DictationRecorderSeam | undefined;
   let recorderActive = false;
   let audioOwner: number | undefined;
   let activeStartedAt: number | undefined;
@@ -222,18 +226,23 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       if (!opened || !owns(mine)) return;
     }
 
+    if (recorder === undefined) return;
+    const opened = recorder;
     const owner = audioOwner;
     let uri: string | null = null;
     recorderActive = false;
 
     try {
-      await seam.recorder.stop();
-      uri = seam.recorder.uri;
+      const stop = opened.stop();
+      trackRecorderOp(stop);
+      await stop;
+      uri = opened.uri;
     } catch (cause) {
       seam.onError("Failed to stop the recording", cause);
       capturing = false;
+      const failedUri = opened.uri;
       await releaseOwner(owner);
-      seam.dropClip(seam.recorder.uri);
+      seam.dropClip(failedUri);
       fail(seam.notes.failed, mine);
 
       return;
@@ -332,10 +341,12 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
     const wasRecording = recorderActive;
     recorderActive = false;
 
-    if (wasRecording) {
-      const stopOp = seam.recorder
+    const opened = recorder;
+
+    if (wasRecording && opened !== undefined) {
+      const stopOp = opened
         .stop()
-        .then(() => seam.dropClip(seam.recorder.uri))
+        .then(() => seam.dropClip(opened.uri))
         .catch((cause) => seam.onError("Failed to stop the recording", cause))
         .then(() => (owner === undefined ? undefined : seam.audio.release(owner)))
         .finally(() => {
@@ -350,7 +361,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
   };
 
   const start = async () => {
-    if (busy) return;
+    if (!standing || busy) return;
     busy = true;
     capturing = true;
     session += 1;
@@ -389,6 +400,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
 
     const open = (async (): Promise<boolean> => {
       let owner: number | undefined;
+      let opened: DictationRecorderSeam;
 
       try {
         await previousOp;
@@ -404,15 +416,17 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
         }
 
         audioOwner = owner;
-        await seam.recorder.prepareToRecordAsync();
+        opened = recorder ??= seam.createRecorder();
+        await opened.prepareToRecordAsync();
 
         if (left()) {
+          seam.dropClip(opened.uri);
           await releaseOwner(owner);
 
           return false;
         }
 
-        seam.recorder.record();
+        opened.record();
         recorderActive = true;
       } catch (cause) {
         if (owns(mine)) {
@@ -428,16 +442,11 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
 
       if (left()) {
         recorderActive = false;
-
-        const stopOp = seam.recorder
+        await opened
           .stop()
-          .then(() => seam.dropClip(seam.recorder.uri))
-          .catch((cause) => seam.onError("Failed to stop the recording", cause))
-          .finally(() => {
-            void releaseOwner(owner);
-          });
-
-        trackRecorderOp(stopOp);
+          .then(() => seam.dropClip(opened.uri))
+          .catch((cause) => seam.onError("Failed to stop the recording", cause));
+        await releaseOwner(owner);
 
         return false;
       }
@@ -475,7 +484,7 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
 
       if (capturing || recorderActive) cancel();
     },
-    dispose: () => {
+    dispose: async () => {
       standing = false;
       session += 1;
       recording += 1;
@@ -488,20 +497,22 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
       audioOwner = undefined;
       const wasRecording = recorderActive;
       recorderActive = false;
+      const opened = recorder;
+      recorder = undefined;
 
-      if (wasRecording) {
-        void seam.recorder
+      if (wasRecording && opened !== undefined) {
+        await opened
           .stop()
-          .then(() => seam.dropClip(seam.recorder.uri))
-          .catch((cause) => seam.onError("Failed to stop the recording", cause))
-          .finally(() => {
-            if (owner !== undefined) void seam.audio.release(owner);
-          });
-      } else if (owner !== undefined) {
-        void seam.audio.release(owner);
+          .then(() => seam.dropClip(opened.uri))
+          .catch((cause) => seam.onError("Failed to stop the recording", cause));
       }
+
+      await recorderTail;
+      await releaseOwner(owner);
+      opened?.release();
     },
     isRecorderActive: () => recorderActive,
+    readPower: () => (recorderActive ? recorder?.getStatus().metering : undefined),
   };
 }
 
