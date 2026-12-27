@@ -54,6 +54,7 @@ public final class NativeInteractionsModule: Module {
       InputWatch.start()
       SettledKeyboard.start()
       EditingField.start()
+      VespinFocusRemoval.start()
       ReplayChrome.start()
       ReplayPrivateFields.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in

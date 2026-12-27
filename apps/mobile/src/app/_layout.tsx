@@ -17,6 +17,7 @@ import { StyleSheet, useColorScheme, View } from "react-native";
 import { AppTheme } from "../app-theme.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
+import { FocusRemoval } from "../focus-removal.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { InboxFeedProvider } from "../inbox/use-inbox-feed.js";
@@ -214,6 +215,7 @@ function RootLayout() {
 
   return (
     <ThemeProvider value={theme}>
+      <FocusRemoval />
       <HostProvider>
         <AppTheme />
         <LinkStandingsProvider useStandings={useAppLinkStandings}>

@@ -1104,7 +1104,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
 
   const made = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "make",
   );
 
@@ -1130,7 +1130,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
 
   const fromSlackGuest = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Slack guest request", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Slack guest request", status: TASK_STATUS.TODO },
     "make-slack-guest",
   );
 
@@ -1391,7 +1391,6 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
       AGENT_TOOL.CREATE_TASK,
       {
         name,
-        repository: RELAY_FULL_NAME,
         status: TASK_STATUS.TODO,
         ...(fromMessage === undefined ? undefined : { fromMessage }),
       },
@@ -1405,7 +1404,7 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
 
   const unnamedTask = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "make-Seat limits-unnamed",
   );
 
@@ -1502,7 +1501,7 @@ test("a Manager acting on its own records its initiative only for the task it ma
 
   const made = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "made",
   );
 
@@ -1586,7 +1585,7 @@ test("a Manager's message_agent carries the member's message it acts on, so the 
 
   const made = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "make",
   );
 
@@ -1605,7 +1604,7 @@ test("a Manager's message_agent carries the member's message it acts on, so the 
 
   const workerMade = await coder(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Invite copy", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Invite copy", status: TASK_STATUS.TODO },
     "make-worker",
   );
 
@@ -1676,7 +1675,7 @@ test("a Chief of Staff acting on its own relays its initiative, so the task a te
 
   const made = await call(
     AGENT_TOOL.CREATE_TASK,
-    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    { name: "Seat limits", status: TASK_STATUS.TODO },
     "make",
   );
 
@@ -2311,7 +2310,7 @@ async function tasksNamed(userId: string, workspaceId: string, name: string): Pr
     .map((each) => each.id);
 }
 
-test("create_task makes a task in the caller's workspace for the member the agent acts for, on no repository even where a call still names one, refusing one that names no status, with the brief and description given and no agent on it, once under the call's key; start_agent then starts on it by its id, in no repository of its own, from the branch named of the repository named", async () => {
+test("create_task makes a task in the caller's workspace for the member the agent acts for, refusing one that names the retired plan or repository or no status, with the brief and description given and no agent on it, once under the call's key; start_agent then starts on it by its id, in no repository of its own, from the branch named of the repository named", async () => {
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
   const bob = agents.teammates.userId;
   const caller = await agentOn(bob, tasks.invitations);
@@ -2326,7 +2325,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
     AGENT_TOOL.CREATE_TASK,
     {
       name: ` ${name} `,
-      repository: RELAY_FULL_NAME,
       status: TASK_STATUS.TODO,
       brief: "Invites should lapse after a week.",
       description,
@@ -2380,11 +2378,19 @@ test("create_task makes a task in the caller's workspace for the member the agen
   assert.equal(retired.status, ACTION_RESULT_STATUS.REJECTED);
   assert.equal(retired.reason, CREATE_TASK_REFUSAL.RENAMED_DESCRIPTION);
 
+  const placed = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seats", status: TASK_STATUS.TODO, repository: RELAY_FULL_NAME },
+    "call-placed",
+  );
+
+  assert.match(String(placed.reason), /`create_task` takes no `repository`; it takes `name`/u);
+  assert.deepEqual(await tasksNamed(bob, workspaceId, "Seats"), []);
+
   const crlf = await call(
     AGENT_TOOL.CREATE_TASK,
     {
       name: "Seats",
-      repository: null,
       status: TASK_STATUS.TODO,
       description: "\r\n# Seats\r\n\r\n## Goal\r\n\r\nBill by seat.",
     },
@@ -2404,7 +2410,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
     AGENT_TOOL.CREATE_TASK,
     {
       name: "Limits",
-      repository: null,
       status: TASK_STATUS.TODO,
       description: "#define MAX 10\n\n## Goal\n\nUpdate limits.",
     },
@@ -2420,7 +2425,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
     "#define MAX 10\n\n## Goal\n\nUpdate limits.",
   );
 
-  const sameAsked = { name, repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO };
+  const sameAsked = { name, status: TASK_STATUS.TODO };
 
   const again = await Promise.all([
     call(AGENT_TOOL.CREATE_TASK, sameAsked, "call-new"),
@@ -2429,7 +2434,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
 
   assert.deepEqual(again, [made, made]);
 
-  const raced = { name: "Raced", repository: null, status: TASK_STATUS.TODO };
+  const raced = { name: "Raced", status: TASK_STATUS.TODO };
 
   const racing = await Promise.all([
     call(AGENT_TOOL.CREATE_TASK, raced, "call-race"),
@@ -2595,7 +2600,6 @@ test("an agent whose starter has left the workspace makes no task in it", async 
 
   const refused = await call(AGENT_TOOL.CREATE_TASK, {
     name: "Left behind",
-    repository: null,
     status: TASK_STATUS.TODO,
   });
 
@@ -3942,7 +3946,7 @@ test("create_task and read_task refuse in the task's own words when the store fa
   const { caller, otherWorkspaces } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
-  const asked = { name: "Unsaved", repository: null, status: TASK_STATUS.TODO };
+  const asked = { name: "Unsaved", status: TASK_STATUS.TODO };
 
   const notSaved = {
     status: ACTION_RESULT_STATUS.REJECTED,
@@ -4210,7 +4214,6 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
       AGENT_TOOL.CREATE_TASK,
       {
         name: "Refund export",
-        repository: null,
         status: TASK_STATUS.TODO,
         assignee: `[@Bob](${personLink(teammates.userId)})`,
       },
@@ -4304,7 +4307,6 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
       AGENT_TOOL.CREATE_TASK,
       {
         name: "Elsewhere's",
-        repository: null,
         status: TASK_STATUS.TODO,
         assignee: personLink(otherWorkspaces.userId),
       },
@@ -4887,7 +4889,7 @@ function recalledWords(answer: WireRecord): readonly unknown[] {
   return answer.memories.map((memory) => (isRecord(memory) ? memory.text : memory));
 }
 
-test("a coding agent remembers for its workspace, as its starter's words: a teammate's agent there recalls it, an agent of another workspace recalls nothing, and a workspace or account the call names is ignored", async () => {
+test("a coding agent remembers for its workspace, as its starter's words: a teammate's agent there recalls it, an agent of another workspace recalls nothing, and a call naming a workspace or account is refused", async () => {
   const { workspaceId, elsewhere, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
@@ -4897,6 +4899,11 @@ test("a coding agent remembers for its workspace, as its starter's words: a team
   const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
     text: fact,
     replaces: NEW_MEMORY.NEW,
+  });
+
+  const placed = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
+    text: "Kept elsewhere.",
+    replaces: NEW_MEMORY.NEW,
     workspaceId: elsewhere,
     userId: agents.strangers.userId,
   });
@@ -4905,6 +4912,7 @@ test("a coding agent remembers for its workspace, as its starter's words: a team
   const asOtherWorkspace = await peerCaller(host, agents.otherWorkspaces, agentSessions.services);
 
   assert.equal(kept.status, ACTION_RESULT_STATUS.ACCEPTED);
+  assert.match(String(placed.reason), /takes no `workspaceId`, `userId`; it takes `text`/u);
   assert.deepEqual(
     recalledWords(await asTeammate(AGENT_TOOL.SEARCH_MEMORY, { query: "hosted routes" })),
     [fact],
@@ -4999,9 +5007,16 @@ test("list_memories answers only the memories of the agent's own workspace kept 
 
   const listed = await asCaller(AGENT_TOOL.LIST_MEMORIES, {
     since: weekAgo(),
+  });
+
+  const reaching = await asCaller(AGENT_TOOL.LIST_MEMORIES, {
+    since: weekAgo(),
     workspaceId: elsewhere,
   });
 
+  assert.equal(reaching.status, ACTION_RESULT_STATUS.REJECTED);
+  assert.match(String(reaching.reason), /`list_memories` takes no `workspaceId`/u);
+  assert.equal(reaching.memories, undefined);
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED);
   assert.ok(isWireArray(listed.memories));
   assert.deepEqual(
@@ -5415,11 +5430,7 @@ test("what an agent on a private task makes stays under its private Manager, and
     input: Readonly<Record<string, WireBoundaryInput>>,
     callId = randomUUID(),
   ) =>
-    call(
-      AGENT_TOOL.CREATE_TASK,
-      { name: "Data room", status: TASK_STATUS.TODO, repository: RELAY_FULL_NAME, ...input },
-      callId,
-    );
+    call(AGENT_TOOL.CREATE_TASK, { name: "Data room", status: TASK_STATUS.TODO, ...input }, callId);
 
   const made = await make(insider, {});
   const madeId = isRecord(made.task) ? String(made.task.id) : assert.fail(JSON.stringify(made));
