@@ -5,6 +5,7 @@ import {
   CodeBlockContainer,
   CodeBlockCopyButton,
   CodeBlockFilename,
+  CodeBlockFooter,
   CodeBlockGlyph,
   CodeBlockHeader,
   CodeBlockLabel,
@@ -222,6 +223,7 @@ function CodeBlocks(): React.JSX.Element {
             </CodeBlockActions>
           </CodeBlockHeader>
           Drawn by the caller, not cut.
+          <CodeBlockFooter>Its foot, under the body.</CodeBlockFooter>
         </CodeBlockContainer>
       </CatalogSection>
       <CatalogSection id="code-block-header-picker" title="The header alone, its language a press">
