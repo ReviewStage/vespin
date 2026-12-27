@@ -104,6 +104,15 @@ describe("inboxPushResponseOf", () => {
       },
     },
     {
+      name: "a button on a Manager chat's ask opens the item, which sends the option",
+      request: pushed({ ...DECIDE, chatId: "chat-1", threadRoot: "root-1" }),
+      action: { actionId: "1" },
+      response: {
+        route: "/inbox/item-1",
+        press: { kind: "choose", itemId: "item-1", messageId: "message-1", option: "Redis" },
+      },
+    },
+    {
       name: "a button past the options only opens the card in Catch up",
       request: pushed(DECIDE),
       action: { actionId: "2" },

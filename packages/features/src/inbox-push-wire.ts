@@ -217,7 +217,7 @@ function routeOf(
       : iosInboxMessageRoute(push.itemId, push.messageId);
   }
 
-  if (push.chatId !== undefined) {
+  if (push.chatId !== undefined && press === undefined) {
     const { agentId, chatId: message, threadRoot: root } = push;
 
     return chatAskRoute(
