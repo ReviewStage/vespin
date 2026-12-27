@@ -8,7 +8,12 @@ import { opensWithheldSheet, REPLAY_PRIVATE } from "@repo/ui/session-replay-mark
 import { isRecord, isWireArray, text, type UnparsedWireValue, type WireValue } from "@repo/wire";
 import type { PostHog, Properties } from "posthog-js/dist/module.no-external";
 import type { BundleImporter } from "./bundle-loader.js";
-import { type FlagClient, installFlagClient } from "./feature-flags.js";
+import {
+  explainFlagClientAbsence,
+  FLAG_CLIENT_ABSENCE,
+  type FlagClient,
+  installFlagClient,
+} from "./feature-flags.js";
 import { sessionRecorderLoaded } from "./session-recorder/contract.js";
 
 const WORKSPACE_GROUP_TYPE = "workspace";
@@ -357,7 +362,8 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
 
     if (!bootstrap.permitted) return;
     sendWaiting(posthog);
-    posthog.startSessionRecording();
+
+    if (sessionRecorderLoaded()) posthog.startSessionRecording();
   };
 
   const open = (posthog: ReplayClient, key: string, bootstrap: SignedInBootstrap): void => {
@@ -382,7 +388,7 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
       person_profiles: "always",
       persistence: bootstrap.permitted ? PERSISTENCE.SHARING : PERSISTENCE.NOT_SHARING,
       opt_out_capturing_by_default: !bootstrap.permitted,
-      disable_session_recording: !bootstrap.permitted,
+      disable_session_recording: !bootstrap.permitted || !sessionRecorderLoaded(),
       ...(shell.loaded === undefined ? undefined : { loaded: shell.loaded }),
       ...(shell.consentName === undefined
         ? undefined
@@ -417,25 +423,24 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
 
     const failed = () => {
       loading = false;
+
+      if (started) explainFlagClientAbsence(FLAG_CLIENT_ABSENCE.FAILED);
       started = false;
     };
 
     const loadClient = () => {
-      if (recording && !sessionRecorderLoaded()) {
-        failed();
-
-        return;
-      }
-
       void importClient().then((loaded) => {
         loading = false;
         client = loaded;
 
-        if (started && latest) enter(client, key, latest, importRecorder);
+        if (!started || !latest) return;
+
+        if (recording) open(client, key, latest);
+        else enter(client, key, latest, importRecorder);
       }, failed);
     };
 
-    if (recording) void importRecorder().then(loadClient, failed);
+    if (recording) void importRecorder().then(loadClient, loadClient);
     else loadClient();
   };
 
@@ -452,7 +457,13 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
   const start = (bootstrap: SignedInBootstrap, importRecorder: BundleImporter<unknown>) => {
     const key = shell.projectApiKey();
 
-    if (!key) return;
+    if (!key) {
+      explainFlagClientAbsence(FLAG_CLIENT_ABSENCE.UNAVAILABLE);
+
+      return;
+    }
+
+    explainFlagClientAbsence(FLAG_CLIENT_ABSENCE.STARTING);
     started = true;
 
     if (client !== undefined) enter(client, key, bootstrap, importRecorder);
@@ -481,6 +492,10 @@ export function sessionReplay(shell: SessionReplayShell): SessionReplay {
     const wanted = bootstrap.flags ? signedIn(bootstrap) : undefined;
 
     if (wanted === undefined) {
+      explainFlagClientAbsence(
+        bootstrap.flags ? FLAG_CLIENT_ABSENCE.STARTING : FLAG_CLIENT_ABSENCE.UNAVAILABLE,
+      );
+
       if (started) stop();
 
       return;
