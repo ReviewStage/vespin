@@ -224,7 +224,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   ),
 });
 
-export const TASK_LIVE_WINDOW_MILLIS = 30 * 24 * 60 * 60 * 1000;
+export const TASK_LIVE_WINDOW_MILLIS = 7 * 24 * 60 * 60 * 1000;
 
 export function standsLive(
   plan: Pick<TaskLiveRow, "status" | "updatedAt" | "pinnedAt">,

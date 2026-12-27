@@ -59,6 +59,7 @@ import {
   openTaskAgent,
   openWorkspace,
   startTask,
+  updateTask,
 } from "@repo/database/testing";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
@@ -96,7 +97,7 @@ import {
 } from "@repo/features/task-list-live";
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
-import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
 import { EXPERIMENT } from "@repo/settings";
@@ -1249,6 +1250,65 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
           [shared.id],
           [],
         ]);
+      }),
+  );
+
+  it.effect(
+    "the list answers a settled task for seven days, open and pinned ones at any age, and an older one by its id, each only to who reaches it",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.UTC(2026, 11, 27));
+        const db = yield* Database;
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const erin = yield* openUser;
+        const open = yield* startTask(dana, { name: "Teammate invitations" });
+        const { workspaceId } = open;
+        yield* joinWorkspace(workspaceId, eli);
+        const recent = yield* startTask(dana, { name: "Billing export" });
+        const older = yield* startTask(dana, { name: "Audit log" });
+        const pinned = yield* startTask(dana, { name: "Onboarding" });
+        const manager = yield* openPrivateManager(dana, workspaceId);
+        const raise = yield* openPrivateTask(dana, workspaceId, manager.id, "Raise");
+        const olderRaise = yield* openPrivateTask(dana, workspaceId, manager.id, "Old raise");
+        const olderAgent = yield* openTaskAgent(dana, workspaceId, older.id);
+        yield* updateTask(dana, pinned.id, { pinned: true });
+
+        const edge = (yield* Clock.currentTimeMillis) - 7 * 24 * 60 * 60 * 1_000;
+
+        const touched = (id: string, status: TaskStatus, at: number) =>
+          db
+            .update(task)
+            .set({ status, updatedAt: new Date(at) })
+            .where(eq(task.id, id));
+
+        yield* touched(open.id, TASK_STATUS.TODO, edge - 60_000);
+        yield* touched(recent.id, TASK_STATUS.DONE, edge + 60_000);
+        yield* touched(older.id, TASK_STATUS.DONE, edge - 60_000);
+        yield* touched(pinned.id, TASK_STATUS.DONE, edge - 60_000);
+        yield* touched(raise.id, TASK_STATUS.CANCELED, edge + 60_000);
+        yield* touched(olderRaise.id, TASK_STATUS.DONE, edge - 60_000);
+
+        const danas = yield* askTasks(dana, "");
+        const elis = yield* askTasks(eli, "");
+        assert.deepEqual(
+          idsOf(danas.tasks).toSorted(),
+          [open.id, recent.id, pinned.id, raise.id].toSorted(),
+        );
+        assert.ok(!idsOf(danas.agents).includes(olderAgent));
+        assert.deepEqual(idsOf(elis.tasks).toSorted(), [open.id, recent.id].toSorted());
+        assert.deepEqual(idsOf((yield* askTasks(erin, "")).tasks), []);
+
+        const byId = (reader: string, id: string) =>
+          Effect.map(askParts(TASK_ROWS_READ, reader, `/api/live/task-rows?id=${id}`, ""), (rows) =>
+            keysOf(rows.tasks, "id"),
+          );
+
+        assert.deepEqual(yield* byId(dana, older.id), [older.id]);
+        assert.deepEqual(yield* byId(eli, older.id), [older.id]);
+        assert.deepEqual(yield* byId(dana, olderRaise.id), [olderRaise.id]);
+        assert.deepEqual(yield* byId(eli, olderRaise.id), []);
+        assert.deepEqual(yield* byId(erin, older.id), []);
       }),
   );
 

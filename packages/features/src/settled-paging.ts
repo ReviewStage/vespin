@@ -1,3 +1,4 @@
+import { type SettledPageCursor, TASK_LIVE_WINDOW_MILLIS } from "./task-list-live.js";
 import type { tasksSettledPageAnswerSchema, tasksSettledPageParamsSchema } from "./tasks-view.js";
 
 export type SettledPageAnswer<Cursor> =
@@ -32,6 +33,7 @@ export interface SettledPaging<Cursor> extends SettledPages {
 export function settledPaging<Cursor>(
   ask: SettledPageAsk<Cursor>,
   onFailed?: (failed: boolean) => void,
+  drawnAlready: (next: Cursor) => boolean = () => false,
 ): SettledPaging<Cursor> {
   let paging: ScopePaging<Cursor> | undefined;
   let drawsNone = false;
@@ -65,7 +67,11 @@ export function settledPaging<Cursor>(
 
         held.next = answer.next;
         held.last = answer.next === undefined;
-        const wants = held.endWhileReading || drawsNone;
+
+        const addedNone =
+          before !== undefined && answer.next !== undefined && drawnAlready(answer.next);
+
+        const wants = held.endWhileReading || drawsNone || addedNone;
 
         if (wants && paging === held) read(held);
       });
@@ -141,7 +147,24 @@ type TasksSettledPage = typeof tasksSettledPageParamsSchema.Type;
 
 export function tasksSettledPageAsk(
   act: (page: TasksSettledPage) => Promise<typeof tasksSettledPageAnswerSchema.Type>,
-): SettledPageAsk<TasksSettledPage["before"]> {
-  return (workspaceId, before) =>
-    act({ workspaceId, ...(before === undefined ? undefined : { before }) });
+  millis: number,
+): SettledPageAsk<SettledPageCursor> {
+  return async (workspaceId, before) => {
+    const answer = await act({ workspaceId, ...(before === undefined ? undefined : { before }) });
+
+    if ("failure" in answer) return answer;
+
+    return { next: settledPageWithin(answer.next, millis) };
+  };
+}
+
+export function settledPageWithin(
+  next: SettledPageCursor | undefined,
+  millis: number,
+): SettledPageCursor | undefined {
+  return next !== undefined && next.finishedAt >= Date.now() - millis ? next : undefined;
+}
+
+export function settledPageLive(next: SettledPageCursor): boolean {
+  return settledPageWithin(next, TASK_LIVE_WINDOW_MILLIS) !== undefined;
 }
