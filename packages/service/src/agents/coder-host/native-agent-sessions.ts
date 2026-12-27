@@ -47,6 +47,7 @@ import { HARNESS_ADAPTERS } from "./harness-adapter.js";
 import { agentCoderInstructions } from "./instructions.js";
 import { managerRosterOf } from "./manager-roster.js";
 import { type HandedRule, pinnedMemoriesOf } from "./pinned-memory-lines.js";
+import { prefixTokensOf } from "./prefix-tokens.js";
 import {
   type LaunchInstructions,
   type RunnerServices,
@@ -177,7 +178,8 @@ export const coderInstructionsWith = <R>(
       defaultModel: preferences?.agent,
     });
 
-    const launched: LaunchInstructions = { text, held: { rules, workingStyle } };
+    const tokens = prefixTokensOf(text, harness, standing, connections.length > 0);
+    const launched: LaunchInstructions = { text, held: { rules, workingStyle, tokens } };
 
     return launched;
   });
@@ -281,7 +283,7 @@ export function nativeAgentSessionsLayer(
           const options = optionsFor(account, origin, runtime);
 
           return Option.some(
-            runnerSessions(HARNESS_ADAPTERS[runtime](options), options).pipe(
+            runnerSessions(HARNESS_ADAPTERS[runtime].adapter(options), options).pipe(
               Effect.provideContext(context),
             ),
           );

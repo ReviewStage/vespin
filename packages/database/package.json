@@ -119,6 +119,7 @@
     "./models/push-device-store": "./src/models/push-device-store.js",
     "./models/red-pull-requests": "./src/models/red-pull-requests.js",
     "./models/presence-store": "./src/models/presence-store.js",
+    "./models/home-repository": "./src/models/home-repository.js",
     "./models/primary-repository": "./src/models/primary-repository.js",
     "./models/held-push-store": "./src/models/held-push-store.js",
     "./models/live-activity-store": "./src/models/live-activity-store.js",
@@ -167,7 +168,6 @@
     "./models/workspace-slug-store": "./src/models/workspace-slug-store.js",
     "./models/workspace-drive-repositories": "./src/models/workspace-drive-repositories.js",
     "./models/workspace-seeds": "./src/models/workspace-seeds.js",
-    "./models/transcript-secret-scrub-store": "./src/models/transcript-secret-scrub-store.js",
     "./models/workspace-environment-store": "./src/models/workspace-environment-store.js",
     "./models/custom-mcp-server-store": "./src/models/custom-mcp-server-store.js",
     "./models/workspace-repositories": "./src/models/workspace-repositories.js",
@@ -266,7 +266,6 @@
   "scripts": {
     "check:migrations": "drizzle-kit check",
     "db:generate": "NODE_OPTIONS='--import tsx' drizzle-kit generate",
-    "migrations:convert": "tsx scripts/convert-journal-migrations.ts",
     "sync:render": "tsx scripts/render-sync.ts",
     "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"

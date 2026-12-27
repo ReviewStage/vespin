@@ -14,12 +14,13 @@ import {
 } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
-  hasRepository,
+  hasHomeRepository,
   type KeptPublished,
   readAgentKeptPublished,
   readAgentPublished,
+  readVisibleAgentWorkspace,
   recordAgentPublishedRead,
-  type WithRepository,
+  type WithHomeRepository,
 } from "@repo/database/models/agent-store";
 import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import type { StoredPullRequest } from "@repo/database/schemas/agent";
@@ -54,7 +55,7 @@ import {
   pullRequestByNumber,
   pullRequestOfBranch,
 } from "../../github/pull-requests.js";
-import { agentWorkspace, repositoryMember } from "../../github/workspace-repository.js";
+import { repositoryMember } from "../../github/workspace-repository.js";
 import { CODER } from "./bounds.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./from-message.js";
 
@@ -150,9 +151,9 @@ function firstSeenEnd(
   return seen ? undefined : found.state;
 }
 
-function nothing(agent: Agent): Published {
+function unpublished(repository: string | null, branch: string | null = null): Published {
   return {
-    answer: { repository: agent.repository, branch: null, pullRequest: null },
+    answer: { repository, branch, pullRequest: null },
     stored: null,
     failedChecks: [],
     ended: undefined,
@@ -164,7 +165,7 @@ export const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(func
   agent: Agent,
   repository: string,
 ): Effect.fn.Return<GitHubRepositoryToken, PublishedReadFailure, PublishedServices> {
-  const workspace = yield* agentWorkspace(userId, agent);
+  const workspace = yield* readVisibleAgentWorkspace(userId, agent.id);
   const app = yield* GitHubApp;
   const member = yield* repositoryMember(agent, repository);
 
@@ -179,38 +180,32 @@ export const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(func
   return reached.value;
 });
 
-export const agentPullRequestReach = (userId: string, agent: WithRepository<Agent>) =>
-  repositoryPullRequestReach(userId, agent, agent.repository);
+export const agentPullRequestReach = (userId: string, agent: WithHomeRepository<Agent>) =>
+  repositoryPullRequestReach(userId, agent, agent.homeRepository);
 
 const publishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
 ): Effect.fn.Return<Published, PublishedReadFailure, PublishedServices> {
-  if (agent.branch === null) return nothing(agent);
+  if (agent.homeBranch === null) return unpublished(agent.homeRepository);
 
-  if (!hasRepository(agent)) return nothing(agent);
+  if (!hasHomeRepository(agent)) return unpublished(agent.homeRepository);
   const reached = yield* agentPullRequestReach(userId, agent);
 
-  if (agent.branch === reached.repository.defaultBranch) return nothing(agent);
+  if (agent.homeBranch === reached.repository.defaultBranch)
+    return unpublished(agent.homeRepository);
   const { bearer } = reached;
-  const ofBranch = yield* pullRequestOfBranch(bearer, agent.repository, agent.branch);
+  const ofBranch = yield* pullRequestOfBranch(bearer, agent.homeRepository, agent.homeBranch);
 
   if (Option.isSome(ofBranch)) {
     const kept = yield* readAgentPublished(userId, agent.id);
 
-    return yield* withChecks(bearer, agent.repository, ofBranch.value, kept);
+    return yield* withChecks(bearer, agent.homeRepository, ofBranch.value, kept);
   }
 
-  const pushed = yield* branchStands(bearer, agent.repository, agent.branch);
+  const pushed = yield* branchStands(bearer, agent.homeRepository, agent.homeBranch);
 
-  return pushed
-    ? {
-        answer: { repository: agent.repository, branch: agent.branch, pullRequest: null },
-        stored: null,
-        failedChecks: [],
-        ended: undefined,
-      }
-    : nothing(agent);
+  return unpublished(agent.homeRepository, pushed ? agent.homeBranch : null);
 });
 
 interface LinkedRead {
@@ -349,10 +344,10 @@ export const agentPublished = /* @__PURE__ */ Effect.fn("web/agentPublished")(fu
   yield* extrasPublished(userId, agent, delivered);
   const found = yield* publishedOnGitHub(userId, agent);
   const at = yield* Clock.currentTimeMillis;
-  const read = { at, branch: agent.branch, pushed: found.answer.branch !== null };
+  const read = { at, branch: agent.homeBranch, pushed: found.answer.branch !== null };
 
-  if (hasRepository(agent))
-    yield* recordRepository(userId, agent, agent.repository, found, delivered);
+  if (hasHomeRepository(agent))
+    yield* recordRepository(userId, agent, agent.homeRepository, found, delivered);
   yield* recordAgentPublishedRead(userId, agent.id, read);
 
   return found.answer;
@@ -395,12 +390,7 @@ const extraPublishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   extra: AgentRepositoryEntry & { readonly headBranch: string },
 ): Effect.fn.Return<Published, PublishedReadFailure, PublishedServices> {
-  const none: Published = {
-    answer: { repository: extra.repository, branch: null, pullRequest: null },
-    stored: null,
-    failedChecks: [],
-    ended: undefined,
-  };
+  const none = unpublished(extra.repository);
 
   const reached = yield* repositoryPullRequestReach(userId, agent, extra.repository);
 
@@ -412,9 +402,15 @@ const extraPublishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* withChecks(reached.bearer, extra.repository, ofBranch.value, extra.pullRequest);
 });
 
+export const extraPublishedUnwritten = (
+  userId: string,
+  agent: Agent,
+  extra: AgentRepositoryEntry & { readonly headBranch: string },
+) => Effect.map(extraPublishedOnGitHub(userId, agent, extra), (found) => found.answer);
+
 const extrasPublished = (userId: string, agent: Agent, delivered: readonly string[]) =>
   Effect.gen(function* () {
-    const extras = besideOwn(agent.repository, yield* readAgentRepositories(userId, agent.id));
+    const extras = besideOwn(agent.homeRepository, yield* readAgentRepositories(userId, agent.id));
     yield* Effect.forEach(
       extras,
       (extra) => {
@@ -464,13 +460,13 @@ export const agentPullRequestOfNumber = /* @__PURE__ */ Effect.fn("web/agentPull
     agent: Agent,
     number: number,
   ): Effect.fn.Return<AgentPullRequestAnswer, PublishedReadFailure, PublishedServices> {
-    if (!hasRepository(agent)) return nothing(agent).answer;
+    if (!hasHomeRepository(agent)) return unpublished(agent.homeRepository).answer;
     const { bearer } = yield* agentPullRequestReach(userId, agent);
-    const found = yield* pullRequestOfNumber(bearer, agent.repository, number);
+    const found = yield* pullRequestOfNumber(bearer, agent.homeRepository, number);
 
-    if (Option.isNone(found)) return nothing(agent).answer;
+    if (Option.isNone(found)) return unpublished(agent.homeRepository).answer;
 
-    return { repository: agent.repository, ...found.value };
+    return { repository: agent.homeRepository, ...found.value };
   },
 );
 
@@ -478,12 +474,12 @@ function keptAnswer(agent: Agent, kept: KeptPublished): AgentPullRequestAnswer {
   if (kept.published === null) {
     const branch = kept.read.pushed ? kept.read.branch : null;
 
-    return { repository: agent.repository, branch, pullRequest: null };
+    return { repository: agent.homeRepository, branch, pullRequest: null };
   }
 
   const { headSha: _headSha, mergedAt: _mergedAt, ...pullRequest } = kept.published;
 
-  return { repository: agent.repository, branch: kept.read.branch, pullRequest };
+  return { repository: agent.homeRepository, branch: kept.read.branch, pullRequest };
 }
 
 function keptStands(agent: Agent, ended: boolean, kept: KeptPublished, now: number): boolean {
@@ -514,7 +510,7 @@ export const lookupPublished = (
 ): Effect.Effect<AgentPullRequestAnswer, PublishedReadFailure, PublishedServices> =>
   Effect.gen(function* () {
     const row = yield* readAgentKeptPublished(userId, agent.id);
-    const kept = row !== null && row.read.branch === agent.branch ? row : null;
+    const kept = row !== null && row.read.branch === agent.homeBranch ? row : null;
     const now = yield* Clock.currentTimeMillis;
 
     if (kept !== null && keptStands(agent, ended, kept, now)) return keptAnswer(agent, kept);

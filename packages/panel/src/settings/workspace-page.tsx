@@ -1,7 +1,7 @@
 import { LINK_HOME } from "@repo/features/link-home";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { dayText } from "@repo/features/time-format";
-import { IRREVERSIBLE_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -14,7 +14,9 @@ import {
   PHOTO_WORDS,
   TRANSFER_WORDS,
   transferQuestionTitle,
+  WORKSPACE_DELETE_WORDS,
   WORKSPACE_READ_FAILED,
+  WORKSPACE_URL_WORDS,
 } from "@repo/features/workspace-settings-words";
 import { workspaceSharedWords } from "@repo/features/workspace-tile";
 import {
@@ -70,7 +72,6 @@ import {
   usePageScroll,
   wholeWordsHint,
 } from "@repo/ui";
-import { ACTOR_KIND, memberActor, ROLE_WORDS, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { CONFIRM_STAGE, neverBusyAct } from "@repo/ui/confirm-state";
 import { CrownIcon, GLYPH, ShieldIcon, UserIcon, UserRoundIcon } from "@repo/ui/icons";
 import { inputProblem } from "@repo/ui/reported-failure";
@@ -81,6 +82,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import type { ActResult, ActVariables } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
+import { ACTOR_KIND, memberActor, ROLE_WORDS, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
@@ -111,18 +113,6 @@ import {
 } from "./workspace-integrations.js";
 
 const INVITE_LINK_COPIED = "Invite link copied";
-
-export const DELETE_WORDS = {
-  PRESS: "Delete",
-  VERB: "Delete workspace",
-  RUNNING: "Deleting",
-  DELETED: (name: string) => `${name} was deleted`,
-  LINE: `Deletes it and everything in it for every member. ${IRREVERSIBLE_WORDS}`,
-  GONE: "Its tasks, agents and their transcripts, automations, memory, and invitations are deleted for everyone.",
-  AGENTS: "Agents still working in it stop.",
-  INSTALLED:
-    "The GitHub App, the Slack bot, and the Sentry integration stay installed on GitHub, Slack, and Sentry. Remove them there if you no longer need them.",
-} as const;
 
 type TransferAskResult = { gate: string; question: DialogQuestion };
 
@@ -587,7 +577,7 @@ function WorkspaceDelete({
     send: () =>
       sendWorkspaceDelete({ workspaceId }).then(() => {
         toast({
-          words: DELETE_WORDS.DELETED(workspace.name),
+          words: WORKSPACE_DELETE_WORDS.DELETED(workspace.name),
           tone: STATUS_TONE.COMPLETE,
           glyph: GLYPH.DELETE,
         });
@@ -601,15 +591,15 @@ function WorkspaceDelete({
 
   return (
     <>
-      <SettingsRow label={DELETE_WORDS.VERB}>
+      <SettingsRow label={WORKSPACE_DELETE_WORDS.VERB}>
         {() => (
           <Button
             variant={BUTTON_VARIANT.DANGER_OUTLINE}
             busy={removal.busy}
-            busyLabel={DELETE_WORDS.RUNNING}
+            busyLabel={WORKSPACE_DELETE_WORDS.RUNNING}
             onClick={removal.ask}
           >
-            {DELETE_WORDS.PRESS}
+            {WORKSPACE_DELETE_WORDS.PRESS}
           </Button>
         )}
       </SettingsRow>
@@ -618,16 +608,20 @@ function WorkspaceDelete({
         confirm={removal}
         gate={workspace.name}
         question={{
-          title: `Delete ${workspace.name}?`,
-          body: DELETE_WORDS.LINE,
-          verb: DELETE_WORDS.VERB,
-          running: DELETE_WORDS.RUNNING,
+          title: WORKSPACE_DELETE_WORDS.QUESTION(workspace.name),
+          body: WORKSPACE_DELETE_WORDS.LINE,
+          verb: WORKSPACE_DELETE_WORDS.VERB,
+          running: WORKSPACE_DELETE_WORDS.RUNNING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
           titleReplayMasked: true,
         }}
       >
         <ConfirmConsequences
-          lines={[DELETE_WORDS.GONE, DELETE_WORDS.AGENTS, DELETE_WORDS.INSTALLED]}
+          lines={[
+            WORKSPACE_DELETE_WORDS.GONE,
+            WORKSPACE_DELETE_WORDS.AGENTS,
+            WORKSPACE_DELETE_WORDS.INSTALLED,
+          ]}
         />
       </ConfirmDialog>
     </>
@@ -650,7 +644,7 @@ function LeaveGroup({
   if (owner && workspace.personal === true) return null;
 
   return (
-    <SettingsSection anchor={SETTINGS_SECTION.LEAVE}>
+    <SettingsSection anchor={searchAnchorProps(SETTINGS_SECTION.LEAVE)}>
       {owner ? (
         <>
           <OwnerLeave workspace={workspace} members={members} />
@@ -859,12 +853,6 @@ export interface WorkspaceSettingsControl {
   onRetryList: () => void;
 }
 
-const SLUG_WORDS = {
-  CHANGE: "Change URL",
-  SAVE: "Save",
-  SAVING: "Saving",
-} as const;
-
 interface SlugAsk {
   ask: () => void;
   dialog: React.JSX.Element;
@@ -890,7 +878,7 @@ function useSlugDialog(workspace: Workspace): SlugAsk {
   const dialog = (
     <Dialog
       open={form.open}
-      title={SLUG_WORDS.CHANGE}
+      title={WORKSPACE_URL_WORDS.CHANGE}
       busy={form.settling}
       initialFocus={field}
       onDismiss={form.dismiss}
@@ -898,15 +886,15 @@ function useSlugDialog(workspace: Workspace): SlugAsk {
         <DialogActions
           onCancel={form.dismiss}
           act={{
-            verb: SLUG_WORDS.SAVE,
+            verb: WORKSPACE_URL_WORDS.SAVE,
             tone: DIALOG_TONE.PRIMARY,
-            running: SLUG_WORDS.SAVING,
+            running: WORKSPACE_URL_WORDS.SAVING,
             ...form.act,
           }}
         />
       }
     >
-      <FormField label="URL path" error={inputProblem(shown)}>
+      <FormField label={WORKSPACE_URL_WORDS.FIELD} error={inputProblem(shown)}>
         {(control) => (
           <TextField
             ref={field}
@@ -999,7 +987,7 @@ function WorkspaceIdentity({ workspace }: { workspace: Workspace }): React.JSX.E
 
   const slugActs =
     workspace.role === WORKSPACE_ROLE.OWNER
-      ? [{ label: SLUG_WORDS.CHANGE, icon: <GLYPH.LINK />, onSelect: slugging.ask }]
+      ? [{ label: WORKSPACE_URL_WORDS.CHANGE, icon: <GLYPH.LINK />, onSelect: slugging.ask }]
       : [];
 
   const actions = slugActs.length === 0 ? [] : [slugActs];

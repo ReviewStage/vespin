@@ -20,21 +20,22 @@ import type { NewLineMark } from "@repo/features/new-line-model";
 import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type POOL_KIND, type PoolKindRows, type PoolRow, UNSEQUENCED } from "@repo/host/pool-rows";
-import { SlackThreadMark, STATUS_TONE, ThreadReplies, ThreadRule } from "@repo/ui";
+import { STATUS_TONE } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useThreadDrafted } from "../composer-drafts.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { usePerson } from "../member-directory.js";
+import { SlackThreadMark } from "../slack-thread.js";
 import {
   selectManagerChat,
   selectManagerChatThread,
   selectPoolThread,
   useAppStateSlice,
 } from "../use-app-state.js";
+import { ThreadReplies, ThreadRule } from "./channel-message.js";
 import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
 import { useOpenLink } from "./use-open-link.js";
 

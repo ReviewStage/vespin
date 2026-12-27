@@ -283,18 +283,6 @@ export function personChoice(
   return { label: name, mark: { kind: CHOICE_MARK.PERSON, photo }, ...press };
 }
 
-export function taskChoice(
-  name: string,
-  status: TaskStatus | undefined,
-  press: ChoicePress,
-): MenuChoice {
-  return {
-    label: name,
-    mark: { kind: CHOICE_MARK.STATUS, status: status ?? TASK_STATUS.TODO },
-    ...press,
-  };
-}
-
 export function repositoryChoice(
   repository: string,
   picture: MenuPhotoFile | undefined,

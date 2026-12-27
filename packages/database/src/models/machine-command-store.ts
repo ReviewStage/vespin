@@ -49,9 +49,9 @@ import {
   machineCommandDeviceListener,
   machineCommandListener,
 } from "../schemas/machine-command.js";
-import { conversations, messages, standingLine } from "../schemas/storage.js";
+import { conversations, messages } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
-import { MESSAGE_SENDER, messageSenderSchema } from "../storage-vocabulary.js";
+import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
 import { armCommandsAway, isDefaultMachine } from "./device-store.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -388,23 +388,13 @@ const GITHUB_LINE_HAS_PERSONS_WORDS = and(
   notLike(sql<string>`${messages.metadata} ->> 'by'`, APP_LOGINS),
 );
 
-const ForeignLineSchema = Schema.Struct({
-  sender: Schema.NullOr(messageSenderSchema),
-  createdAt: InstantColumnSchema,
-  shown: Schema.Boolean,
-});
-
 const findForeignLine = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
-  Result: ForeignLineSchema,
+  Result: Schema.Struct({ seq: Schema.Number }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) =>
       db
-        .select({
-          sender: messages.sender,
-          createdAt: messages.createdAt,
-          shown: sql<boolean>`${standingLine(messages)}`,
-        })
+        .select({ seq: messages.seq })
         .from(conversations)
         .leftJoin(parent, eq(parent.id, conversations.parentConversationId))
         .innerJoin(
@@ -532,6 +522,7 @@ const findCommandMachines = SqlSchema.findAll({
     platform: Schema.Literals(Object.values(DEVICE_PLATFORM)),
     userId: Schema.String,
     ownerName: Schema.String,
+    model: Schema.NullOr(Schema.String),
     commandMode: Schema.NullOr(Schema.Literals(Object.values(MACHINE_COMMAND_MODE))),
     computerUse: Schema.NullOr(Schema.Boolean),
     isDefault: Schema.Boolean,
@@ -546,6 +537,7 @@ const findCommandMachines = SqlSchema.findAll({
           platform: device.platform,
           userId: device.userId,
           ownerName: user.name,
+          model: device.model,
           commandMode: device.commandMode,
           computerUse: device.computerUse,
           isDefault: isDefaultMachine,
@@ -646,6 +638,7 @@ export interface CommandMachine {
   readonly platform: DevicePlatform;
   readonly userId: string;
   readonly ownerName: string;
+  readonly model: string | null;
   readonly commandMode: MachineCommandMode | null;
   readonly computerUse: boolean | null;
   readonly isDefault: boolean;

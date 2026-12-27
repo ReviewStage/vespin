@@ -28,7 +28,6 @@ afterEach(() => {
 
 async function shownAgainAfterCleanup(id: string, whileHidden: (notes: NotesCollection) => void) {
   vi.useFakeTimers();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
   const notes = notesCollection(id);
   const drawn: NotesRead[] = [];

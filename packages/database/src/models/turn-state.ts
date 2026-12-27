@@ -45,17 +45,6 @@ import { startedTurn, unstartedTurn } from "./turn-standing.js";
 
 type TurnStateEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const REWIND_SETTLES = {
-  [TURN_STATUS.QUEUED]: true,
-  [TURN_STATUS.RUNNING]: true,
-  [TURN_STATUS.PAUSED]: true,
-  [TURN_STATUS.SETTLED]: true,
-  [TURN_STATUS.CANCELED]: true,
-  [TURN_STATUS.FAILED]: true,
-} as const satisfies Record<TurnStatus, boolean>;
-
-const REWIND_SETTLES_FROM = Object.values(TURN_STATUS).filter((status) => REWIND_SETTLES[status]);
-
 const TurnOriginSchema = Schema.Literals(Object.values(TURN_ORIGIN));
 
 const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
@@ -420,13 +409,7 @@ const settleKept = SqlSchema.void({
           failure: null,
           failureDetail: null,
         })
-        .where(
-          and(
-            eq(turns.conversationId, conversationId),
-            eq(turns.id, turnId),
-            inArray(turns.status, REWIND_SETTLES_FROM),
-          ),
-        ),
+        .where(and(eq(turns.conversationId, conversationId), eq(turns.id, turnId))),
     ),
 });
 
@@ -664,6 +647,7 @@ const holdRunning = SqlSchema.findAll({
     turnId: Schema.String,
     conversationId: Schema.String,
     until: Schema.Date,
+    onCap: Schema.Boolean,
   }),
   Result: IdSchema,
   execute: (row) =>
@@ -673,7 +657,7 @@ const holdRunning = SqlSchema.findAll({
         .set({
           status: TURN_STATUS.PAUSED,
           waitsUntil: row.until,
-          waitsOnCap: false,
+          waitsOnCap: row.onCap,
           capFrom: row.until,
           leaseUntil: new Date(row.until.getTime() + TURN_DEADLINE.PROGRESS_MS),
         })
@@ -1507,11 +1491,19 @@ export function pausedTurnIds(conversationId: string): TurnStateEffect<readonly 
   return Effect.map(findPausedTurns(conversationId), (rows) => rows.map((row) => row.id));
 }
 
-export function holdTurn(
-  target: TurnTarget,
-  hold: { readonly turnId: string; readonly until: Date },
-): TurnStateEffect<boolean> {
-  return holdRunning({ ...hold, conversationId: target.conversationId }).pipe(
+export interface TurnHold {
+  readonly turnId: string;
+  readonly until: Date;
+  readonly onCap?: boolean | undefined;
+}
+
+export function holdTurn(target: TurnTarget, hold: TurnHold): TurnStateEffect<boolean> {
+  return holdRunning({
+    turnId: hold.turnId,
+    until: hold.until,
+    onCap: hold.onCap === true,
+    conversationId: target.conversationId,
+  }).pipe(
     Effect.flatMap((held) => waitsArmed(held, hold.until)),
     Effect.map((held) => held.length > 0),
   );
@@ -1641,7 +1633,7 @@ export function pastEnd(turn: Pick<LapsedTurn, "endsBy">, at: Date): boolean {
   return turn.endsBy !== null && at.getTime() > turn.endsBy.getTime();
 }
 
-export function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
+function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
   const from = turn.capFrom ?? turn.startedAt;
 
   return Math.min(

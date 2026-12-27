@@ -66,25 +66,29 @@ const PAGE_PHASE = {
 
 type PagePhase = (typeof PAGE_PHASE)[keyof typeof PAGE_PHASE];
 
-function ExtensionBar({ title, onBack }: SharePageBarProps) {
+function ExtensionBar({ title, hidden, onBack }: SharePageBarProps) {
   useEffect(() => {
     void shareExtensionModule.setBar(
       title,
       SHARE_PAGE_WORDS.CANCEL,
       onBack === undefined ? null : SHARE_PAGE_WORDS.BACK,
+      hidden,
     );
 
     if (onBack === undefined) return undefined;
     const pressed = shareExtensionModule.addListener("onBack", onBack);
 
     return () => pressed.remove();
-  }, [title, onBack]);
+  }, [title, hidden, onBack]);
 
   return null;
 }
 
-function copyWords(words: string) {
-  void shareExtensionModule.copyWords(words).then(() => buzz(BUZZ.LIGHT));
+function copyWords(words: string, onCopied?: () => void) {
+  void shareExtensionModule.copyWords(words).then(() => {
+    buzz(BUZZ.LIGHT);
+    onCopied?.();
+  });
 }
 
 function followBarRoom(moved: () => void) {
@@ -92,6 +96,8 @@ function followBarRoom(moved: () => void) {
 
   return () => following.remove();
 }
+
+const cancel = () => void shareExtensionModule.cancel();
 
 const barRoomNow = () => shareExtensionModule.barRoom() ?? undefined;
 
@@ -439,7 +445,7 @@ export function ShareExtensionPage() {
           sending={phase === PAGE_PHASE.SENDING}
           note={note}
           onSend={onSend}
-          onCancel={() => undefined}
+          onCancel={cancel}
         />
       </CopyWordsProvider>
     </ReadLinkStandingsProvider>

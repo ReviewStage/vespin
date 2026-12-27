@@ -1,11 +1,11 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { AppSettingField, AppSettingValue, SettingsUpdateResult } from "@repo/settings/wire";
+import type { AppSettingField, AppSettingValue } from "@repo/settings/wire";
 import { STATUS_TONE } from "@repo/ui";
 import { actionRefused } from "@repo/wire";
 import { type UseMutationResult, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { actFailureWords } from "../act.js";
-import { type SettingWrite, settingMutation } from "../act-mutations.js";
+import { settingMutation } from "../act-mutations.js";
 import { showToast } from "../toast.js";
 
 export interface SettingRefusal {
@@ -63,20 +63,6 @@ export function rowWrite<Value, Answer, Variables>(
   };
 }
 
-function settingRowWrite<Field extends AppSettingField, Value>(
-  mutation: UseMutationResult<SettingsUpdateResult, Error, SettingWrite>,
-  field: Field,
-  stored: (value: Value) => AppSettingValue<Field>,
-  drawn: (value: AppSettingValue<Field>) => Value,
-): RowWrite<Value> {
-  return rowWrite(mutation, {
-    ask: (value) => ({ field, value: stored(value) }),
-    refused: actionRefused,
-    // SAFETY: the row's mutation is its own and sends only `field`, so what it asked is that field's value.
-    drawn: (variables) => drawn(variables.value as AppSettingValue<Field>),
-  });
-}
-
 export function useSettingRowWrite<Field extends AppSettingField, Value>(
   field: Field,
   stored: (value: Value) => AppSettingValue<Field>,
@@ -84,11 +70,15 @@ export function useSettingRowWrite<Field extends AppSettingField, Value>(
   toasts = false,
 ): RowWrite<Value> {
   const mutation = useMutation({
-    ...settingMutation(),
+    ...settingMutation<Field>(),
     ...(toasts ? { onSettled: refusalToast(actionRefused) } : undefined),
   });
 
-  return settingRowWrite(mutation, field, stored, drawn);
+  return rowWrite(mutation, {
+    ask: (value: Value) => ({ field, value: stored(value) }),
+    refused: actionRefused,
+    drawn: (variables) => drawn(variables.value),
+  });
 }
 
 export function useSettledWrite<Value>(

@@ -12,7 +12,7 @@ import {
   type Task,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import { agoText, dateOfText, momentText, sinceText } from "@repo/features/time-format";
+import { agoText, momentText, sinceText } from "@repo/features/time-format";
 import { andListParts, countWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -25,7 +25,6 @@ import {
   QuietWords,
   SavedTick,
   STATUS_TONE,
-  TEXT_BUTTON_LINES,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -36,7 +35,6 @@ import {
   usePlaceKept,
   whileKeptShown,
 } from "@repo/ui";
-import { commentSpansIn, useDescriptionCommentsControl } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import { type MarkdownTaskBox, TaskBox, type TaskBoxItem } from "@repo/ui/markdown";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -74,6 +72,7 @@ import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { CommentsToggle, useCommentFocus, useEditorComment } from "./comment-focus.js";
+import { commentSpansIn, useDescriptionCommentsControl } from "./description-comments-control.js";
 import {
   DescriptionDocumentEditor,
   DocumentBlock,
@@ -190,32 +189,21 @@ function EditTime({
   label,
   onShow,
   onPreload,
-  short = false,
-  whole = false,
-  dated = false,
 }: {
   at: number;
   label: (ago: string) => string;
   onShow: (() => void) | undefined;
   onPreload: (() => void) | undefined;
-  short?: boolean;
-  whole?: boolean;
-  dated?: boolean;
 }): React.JSX.Element {
   const now = useMinute();
 
-  const words = dated
-    ? dateOfText(at, now)
-    : short
-      ? sinceText(at, now, { year: false })
-      : agoText(at, now);
+  const words = sinceText(at, now, { year: false });
 
   const time =
     onShow === undefined ? (
       <span>{words}</span>
     ) : (
       <TextButton
-        lines={whole ? TEXT_BUTTON_LINES.WHOLE : TEXT_BUTTON_LINES.ONE}
         aria-label={label(agoText(at, now))}
         onPointerEnter={onPreload}
         onFocus={onPreload}
@@ -228,7 +216,7 @@ function EditTime({
       </TextButton>
     );
 
-  return short ? <Tooltip label={momentText(at)}>{time}</Tooltip> : time;
+  return <Tooltip label={momentText(at)}>{time}</Tooltip>;
 }
 
 function EmptyDescriptionWords(): React.JSX.Element {
@@ -338,7 +326,6 @@ function bylineOf(marks: SectionMarks, heading: string): React.JSX.Element | nul
         label={(ago) => `${heading}: edited ${ago}. Show version history`}
         onShow={onShowHistory === undefined ? undefined : () => onShowHistory(edit.at)}
         onPreload={onPreloadHistory}
-        short
       />
     </span>
   );

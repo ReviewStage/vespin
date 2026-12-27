@@ -22,12 +22,12 @@ import {
   STATUS_TONE,
   type WordsMark,
 } from "@repo/ui";
-import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Duration } from "effect";
 import { type ReactNode, useContext } from "react";
 import { askAct } from "../act.js";
+import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { workspaceToolsQuery } from "../live-reads.js";

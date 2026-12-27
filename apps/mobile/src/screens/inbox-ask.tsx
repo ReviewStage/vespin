@@ -78,22 +78,24 @@ import {
   Composer,
   ComposerFoot,
   ComposerInCard,
+  ComposerInDeck,
   cardChoice,
   cardFields,
   composerHead,
   DICTATION_PHASE,
   DockChips,
   type DroppedPictures,
+  doSteps,
   GLYPH,
   HeadedAsk,
   HeldAsk,
+  HostedCard,
   type MessageParts,
   OpenAskCard,
   type OptionMediaDoors,
   SettledAskCard,
   StepList,
   SteppedBack,
-  stepOf,
   type ThreadAsking,
   type ThreadMessage,
   UndeliveredReply as UndeliveredAnswer,
@@ -324,44 +326,48 @@ function AskControls({
     const picks = sends ? [] : draft.choices;
 
     return (
-      <ChoiceList
-        choices={ask.options.map((option) =>
-          "source" in doors
-            ? cardChoice(option, doors)
-            : { label: option.label, detail: option.detail },
-        )}
-        recommended={recommended}
-        picked={picks}
-        multiple={ask.multiple === true}
-        title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
-        look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
-        onChange={pick}
-        repository={doors.repository}
-        onOpenLink={doors.openLink}
-        none={
-          cards
-            ? {
-                label: NONE_OF_THESE,
-                picked: picksNone(draft),
-                onPress: () => onDraft(withNoneOfThese(draft)),
-              }
-            : undefined
-        }
-      />
+      <HostedCard>
+        <ChoiceList
+          choices={ask.options.map((option) =>
+            "source" in doors
+              ? cardChoice(option, doors)
+              : { label: option.label, detail: option.detail },
+          )}
+          recommended={recommended}
+          picked={picks}
+          multiple={ask.multiple === true}
+          title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
+          look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
+          onChange={pick}
+          repository={doors.repository}
+          onOpenLink={doors.openLink}
+          none={
+            cards
+              ? {
+                  label: NONE_OF_THESE,
+                  picked: picksNone(draft),
+                  onPress: () => onDraft(withNoneOfThese(draft)),
+                }
+              : undefined
+          }
+        />
+      </HostedCard>
     );
   }
 
   if (ask.type === INBOX_ASK.DO) {
     return (
-      <StepList
-        steps={ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf)}
-        ticked={shownTicks(ask, draft)}
-        all={allStepsTicked(ask, draft)}
-        onToggle={(at) => onDraft(withTick(ask, draft, at))}
-        onAll={() => onDraft(withAllSteps(ask, draft))}
-        repository={doors.repository}
-        onOpenLink={doors.openLink}
-      />
+      <HostedCard>
+        <StepList
+          steps={doSteps(ask, title)}
+          ticked={shownTicks(ask, draft)}
+          all={allStepsTicked(ask, draft)}
+          onToggle={(at) => onDraft(withTick(ask, draft, at))}
+          onAll={() => onDraft(withAllSteps(ask, draft))}
+          repository={doors.repository}
+          onOpenLink={doors.openLink}
+        />
+      </HostedCard>
     );
   }
 
@@ -563,7 +569,11 @@ export function heldChatAsk(
 
   const scoped = held?.files.scope === undefined ? card : held.files.scope(card);
 
-  return forOther ? <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} /> : scoped;
+  return (
+    <HostedCard>
+      {forOther ? <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} /> : scoped}
+    </HostedCard>
+  );
 }
 
 function undeliveredWords(
@@ -722,6 +732,7 @@ export function ThreadComposer({
   item,
   answer,
   inColumn,
+  inDeck,
   askInThread,
   forOther = false,
   inCard,
@@ -745,6 +756,7 @@ export function ThreadComposer({
   };
   readonly answer: ThreadAnswer;
   readonly inColumn?: boolean | undefined;
+  readonly inDeck?: boolean | undefined;
   readonly askInThread?: boolean | undefined;
   readonly forOther?: boolean | undefined;
   readonly inCard?: boolean | undefined;
@@ -882,7 +894,9 @@ export function ThreadComposer({
     sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     head,
     above:
-      onUnarchive === undefined ? undefined : <DockChips chips={[archivedChip(onUnarchive)]} />,
+      onUnarchive === undefined ? undefined : (
+        <DockChips chips={[archivedChip(onUnarchive)]} inDeck={inDeck === true} />
+      ),
     dictation: dictated.dictation,
     onDropPictures: (dropped: DroppedPictures | Promise<DroppedPictures>) =>
       void attaching.drop(dropped),
@@ -892,6 +906,8 @@ export function ThreadComposer({
   };
 
   if (inCard) return <ComposerInCard {...props} testIds={testIds ?? CARD_TEST_IDS} />;
+
+  if (inDeck) return <ComposerInDeck {...props} testIds={testIds} />;
 
   if (inColumn) return <ComposerFoot {...props} testIds={testIds} />;
 

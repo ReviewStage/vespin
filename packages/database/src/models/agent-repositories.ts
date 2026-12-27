@@ -2,8 +2,8 @@ import type { AgentRepository } from "@repo/features/agent-wire";
 import { sameRepository } from "@repo/wire";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import { Database, inTransaction } from "../core/query.js";
 import { findRows } from "../core/rows.js";
 import { agentTable, type StoredPullRequest } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
@@ -117,14 +117,12 @@ export function recordAgentRepositoryHead(
   repository: string,
   headBranch: string,
 ): AgentStoreEffect<void> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        if (Option.isNone(yield* lockReachableAgent({ userId, agentId }))) return;
-        const head = { agentId, repository, headBranch };
+  return inTransaction(
+    Effect.gen(function* () {
+      if (Option.isNone(yield* lockReachableAgent({ userId, agentId }))) return;
+      const head = { agentId, repository, headBranch };
 
-        if ((yield* updateHead(head)).length === 0) yield* insertHead(head);
-      }),
-    ),
+      if ((yield* updateHead(head)).length === 0) yield* insertHead(head);
+    }),
   );
 }

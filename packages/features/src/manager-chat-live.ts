@@ -343,22 +343,7 @@ type ManagerChatLiveRow = LiveRowOf<typeof MESSAGES>;
 type ManagerChatMessageRow = Omit<ManagerChatLiveRow, ThreadLists> &
   Partial<Pick<ManagerChatLiveRow, ThreadLists>>;
 
-type ManagerChatReplier = (
-  | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
-  | {
-      readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
-      readonly userId: string | null;
-      readonly name: string;
-      readonly picture?: string;
-    }
-) & { readonly firstAt: number };
-
-export interface ManagerChatThreadSummary {
-  readonly count: number;
-  readonly lastAt: number | null;
-  readonly repliers: readonly ManagerChatReplier[];
-  readonly asked: readonly string[];
-}
+export type ManagerChatThreadSummary = typeof managerChatThreadSummarySchema.Type;
 
 export type ManagerChatLiveMessage = Omit<
   ManagerChatLiveRow,
@@ -443,13 +428,10 @@ export const managerChatThreadViewSchema = EffectSchema.Struct({
   root: EffectSchema.optionalKey(managerChatLiveMessageSchema),
 });
 
-export function managerChatThreadPageOf(
-  rows: typeof MANAGER_CHAT_THREAD_READ.rows.Type,
-): ManagerChatThreadView {
+function pageViewOf(rows: typeof MANAGER_CHAT_READ.rows.Type, length: number): ManagerChatPageView {
   const ordered = orderedLiveRows(MESSAGES, rows.messages);
-  const messages = ordered.slice(0, MANAGER_CHAT_THREAD_PAGE).map(managerChatMessageOf);
+  const messages = ordered.slice(0, length).map(managerChatMessageOf);
   const oldest = messages.at(-1);
-  const root = rows.root?.[0];
 
   const asks =
     rows.askItems === undefined
@@ -462,10 +444,18 @@ export function managerChatThreadPageOf(
 
   return {
     messages,
-    ...(ordered.length > MANAGER_CHAT_THREAD_PAGE && oldest !== undefined
-      ? { before: oldest.seq }
-      : undefined),
+    ...(ordered.length > length && oldest !== undefined ? { before: oldest.seq } : undefined),
     ...(asks === undefined ? undefined : { asks }),
+  };
+}
+
+export function managerChatThreadPageOf(
+  rows: typeof MANAGER_CHAT_THREAD_READ.rows.Type,
+): ManagerChatThreadView {
+  const root = rows.root?.[0];
+
+  return {
+    ...pageViewOf(rows, MANAGER_CHAT_THREAD_PAGE),
     ...(root === undefined ? undefined : { root: managerChatMessageOf(root) }),
   };
 }
@@ -523,10 +513,12 @@ function threadSummaryOf({
   replierFirstAts,
   replierPictures,
   askedReplyIds,
-}: Partial<Pick<ManagerChatLiveRow, ThreadLists>>): ManagerChatThreadSummary | undefined {
+}: { readonly [List in ThreadLists]?: ManagerChatLiveRow[List] | undefined }):
+  | ManagerChatThreadSummary
+  | undefined {
   if (replyCount === undefined || replyCount === null) return undefined;
 
-  const repliers = (replierKinds ?? []).map((kind, at): ManagerChatReplier => {
+  const repliers = (replierKinds ?? []).map((kind, at): typeof managerChatReplierSchema.Type => {
     const name = replierNames?.[at] ?? "";
     const firstAt = replierFirstAts?.[at] ?? 0;
     const picture = replierPictures?.[at] ?? undefined;
@@ -538,51 +530,6 @@ function threadSummaryOf({
   });
 
   return { count: replyCount, lastAt: lastReplyAt ?? null, repliers, asked: askedReplyIds ?? [] };
-}
-
-function slackWrittenOf<Rest extends object>(
-  rest: Rest,
-  slackWritten: boolean | undefined,
-): Rest & { readonly slackWritten?: true } {
-  return slackWritten === true ? { ...rest, slackWritten: true as const } : rest;
-}
-
-function slackMessageUrlOf<Rest extends object>(
-  rest: Rest,
-  slackMessageUrl: string | null | undefined,
-): Rest & { readonly slackMessageUrl?: string } {
-  return slackMessageUrl === undefined || slackMessageUrl === null
-    ? rest
-    : { ...rest, slackMessageUrl };
-}
-
-function slackMarkOf<Rest extends object>(
-  rest: Rest,
-  slackMirrored: boolean | undefined,
-  slackThreadUrl: string | null | undefined,
-): Rest & { readonly slackMirrored?: true; readonly slackThreadUrl?: string } {
-  if (slackMirrored !== true) return rest;
-  const marked = { ...rest, slackMirrored: true as const };
-
-  return slackThreadUrl === undefined || slackThreadUrl === null
-    ? marked
-    : { ...marked, slackThreadUrl };
-}
-
-function slackPictureOf<Rest extends object>(
-  rest: Rest,
-  slackAuthorPicture: string | null | undefined,
-): Rest & { readonly slackAuthorPicture?: string } {
-  return slackAuthorPicture === undefined || slackAuthorPicture === null
-    ? rest
-    : { ...rest, slackAuthorPicture };
-}
-
-function slackUnsentOf<Rest extends object>(
-  rest: Rest,
-  slackUnsent: SlackUnsent | null | undefined,
-): Rest & { readonly slackUnsent?: SlackUnsent } {
-  return slackUnsent === undefined || slackUnsent === null ? rest : { ...rest, slackUnsent };
 }
 
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
@@ -650,26 +597,25 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
         };
 
   const thread = threadSummaryOf({
-    ...(replyCount === undefined ? undefined : { replyCount }),
-    ...(lastReplyAt === undefined ? undefined : { lastReplyAt }),
-    ...(replierKinds === undefined ? undefined : { replierKinds }),
-    ...(replierUserIds === undefined ? undefined : { replierUserIds }),
-    ...(replierNames === undefined ? undefined : { replierNames }),
-    ...(replierFirstAts === undefined ? undefined : { replierFirstAts }),
-    ...(replierPictures === undefined ? undefined : { replierPictures }),
-    ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
+    replyCount,
+    lastReplyAt,
+    replierKinds,
+    replierUserIds,
+    replierNames,
+    replierFirstAts,
+    replierPictures,
+    askedReplyIds,
   });
 
-  const marked = slackUnsentOf(
-    slackMessageUrlOf(
-      slackWrittenOf(
-        slackPictureOf(slackMarkOf(rest, slackMirrored, slackThreadUrl), slackAuthorPicture),
-        slackWritten,
-      ),
-      slackMessageUrl,
-    ),
-    slackUnsent,
-  );
+  const marked = {
+    ...rest,
+    ...(slackMirrored === true ? { slackMirrored } : undefined),
+    ...(slackMirrored === true && slackThreadUrl != null ? { slackThreadUrl } : undefined),
+    ...(slackAuthorPicture == null ? undefined : { slackAuthorPicture }),
+    ...(slackWritten === true ? { slackWritten } : undefined),
+    ...(slackMessageUrl == null ? undefined : { slackMessageUrl }),
+    ...(slackUnsent == null ? undefined : { slackUnsent }),
+  };
 
   const message = thread === undefined ? marked : { ...marked, thread };
 
@@ -787,23 +733,8 @@ export function managerChatPageOf(
   rows: typeof MANAGER_CHAT_READ.rows.Type,
   paging?: ManagerChatPaging,
 ): ManagerChatPageView {
-  const ordered = orderedLiveRows(MESSAGES, rows.messages);
-  const length = paging === MANAGER_CHAT_PAGING.TOP ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE;
-  const messages = ordered.slice(0, length).map(managerChatMessageOf);
-  const oldest = messages.at(-1);
-
-  const asks =
-    rows.askItems === undefined
-      ? undefined
-      : inboxOfLiveRows({
-          items: rows.askItems,
-          messages: rows.askMessages ?? [],
-          files: rows.askFiles ?? [],
-        });
-
-  return {
-    messages,
-    ...(ordered.length > length && oldest !== undefined ? { before: oldest.seq } : undefined),
-    ...(asks === undefined ? undefined : { asks }),
-  };
+  return pageViewOf(
+    rows,
+    paging === MANAGER_CHAT_PAGING.TOP ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE,
+  );
 }

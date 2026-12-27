@@ -17,12 +17,6 @@ import { PromptEditor } from "./prompt-editor.js";
 import { installEditorLayout } from "./testing/composer.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 let root: Root | undefined;
 
 afterEach(() => {

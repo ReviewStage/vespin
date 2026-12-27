@@ -16,7 +16,6 @@ export interface HolderInboxItems {
   readonly failed: boolean;
   readonly pending: boolean;
   readonly current: ReadonlySet<string>;
-  readonly feedHoldsNothing: ReadonlySet<string>;
   readonly onRetry: () => void;
 }
 
@@ -78,11 +77,6 @@ export function useHolderInboxItems(holdings: readonly InboxHolding[]): HolderIn
     return {
       items,
       current: currentOf(items, holdings, fed),
-      feedHoldsNothing: new Set(
-        fed === undefined
-          ? []
-          : holdings.flatMap((each) => (Object.hasOwn(fed, each.id) ? [] : [each.id])),
-      ),
     };
   }, [fed, holdings]);
 

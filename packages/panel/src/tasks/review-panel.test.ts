@@ -3,7 +3,6 @@
 import { AGENT_KIND, AGENT_STATUS, type AgentSummary, DIFF_SIDE } from "@repo/features/agent-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { taskListFollowing } from "@repo/host/task-list-following";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -11,6 +10,7 @@ import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { ReviewTo } from "./comment-recipients.js";
+import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { LineComment } from "./line-comment.js";
 import { CommentReviewPress, type PendingComment, type ReviewControl } from "./page-review.js";
 import { PullRequestReview } from "./pull-request-review.js";

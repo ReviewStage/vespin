@@ -15,12 +15,8 @@ export const descriptionEditRequestSchema = EffectSchema.Struct({
 
 export type DescriptionEditRequest = typeof descriptionEditRequestSchema.Type;
 
-const descriptionEditValueSchema = DESCRIPTION_TEXT;
-
-export type DescriptionEditValue = typeof descriptionEditValueSchema.Type;
-
 export const descriptionEditConflictSchema = EffectSchema.Struct({
-  current: descriptionEditValueSchema,
+  current: DESCRIPTION_TEXT,
   by: EffectSchema.optionalKey(descriptionLastEditSchema),
 });
 

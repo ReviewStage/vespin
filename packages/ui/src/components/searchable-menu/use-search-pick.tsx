@@ -9,13 +9,20 @@ import {
 import { ComboboxList, comboboxOptionId } from "../combobox/combobox.js";
 import { type ComboboxField, useComboboxField } from "../combobox/use-combobox-field.js";
 import { MENU_SURFACE_INSET, MenuSurface } from "../menu/menu-surface.js";
-import { firstOpen, type MenuRow, matchingRows, menuOptionGroups } from "./searchable-menu.js";
+import {
+  firstOpen,
+  type MenuRow,
+  matchingRows,
+  menuOptionGroups,
+  type RowSearch,
+} from "./searchable-menu.js";
 
 const NO_MORE = { expanded: undefined, onPress: () => undefined };
 
 export interface SearchPickProps {
   label: string;
   rows: readonly MenuRow[];
+  search: RowSearch;
   noMatch: string;
   note?: React.ReactNode;
   onOpen?: (() => void) | undefined;
@@ -39,6 +46,7 @@ export interface SearchPick {
 export function useSearchPick({
   label,
   rows,
+  search: ranking,
   noMatch,
   note,
   onOpen,
@@ -51,7 +59,7 @@ export function useSearchPick({
   const drawn = useDisclosure(open);
   const holder = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const matches = matchingRows(rows, query);
+  const matches = matchingRows(rows, query, ranking);
   const at = moved === undefined ? firstOpen(matches) : Math.min(moved, matches.length - 1);
 
   const show = () => {
@@ -129,6 +137,7 @@ export function useSearchPick({
               undefined,
               false,
               query,
+              ranking,
               replayUnmasked,
               NO_MORE,
             )}

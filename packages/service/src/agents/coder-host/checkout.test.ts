@@ -49,15 +49,15 @@ import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   type AgentRepositoryRead,
   agentAuthorship,
-  agentCheckoutPlan,
   agentGitHubCredential,
   agentGitHubCredentials,
   agentRepositoryRead,
   cloneAgentRepository,
   finishCheckoutWith,
+  identityOn,
   openWorkingFolder,
   proxiedGitHubCredential,
-  workspaceCheckoutPlan,
+  workspaceIdentity,
 } from "./checkout.js";
 
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
@@ -173,7 +173,9 @@ const checkOut = (
   sandbox: ReturnType<typeof sandboxDouble>,
 ) =>
   Effect.tap(agentRepositoryRead(target, agent), (read) =>
-    cloneAgentRepository(agent, sandbox, read),
+    cloneAgentRepository(agent, sandbox, read, [
+      { token: read.bearer.token, fullName: read.fullName, access: { kind: GITHUB_ACCESS.APP } },
+    ]),
   );
 
 const finish = (
@@ -182,8 +184,8 @@ const finish = (
   sandbox: ReturnType<typeof sandboxDouble>,
   read: AgentRepositoryRead,
 ) =>
-  Effect.flatMap(agentCheckoutPlan(target, agent, read), (plan) =>
-    finishCheckoutWith(sandbox, ownFolderOf(agent), plan),
+  Effect.flatMap(identityOn(target, agent, read), (identity) =>
+    finishCheckoutWith(sandbox, ownFolderOf(agent), identity),
   );
 
 const checkOutAndFinish = (
@@ -204,7 +206,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const installation = installationOf(12);
         const { agent, target } = yield* openAgent(installation);
         const github = githubReaching([installation], undefined, {}, developerReach(false));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOut(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -225,7 +227,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         assert.deepEqual(repositoryMints(github.sent), [
           {
             repositories: [RELAY.name],
-            permissions: { contents: "write", pull_requests: "write" },
+            permissions: { contents: "write", issues: "write", pull_requests: "write" },
           },
         ]);
         assert.equal(yield* authorOf(target.userId, agent), null);
@@ -239,7 +241,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const installation = installationOf(7);
         const { agent, target } = yield* openAgent(installation);
         const github = githubReaching([installation], undefined, {}, developerReach(false));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -249,7 +251,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         assert.deepEqual(repositoryMints(github.sent), [
           {
             repositories: [RELAY.name],
-            permissions: { contents: "write", pull_requests: "write" },
+            permissions: { contents: "write", issues: "write", pull_requests: "write" },
           },
         ]);
       }),
@@ -263,7 +265,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
         const github = githubReaching([installation], undefined, {}, developerReach(true));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -293,7 +295,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           { originId, how: ORIGIN_LINK_HOW.INHERITED },
         ]);
         const github = githubReaching([installation], undefined, {}, developerReach(true));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -408,7 +410,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           { repositories: [RELAY.name, "api"], permissions: { contents: "read" } },
           {
             repositories: [RELAY.name, "api"],
-            permissions: { contents: "write", pull_requests: "write" },
+            permissions: { contents: "write", issues: "write", pull_requests: "write" },
           },
           { repositories: [RELAY.name], permissions: { contents: "read" } },
         ]);
@@ -583,14 +585,14 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
             RELAY_FULL_NAME,
           ),
           outside: proxiedGitHubCredential(target, agent, "Outside/Secret"),
-          plan: workspaceCheckoutPlan(target, agent),
+          identity: workspaceIdentity(target, agent),
         }).pipe(Effect.provide(github.layer));
 
         expect({
           proxied: held.proxied && Redacted.value(held.proxied.token),
           intoTheBox: held.intoTheBox,
           outside: held.outside,
-          commitsAsSomeone: held.plan !== undefined,
+          commitsAsSomeone: held.identity !== undefined,
         }).toEqual({
           proxied: GITHUB_FIXTURE_MEMBER.TOKEN,
           intoTheBox: undefined,

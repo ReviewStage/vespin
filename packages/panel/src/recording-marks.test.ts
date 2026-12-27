@@ -6,34 +6,11 @@ import {
 } from "@repo/features/recording-wire";
 import { RECORDING_MARK_KIND } from "@repo/ui";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
+import { mount } from "@repo/ui/testing/mount";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PictureBlock } from "./picture-block.js";
 import { toUiRecordingMarks } from "./recording-marks.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
-
-function mount(element: React.ReactElement): HTMLElement {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return host;
-}
 
 const VIDEO_DATA_URL = "data:video/webm;base64,GkXfow==";
 

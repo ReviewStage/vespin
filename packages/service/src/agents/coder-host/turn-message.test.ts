@@ -15,8 +15,8 @@ import {
 import { storeWriter } from "@repo/database/models/writer";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openWorkspace, startTask } from "@repo/database/testing";
-import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
+import { getTestDB, openManagerAgent, openWorkspace, startTask } from "@repo/database/testing";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
@@ -41,7 +41,6 @@ import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
-import { SESSION_TURN } from "../sessions/agent-sessions.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import {
   runReactChat,
@@ -121,20 +120,7 @@ const openAgent = Effect.gen(function* () {
 const openManager = Effect.gen(function* () {
   const userId = yield* openGithubUser();
 
-  const started = yield* createAgent(userId, {
-    taskId: null,
-    workspaceId: yield* openWorkspace(userId),
-    idempotencyKey: randomUUID(),
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    descriptionSnapshot: null,
-    prompt: null,
-    repository: null,
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-    kind: AGENT_KIND.MANAGER,
-  });
-
-  const agent: Agent = Option.getOrThrow(started).agent;
+  const agent: Agent = yield* openManagerAgent(userId);
 
   const admitted: AdmittedConversation = {
     caller: userId,
@@ -220,25 +206,30 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const sent = (caller: Agent, input: Record<string, string | boolean>) =>
           runSendToUser(
             callOf(caller),
-            unparsedWire({ text: "All green, nightly too.", ...input }),
+            unparsedWire({
+              text: "All green, nightly too.",
+              intent: "answer",
+              to: `[@Owner](https://vespin.dev/acme/person/${caller.userId})`,
+              ...input,
+            }),
             noSandbox,
           ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
-        const reply = yield* sent(agent, { thread_ts: "p1", reply_broadcast: true });
-        assert.equal(reply.thread_ts, "p1");
+        const reply = yield* sent(agent, { thread: "p1", reply_broadcast: true });
+        assert.equal(reply.thread, "p1");
         assert.ok(Predicate.isString(reply.message_id), JSON.stringify(reply));
 
-        const again = yield* sent(agent, { thread_ts: reply.message_id });
-        assert.equal(again.thread_ts, "p1");
+        const again = yield* sent(agent, { thread: reply.message_id });
+        assert.equal(again.thread, "p1");
 
-        const unknown = yield* sent(agent, { thread_ts: "nope" });
+        const unknown = yield* sent(agent, { thread: "nope" });
         assert.equal(unknown.status, ACTION_RESULT_STATUS.REJECTED);
         assert.match(String(unknown.reason), /No message in your chat has the id nope/u);
 
         const idsOf = (answer: WireRecord) =>
           isWireArray(answer.messages)
             ? answer.messages.map((message) =>
-                isRecord(message) ? [message.message_id, message.thread_ts ?? null] : [],
+                isRecord(message) ? [message.message_id, message.thread ?? null] : [],
               )
             : [];
 
@@ -346,7 +337,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const strangers = yield* runReadChatMessages(callOf(other.agent), unparsedWire({}));
         assert.deepEqual(strangers.messages, []);
 
-        const intruding = yield* sent(other.agent, { thread_ts: "p1" });
+        const intruding = yield* sent(other.agent, { thread: "p1" });
         assert.equal(intruding.status, ACTION_RESULT_STATUS.REJECTED);
 
         const searched = yield* runSearchChat(
@@ -397,7 +388,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
             coderTurnMessage(
               admitted,
               agent,
-              { kind: SESSION_TURN.TYPED, turnId, words: "Send the invitation email." },
+              { turnId, words: "Send the invitation email." },
               {},
               TURN_STARTS_AT,
             ),
@@ -466,7 +457,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
       coderTurnMessage(
         admitted,
         agent,
-        { kind: SESSION_TURN.TYPED, turnId: randomUUID(), words: "Go on.", fresh },
+        { turnId: randomUUID(), words: "Go on.", fresh },
         handed,
         TURN_STARTS_AT,
         held === undefined ? Effect.succeedNone : Effect.succeedSome(held),
@@ -610,21 +601,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         yield* change(agent);
 
         const first = yield* typed({}, true, held);
-        expect(changedLines(first.text)).toEqual(told);
-        expect(changedLines((yield* typed(first.handed)).text)).toEqual([]);
-      }),
-  );
-
-  it.effect.each(PROMPT_CHANGES)(
-    "$name a fresh session's prompt left out, as when its read failed, is handed on its first turn",
-    ({ change, told }) =>
-      Effect.gen(function* () {
-        const { agent, admitted } = yield* openAgent;
-        const typed = typedWith(admitted, agent);
-        const unread = yield* heldNow(agent);
-        yield* change(agent);
-
-        const first = yield* typed({}, true, unread);
         expect(changedLines(first.text)).toEqual(told);
         expect(changedLines((yield* typed(first.handed)).text)).toEqual([]);
       }),

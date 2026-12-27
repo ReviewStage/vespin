@@ -7,8 +7,6 @@ const MovedPlaceSchema = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
 });
 
-export type MovedPlace = typeof MovedPlaceSchema.Type;
-
 export const AgentMovedMarkSchema = Schema.Struct({
   at: Schema.Number,
   from: MovedPlaceSchema,

@@ -1654,6 +1654,22 @@ function thoughtItems(
   ];
 }
 
+function limitItems(
+  limit: ReturnType<typeof callUsageLimit>,
+  base: ItemBase,
+): readonly TranscriptItem[] {
+  if (limit === undefined) return [];
+
+  return [
+    {
+      ...base,
+      place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
+      kind: TRANSCRIPT_ITEM.NOTICE,
+      notice: { kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: usageLimitTitle(limit) },
+    },
+  ];
+}
+
 function callItems(
   part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>,
   base: ItemBase,
@@ -1735,17 +1751,7 @@ function callItems(
 
   const limit = callUsageLimit(part);
 
-  const limited: readonly TranscriptItem[] =
-    limit === undefined
-      ? []
-      : [
-          {
-            ...base,
-            place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
-            kind: TRANSCRIPT_ITEM.NOTICE,
-            notice: { kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: usageLimitTitle(limit) },
-          },
-        ];
+  const limited = limitItems(limit, base);
 
   const body =
     open && named?.sent === undefined
@@ -1877,17 +1883,7 @@ function workerItems(
   const call = native && open ? toolCallView(part) : undefined;
   const limit = callUsageLimit(part);
 
-  const limited: readonly TranscriptItem[] =
-    limit === undefined
-      ? []
-      : [
-          {
-            ...base,
-            place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
-            kind: TRANSCRIPT_ITEM.NOTICE,
-            notice: { kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: usageLimitTitle(limit) },
-          },
-        ];
+  const limited = limitItems(limit, base);
 
   const body = !open
     ? []
@@ -3531,20 +3527,20 @@ function keptIds(media: readonly ShownMedia[]): readonly string[] {
   return media.flatMap(({ id }) => (id === undefined ? [] : [id]));
 }
 
-export function shownPictureIds(items: readonly TranscriptItem[]): readonly string[] {
-  const pictures = (media: readonly ShownMedia[]) =>
-    media.flatMap(({ id, kind }) => (kind === SHOWN_MEDIA.PICTURE && id !== undefined ? [id] : []));
-
+function mediaIds(
+  items: readonly TranscriptItem[],
+  idsOf: (media: readonly ShownMedia[]) => readonly string[],
+): readonly string[] {
   return items.flatMap((item) => {
-    if (item.kind === TRANSCRIPT_ITEM.MEDIA) return pictures(item.media);
+    if (item.kind === TRANSCRIPT_ITEM.MEDIA) return idsOf(item.media);
 
     if (item.kind === TRANSCRIPT_ITEM.CALL) {
-      return [...(item.appIcon === undefined ? [] : [item.appIcon]), ...pictures(item.answered)];
+      return [...(item.appIcon === undefined ? [] : [item.appIcon]), ...idsOf(item.answered)];
     }
 
     if (item.kind === TRANSCRIPT_ITEM.SAID) {
       return [
-        ...pictures(saidMedia(item)),
+        ...idsOf(saidMedia(item)),
         ...[...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
           ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
         ),
@@ -3553,6 +3549,12 @@ export function shownPictureIds(items: readonly TranscriptItem[]): readonly stri
 
     return [];
   });
+}
+
+export function shownPictureIds(items: readonly TranscriptItem[]): readonly string[] {
+  return mediaIds(items, (media) =>
+    keptIds(media.filter(({ kind }) => kind === SHOWN_MEDIA.PICTURE)),
+  );
 }
 
 export function shownRecordingIds(items: readonly TranscriptItem[]): readonly string[] {
@@ -3581,24 +3583,7 @@ export function sentByAgentIds(items: readonly TranscriptItem[]): readonly strin
 }
 
 export function shownMediaIds(items: readonly TranscriptItem[]): readonly string[] {
-  return items.flatMap((item) => {
-    if (item.kind === TRANSCRIPT_ITEM.MEDIA) return keptIds(item.media);
-
-    if (item.kind === TRANSCRIPT_ITEM.CALL) {
-      return [...(item.appIcon === undefined ? [] : [item.appIcon]), ...keptIds(item.answered)];
-    }
-
-    if (item.kind === TRANSCRIPT_ITEM.SAID) {
-      return [
-        ...keptIds(saidMedia(item)),
-        ...[...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
-          ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
-        ),
-      ];
-    }
-
-    return [];
-  });
+  return mediaIds(items, keptIds);
 }
 
 export function saidFileNames(

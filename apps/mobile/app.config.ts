@@ -863,9 +863,7 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
       }
 
       for (const [name, role] of colors) {
-        const set = join(folder, extensionCatalogName(extension), `${name}.colorset`);
-        mkdirSync(set, { recursive: true });
-        writeFileSync(join(set, "Contents.json"), `${JSON.stringify(colorSet(role), null, 2)}\n`);
+        writeColorSet(join(folder, extensionCatalogName(extension)), name, colorSet(role));
       }
 
       const lucide = everyLucide
@@ -875,8 +873,7 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
       for (const { name, svg } of [...symbols, ...lucide])
         writeSymbolSet(join(folder, extensionCatalogName(extension)), name, svg);
 
-      if (faces)
-        writeManagerFaces(join(folder, extensionCatalogName(extension)), projectRoot, true);
+      if (faces) writeManagerFaces(join(folder, extensionCatalogName(extension)), projectRoot);
 
       for (const set of images)
         writeImageSet(join(folder, extensionCatalogName(extension)), set, projectRoot);
@@ -1009,71 +1006,76 @@ const withLiveActivityIntents = (config: ExpoConfig): ExpoConfig => {
   });
 };
 
-const writeManagerFaces = (catalog: string, projectRoot: string, fills = false) => {
-  const facesFolder = join(catalog, MANAGER_FACES_FOLDER);
-  mkdirSync(facesFolder, { recursive: true });
+const writeNamespace = (catalog: string, name: string): string => {
+  const folder = join(catalog, name);
+  mkdirSync(folder, { recursive: true });
+  const contents = { ...ASSET_CATALOG_INFO, properties: { "provides-namespace": true } };
+  writeFileSync(join(folder, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
 
-  writeFileSync(
-    join(facesFolder, "Contents.json"),
-    `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
-  );
+  return folder;
+};
 
+const writeColorSet = (folder: string, name: string, colors: ReturnType<typeof colorSetOf>) => {
+  const set = join(folder, `${name}.colorset`);
+  mkdirSync(set, { recursive: true });
+  writeFileSync(join(set, "Contents.json"), `${JSON.stringify(colors, null, 2)}\n`);
+};
+
+const writeVectorSet = (
+  folder: string,
+  name: string,
+  art: { readonly light: string; readonly dark?: string | undefined; readonly template: boolean },
+) => {
+  const imageSet = join(folder, `${name}.imageset`);
+  mkdirSync(imageSet, { recursive: true });
+  writeFileSync(join(imageSet, `${name}.svg`), art.light);
+
+  if (art.dark !== undefined) writeFileSync(join(imageSet, `${name}-dark.svg`), art.dark);
+
+  const contents = {
+    images: [
+      { filename: `${name}.svg`, idiom: "universal" },
+      ...(art.dark === undefined
+        ? []
+        : [
+            {
+              appearances: [{ appearance: "luminosity", value: "dark" }],
+              filename: `${name}-dark.svg`,
+              idiom: "universal",
+            },
+          ]),
+    ],
+    ...ASSET_CATALOG_INFO,
+    properties: {
+      "preserves-vector-representation": true,
+      "template-rendering-intent": art.template ? "template" : "original",
+    },
+  };
+
+  writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+};
+
+const writeManagerFaces = (catalog: string, projectRoot: string) => {
+  const facesFolder = writeNamespace(catalog, MANAGER_FACES_FOLDER);
   const faces = join(projectRoot, MANAGER_FACES);
 
   for (const file of readdirSync(faces).filter((name) => name.endsWith(".svg"))) {
-    const face = basename(file, ".svg");
     const drawn = readFileSync(join(faces, file), "utf8");
 
-    for (const [color, fill] of Object.entries(MANAGER_FACE_FILLS)) {
-      const name = `${face}-${color}`;
-      const imageSet = join(facesFolder, `${name}.imageset`);
-      mkdirSync(imageSet, { recursive: true });
-      writeFileSync(join(imageSet, `${name}.svg`), drawn.replaceAll("currentColor", fill.LIGHT));
-      writeFileSync(
-        join(imageSet, `${name}-dark.svg`),
-        drawn.replaceAll("currentColor", fill.DARK),
-      );
-
-      const contents = {
-        images: [
-          { filename: `${name}.svg`, idiom: "universal" },
-          {
-            appearances: [{ appearance: "luminosity", value: "dark" }],
-            filename: `${name}-dark.svg`,
-            idiom: "universal",
-          },
-        ],
-        info: { author: "xcode", version: 1 },
-        properties: {
-          "preserves-vector-representation": true,
-          "template-rendering-intent": "original",
-        },
-      };
-
-      writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
-    }
+    for (const [color, fill] of Object.entries(MANAGER_FACE_FILLS))
+      writeVectorSet(facesFolder, `${basename(file, ".svg")}-${color}`, {
+        light: drawn.replaceAll("currentColor", fill.LIGHT),
+        dark: drawn.replaceAll("currentColor", fill.DARK),
+        template: false,
+      });
   }
 
-  if (!fills) return;
+  for (const [color, fill] of Object.entries(MANAGER_FACE_FILLS))
+    writeColorSet(facesFolder, `fill-${color}`, colorSetOf(fill.LIGHT, fill.DARK));
 
-  for (const [color, fill] of Object.entries(MANAGER_FACE_FILLS)) {
-    const set = join(facesFolder, `fill-${color}.colorset`);
-    mkdirSync(set, { recursive: true });
-    writeFileSync(
-      join(set, "Contents.json"),
-      `${JSON.stringify(colorSetOf(fill.LIGHT, fill.DARK), null, 2)}\n`,
-    );
-  }
-
-  for (const [color, ink] of Object.entries(MANAGER_FACE_INK)) {
-    if (ink === undefined) continue;
-    const set = join(facesFolder, `ink-${color}.colorset`);
-    mkdirSync(set, { recursive: true });
-    writeFileSync(
-      join(set, "Contents.json"),
-      `${JSON.stringify(colorSetOf(ink.LIGHT, ink.DARK), null, 2)}\n`,
-    );
-  }
+  for (const [color, ink] of Object.entries(MANAGER_FACE_INK))
+    if (ink !== undefined)
+      writeColorSet(facesFolder, `ink-${color}`, colorSetOf(ink.LIGHT, ink.DARK));
 };
 
 type ImageSource = { readonly FILE: string } | { readonly SVG: string };
@@ -1082,43 +1084,17 @@ const writeImageSet = (catalog: string, set: (typeof IMAGE_SETS)[number], projec
   const svgOf = (source: ImageSource) =>
     "FILE" in source ? readFileSync(join(projectRoot, source.FILE), "utf8") : source.SVG;
 
-  const imageSet = join(catalog, `${set.NAME}.imageset`);
-  mkdirSync(imageSet, { recursive: true });
-
-  const appearances = [
-    { file: `${set.NAME}.svg`, source: set.LIGHT, dark: false },
-    ...("DARK" in set ? [{ file: `${set.NAME}-dark.svg`, source: set.DARK, dark: true }] : []),
-  ];
-
-  for (const { file, source } of appearances) writeFileSync(join(imageSet, file), svgOf(source));
-
-  const contents = {
-    images: appearances.map(({ file, dark }) => ({
-      ...(dark && { appearances: [{ appearance: "luminosity", value: "dark" }] }),
-      filename: file,
-      idiom: "universal",
-    })),
-    info: { author: "xcode", version: 1 },
-    properties: {
-      "preserves-vector-representation": true,
-      "template-rendering-intent": set.TEMPLATE ? "template" : "original",
-    },
-  };
-
-  writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+  writeVectorSet(catalog, set.NAME, {
+    light: svgOf(set.LIGHT),
+    dark: "DARK" in set ? svgOf(set.DARK) : undefined,
+    template: set.TEMPLATE,
+  });
 };
 
 async function writeImageCatalog(catalog: string, projectRoot: string): Promise<void> {
   for (const set of IMAGE_SETS) writeImageSet(catalog, set, projectRoot);
 
-  const marksFolder = join(catalog, INTEGRATION_MARKS_FOLDER);
-  mkdirSync(marksFolder, { recursive: true });
-
-  writeFileSync(
-    join(marksFolder, "Contents.json"),
-    `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
-  );
-
+  const marksFolder = writeNamespace(catalog, INTEGRATION_MARKS_FOLDER);
   const marks = join(projectRoot, INTEGRATION_MARKS);
 
   const providers = readdirSync(marks)
@@ -1126,74 +1102,23 @@ async function writeImageCatalog(catalog: string, projectRoot: string): Promise<
     .map((file) => basename(file, ".svg"));
 
   for (const name of providers) {
-    const imageSet = join(marksFolder, `${name}.imageset`);
-    mkdirSync(imageSet, { recursive: true });
     const light = readFileSync(join(marks, `${name}.svg`), "utf8");
     const darkFile = join(marks, `${name}-dark.svg`);
     const dark = existsSync(darkFile) ? readFileSync(darkFile, "utf8") : undefined;
 
-    writeFileSync(join(imageSet, `${name}.svg`), light);
-
-    if (dark !== undefined) writeFileSync(join(imageSet, `${name}-dark.svg`), dark);
-
-    const contents = {
-      images: [
-        { filename: `${name}.svg`, idiom: "universal" },
-        ...(dark === undefined
-          ? []
-          : [
-              {
-                appearances: [{ appearance: "luminosity", value: "dark" }],
-                filename: `${name}-dark.svg`,
-                idiom: "universal",
-              },
-            ]),
-      ],
-      info: { author: "xcode", version: 1 },
-      properties: {
-        "preserves-vector-representation": true,
-        "template-rendering-intent":
-          dark === undefined && light.includes("currentColor") ? "template" : "original",
-      },
-    };
-
-    writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+    writeVectorSet(marksFolder, name, {
+      light,
+      dark,
+      template: dark === undefined && light.includes("currentColor"),
+    });
   }
 
-  const typesFolder = join(catalog, FILE_TYPE_ICONS_FOLDER);
-  mkdirSync(typesFolder, { recursive: true });
+  const typesFolder = writeNamespace(catalog, FILE_TYPE_ICONS_FOLDER);
 
-  writeFileSync(
-    join(typesFolder, "Contents.json"),
-    `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
-  );
+  for (const [type, art] of Object.entries(FILE_TYPE_ICON_ART))
+    writeVectorSet(typesFolder, type, { light: art.LIGHT, dark: art.DARK, template: false });
 
-  for (const [type, art] of Object.entries(FILE_TYPE_ICON_ART)) {
-    const imageSet = join(typesFolder, `${type}.imageset`);
-    mkdirSync(imageSet, { recursive: true });
-    writeFileSync(join(imageSet, `${type}.svg`), art.LIGHT);
-    writeFileSync(join(imageSet, `${type}-dark.svg`), art.DARK);
-
-    const contents = {
-      images: [
-        { filename: `${type}.svg`, idiom: "universal" },
-        {
-          appearances: [{ appearance: "luminosity", value: "dark" }],
-          filename: `${type}-dark.svg`,
-          idiom: "universal",
-        },
-      ],
-      info: { author: "xcode", version: 1 },
-      properties: {
-        "preserves-vector-representation": true,
-        "template-rendering-intent": "original",
-      },
-    };
-
-    writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
-  }
-
-  writeManagerFaces(catalog, projectRoot, true);
+  writeManagerFaces(catalog, projectRoot);
 
   const named = new Set(LUCIDE_SYMBOL_TEMPLATES.map(({ name }) => name));
 

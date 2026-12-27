@@ -22,6 +22,7 @@ import {
   scaleEffect,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
@@ -35,7 +36,6 @@ import {
 } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
-import { identityLetter } from "@repo/features/workspace-tile";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
@@ -377,15 +377,7 @@ export function AgentTile({
           modifiers={[accessibilityHidden()]}
         />
       ) : (
-        <Image
-          assetName={HARNESS_MARK_ASSET[harness]}
-          modifiers={[
-            resizable(),
-            frame({ width: size * TILE_MARK_SCALE, height: size * TILE_MARK_SCALE }),
-            foregroundStyle(colors.TEXT),
-            accessibilityHidden(),
-          ]}
-        />
+        <HarnessMark provider={harness} size={size * TILE_MARK_SCALE} />
       )}
     </ZStack>
   );
@@ -398,12 +390,12 @@ export const MANAGER_FACE_SEAT = {
 
 export type ManagerFaceSeat = (typeof MANAGER_FACE_SEAT)[keyof typeof MANAGER_FACE_SEAT];
 
-const FACE_DISC_LEAST = MARK_SIZE.FACE_DISC_LEAST;
-
-const FACE_DISC_SCALE = 0.5;
-const FACE_DISC_MARK_SCALE = 2 / 3;
-
-const FACE_DISC_OUT = SPACE_OFF_GRID.S0_5;
+export const FACE_DISC = {
+  LEAST: MARK_SIZE.FACE_DISC_LEAST,
+  SCALE: 0.5,
+  MARK_SCALE: 2 / 3,
+  OUT: SPACE_OFF_GRID.S0_5,
+} as const;
 
 const FacesShowWorkContext = createContext(true);
 
@@ -430,7 +422,7 @@ export const ManagerFace = memo(function ManagerFace({
   const working = asked && showsWork;
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
+  const disc = Math.max(FACE_DISC.LEAST, size * FACE_DISC.SCALE);
   const edge = managerFaceEdge(dark);
   const glyph = managerFaceGlyph(face);
 
@@ -481,11 +473,11 @@ export const ManagerFace = memo(function ManagerFace({
         <ZStack
           modifiers={[
             frame({ width: disc, height: disc }),
-            offset({ x: FACE_DISC_OUT, y: FACE_DISC_OUT }),
+            offset({ x: FACE_DISC.OUT, y: FACE_DISC.OUT }),
           ]}
         >
           <Circle modifiers={[foregroundStyle(colors.GROUND)]} />
-          <WorkingMark side={disc * FACE_DISC_MARK_SCALE} />
+          <WorkingMark side={disc * FACE_DISC.MARK_SCALE} />
         </ZStack>
       ) : null}
     </ZStack>

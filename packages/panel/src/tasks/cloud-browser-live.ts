@@ -72,7 +72,6 @@ export interface CloudBrowserView {
   readonly painted: boolean;
   readonly page: Omit<ServerOf<typeof BROWSER_LIVE_SERVER.PAGE>, "type"> | undefined;
   readonly driver: Omit<ServerOf<typeof BROWSER_LIVE_SERVER.DRIVER>, "type"> | undefined;
-  readonly takeoverRefused: boolean;
   readonly stepRefused: boolean;
   readonly desktopEmpty: boolean | undefined;
 }
@@ -83,7 +82,6 @@ export const OPENING_VIEW: CloudBrowserView = {
   painted: false,
   page: undefined,
   driver: undefined,
-  takeoverRefused: false,
   stepRefused: false,
   desktopEmpty: undefined,
 };
@@ -218,16 +216,11 @@ export function cloudBrowserLive(input: {
             return set((view) => ({
               ...view,
               driver,
-              takeoverRefused: false,
               stepRefused: false,
             }));
           }
 
           case BROWSER_LIVE_SERVER.REFUSED:
-            if (message.reason === BROWSER_LIVE_REFUSAL.NOT_PERMITTED) {
-              return set((view) => ({ ...view, takeoverRefused: true }));
-            }
-
             return message.reason === BROWSER_LIVE_REFUSAL.HELD
               ? set((view) => ({ ...view, stepRefused: true }))
               : Effect.void;

@@ -9,11 +9,21 @@ import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
-import type { MemberDatabase } from "../core/scoped-db.js";
 import { customMcpServer as server } from "../schemas/custom-mcp-server.js";
 import type { SealedCustomMcpCredential } from "./provider-key-seal.js";
 
 type CustomMcpEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+
+export interface CustomMcpOwner {
+  readonly organizationId: string;
+  readonly userId: string;
+}
+
+const OwnerFields = { organizationId: Schema.String, userId: Schema.String } as const;
+
+function ownedBy({ organizationId, userId }: CustomMcpOwner) {
+  return and(eq(server.organizationId, organizationId), eq(server.userId, userId));
+}
 
 const AuthSchema = Schema.Literals(Object.values(CUSTOM_MCP_AUTH));
 
@@ -25,6 +35,7 @@ const LISTED_ROW_DECODERS = {
 
 export interface ListedCustomMcpServer {
   readonly id: string;
+  readonly sealedServerId: string;
   readonly name: string;
   readonly url: string;
   readonly auth: CustomMcpAuth;
@@ -51,6 +62,7 @@ const IdRowSchema = Schema.Struct({ id: Schema.String });
 export interface HeldCustomMcpServer {
   readonly id: string;
   readonly userId: string;
+  readonly sealedServerId: string;
   readonly name: string;
   readonly url: string;
   readonly auth: CustomMcpAuth;
@@ -86,6 +98,7 @@ function heldOf(row: RowOf<typeof findHeld>): HeldCustomMcpServer {
 const HELD_COLUMNS = {
   id: server.id,
   userId: server.userId,
+  sealedServerId: server.sealedServerId,
   name: server.name,
   url: server.url,
   auth: server.auth,
@@ -97,13 +110,13 @@ const HELD_COLUMNS = {
 };
 
 const findHeld = findRows({
-  Request: Schema.Struct({ userId: Schema.String, name: Schema.String }),
-  execute: ({ userId, name }) =>
+  Request: Schema.Struct({ ...OwnerFields, name: Schema.String }),
+  execute: ({ name, ...owner }) =>
     Database.use((db) =>
       db
         .select(HELD_COLUMNS)
         .from(server)
-        .where(and(eq(server.userId, userId), eq(server.name, name))),
+        .where(and(ownedBy(owner), eq(server.name, name))),
     ),
 });
 
@@ -122,13 +135,13 @@ const SealedRequestFields = {
 const beginRow = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
-    userId: Schema.String,
+    ...OwnerFields,
     state: Schema.String,
     at: Schema.Date,
     ...SealedRequestFields,
   }),
   Result: IdRowSchema,
-  execute: ({ id, userId, state, at, ...sealed }) =>
+  execute: ({ id, organizationId, userId, state, at, ...sealed }) =>
     Database.use((db) =>
       db
         .update(server)
@@ -136,7 +149,7 @@ const beginRow = SqlSchema.findAll({
         .where(
           and(
             eq(server.id, id),
-            eq(server.userId, userId),
+            ownedBy({ organizationId, userId }),
             eq(server.auth, CUSTOM_MCP_AUTH.OAUTH),
             ne(server.status, CUSTOM_MCP_STATUS.CONNECTED),
           ),
@@ -184,13 +197,14 @@ const endRow = SqlSchema.void({
 });
 
 const findListed = findRows({
-  Request: Schema.String,
+  Request: Schema.Struct(OwnerFields),
   decode: LISTED_ROW_DECODERS,
-  execute: (userId) =>
+  execute: (owner) =>
     Database.use((db) =>
       db
         .select({
           id: server.id,
+          sealedServerId: server.sealedServerId,
           name: server.name,
           url: server.url,
           auth: server.auth,
@@ -202,23 +216,19 @@ const findListed = findRows({
           createdAt: server.createdAt,
         })
         .from(server)
-        .where(eq(server.userId, userId))
+        .where(ownedBy(owner))
         .orderBy(asc(server.name)),
     ),
 });
 
 const deleteDraft = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, name: Schema.String }),
-  execute: ({ userId, name }) =>
+  Request: Schema.Struct({ ...OwnerFields, name: Schema.String }),
+  execute: ({ name, ...owner }) =>
     Database.use((db) =>
       db
         .delete(server)
         .where(
-          and(
-            eq(server.userId, userId),
-            eq(server.name, name),
-            eq(server.status, CUSTOM_MCP_STATUS.DRAFT),
-          ),
+          and(ownedBy(owner), eq(server.name, name), eq(server.status, CUSTOM_MCP_STATUS.DRAFT)),
         ),
     ),
 });
@@ -226,7 +236,7 @@ const deleteDraft = SqlSchema.void({
 const insertRow = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
-    userId: Schema.String,
+    ...OwnerFields,
     name: Schema.String,
     url: Schema.String,
     auth: AuthSchema,
@@ -245,13 +255,14 @@ const insertRow = SqlSchema.findAll({
         .insert(server)
         .values({
           ...row,
+          sealedServerId: row.id,
           state,
           stateIssuedAt: state === null ? null : at,
           toolsListedAt: at,
           createdAt: at,
           updatedAt: at,
         })
-        .onConflictDoNothing({ target: [server.userId, server.name] })
+        .onConflictDoNothing({ target: [server.organizationId, server.userId, server.name] })
         .returning({ id: server.id }),
     ),
 });
@@ -259,17 +270,17 @@ const insertRow = SqlSchema.findAll({
 const renameRow = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
-    userId: Schema.String,
+    ...OwnerFields,
     name: Schema.String,
     at: Schema.Date,
   }),
   Result: IdRowSchema,
-  execute: ({ id, userId, name, at }) =>
+  execute: ({ id, name, at, ...owner }) =>
     Database.use((db) =>
       db
         .update(server)
         .set({ name, updatedAt: at })
-        .where(and(eq(server.id, id), eq(server.userId, userId)))
+        .where(and(eq(server.id, id), ownedBy(owner)))
         .returning({ id: server.id }),
     ),
 });
@@ -277,7 +288,7 @@ const renameRow = SqlSchema.findAll({
 const replaceRow = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
-    userId: Schema.String,
+    ...OwnerFields,
     name: Schema.String,
     url: Schema.String,
     auth: AuthSchema,
@@ -290,7 +301,7 @@ const replaceRow = SqlSchema.findAll({
     state: Schema.NullOr(Schema.String),
   }),
   Result: IdRowSchema,
-  execute: ({ id, userId, at, state, ...row }) =>
+  execute: ({ id, organizationId, userId, at, state, ...row }) =>
     Database.use((db) =>
       db
         .update(server)
@@ -301,31 +312,31 @@ const replaceRow = SqlSchema.findAll({
           toolsListedAt: at,
           updatedAt: at,
         })
-        .where(and(eq(server.id, id), eq(server.userId, userId)))
+        .where(and(eq(server.id, id), ownedBy({ organizationId, userId })))
         .returning({ id: server.id }),
     ),
 });
 
 const deleteRow = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, name: Schema.String }),
+  Request: Schema.Struct({ ...OwnerFields, name: Schema.String }),
   Result: IdRowSchema,
-  execute: ({ userId, name }) =>
+  execute: ({ name, ...owner }) =>
     Database.use((db) =>
       db
         .delete(server)
-        .where(and(eq(server.userId, userId), eq(server.name, name)))
+        .where(and(ownedBy(owner), eq(server.name, name)))
         .returning({ id: server.id }),
     ),
 });
 
 export function listCustomMcpServers(
-  db: MemberDatabase,
+  owner: CustomMcpOwner,
 ): CustomMcpEffect<readonly ListedCustomMcpServer[]> {
-  return Effect.map(findListed(db.userId), (rows) => rows.map(sealedOf));
+  return Effect.map(findListed(owner), (rows) => rows.map(sealedOf));
 }
 
 export function addCustomMcpServer(
-  db: MemberDatabase,
+  owner: CustomMcpOwner,
   added: NewCustomMcpServer,
 ): CustomMcpEffect<boolean> {
   const { sealed, state, ...row } = added;
@@ -333,7 +344,7 @@ export function addCustomMcpServer(
   const inserted = Effect.map(
     insertRow({
       ...row,
-      userId: db.userId,
+      ...owner,
       state: state ?? null,
       keyVersion: sealed?.keyVersion ?? null,
       sealedDataKey: sealed?.sealedDataKey ?? null,
@@ -345,22 +356,20 @@ export function addCustomMcpServer(
   if (added.status === CUSTOM_MCP_STATUS.DRAFT) return inserted;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.andThen(deleteDraft({ userId: db.userId, name: added.name }), inserted),
-    ),
+    client.withTransaction(Effect.andThen(deleteDraft({ ...owner, name: added.name }), inserted)),
   );
 }
 
 export function renameCustomMcpServer(
-  db: MemberDatabase,
+  owner: CustomMcpOwner,
   id: string,
   renamed: { readonly name: string; readonly at: Date },
 ): CustomMcpEffect<boolean> {
-  return Effect.map(renameRow({ userId: db.userId, id, ...renamed }), (rows) => rows.length > 0);
+  return Effect.map(renameRow({ ...owner, id, ...renamed }), (rows) => rows.length > 0);
 }
 
 export function replaceCustomMcpServer(
-  db: MemberDatabase,
+  owner: CustomMcpOwner,
   replaced: NewCustomMcpServer,
 ): CustomMcpEffect<boolean> {
   const { sealed, state, ...row } = replaced;
@@ -368,7 +377,7 @@ export function replaceCustomMcpServer(
   return Effect.map(
     replaceRow({
       ...row,
-      userId: db.userId,
+      ...owner,
       state: state ?? null,
       keyVersion: sealed?.keyVersion ?? null,
       sealedDataKey: sealed?.sealedDataKey ?? null,
@@ -378,15 +387,18 @@ export function replaceCustomMcpServer(
   );
 }
 
-export function removeCustomMcpServer(db: MemberDatabase, name: string): CustomMcpEffect<boolean> {
-  return Effect.map(deleteRow({ userId: db.userId, name }), (rows) => rows.length > 0);
+export function removeCustomMcpServer(
+  owner: CustomMcpOwner,
+  name: string,
+): CustomMcpEffect<boolean> {
+  return Effect.map(deleteRow({ ...owner, name }), (rows) => rows.length > 0);
 }
 
 export function readCustomMcpServer(
-  db: MemberDatabase,
+  owner: CustomMcpOwner,
   name: string,
 ): CustomMcpEffect<HeldCustomMcpServer | undefined> {
-  return Effect.map(findHeld({ userId: db.userId, name }), (rows) =>
+  return Effect.map(findHeld({ ...owner, name }), (rows) =>
     rows[0] === undefined ? undefined : heldOf(rows[0]),
   );
 }
@@ -406,16 +418,13 @@ export interface CustomMcpSignIn {
 }
 
 export function beginCustomMcpSignIn(
-  db: MemberDatabase,
+  owner: CustomMcpOwner,
   id: string,
   signIn: CustomMcpSignIn,
 ): CustomMcpEffect<boolean> {
   const { sealed, ...rest } = signIn;
 
-  return Effect.map(
-    beginRow({ id, userId: db.userId, ...rest, ...sealed }),
-    (rows) => rows.length > 0,
-  );
+  return Effect.map(beginRow({ id, ...owner, ...rest, ...sealed }), (rows) => rows.length > 0);
 }
 
 export function completeCustomMcpSignIn(
@@ -440,16 +449,16 @@ export interface ConnectedCustomMcpServer extends HeldCustomMcpServer {
 }
 
 const findConnected = findRows({
-  Request: Schema.Struct({ userId: Schema.String, name: Schema.optionalKey(Schema.String) }),
+  Request: Schema.Struct({ ...OwnerFields, name: Schema.optionalKey(Schema.String) }),
   decode: CONNECTED_ROW_DECODERS,
-  execute: ({ userId, name }) =>
+  execute: ({ name, ...owner }) =>
     Database.use((db) =>
       db
         .select({ ...HELD_COLUMNS, tools: server.tools })
         .from(server)
         .where(
           and(
-            eq(server.userId, userId),
+            ownedBy(owner),
             eq(server.status, CUSTOM_MCP_STATUS.CONNECTED),
             name === undefined ? undefined : eq(server.name, name),
           ),
@@ -526,16 +535,16 @@ function connectedOf(row: RowOf<typeof findConnected>): ConnectedCustomMcpServer
 }
 
 export function listConnectedCustomMcpServers(
-  db: MemberDatabase,
+  owner: CustomMcpOwner,
 ): CustomMcpEffect<readonly ConnectedCustomMcpServer[]> {
-  return Effect.map(findConnected({ userId: db.userId }), (rows) => rows.map(connectedOf));
+  return Effect.map(findConnected({ ...owner }), (rows) => rows.map(connectedOf));
 }
 
 export function readConnectedCustomMcpServer(
-  db: MemberDatabase,
+  owner: CustomMcpOwner,
   name: string,
 ): CustomMcpEffect<ConnectedCustomMcpServer | undefined> {
-  return Effect.map(findConnected({ userId: db.userId, name }), (rows) =>
+  return Effect.map(findConnected({ ...owner, name }), (rows) =>
     rows[0] === undefined ? undefined : connectedOf(rows[0]),
   );
 }

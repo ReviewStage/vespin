@@ -6,6 +6,7 @@ import type { MessagePreview } from "@repo/features/message-preview-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import {
   ACTOR_KIND,
   type Actor,
@@ -14,8 +15,7 @@ import {
   personActor,
   SOMEONE_REASON,
   slackPersonActor,
-} from "@repo/ui/actor-model";
-import { createContext, type ReactNode, useContext, useMemo } from "react";
+} from "./actor-model.js";
 import { useLiveRead, workspaceMembersQuery } from "./live-reads.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 

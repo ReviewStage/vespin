@@ -10,9 +10,10 @@ import type {
 } from "@repo/features/manager-members-wire";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
+import { Argument, Command } from "effect/cli";
+import { yesFlag } from "../flags.js";
 import { memberNamed } from "../members.js";
-import { answer, CommandFailed, columns, confirmOrYes } from "../output.js";
+import { answer, CommandFailed, columns, confirmOrYes, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { signedInMemberId } from "../tasks.js";
 
@@ -119,11 +120,7 @@ export const privateCommand = Command.make(
   "make-private",
   {
     manager: managerArgument,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Make it private without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Make it private"),
   },
   ({ manager: id, yes }) =>
     Effect.gen(function* () {
@@ -205,11 +202,7 @@ const removeCommand = Command.make(
   {
     manager: managerArgument,
     member: memberArgument,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Remove without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Remove"),
   },
   ({ manager: id, member, yes }) =>
     Effect.gen(function* () {
@@ -227,10 +220,7 @@ const removeCommand = Command.make(
       const removed = members.find((each) => each.userId === userId);
 
       if (removed === undefined) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${shownAs(access.people, userId)} is not a member of that Manager.`,
-        });
+        return yield* usage(`${shownAs(access.people, userId)} is not a member of that Manager.`);
       }
 
       if (removed.owner && (yield* signedInMemberId) !== userId) {
@@ -324,10 +314,9 @@ const setServersCommand = Command.make(
       const invalid = allowedServers.find((name) => !agentServerNamed(name));
 
       if (invalid !== undefined) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: `${invalid} is not a valid server name: use lowercase letters, digits, and hyphens, such as notion or notion-2.`,
-        });
+        return yield* usage(
+          `${invalid} is not a valid server name: use lowercase letters, digits, and hyphens, such as notion or notion-2.`,
+        );
       }
 
       const { hosted } = yield* session;

@@ -1,9 +1,15 @@
 import type { Router } from "@orpc/server";
+import type { WireBoundaryInput } from "@repo/wire";
 import { Cause, Context, Effect, ErrorReporter, type Layer } from "effect";
 import type { HostedContext } from "../orpc/base.js";
 import { UndeclaredRefusal } from "../orpc/errors.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "./hosted-client.js";
+
+export interface Answer {
+  readonly status: number;
+  readonly body: WireBoundaryInput;
+}
 
 export function hostedAnswer<Services>(
   router: Router<HostedContext>,

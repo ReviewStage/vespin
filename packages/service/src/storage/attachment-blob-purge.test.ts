@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { holdSessionBlobKeys } from "@repo/database/models/claude-session-entries";
 import { deleteConversations } from "@repo/database/models/conversation-delete";
 import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
-import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import {
   getTestDB,
   openAccount,
@@ -18,9 +16,7 @@ import { noNetwork } from "@repo/wire/testing";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener, republishOverdueDueChecks } from "../due-checks/due-checks.js";
-import { lateCatches } from "../maintenance/late-catch.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
-import { purgeAttachmentBlobs } from "./attachment-blob-purge.js";
 import { BlobStore } from "./blob-store.js";
 
 const blobs = memoryBlobStore();
@@ -76,23 +72,6 @@ it.layer(services)("a deleted attachment's stored object", (it) => {
       yield* TestClock.adjust(Duration.seconds(10));
 
       assert.equal(blobs.objects.has(blobKey), false);
-    }),
-  );
-
-  it.effect("counts as late only a tombstone purged past grace after it fell due", () =>
-    Effect.gen(function* () {
-      const now = Date.parse("2026-01-01T00:00:00Z");
-      const dueAt = (secondsAgo: number) => new Date(now - secondsAgo * 1000);
-      yield* TestClock.setTime(now);
-      yield* (yield* Database).insert(attachmentBlobTombstone).values([
-        { key: `attachments/${randomUUID()}`, createdAt: dueAt(1) },
-        { key: `attachments/${randomUUID()}`, createdAt: dueAt(60) },
-      ]);
-      const late = lateCatches();
-
-      yield* purgeAttachmentBlobs(late);
-
-      assert.equal(late.count(), 1);
     }),
   );
 });

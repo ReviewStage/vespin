@@ -66,7 +66,6 @@ import {
   desc,
   eq,
   exists,
-  gt,
   ilike,
   inArray,
   isNotNull,
@@ -127,6 +126,7 @@ import {
   pendingSwitchSql,
   switchPendingSql,
 } from "./handed-switch.js";
+import { AGENT_HOME_BRANCH, AGENT_HOME_REPOSITORY } from "./home-repository.js";
 import { settleAgentInboxItems } from "./inbox-settle.js";
 import { openToEveryone } from "./manager-everyone-store.js";
 import { pickManagerFace } from "./manager-faces.js";
@@ -198,6 +198,16 @@ export function hasRepository<A extends { readonly repository: string | null }>(
   agent: A,
 ): agent is WithRepository<A> {
   return agent.repository !== null;
+}
+
+export type WithHomeRepository<A extends { readonly homeRepository: string | null }> = A & {
+  readonly homeRepository: string;
+};
+
+export function hasHomeRepository<A extends { readonly homeRepository: string | null }>(
+  agent: A,
+): agent is WithHomeRepository<A> {
+  return agent.homeRepository !== null;
 }
 
 export function worksAcrossWorkspace(agent: Pick<Agent, "kind" | "repository">): boolean {
@@ -302,6 +312,8 @@ const AGENT_COLUMNS = {
   descriptionSnapshot: agentTable.descriptionSnapshot,
   prompt: agentTable.prompt,
   repository: PRIMARY_REPOSITORY,
+  homeRepository: AGENT_HOME_REPOSITORY,
+  homeBranch: AGENT_HOME_BRANCH,
   branch: PRIMARY_HEAD_BRANCH,
   startBranch: PRIMARY_BASE_BRANCH,
   cwd: agentTable.cwd,
@@ -399,6 +411,9 @@ const startedFromFields = {
   steps: Schema.Number,
   totalSteps: Schema.Number,
   branch: Schema.optionalKey(Schema.String),
+  copies: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ repository: Schema.String, branch: Schema.String })),
+  ),
   snapshot: Schema.optionalKey(Schema.String),
   snapshotNamespace: Schema.optionalKey(Schema.String),
   snapshotProvider: optionalReadingUnknown(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
@@ -1193,6 +1208,17 @@ const updateConversationRuntime = SqlSchema.findAll({
     ),
 });
 
+const clearPayer = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ payer: null, subscriptionId: null })
+        .where(reachableAgent(userId, agentId)),
+    ),
+});
+
 const findNativeHanded = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
   Result: Schema.Struct({ handed: Schema.NullOr(WireValueSchema) }),
@@ -1286,28 +1312,17 @@ const findRunnerTokenConversation = SqlSchema.findOneOption({
     ),
 });
 
-const findNativeAgentConversations = SqlSchema.findAll({
-  Request: Schema.Struct({ agentIds: Schema.Array(Schema.String) }),
-  Result: Schema.Struct({
-    agentId: Schema.String,
-    conversationId: Schema.String,
-    userId: Schema.String,
-  }),
-  execute: ({ agentIds }) =>
+const findNativeAgentConversation = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ conversationId: Schema.String }),
+  execute: (agentId) =>
     Database.use((db) =>
       db
-        .select({
-          agentId: agentTable.id,
-          conversationId: conversations.id,
-          userId: agentTable.userId,
-        })
+        .select({ conversationId: conversations.id })
         .from(agentTable)
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
         .where(
-          and(
-            inArray(agentTable.id, [...agentIds]),
-            inArray(conversations.runtime, [...NATIVE_RUNTIMES]),
-          ),
+          and(eq(agentTable.id, agentId), inArray(conversations.runtime, [...NATIVE_RUNTIMES])),
         ),
     ),
 });
@@ -1623,7 +1638,7 @@ function agentNamed(query: string): SQL | undefined {
 
       return or(
         ilike(AGENT_SHOWN_NAME, pattern),
-        ilike(PRIMARY_REPOSITORY, pattern),
+        ilike(AGENT_HOME_REPOSITORY, pattern),
         and(eq(agentTable.kind, AGENT_KIND.MANAGER), ilike(agentTable.instructions, pattern)),
         ofTemplatesHolding(word),
         exists(
@@ -1775,7 +1790,7 @@ function ofWorkspace(request: typeof WorkspaceAgentsSchema.Type) {
     except === null ? undefined : ne(agentTable.id, except),
     repository === null
       ? undefined
-      : eq(sql`lower(${PRIMARY_REPOSITORY})`, repository.toLowerCase()),
+      : eq(sql`lower(${AGENT_HOME_REPOSITORY})`, repository.toLowerCase()),
   );
 }
 
@@ -1921,8 +1936,8 @@ export function pullRequestOfBranch(
 
 export const PULL_REQUEST_OF_AGENT_BRANCH = /* @__PURE__ */ pullRequestOfBranch(
   agentTable.id,
-  PRIMARY_REPOSITORY,
-  PRIMARY_HEAD_BRANCH,
+  AGENT_HOME_REPOSITORY,
+  AGENT_HOME_BRANCH,
 );
 
 const findAgentPublished = SqlSchema.findOneOption({
@@ -3404,21 +3419,9 @@ export function settleTurnDescriptionNotes(
   return releaseTurnNotes({ userId, turnId, released: requested - saved });
 }
 
-export function renameAgent(
-  db: MemberDatabase,
-  agentId: string,
-  title: string | null,
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(renameAgentCommitted(db, agentId, title), Option.map(agentOf));
-}
-
 export interface AgentCommitted {
   readonly agent: Agent;
   readonly txid?: string;
-}
-
-function agentOf({ agent }: AgentCommitted): Agent {
-  return agent;
 }
 
 export function renameAgentCommitted(
@@ -3430,15 +3433,6 @@ export function renameAgentCommitted(
     updateAgentTitle({ db, agentId, title }),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );
-}
-
-export function archiveAgent(
-  db: MemberDatabase,
-  agentId: string,
-  archived: boolean,
-  archivedBy: StoredArchive = { by: AGENT_ARCHIVER.MEMBER, userId: db.userId },
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(archiveAgentCommitted(db, agentId, archived, archivedBy), Option.map(agentOf));
 }
 
 export interface AgentArchiveCommitted extends AgentCommitted {
@@ -3508,20 +3502,18 @@ const lockAgentConversation = SqlSchema.findOneOption({
     ),
 });
 
-const unarchiveIfStamped = SqlSchema.findAll({
+const unarchiveIfStamped = SqlSchema.void({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
     archivedAt: Schema.Date,
   }),
-  Result: IdRowSchema,
   execute: ({ userId, agentId, archivedAt }) =>
     Database.use((db) =>
       db
         .update(agentTable)
         .set({ archivedAt: null, archivedBy: null })
-        .where(and(reachableAgent(userId, agentId), eq(agentTable.archivedAt, archivedAt)))
-        .returning({ id: agentTable.id }),
+        .where(and(reachableAgent(userId, agentId), eq(agentTable.archivedAt, archivedAt))),
     ),
 });
 
@@ -3529,25 +3521,8 @@ export function unarchiveAgentFrom(
   userId: string,
   agentId: string,
   archivedAt: Date,
-): AgentStoreEffect<boolean> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const rows = yield* unarchiveIfStamped({ userId, agentId, archivedAt });
-
-        return rows.length > 0;
-      }),
-    ),
-  );
-}
-
-export function pinAgent(
-  db: MemberDatabase,
-  agentId: string,
-  pinned: boolean,
-  position?: string,
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(pinAgentCommitted(db, agentId, pinned, position), Option.map(agentOf));
+): AgentStoreEffect<void> {
+  return unarchiveIfStamped({ userId, agentId, archivedAt });
 }
 
 export function pinAgentCommitted(
@@ -3738,7 +3713,9 @@ export function recordConversationRuntime(
   runtime: ConversationRuntime,
 ): AgentStoreEffect<boolean> {
   return Effect.map(
-    updateConversationRuntime({ userId, agentId, runtime }),
+    Effect.tap(updateConversationRuntime({ userId, agentId, runtime }), () =>
+      clearPayer({ userId, agentId }),
+    ),
     (rows) => rows.length > 0,
   );
 }
@@ -3842,50 +3819,23 @@ export function readRunnerTokenConversation(
   });
 }
 
-function endedAtOf(
-  newest: Option.Option<{ readonly status: string; readonly settledAt: Date | null }>,
-): Date | null {
-  const ended = Option.filter(newest, (turn) =>
-    TURN_TERMINAL.some((status) => status === turn.status),
-  );
-
-  return Option.isSome(ended) ? (ended.value.settledAt ?? new Date(0)) : null;
-}
-
 export interface NativeRunStanding {
   readonly conversationId: string;
-  readonly userId: string;
-  readonly endedAt: Date | null;
+  readonly ended: boolean;
 }
 
 export function readNativeRunStanding(
   agentId: string,
 ): AgentStoreEffect<Option.Option<NativeRunStanding>> {
-  return Effect.map(readNativeRunStandings([agentId]), (standings) =>
-    Option.fromUndefinedOr(standings.get(agentId)),
-  );
-}
-
-function readNativeRunStandings(
-  agentIds: readonly string[],
-): AgentStoreEffect<ReadonlyMap<string, NativeRunStanding>> {
   return Effect.gen(function* () {
-    const ids = agentIds.filter(isUuid);
+    const found = isUuid(agentId) ? yield* findNativeAgentConversation(agentId) : Option.none();
 
-    if (ids.length === 0) return new Map();
-    const found = yield* findNativeAgentConversations({ agentIds: ids });
-    const newest = yield* latestTurnsOfReached(found.map((row) => row.conversationId));
+    if (Option.isNone(found)) return Option.none();
+    const { conversationId } = found.value;
+    const newest = yield* latestTurnOfReached(conversationId);
+    const ended = TURN_TERMINAL.some((status) => status === newest?.status);
 
-    return new Map(
-      found.map(({ agentId, conversationId, userId }): [string, NativeRunStanding] => [
-        agentId,
-        {
-          conversationId,
-          userId,
-          endedAt: endedAtOf(Option.fromUndefinedOr(newest.get(conversationId))),
-        },
-      ]),
-    );
+    return Option.some({ conversationId, ended });
   });
 }
 
@@ -4282,44 +4232,6 @@ export function delegationTitlesOf(
     userId: parent.userId,
     parentConversationId: parent.conversationId,
   });
-}
-
-const findUntitledDelegations = SqlSchema.findAll({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    parentConversationId: Schema.String,
-    since: Schema.Date,
-  }),
-  Result: Schema.Struct({ childConversationId: Schema.String }),
-  execute: ({ userId, parentConversationId, since }) =>
-    Database.use((db) =>
-      db
-        .select({ childConversationId: agentDelegationTable.childConversationId })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
-        .where(
-          and(
-            eq(conversations.userId, userId),
-            eq(conversations.parentConversationId, parentConversationId),
-            isNull(conversations.title),
-            gt(conversations.createdAt, since),
-          ),
-        ),
-    ),
-});
-
-export function untitledDelegationsSince(
-  parent: ConversationTarget,
-  since: Date,
-): AgentStoreEffect<ReadonlySet<string>> {
-  return Effect.map(
-    findUntitledDelegations({
-      userId: parent.userId,
-      parentConversationId: parent.conversationId,
-      since,
-    }),
-    (rows) => new Set(rows.map((row) => row.childConversationId)),
-  );
 }
 
 export const RUNNING_TURN_STATUSES: ReadonlySet<string> = new Set(TURN_UNFINISHED);

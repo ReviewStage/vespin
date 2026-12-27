@@ -18,31 +18,19 @@ export interface WorkspaceProceduresDependencies {
   slackLanding?: string;
 }
 
-const SENTRY_ORIGIN = "https://sentry.io";
+const SENTRY_ORIGINS: readonly string[] = ["https://sentry.io"];
 
-function isSentryAddress(url: string): boolean {
-  return URL.canParse(url) && new URL(url).origin === SENTRY_ORIGIN;
-}
+const LINEAR_ORIGINS: readonly string[] = ["https://linear.app"];
 
-const LINEAR_ORIGIN = "https://linear.app";
-
-function isLinearAddress(url: string): boolean {
-  return URL.canParse(url) && new URL(url).origin === LINEAR_ORIGIN;
-}
-
-const SLACK_ORIGIN = "https://slack.com";
-
-function isSlackAddress(url: string): boolean {
-  return URL.canParse(url) && new URL(url).origin === SLACK_ORIGIN;
-}
+const SLACK_ORIGINS: readonly string[] = ["https://slack.com"];
 
 const STRIPE_ORIGINS: readonly string[] = [
   "https://checkout.stripe.com",
   "https://billing.stripe.com",
 ];
 
-function isStripeAddress(url: string): boolean {
-  return URL.canParse(url) && STRIPE_ORIGINS.includes(new URL(url).origin);
+function isAt(origins: readonly string[], url: string): boolean {
+  return URL.canParse(url) && origins.includes(new URL(url).origin);
 }
 
 type ConnectActs = Pick<
@@ -63,6 +51,11 @@ export function workspaceProcedures(
 ) {
   const { openExternal, githubLanding, slackLanding } = dependencies;
 
+  const opened = <E>(url: string, allowed: boolean, refused: () => E, landing?: string) =>
+    allowed
+      ? Effect.mapError(openAddress(openExternal, url, landing), () => refused())
+      : Effect.fail(refused());
+
   return {
     [WORKSPACE_ACT_KIND.WORKSPACE_GITHUB_CONNECT]: actPort[
       WORKSPACE_ACT_KIND.WORKSPACE_GITHUB_CONNECT
@@ -73,8 +66,7 @@ export function workspaceProcedures(
         input,
       );
 
-      if (!isGitHubAddress(url)) return yield* Effect.fail(errors.REFUSED());
-      yield* Effect.mapError(openAddress(openExternal, url, githubLanding), () => errors.REFUSED());
+      yield* opened(url, isGitHubAddress(url), () => errors.REFUSED(), githubLanding);
     }),
     [WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL]: actPort[
       WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL
@@ -85,8 +77,7 @@ export function workspaceProcedures(
         input,
       );
 
-      if (!isLinearAddress(url)) return yield* Effect.fail(errors.REFUSED());
-      yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
+      yield* opened(url, isAt(LINEAR_ORIGINS, url), () => errors.REFUSED());
     }),
     [WORKSPACE_ACT_KIND.WORKSPACE_SENTRY_INSTALL]: actPort[
       WORKSPACE_ACT_KIND.WORKSPACE_SENTRY_INSTALL
@@ -97,8 +88,7 @@ export function workspaceProcedures(
         input,
       );
 
-      if (!isSentryAddress(url)) return yield* Effect.fail(errors.REFUSED());
-      yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
+      yield* opened(url, isAt(SENTRY_ORIGINS, url), () => errors.REFUSED());
     }),
     [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP]: actPort[
       WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP
@@ -109,8 +99,7 @@ export function workspaceProcedures(
         input,
       );
 
-      if (!isStripeAddress(url)) return yield* Effect.fail(errors.REFUSED());
-      yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
+      yield* opened(url, isAt(STRIPE_ORIGINS, url), () => errors.REFUSED());
     }),
     [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL]: actPort[
       WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL
@@ -121,8 +110,7 @@ export function workspaceProcedures(
         input,
       );
 
-      if (!isStripeAddress(url)) return yield* Effect.fail(errors.REFUSED());
-      yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
+      yield* opened(url, isAt(STRIPE_ORIGINS, url), () => errors.REFUSED());
     }),
     [WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: actPort[
       WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL
@@ -133,8 +121,7 @@ export function workspaceProcedures(
         input,
       );
 
-      if (!isSlackAddress(url)) return yield* Effect.fail(errors.REFUSED());
-      yield* Effect.mapError(openAddress(openExternal, url, slackLanding), () => errors.REFUSED());
+      yield* opened(url, isAt(SLACK_ORIGINS, url), () => errors.REFUSED(), slackLanding);
     }),
     [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: actPort[
       ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL
@@ -150,8 +137,7 @@ export function workspaceProcedures(
 
       if (url === null) return refused;
 
-      if (!isSlackAddress(url)) return yield* Effect.fail(errors.REFUSED());
-      yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
+      yield* opened(url, isAt(SLACK_ORIGINS, url), () => errors.REFUSED());
 
       return {};
     }),
@@ -164,11 +150,8 @@ export function workspaceProcedures(
         input,
       );
 
-      if (!("url" in answer) || !isSlackAddress(answer.url)) {
-        return yield* Effect.fail(errors.REFUSED());
-      }
-
-      yield* Effect.mapError(openAddress(openExternal, answer.url), () => errors.REFUSED());
+      if (!("url" in answer)) return yield* Effect.fail(errors.REFUSED());
+      yield* opened(answer.url, isAt(SLACK_ORIGINS, answer.url), () => errors.REFUSED());
     }),
   };
 }

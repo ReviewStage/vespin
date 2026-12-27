@@ -69,7 +69,6 @@ import {
   type AutomationCreateParams,
   type AutomationView,
 } from "@repo/features/automation-view";
-
 import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -92,6 +91,7 @@ import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integr
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { clockTime, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
@@ -112,7 +112,7 @@ import { isChiefOfStaff, isManager, managersFirst } from "@repo/features/workspa
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BackButton,
   BUTTON_SIZE,
@@ -137,7 +137,6 @@ import {
   dayOfDate,
   ErrorState,
   Fill,
-  FiringGlyph,
   FoldingButton,
   GAP,
   IconButton,
@@ -183,7 +182,6 @@ import {
   useMenu,
   useMinute,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { confirmAsked, neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
@@ -204,6 +202,7 @@ import {
   useState,
 } from "react";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, actorMarkWidth, automationActor } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { useScreenRef, useScreenSplit } from "../column-split.js";
@@ -211,6 +210,7 @@ import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { useLinkItems } from "../copy-link-item.js";
 import { confirmFailure, failureShown, refusedShown, unreadShown } from "../failure-report.js";
+import { FiringGlyph } from "../firing-glyph.js";
 import { useCreator } from "../member-directory.js";
 import type { LeaveAsk, PlaceLeave } from "../places/place-leave.js";
 import type { ProposedAutomation } from "../proposal-edit.js";
@@ -835,7 +835,14 @@ interface RunsControl {
 const AUTOMATIONS_PLACE_NAME = "automations";
 
 function AutomationsBack({ onBack }: { onBack: () => void }): React.JSX.Element {
-  return <BackButton label={AUTOMATIONS_PLACE} place={AUTOMATIONS_PLACE_NAME} onBack={onBack} />;
+  return (
+    <BackButton
+      label={AUTOMATIONS_PLACE}
+      place={AUTOMATIONS_PLACE_NAME}
+      onBack={onBack}
+      keys={commandKeys(APP_COMMAND.BACK)}
+    />
+  );
 }
 
 const RUNS_LABEL = "Runs";
@@ -963,7 +970,7 @@ function EditorToolbar({
         </>
       )}
       {runs.screen === undefined ? (
-        <Tooltip label={runsLabel} command={APP_COMMAND.TOGGLE_SIDE_PANEL} fixedCopy>
+        <Tooltip label={runsLabel} keys={commandKeys(APP_COMMAND.TOGGLE_SIDE_PANEL)} fixedCopy>
           <IconButton
             icon={<SidePanelIcon />}
             label={runsLabel}
@@ -1722,6 +1729,7 @@ function AgentRow({
           : otherRow(agent),
       ),
       words,
+      ROW_SEARCH,
     ).map((row) => row.id),
   );
 

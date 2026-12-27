@@ -9,7 +9,12 @@ import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readAgent } from "@repo/database/models/agent-store";
 import { listAutomations } from "@repo/database/models/automation-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/provider-key-store";
+import {
+  listProviderKeyRows,
+  saveProviderKey,
+  setPlanOfferedModels,
+  setProviderKeyStatus,
+} from "@repo/database/models/provider-key-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
@@ -167,6 +172,29 @@ it.layer(services)("a new Chief of Staff", (it) => {
 
       assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
         model: "google/gemini-4-neon",
+        effort: "medium",
+      });
+    }),
+  );
+
+  it.effect("runs on a Gemini model its owner's plan offers where the default is not one", () =>
+    Effect.gen(function* () {
+      const { userId, workspaceId } = yield* madeChief;
+      yield* geminiPlanSaved(userId, workspaceId);
+      const kind = PROVIDER_KEY_KIND.GEMINI_PLAN;
+      const [plan] = yield* listProviderKeyRows(userId, workspaceId, kind);
+      assert.ok(plan !== undefined);
+      yield* setPlanOfferedModels({
+        userId,
+        provider: plan.provider,
+        kind,
+        models: ["gemini-4-hydrogen"],
+        savedBy: plan.createdAt,
+        subscriptionId: plan.id,
+      });
+
+      assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
+        model: "google/gemini-4-hydrogen",
         effort: "medium",
       });
     }),

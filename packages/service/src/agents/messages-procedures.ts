@@ -431,6 +431,15 @@ const tooLongMiddleware = middlewareGen<HostedContext>(function* ({ next }, inpu
   );
 });
 
+const transcriptRead = (now: boolean, ...asked: Parameters<typeof transcriptNow>) =>
+  now
+    ? hostedStoreOrUnavailable(transcriptNow(...asked))
+    : Effect.map(hostedStoreOrUnavailable(transcriptPast(...asked)), (page) => ({
+        page,
+        holds: undefined,
+        wakeIn: undefined,
+      }));
+
 const agentProcedure = handle(hostedOperations["messages.agent"], function* ({ input, userId }) {
   const after = (yield* cursorNamed(input.after)) ?? AGENT_CURSOR_START;
   const { agent, target } = yield* reachedAgent(userId, input.id);
@@ -440,34 +449,15 @@ const agentProcedure = handle(hostedOperations["messages.agent"], function* ({ i
   const rewound = yield* hostedStoreOrUnavailable(readRewoundRevision(target));
   const stale = rewound !== undefined && cursor.revision < rewound;
 
-  const { page, holds, wakeIn } =
-    readsNow(input.wait) || stale
-      ? yield* hostedStoreOrUnavailable(
-          transcriptNow(
-            target,
-            CODER_TOOL_SET,
-            cursor,
-            standing,
-            agent,
-            titleAwaited,
-            titleEdgeOf(target, agent.organizationId),
-          ),
-        )
-      : {
-          page: yield* hostedStoreOrUnavailable(
-            transcriptPast(
-              target,
-              CODER_TOOL_SET,
-              cursor,
-              standing,
-              agent,
-              titleAwaited,
-              titleEdgeOf(target, agent.organizationId),
-            ),
-          ),
-          holds: undefined,
-          wakeIn: undefined,
-        };
+  const { page, holds, wakeIn } = yield* transcriptRead(
+    readsNow(input.wait) || stale,
+    target,
+    cursor,
+    standing,
+    agent,
+    titleAwaited,
+    titleEdgeOf(target, agent.organizationId),
+  );
 
   const titled = yield* hostedStoreOrUnavailable(readAgent(userId, agent.id));
   const calls = yield* hostedStoreOrUnavailable(agentBesideOf(userId, agent.id));
@@ -1011,33 +1001,15 @@ const agentWorkerProcedure = handle(
     const cursor = cursorOfWire(after);
     const started = { createdAt: read.delegation.createdAt };
 
-    const { page, holds, wakeIn } = now
-      ? yield* hostedStoreOrUnavailable(
-          transcriptNow(
-            worker,
-            CODER_TOOL_SET,
-            cursor,
-            started,
-            undefined,
-            titleAwaited,
-            titleEdgeOf(target, agent.organizationId, conversationId),
-          ),
-        )
-      : {
-          page: yield* hostedStoreOrUnavailable(
-            transcriptPast(
-              worker,
-              CODER_TOOL_SET,
-              cursor,
-              started,
-              undefined,
-              titleAwaited,
-              titleEdgeOf(target, agent.organizationId, conversationId),
-            ),
-          ),
-          holds: undefined,
-          wakeIn: undefined,
-        };
+    const { page, holds, wakeIn } = yield* transcriptRead(
+      now,
+      worker,
+      cursor,
+      started,
+      undefined,
+      titleAwaited,
+      titleEdgeOf(target, agent.organizationId, conversationId),
+    );
 
     const titles = yield* hostedStoreOrUnavailable(childTitlesOf(target, [conversationId]));
 
@@ -1083,7 +1055,7 @@ const agentNewestProcedure = handle(
 
     if (before !== undefined) {
       return olderAnswer(
-        yield* hostedStoreOrUnavailable(transcriptBefore(target, CODER_TOOL_SET, before)),
+        yield* hostedStoreOrUnavailable(transcriptBefore(target, before)),
         readsCut(input.parts),
       );
     }
@@ -1100,9 +1072,7 @@ const agentNewestProcedure = handle(
       );
 
     const newest = seenBy(
-      yield* hostedStoreOrUnavailable(
-        transcriptNewest(target, CODER_TOOL_SET, standing, afterRows, agent),
-      ),
+      yield* hostedStoreOrUnavailable(transcriptNewest(target, standing, afterRows, agent)),
       userId,
       agent,
     );
@@ -1156,7 +1126,7 @@ const agentWorkerNewestProcedure = handle(
 
     if (before !== undefined) {
       return olderAnswer(
-        yield* hostedStoreOrUnavailable(transcriptBefore(worker, CODER_TOOL_SET, before)),
+        yield* hostedStoreOrUnavailable(transcriptBefore(worker, before)),
         readsCut(input.parts),
       );
     }
@@ -1164,9 +1134,7 @@ const agentWorkerNewestProcedure = handle(
     const started = { createdAt: read.delegation.createdAt };
 
     const newest = yield* hostedStoreOrUnavailable(
-      transcriptNewest(worker, CODER_TOOL_SET, started, (gate) =>
-        gate(childTitlesOf(target, [conversationId])),
-      ),
+      transcriptNewest(worker, started, (gate) => gate(childTitlesOf(target, [conversationId]))),
     );
 
     const title = newest.afterRows.get(conversationId) ?? null;

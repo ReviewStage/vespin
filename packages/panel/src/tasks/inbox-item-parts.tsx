@@ -31,19 +31,18 @@ import {
   HoverCardRule,
   INLINE_REF_LOOK,
   InlineRef,
-  ReminderDue,
-  TaskStatusMark,
-  Time,
   VisuallyHidden,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName, personActor } from "@repo/ui/actor-model";
 import { CheckIcon, GLYPH, PenLineIcon, SquareCheckIcon } from "@repo/ui/icons";
 import type { ReactNode } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName, personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useInboxItemDrafted } from "../composer-drafts.js";
 import { HolderGlyph } from "../entities/holder-glyph.js";
+import { TaskStatusMark } from "../entities/task-marks.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { StateGlyph } from "../state-glyph.js";
+import { Time } from "../time.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { providerOf } from "./agent-model.js";
 import { AgentMarkRef, type AgentSubject, lineSubject } from "./agent-ref.js";
@@ -51,6 +50,7 @@ import { TaskChipCard } from "./chip-cards.js";
 import { HOME_ROW_META } from "./home-row.js";
 import { ReadAgentModel } from "./mentioned-agent-card.js";
 import { PrivateName } from "./private-name.js";
+import { ReminderDue } from "./reminder-mark.js";
 import { PlanGlyph } from "./tab-look.js";
 import { TASK_CARD_STANDING, TaskKey } from "./task-standing.js";
 import { useOpenPlace } from "./use-open-link.js";
@@ -305,12 +305,8 @@ interface InboxItemEndProps {
   listed: InboxListed<InboxAnyHolder>;
   now?: number | undefined;
   readerId: string | undefined;
-  open?: boolean;
-  face?: boolean;
   standing?: boolean;
   needsYouSaid?: boolean;
-  before?: ReactNode;
-  after?: ReactNode;
 }
 
 export function InboxItemEnd(props: InboxItemEndProps): React.JSX.Element {
@@ -321,13 +317,9 @@ export function InboxItemMarks({
   listed,
   now,
   readerId,
-  open = false,
-  face = true,
   standing = true,
   needsYouSaid = true,
   drafted,
-  before,
-  after,
 }: InboxItemEndProps & {
   drafted: boolean;
 }): React.JSX.Element {
@@ -336,12 +328,11 @@ export function InboxItemMarks({
 
   return (
     <InboxRowMeta>
-      {before}
-      {starter === undefined || !face ? null : <ActorMark actor={starter} size={ACTOR_SIZE.MARK} />}
+      {starter === undefined ? null : <ActorMark actor={starter} size={ACTOR_SIZE.MARK} />}
       {starter === undefined || item.status !== INBOX_STATUS.OPEN ? null : (
         <VisuallyHidden>{waitingOn(starter)}</VisuallyHidden>
       )}
-      {drafted && !open ? <DraftMark /> : null}
+      {drafted ? <DraftMark /> : null}
       {needsYou && needsYouSaid ? <VisuallyHidden>{NEEDS_YOU.LABEL}</VisuallyHidden> : null}
       <TaskStatusChip holder={holder} drawn={standing} />
       {item.remindAt === undefined ? (
@@ -349,7 +340,6 @@ export function InboxItemMarks({
       ) : (
         <ReminderDue at={item.remindAt} now={now} />
       )}
-      {after}
     </InboxRowMeta>
   );
 }

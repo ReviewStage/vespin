@@ -5,6 +5,7 @@ import type {
 import { dayOf, rangeDays, rangeThrough } from "@repo/features/day-range";
 import { formatCompact, formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { formatTooltipDay } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import {
   ErrorState,
@@ -108,6 +109,7 @@ export function AutomationRunsChart({
   return (
     <TrayCard>
       <DailyBars
+        dayText={formatTooltipDay}
         config={config}
         data={rows}
         series={series}

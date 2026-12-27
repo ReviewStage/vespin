@@ -27,6 +27,12 @@ public final class KeyboardDockModule: Module {
       }
     }
 
+    View(KeyboardDockHeadView.self) {
+      Prop("stands") { (view: KeyboardDockHeadView, stands: Bool) in
+        view.stands = stands
+      }
+    }
+
     View(KeyboardDeckView.self) {
       Events("onOverlap")
 
@@ -81,6 +87,10 @@ final class KeyboardDockView: ExpoView {
   private weak var lifted: UIView?
 
   private let edge = UIScrollEdgeElementContainerInteraction()
+
+  private let headEdge = UIScrollEdgeElementContainerInteraction()
+
+  private weak var head: UIView?
 
   private var looksLeft = edgeLooks
   private var lookPending = false
@@ -256,10 +266,14 @@ final class KeyboardDockView: ExpoView {
     findEdge()
   }
 
-  private func findEdge() {
-    guard let bar = mounted.last, mounted.count > 1 else { return }
+  private var pages: ArraySlice<UIView> {
+    mounted.count > 1 ? mounted.dropLast() : mounted[...]
+  }
 
-    guard let scroller = mounted.dropLast().lazy.compactMap({ firstScrollView(in: $0) }).first else {
+  private func findEdge() {
+    let bar = mounted.count > 1 ? mounted.last : nil
+
+    guard let scroller = pages.lazy.compactMap({ firstScrollView(in: $0) }).first else {
       lookAgainSoon()
       return
     }
@@ -268,11 +282,30 @@ final class KeyboardDockView: ExpoView {
     edge.edge = .bottom
     edge.scrollView = scroller
     scroller.topEdgeEffect.style = .soft
-    if bottomEdge {
+    if bottomEdge, let bar {
       scroller.bottomEdgeEffect.style = .soft
       bar.addInteraction(edge)
     }
+    standHead()
     looksLeft = edgeLooks
+  }
+
+  func stand(head view: UIView) {
+    head = view
+    standHead()
+  }
+
+  func letGo(head view: UIView) {
+    guard head === view else { return }
+    head = nil
+    standHead()
+  }
+
+  private func standHead() {
+    if let was = headEdge.view, was !== head { was.removeInteraction(headEdge) }
+    headEdge.edge = .top
+    headEdge.scrollView = head == nil ? nil : edge.scrollView
+    if let head, headEdge.view !== head { head.addInteraction(headEdge) }
   }
 
   private func keepTopEdge() {
@@ -281,11 +314,10 @@ final class KeyboardDockView: ExpoView {
   }
 
   private func edgeStands() -> Bool {
-    guard let bar = mounted.last, mounted.count > 1, let held = edge.scrollView, held.window != nil else {
-      return false
-    }
+    guard let held = edge.scrollView, held.window != nil else { return false }
+    let bar = mounted.count > 1 ? mounted.last : nil
 
-    return (!bottomEdge || edge.view === bar) && mounted.dropLast().contains(where: { held.isDescendant(of: $0) })
+    return edge.view === (bottomEdge ? bar : nil) && pages.contains(where: { held.isDescendant(of: $0) })
   }
 
   private func keepEdge() {
@@ -297,9 +329,9 @@ final class KeyboardDockView: ExpoView {
   private func letEdgeGo() {
     guard let held = edge.scrollView else { return }
     held.bottomEdgeEffect.style = .automatic
-    held.topEdgeEffect.style = .automatic
     edge.view?.removeInteraction(edge)
     edge.scrollView = nil
+    standHead()
     looksLeft = edgeLooks
   }
 
@@ -413,6 +445,31 @@ final class KeyboardDockScrollView: ExpoView {
     dock = holder
     found = scroller
     holder?.room(scroller, for: self)
+  }
+}
+
+final class KeyboardDockHeadView: ExpoView {
+  var stands = false {
+    didSet {
+      if stands != oldValue { tell() }
+    }
+  }
+
+  private weak var dock: KeyboardDockView?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    tell()
+  }
+
+  private func tell() {
+    dock?.letGo(head: self)
+    dock = nil
+    guard stands, window != nil else { return }
+    var above = superview
+    while let view = above, !(view is KeyboardDockView) { above = view.superview }
+    dock = above as? KeyboardDockView
+    dock?.stand(head: self)
   }
 }
 

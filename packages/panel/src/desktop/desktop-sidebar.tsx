@@ -14,7 +14,7 @@ import {
 } from "@repo/features/task-sections-model";
 import { HELD_STANDING } from "@repo/host/held-read";
 import type { UpdateControl } from "@repo/settings/settings-controls";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -33,7 +33,6 @@ import {
   NoteLine,
   opensMenu,
   PanePin,
-  PlaceholderScope,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
   type ResizeEdgeHandle,
@@ -70,6 +69,7 @@ import {
   PANEL_SPAN,
   PANEL_SPAN_ATTRIBUTE,
 } from "../panel-spans.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import {
   type AdminDoor,
   type AutomationsDoor,
@@ -124,7 +124,6 @@ import { SidebarFoot } from "./sidebar-foot.js";
 import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
   ChiefOfStaffGroup,
-  chiefLineage,
   MANAGERS_DROP_ZONE,
   OtherAgents,
   SidebarManagers,
@@ -275,7 +274,7 @@ function HistoryButton({
         if (menu.open === undefined) openList();
       }}
     >
-      <Tooltip label={label} command={command} fixedCopy>
+      <Tooltip label={label} keys={commandKeys(command)} fixedCopy>
         <IconButton
           ref={button}
           icon={icon}
@@ -475,13 +474,13 @@ function walkedAgents(
       folds.pinnedFolded,
     ),
     ...drawn(lists.chief === undefined ? [] : [lists.chief], false),
+    ...drawn(managers, folds.managersFolded),
     ...lists.sections.flatMap((section) =>
       drawn(
         section.managers.map(({ agent }) => agent),
         folds.sectionFolded(section.section.id),
       ),
     ),
-    ...(lists.chief === undefined ? drawn(managers, folds.managersFolded) : []),
     ...drawn(lists.other, folds.folded(OTHER_AGENTS_FOLD)),
   ].filter((agent) => !isPendingManager(agent));
 }
@@ -737,12 +736,7 @@ function SidebarColumn({
 
   const managerTops = useManagerTops(tasks, tasks.taskAgentPins, lists.sectioned);
 
-  const groups = useMemo(
-    () => chiefLineage(lists.groups, chief, managerTops.sorted, folds),
-    [lists.groups, chief, managerTops.sorted, folds],
-  );
-
-  const { pinned: pinnedAgents, sections: sectionsDrawn, other } = lists;
+  const { pinned: pinnedAgents, sections: sectionsDrawn, other, groups } = lists;
 
   const walked = useMemo(
     () =>
@@ -994,32 +988,27 @@ function SidebarColumn({
                     <HeldChiefOfStaff
                       chief={chief}
                       tasks={tasks}
-                      tops={managerTops}
                       drops={drops}
                       inSight={overlay.inSight}
                       runs={runsPlace}
-                      newSection={newSection}
-                      onOpen={onOpenManager}
                     />
                     {listUnread}
+                    <HeldManagers
+                      tasks={tasks}
+                      tops={managerTops}
+                      drops={drops}
+                      folds={folds}
+                      inSight={overlay.inSight}
+                      runs={runsPlace}
+                      newSection={newSection}
+                      foldered={lists.sections.length > 0}
+                      onOpen={onOpenManager}
+                    />
                     <HeldSections
                       sections={lists.sections}
                       workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
                       context={sectionsContext}
                     />
-                    {chief === undefined ? (
-                      <HeldManagers
-                        tasks={tasks}
-                        tops={managerTops}
-                        drops={drops}
-                        folds={folds}
-                        inSight={overlay.inSight}
-                        runs={runsPlace}
-                        newSection={newSection}
-                        foldered={lists.sections.length > 0}
-                        onOpen={onOpenManager}
-                      />
-                    ) : null}
                     <HeldOtherAgents
                       agents={lists.other}
                       tasks={tasks}

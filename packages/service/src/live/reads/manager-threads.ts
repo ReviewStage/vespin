@@ -39,14 +39,15 @@ import { and, desc, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {
-  THREAD_COLUMNS,
   THREAD_LAST_ACTIVE,
   THREAD_LATEST_SEQ,
   THREAD_MENTIONS_UNREAD,
   THREAD_PINNED,
   THREAD_PINNED_AT,
+  THREAD_READ_THROUGH,
   THREAD_REPLY_COUNT,
   THREAD_ROOT,
+  THREAD_ROOT_AGENT_ID,
   THREAD_ROOT_MESSAGE_ID,
   THREAD_UNREAD,
   threadAsksReader,
@@ -130,8 +131,6 @@ function claimedBeside(userId: string, before: string, claims: string): SQL | un
 }
 
 function threadColumns(userId: string) {
-  const { readThrough } = THREAD_COLUMNS;
-
   return {
     columns: {
       agentId: THREAD_ROOT.agentId,
@@ -151,7 +150,7 @@ function threadColumns(userId: string) {
     },
     instants: {
       lastActivityAt: THREAD_LAST_ACTIVE,
-      readThrough,
+      readThrough: THREAD_READ_THROUGH,
       remindAt: threadReminderFor(userId).remindAt,
       remindThrough: sql<Date | null>`null::timestamptz`,
       doneThrough: outerJoined(threadRead.doneThrough),
@@ -380,7 +379,7 @@ function markedThreadsOf(moved: SyncMoved): SQL {
     or(
       rootsAmong(liveKeysIn(inboxMessage.id, moved.keys(laterItemSync, laterItem.messageId))),
       liveKeysIn(THREAD_ROOT.id, moved.keys(threadReadSync, threadRead.threadId)),
-      liveKeysIn(THREAD_ROOT.agentId, moved.keys(agentSync, agentTable.id)),
+      liveKeysIn(THREAD_ROOT_AGENT_ID, moved.keys(agentSync, agentTable.id)),
     ) ?? sql`false`
   );
 }

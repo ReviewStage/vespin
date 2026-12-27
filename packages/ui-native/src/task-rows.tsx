@@ -14,7 +14,6 @@ import {
   accessibilityValue,
   buttonStyle,
   clipped,
-  disabled,
   foregroundStyle,
   frame,
   layoutPriority,
@@ -90,6 +89,7 @@ import {
   RowTime,
   rowPlacement,
   StatusRing,
+  TaskRowLookContext,
   useNestColumn,
   useOnHomeColumn,
 } from "./list-row.js";
@@ -103,7 +103,7 @@ import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { useRollingCount } from "./rolling-count.js";
-import { RowGroupedContext } from "./row-open.js";
+import { RowGroupedContext, RowSystemLookContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
 import { useImageInk, useRowInk } from "./selection-ink.js";
 import { Text } from "./text.js";
@@ -256,7 +256,6 @@ type TaskHeadProps = {
   readonly status: TaskStatus | undefined;
   readonly priority: TaskPriority | undefined;
   readonly assignee: Face & { readonly nobody: boolean };
-  readonly createdBy?: string | undefined;
   readonly following?: PageFollowing | undefined;
   readonly menus?: StandingMenus | undefined;
   readonly onUnderBar?: ((under: boolean) => void) | undefined;
@@ -283,7 +282,7 @@ function useUnderBar(onUnderBar: ((under: boolean) => void) | undefined) {
 }
 
 export function TaskHead(props: TaskHeadProps) {
-  const { name, status, priority, assignee, createdBy, following, menus } = props;
+  const { name, status, priority, assignee, following, menus } = props;
   const watched = useUnderBar(props.onUnderBar);
 
   return (
@@ -303,7 +302,6 @@ export function TaskHead(props: TaskHeadProps) {
         priority={priority}
         assignee={assignee}
         following={following}
-        byline={createdBy}
         menus={menus}
       />
     </VStack>
@@ -729,7 +727,6 @@ type LinkRowProps = {
   readonly label: string;
   readonly detail?: string | undefined;
   readonly tone?: LinkRowTone | undefined;
-  readonly disabled?: boolean | undefined;
   readonly onPress: () => void;
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly look?: LinkRowLook | undefined;
@@ -740,7 +737,6 @@ export function LinkRow({
   label,
   detail,
   tone = LINK_ROW_TONE.PLAIN,
-  disabled: off = false,
   onPress,
   menu,
   look: given,
@@ -750,7 +746,9 @@ export function LinkRow({
   const grouped = useContext(RowGroupedContext);
   const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
   const ink = linkInk(colors, tone);
-  const home = useOnHomeColumn() && given === undefined;
+  const inTree = useContext(TaskRowLookContext) === ROW_HEAD_LOOK.AGENTS && given === undefined;
+  const system = useContext(RowSystemLookContext) && inTree;
+  const home = inTree && !grouped;
   const rowLook = given ?? (home ? LINK_ROW_LOOK.HOME : LINK_ROW_LOOK.LIST);
   const look = home ? ROW_HEAD_LOOK.AGENTS : LINK_HEAD_LOOK[rowLook];
 
@@ -761,6 +759,8 @@ export function LinkRow({
     column: grouped ? LEAD_COLUMN.RAIL : look.column,
     vertical: grouped ? ROW_INSET.CARD_VERTICAL : look.vertical,
     grouped,
+    system,
+    sidebarVertical: look.sidebarVertical,
     rule: look.rule,
   });
 
@@ -772,7 +772,6 @@ export function LinkRow({
     <SwiftUIButton
       onPress={onPress}
       modifiers={[
-        disabled(off),
         ...placed,
         buttonStyle("borderless"),
         accessibilityLabel(label),
@@ -1208,24 +1207,15 @@ export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
   return <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />;
 }
 
-export function FieldRow({
-  room,
-  children,
-}: {
-  readonly room?: number | undefined;
-  readonly children: ReactNode;
-}) {
-  const insets = { top: SPACE.S1, bottom: SPACE.S5 };
-
+export function FieldRow({ children }: { readonly children: ReactNode }) {
   return (
     <VStack
       modifiers={[
         listRowBackground("clear"),
         listRowSeparator("hidden"),
-        listRowInsets({ leading: SPACE.S4, trailing: SPACE.S4, ...insets }),
+        listRowInsets({ leading: SPACE.S4, trailing: SPACE.S4, top: SPACE.S1, bottom: SPACE.S5 }),
         frame({
           maxWidth: Number.POSITIVE_INFINITY,
-          minHeight: Math.max(0, (room ?? 0) - insets.top - insets.bottom),
           alignment: "topLeading",
         }),
       ]}

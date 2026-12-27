@@ -65,6 +65,12 @@ const PUSH_DEVICE_COLUMNS = {
   notify: pushDevice.notify,
 };
 
+const atToken = ({ token, environment }: PushDeviceToken) =>
+  and(eq(pushDevice.environment, environment), eq(pushDevice.token, token));
+
+const ownDevice = (userId: string, key: PushDeviceToken) =>
+  and(eq(pushDevice.userId, userId), atToken(key));
+
 const upsertDevice = SqlSchema.void({
   Request: Schema.Struct({
     ...TokenKeySchema.fields,
@@ -122,13 +128,7 @@ const deleteOwnDevice = SqlSchema.findAll({
     Database.use((db) =>
       db
         .delete(pushDevice)
-        .where(
-          and(
-            eq(pushDevice.userId, userId),
-            eq(pushDevice.environment, environment),
-            eq(pushDevice.token, token),
-          ),
-        )
+        .where(ownDevice(userId, { token, environment }))
         .returning({ id: pushDevice.id }),
     ),
 });
@@ -138,10 +138,7 @@ const deleteDeviceByToken = SqlSchema.findAll({
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ token, environment }) =>
     Database.use((db) =>
-      db
-        .delete(pushDevice)
-        .where(and(eq(pushDevice.environment, environment), eq(pushDevice.token, token)))
-        .returning({ id: pushDevice.id }),
+      db.delete(pushDevice).where(atToken({ token, environment })).returning({ id: pushDevice.id }),
     ),
 });
 
@@ -171,13 +168,7 @@ const findOwnStanding = SqlSchema.findOneOption({
           failureReason: pushDevice.failureReason,
         })
         .from(pushDevice)
-        .where(
-          and(
-            eq(pushDevice.userId, userId),
-            eq(pushDevice.environment, environment),
-            eq(pushDevice.token, token),
-          ),
-        ),
+        .where(ownDevice(userId, { token, environment })),
     ),
 });
 
@@ -193,13 +184,7 @@ const updateOwnNotify = SqlSchema.findAll({
       db
         .update(pushDevice)
         .set({ notify })
-        .where(
-          and(
-            eq(pushDevice.userId, userId),
-            eq(pushDevice.environment, environment),
-            eq(pushDevice.token, token),
-          ),
-        )
+        .where(ownDevice(userId, { token, environment }))
         .returning({ id: pushDevice.id }),
     ),
 });
@@ -211,7 +196,7 @@ const updateDelivered = SqlSchema.void({
       db
         .update(pushDevice)
         .set({ lastDeliveredAt: now, failingSince: null, failureReason: null })
-        .where(and(eq(pushDevice.environment, environment), eq(pushDevice.token, token))),
+        .where(atToken({ token, environment })),
     ),
 });
 
@@ -225,7 +210,7 @@ const updateFailed = SqlSchema.void({
           failingSince: sql`coalesce(${pushDevice.failingSince}, ${now})`,
           failureReason: reason,
         })
-        .where(and(eq(pushDevice.environment, environment), eq(pushDevice.token, token))),
+        .where(atToken({ token, environment })),
     ),
 });
 

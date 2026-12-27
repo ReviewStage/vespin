@@ -3,7 +3,7 @@ import { claimPlanUsageAsk, type ProviderKeyRow } from "@repo/database/models/pr
 import {
   namedLimitResetsAt,
   PROVIDER_KEY_KIND,
-  readsPlanUsage,
+  stopsAtUsage,
 } from "@repo/features/provider-key-wire";
 import { DateTime, Deferred, Duration, Effect, Exit, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
@@ -27,9 +27,12 @@ const readPastAnswer = <E, R>(read: Effect.Effect<void, E, R>) =>
     return ended;
   });
 
-export const readWithinWait = <E, R>(read: Effect.Effect<void, E, R>) =>
+export const readWithinWait = <E, R>(
+  read: Effect.Effect<void, E, R>,
+  wait: Duration.Duration = PLAN_USAGE_WAIT,
+) =>
   Effect.flatMap(readPastAnswer(read), (ended) =>
-    Effect.asVoid(Effect.timeoutOption(Deferred.await(ended), PLAN_USAGE_WAIT)),
+    Effect.asVoid(Effect.timeoutOption(Deferred.await(ended), wait)),
   );
 
 function rereadOf(row: ProviderKeyRow, userId: string, ring: KeyRing) {
@@ -47,7 +50,7 @@ const staleSince = (row: ProviderKeyRow, since: Date): boolean =>
   [row.usageHeardAt, row.usageAskedAt].every((at) => at === null || at <= since);
 
 export const usageDue = (row: ProviderKeyRow, now: number): boolean =>
-  readsPlanUsage(row.kind) &&
+  stopsAtUsage(row.kind) &&
   namedLimitResetsAt(row, now) === undefined &&
   staleSince(row, new Date(now - Duration.toMillis(PLAN_USAGE_FRESH)));
 

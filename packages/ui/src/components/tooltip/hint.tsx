@@ -1,15 +1,10 @@
 import { MOTION_DELAY_MS } from "@repo/brand";
-import {
-  APP_SHORTCUTS,
-  type KeyedCommand,
-  type ShortcutChord,
-  shortcutAria,
-} from "@repo/settings/shortcuts";
 import { Duration, Effect, Predicate } from "effect";
 import {
   cloneElement,
   createContext,
   type FocusEventHandler,
+  type HTMLAttributes,
   type MouseEventHandler,
   type PointerEventHandler,
   type ReactElement,
@@ -29,6 +24,7 @@ import {
 } from "react";
 import { isComposingKey } from "../../composing-key.js";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import { useStateWithRef } from "../../use-state-with-ref.js";
 import { createRest, useWait, type Wait } from "../../wait.js";
@@ -173,6 +169,18 @@ function hintLinger(wait: Wait): Linger {
   };
 }
 
+export type HintProps<Attributes extends HTMLAttributes<HTMLElement>> = Pick<
+  Attributes,
+  | "onPointerEnter"
+  | "onPointerLeave"
+  | "onPointerDown"
+  | "onTouchEnd"
+  | "onFocus"
+  | "onBlur"
+  | "aria-describedby"
+  | "aria-keyshortcuts"
+>;
+
 interface AnchorProps {
   "aria-label"?: string | undefined;
   label?: unknown;
@@ -238,10 +246,6 @@ export function pointCard(control: HTMLElement, over: boolean): void {
 
   if (over) door?.rest(false);
   else door?.leave();
-}
-
-export function commandKeyshortcuts(command: KeyedCommand): string {
-  return shortcutAria(APP_SHORTCUTS[command].chord);
 }
 
 function cardDoorFrom(from: HTMLElement | null): CardDoor | undefined {
@@ -333,7 +337,7 @@ function handRef<T>(ref: Ref<T> | undefined, node: T | null): void {
 function Hint({
   id,
   drawn,
-  chord,
+  keys,
   fixedCopy,
   card,
   cardBeside,
@@ -346,7 +350,7 @@ function Hint({
 }: {
   id: string;
   drawn: Drawn;
-  chord: ShortcutChord | undefined;
+  keys: ShortcutKeys | undefined;
   fixedCopy: boolean;
   card: ReactNode;
   cardBeside: boolean;
@@ -383,17 +387,14 @@ function Hint({
       fixedCopy={fixedCopy}
       instant={instant}
       onHover={onCard}
-      shortcut={
-        chord === undefined ? undefined : <Shortcut chord={chord} className={TOOLTIP_CHORD} />
-      }
+      shortcut={keys === undefined ? undefined : <Shortcut keys={keys} className={TOOLTIP_CHORD} />}
     />
   );
 }
 
 export function Tooltip({
   label,
-  command,
-  chord: ownChord,
+  keys,
   fixedCopy = false,
   card,
   cardBeside = false,
@@ -402,8 +403,7 @@ export function Tooltip({
   children,
 }: {
   label: string | undefined;
-  command?: KeyedCommand | undefined;
-  chord?: ShortcutChord | undefined;
+  keys?: ShortcutKeys | undefined;
   fixedCopy?: boolean | undefined;
   card?: ReactNode;
   cardBeside?: boolean | undefined;
@@ -412,7 +412,6 @@ export function Tooltip({
   children: ReactElement<AnchorProps>;
 }): React.JSX.Element {
   const id = useId();
-  const chord = command === undefined ? ownChord : APP_SHORTCUTS[command].chord;
   const [shown, setShown, latest] = useStateWithRef<Shown | undefined>(undefined);
   const carded = card !== undefined;
 
@@ -729,7 +728,7 @@ export function Tooltip({
   const anchor = cloneElement(children, {
     ...(describedBy === "" ? undefined : { "aria-describedby": describedBy }),
     ...(owns === "" ? undefined : { "aria-owns": owns }),
-    ...(chord === undefined ? undefined : { "aria-keyshortcuts": shortcutAria(chord) }),
+    ...(keys === undefined ? undefined : { "aria-keyshortcuts": keys.aria }),
     ...(Predicate.isString(children.type) ? { ref: anchorRef } : undefined),
     onPointerEnter: (event) => {
       own.onPointerEnter?.(event);
@@ -801,7 +800,7 @@ export function Tooltip({
         <Hint
           id={id}
           drawn={drawn}
-          chord={chord}
+          keys={keys}
           fixedCopy={fixedCopy}
           card={card}
           cardBeside={cardBeside}
@@ -819,7 +818,7 @@ export function Tooltip({
 
 interface RowHintOptions {
   shown?: boolean | undefined;
-  command?: KeyedCommand | undefined;
+  keys?: ShortcutKeys | undefined;
   card?: ReactNode;
 }
 
@@ -827,11 +826,11 @@ const RowHintContext = createContext<RowHintOptions>({});
 
 export function RowHintOptions({
   shown,
-  command,
+  keys,
   card,
   children,
 }: RowHintOptions & { children: ReactNode }): React.JSX.Element {
-  const options = useMemo((): RowHintOptions => ({ shown, command, card }), [shown, command, card]);
+  const options = useMemo((): RowHintOptions => ({ shown, keys, card }), [shown, keys, card]);
 
   return <RowHintContext value={options}>{children}</RowHintContext>;
 }

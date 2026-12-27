@@ -19,7 +19,8 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Redacted } from "effect";
 import { expect } from "vitest";
-import type { RepositoryCredential } from "./github-credential.js";
+import { pastCredentialFolder, readiesCredentialFolder } from "../testing/credential-folder.js";
+import type { SandboxCredential } from "./github-credential.js";
 import {
   COPY_HELD,
   COPY_OUTCOME,
@@ -123,15 +124,17 @@ function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
   const sandbox = memorySandbox(
     {
       run: async (command) => {
-        if (command.ask.command === "sudo") {
-          if (quirks.refused === true && command.ask.args.includes("placed")) {
+        const ask = pastCredentialFolder(command.ask);
+
+        if (ask.command === "sudo") {
+          if (quirks.refused === true && ask.args.includes("placed")) {
             return { exitCode: 1, stdout: "", stderr: "sudo: a password is required" };
           }
 
           await mkdir(bin, { recursive: true });
           await writeFile(join(bin, "install"), OWNER_DROPPED, { mode: 0o755 });
           await writeFile(join(bin, "chown"), "#!/bin/sh\n", { mode: 0o755 });
-          const [shell, flag, script, name, ...rest] = command.ask.args.slice(1);
+          const [shell, flag, script, name, ...rest] = ask.args.slice(1);
 
           const ran = await run(
             shell ?? "",
@@ -139,7 +142,7 @@ function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
             {
               env: {
                 ...process.env,
-                ...command.ask.env,
+                ...ask.env,
                 PATH: `${bin}:${process.env.PATH ?? ""}`,
                 APP_AGENT_OWNED: join(root, AGENT_OWNED),
               },
@@ -149,17 +152,18 @@ function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
           return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
         }
 
-        const [script, name, ...rest] = command.ask.args.slice(1);
+        const [script, name, ...rest] = ask.args.slice(1);
 
         const ran = await run("bash", ["-c", script ?? "", name ?? "", ...placedArgs(root, rest)], {
-          cwd: under(root, command.ask.cwd ?? "/"),
-          env: { ...process.env, ...command.ask.env },
+          cwd: under(root, ask.cwd ?? "/"),
+          env: { ...process.env, ...ask.env },
         });
 
         return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
       },
       start: async (command) => {
-        const [script, name, ...rest] = command.ask.args.slice(1);
+        const ask = pastCredentialFolder(command.ask);
+        const [script, name, ...rest] = ask.args.slice(1);
         const placed = placedArgs(root, rest);
 
         if (quirks.manifestLost === true) {
@@ -183,8 +187,8 @@ function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
                   ];
 
             spawn(launched[0] ?? "", launched.slice(1), {
-              cwd: under(root, command.ask.cwd ?? "/"),
-              env: { ...process.env, ...execEnv(command.ask.env, quirks) },
+              cwd: under(root, ask.cwd ?? "/"),
+              env: { ...process.env, ...execEnv(ask.env, quirks) },
               stdio: "ignore",
             })
               .on("error", reject)
@@ -503,7 +507,7 @@ it.effect(
       const url = yield* bareRepository(root, "relay");
       const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "main" }];
 
-      const credentials: readonly RepositoryCredential[] = [
+      const credentials: readonly SandboxCredential[] = [
         {
           token: Redacted.make("fixture-token"),
           fullName: "acme/relay",
@@ -538,7 +542,10 @@ it.effect(
       yield* sandbox.ended;
       const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-2");
 
-      const placed = join(root, "tmp", "vespin-copies", "run-2", "credentials.gitconfig");
+      const placed = join(
+        root,
+        "run/vespin/credentials/agent/vespin-copies/run-2/credentials.gitconfig",
+      );
 
       expect(progress.outcomes.map(({ outcome }) => outcome)).toEqual([COPY_OUTCOME.LANDED]);
       expect((yield* Effect.promise(() => stat(placed))).mode & 0o777).toBe(0o600);
@@ -553,7 +560,7 @@ it.effect(
       const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
       const sandbox = localSandbox(root, { refused: true });
 
-      const credentials: readonly RepositoryCredential[] = [
+      const credentials: readonly SandboxCredential[] = [
         {
           token: Redacted.make("fixture-token"),
           fullName: "acme/relay",
@@ -572,7 +579,7 @@ it.effect(
         ),
       );
 
-      const staged = join(root, "tmp", "vespin-copies-staged", "run-1", "credentials.gitconfig");
+      const staged = join(root, "dev/shm/vespin-copies-staged/run-1/credentials.gitconfig");
 
       expect(failed._tag).toBe("SandboxUnavailable");
       expect(
@@ -583,6 +590,40 @@ it.effect(
           ),
         ),
       ).toBe(false);
+    }),
+);
+
+it.effect(
+  "a copy's credentials are not staged on a sandbox whose swap could not be turned off",
+  () =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox({
+        run: async ({ ask }) => ({
+          exitCode: readiesCredentialFolder(ask) ? 97 : 0,
+          stdout: "",
+          stderr: "swap is still on",
+        }),
+      });
+
+      const target = sandbox.stand({ name: SANDBOX });
+
+      const failed = yield* Effect.flip(
+        copyCredentialsWritten(
+          sandbox.service,
+          { name: target.name, running: target.running },
+          "run-1",
+          [
+            {
+              token: Redacted.make("fixture-token"),
+              fullName: "acme/relay",
+              access: { kind: GITHUB_ACCESS.APP },
+            },
+          ],
+        ),
+      );
+
+      expect(failed._tag).toBe("SandboxUnavailable");
+      expect(sandbox.state.files).toEqual([]);
     }),
 );
 
@@ -615,7 +656,7 @@ it.effect(
         branch: "main",
       }));
 
-      const credentials: readonly RepositoryCredential[] = Array.from(
+      const credentials: readonly SandboxCredential[] = Array.from(
         { length: count },
         (_, index) => ({
           token: Redacted.make(`ghs_${String(index).padStart(36, "0")}`),
@@ -635,11 +676,11 @@ it.effect(
       yield* copyCredentialsWritten(sandbox.service, running, "run-large", credentials);
 
       const manifest = sandbox.state.files.find(
-        ({ file }) => file.path === "/tmp/vespin-copies-staged/run-large/manifest",
+        ({ file }) => file.path === "/dev/shm/vespin-copies-staged/run-large/manifest",
       );
 
       const stagedCredentials = sandbox.state.files.find(
-        ({ file }) => file.path === "/tmp/vespin-copies-staged/run-large/credentials.gitconfig",
+        ({ file }) => file.path === "/dev/shm/vespin-copies-staged/run-large/credentials.gitconfig",
       );
 
       expect(manifest).toBeDefined();

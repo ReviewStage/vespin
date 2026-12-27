@@ -1,5 +1,6 @@
 import type { StoredAttachment } from "@repo/database/models/attachment-body";
 import type { PictureToKeep } from "@repo/database/models/conversation-pictures";
+import { keepConversationPictures } from "@repo/database/models/conversation-pictures";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { asPictureList } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -21,7 +22,6 @@ import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import { type BlobStoreFailure, isBlobStoreUnconfigured } from "../../storage/blob-store.js";
 import type { CheckoutServices } from "./checkout.js";
@@ -61,11 +61,11 @@ const SHOW_MEDIA_INPUT = Schema.Struct({
       Schema.Struct({
         path: describeWire(
           Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_PATH_CHARS)),
-          "The file in your sandbox, relative to the checkout or absolute, or its path in repository where given: a PNG, JPEG, or WebP picture, a WebM or MP4 video, or a WAV, MP3, M4A, AAC, or Ogg sound clip.",
+          "The file in your sandbox, relative to the checkout or absolute, or its path in repository where given.",
         ),
         caption: describeWire(
           Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_ALT_CHARS)),
-          "What the file shows, or a clip holds, in one line: its caption under it and its words for a reader who cannot see or hear it.",
+          "What it shows or holds, in one line, for a reader who cannot see or hear it.",
         ),
         before_path: Schema.optionalKey(
           describeWire(
@@ -73,7 +73,7 @@ const SHOW_MEDIA_INPUT = Schema.Struct({
               Schema.isNonEmpty(),
               Schema.isMaxLength(INBOX_BOUNDS.MAX_PATH_CHARS),
             ),
-            "Optional path to a before recording in your sandbox to pair side-by-side with `path` (the after recording) in one synced player.",
+            "A before recording, to play beside `path`, the after recording.",
           ),
         ),
         before_label: Schema.optionalKey(recordingComparisonLabelSchema),
@@ -81,7 +81,7 @@ const SHOW_MEDIA_INPUT = Schema.Struct({
         repository: Schema.optionalKey(
           describeWire(
             githubRepositoryFullNameSchema,
-            `A repository you work in, as owner/name, to read path and before_path from through GitHub rather than your sandbox, such as recordings already on its \`${ASSETS_BRANCH}\` branch; never fetch that branch into your sandbox.`,
+            `The owner/name of a repository to read the paths from through GitHub, such as files already on its \`${ASSETS_BRANCH}\` branch; never fetch that branch yourself.`,
           ),
         ),
         ref: Schema.optionalKey(
@@ -90,31 +90,26 @@ const SHOW_MEDIA_INPUT = Schema.Struct({
               Schema.isNonEmpty(),
               Schema.isMaxLength(AGENT_BOUNDS.MAX_BRANCH_CHARS),
             ),
-            `The branch, tag, or commit of repository to read at; \`${ASSETS_BRANCH}\` where left out.`,
+            `The branch, tag, or commit of repository; \`${ASSETS_BRANCH}\` where left out.`,
           ),
         ),
       }),
     ).check(Schema.isMinLength(1), Schema.isMaxLength(CONVERSATION_PICTURE_BOUNDS.MAX_PER_CALL)),
-    "The files to show, in the order they are read; several shown in one call stand together as one set.",
+    "The files, in the order they are read, shown as one set.",
   ),
 });
 
 export const SHOW_MEDIA_TOOL = {
   name: AGENT_TOOL.SHOW_MEDIA,
   description:
-    "Show the developer pictures, recordings, and sound clips from your sandbox in your transcript: " +
-    "pictures after a change to anything they can see, such as screenshots of a UI you changed, taken first with the installed " +
-    "`playwright screenshot <url> <file>`, each named by its path with a one-line caption saying " +
-    "what it shows. Show the pictures " +
-    "that belong together in one call, as one set: before and after, or each screen a change touches. " +
-    "A flow, such as clicking through a form, is shown as a WebM recording, such as Playwright's `page.screencast.start({ path })` once the page has drawn, which the transcript plays. " +
-    "A sound clip you made, such as a voice or a sound effect, is shown the same way, for the developer to hear: " +
-    "no model hears sound, so its caption says what it holds. " +
-    `Each is a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, or a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB. ` +
-    "Never show a picture of a secret. A Markdown image in your reply shows nothing; this is the one " +
-    "way to show a picture, a recording, or a sound clip in your transcript. " +
-    `A file already in a repository you work in, such as one on its \`${ASSETS_BRANCH}\` branch, is shown by its repository and path, read through GitHub without fetching it. ` +
-    `It answers each file's id, which ${AGENT_TOOL.POST_THREAD} draws in place of a path, so another agent of your workspace you hand the id to may draw it in its own thread.`,
+    "Show the developer pictures, recordings, and sound clips in your transcript, the one way to: a " +
+    "Markdown image in your reply shows nothing. Show pictures after a change to anything they can see, " +
+    "taken with the installed `playwright screenshot <url> <file>`, and a flow as a WebM recording, such as " +
+    "Playwright's `page.screencast.start({ path })` once the page has drawn. Pictures that belong together, " +
+    "such as before and after, go in one call. " +
+    `A picture is a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, and a recording (WebM, MP4) or sound clip (WAV, MP3, M4A, AAC, Ogg) at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB. ` +
+    "Never show a secret. " +
+    `It answers each file's id, which ${AGENT_TOOL.POST_THREAD}, yours or another agent's, draws in place of a path.`,
   inputSchema: SHOW_MEDIA_INPUT,
 } as const;
 
@@ -333,7 +328,7 @@ export function runShowMedia(
       }
     }
 
-    const kept = yield* keepStoredPictures(binding.target, [
+    const kept = yield* keepConversationPictures(binding.target, [
       ...primaryPictures,
       ...beforePictures.map((entry) => entry.picture),
     ]);

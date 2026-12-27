@@ -254,11 +254,11 @@ it.layer(getTestDB())("usage sent to Metronome", (it) => {
         }
 
         const refused = yield* sentOver(400);
-        assert.deepEqual(refused.run, { configured: true, sent: 0, unsent: 1 });
+        assert.deepEqual(refused.run, { sent: 0, unsent: 1 });
         assert.equal(refused.events, 1);
 
         const taken = yield* sentOver(200);
-        assert.deepEqual(taken.run, { configured: true, sent: 1, unsent: 0 });
+        assert.deepEqual(taken.run, { sent: 1, unsent: 0 });
 
         assert.deepEqual(yield* unsentUsageChargesOf(ids), []);
       }),

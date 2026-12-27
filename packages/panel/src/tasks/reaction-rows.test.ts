@@ -11,6 +11,7 @@ import { type MessageReactions, messageReactionsOf } from "@repo/features/messag
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import type { WireRecord } from "@repo/wire";
 import { act, createElement } from "react";
@@ -23,12 +24,6 @@ import { listedAgent } from "../testing/tasks-control.js";
 import { TurnWorkRows } from "./agent-tab.js";
 import { TaskMentions, type TaskMentionsValue } from "./task-mentions.js";
 import { TranscriptAgent } from "./transcript-agent.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const MANAGER_ID = "2185d442-8e33-44f1-8765-51e918ffa629";
 const SENDER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";
@@ -296,5 +291,8 @@ test("a message another agent reacted to draws the reaction under the sender's c
     ]),
   );
 
-  expect(row.querySelector('[aria-label="Reactions"]')?.textContent).toBe("👍1");
+  const reactions = row.querySelector('[aria-label="Reactions"]');
+
+  for (const drum of reactions?.querySelectorAll(`[${FIND_SKIP_ATTRIBUTE}]`) ?? []) drum.remove();
+  expect(reactions?.textContent).toBe("👍1");
 });

@@ -95,7 +95,7 @@ export function readTaskSkills(
     return Option.some(
       yield* readWorkspaceSkills(
         stored.value.workspaceId,
-        stored.value.repository,
+        stored.value.homeRepository,
         db.userId,
         installed,
       ),

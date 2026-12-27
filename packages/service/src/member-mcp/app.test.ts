@@ -25,7 +25,7 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import { readTask, saveDescriptionText } from "@repo/database/models/task-store";
-import { openWorkspaceEnvironment } from "@repo/database/models/workspace-environment-store";
+import { openWorkspaceEnvironmentNamingSecrets } from "@repo/database/models/workspace-environment-store";
 import {
   readRunActions,
   setRunActions,
@@ -518,7 +518,7 @@ it.effect(
 );
 
 it.effect(
-  "save_automation is listed in place of create_automation and update_automation, which an outside app still calls to make and change an automation",
+  "save_automation is listed in place of create_automation and update_automation, which an outside app still calls to make and change an automation, and create_task and update_task ignore the repository it still sends",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -565,7 +565,28 @@ it.effect(
         prompt: "Check the month.",
       });
 
+      const repository = "acme/relay";
+
+      const task = yield* call(MEMBER_MCP_TOOL.CREATE_TASK, {
+        workspace: `workspace-${rows.workspace}`,
+        name: "Invites",
+        status: TASK_STATUS.TODO,
+        repository,
+      });
+
+      const renamed = yield* call(MEMBER_MCP_TOOL.UPDATE_TASK, {
+        taskId: task.task?.id,
+        name: "Team invites",
+        repository,
+      });
+
       yield* Effect.promise(() => client.close());
+
+      assert.deepEqual(
+        [task.task?.repository, renamed.task?.name, renamed.task?.repository],
+        [null, "Team invites", null],
+        JSON.stringify([task, renamed]),
+      );
 
       assert.deepEqual(
         [
@@ -2260,7 +2281,11 @@ it.effect(
         });
 
       const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
-      const handed = openWorkspaceEnvironment(ring, workspaceId).pipe(Effect.provide(services));
+
+      const handed = openWorkspaceEnvironmentNamingSecrets(ring, workspaceId).pipe(
+        Effect.map((opened) => opened.environment),
+        Effect.provide(services),
+      );
 
       const asOwner = yield* callerAs(owner.cookie);
       const asPlain = yield* callerAs(plain.cookie);

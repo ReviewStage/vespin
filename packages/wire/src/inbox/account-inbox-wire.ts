@@ -39,26 +39,14 @@ export const accountInboxTaskSchema = EffectSchema.Struct({
 
 export type AccountInboxTask = typeof accountInboxTaskSchema.Type;
 
+const { taskId: _, ...tasklessEntryFields } = accountInboxEntrySchema.fields;
+
 export const accountTasklessEntrySchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  agentId: wireUuidSchema,
-  agentTitle: EffectSchema.NullOr(EffectSchema.String),
-  agentModel: EffectSchema.String,
-  startedBy: EffectSchema.optionalKey(EffectSchema.String),
-  waitsOn: EffectSchema.optionalKey(EffectSchema.String),
+  ...tasklessEntryFields,
   automationId: EffectSchema.NullOr(wireUuidSchema),
   automationName: EffectSchema.NullOr(EffectSchema.String),
   repository: EffectSchema.NullOr(EffectSchema.String),
   workspaceId: EffectSchema.optionalKey(EffectSchema.String),
-  title: EffectSchema.String,
-  revision: countedNumber,
-  postedAt: countedNumber,
-  updatedAt: countedNumber,
-  touched: EffectSchema.optionalKey(countedNumber),
-  unread: EffectSchema.optionalKey(EffectSchema.Boolean),
-  asking: EffectSchema.optionalKey(EffectSchema.Boolean),
-  remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
-  snoozedUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
 
 export const accountInboxAutomationSchema = EffectSchema.Struct({

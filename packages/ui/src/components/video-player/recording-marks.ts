@@ -1,19 +1,18 @@
-import { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
-import { playheadText } from "@repo/features/time-format";
-import { countWords, type Noun } from "@repo/features/words";
+import { playheadText } from "../media-controls/playhead-text.js";
 import type { SliderSegment } from "../slider/slider.js";
 
 const MS_PER_SECOND = 1_000;
 
 const NOUN = {
   COMMENT: { one: "comment", many: "comments" },
-} as const satisfies Record<string, Noun>;
+} as const;
 
 export const RECORDING_COMMENT_NOUN = NOUN.COMMENT;
 
-export { recordingSteps } from "@repo/features/recording-marks";
-
-export { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
+export const RECORDING_MARK_KIND = {
+  CHAPTER: "chapter",
+  STEP: "step",
+} as const;
 
 export interface RecordingChapterMark {
   readonly kind: typeof RECORDING_MARK_KIND.CHAPTER;
@@ -29,6 +28,17 @@ export interface RecordingStepMark {
 }
 
 export type RecordingMark = RecordingChapterMark | RecordingStepMark;
+
+export interface IndexedRecordingStep {
+  readonly index: number;
+  readonly step: RecordingStepMark;
+}
+
+export interface RecordingMarkGroup {
+  readonly key: string;
+  readonly chapter: RecordingChapterMark | undefined;
+  readonly steps: readonly IndexedRecordingStep[];
+}
 
 export function recordingChapters(
   marks: readonly RecordingMark[],
@@ -82,7 +92,10 @@ export function chapterSegments(
       start: startMs / MS_PER_SECOND,
       end: endMs / MS_PER_SECOND,
       valueText: playheadText(startMs),
-      note: commented > 0 ? countWords(commented, NOUN.COMMENT) : undefined,
+      note:
+        commented > 0
+          ? `${commented} ${commented === 1 ? NOUN.COMMENT.one : NOUN.COMMENT.many}`
+          : undefined,
     };
   });
 }

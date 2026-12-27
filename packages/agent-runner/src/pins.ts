@@ -85,6 +85,11 @@ export const AGY_PIN = {
     TOKEN: "antigravity-oauth-token",
     AUTH_STATE: "cache/acp-auth-state.json",
   },
+  MCP_SIGN_INS: "mcp_oauth_tokens.json",
+  PLUGIN_SIGN_INS: {
+    FOLDER: ".config/antigravity",
+    FILES: ["plugin-secrets.json", "credential-user-scope"],
+  },
   BUILDS: {
     x64: {
       ARCHIVE:
@@ -106,6 +111,7 @@ export const AGY_PIN = {
 export const AGY_FOLDER = {
   GEMINI: ".gemini",
   IN_HOME: ".gemini/antigravity-cli",
+  CONFIG: ".gemini/config",
   SESSIONS: ["conversations", "brain"],
 } as const;
 

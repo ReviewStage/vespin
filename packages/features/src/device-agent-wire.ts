@@ -103,12 +103,13 @@ export function deviceAgentCheckoutPaths(
   home: string,
   agentId: string,
   repository: string | undefined,
+  own: boolean,
 ): readonly string[] {
   const folder = [deviceAgentsFolder(home), agentId].join("/");
 
   return [
     ...(repository === undefined ? [] : [deviceAgentRepositoryPath(folder, repository)]),
-    [folder, DEVICE_AGENT_FOLDER.REPOSITORY].join("/"),
+    ...(own ? [[folder, DEVICE_AGENT_FOLDER.REPOSITORY].join("/")] : []),
   ];
 }
 

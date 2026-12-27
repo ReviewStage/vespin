@@ -102,9 +102,7 @@ function scriptedSandbox(state: SandboxState) {
 
         return standing;
       }),
-    attach: () => Effect.die("the routes attach nothing"),
     open: () => Effect.die("the routes open nothing"),
-    setCredential: () => Effect.die("the routes set no credential"),
   };
 
   return { layer: Layer.succeed(AgentSandbox, service), service, asked };
@@ -167,10 +165,7 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
     const handle = hostedFetchAsClient({
       agentPorts: agentPortsProcedures({ resolveUserId, sandbox }),
       agents: agentsProcedures({
-        resolveUserId: (incoming: Request) =>
-          Effect.succeed(
-            Option.fromNullishOr(bearers.get(incoming.headers.get("authorization") ?? "")),
-          ),
+        resolveUserId,
         sandbox,
         sessionSandboxes: Layer.succeed(SessionSandboxes, {
           deleteFor: () => Effect.die("the terminals routes delete no sandbox"),

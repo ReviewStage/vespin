@@ -44,10 +44,8 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { COMMAND_DESCRIPTION } from "./command-description.js";
 import {
   MACHINE_ROUTE,
-  type MacConnectNeed,
   type MachinePerson,
   type MachineRoute,
-  macConnectNeedOf,
   type RoutedMachine,
   routeOf,
 } from "./machine-routing.js";
@@ -392,12 +390,6 @@ export function routedCall(
     machine,
     noMachine: MACHINE_COMMAND_KIND_REFUSAL[kind].NO_MAC,
   });
-}
-
-export function macConnectNeed(
-  target: ConversationTarget,
-): TaskStoreEffect<Option.Option<MacConnectNeed>> {
-  return macConnectNeedOf(target);
 }
 
 export function askMachine(

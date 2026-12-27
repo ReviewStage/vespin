@@ -38,7 +38,6 @@ import {
   gatewayTokenHint,
   hasConnectedProvider,
   type OtherWorkspaceProviders,
-  type PlanUsage,
   PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -49,14 +48,12 @@ import {
   type ProviderKeyProvider,
   type ProviderKeyRejection,
   type ProviderKeySummary,
-  planLimitResetsAt,
-  planStanding,
   SUBSCRIPTION_KIND_PROVIDER,
   type SubscriptionKeySummary,
   takesGatewayBaseUrl,
 } from "@repo/features/provider-key-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted, Result } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
@@ -68,11 +65,10 @@ import { createRateBrake } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hostedKeyRing, hostedPart, keyRingMiddleware } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
-import { cursorPlanRequired } from "../providers/cursor-models.js";
 import {
-  checkProviderKey,
   providerKeyHint,
   spelledForOther,
+  validateProviderApiKey,
 } from "../providers/provider-key-check.js";
 import {
   chatGptSigningKeys,
@@ -83,6 +79,7 @@ import {
 import { pollChatGptDeviceLogin, startChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { spentResetCredit } from "./chatgpt-reset-credits.js";
 import { readChatGptUsage, rereadPlanUsage } from "./chatgpt-usage.js";
+import { finishedClaudeLogin, startClaudeLogin } from "./claude-login.js";
 import { rereadClaudeUsage } from "./claude-usage.js";
 import {
   cancelGeminiPlanLogin,
@@ -92,7 +89,9 @@ import {
   sendGeminiPlanLoginCode,
   startGeminiPlanLogin,
 } from "./gemini-plan-login.js";
-import { openStoredProviderKey } from "./own-api-key.js";
+import { rereadGeminiUsage } from "./gemini-usage.js";
+import { refreshStalePlanUsage } from "./plan-usage-refresh.js";
+import { standingOf, usageOf } from "./plan-usage-setting.js";
 import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.js";
 import { workspaceAs } from "./workspace-access.js";
 
@@ -119,24 +118,8 @@ const SUBSCRIPTION_KINDS = Object.values(PROVIDER_KEY_KIND).filter(
 
 const CLAUDE_SETUP_TOKEN_PREFIX = "sk-ant-oat";
 
-function usageOf(row: ProviderKeyRow, now: number): readonly PlanUsage[] {
-  return (row.usageWindows ?? [])
-    .filter((window) => window.resetsAt === undefined || window.resetsAt > now)
-    .map((window) => ({
-      ...window,
-      usedPercent: Math.min(Math.max(window.usedPercent, 0), 100),
-    }))
-    .toSorted(
-      (a, b) =>
-        (a.windowMins ?? Infinity) - (b.windowMins ?? Infinity) ||
-        Number(a.model !== undefined) - Number(b.model !== undefined),
-    );
-}
-
 function summaryOf(ring: KeyRing, userId: string, row: ProviderKeyRow, now: number) {
-  const readable = Result.isSuccess(openStoredProviderKey(ring, userId, row));
-  const status = readable ? planStanding(row, now) : PROVIDER_KEY_STATUS.UNREADABLE;
-  const limitResetsAt = readable ? planLimitResetsAt(row, now) : undefined;
+  const { status, limitResetsAt } = standingOf(ring, userId, row, now);
 
   return {
     provider: row.provider,
@@ -393,6 +376,50 @@ const rejectedKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* keysAnswer(reader, rejected.rejection);
 });
 
+interface PlanPlacement {
+  readonly add?: boolean | undefined;
+  readonly subscriptionId?: string | undefined;
+}
+
+const claudePlanSaved = /* @__PURE__ */ Effect.fnUntraced(function* (
+  reader: KeysReader,
+  token: Redacted.Redacted<string>,
+  { add, subscriptionId }: PlanPlacement,
+) {
+  const { userId, workspaceId, ring } = reader;
+  const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+  const kind = PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
+
+  const savedId = yield* hostedStoreOrUnavailable(
+    saveProviderKey({
+      userId,
+      workspaceId,
+      provider,
+      kind,
+      sealed: sealProviderKey(ring, { userId, provider, kind }, token),
+      hint: providerKeyHint(token),
+      fastAccess: null,
+      now: yield* DateTime.nowAsDate,
+      placement: {
+        ...(subscriptionId === undefined ? undefined : { subscriptionId }),
+        ...(add === undefined ? undefined : { add }),
+      },
+    }),
+  );
+
+  yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
+  yield* settleProviderKeyAsks(userId, workspaceId, provider);
+
+  const plans = yield* hostedStoreOrUnavailable(listProviderKeyRows(userId, workspaceId, kind));
+
+  yield* refreshStalePlanUsage(
+    userId,
+    plans.filter((row) => row.id === savedId),
+  );
+
+  return yield* keysAnswer(reader);
+});
+
 const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   polled: GeminiPlanPoll,
@@ -467,33 +494,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
             return yield* rejectedKey(reader, { provider, kind, rejection: refused });
           }
 
-          const now = yield* DateTime.nowAsDate;
-          const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
-
-          const placement = {
-            ...(input.subscriptionId === undefined
-              ? undefined
-              : { subscriptionId: input.subscriptionId }),
-            ...(input.add === undefined ? undefined : { add: input.add }),
-          };
-
-          yield* hostedStoreOrUnavailable(
-            saveProviderKey({
-              userId,
-              workspaceId,
-              provider,
-              kind,
-              sealed,
-              hint: providerKeyHint(key),
-              fastAccess: null,
-              now,
-              placement,
-            }),
-          );
-          yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
-          yield* settleProviderKeyAsks(userId, workspaceId, provider);
-
-          return yield* keysAnswer(reader);
+          return yield* claudePlanSaved(reader, key, input);
         }
 
         if (baseUrl === null && spelledForOther(provider, key)) {
@@ -504,22 +505,27 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           });
         }
 
-        const planRequired =
-          provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
+        const checked = baseUrl === null ? yield* validateProviderApiKey(provider, key) : {};
 
-        const checked = baseUrl === null ? yield* checkProviderKey(provider, key) : {};
+        if (checked.refused === PROVIDER_KEY_STATUS.INVALID) {
+          return yield* rejectedKey(reader, {
+            provider,
+            kind,
+            rejection: PROVIDER_KEY_REJECTION.INVALID,
+          });
+        }
 
         const saved = {
           provider,
           hint: baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
-          fastAccess: checked.fastAccess ?? null,
+          fastAccess: null,
           now: yield* DateTime.nowAsDate,
           placement: {
             ...(input.subscriptionId === undefined
               ? undefined
               : { subscriptionId: input.subscriptionId }),
             baseUrl,
-            status: planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused,
+            status: checked.refused,
           },
         };
 
@@ -667,20 +673,26 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         const reader = yield* readerOf(db, input.workspaceId);
         const { workspaceId, ring } = reader;
 
-        const [codex, claude] = yield* hostedStoreOrUnavailable(
+        const [codex, claude, gemini] = yield* hostedStoreOrUnavailable(
           Effect.all([
             listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
             listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+            listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.GEMINI_PLAN),
           ]),
         );
 
         const mine = (row: ProviderKeyRow) => row.id === input.subscriptionId;
         const codexPlan = codex.find(mine);
         const claudePlan = claude.find(mine);
+        const geminiPlan = gemini.find(mine);
 
         if (codexPlan !== undefined) yield* rereadPlanUsage(userId, ring, codexPlan);
 
         if (claudePlan !== undefined) yield* rereadClaudeUsage(userId, ring, claudePlan);
+
+        if (geminiPlan !== undefined && seams.agentBase !== undefined) {
+          yield* rereadGeminiUsage(userId, ring, geminiPlan, seams.agentBase);
+        }
 
         return yield* keysAnswer(reader);
       },
@@ -800,6 +812,31 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         yield* hostedStoreOrUnavailable(dropChatGptDeviceLogin({ userId, loginId: input.loginId }));
 
         return deviceAnswerOf(CHATGPT_DEVICE_LOGIN.CANCELED);
+      },
+    ),
+
+    startClaudeLogin: handle(hostedOperations["account.startClaudeLogin"], function* ({ userId }) {
+      return yield* startClaudeLogin({ userId }, yield* hostedKeyRing);
+    }),
+
+    finishClaudeLogin: handle(
+      hostedOperations["account.finishClaudeLogin"],
+      function* ({ input, db, userId }) {
+        const reader = yield* readerOf(db, input.workspaceId);
+
+        const finished = (yield* brake.check(userId))
+          ? yield* finishedClaudeLogin({ userId }, reader.ring, input)
+          : { rejection: PROVIDER_KEY_REJECTION.TOO_MANY_TRIES };
+
+        if ("rejection" in finished) {
+          return yield* rejectedKey(reader, {
+            provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+            kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+            ...finished,
+          });
+        }
+
+        return yield* claudePlanSaved(reader, finished.token, input);
       },
     ),
 

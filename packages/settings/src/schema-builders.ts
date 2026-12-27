@@ -10,7 +10,6 @@ import { Option, Predicate, Schema } from "effect";
 import {
   type AppSettingReader,
   type AppSettingSchemaEntry,
-  SETTING_ROWS,
   SETTING_SECTION,
   type SettingControl,
   type SettingGuardResult,
@@ -81,7 +80,7 @@ function rowEntry<Field extends string, Id extends AppSettingId>(
   value: (settings: AppSettingReader) => string,
 ): Pick<
   AppSettingSchemaEntry<Field, unknown, Id>,
-  "field" | "page" | "section" | "order" | "tier" | "rows" | "ids" | "describe" | "visible"
+  "field" | "page" | "section" | "order" | "tier" | "ids" | "describe" | "visible"
 > {
   return {
     field: spec.field,
@@ -89,7 +88,6 @@ function rowEntry<Field extends string, Id extends AppSettingId>(
     section: spec.section ?? SETTING_SECTION.MAIN,
     order: spec.order,
     tier: spec.tier,
-    rows: SETTING_ROWS.SCHEMA,
     ids: [spec.id],
     describe: (settings) => ({
       id: spec.id,
@@ -152,7 +150,6 @@ export function hiddenSetting<Field extends string, Id extends AppSettingId>(spe
     page: spec.page,
     section: SETTING_SECTION.MAIN,
     order: spec.order,
-    rows: SETTING_ROWS.SCHEMA,
     ids: [spec.id],
     describe: () => undefined,
     visible: () => false,
@@ -174,9 +171,7 @@ export function choiceSetting<
     optionGroup?: (value: Value) => string | undefined;
     optionTag?: (value: Value) => string | undefined;
     default: Default;
-    absent?: string;
     schema?: StoredSchema<Value>;
-    control?: SettingControl<Value | undefined>;
     search?: string;
     switch?: { readonly on: Value; readonly off: Value };
   },
@@ -199,12 +194,10 @@ export function choiceSetting<
   const tokenOf = (value: Value | undefined): string => {
     if (value !== undefined) return spec.token(value);
 
-    if (spec.absent !== undefined) return spec.absent;
-
     return spec.default === undefined ? "" : spec.token(spec.default);
   };
 
-  const control: SettingControl<Value | undefined> = spec.control ?? {
+  const control: SettingControl<Value | undefined> = {
     value: (stored) => tokenOf(stored),
     search: spec.search,
     ...(spec.switch === undefined

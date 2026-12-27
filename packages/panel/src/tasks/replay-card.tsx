@@ -1,13 +1,13 @@
 import { computerAppsOf, messageWords } from "@repo/features/agent-parts";
 import { REPLAY_STEP_KIND, type Replay, type ReplayStep } from "@repo/features/agent-replay";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import type {
-  AgentPullRequest,
-  AgentSummary,
-  AgentTodos,
-  AgentTranscriptMessage,
+import {
+  AGENT_SENDER,
+  type AgentPullRequest,
+  type AgentSummary,
+  type AgentTodos,
+  type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
-import { AGENT_SENDER } from "@repo/features/agent-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { messageFileChips } from "@repo/features/message-files";
 import {
@@ -30,15 +30,13 @@ import {
   stepView,
   summaryLine,
 } from "@repo/features/replay-card-model";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_TARGET, type ToolCallView, type ToolTarget } from "@repo/features/tool-call-model";
 import { CALL_KIND } from "@repo/features/turn-rows";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   BUTTON_VARIANT,
   Button,
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChatBubble,
   DISCLOSURE_BODY,
   Disclosure,
   DisclosureBody,
@@ -54,13 +52,13 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "@repo/ui/actor-model";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { pullRequestLabelOf, TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronsUpIcon, SplitIcon, TextQuoteIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { Message, RECEIVED_MESSAGE_CLASS } from "../ai-elements/message.js";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
@@ -68,12 +66,14 @@ import { useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { Time } from "../time.js";
 import { lineSender, providerOf } from "./agent-model.js";
 import {
   AgentPicturesProvider,
   ComputerAppsProvider,
   useAgentPictureDoor,
 } from "./agent-pictures.js";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./chat-bubble.js";
 import { ConnectionNames, useNamedServer } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { ForkProvider } from "./fork-action.js";
@@ -216,7 +216,7 @@ function LineStep({
       </ChatBubble>
       <MessageLine
         align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
-        at={view.at}
+        time={view.at === undefined ? undefined : <Time at={view.at} look={TIME_LOOK.DAY} />}
         actions={<CopyMessageAction words={view.words} />}
       />
     </Message>
@@ -301,7 +301,7 @@ function BriefStep({
           )}
           <MessageLine
             align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
-            at={at}
+            time={at === undefined ? undefined : <Time at={at} look={TIME_LOOK.DAY} />}
             actions={<CopyMessageAction words={words} copyable={words !== ""} />}
           />
         </Message>
@@ -700,7 +700,7 @@ export function ReplayCard({
       </Plan>
       <MessageLine
         sender={starter === undefined ? undefined : <ActorRef actor={starter} />}
-        at={sentAt}
+        time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
         wrap
         actions={<CopyMessageAction words={replayWords(replay)} />}
       />

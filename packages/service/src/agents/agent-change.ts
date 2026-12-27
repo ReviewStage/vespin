@@ -67,12 +67,7 @@ import {
 } from "./device-discard.js";
 import { archivedInBackground, type SandboxDeleteReach } from "./session-sandboxes.js";
 
-export const AUTOMATIC_ARCHIVE_REASON = {
-  RUN_FINISHED: "Automation run finished",
-} as const;
-
-export type AutomaticArchiveReason =
-  (typeof AUTOMATIC_ARCHIVE_REASON)[keyof typeof AUTOMATIC_ARCHIVE_REASON];
+const RUN_FINISHED_REASON = "Automation run finished";
 
 export interface AgentChanges {
   readonly title?: string | undefined;
@@ -393,9 +388,13 @@ export const archivedWithDoneTask = (userId: string, taskId: string, agentId: st
 export const archivedUnmovedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Pick<Agent, "id" | "userId">,
   seenSeq: number,
-  reason: AutomaticArchiveReason,
 ) {
-  const archivedBy = { by: AGENT_ARCHIVER.APP, userId: agent.userId, reason } as const;
+  const archivedBy = {
+    by: AGENT_ARCHIVER.APP,
+    userId: agent.userId,
+    reason: RUN_FINISHED_REASON,
+  } as const;
+
   const archived = yield* archiveUnmovedAgent(agent.userId, agent.id, seenSeq, archivedBy);
 
   if (archived) yield* refreshAgentThreadsAfterResponse([agent.id]);

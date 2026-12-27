@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { containing } from "@repo/database/models/agent-store";
 import type {
   AdminSignIn,
   AdminUserList,
@@ -21,15 +22,11 @@ export const ADMIN_USERS_LIMIT = 200;
 
 export const ADMIN_USERS_LAST_ACTIVE_DAYS = 365;
 
-function searchLikePattern(term: string): string {
-  return `%${term.replace(/[\\%_]/g, "\\$&")}%`;
-}
-
 export function searchLikePatterns(term: string): readonly string[] {
   return term
     .split(/\s+/)
     .filter((word) => word.length > 0)
-    .map(searchLikePattern);
+    .map(containing);
 }
 
 export interface AdminUserListSource {

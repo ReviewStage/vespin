@@ -13,7 +13,7 @@ import {
   type AgentCommitted,
   type AgentLine,
   ARCHIVED_AGENTS,
-  hasRepository,
+  hasHomeRepository,
   listAgentLines,
   listWorkspaceAgentLines,
   managerInstructionsOf,
@@ -40,6 +40,7 @@ import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { organization } from "@repo/database/schemas/auth";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
+import { runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
@@ -57,7 +58,6 @@ import {
 import { AGENT_START_STATUS, type HostedContract, hostedOperations } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -107,13 +107,17 @@ import {
 import { reachedAgentById } from "./agent-reach.js";
 import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { resetAgentSandboxById } from "./agent-sandbox-reset.js";
-import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./asked-pull-request.js";
+import {
+  askedPullRequest,
+  githubReadRefusal,
+  homeSubjectOf,
+  pullRequestNumberOf,
+} from "./asked-pull-request.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
 import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
-import { harnessTakesMode } from "./coder-host/permission-mode.js";
 import { agentPullRequestReach, repositoryPullRequestReach } from "./coder-host/published.js";
 import { productionSummaryModel, type SummaryModelOf } from "./coder-host/replay-summary.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
@@ -142,7 +146,6 @@ import {
   recordedTerminalOpened,
 } from "./sandbox-use.js";
 import type { SandboxDeleteReach } from "./session-sandboxes.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
@@ -395,13 +398,13 @@ export const agentChangesOf = (
   pullRequest: AgentPullRequest | null,
 ) =>
   Effect.gen(function* () {
-    if (pullRequest === null || !hasRepository(agent)) return { pullRequest: null };
+    if (pullRequest === null || !hasHomeRepository(agent)) return { pullRequest: null };
 
     const changes = yield* githubReadRefusal(
       Effect.gen(function* () {
         const { bearer } = yield* agentPullRequestReach(userId, agent);
 
-        return yield* pullRequestChangesRead(bearer, agent, pullRequest);
+        return yield* pullRequestChangesRead(bearer, homeSubjectOf(agent), pullRequest);
       }),
     );
 
@@ -413,7 +416,7 @@ const otherChangesOf = (userId: string, agent: Agent) =>
     const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
 
     const read = yield* Effect.forEach(
-      besideOwn(agent.repository, repositories),
+      besideOwn(agent.homeRepository, repositories),
       ({ repository, pullRequest }) => {
         if (pullRequest?.state !== PULL_REQUEST_STATE.OPEN) return Effect.succeed([]);
 
@@ -565,7 +568,7 @@ const startProcedure = (deps: AgentsProcedureDeps) =>
     const taskId = yield* pathUuid(input.params.id);
 
     const started = yield* startRequestedAgent(
-      routedSessions<TypedTurn>(userId),
+      routedSessions(userId),
       userId,
       { taskId },
       input.body,
@@ -578,7 +581,7 @@ const startProcedure = (deps: AgentsProcedureDeps) =>
 const createManagerProcedure = handle(
   hostedOperations["agents.createManager"],
   function* ({ input, userId }) {
-    const started = yield* startManager(routedSessions<TypedTurn>(userId), userId, input);
+    const started = yield* startManager(routedSessions(userId), userId, input);
 
     yield* settleProposalAsk(userId, input.workspaceId, PROPOSAL_SETUP_KEY.MANAGER, input.proposal);
 
@@ -615,7 +618,7 @@ const startFromProcedure = (deps: AgentsProcedureDeps) =>
     const { agent: source } = yield* reachedAgentById(db, sourceId);
 
     const started = yield* startRequestedAgent(
-      routedSessions<TypedTurn>(userId),
+      routedSessions(userId),
       userId,
       placeOfAgent(source),
       input.body,
@@ -663,10 +666,6 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
   handle(hostedOperations["agents.change"], function* ({ input, userId, db, request }) {
     const { agent } = yield* reachedAgentById(db, input.params.id);
     const { body } = input;
-
-    if ("title" in body && isChiefOfStaff(agent)) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    }
 
     if ("title" in body) {
       const changed = yield* hostedChange(changedAgent(db, agent, { title: body.title }));
@@ -770,7 +769,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
         yield* hostedStoreOrUnavailable(nativeRouteOfReached(agent.conversationId)),
       );
 
-      if (!harnessTakesMode(route?.runtime, permissionMode)) {
+      if (!runtimeTakesMode(route?.runtime, permissionMode)) {
         return yield* Effect.fail(HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
       }
 
@@ -886,7 +885,7 @@ const turnChangesProcedure = handle(
 
 const changesProcedure = handle(hostedOperations["agents.changes"], function* ({ input, db }) {
   const { userId, agent } = yield* reachedAgentById(db, input.id);
-  const number = yield* pullRequestNumberOf(input.number === undefined ? [] : [input.number]);
+  const number = yield* pullRequestNumberOf(input.number);
   const pullRequest = yield* askedPullRequest(userId, agent, number);
 
   const [changes, otherPullRequests] = yield* Effect.all(
@@ -905,7 +904,8 @@ const reviewOptionsProcedure = handle(
   function* ({ input, db }) {
     const { userId, agent } = yield* reachedAgentById(db, input.id);
 
-    if (!hasRepository(agent)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+    if (!hasHomeRepository(agent))
+      return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
 
     return yield* githubReadRefusal(
       Effect.gen(function* () {
@@ -913,7 +913,7 @@ const reviewOptionsProcedure = handle(
 
         return yield* namedReviewOptions(
           agent,
-          yield* pullRequestReviewOptions(bearer, agent.repository),
+          yield* pullRequestReviewOptions(bearer, agent.homeRepository),
         );
       }),
     );
@@ -976,9 +976,10 @@ const terminalsProcedure = (deps: AgentsProcedureDeps) =>
 
 const openTerminalProcedure = (deps: AgentsProcedureDeps) =>
   handle(hostedOperations["agents.openTerminal"], function* ({ input, userId, db }) {
-    const { sessionId, agent, machine } = yield* reachedShellSession(db, input.params.id);
+    const { sessionId, agent } = yield* reachedShellSession(db, input.params.id);
 
-    if (machine !== AGENT_MACHINE.DEVICE) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+    if (agent.machine !== AGENT_MACHINE.DEVICE)
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
     const { title } = input.body;

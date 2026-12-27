@@ -36,7 +36,7 @@ import {
   readAgent,
   readAgentBriefSizeOfConversation,
   readAgentOfConversation,
-  renameAgent,
+  renameAgentCommitted,
   updateAgentBranch,
   updateAgentChoice,
 } from "../agent-store.js";
@@ -162,7 +162,7 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         yield* openedPullRequest(userId, agent.id, PULL_REQUEST, "acme/web", "agent/invitations");
         yield* updateAgentBranch(userId, theirs.id, "agent/invitations");
         yield* openedPullRequest(userId, theirs.id, PULL_REQUEST, "acme/web", "agent/invitations");
-        const standing = { ...agent, branch: "agent/invitations" };
+        const standing = { ...agent, branch: "agent/invitations", homeBranch: "agent/invitations" };
         const listed = { ...PULL_REQUEST, repository: "acme/web" };
         assert.deepEqual(yield* listAgentLines(yield* memberDb(userId), taskId), [
           listedLine(standing),
@@ -178,7 +178,7 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         yield* updateAgentBranch(userId, agent.id, "agent/next");
         assert.deepEqual(yield* listPublishedAgentsById(userId, [agent.id]), [
           {
-            agent: { ...agent, branch: "agent/next" },
+            agent: { ...agent, branch: "agent/next", homeBranch: "agent/next" },
             published: null,
             pullRequests: [listed],
           },
@@ -239,8 +239,14 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
             briefJsonBytes: Buffer.byteLength(JSON.stringify(prompt ?? descriptionSnapshot ?? "")),
           }),
         );
-        const renamed = yield* renameAgent(yield* memberDb(teammate), agent.id, "Invite emails");
-        assert.equal(Option.getOrUndefined(renamed)?.title, "Invite emails");
+
+        const renamed = yield* renameAgentCommitted(
+          yield* memberDb(teammate),
+          agent.id,
+          "Invite emails",
+        );
+
+        assert.equal(Option.getOrUndefined(renamed)?.agent.title, "Invite emails");
 
         const chosen = yield* updateAgentChoice(teammate, agent.id, {
           model: "openai/gpt-5.5",
@@ -274,7 +280,7 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
           Option.none(),
         );
         assert.deepEqual(
-          yield* renameAgent(yield* memberDb(stranger), agent.id, "Taken"),
+          yield* renameAgentCommitted(yield* memberDb(stranger), agent.id, "Taken"),
           Option.none(),
         );
         assert.deepEqual(

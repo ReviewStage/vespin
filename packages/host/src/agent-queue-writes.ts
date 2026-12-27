@@ -49,7 +49,7 @@ import {
   Stream,
 } from "effect";
 import type { AppTranscript } from "./app-state.js";
-import { type CarriedWaits, carriedWaits, type HeldAnswers } from "./live-collection.js";
+import { type CarriedWaits, carriedWaits, type HeldAnswers, standings } from "./live-collection.js";
 import { filesOf, landedLines, sendingOf } from "./sending-line.js";
 import type { HeldTranscript } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
@@ -384,7 +384,7 @@ export function agentQueues(
 ): Effect.Effect<AgentQueues, never, Scope.Scope> {
   return Effect.flatMap(PubSub.unbounded<void>(), (moves) =>
     Effect.sync(() => {
-      const standing = MutableHashMap.empty<string, Standing>();
+      const standing = standings<Standing>();
       const booting = MutableHashMap.empty<string, boolean>();
       const stored = MutableHashMap.empty<string, string>();
 
@@ -443,15 +443,19 @@ export function agentQueues(
 
           return Effect.andThen(
             PubSub.publish(moves, undefined),
-            Option.match(MutableHashMap.get(standing, agentId), {
-              onNone: () => Effect.void,
-              onSome: (waits) => (drawn ? waits.redraw : Effect.void),
-            }),
+            drawn ? (standing.get(agentId)?.redraw ?? Effect.void) : Effect.void,
           );
         });
 
       const without = (id: string) => (was: readonly SendingMessage[]) =>
         was.filter((message) => message.id !== id);
+
+      const refusedAs =
+        (line: SendingMessage, refusal: NonNullable<SendingMessage["refused"]>) =>
+        (was: readonly SendingMessage[]) => [
+          ...without(line.id)(was),
+          { ...line, refused: refusal },
+        ];
 
       const wentAfterAll = (agentId: string, messages: readonly AgentTranscriptMessage[]) =>
         Effect.suspend(() => {
@@ -470,17 +474,6 @@ export function agentQueues(
             was.filter((message) => !ids.has(message.id)),
           );
         });
-
-      const stand = (agentId: string, waits: Standing) =>
-        Effect.acquireRelease(
-          Effect.sync(() => MutableHashMap.set(standing, agentId, waits)),
-          () =>
-            Effect.sync(() => {
-              if (Option.getOrUndefined(MutableHashMap.get(standing, agentId)) === waits) {
-                MutableHashMap.remove(standing, agentId);
-              }
-            }),
-        );
 
       const held = (agentId: string, answers: HeldAnswers<AppTranscript>) =>
         Effect.gen(function* () {
@@ -509,7 +502,7 @@ export function agentQueues(
             redraw,
           };
 
-          yield* stand(agentId, waits);
+          yield* standing.stand(agentId)(waits);
 
           const taken = (queue: AgentQueue) =>
             Effect.andThen(
@@ -572,7 +565,7 @@ export function agentQueues(
         until: (rows: readonly Row[]) => boolean,
       ) =>
         Effect.suspend(() => {
-          const waits = Option.getOrUndefined(MutableHashMap.get(standing, agentId));
+          const waits = standing.get(agentId);
 
           return waits === undefined ? Effect.void : waitsOf(waits).carried(until);
         });
@@ -669,16 +662,15 @@ export function agentQueues(
             } = input;
 
             const line = sendingOf(input);
+            const refusal = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+
+            const accountChanged = Effect.as(
+              refusedChanged(sender ?? undefined, agentId, refusedAs(line, refusal)),
+              { refused: refusal } satisfies Refused<AgentAgentAnswer>,
+            );
 
             if (sender === null || sender !== accountId()) {
-              yield* refusedChanged(sender ?? undefined, agentId, (was) => [
-                ...without(line.id)(was),
-                { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } },
-              ]);
-
-              return {
-                refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
-              } satisfies Refused<AgentAgentAnswer>;
+              return yield* accountChanged;
             }
 
             const alreadyRewound = refusedOf(agentId).some(
@@ -696,29 +688,20 @@ export function agentQueues(
                   } satisfies Refused<AgentAgentAnswer>;
                 }
 
-                yield* refusedChanged(sender, agentId, (was) => [
-                  ...without(line.id)(was),
-                  { ...line, refused: rewound },
-                ]);
+                yield* refusedChanged(sender, agentId, refusedAs(line, rewound));
 
                 return { refused: rewound } satisfies Refused<AgentAgentAnswer>;
               }
 
-              yield* refusedChanged(sender, agentId, (was) => [
-                ...without(line.id)(was),
-                { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED, rewound: true } },
-              ]);
+              yield* refusedChanged(
+                sender,
+                agentId,
+                refusedAs(line, { failure: AGENT_CALL_FAILURE.UNANSWERED, rewound: true }),
+              );
             }
 
             if (sender !== accountId()) {
-              yield* refusedChanged(sender, agentId, (was) => [
-                ...without(line.id)(was),
-                { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } },
-              ]);
-
-              return {
-                refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
-              } satisfies Refused<AgentAgentAnswer>;
+              return yield* accountChanged;
             }
 
             const answer = waited
@@ -726,24 +709,21 @@ export function agentQueues(
               : yield* sentUntilAnswered(sends.message(agentId, request), {
                   still: () => sender === accountId(),
                   waiting: (unanswered) =>
-                    refusedChanged(sender, agentId, (was) => [
-                      ...without(line.id)(was),
-                      {
-                        ...line,
-                        refused:
-                          rewinds === undefined ? unanswered : { ...unanswered, rewound: true },
-                      },
-                    ]),
+                    refusedChanged(
+                      sender,
+                      agentId,
+                      refusedAs(
+                        line,
+                        rewinds === undefined ? unanswered : { ...unanswered, rewound: true },
+                      ),
+                    ),
                 });
 
             if ("failure" in answer) {
               const said: AgentMessageRefusal =
                 rewinds === undefined ? answer : { ...answer, rewound: true };
 
-              yield* refusedChanged(sender, agentId, (was) => [
-                ...without(line.id)(was),
-                { ...line, refused: said },
-              ]);
+              yield* refusedChanged(sender, agentId, refusedAs(line, said));
 
               if (waited && writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED) {
                 return {
@@ -789,22 +769,6 @@ export function agentQueues(
         },
       });
 
-      const rewind = (
-        sends: OutboxSends,
-      ): WriteDeclaration<OutboxRow, OutboxChange, AgentRewindParams, AgentAgentAnswer> => ({
-        kind: AGENT_OUTBOX,
-        keys: ({ agentId }) => [agentId],
-        change: ({ agentId }) => ({ agentId, step: unchanged }),
-        send: ({ agentId, messageId }) =>
-          Effect.map(
-            sends.rewind(agentId, messageId),
-            (answer): Written<OutboxChange, AgentAgentAnswer> | Refused<AgentAgentAnswer> =>
-              "failure" in answer
-                ? { refused: answer }
-                : { answer, txid: undefined, settled: true },
-          ),
-      });
-
       const inTurn = <Input extends { readonly agentId: string }, Answer extends object>(
         send: (input: Input) => Effect.Effect<Answer>,
       ): WriteDeclaration<OutboxRow, OutboxChange, Input, Answer> => ({
@@ -816,6 +780,9 @@ export function agentQueues(
             "failure" in answer ? { refused: answer } : { answer, txid: undefined, settled: true },
           ),
       });
+
+      const rewind = (sends: OutboxSends) =>
+        inTurn(({ agentId, messageId }: AgentRewindParams) => sends.rewind(agentId, messageId));
 
       const queuedWrite = (write: QueueWrite, sentAt: number): QueuedWrite => {
         const { change } = write;
@@ -841,10 +808,7 @@ export function agentQueues(
         return refusedChanged(
           input.sentBy ?? undefined,
           input.params.agentId,
-          (was) => [
-            ...without(line.id)(was),
-            { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } },
-          ],
+          refusedAs(line, { failure: AGENT_CALL_FAILURE.UNANSWERED }),
           false,
         );
       };
@@ -896,15 +860,9 @@ export function agentQueues(
 
         return Effect.andThen(
           PubSub.publish(moves, undefined),
-          Effect.forEach(
-            agents,
-            (agentId) =>
-              Option.match(MutableHashMap.get(standing, agentId), {
-                onNone: () => Effect.void,
-                onSome: (waits) => waits.redraw,
-              }),
-            { discard: true },
-          ),
+          Effect.forEach(agents, (agentId) => standing.get(agentId)?.redraw ?? Effect.void, {
+            discard: true,
+          }),
         );
       });
 

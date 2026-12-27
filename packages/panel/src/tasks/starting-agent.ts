@@ -1,6 +1,6 @@
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
-import type { ACTOR_KIND, Actor } from "@repo/ui/actor-model";
+import type { ACTOR_KIND, Actor } from "../actor-model.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentActor, agentName } from "./agent-model.js";
 import { useOpenPlace } from "./use-open-link.js";

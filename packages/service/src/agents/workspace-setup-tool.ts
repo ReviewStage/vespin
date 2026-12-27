@@ -21,11 +21,7 @@ import {
   type WorkspaceSetupKey,
   type WorkspaceSetupSubject,
 } from "@repo/features/workspace-setup-wire";
-import {
-  WORKSPACE_ROLE,
-  workspaceMemberRoleSchema,
-  workspacePhotoSetRequestSchema,
-} from "@repo/features/workspace-wire";
+import { WORKSPACE_ROLE, workspacePhotoSetRequestSchema } from "@repo/features/workspace-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { SETTINGS_PAGE } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
@@ -72,7 +68,7 @@ import { readWorkspaceSentry } from "../triggers/sentry/sentry-installations.js"
 import { listWorkspaceEnvironment } from "../workspace-environment/workspace-environment.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
-import { setupCardPosted } from "./settings-tool.js";
+import { setupCardPosted, setupTitle } from "./settings-tool.js";
 
 type SetupServices =
   | DatabaseServices
@@ -188,17 +184,7 @@ const isRepositoryName = Schema.is(githubRepositoryFullNameSchema);
 
 const decodeLabel = Schema.decodeUnknownOption(integrationRenameRequestSchema.fields.label);
 
-const TITLE_ELLIPSIS = "…";
-
-function titled(words: string): string {
-  return words.length <= INBOX_BOUNDS.MAX_TITLE_CHARS
-    ? words
-    : `${words.slice(0, INBOX_BOUNDS.MAX_TITLE_CHARS - TITLE_ELLIPSIS.length)}${TITLE_ELLIPSIS}`;
-}
-
 const isPhoto = Schema.is(workspacePhotoSetRequestSchema.fields.photo);
-
-const isAssignable = Schema.is(workspaceMemberRoleSchema.fields.role);
 
 interface Reach {
   readonly db: MemberDatabase;
@@ -277,7 +263,7 @@ const memberCard = Effect.fnUntraced(function* (
 
   if (id === undefined) return SETUP_REFUSAL.NEEDS("id");
 
-  if (!removing && (role === undefined || !isAssignable(role))) return SETUP_REFUSAL.NEEDS("role");
+  if (!removing && role === undefined) return SETUP_REFUSAL.NEEDS("role");
   const workspace = yield* managed(reach);
   const { members } = yield* workspaceMembersRead(reach.db, reach.workspaceId);
   const member = members.find((each) => each.userId === id);
@@ -331,7 +317,7 @@ const invitationCard = Effect.fnUntraced(function* (
 
     return {
       key: WORKSPACE_SETUP_KEY.INVITE,
-      title: titled(email),
+      title: setupTitle(email),
       subject: email,
       detail: `As ${role === WORKSPACE_ROLE.ADMIN ? "an admin" : "a member"}; the invitation is emailed and expires in 48 hours.`,
       change: { from: "not invited", to: role },
@@ -347,7 +333,7 @@ const invitationCard = Effect.fnUntraced(function* (
 
   return {
     key: WORKSPACE_SETUP_KEY.INVITATION_CANCEL,
-    title: titled(`${invitation.email}'s invitation`),
+    title: setupTitle(`${invitation.email}'s invitation`),
     subject: invitation.id,
     detail: "Its accept link stops working.",
     change: { from: "invited", to: "canceled" },
@@ -415,7 +401,10 @@ const variableCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
 });
 
 const serverCard = Effect.fnUntraced(function* (reach: Reach, id: string) {
-  const { servers } = yield* listCustomMcpServersAnswer(undefined, reach.db);
+  const { servers } = yield* listCustomMcpServersAnswer(undefined, {
+    organizationId: reach.workspaceId,
+    userId: reach.db.userId,
+  });
 
   if (!servers.some((each) => each.name === id)) return yield* Effect.fail(NOT_FOUND);
 
@@ -511,7 +500,10 @@ function listed(
       return listWorkspaceEnvironment(undefined, db, workspaceId);
     case S.MCP_SERVERS:
       return Effect.gen(function* () {
-        const { servers } = yield* listCustomMcpServersAnswer(undefined, yield* memberDb(userId));
+        const { servers } = yield* listCustomMcpServersAnswer(undefined, {
+          organizationId: workspaceId,
+          userId,
+        });
 
         return { servers: servers.map(({ url: _url, ...server }) => server) };
       });
@@ -557,7 +549,13 @@ function withDoneCard<A extends object>(work: SetupWork<A>, card: DoneCard): Set
 
   return Effect.map(work, (answer) => ({
     ...answer,
-    setup: { kind: SETUP_RESULT.DONE, key, title: titled(title), subject, change: { from, to } },
+    setup: {
+      kind: SETUP_RESULT.DONE,
+      key,
+      title: setupTitle(title),
+      subject,
+      change: { from, to },
+    },
   }));
 }
 

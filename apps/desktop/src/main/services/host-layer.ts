@@ -30,7 +30,6 @@ import {
   reporterLayer,
   SecretCipher,
   ServiceOrigin,
-  ShutdownSignal,
   SignInConsent,
   StateRoot,
   TerminalSocket,
@@ -112,7 +111,6 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
       oauthAccountSourceLayer,
       Layer.merge(Layer.succeed(SecretCipher, cipher), consent),
     ),
-    Layer.succeed(ShutdownSignal, { notify: () => config.quit() }),
     Layer.succeed(GateWatch, watchLaunchGate),
     Layer.succeed(FirstDrawn, launchDrawn),
   );

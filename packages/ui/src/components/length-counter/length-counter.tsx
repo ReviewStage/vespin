@@ -1,6 +1,6 @@
-import { lengthCountShown } from "@repo/features/length-count";
-import { formatCount } from "@repo/features/number-format";
 import { useState } from "react";
+import { lengthCountShown } from "../../length-count.js";
+import { countText } from "../../number-text.js";
 import { useDisclosure } from "../../use-disclosure.js";
 
 const COUNTER =
@@ -42,9 +42,9 @@ export function LengthCounter({
       data-leaving={shown.leaving ? "true" : undefined}
     >
       <span key={length} className={COUNT} data-move={move}>
-        {formatCount(length)}
+        {countText(length)}
       </span>
-      /{formatCount(limit)}
+      /{countText(limit)}
     </span>
   );
 }

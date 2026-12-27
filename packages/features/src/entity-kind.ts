@@ -2,7 +2,6 @@ import {
   issueAddressOf,
   LINK_DESTINATION,
   type LinkDestination,
-  type LinkDestinationKind,
   type NumberedAddress,
   pageOfPlace,
   pullRequestAddressOf,
@@ -80,8 +79,6 @@ export type Entity =
   | { readonly kind: typeof OWN_KIND.WORKSPACE; readonly workspace: string };
 
 export type EntityOf<K extends EntityKind> = Extract<Entity, { readonly kind: K }>;
-
-type DestinationOf<K extends LinkDestinationKind> = Extract<LinkDestination, { readonly kind: K }>;
 
 export interface KnownNames {
   readonly tasks: ReadonlyMap<string, string>;
@@ -286,48 +283,6 @@ export function entityKindName(kind: EntityKind): string {
   return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 }
 
-function asEntity<P extends Entity>(place: P): Entity {
-  return place;
-}
-
-type DestinationEntities = {
-  readonly [K in LinkDestinationKind]: (place: DestinationOf<K>) => Entity;
-};
-
-const DESTINATION_ENTITY: DestinationEntities = {
-  [LINK_DESTINATION.TASK]: (place) => ({ kind: ENTITY_KIND.PLAN, taskId: place.taskId }),
-  [LINK_DESTINATION.SECTION]: (place) => ({
-    kind: ENTITY_KIND.SECTION,
-    taskId: place.taskId,
-    anchor: place.anchor,
-  }),
-  [LINK_DESTINATION.PAGE]: (place) => ({ ...place, kind: ENTITY_KIND.PAGE }),
-  [LINK_DESTINATION.AGENT]: (place) => ({ kind: ENTITY_KIND.AGENT, agentId: place.agentId }),
-  [LINK_DESTINATION.PERSON]: (place) => ({ kind: ENTITY_KIND.PERSON, userId: place.userId }),
-  [LINK_DESTINATION.COMMENT]: asEntity,
-  [LINK_DESTINATION.VERSION]: asEntity,
-  [LINK_DESTINATION.WORKER]: asEntity,
-  [LINK_DESTINATION.CHANGES]: asEntity,
-  [LINK_DESTINATION.PULL_REQUEST_THREAD]: asEntity,
-  [LINK_DESTINATION.MESSAGE]: asEntity,
-  [LINK_DESTINATION.HOME]: asEntity,
-  [LINK_DESTINATION.BOARD]: asEntity,
-  [LINK_DESTINATION.INBOX]: asEntity,
-  [LINK_DESTINATION.INBOX_ITEM]: asEntity,
-  [LINK_DESTINATION.AUTOMATIONS]: asEntity,
-  [LINK_DESTINATION.AUTOMATION]: asEntity,
-  [LINK_DESTINATION.AUTOMATION_RUN]: asEntity,
-  [LINK_DESTINATION.SETTINGS]: asEntity,
-  [LINK_DESTINATION.ADMIN]: asEntity,
-};
-
-function destinationEntity<K extends LinkDestinationKind>(
-  kind: K,
-  place: DestinationOf<K>,
-): Entity {
-  return DESTINATION_ENTITY[kind](place);
-}
-
 function nameOf<K extends EntityKind>(
   kind: K,
   entity: EntityOf<K>,
@@ -356,7 +311,20 @@ export function entityOfMention(mention: Mention): Entity {
 }
 
 export function entityOfDestination(place: LinkDestination): Entity {
-  return destinationEntity(place.kind, place);
+  switch (place.kind) {
+    case LINK_DESTINATION.TASK:
+      return { kind: ENTITY_KIND.PLAN, taskId: place.taskId };
+    case LINK_DESTINATION.SECTION:
+      return { kind: ENTITY_KIND.SECTION, taskId: place.taskId, anchor: place.anchor };
+    case LINK_DESTINATION.PAGE:
+      return { ...place, kind: ENTITY_KIND.PAGE };
+    case LINK_DESTINATION.AGENT:
+      return { kind: ENTITY_KIND.AGENT, agentId: place.agentId };
+    case LINK_DESTINATION.PERSON:
+      return { kind: ENTITY_KIND.PERSON, userId: place.userId };
+    default:
+      return place;
+  }
 }
 
 export function entityName(entity: Entity, known: KnownNames, said: EntitySaid): EntityNameHeld {

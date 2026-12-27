@@ -66,12 +66,12 @@ import {
 } from "../agent-store.js";
 import {
   createAutomation,
-  deleteAutomation,
+  deleteAutomationCommitted,
   failedRunToldTo,
   listAutomations,
   readAutomation,
   takeOverAutomationCommitted,
-  updateAutomation,
+  updateAutomationCommitted,
 } from "../automation-store.js";
 import {
   addManagerMember,
@@ -1188,13 +1188,17 @@ it.layer(getTestDB())(
               );
               expect(
                 Option.isNone(
-                  yield* updateAutomation(yield* memberDb(userId), made.id, { name: "Theirs" }),
+                  yield* updateAutomationCommitted(yield* memberDb(userId), made.id, {
+                    name: "Theirs",
+                  }),
                 ),
               ).toBe(true);
               expect(
                 Option.isNone(yield* takeOverAutomationCommitted(yield* memberDb(userId), made.id)),
               ).toBe(true);
-              expect(yield* deleteAutomation(yield* memberDb(userId), made.id)).toBe(false);
+              expect(
+                Option.isNone(yield* deleteAutomationCommitted(yield* memberDb(userId), made.id)),
+              ).toBe(true);
               expect(yield* told(userId)).toEqual([]);
             }
 
@@ -1238,7 +1242,7 @@ it.layer(getTestDB())(
 
               expect(
                 Option.isNone(
-                  yield* updateAutomation(yield* memberDb(creator), id, {
+                  yield* updateAutomationCommitted(yield* memberDb(creator), id, {
                     target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: shared.id },
                   }),
                 ),

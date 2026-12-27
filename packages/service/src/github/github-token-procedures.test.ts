@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { account, user } from "@repo/database/schemas/auth";
+import { account } from "@repo/database/schemas/auth";
 import { githubPersonalToken } from "@repo/database/schemas/github-personal-token";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAccount } from "@repo/database/testing";
 import {
   GITHUB_TOKEN_STATUS,
   type GitHubTokenAnswer,
@@ -15,17 +15,18 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import { Cause, Clock, Effect, Layer, Logger, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { sentryLogger } from "../observability/sentry.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { fixtureGitHubApp, GITHUB_APP_SETTINGS } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { recordingSentry } from "../testing/sentry-transport.js";
-import { memberGitHubToken } from "./github-token.js";
+import { openMemberGitHubToken } from "./github-token.js";
 import { githubTokenProcedures } from "./github-token-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -39,8 +40,6 @@ const classic = (tail: string) => `ghp_${"0".repeat(32)}${tail}`;
 const TOKEN = {
   GOOD: classic("good"),
   REFUSED: classic("rfsd"),
-  NO_REPO: classic("nrpo"),
-  OTHER: classic("othr"),
   FINE_GRAINED: `github_pat_${"0".repeat(30)}fine`,
 } as const;
 
@@ -50,25 +49,15 @@ const ENVIRONMENT: HostedEnvironmentValues = {
 };
 
 function github(token: string): Response {
-  const user = (id: number, scopes: string) =>
-    new Response(JSON.stringify({ id, login: `login-${id}` }), {
-      headers: {
-        "content-type": "application/json",
-        "x-oauth-scopes": scopes,
-        "github-authentication-token-expiration": EXPIRES,
-      },
-    });
+  if (token !== TOKEN.GOOD) return jsonResponse({}, HTTP_STATUS.UNAUTHORIZED);
 
-  switch (token) {
-    case TOKEN.GOOD:
-      return user(GITHUB_ID, "repo, workflow");
-    case TOKEN.NO_REPO:
-      return user(GITHUB_ID, "read:user");
-    case TOKEN.OTHER:
-      return user(GITHUB_ID + 1, "repo");
-    default:
-      return jsonResponse({}, HTTP_STATUS.UNAUTHORIZED);
-  }
+  return new Response(JSON.stringify({ id: GITHUB_ID, login: `login-${GITHUB_ID}` }), {
+    headers: {
+      "content-type": "application/json",
+      "x-oauth-scopes": "repo, workflow",
+      "github-authentication-token-expiration": EXPIRES,
+    },
+  });
 }
 
 function tokenRequest(
@@ -88,12 +77,7 @@ function tokenRequest(
 
 const openMembers = Effect.gen(function* () {
   const db = yield* Database;
-  const owner = `user-${randomUUID()}`;
-
-  for (const id of [owner]) {
-    yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-  }
-
+  const owner = yield* openAccount;
   yield* db.insert(account).values({
     id: randomUUID(),
     accountId: String(GITHUB_ID),
@@ -107,12 +91,7 @@ const openMembers = Effect.gen(function* () {
   );
 
   const procedures = githubTokenProcedures({
-    resolveUserId: (incoming) =>
-      Effect.succeed(
-        Option.fromNullishOr(
-          incoming.headers.get("authorization")?.replace(/^Bearer /u, "") || undefined,
-        ),
-      ),
+    resolveUserId: sessionOfBearer,
   });
 
   const logged: string[] = [];
@@ -183,9 +162,7 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
           "a save is counted once, a read none",
         );
 
-        const opened = yield* memberGitHubToken(owner).pipe(
-          Effect.provideService(HostedEnvironment, ENVIRONMENT),
-        );
+        const opened = yield* openMemberGitHubToken(ENVIRONMENT.providerKeyEncryptionKeys, owner);
 
         const rows = yield* db
           .select()
@@ -237,18 +214,14 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
 
         yield* opened.success.markInvalid;
 
-        const afterUse = yield* memberGitHubToken(owner).pipe(
-          Effect.provideService(HostedEnvironment, ENVIRONMENT),
-        );
+        const afterUse = yield* openMemberGitHubToken(ENVIRONMENT.providerKeyEncryptionKeys, owner);
 
         assert.deepEqual(afterUse, Result.fail(MEMBER_TOKEN_ABSENCE.INVALID));
         assert.equal(answerOf(yield* ask(owner)).token?.status, GITHUB_TOKEN_STATUS.INVALID);
 
         assert.deepEqual(answerOf(yield* ask(owner, "DELETE")), { token: null });
 
-        const removed = yield* memberGitHubToken(owner).pipe(
-          Effect.provideService(HostedEnvironment, ENVIRONMENT),
-        );
+        const removed = yield* openMemberGitHubToken(ENVIRONMENT.providerKeyEncryptionKeys, owner);
 
         assert.deepEqual(removed, Result.fail(MEMBER_TOKEN_ABSENCE.NONE));
       }),

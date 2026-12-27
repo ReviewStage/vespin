@@ -1,5 +1,5 @@
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { type AppStateSnapshot, RUN_PROFILE } from "./app-state.js";
 import { selectAgentDefault, selectModels } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
@@ -81,8 +81,4 @@ describe("applyFixtureStage", () => {
     expect(applyFixtureStage(state)).toBe(state);
     expect(stagedThreadDraft(state)).toBeUndefined();
   });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });

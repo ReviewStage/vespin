@@ -94,17 +94,13 @@ function syncedParts<Part extends string>(
   sync: { readonly past?: string; readonly next: string; readonly heldBack?: true },
   gone: ReadonlyMap<Part, readonly string[]>,
 ): Record<Part, SealedLiveQueryWire> {
-  // SAFETY: every part is kept, each with where it stands beside it.
-  return Object.fromEntries(
-    Object.entries<SealedLiveQueryWire>(queries).map(([part, sealed]) => {
-      if (sync.past === undefined) return [part, { ...sealed, sync }];
-      const { snapshot: _snapshot, ...delta } = sealed;
-      // SAFETY: the queries are keyed by the read's own parts.
-      const ofPart = gone.get(part as Part) ?? [];
+  return EffectRecord.map(queries, (sealed, part): SealedLiveQueryWire => {
+    if (sync.past === undefined) return { ...sealed, sync };
+    const { snapshot: _snapshot, ...delta } = sealed;
+    const ofPart = gone.get(part) ?? [];
 
-      return [part, { ...delta, sync, ...(ofPart.length !== 0 && { gone: ofPart }) }];
-    }),
-  ) as Record<Part, SealedLiveQueryWire>;
+    return { ...delta, sync, ...(ofPart.length !== 0 && { gone: ofPart }) };
+  });
 }
 
 function unmovedParts<Part extends string>(parts: readonly Part[]): Effect.Effect<ReadParts<Part>> {
@@ -397,14 +393,11 @@ const pagedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
   const held = Option.isNone(parents.next) ? { snapshot: atSnapshot(at) } : undefined;
 
-  // SAFETY: every part is kept, each with where it stands beside it.
-  const queries = Object.fromEntries(
-    Object.entries<SealedLiveQueryWire>(read.queries).map(([part, sealed]) => {
-      const { snapshot: _snapshot, ...rows } = sealed;
+  const queries = EffectRecord.map(read.queries, (sealed): SealedLiveQueryWire => {
+    const { snapshot: _snapshot, ...rows } = sealed;
 
-      return [part, { ...rows, sync, ...held }];
-    }),
-  ) as Record<PartOf<Read>, SealedLiveQueryWire>;
+    return { ...rows, sync, ...held };
+  });
 
   return { ...read, queries };
 });

@@ -1,6 +1,5 @@
 export {
   type WorkspaceSentry,
-  type WorkspaceSentryInstallation,
   workspaceSentryAnswerSchema,
   workspaceSentryDisconnectRequestSchema,
   workspaceSentryRequestSchema,

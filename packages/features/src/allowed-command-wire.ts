@@ -2,8 +2,6 @@ export {
   ALLOWED_COMMAND_QUERY,
   type AllowedCommand,
   type AllowedCommandsAnswer,
-  allowedCommandAddRequestSchema,
-  allowedCommandEditRequestSchema,
   allowedCommandsAnswerSchema,
 } from "@repo/wire/account";
 

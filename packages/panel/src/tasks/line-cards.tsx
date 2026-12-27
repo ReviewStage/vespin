@@ -4,7 +4,9 @@ import { commentPlace, LINK_DESTINATION, linkOf } from "@repo/features/link-gram
 import { SUGGESTION_LEAD } from "@repo/features/reply-button-wire";
 import {
   COMMENT_LINE_LEAD,
+  COMMENT_LINE_REPLY_LEAD,
   CONCLUSION_WORDS,
+  commentedMediaName,
   commentLineSubject,
   GITHUB_LINE_MARK,
   type GitHubLineFold,
@@ -12,21 +14,24 @@ import {
   githubCheckState,
   githubLineFold,
   type LineLead,
+  type MediaCommentReplyLine,
   SLACK_LINE_LEAD,
   SLACK_LINE_SUBJECT,
   THREAD_LINE_DID,
 } from "@repo/features/transcript-lines";
+import { heldValue } from "@repo/host/held-read";
 import {
+  AttachmentThumb,
   DISCLOSURE_FILL,
   type EventNote,
   EventNotes,
   OneLine,
-  PULL_REQUEST_GLYPH,
   SUBJECT_FIT,
   type SubjectFit,
   SubjectLine,
 } from "@repo/ui";
 import { CircleCheckIcon, CircleSlashIcon, GLYPH } from "@repo/ui/icons";
+import { PICTURE_STATE, usePicture } from "@repo/ui/picture-read";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type {
   CommentLineMetadata,
@@ -37,8 +42,14 @@ import type {
 } from "@repo/wire";
 import { type ReactNode, useContext, useMemo } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
+import { PULL_REQUEST_GLYPH } from "../entities/pull-request-glyph.js";
+import { pictureUnread } from "../failure-report.js";
+import { descriptionCommentsQuery, useLiveRead } from "../live-reads.js";
+import { isAudioDataUrl, isVideoDataUrl } from "../media-data-url.js";
+import { pictureQuery } from "../picture-query.js";
+import { useAgentPictureDoor } from "./agent-pictures.js";
 import { FileTypeIcon } from "./file-type-icon.js";
-import { ChipOrLink, linkChip, type MentionDoors } from "./mention-chip.js";
+import { ChipOrLink, glyphLinkChip, linkChip, type MentionDoors } from "./mention-chip.js";
 import { CheckList, CheckRow } from "./pull-request-check-rows.js";
 import { ReviewBadge } from "./pull-request-people.js";
 import { EntryPictures, usePictureDrawer } from "./pull-request-pictures.js";
@@ -167,27 +178,70 @@ export function CommentLineHead({
   fit,
   lead = COMMENT_LINE_LEAD,
   agentId,
+  subject = commentLineSubject(line),
+  glyph,
 }: {
   line: CommentLineMetadata;
   received: boolean;
   fit?: SubjectFit | undefined;
   lead?: LineLead | undefined;
   agentId?: string | undefined;
+  subject?: string | undefined;
+  glyph?: ReactNode;
 }): React.JSX.Element {
   const doors = useMentionDoors();
   const href = commentLink(line, agentId, doors);
 
   const chip =
     href === undefined ? (
-      <ReplayPrivate>{commentLineSubject(line)}</ReplayPrivate>
+      <ReplayPrivate>{subject}</ReplayPrivate>
     ) : (
-      linkChip(href, commentLineSubject(line), doors)
+      glyphLinkChip(href, subject, glyph, doors)
     );
 
   return (
     <SubjectLine lead={leadOf(lead, received)} fit={fit} data-comment-line="">
       {chip}
     </SubjectLine>
+  );
+}
+
+export function MediaCommentReplyHead({
+  line,
+  agentId,
+}: {
+  line: MediaCommentReplyLine["line"];
+  agentId: string;
+}): React.JSX.Element {
+  const mediaId = line.media_id;
+  const { held } = useLiveRead(descriptionCommentsQuery({ mediaId }));
+  const thread = heldValue(held)?.find((each) => each.id === line.thread_id);
+  const pictured = thread !== undefined && thread.media?.timestampMs === undefined;
+  const door = useAgentPictureDoor(line.agent_id ?? agentId);
+
+  const picture = usePicture(
+    pictureQuery(door.owner, mediaId, pictured ? door.read : undefined),
+    pictureUnread,
+  );
+
+  const drawn =
+    pictured &&
+    picture.kind === PICTURE_STATE.READY &&
+    !isVideoDataUrl(picture.url) &&
+    !isAudioDataUrl(picture.url);
+
+  return (
+    <CommentLineHead
+      line={line}
+      received={false}
+      fit={SUBJECT_FIT.OWN}
+      lead={COMMENT_LINE_REPLY_LEAD}
+      agentId={agentId}
+      subject={thread === undefined ? undefined : commentedMediaName(thread)}
+      glyph={
+        drawn ? <AttachmentThumb image={picture.url} region={thread.media?.region} /> : undefined
+      }
+    />
   );
 }
 

@@ -20,7 +20,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { PlatformError } from "effect/PlatformError";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
-import { agentOnBox } from "./local-agent-box.js";
+import { agentOnBox, parentOf } from "./local-agent-box.js";
 
 const decodeReadArgs = Schema.decodeUnknownOption(deviceAgentReadArgsSchema);
 const decodeDiffArgs = Schema.decodeUnknownOption(deviceAgentDiffArgsSchema);
@@ -75,10 +75,6 @@ const sharedFilesHeld = (
 export const sharedFilesOwned = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, false);
 
 const sharedFilesPrivate = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, true);
-
-function parentOf(path: string): string {
-  return path.slice(0, Math.max(path.lastIndexOf("/"), 1));
-}
 
 const isLink = (path: string): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {

@@ -20,7 +20,7 @@ import {
 } from "./device-agent-wire.js";
 import { devicePlatformOf } from "./device-platform.js";
 import { FAILURE_REASON, type Failure } from "./failure-remedy.js";
-import { planPayerOf } from "./harness-spec.js";
+import { planPayerOf, providerOfRuntime } from "./harness-spec.js";
 import { MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { REPOSITORY_UNREACHED, type RepositoryUnreached } from "./repository-reach-wire.js";
@@ -571,24 +571,21 @@ function unreachedFailure(
       };
     case REPOSITORY_UNREACHED.OTHER_OWNER:
       return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        reason: FAILURE_REASON.OTHER,
         text:
           unreached.connectedTo === undefined
             ? `${repository} isn't under the GitHub account this workspace is connected to.`
             : `${repository} isn't under ${unreached.connectedTo}, the GitHub account this workspace is connected to.`,
-        taskId: taskId,
       };
     case REPOSITORY_UNREACHED.GONE:
       return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        reason: FAILURE_REASON.OTHER,
         text: `${repository} was renamed, transferred, or deleted on GitHub.`,
-        taskId: taskId,
       };
     case REPOSITORY_UNREACHED.UNCHECKED:
       return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        reason: FAILURE_REASON.OTHER,
         text: `${repository} is unchecked in this workspace's GitHub repositories, so ${PRODUCT_NAME} cannot reach it.`,
-        taskId: taskId,
       };
     case REPOSITORY_UNREACHED.OTHER_WORKSPACE:
       return {
@@ -684,10 +681,11 @@ export function messageRefusalWords(
 ): string {
   const payer = planPayerOf(agent?.runtime);
   const starter = teammateStarter(agent?.startedBy, readerId);
+  const named = { ...refused, provider: refused.provider ?? providerOfRuntime(agent?.runtime) };
 
-  const note = messageRefusalNote(refused, agent?.taskId ?? null, payer, starter);
+  const note = messageRefusalNote(named, agent?.taskId ?? null, payer, starter);
 
-  return wordsAlone(refused, note, ACTION.MESSAGE);
+  return wordsAlone(named, note, ACTION.MESSAGE);
 }
 
 function messageNoteWords(failure: AgentCallFailure): string {

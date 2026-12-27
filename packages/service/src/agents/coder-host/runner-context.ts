@@ -6,8 +6,9 @@ import type {
 } from "@repo/agent-runner/protocol";
 import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { type Context, Effect, Option } from "effect";
+import { Context, Effect, Option } from "effect";
 import type { HostedEnvironment } from "../../environment.js";
+import { AfterResponse } from "../../http/after-response.js";
 import {
   type AgentMachine,
   type AgentMachineService,
@@ -82,6 +83,16 @@ export interface RunnerContext {
   readonly userId: string;
   readonly services: Context.Context<RunnerServices>;
 }
+
+export const withCallerServices =
+  (ctx: RunnerContext) =>
+  <A, E, R>(work: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(Effect.serviceOption(AfterResponse), (after) =>
+      Effect.provideContext(
+        work,
+        Option.isSome(after) ? Context.add(ctx.services, AfterResponse, after.value) : ctx.services,
+      ),
+    );
 
 export const agentOf = (ctx: RunnerContext, conversationId: string) =>
   Effect.flatMap(readAgentOfConversation(ctx.userId, conversationId), (agent) =>

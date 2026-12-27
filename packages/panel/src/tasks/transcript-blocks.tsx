@@ -25,13 +25,12 @@ import {
   LINK_DESTINATION,
   linkOf,
 } from "@repo/features/link-grammar";
-import { machineName } from "@repo/features/machine-name";
 import {
   chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
 } from "@repo/features/manager-chat-view";
-import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
+import { mayNameChip } from "@repo/features/mention-link";
 import { MESSAGE_PREVIEW_BOUNDS, type MessagePreview } from "@repo/features/message-preview-wire";
 import {
   type MessageReactionShown,
@@ -43,7 +42,6 @@ import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
 import { blockSays, TOOL_BLOCK, type ToolBlock } from "@repo/features/tool-call-block";
 import {
-  type CallMachine,
   callDescription,
   type MachineNotRun,
   machineNotRunLabel,
@@ -113,20 +111,6 @@ import {
   useDisclosureState,
 } from "@repo/ui";
 import {
-  ACTOR_KIND,
-  ACTOR_STATE,
-  type Actor,
-  actorName,
-  slackPersonActor,
-} from "@repo/ui/actor-model";
-import {
-  githubRedress,
-  INLINE_PICTURE,
-  inlinePictures,
-  pictureFor,
-  wholeRendering,
-} from "@repo/ui/github-html";
-import {
   AlarmClockCheckIcon,
   AlarmClockOffIcon,
   AppWindowMacIcon,
@@ -171,7 +155,6 @@ import {
   UnlinkIcon,
   WrenchIcon,
 } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import {
   MARKDOWN_STEP,
   type MarkdownComponents,
@@ -197,6 +180,13 @@ import {
   useMemo,
   useState,
 } from "react";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  actorName,
+  slackPersonActor,
+} from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
@@ -222,7 +212,14 @@ import {
 import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
-import { useThisMac } from "../machine-name.js";
+import {
+  githubRedress,
+  INLINE_PICTURE,
+  inlinePictures,
+  pictureFor,
+  wholeRendering,
+} from "../github-html.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";
@@ -244,6 +241,7 @@ import { usePersonDoor, usePreviewPerson } from "./message-author.js";
 import { MessageLinkCard, type QuoteAuthor } from "./message-link-card.js";
 import { isMessageLink } from "./message-preview-read.js";
 import { ModelLabel } from "./model-label.js";
+import { OnMachine } from "./on-machine.js";
 import { ServerCard } from "./server-card.js";
 import { useNamedEmoji } from "./slack-emoji-read.js";
 import { SubagentMark } from "./tab-look.js";
@@ -1434,16 +1432,6 @@ function notRunNamesMachine(notRun: MachineNotRun | undefined): boolean {
     notRun?.outcome === NOT_RUN_OUTCOME.UNREACHED ||
     notRun?.outcome === NOT_RUN_OUTCOME.MISSING_PERMISSIONS
   );
-}
-
-export function OnMachine({ machine }: { machine: Pick<CallMachine, "id" | "name"> }): ReactNode {
-  const thisMac = useThisMac();
-  const doors = useMentionDoors();
-  const words = machineName({ deviceId: machine.id, name: machine.name }, [], thisMac);
-
-  const link = encodeMention({ kind: MENTION_KIND.MACHINE, machineId: machine.id }, doors.place);
-
-  return linkChip(link, words, doors);
 }
 
 export function CallPlaceProvider({

@@ -1,6 +1,6 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { PRIMARY_REPOSITORY } from "@repo/database/models/primary-repository";
+import { AGENT_HOME_REPOSITORY } from "@repo/database/models/home-repository";
 import { NEWEST_CLAIM } from "@repo/database/models/pull-request-chapters-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { pullRequestChapters } from "@repo/database/schemas/pull-request-chapters";
@@ -58,7 +58,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
               agentTable,
               and(
                 eq(agentTable.organizationId, pullRequestChapters.organizationId),
-                eq(PRIMARY_REPOSITORY, pullRequestChapters.repository),
+                eq(AGENT_HOME_REPOSITORY, pullRequestChapters.repository),
               ),
             )
             .where(
@@ -74,7 +74,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
     ),
   }),
   serve: Effect.fnUntraced(function* ({ userId, id, number }) {
-    const read = yield* pullRequestNumberOf([number]);
+    const read = yield* pullRequestNumberOf(number);
 
     if (read === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const { agent } = yield* reachedAgentById(yield* memberDb(userId), id);
@@ -117,7 +117,7 @@ export const repositoryPullRequestChaptersRead = bindLiveRead(
       ),
     }),
     serve: Effect.fnUntraced(function* ({ userId, workspaceId, repository, number }) {
-      const read = yield* pullRequestNumberOf([number]);
+      const read = yield* pullRequestNumberOf(number);
 
       if (read === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 

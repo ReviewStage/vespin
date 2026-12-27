@@ -4,12 +4,11 @@ import {
   type CheckoutIdentity,
   checkoutIdentityEnv,
 } from "@repo/features/checkout-identity";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { type CommandRun, scrubbedOutput } from "@repo/sandbox";
-import { Data, Duration, Effect, Option, type Redacted, Tracer } from "effect";
-import type { GitHubTokenAccess } from "../github/github-app.js";
-import { cloneCommandEnv, type RepositoryCredential } from "./github-credential.js";
+import { Data, Duration, Effect, Option, Tracer } from "effect";
+import type { SecretEnv } from "./credential-folder.js";
+import { cloneCommandEnv, type SandboxCredential } from "./github-credential.js";
 import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
@@ -221,6 +220,7 @@ export interface SandboxRunOptions {
   readonly command: string;
   readonly workingDirectory?: string;
   readonly env?: Record<string, string>;
+  readonly secrets?: SecretEnv;
   readonly within?: Duration.Duration;
 }
 
@@ -239,10 +239,6 @@ export interface CheckoutRepository {
   readonly defaultBranch: string;
   readonly folder: string;
   readonly recordedAs?: string;
-}
-
-interface CloneAccess {
-  readonly access?: GitHubTokenAccess;
 }
 
 function cloneUrl(repository: string): string {
@@ -286,14 +282,14 @@ export function runInSandbox(
 
 const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential")(function* (
   sandbox: RepositorySandbox,
-  credential: RepositoryCredential,
+  credentials: readonly SandboxCredential[],
   options: SandboxRunOptions,
 ): Effect.fn.Return<void, RepositoryRefusal> {
   const ran = yield* runInSandbox(
     sandbox,
     {
       ...options,
-      env: { ...options.env, ...cloneCommandEnv([credential]) },
+      secrets: cloneCommandEnv(credentials),
       within: REPOSITORY_SHELL_BOUNDS.CHECKOUT_TIMEOUT,
     },
     REPOSITORY_REFUSAL.CHECKOUT_FAILED,
@@ -310,24 +306,19 @@ const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential
 export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(function* (
   sandbox: RepositorySandbox,
   confirmed: CheckoutRepository,
-  token: Redacted.Redacted,
-  { access = { kind: GITHUB_ACCESS.APP } }: CloneAccess = {},
+  credentials: readonly SandboxCredential[],
 ): Effect.fn.Return<void, RepositoryRefusal> {
-  yield* underCloneCredential(
-    sandbox,
-    { fullName: confirmed.fullName, token, access },
-    {
-      command: CHECKOUT_SCRIPT,
-      workingDirectory: SANDBOX_PATH.WORKSPACE,
-      env: {
-        ...COMMAND_ENVIRONMENT,
-        [SANDBOX_VARIABLE.REPOSITORY]: confirmed.recordedAs ?? confirmed.fullName,
-        [SANDBOX_VARIABLE.BRANCH]: confirmed.defaultBranch,
-        [SANDBOX_VARIABLE.URL]: cloneUrl(confirmed.fullName),
-        [SANDBOX_VARIABLE.FOLDER]: inWorkspace(confirmed.folder),
-      },
+  yield* underCloneCredential(sandbox, credentials, {
+    command: CHECKOUT_SCRIPT,
+    workingDirectory: SANDBOX_PATH.WORKSPACE,
+    env: {
+      ...COMMAND_ENVIRONMENT,
+      [SANDBOX_VARIABLE.REPOSITORY]: confirmed.recordedAs ?? confirmed.fullName,
+      [SANDBOX_VARIABLE.BRANCH]: confirmed.defaultBranch,
+      [SANDBOX_VARIABLE.URL]: cloneUrl(confirmed.fullName),
+      [SANDBOX_VARIABLE.FOLDER]: inWorkspace(confirmed.folder),
     },
-  );
+  });
 });
 
 export const setCheckoutIdentity = /* @__PURE__ */ Effect.fn("web/setCheckoutIdentity")(function* (

@@ -47,6 +47,8 @@ env:
     id: "picture-viewer-share"
 - assertVisible:
     id: "picture-viewer-more"
+- assertVisible:
+    id: "picture-viewer-caption"
 - takeScreenshot: video-full-screen
 - tapOn:
     point: "50%, 25%"

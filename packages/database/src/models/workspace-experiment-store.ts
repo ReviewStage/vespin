@@ -12,7 +12,6 @@ import { and, eq, ne, notInArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
-import { findRows } from "../core/rows.js";
 import type { ManagedWorkspaceDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { organization } from "../schemas/auth.js";
@@ -66,29 +65,19 @@ export interface WorkspaceExperimentChange {
 
 const WorkspaceExperimentSchema = Schema.Literals(WORKSPACE_EXPERIMENT_LIST);
 
-const findStandings = findRows({
-  Request: Schema.String,
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({
-          experiment: workspaceExperiment.experiment,
-          on: workspaceExperiment.on,
-          changedBy: workspaceExperiment.changedBy,
-          changedAt: workspaceExperiment.changedAt,
-        })
-        .from(workspaceExperiment)
-        .where(eq(workspaceExperiment.organizationId, organizationId)),
-    ),
-});
-
-const findOn = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, experiment: WorkspaceExperimentSchema }),
-  Result: Schema.Struct({ on: Schema.Boolean }),
+const findOn = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    experiment: Schema.Literals([
+      ...WORKSPACE_EXPERIMENT_LIST,
+      ...Object.values(GRADUATED_WORKSPACE_EXPERIMENT),
+    ]),
+  }),
+  Result: Schema.Struct({ on: Schema.Boolean, changedAt: Schema.Date }),
   execute: ({ organizationId, experiment }) =>
     Database.use((db) =>
       db
-        .select({ on: workspaceExperiment.on })
+        .select({ on: workspaceExperiment.on, changedAt: workspaceExperiment.changedAt })
         .from(workspaceExperiment)
         .where(
           and(
@@ -133,10 +122,8 @@ export function graduatedOnSince(
   organizationId: string,
   experiment: GraduatedWorkspaceExperiment,
 ): Effect.Effect<Option.Option<Date>, StoreFailure, DatabaseServices> {
-  return Effect.map(findStandings(organizationId), (rows) =>
-    Option.fromUndefinedOr(rows.find((row) => row.experiment === experiment && row.on)).pipe(
-      Option.map((row) => row.changedAt),
-    ),
+  return Effect.map(findOn({ organizationId, experiment }), (row) =>
+    Option.isSome(row) && row.value.on ? Option.some(row.value.changedAt) : Option.none(),
   );
 }
 
@@ -144,7 +131,10 @@ export function workspaceExperimentOn(
   organizationId: string,
   experiment: WorkspaceExperiment,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.map(findOn({ organizationId, experiment }), (rows) => rows[0]?.on === true);
+  return Effect.map(
+    findOn({ organizationId, experiment }),
+    Option.exists((row) => row.on),
+  );
 }
 
 export function setWorkspaceExperiment(

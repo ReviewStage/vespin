@@ -1,40 +1,34 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { AGENT_PAYER, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
-import type { ModelProvider } from "@repo/features/models-wire";
-import type { SubscriptionKeySummary } from "@repo/features/provider-key-wire";
-import {
-  GLYPH_INK,
-  GlyphSlot,
-  HarnessMark,
-  type MenuLastLine,
-  OutsideLink,
-  USAGE_METERS_WIDTH,
-  UsageMeters,
-} from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
-import { ICON_SIZE, KeyRoundIcon, LaptopIcon } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
-import { usePreferencesWorkspace } from "../account-choices.js";
-import { ActorLine, ActorRef } from "../actor-ref.js";
-import { providerKeysQuery } from "../live-reads.js";
-import { planUsageMeters } from "../plan-usage.js";
-import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import {
   agentPayerParts,
   PAYER_MARK,
   type PayerMark,
   type PayerParts,
   payerPlanOf,
-  planNameOf,
-} from "./agent-model.js";
+  payerWords,
+  planWordsOf,
+} from "@repo/features/agent-payer-model";
+import { AGENT_PAYER, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
+import type { ModelProvider } from "@repo/features/models-wire";
+import { planUsageMeters } from "@repo/features/plan-usage-model";
+import type { SubscriptionKeySummary } from "@repo/features/provider-key-wire";
+import { GLYPH_INK, GlyphSlot, type MenuLastLine, OutsideLink, useMinute } from "@repo/ui";
+import { ICON_SIZE, KeyRoundIcon, LaptopIcon } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
+import type { Actor } from "../actor-model.js";
+import { ActorLine, ActorRef } from "../actor-ref.js";
+import { HarnessMark } from "../harness-mark.js";
+import { providerKeysQuery } from "../live-reads.js";
+import { USAGE_METERS_WIDTH, UsageMeters } from "../usage-meters.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
 const MANAGE_USAGE = "Manage usage";
-
-const YOUR = "Your";
 
 function ManageUsageLink(): React.JSX.Element {
   const openLink = useOpenLink();
@@ -68,9 +62,7 @@ function PayerWords({
   parts: PayerParts;
   owner: Actor | undefined;
 }): React.JSX.Element {
-  if (!parts.owned) return <>{parts.words}</>;
-
-  if (owner === undefined) return <>{`${YOUR} ${parts.words}`}</>;
+  if (!parts.owned || owner === undefined) return <>{payerWords(parts)}</>;
 
   return (
     <ActorLine>
@@ -82,16 +74,32 @@ function PayerWords({
   );
 }
 
+export interface PayerPlan {
+  readonly plan: SubscriptionKeySummary;
+  readonly words: string;
+}
+
 export function usePayerPlan(
   payer: AgentPayer | undefined,
   subscriptionId: string | undefined,
   next: boolean,
   owner: Actor | undefined,
-): SubscriptionKeySummary | undefined {
+): PayerPlan | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace())).data;
 
-  return payerPlanOf(payer, keys?.subscriptions, subscriptionId, next, owner !== undefined);
+  const subscriptions = keys?.subscriptions ?? [];
+  const plan = payerPlanOf(payer, subscriptions, subscriptionId, next, owner !== undefined);
+
+  return plan === undefined ? undefined : { plan, words: planWordsOf(plan, subscriptions) };
+}
+
+export function usePlanUsageReread(shownAt: number | boolean): void {
+  const { retry } = useProviderKeys(usePreferencesWorkspace());
+
+  useEffect(() => {
+    if (shownAt !== false) void retry();
+  }, [shownAt, retry]);
 }
 
 export function payerLastLine(
@@ -99,12 +107,12 @@ export function payerLastLine(
   provider: ModelProvider | undefined,
   usage: AgentUsage | undefined,
   owner: Actor | undefined,
-  plan?: SubscriptionKeySummary | undefined,
+  paidFrom?: PayerPlan | undefined,
 ): MenuLastLine | undefined {
-  const parts = agentPayerParts(payer, provider, usage?.costUsd, planNameOf(plan));
+  const parts = agentPayerParts(payer, provider, usage?.costUsd, paidFrom?.words);
 
   if (parts === undefined) return undefined;
-  const meters = plan === undefined ? undefined : planUsageMeters(plan, Date.now());
+  const meters = paidFrom === undefined ? undefined : planUsageMeters(paidFrom.plan, Date.now());
 
   const line = {
     glyph: <PayerGlyph mark={parts.mark} provider={provider} />,
@@ -137,37 +145,37 @@ export function payerLastLine(
   };
 }
 
-export function PayerValue({
-  payer,
+export function PayerLimits({
+  parts,
   provider,
-  usage,
   owner,
-  planName,
+  plan,
 }: {
-  payer: AgentPayer;
+  parts: PayerParts;
   provider: ModelProvider | undefined;
-  usage: AgentUsage | undefined;
   owner: Actor | undefined;
-  planName?: string | undefined;
-}): React.JSX.Element | null {
-  const parts = agentPayerParts(payer, provider, usage?.costUsd, planName);
-
-  if (parts === undefined) return null;
-  const words = <PayerWords parts={parts} owner={owner} />;
+  plan: SubscriptionKeySummary | undefined;
+}): React.JSX.Element {
+  const now = useMinute();
+  const meters = plan === undefined ? undefined : planUsageMeters(plan, now);
 
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-control-gap">
-      <span className="inline-flex min-w-0 flex-1 items-center gap-icon-gap">
+    <div className="agent-usage-plan flex min-w-0 flex-col gap-control-gap">
+      <p className="m-0 flex min-w-0 items-center gap-icon-gap font-ui-semibold">
         <GlyphSlot ink={GLYPH_INK.INHERIT} size={ICON_SIZE.SMALL}>
           <PayerGlyph mark={parts.mark} provider={provider} />
         </GlyphSlot>
-        <span className="min-w-0">
-          {parts.masked ? <ReplayPrivate>{words}</ReplayPrivate> : words}
+        <span className="min-w-0 wrap-anywhere">
+          <ReplayPrivate>
+            <PayerWords parts={parts} owner={owner} />
+          </ReplayPrivate>
         </span>
-      </span>
-      {parts.cost === undefined ? null : (
-        <span className="flex-none tabular-nums">{parts.cost}</span>
+      </p>
+      {meters === undefined ? null : (
+        <ReplayPrivate>
+          <UsageMeters rows={meters.rows} heard={meters.heard} width={USAGE_METERS_WIDTH.FILL} />
+        </ReplayPrivate>
       )}
-    </span>
+    </div>
   );
 }

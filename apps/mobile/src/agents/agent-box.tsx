@@ -11,7 +11,6 @@ import {
   type BarMenuGroup,
   CHOICE_MARK,
   GLYPH,
-  MENU_CHIP_LOOK,
   MenuChip,
   ModelChoicePopover,
   ModelChoiceSheet,
@@ -39,31 +38,6 @@ const PLACE_WORDS = {
 } as const;
 
 const NO_SUBMENUS: readonly BarMenu[] = [];
-
-function AgentModelChip({
-  pick,
-  onOpen,
-}: {
-  readonly pick: AgentModelPick;
-  readonly onOpen: (() => void) | undefined;
-}) {
-  if (pick.model === undefined || onOpen === undefined) return null;
-
-  const model =
-    pick.models.find((option) => option.id === pick.model)?.label ?? modelLabel(pick.model);
-
-  const harness = providerOf(pick.model);
-
-  return (
-    <MenuChip
-      look={MENU_CHIP_LOOK.COMPOSER}
-      label={model}
-      {...(harness === undefined ? {} : { harness })}
-      onOpen={onOpen}
-      testId={MODEL_CHIP_ID}
-    />
-  );
-}
 
 function machineMenu(
   agent: Pick<FollowedAgent, "machine" | "mac">,
@@ -185,32 +159,39 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const openModels = agent === undefined ? undefined : () => setShown(true);
   const pops = regular && openModels !== undefined && pick.model !== undefined;
-  const chipped = pick.model !== undefined && openModels !== undefined;
-  const chip = <AgentModelChip pick={pick} onOpen={openModels} />;
-  const choices = agentModelChoices(pick, mode);
 
   const chosenModel =
     pick.model === undefined
       ? undefined
       : (pick.models.find((option) => option.id === pick.model)?.label ?? modelLabel(pick.model));
 
+  const harness = pick.model === undefined ? undefined : providerOf(pick.model);
+
+  const chip =
+    chosenModel === undefined || openModels === undefined ? undefined : (
+      <MenuChip label={chosenModel} harness={harness} onOpen={openModels} testId={MODEL_CHIP_ID} />
+    );
+
+  const choices = agentModelChoices(pick, mode);
+
   return {
-    trailing: !chipped ? undefined : pops ? (
-      <ModelChoicePopover
-        chip={chip}
-        presented={shown}
-        onDismiss={() => setShown(false)}
-        {...choices}
-      />
-    ) : (
-      chip
-    ),
+    trailing:
+      pops && chip !== undefined ? (
+        <ModelChoicePopover
+          chip={chip}
+          presented={shown}
+          onDismiss={() => setShown(false)}
+          {...choices}
+        />
+      ) : (
+        chip
+      ),
     sheet: pops ? null : (
       <ModelChoiceSheet presented={shown} onDismiss={() => setShown(false)} {...choices} />
     ),
     openModels,
     modelLabel: chosenModel,
-    modelHarness: pick.model === undefined ? undefined : providerOf(pick.model),
+    modelHarness: harness,
     submenus:
       agent === undefined
         ? NO_SUBMENUS

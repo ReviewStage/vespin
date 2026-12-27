@@ -6,9 +6,6 @@ import {
   Banner,
   BUTTON_VARIANT,
   Button,
-  ConnectionLostNotice,
-  DemoBanner,
-  DemoInviteDialog,
   GAP,
   NoticeCard,
   PauseIcon,
@@ -16,12 +13,8 @@ import {
   STATUS_TONE,
   Stack,
   Text,
-  UsageLimitNotice,
   ViewingAsBanner,
-  WorkerUsageLimit,
 } from "@repo/ui";
-import { CONNECTION_LOST_PROVIDER, USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
-import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -112,41 +105,6 @@ function Banners(): React.JSX.Element {
           </Banner>
         </div>
       </CatalogSection>
-      <CatalogSection id="banner-usage-limit" title="Usage limit">
-        <Stack gap={GAP.FIELD}>
-          <UsageLimitNotice notice={{ agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null }} />
-          <UsageLimitNotice
-            notice={{
-              agent: USAGE_LIMIT_AGENT.CLAUDE,
-              resetsAt: null,
-              moved: { from: "Work plan", to: "Personal plan" },
-            }}
-          />
-          <UsageLimitNotice
-            notice={{
-              agent: USAGE_LIMIT_AGENT.CODEX,
-              resetsAt: null,
-              moved: { from: "dean@acme.dev", to: "API key · sk-…a91F" },
-            }}
-          />
-        </Stack>
-      </CatalogSection>
-      <CatalogSection id="banner-worker-usage-limit" title="A worker's usage limit">
-        <WorkerUsageLimit notice={{ agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null }} />
-      </CatalogSection>
-      <CatalogSection id="banner-connection-lost" title="Connection lost">
-        <Stack gap={GAP.FIELD}>
-          <ConnectionLostNotice
-            notice={{ provider: CONNECTION_LOST_PROVIDER.ANTHROPIC, restoredAt: null }}
-          />
-          <ConnectionLostNotice
-            notice={{
-              provider: CONNECTION_LOST_PROVIDER.OPENAI,
-              restoredAt: Date.UTC(2026, 10, 9, 23, 40),
-            }}
-          />
-        </Stack>
-      </CatalogSection>
       <CatalogSection id="banner-viewing-as" title="Viewing as a member">
         <Stack gap={GAP.FIELD}>
           <ViewingAsBanner
@@ -164,21 +122,6 @@ function Banners(): React.JSX.Element {
           />
         </Stack>
       </CatalogSection>
-      <CatalogSection id="banner-demo" title="Demo workspace">
-        <DemoBanner webHref="/app" />
-        <DemoInviteExample />
-      </CatalogSection>
-    </>
-  );
-}
-
-function DemoInviteExample(): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <>
-      <Button onClick={() => setOpen(true)}>Show the demo invite</Button>
-      <DemoInviteDialog open={open} webHref="/app" onDismiss={() => setOpen(false)} />
     </>
   );
 }

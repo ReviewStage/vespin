@@ -30,7 +30,7 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { VOICE_SPEAKER } from "@repo/features/agent-wire";
-import { INBOX_APPROVAL_OPTION, INBOX_ASK, INBOX_ASK_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_ASK_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
@@ -50,7 +50,7 @@ const READ_AT = new Date("2026-12-09T12:05:00Z");
 
 const ASK = {
   type: INBOX_ASK.DECIDE,
-  options: [{ label: INBOX_APPROVAL_OPTION.APPROVE }, { label: INBOX_APPROVAL_OPTION.DECLINE }],
+  options: [{ label: "Approve" }, { label: "Decline" }],
   status: INBOX_ASK_STATUS.OPEN,
 } as const;
 
@@ -307,6 +307,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* recordSlackAgentThread({
@@ -370,6 +371,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       yield* recordSlackAgentThread({
@@ -432,12 +434,13 @@ it.layer(getTestDB())("chat_edit", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
         const sent = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey },
-          unparsedWire({ text: "On it", channel: SLACK_THREAD.channelId }),
+          unparsedWire({ text: "On it", channel: SLACK_THREAD.channelId, thread: "new" }),
           () => Promise.reject(new Error("the sandbox was opened")),
         ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
 

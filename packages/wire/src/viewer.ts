@@ -26,7 +26,3 @@ export const Viewer = Schema.TaggedUnion({
 });
 
 export type Viewer = typeof Viewer.Type;
-
-export function viewerUserId(viewer: Viewer): string | undefined {
-  return "userId" in viewer ? viewer.userId : undefined;
-}

@@ -1,4 +1,9 @@
 import {
+  FORMER_PEOPLE_KEY,
+  PEOPLE_FILTER_WORDS,
+  peopleCounted,
+} from "@repo/features/people-filter-model";
+import {
   BUTTON_VARIANT,
   Button,
   CHIP_LOOK,
@@ -11,19 +16,14 @@ import {
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, actorName } from "@repo/ui/actor-model";
 import { GLYPH, ListFilterIcon } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { ACTOR_KIND, type Actor, actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
-import { PEOPLE_FILTER_WORDS } from "../member-rows.js";
 
-const FILTER = "Filter";
-
-export const FORMER_PEOPLE_KEY = "former";
-
-const FORMER_WORDS = "Former members";
+const { FILTER } = PEOPLE_FILTER_WORDS;
 
 export interface FilterPerson {
   readonly key: string;
@@ -39,29 +39,26 @@ export interface FiledUnder {
 }
 
 export function filterPeople(filed: readonly FiledUnder[]): readonly FilterPerson[] {
-  const byKey = new Map<string, FilterPerson>();
-
-  for (const { key, actor } of filed) {
-    const known = byKey.get(key);
-
-    if (known !== undefined) {
-      byKey.set(key, { ...known, count: known.count + 1 });
-      continue;
-    }
-
+  const people = filed.map(({ key, actor }) => {
     const former = key === FORMER_PEOPLE_KEY;
     const you = actor.kind === ACTOR_KIND.PERSON && actor.you;
-    const label = former ? FORMER_WORDS : you ? PEOPLE_FILTER_WORDS.ME : actorName(actor);
-    const face = former ? <GLYPH.PEOPLE /> : <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />;
-    byKey.set(key, { key, label, face, count: 1, named: !former && !you });
-  }
 
-  const rank = (person: FilterPerson) =>
-    person.label === PEOPLE_FILTER_WORDS.ME ? 0 : person.key === FORMER_PEOPLE_KEY ? 2 : 1;
+    const label = former
+      ? PEOPLE_FILTER_WORDS.FORMER
+      : you
+        ? PEOPLE_FILTER_WORDS.ME
+        : actorName(actor);
 
-  return [...byKey.values()].sort(
-    (one, other) => rank(one) - rank(other) || one.label.localeCompare(other.label),
-  );
+    return { key, label, actor, former, named: !former && !you };
+  });
+
+  return peopleCounted(people).map(({ key, label, actor, former, named, count }) => ({
+    key,
+    label,
+    face: former ? <GLYPH.PEOPLE /> : <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />,
+    count,
+    named,
+  }));
 }
 
 export function toggled(set: ReadonlySet<string>, key: string): ReadonlySet<string> {

@@ -13,7 +13,6 @@ import { buildCommit } from "@repo/host/build-commit";
 import type { HostReporter } from "@repo/host/effect";
 import { type SentryEnvironment, sentryEnvironment } from "@repo/host/sentry-environment";
 import type { MenuBarChange } from "./app-menu";
-import { rolloutsAtLaunch } from "./rollouts";
 import type { DesktopConfig } from "./services/desktop-config";
 
 export interface BootstrapApp {
@@ -113,13 +112,6 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
     platform: process.platform,
     resourceDirectory: dependencies.resourceDirectory,
     hostedServiceBaseUrl: accountBaseUrl.replace(/\/api\/auth\/?$/, ""),
-    rollouts: rolloutsAtLaunch({
-      stateRoot,
-      runMode,
-      packaged: app.isPackaged,
-      environment,
-      report: dependencies.report,
-    }),
     launch: {
       captureOutput,
       profile,

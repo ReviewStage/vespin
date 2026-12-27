@@ -26,10 +26,7 @@ import {
 import { CalendarIcon } from "@repo/ui/icons";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-const PHONE_ICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="a" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#1d6fe0"/></linearGradient></defs><rect x="4" y="4" width="56" height="56" rx="13" fill="url(#a)"/><rect x="22" y="12" width="20" height="40" rx="5" fill="#0b0d12"/><rect x="24" y="15" width="16" height="34" rx="3" fill="#e8f2ff"/></svg>',
-)}`;
+import { PHONE_ICON } from "./fixture-pictures";
 
 const TASK_CARD = (
   <HoverCard>

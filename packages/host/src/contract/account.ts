@@ -27,13 +27,6 @@ export const ACCOUNT_ACTS = declaredActs({
     panelOnly: false,
     door: ACT.REMOTE_WORK,
   }),
-  ACCOUNT_SIGN_IN_AGAIN: hostAct({
-    input: providerParamsSchema,
-    output: EffectSchema.Boolean,
-    refusal: "Sign-in didn't finish.",
-    panelOnly: false,
-    door: ACT.REMOTE_WORK,
-  }),
   ACCOUNT_CANCEL_SIGN_IN: hostAct({
     input: EffectSchema.Undefined,
     output: EffectSchema.Void,

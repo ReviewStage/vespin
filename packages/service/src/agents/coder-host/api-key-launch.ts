@@ -7,6 +7,7 @@ import { AGENT_PAYER } from "@repo/features/agent-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { Effect, type Redacted } from "effect";
 import {
+  agentApiKeyOf,
   apiKeyLookupOf,
   GATEWAY_UNREACHED,
   keyEnvironmentOn,
@@ -16,10 +17,10 @@ import { HostedEnvironment } from "../../environment.js";
 import { LaunchRefused, type RunnerCredential } from "../machine/agent-machine.js";
 import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import { KEY_REFUSAL } from "../sessions/agent-sessions.js";
-import { launchPayerOf, type TurnPayer } from "./agent-runtime-choice.js";
+import { keyReachOf, launchPayerOf, type TurnPayer } from "./agent-runtime-choice.js";
 import type { PaidLaunch } from "./runner-sessions.js";
 
-export const usableApiKey = <Key>(
+const usableApiKey = <Key>(
   key: Key | ProviderKeyUnreadable | typeof GATEWAY_UNREACHED | undefined,
 ): Effect.Effect<Key, LaunchRefused> => {
   if (key === undefined) {
@@ -45,6 +46,28 @@ export const usableApiKey = <Key>(
 
   return Effect.succeed(key);
 };
+
+export const usableAgentKey = (
+  userId: string,
+  agent: Pick<Agent, "deviceId" | "organizationId" | "kind" | "credentialSource"> & SandboxedAgent,
+  provider: Parameters<typeof agentApiKeyOf>[2],
+  keyId: string | undefined,
+) =>
+  Effect.gen(function* () {
+    const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
+
+    return yield* usableApiKey(
+      yield* agentApiKeyOf(
+        userId,
+        agent.organizationId,
+        provider,
+        environment,
+        yield* keyReachOf(userId, agent),
+        keyId,
+        apiKeyLookupOf(agent),
+      ),
+    );
+  });
 
 export const apiKeyLaunchOn = (
   userId: string,

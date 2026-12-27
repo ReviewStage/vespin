@@ -46,12 +46,7 @@ const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING)));
 const CLIENT_BASIC = `Basic ${btoa(`${CLIENT_ID}:${CLIENT_SECRET}`)}`;
 
 const procedures = slackManagerAppProcedures({
-  resolveUserId: (incoming) =>
-    Effect.succeed(
-      Option.fromNullishOr(
-        incoming.headers.get("authorization")?.replace(/^Bearer /u, "") || undefined,
-      ),
-    ),
+  resolveUserId: sessionOfBearer,
 });
 
 interface ManifestUpdate {
@@ -104,7 +99,12 @@ function slackApi(installedTeam: string, appId: string, redirectUri: string) {
     }
 
     if (method === "auth.test" && authorization === `Bearer ${BOT_TOKEN}`) {
-      return Response.json({ ok: true, team_id: installedTeam, bot_id: "B0MANAGER" });
+      return Response.json({
+        ok: true,
+        url: "https://team.slack.com/",
+        team_id: installedTeam,
+        bot_id: "B0MANAGER",
+      });
     }
 
     return Response.json({ ok: false, error: "not_authed" });
@@ -128,6 +128,7 @@ const managerInstall = (installedTeam: string) =>
       organizationId: workspaceId,
       teamId: TEAM_ID,
       teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId,
     });
 

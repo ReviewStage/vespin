@@ -101,18 +101,6 @@ function environmentOf(environment: Readonly<Record<string, string>>): readonly 
   ]);
 }
 
-export const TMUX_EXIT = { NO_SESSION: 3 } as const;
-
-export function holdsTerminal(terminalId: string): CommandAsk {
-  return script(
-    [
-      `tmux has-session -t "$1" 2>/dev/null || exit ${TMUX_EXIT.NO_SESSION}`,
-      `tmux show-options -qv -t "$2" ${TMUX.RUN_ACTION_OPTION}`,
-    ].join("\n"),
-    [targetOf(terminalId), optionTargetOf(terminalId)],
-  );
-}
-
 export function renameTerminal(terminalId: string, title: string): CommandAsk {
   return tmux(["set-option", "-t", optionTargetOf(terminalId), TMUX.TITLE_OPTION, title]);
 }

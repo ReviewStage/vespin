@@ -13,21 +13,15 @@ import {
   DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionLine,
 } from "@repo/features/task-wire";
-import {
-  type CollectionsStore,
-  type EntityPool,
-  entityPool,
-  ephemeral,
-  NOT_KEPT,
-} from "@repo/sync";
-import { nodeKeptCollections } from "@repo/sync/testing";
-import { Duration, Effect, Exit, Fiber, Queue, Scope } from "effect";
+import type { HeldTask } from "@repo/features/tasks-view";
+import { type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import { Duration, Effect, Fiber, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import type { AppPoolRows } from "./app-state.js";
 import { COMMENT_THREAD, type CommentThreadRow } from "./description-comment-reads.js";
 import { descriptionDrafts } from "./description-drafts.js";
-import { NOT_STORED } from "./held-kept.js";
+import { type HeldKept, NOT_STORED } from "./held-kept.js";
 import {
   INBOX_CHANGE,
   INBOX_THREAD,
@@ -38,11 +32,12 @@ import {
 import type { ManagerThreadsPool } from "./manager-threads-pool.js";
 import { PAGE, type PooledPage } from "./pages-kept.js";
 import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "./pool-rows.js";
-import { heldPoolRows } from "./pool-rows-read.js";
+import { heldPoolRows, type TasksHeld } from "./pool-rows-read.js";
 import { ownedRows } from "./pooled-kept.js";
 import { pooledRevisions } from "./revisions-kept.js";
 import { pooledDescriptions } from "./task-record-kept.js";
 import { ITEM } from "./testing/agents-subject.js";
+import { poolOn } from "./testing/pool-on-disk.js";
 import { task } from "./testing/tasks-subject.js";
 
 const folder = Effect.acquireRelease(
@@ -73,30 +68,6 @@ const OF_AGENT_A: PoolRowsKey = {
   value: "agent-a",
 };
 
-function poolOn(file: string) {
-  return Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
-    const scope = yield* Scope.make();
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.promise(() => database.close()),
-    );
-
-    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
-
-    const pool = yield* Scope.provide(scope)(
-      entityPool({
-        mintKey: () => "key",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
-        store: { collections: () => collections },
-      }),
-    );
-
-    return { pool, close: Scope.close(scope, Exit.void) };
-  });
-}
-
 function keptOnDisk(file: string, rows: readonly PlacedInboxRow[]) {
   return Effect.gen(function* () {
     const { pool, close } = yield* poolOn(file);
@@ -113,27 +84,28 @@ function keptOnDisk(file: string, rows: readonly PlacedInboxRow[]) {
   });
 }
 
-function heldOver(pool: EntityPool, key: PoolRowsKey) {
+function heldOver<Row extends { readonly id: string } = PlacedInboxRow>(
+  pool: EntityPool,
+  key: PoolRowsKey,
+  tasksHeld?: TasksHeld,
+) {
   return Effect.gen(function* () {
     const told = yield* Queue.unbounded<AppPoolRows>();
 
     const reads = yield* heldPoolRows({
       accountId: () => ACCOUNT,
       pool,
+      tasksHeld,
       gate: () => true,
       tell: (held) => void Queue.offerUnsafe(told, held),
     });
 
     yield* reads.hold(key);
 
-    const drawn = (
-      until: (rows: readonly PlacedInboxRow[]) => boolean,
-    ): Effect.Effect<readonly PlacedInboxRow[]> =>
+    const drawn = (until: (rows: readonly Row[]) => boolean): Effect.Effect<readonly Row[]> =>
       Effect.flatMap(Queue.take(told), (held) => {
-        // SAFETY: what an Inbox thread's index draws is that kind's rows.
-        const rows = held[key.kind]?.[key.index]?.[key.value]?.rows as
-          | readonly PlacedInboxRow[]
-          | undefined;
+        // SAFETY: a key draws its own kind's rows, which each caller names.
+        const rows = held[key.kind]?.[key.index]?.[key.value]?.rows as readonly Row[] | undefined;
 
         return rows !== undefined && until(rows) ? Effect.succeed(rows) : drawn(until);
       });
@@ -372,29 +344,13 @@ it.effect("the description drafts laid in the pool draw whole, each under its ta
     yield* Effect.addFinalizer(() => close);
     yield* (yield* descriptionDrafts(pool)).kept(draft);
 
-    const told = yield* Queue.unbounded<AppPoolRows>();
-
-    const reads = yield* heldPoolRows({
-      accountId: () => ACCOUNT,
-      pool,
-      gate: () => true,
-      tell: (held) => void Queue.offerUnsafe(told, held),
-    });
-
-    yield* reads.hold({
+    const drawn = yield* heldOver<{ readonly id: string }>(pool, {
       kind: POOL_KIND.DESCRIPTION_DRAFT,
       index: POOL_INDEX.WHOLE,
       value: ACCOUNT,
     });
 
-    const drawn = (): Effect.Effect<unknown> =>
-      Effect.flatMap(Queue.take(told), (held) => {
-        const rows = held[POOL_KIND.DESCRIPTION_DRAFT]?.[POOL_INDEX.WHOLE]?.[ACCOUNT]?.rows;
-
-        return rows !== undefined && rows.length > 0 ? Effect.succeed(rows) : drawn();
-      });
-
-    assert.deepEqual(yield* drawn(), [draft]);
+    assert.deepEqual(yield* drawn((rows) => rows.length > 0), [draft]);
   }),
 );
 
@@ -409,26 +365,51 @@ it.effect("a task's description kept on one launch draws by its task at the next
 
     const { pool, close } = yield* poolOn(file);
     yield* Effect.addFinalizer(() => close);
-    const told = yield* Queue.unbounded<AppPoolRows>();
 
-    const reads = yield* heldPoolRows({
-      accountId: () => ACCOUNT,
-      pool,
-      gate: () => true,
-      tell: (held) => void Queue.offerUnsafe(told, held),
+    const drawn = yield* heldOver<{ readonly id: string }>(pool, {
+      kind: POOL_KIND.TASK_RECORD,
+      index: POOL_INDEX.TASK,
+      value: kept.id,
     });
 
-    yield* reads.hold({ kind: POOL_KIND.TASK_RECORD, index: POOL_INDEX.TASK, value: kept.id });
-
-    const drawn = (): Effect.Effect<unknown> =>
-      Effect.flatMap(Queue.take(told), (held) => {
-        const rows = held[POOL_KIND.TASK_RECORD]?.[POOL_INDEX.TASK]?.[kept.id]?.rows;
-
-        return rows !== undefined && rows.length > 0 ? Effect.succeed(rows) : drawn();
-      });
-
-    assert.deepEqual(yield* drawn(), [kept]);
+    assert.deepEqual(yield* drawn((rows) => rows.length > 0), [kept]);
   }),
+);
+
+it.effect(
+  "a description saved to the stored rows leaves no older copy to read once they drop",
+  () =>
+    Effect.gen(function* () {
+      const at = yield* folder;
+
+      const older = task(
+        "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
+        "Invites",
+        "Links are single use.",
+        2,
+      );
+
+      const beside = new Map<string, HeldTask>([[older.id, { task: older }]]);
+
+      const store: HeldKept<string, HeldTask> = {
+        loaded: (taskId) => Effect.sync(() => beside.get(taskId)),
+        keep: (taskId, held) => Effect.sync(() => void beside.set(taskId, held)),
+        forget: (taskId) => Effect.sync(() => void beside.delete(taskId)),
+      };
+
+      const before = yield* poolOn(join(at, "pool.sqlite"));
+      const descriptions = yield* pooledDescriptions(before.pool, store);
+      const newer = task("7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10", "Invites", "Links last a day.", 3);
+      yield* descriptions.keep(newer.id, { task: newer });
+      assert.deepEqual(yield* descriptions.loaded(newer.id), { task: newer });
+      yield* before.close;
+
+      const { pool, close } = yield* poolOn(join(at, "dropped.sqlite"));
+      yield* Effect.addFinalizer(() => close);
+      const dropped = yield* pooledDescriptions(pool, store);
+
+      assert.equal(yield* dropped.loaded(newer.id), undefined);
+    }),
 );
 
 it.effect("a task's kept description stops drawing once the task's own read finds it gone", () =>
@@ -438,31 +419,19 @@ it.effect("a task's kept description stops drawing once the task's own read find
     yield* Effect.addFinalizer(() => close);
     const descriptions = yield* pooledDescriptions(pool, NOT_STORED);
     yield* descriptions.keep(kept.id, { task: kept });
-    const told = yield* Queue.unbounded<AppPoolRows>();
 
-    const reads = yield* heldPoolRows({
-      accountId: () => ACCOUNT,
+    const drawn = yield* heldOver<{ readonly id: string }>(
       pool,
-      tasksHeld: {
+      { kind: POOL_KIND.TASK_RECORD, index: POOL_INDEX.TASK, value: kept.id },
+      {
         task: (taskId) => descriptions.forget(taskId),
         comments: () => Effect.void,
         pages: () => Effect.void,
         history: () => Effect.void,
       },
-      gate: () => true,
-      tell: (held) => void Queue.offerUnsafe(told, held),
-    });
+    );
 
-    yield* reads.hold({ kind: POOL_KIND.TASK_RECORD, index: POOL_INDEX.TASK, value: kept.id });
-
-    const emptied = (): Effect.Effect<void> =>
-      Effect.flatMap(Queue.take(told), (held) =>
-        held[POOL_KIND.TASK_RECORD]?.[POOL_INDEX.TASK]?.[kept.id]?.rows?.length === 0
-          ? Effect.void
-          : emptied(),
-      );
-
-    yield* emptied();
+    yield* drawn((rows) => rows.length === 0);
   }),
 );
 
@@ -496,25 +465,14 @@ it.effect(
 
       const { pool, close } = yield* poolOn(file);
       yield* Effect.addFinalizer(() => close);
-      const told = yield* Queue.unbounded<AppPoolRows>();
 
-      const reads = yield* heldPoolRows({
-        accountId: () => ACCOUNT,
-        pool,
-        gate: () => true,
-        tell: (held) => void Queue.offerUnsafe(told, held),
+      const drawn = yield* heldOver<{ readonly id: string }>(pool, {
+        kind: POOL_KIND.REVISION,
+        index: POOL_INDEX.TASK,
+        value: "task-a",
       });
 
-      yield* reads.hold({ kind: POOL_KIND.REVISION, index: POOL_INDEX.TASK, value: "task-a" });
-
-      const drawn = (): Effect.Effect<unknown> =>
-        Effect.flatMap(Queue.take(told), (held) => {
-          const rows = held[POOL_KIND.REVISION]?.[POOL_INDEX.TASK]?.["task-a"]?.rows;
-
-          return rows !== undefined && rows.length > 0 ? Effect.succeed(rows) : drawn();
-        });
-
-      assert.deepEqual(yield* drawn(), [
+      assert.deepEqual(yield* drawn((rows) => rows.length > 0), [
         {
           id: "task-a",
           revisions: newestFirst(KEPT_MOST + 10).slice(0, KEPT_MOST),
@@ -559,31 +517,19 @@ it.effect("a task's kept history stops drawing once the task's history read is r
     yield* Effect.addFinalizer(() => close);
     const histories = yield* pooledRevisions(pool, NOT_STORED);
     yield* histories.keep("task-a", { revisions: newestFirst(3) });
-    const told = yield* Queue.unbounded<AppPoolRows>();
 
-    const reads = yield* heldPoolRows({
-      accountId: () => ACCOUNT,
+    const drawn = yield* heldOver<{ readonly id: string }>(
       pool,
-      tasksHeld: {
+      { kind: POOL_KIND.REVISION, index: POOL_INDEX.TASK, value: "task-a" },
+      {
         task: () => Effect.void,
         comments: () => Effect.void,
         pages: () => Effect.void,
         history: (taskId) => histories.forget(taskId),
       },
-      gate: () => true,
-      tell: (held) => void Queue.offerUnsafe(told, held),
-    });
+    );
 
-    yield* reads.hold({ kind: POOL_KIND.REVISION, index: POOL_INDEX.TASK, value: "task-a" });
-
-    const emptied = (): Effect.Effect<void> =>
-      Effect.flatMap(Queue.take(told), (held) =>
-        held[POOL_KIND.REVISION]?.[POOL_INDEX.TASK]?.["task-a"]?.rows?.length === 0
-          ? Effect.void
-          : emptied(),
-      );
-
-    yield* emptied();
+    yield* drawn((rows) => rows.length === 0);
   }),
 );
 
@@ -687,24 +633,13 @@ it.effect("a task's pages kept on one launch draw by its task at the next", () =
 
     const { pool, close } = yield* poolOn(file);
     yield* Effect.addFinalizer(() => close);
-    const told = yield* Queue.unbounded<AppPoolRows>();
 
-    const reads = yield* heldPoolRows({
-      accountId: () => ACCOUNT,
-      pool,
-      gate: () => true,
-      tell: (held) => void Queue.offerUnsafe(told, held),
+    const drawn = yield* heldOver<{ readonly id: string }>(pool, {
+      kind: POOL_KIND.PAGE,
+      index: POOL_INDEX.TASK,
+      value: "task-a",
     });
 
-    yield* reads.hold({ kind: POOL_KIND.PAGE, index: POOL_INDEX.TASK, value: "task-a" });
-
-    const drawn = (): Effect.Effect<unknown> =>
-      Effect.flatMap(Queue.take(told), (held) => {
-        const rows = held[POOL_KIND.PAGE]?.[POOL_INDEX.TASK]?.["task-a"]?.rows;
-
-        return rows !== undefined && rows.length > 0 ? Effect.succeed(rows) : drawn();
-      });
-
-    assert.deepEqual(yield* drawn(), [page]);
+    assert.deepEqual(yield* drawn((rows) => rows.length > 0), [page]);
   }),
 );

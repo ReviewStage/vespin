@@ -1,12 +1,17 @@
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
 import { and, eq, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import { Database, inTransaction } from "../core/query.js";
 import { TXID_RETURNING } from "../core/txid.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import type { AgentStoreEffect } from "./agent-store.js";
-import { type HeldMessage, holdChatMessage, holdMessage } from "./manager-chat-reactions.js";
+import {
+  type HeldMessage,
+  HeldMessageSchema,
+  holdChatMessage,
+  holdMessage,
+} from "./manager-chat-reactions.js";
 
 export const MANAGER_CHAT_PIN_OUTCOME = {
   DONE: "done",
@@ -14,14 +19,6 @@ export const MANAGER_CHAT_PIN_OUTCOME = {
 } as const;
 
 export interface ManagerChatPinWrite {
-  readonly agentId: string;
-  readonly messageId: string;
-  readonly by: ManagerChatAuthor;
-  readonly pinned: boolean;
-  readonly now: Date;
-}
-
-export interface MessagePinWrite {
   readonly agentId: string;
   readonly messageId: string;
   readonly by: ManagerChatAuthor;
@@ -78,11 +75,7 @@ function deletePin(held: HeldMessage) {
 const writePin = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
-    held: Schema.Struct({
-      id: Schema.String,
-      agentId: Schema.String,
-      chatId: Schema.NullOr(Schema.String),
-    }),
+    held: HeldMessageSchema,
     by: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
     pinned: Schema.Boolean,
     now: Schema.Date,
@@ -95,7 +88,7 @@ const writePin = SqlSchema.findAll({
 function pinWritten(
   userId: string,
   held: HeldMessage | undefined,
-  write: Omit<MessagePinWrite, "agentId" | "messageId">,
+  write: Omit<ManagerChatPinWrite, "agentId" | "messageId">,
 ): AgentStoreEffect<ManagerChatPinOutcome> {
   if (held === undefined) {
     return Effect.succeed({ status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE } as const);
@@ -114,26 +107,22 @@ export function pinManagerChat(
 ): AgentStoreEffect<ManagerChatPinOutcome> {
   const { agentId, messageId, ...rest } = write;
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.flatMap(holdChatMessage({ userId, agentId, messageId }), ([held]) =>
-        pinWritten(userId, held, rest),
-      ),
+  return inTransaction(
+    Effect.flatMap(holdChatMessage({ userId, agentId, messageId }), ([held]) =>
+      pinWritten(userId, held, rest),
     ),
   );
 }
 
 export function pinMessage(
   userId: string,
-  write: MessagePinWrite,
+  write: ManagerChatPinWrite,
 ): AgentStoreEffect<ManagerChatPinOutcome> {
   const { agentId, messageId, ...rest } = write;
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.flatMap(holdMessage({ userId, agentId, messageId }), ([held]) =>
-        pinWritten(userId, held, rest),
-      ),
+  return inTransaction(
+    Effect.flatMap(holdMessage({ userId, agentId, messageId }), ([held]) =>
+      pinWritten(userId, held, rest),
     ),
   );
 }

@@ -71,7 +71,7 @@ import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import {
   type Agent,
   ARCHIVED_AGENTS,
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   deleteAgent,
   listPublishedAgentsById,
@@ -80,7 +80,7 @@ import {
   managerInstructionsOf,
   type NewAgent,
   type NewAgentRepository,
-  pinAgent,
+  pinAgentCommitted,
   readAgent,
   readAgentHeaderOfConversation,
   readAgentOfConversation,
@@ -92,6 +92,7 @@ import {
   readVisibleAgentWorkspace,
   recordAgentNativeSession,
   recordAgentRunnerToken,
+  recordConversationRuntime,
   recordNativeHanded,
   taskNamesOf,
   updateAgentBranch,
@@ -125,26 +126,6 @@ it.layer(getTestDB())(
   "an agent and its conversation, which no account outside its reach reads or writes",
   (it) => {
     describe("the coding-agent store", () => {
-      const openConversation = (
-        userId: string,
-        kind: (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND],
-        parentConversationId?: string,
-        createdAt?: Date,
-      ) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-          const id = randomUUID();
-          yield* db.insert(conversations).values({
-            id,
-            userId,
-            kind,
-            ...(parentConversationId === undefined ? undefined : { parentConversationId }),
-            ...(createdAt === undefined ? undefined : { createdAt }),
-          });
-
-          return id;
-        });
-
       const openWorkspace = (userId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -180,7 +161,10 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const db = yield* Database;
           const id = randomUUID();
-          const conversationId = yield* openConversation(userId, CONVERSATION_KIND.AGENT);
+          const conversationId = randomUUID();
+          yield* db
+            .insert(conversations)
+            .values({ id: conversationId, userId, kind: CONVERSATION_KIND.AGENT });
 
           const taskId =
             patch.taskId ?? (yield* createTask(userId, { organizationId, name: "Flaky tests" })).id;
@@ -323,7 +307,7 @@ it.layer(getTestDB())(
               yield* openWorkspace(outsider);
               const first = yield* workspaceAgent(starter, workspace);
               const second = yield* workspaceAgent(starter, workspace);
-              yield* archiveAgent(yield* memberDb(starter), second.agentId, true);
+              yield* archiveAgentCommitted(yield* memberDb(starter), second.agentId, true);
 
               const read = yield* listPublishedAgentsById(teammate, [
                 first.agentId,
@@ -750,7 +734,7 @@ it.layer(getTestDB())(
         );
 
         it.effect(
-          "an account outside the agent's workspace reads none of its routing and writes neither its session nor its bearer",
+          "an account outside the agent's workspace reads none of its routing and writes neither its session, its bearer, its runtime, nor its payer",
           () =>
             Effect.gen(function* () {
               const starter = yield* openAccount;
@@ -771,11 +755,18 @@ it.layer(getTestDB())(
               const read = yield* readAgentRouting(outsider, agent.id);
               const wroteSession = yield* recordAgentNativeSession(outsider, agent.id, "thread-2");
               const wroteToken = yield* recordAgentRunnerToken(outsider, agent.id, "digest-2");
+
+              const wroteRuntime = yield* recordConversationRuntime(
+                outsider,
+                agent.id,
+                CONVERSATION_RUNTIME.CLAUDE_CODE,
+              );
+
               const theirs = { userId: outsider, conversationId: agent.conversationId };
               yield* recordNativeHanded(theirs, { task: "task-key" });
 
               assert.ok(Option.isNone(read));
-              assert.deepEqual([wroteSession, wroteToken], [false, false]);
+              assert.deepEqual([wroteSession, wroteToken, wroteRuntime], [false, false, false]);
               assert.equal(yield* readNativeHanded(theirs), null);
               assert.deepEqual(yield* readNativeHanded(own), { spoken: true });
               assert.deepEqual(Option.getOrThrow(yield* readAgentRouting(starter, agent.id)), {
@@ -890,7 +881,7 @@ it.layer(getTestDB())(
               const workspace = yield* openWorkspace(starter);
               yield* joinWorkspace(workspace, teammate);
               const { agentId, conversationId } = yield* workspaceAgent(starter, workspace);
-              yield* pinAgent(yield* memberDb(starter), agentId, true);
+              yield* pinAgentCommitted(yield* memberDb(starter), agentId, true);
               const retired: string[][] = [];
 
               const guard = (stopped: boolean) => ({

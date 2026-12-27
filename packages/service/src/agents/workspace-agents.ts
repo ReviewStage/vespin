@@ -3,7 +3,6 @@ import {
   type Agent,
   ARCHIVED_AGENTS,
   type ArchivedAgents,
-  listVisibleAgentsByIdPrefix,
   listWorkspaceAgents,
   type NewestTurnAsked,
   readAgent,
@@ -20,7 +19,7 @@ import {
   type AgentStatus,
 } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/link-grammar";
-import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
+import { taskStatusSchema } from "@repo/features/task-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { TURN_UNFINISHED } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -78,56 +77,43 @@ export const AGENT_LIST_FILTER_REFUSAL = {
 
 export const AGENT_LIST_INPUT = Schema.Struct({
   taskId: Schema.optionalKey(
-    describeWire(
-      TASK_REF_INPUT,
-      "Only the agents on this task, by the id a listed agent's task answered or its key, such as ACME-42; leave it out for the whole workspace.",
-    ),
+    describeWire(TASK_REF_INPUT, "Only agents on this task, by its id or key, such as ACME-42."),
   ),
   words: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(AGENT_BOUNDS.MAX_SEARCH_CHARS)),
-      "Only the agents whose title, task's name, repository, or (for a Manager) instructions " +
-        "hold each of these words, " +
-        "whatever their case and punctuation, so a project's name finds its Manager and tasks; " +
-        "leave it out for every agent.",
+      "Only agents whose title, task's name, repository, or (for a Manager) instructions hold each of " +
+        "these words, so a project's name finds its Manager and tasks.",
     ),
   ),
   repository: Schema.optionalKey(
     describeWire(
       githubRepositoryFullNameSchema,
-      "Only the agents working in this repository, as owner/name; leave it out for every repository.",
+      "Only agents working in this repository, as owner/name.",
     ),
   ),
   archived: Schema.optionalKey(
-    describeWire(
-      Schema.Boolean,
-      "true for only the archived agents, false for only those not archived; leave it out for both.",
-    ),
+    describeWire(Schema.Boolean, "true for only archived agents, false for only the others."),
   ),
   startedBy: Schema.optionalKey(
     describeWire(
       memberLinkWrittenSchema,
-      "Only the agents this member started, by their mention link, `[@Name](…/person/<id>)`, " +
-        "or its address alone; leave it out for every member's.",
+      "Only agents this member started, by their mention link, `[@Name](…/person/<id>)`.",
     ),
   ),
   manager: Schema.optionalKey(
-    describeWire(
-      Schema.Boolean,
-      "true for only the Managers, false for only the coding agents; leave it out for both.",
-    ),
+    describeWire(Schema.Boolean, "true for only Managers, false for only coding agents."),
   ),
   automation: Schema.optionalKey(
     describeWire(
       Schema.Boolean,
-      "true for only the agents an automation's run started, false for only those started " +
-        "otherwise; leave it out for both.",
+      "true for only agents an automation started, false for only the others.",
     ),
   ),
   automationId: Schema.optionalKey(
     describeWire(
       wireUuidSchema,
-      `Only the agents this automation's runs started, by the id ${AGENT_TOOL.LIST_AUTOMATIONS} answered.`,
+      `Only agents this automation started, by its id from ${AGENT_TOOL.LIST_AUTOMATIONS}.`,
     ),
   ),
   status: Schema.optionalKey(
@@ -136,12 +122,11 @@ export const AGENT_LIST_INPUT = Schema.Struct({
         Schema.isMinLength(1),
         Schema.isMaxLength(AGENT_STATUSES.length),
       ),
-      'Only the agents whose status is one of these, such as ["running"] for those at work ' +
-        `now. ${COMPLETED_STATUS_WORDS}; leave it out for every status.`,
+      `Only agents of these statuses; ${COMPLETED_STATUS_WORDS}.`,
     ),
   ),
   taskStatus: Schema.optionalKey(
-    describeWire(taskStatusSchema, "Only the agents on a task that stands here, such as done."),
+    describeWire(taskStatusSchema, "Only agents on a task of this status."),
   ),
   pullRequest: Schema.optionalKey(
     describeWire(
@@ -149,15 +134,13 @@ export const AGENT_LIST_INPUT = Schema.Struct({
         repository: githubRepositoryFullNameSchema,
         number: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
       }),
-      "Only the agents behind this pull request, which opened it or work on its branch, by its " +
-        "repository as owner/name and its number; their task says what it was for.",
+      "Only agents that opened this pull request or work on its branch; repository is owner/name.",
     ),
   ),
   offset: Schema.optionalKey(
     describeWire(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-      "How many of the matching agents to pass over: the nextOffset an earlier list answered, " +
-        "to read the next page; leave it out for the first.",
+      "The nextOffset an earlier list answered, for its next page.",
     ),
   ),
 });
@@ -175,22 +158,14 @@ export interface WorkspaceAgents {
   readonly nextOffset: number | null;
 }
 
-export interface AgentListFilter {
-  readonly taskId: string | undefined;
-  readonly words: string | undefined;
-  readonly repository: string | undefined;
-  readonly archived: boolean | undefined;
-  readonly startedBy: string | undefined;
-  readonly manager: boolean | undefined;
-  readonly automation: boolean | undefined;
-  readonly automationId: string | undefined;
-  readonly status: readonly AgentStatus[] | undefined;
-  readonly taskStatus: TaskStatus | undefined;
-  readonly pullRequest: { readonly repository: string; readonly number: number } | undefined;
+export interface AgentListFilter
+  extends Omit<typeof AGENT_LIST_INPUT.Type, "taskId" | "startedBy" | "offset"> {
+  readonly taskId?: string | undefined;
+  readonly startedBy?: string;
   readonly offset: number;
 }
 
-const RETIRED_LIST_KEYS = [
+export const RETIRED_LIST_KEYS = [
   { key: "thisTask", refusal: AGENT_LIST_FILTER_REFUSAL.THIS_TASK_KEY },
   { key: "mine", refusal: AGENT_LIST_FILTER_REFUSAL.MINE_KEY },
 ] as const;
@@ -212,17 +187,8 @@ export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListF
   }
 
   return Result.succeed({
-    taskId: narrowed.taskId,
-    words: narrowed.words,
-    repository: narrowed.repository,
-    archived: narrowed.archived,
-    startedBy: starter,
-    manager: narrowed.manager,
-    automation: narrowed.automation,
-    automationId: narrowed.automationId,
-    status: narrowed.status,
-    taskStatus: narrowed.taskStatus,
-    pullRequest: narrowed.pullRequest,
+    ...narrowed,
+    ...(starter === undefined ? undefined : { startedBy: starter }),
     offset: offset ?? 0,
   });
 }
@@ -231,30 +197,6 @@ function archivedAgentsOf(archived: boolean | undefined): ArchivedAgents {
   if (archived === undefined) return ARCHIVED_AGENTS.INCLUDE;
 
   return archived ? ARCHIVED_AGENTS.ONLY : ARCHIVED_AGENTS.EXCLUDE;
-}
-
-function storeNarrowingOf(filter: AgentListFilter) {
-  const {
-    archived,
-    repository,
-    startedBy,
-    manager,
-    automation,
-    automationId,
-    taskStatus,
-    pullRequest,
-  } = filter;
-
-  return {
-    archived: archivedAgentsOf(archived),
-    ...(repository === undefined ? undefined : { repository }),
-    ...(startedBy === undefined ? undefined : { startedBy }),
-    ...(manager === undefined ? undefined : { manager }),
-    ...(automation === undefined ? undefined : { automation }),
-    ...(automationId === undefined ? undefined : { automationId }),
-    ...(taskStatus === undefined ? undefined : { taskStatus }),
-    ...(pullRequest === undefined ? undefined : { pullRequest }),
-  };
 }
 
 export interface ListedPage<A> {
@@ -306,10 +248,12 @@ const listedOf = (
   caller: Agent | undefined,
   filter: AgentListFilter,
 ): Effect.Effect<readonly Agent[], StoreFailure | StatusScanSpent, DatabaseServices> => {
+  const { taskId, archived, status, offset, ...narrowed } = filter;
+
   const asked = {
-    ...(filter.taskId === undefined ? undefined : { taskId: filter.taskId }),
-    ...(filter.words === undefined ? undefined : { words: filter.words }),
-    ...storeNarrowingOf(filter),
+    ...narrowed,
+    ...(taskId === undefined ? undefined : { taskId }),
+    archived: archivedAgentsOf(archived),
     ...(caller === undefined
       ? undefined
       : {
@@ -323,12 +267,11 @@ const listedOf = (
   };
 
   const wanted = WORKSPACE_AGENTS_LIST_LIMIT + 1;
-  const { status } = filter;
 
   if (status === undefined) {
     return listWorkspaceAgents(userId, workspaceId, {
       ...asked,
-      offset: filter.offset,
+      offset,
       limit: wanted,
     });
   }
@@ -349,8 +292,8 @@ const listedOf = (
 
       matching.push(...(yield* standingIn(caller, rows, statuses)));
 
-      if (rows.length < STATUS_SCAN_ROWS || matching.length >= filter.offset + wanted) {
-        return matching.slice(filter.offset, filter.offset + wanted);
+      if (rows.length < STATUS_SCAN_ROWS || matching.length >= offset + wanted) {
+        return matching.slice(offset, offset + wanted);
       }
     }
 
@@ -417,14 +360,6 @@ export const workspaceMessageableAgent = (
       (agent) => inWorkspace(agent) && isChiefOfStaff(agent),
     );
   });
-
-export const workspaceAgentsByIdPrefix = (
-  userId: string,
-  workspaceId: string,
-  prefix: string,
-  limit: number,
-): Effect.Effect<readonly Agent[], StoreFailure, DatabaseServices> =>
-  listVisibleAgentsByIdPrefix(userId, workspaceId, prefix, limit);
 
 export const agentTaskOf = (
   userId: string,

@@ -160,11 +160,9 @@ import {
   type Refused,
   ROW_GONE,
   type RowKind,
-  rowOf,
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
-import { createLiveQueryCollection, eq } from "@tanstack/db";
 import {
   Clock,
   Effect,
@@ -262,6 +260,7 @@ import {
   type HeldKeeping,
   type HeldKept,
   type HeldKeptStore,
+  keptAsIs,
   keptHeld,
   keptWhile,
   NOT_STORED,
@@ -283,7 +282,6 @@ import {
   itemOf,
   type PlacedInboxFields,
   type PlacedInboxItem,
-  type PlacedInboxRow,
   placedItem,
   threadItemOf,
 } from "./inbox-collections.js";
@@ -419,7 +417,6 @@ export type AgentClient = Pick<
   | "switchServers"
   | "changeFace"
   | "changeManager"
-  | "followers"
   | "viewers"
   | "members"
   | "addMember"
@@ -1248,14 +1245,12 @@ const KEPT_WORKSPACE_TOOLS = 50;
 function keptWorkspaceTools(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, WorkspaceToolsAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "workspace-tools",
     version: 1,
     entries: KEPT_WORKSPACE_TOOLS,
     keyOf: (agentId: string) => agentId,
     schema: workspaceToolsAnswerSchema,
-    keptOf: (tools: WorkspaceToolsAnswer) => tools,
-    rowsOf: (tools): WorkspaceToolsAnswer => tools,
   });
 }
 
@@ -1525,44 +1520,6 @@ function composed(
       ),
       Effect.orElseSucceed(() => olderUnanswered),
     );
-  };
-
-  const keptThreadRow = (itemId: string) =>
-    Effect.flatMap(dependencies.pool.collection(INBOX_THREAD), (collection) =>
-      Effect.acquireUseRelease(
-        Effect.sync(() =>
-          createLiveQueryCollection({
-            query: (q) =>
-              q.from({ thread: collection }).where(({ thread }) => eq(thread.id, itemId)),
-            startSync: true,
-            gcTime: 0,
-          }),
-        ),
-        (query) =>
-          Effect.promise(async () => {
-            await query.preload();
-            const [found] = query.toArray;
-
-            return found === undefined
-              ? undefined
-              : (dependencies.pool.row(INBOX_THREAD, itemId) ??
-                  rowOf<PlacedInboxRow, object>(found));
-          }),
-        (query) => Effect.promise(() => query.cleanup()),
-      ),
-    );
-
-  const keptThreadNow = (itemId: string) => {
-    const userId = dependencies.accountId();
-
-    if (userId === undefined) return Effect.succeed(olderUnanswered);
-    const held = dependencies.pool.row(INBOX_THREAD, itemId);
-
-    return Effect.map(held === undefined ? keptThreadRow(itemId) : Effect.succeed(held), (row) => {
-      if (dependencies.accountId() !== userId) return olderUnanswered;
-
-      return row === undefined ? {} : { item: threadItemOf(row) };
-    });
   };
 
   const placeFound = (at: InboxSearchPlace) => (query: string, isLatest: () => boolean) =>
@@ -2381,7 +2338,6 @@ function composed(
     AGENTS_PERMISSION_MODE: declaredWrite(dependencies.pool, moded),
     AGENTS_FACE: declaredWrite(dependencies.pool, faced),
     AGENTS_MANAGER_CHANGE: declaredWrite(dependencies.pool, managerChanged),
-    AGENTS_FOLLOWERS: ({ agentId }) => asked(client.followers(agentId)),
     AGENTS_VIEWERS: ({ agentId }) => asked(client.viewers(agentId)),
     AGENTS_MEMBERS: ({ agentId }) => asked(client.members(agentId)),
     AGENTS_ADD_MEMBER: ({ agentId, userId }) => asked(client.addMember(agentId, userId)),
@@ -2510,7 +2466,6 @@ function composed(
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
     AGENTS_MESSAGE_SEARCH: messageSearches.ask,
     AGENTS_INBOX_KEPT_WORDS: ({ tokens }) => keptThreadsSaying(tokens),
-    AGENTS_INBOX_KEPT_THREAD: ({ itemId }) => keptThreadNow(itemId),
     AGENTS_INBOX_READ_ALL: inboxEither(leanWrites.readAll, wholeWrites.readAll),
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
       keptAsked(

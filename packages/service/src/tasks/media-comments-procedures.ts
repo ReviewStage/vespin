@@ -1,9 +1,4 @@
 import {
-  DESCRIPTION_COMMENT_OUTCOME,
-  type DescriptionCommentOutcome,
-} from "@repo/database/models/comment-thread-writes";
-import {
-  type CommentThreadHome,
   markCommentThread,
   readCommentThread,
   readCommentThreadHome,
@@ -15,12 +10,8 @@ import {
   readMediaCommentThreads,
 } from "@repo/database/models/media-comments";
 import { hostedOperations } from "@repo/features/contract";
-import {
-  DESCRIPTION_COMMENT_ACTION,
-  DESCRIPTION_COMMENT_ACTOR,
-} from "@repo/features/description-comment-wire";
+import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import { Effect, Option } from "effect";
-import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -30,34 +21,11 @@ import {
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import { actOnCommentThread, startMediaCommentThread } from "./description-comment-writes.js";
-import {
-  type MentioningComment,
-  memberCommentAnswer,
-  outcomeAnswer,
-  reviewable,
-  reviewOf,
-  withTxid,
-} from "./description-comments-procedures.js";
+import { actedAnswer, startedAnswer } from "./description-comments-procedures.js";
 
 export interface MediaCommentsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
-
-const homedCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
-  outcome: DescriptionCommentOutcome,
-  comment: MentioningComment,
-  home: CommentThreadHome,
-) {
-  if (outcome.status === DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN) {
-    return yield* Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
-  }
-
-  if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  }
-
-  return yield* memberCommentAnswer(outcome, { ...comment, workspaceId: home.workspaceId });
-});
 
 export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
   const member = hosted.mediaComments.use(accountMiddleware(seams.resolveUserId));
@@ -91,22 +59,10 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
 
       const outcome = yield* hostedStoreOrUnavailable(startMediaCommentThread(writer, start));
 
-      const body = yield* homedCommentAnswer(
-        outcome,
-        {
-          userId,
-          words: start.words,
-          clientKey: start.clientKey,
-          isReply: false,
-          ...reviewOf(start),
-        },
-        picture.value,
-      );
-
-      return {
-        status: "thread" in body ? HOSTED_HTTP_STATUS.CREATED : HOSTED_HTTP_STATUS.OK,
-        body: withTxid(body, outcome),
-      };
+      return yield* startedAnswer(outcome, start, {
+        userId,
+        workspaceId: picture.value.workspaceId,
+      });
     }),
     versions: handle(hostedOperations["mediaComments.versions"], function* ({ input, db }) {
       const threadId = yield* pathUuid(input.thread);
@@ -145,36 +101,12 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
 
       if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      if (
-        action.action === DESCRIPTION_COMMENT_ACTION.REPLY &&
-        (action.held === true || action.along !== undefined)
-      ) {
-        const read = yield* hostedStoreOrUnavailable(readCommentThread(db, threadId));
-
-        if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-        if (!reviewable(read.value)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
-
-      const outcome = yield* hostedStoreOrUnavailable(actOnCommentThread(writer, threadId, action));
-
-      if (action.action !== DESCRIPTION_COMMENT_ACTION.REPLY) {
-        return withTxid(yield* outcomeAnswer(outcome), outcome);
-      }
-
-      const body = yield* homedCommentAnswer(
-        outcome,
-        {
-          userId,
-          words: action.words,
-          clientKey: action.clientKey,
-          isReply: true,
-          ...reviewOf(action),
-        },
-        home.value,
+      return yield* actedAnswer(
+        action,
+        { userId, workspaceId: home.value.workspaceId },
+        hostedStoreOrUnavailable(readCommentThread(db, threadId)),
+        hostedStoreOrUnavailable(actOnCommentThread(writer, threadId, action)),
       );
-
-      return withTxid(body, outcome);
     }),
   });
 }

@@ -26,6 +26,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { settleMachineCommandsAsks } from "../inbox/setup-asks.js";
 import { bearerOnlyMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import { claimedMachineCommand, machineCommandsFor } from "./machine-command.js";
@@ -95,12 +96,14 @@ export function machineCommandsProcedures(seams: MachineCommandsProcedureSeams) 
     }),
     saveDeviceSettings: handle(
       hostedOperations["machineCommands.saveDeviceSettings"],
-      function* ({ input, db }) {
+      function* ({ input, db, userId }) {
         const saved = yield* hostedStoreOrUnavailable(
           saveCommandDeviceSettings(db, input.deviceId, input.settings),
         );
 
         if (!saved) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+        yield* settleMachineCommandsAsks(userId, input.deviceId, input.settings.commandMode);
 
         return { saved: true } as const;
       },

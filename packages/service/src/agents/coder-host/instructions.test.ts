@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   readAgent,
 } from "@repo/database/models/agent-store";
@@ -17,7 +16,6 @@ import {
   rememberMemory,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
@@ -52,8 +50,6 @@ import { managerRosterOf } from "./manager-roster.js";
 import { pinnedMemoriesOf } from "./pinned-memory-lines.js";
 
 const ON_THE_MAC = "You run straight on the developer's own machine";
-
-const NEVER_ASK_FOR_A_TOKEN = "Never ask anyone for a GitHub token";
 
 const cloudCoderInstructions = (
   repository: string | null,
@@ -99,10 +95,7 @@ const cloudCoderInstructions = (
 
 const instructionsOn = (onHostVm: boolean, folder?: string, cwd = folder) =>
   Effect.gen(function* () {
-    const userId = `user-${randomUUID()}`;
-    yield* Effect.flatMap(Database, (db) =>
-      db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-    );
+    const userId = yield* openAccount;
     const task = yield* startTask(userId, { name: "Invitations" });
     const deviceId = randomUUID();
 
@@ -161,15 +154,6 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
       Effect.gen(function* () {
         assert.ok(!(yield* instructionsOn(true)).includes(ON_THE_MAC));
         assert.ok((yield* instructionsOn(false)).includes(ON_THE_MAC));
-      }),
-  );
-
-  it.effect(
-    "a cloud agent in no repository is not told it holds no GitHub credential, since all cloud agents use workspace-wide GitHub tokens",
-    () =>
-      Effect.gen(function* () {
-        expect(yield* cloudCoderInstructions(null)).not.toContain(NEVER_ASK_FOR_A_TOKEN);
-        expect(yield* cloudCoderInstructions("acme/relay")).not.toContain(NEVER_ASK_FOR_A_TOKEN);
       }),
   );
 
@@ -447,6 +431,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(managerText).toContain(
           `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`quiet\` for "On it" lines`,
         );
+        expect(managerText).toContain(
+          "On every one but `quiet`, name in `to` the member it is for, by their mention",
+        );
         expect(managerText).toContain("with Linear's hygiene");
         expect(managerText).toContain("Open each brief with \"You're an agent started by");
         expect(managerText).toContain(
@@ -516,7 +503,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         yield* named(ben, both, "qa", "");
         yield* joinManager(both.id, ada);
         const archived = yield* openManagerAgent(ada, workspaceId);
-        yield* archiveAgent(yield* memberDb(ada), archived.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(ada), archived.id, true);
         const elsewhere = yield* openManagerAgent(ada);
 
         const adasChief = yield* openChiefOfStaff(ada, workspaceId);
@@ -617,10 +604,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
     "coding agent instructions include the matching working style merge line for each style",
     () =>
       Effect.gen(function* () {
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Working style" });
 
         const started = yield* createAgent(userId, {

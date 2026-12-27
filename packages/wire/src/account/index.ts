@@ -7,8 +7,6 @@ export {
   ALLOWED_COMMAND_QUERY,
   type AllowedCommand,
   type AllowedCommandsAnswer,
-  allowedCommandAddRequestSchema,
-  allowedCommandEditRequestSchema,
   allowedCommandsAnswerSchema,
 } from "./allowed-commands-wire.js";
 
@@ -48,6 +46,7 @@ export {
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
   chatGptDeviceStartRequestSchema,
+  claudeLoginFinishRequestSchema,
   GATEWAY_BASE_URL_MAX_CHARS,
   GATEWAY_TOKEN_MIN_CHARS,
   GEMINI_PLAN_LOGIN,
@@ -79,7 +78,6 @@ export {
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,

@@ -22,7 +22,7 @@ import {
   type WebContents,
 } from "electron";
 import type { PermissionGuideHelper, SettingsWindow } from "../native/permission-guide-helper";
-import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-window";
+import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
 
 const GUIDE_WIDTH = 400;
 const GUIDE_HEIGHTS = { first: 560, least: 320, most: 860 } as const;
@@ -312,30 +312,19 @@ export class PermissionGuideWindow {
 
   #open(): BrowserWindow {
     const window = new BrowserWindow({
+      ...sidePanelOptions({
+        preloadPath: this.#options.preloadPath,
+        runMode: this.#options.runMode,
+      }),
       title: `Allow ${PRODUCT_NAME}`,
-      show: false,
       width: GUIDE_WIDTH,
       height: GUIDE_HEIGHTS.first,
-      type: "panel",
-      frame: false,
-      transparent: true,
       vibrancy: "hud",
       visualEffectState: "active",
       roundedCorners: true,
       hasShadow: true,
-      resizable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
       focusable: true,
       acceptFirstMouse: true,
-      skipTaskbar: true,
-      hiddenInMissionControl: true,
-      alwaysOnTop: true,
-      webPreferences: hardenedWebPreferences({
-        preloadPath: this.#options.preloadPath,
-        runMode: this.#options.runMode,
-      }),
     });
 
     this.#window = window;

@@ -34,6 +34,7 @@ import {
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import type { SandboxFile } from "@repo/sandbox";
 import { Duration, Effect, Option, Redacted, Ref } from "effect";
@@ -255,7 +256,7 @@ export const prepared = <FE, FR>(
             eventsUrl: named(config.eventsUrl),
             picturesUrl: named(ctx.options.picturesUrl),
             ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
-            ...(resumed.fromDisk !== true && ctx.harness.sessionsInPlace !== true
+            ...(resumed.fromDisk !== true && !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace
               ? { transcriptsUrl: named(ctx.options.transcriptsUrl) }
               : undefined),
             ...(resumed.fork === true ? { fork: true } : undefined),
@@ -332,7 +333,6 @@ export const launch = <AE, AR>(
   place: {
     readonly name: MachineName;
     readonly running: MachinePlace;
-    readonly session: string;
     readonly runnerDigests?: RunnerDigests | undefined;
     readonly booted?: boolean | undefined;
   },
@@ -379,7 +379,7 @@ export const launch = <AE, AR>(
       [
         first === undefined
           ? Effect.void
-          : Effect.flatMap(filesWritten(ctx, place.running, first, made.opening?.files), (missed) =>
+          : Effect.flatMap(filesWritten(ctx, place.running, first), (missed) =>
               Ref.set(missedFiles, missed),
             ),
         layout.linesRead
@@ -430,7 +430,7 @@ export const launch = <AE, AR>(
             }
 
             yield* queued(ctx, agent, made.firstSequence, opened, {
-              files: [...(first?.files ?? []), ...(made.opening?.files ?? [])],
+              files: first?.files ?? [],
               handed: made.opening?.handed ?? Option.none(),
             });
 
@@ -464,7 +464,7 @@ export const launch = <AE, AR>(
           agentId: agent.id,
           userId: agent.userId,
           workspaceId: agent.organizationId,
-          repository: agent.repository,
+          repository: agent.homeRepository,
           harness: ctx.harness.harness,
         }),
         machine: place.running.machine,

@@ -15,6 +15,7 @@ import { importBoundaryRule } from "./rules/import-boundary.ts";
 import { liveQueryThroughWindowRule } from "./rules/live-query-through-window.ts";
 import { nativeSizeOnScaleRule } from "./rules/native-size-on-scale.ts";
 import { noArrayIsArrayRule } from "./rules/no-array-is-array.ts";
+import { noAwaitBeforeNavRule } from "./rules/no-await-before-nav.ts";
 import { noBrowserFormValidationRule } from "./rules/no-browser-form-validation.ts";
 import { noCommentsRule } from "./rules/no-comments.ts";
 import { noDirectViewStorageRule } from "./rules/no-direct-view-storage.ts";
@@ -23,6 +24,7 @@ import { noFocusedOrSkippedTestRule } from "./rules/no-focused-or-skipped-test.t
 import { noFollowOutsideHostReadRule } from "./rules/no-follow-outside-host-read.ts";
 import { noHandWrittenArrowKeysRule } from "./rules/no-hand-written-arrow-keys.ts";
 import { noHandWrittenLiveRegionRule } from "./rules/no-hand-written-live-region.ts";
+import { noHarnessNameRule } from "./rules/no-harness-name.ts";
 import { noLucideOutsideDoorRule } from "./rules/no-lucide-outside-door.ts";
 import { noNodeTestRule } from "./rules/no-node-test.ts";
 import { noObjectKeysCastRule } from "./rules/no-object-keys-cast.ts";
@@ -39,6 +41,7 @@ import { noReducedMotionQueryRule } from "./rules/no-reduced-motion-query.ts";
 import { noShadcnFocusRingRule } from "./rules/no-shadcn-focus-ring.ts";
 import { noShortcutFlagRule } from "./rules/no-shortcut-flag.ts";
 import { noSourceReadInTestRule } from "./rules/no-source-read-in-test.ts";
+import { noUnseededDetailReadRule } from "./rules/no-unseeded-detail-read.ts";
 import { oneMessageBodyRule } from "./rules/one-message-body.ts";
 import { oneMessageBoxRule } from "./rules/one-message-box.ts";
 import { overlayThroughHelperRule } from "./rules/overlay-through-helper.ts";
@@ -73,6 +76,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "live-query-through-window": liveQueryThroughWindowRule,
     "native-size-on-scale": nativeSizeOnScaleRule,
     "no-array-is-array": noArrayIsArrayRule,
+    "no-await-before-nav": noAwaitBeforeNavRule,
     "no-browser-form-validation": noBrowserFormValidationRule,
     "no-comments": noCommentsRule,
     "no-direct-view-storage": noDirectViewStorageRule,
@@ -81,6 +85,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-follow-outside-host-read": noFollowOutsideHostReadRule,
     "no-hand-written-arrow-keys": noHandWrittenArrowKeysRule,
     "no-hand-written-live-region": noHandWrittenLiveRegionRule,
+    "no-harness-name": noHarnessNameRule,
     "no-lucide-outside-door": noLucideOutsideDoorRule,
     "no-node-test": noNodeTestRule,
     "no-object-keys-cast": noObjectKeysCastRule,
@@ -96,6 +101,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "no-shadcn-focus-ring": noShadcnFocusRingRule,
     "no-shortcut-flag": noShortcutFlagRule,
     "no-source-read-in-test": noSourceReadInTestRule,
+    "no-unseeded-detail-read": noUnseededDetailReadRule,
     "one-message-body": oneMessageBodyRule,
     "one-message-box": oneMessageBoxRule,
     retired: retiredRule,

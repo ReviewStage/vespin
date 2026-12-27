@@ -196,6 +196,39 @@ describe("catchUpFold in a Manager's chat thread", () => {
     expect(chat?.messages.map(({ id }) => id)).toEqual(["root"]);
   });
 
+  it("draws what members answered to the thread's earlier asks, in the order it was said", () => {
+    const person = { authorKind: MANAGER_CHAT_AUTHOR.PERSON, settlesAsk: true };
+
+    const mine = chatRow("mine", 3, {
+      ...person,
+      authorUserId: READER,
+      inboxMessageId: "mine-inbox",
+      answers: { ask: "read", reply: INBOX_REPLY.ANSWERED },
+    });
+
+    const teammate = chatRow("teammate", 4, { ...person, authorUserId: "teammate-1" });
+    const wordless = chatRow("wordless", 5, { ...person, authorUserId: READER, text: "" });
+    const withdrew = chatRow("withdrew", 6, { settlesAsk: true });
+    const reply = chatRow("reply", 7);
+    const next = chatRow("ask", 8);
+
+    const messages = [next, reply, withdrew, wordless, teammate, mine, read];
+
+    const chat = catchUpChat(item, listed([read, reply, next]), { root, messages });
+
+    expect(chat?.messages.map(({ id }) => id)).toEqual([
+      "root",
+      "read",
+      "mine",
+      "teammate",
+      "reply",
+    ]);
+
+    expect(
+      catchUpChat(item, listed([read, next]), { root, messages: [next, mine, read], before: 2 }),
+    ).toMatchObject({ gap: true, missing: 1 });
+  });
+
   it("leaves an ask read before a later message above the New line", () => {
     const later = chatRow("later", 5);
     const seen = { ...item, unread: false };
@@ -1075,7 +1108,7 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
           why: "No answer came back",
         },
       ],
-      refusedWhy: (failure) => failure,
+      refusedWhy: ({ failure }) => failure,
     });
 
     expect(catchUpDelivery(new Set(["item-1", "item-2", "item-3"]), summary)).toEqual({
@@ -1101,7 +1134,7 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
           why: "No answer came back",
         },
       ],
-      refusedWhy: (failure) => failure,
+      refusedWhy: ({ failure }) => failure,
     });
 
     const delivery = catchUpDelivery(new Set(["item-current"]), summary);

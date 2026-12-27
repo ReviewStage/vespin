@@ -26,12 +26,6 @@ import { fakeEventTiming, paintTimed, pressRow } from "../testing/row-press-timi
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 interface SentAct {
   readonly kind: string;
   readonly payload: unknown;

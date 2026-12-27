@@ -30,7 +30,6 @@ import {
   type ProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   AGENT_MACHINE,
   AGENT_PAYER,
@@ -194,6 +193,14 @@ const keyRowsOf = (
   );
 };
 
+function planOffers(row: ProviderKeyRow, model: string): boolean {
+  const named = providerModelOf(model);
+
+  return (
+    row.offeredModels === null || named === undefined || row.offeredModels.includes(named.modelId)
+  );
+}
+
 function keptPlans(
   userId: string,
   provider: ModelProvider,
@@ -226,10 +233,11 @@ const hasRoom = (row: ProviderKeyRow, now: number): boolean =>
   !planStopped(row, now) &&
   (row.kind !== PROVIDER_KEY_KIND.API_KEY || row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED);
 
-function soonestReset(plans: readonly ProviderKeyRow[], now: number): ProviderKeyRow | undefined {
+function planOutOfRoom(plans: readonly ProviderKeyRow[], now: number): ProviderKeyRow | undefined {
+  const outOfRoom = plans.filter((row) => !UNUSABLE_STATUS.has(row.status) && !hasRoom(row, now));
   let soonest: { readonly row: ProviderKeyRow; readonly resetsAt: number } | undefined;
 
-  for (const row of plans) {
+  for (const row of outOfRoom) {
     const resetsAt = planRoomResetsAt(row, now);
 
     if (resetsAt !== undefined && (soonest === undefined || resetsAt < soonest.resetsAt)) {
@@ -237,7 +245,7 @@ function soonestReset(plans: readonly ProviderKeyRow[], now: number): ProviderKe
     }
   }
 
-  return soonest?.row ?? plans[0];
+  return soonest?.row ?? outOfRoom[0];
 }
 
 const keepsApiKey = (
@@ -531,13 +539,6 @@ export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   return [...offers.values()];
 });
 
-const MISSING_HARNESS_REFUSAL = {
-  [CONVERSATION_RUNTIME.CLAUDE_CODE]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
-  [CONVERSATION_RUNTIME.CODEX]: LOCAL_AGENT_REFUSAL.CODEX,
-  [CONVERSATION_RUNTIME.CURSOR]: LOCAL_AGENT_REFUSAL.CURSOR,
-  [CONVERSATION_RUNTIME.GEMINI]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
-} as const satisfies Record<NativeRuntime, LocalAgentRefusal>;
-
 const SETUP_REFUSAL = {
   [DEVICE_SETUP.PREPARING]: LOCAL_AGENT_REFUSAL.PREPARING,
   [DEVICE_SETUP.FAILED]: LOCAL_AGENT_REFUSAL.SETUP_FAILED,
@@ -592,7 +593,7 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (!offer.providers.includes(HARNESS_SPEC[runtime].provider)) {
-    return yield* new LocalAgentRefused({ reason: MISSING_HARNESS_REFUSAL[runtime] });
+    return yield* new LocalAgentRefused({ reason: HARNESS_SPEC[runtime].missingOnMac });
   }
 
   if (inRepository && !(yield* signsInOwnGithub(userId, offer.deviceId))) {
@@ -611,7 +612,7 @@ export const deviceHarnessRefusal = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   if (offer?.providers.includes(HARNESS_SPEC[runtime].provider) === true) return undefined;
 
-  return MISSING_HARNESS_REFUSAL[runtime];
+  return HARNESS_SPEC[runtime].missingOnMac;
 });
 
 const ownLayoutOf = (userId: string, deviceId: string) =>
@@ -674,6 +675,7 @@ const payersOf = Effect.fnUntraced(function* (
   provider: ModelProvider,
   reach: KeyReach,
   lookup: ApiKeyLookup,
+  model: string | undefined,
 ): Effect.fn.Return<
   {
     readonly rows: AccountKeyRows;
@@ -689,7 +691,10 @@ const payersOf = Effect.fnUntraced(function* (
   const rows = yield* keyRowsOf(userId, workspaceId, undefined, lookup);
   const environment = yield* deploymentEnvironment;
   const now = yield* Clock.currentTimeMillis;
-  const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
+
+  const kept = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
+  const offering = kept.filter((row) => model === undefined || planOffers(row, model));
+
   const reached = keysOf(provider, rows).filter(keyReachedFrom(reach));
   const ring = parseKeyRing(environment?.providerKeyEncryptionKeys);
 
@@ -698,6 +703,7 @@ const payersOf = Effect.fnUntraced(function* (
     : reached.filter((row) => Result.isSuccess(openStoredProviderKey(ring.success, userId, row)));
 
   const keys = readable.length > 0 ? readable : reached;
+  const plans = offering.length > 0 || keys.length > 0 ? offering : kept;
   const ordered = [...plans, ...keys].toSorted(byPlace);
 
   return { rows, plans, keys, ordered, environment, now };
@@ -737,15 +743,20 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ModelProvider,
   reach: KeyReach = KEY_REACH.CLOUD,
   lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+  model?: string,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const stood = yield* payersOf(userId, workspaceId, provider, reach, lookup);
+  const stood = yield* payersOf(userId, workspaceId, provider, reach, lookup, model);
   const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.ordered, stood.now));
 
   const { rows, plans, keys, ordered, environment, now } = asked
-    ? yield* payersOf(userId, workspaceId, provider, reach, lookup)
+    ? yield* payersOf(userId, workspaceId, provider, reach, lookup, model)
     : stood;
 
-  const first = firstPayerRow(ordered, now) ?? keys[0];
+  const first =
+    firstPayerRow(ordered, now) ??
+    keys.find((row) => !UNUSABLE_STATUS.has(row.status)) ??
+    planOutOfRoom(plans, now) ??
+    keys[0];
 
   if (first !== undefined) return rowPayer(provider, first);
 
@@ -754,7 +765,7 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     ? { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined }
     : {
         payer: planPayerOfHarness(harnessOfProvider(provider)),
-        subscriptionId: soonestReset(plans, now)?.id,
+        subscriptionId: plans[0]?.id,
       };
 });
 
@@ -788,7 +799,16 @@ const machineOrderOf = Effect.fnUntraced(function* (
   }
 
   const reach = yield* keyReachOf(userId, { machine: AGENT_MACHINE.DEVICE, deviceId });
-  const { rows, ordered } = yield* payersOf(userId, workspaceId, provider, reach, lookup);
+
+  const { rows, ordered } = yield* payersOf(
+    userId,
+    workspaceId,
+    provider,
+    reach,
+    lookup,
+    undefined,
+  );
+
   const handed = ordered.filter((row) => HANDED_TO_MACHINE.has(row.kind));
 
   return { loginLimitedUntil, handed, rows, now };
@@ -818,7 +838,7 @@ const machineTurnPayerOf = Effect.fnUntraced(function* (
 
 export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Pick<Agent, "id" | "deviceId" | "organizationId"> &
+  agent: Pick<Agent, "id" | "deviceId" | "organizationId" | "model"> &
     Partial<Pick<Agent, "kind" | "credentialSource">> &
     SandboxedAgent,
   provider: ModelProvider,
@@ -852,6 +872,7 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       provider,
       yield* keyReachOf(userId, agent),
       lookup,
+      agent.model,
     );
   }
 
@@ -884,6 +905,7 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ModelProvider,
   limitedSubscriptionId: string | undefined,
   lookup: ApiKeyLookup,
+  model: string,
 ): Effect.fn.Return<UsageLimitMove | undefined, StoreFailure, DatabaseServices> {
   const { rows, ordered, environment, now } = yield* payersOf(
     userId,
@@ -891,6 +913,7 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
     provider,
     KEY_REACH.CLOUD,
     lookup,
+    model,
   );
 
   const limited = rows.find((row) => row.id === limitedSubscriptionId);
@@ -914,6 +937,7 @@ export const soonestResetBeside = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ModelProvider,
   limitedSubscriptionId: string | undefined,
   lookup: ApiKeyLookup,
+  model: string,
 ): Effect.fn.Return<number | undefined, StoreFailure, DatabaseServices> {
   const rows = yield* keyRowsOf(userId, workspaceId, undefined, lookup);
   const environment = yield* deploymentEnvironment;
@@ -921,7 +945,10 @@ export const soonestResetBeside = /* @__PURE__ */ Effect.fnUntraced(function* (
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
 
   const resets = plans.flatMap((row) => {
-    const resetsAt = row.id === limitedSubscriptionId ? undefined : planRoomResetsAt(row, now);
+    const resetsAt =
+      row.id === limitedSubscriptionId || !planOffers(row, model)
+        ? undefined
+        : planRoomResetsAt(row, now);
 
     return resetsAt === undefined ? [] : [resetsAt];
   });
@@ -1070,7 +1097,7 @@ export const recordedPayer = (
 
 export const planStandsAhead = <E, R>(
   userId: string,
-  agent: Pick<Agent, "id" | "organizationId"> &
+  agent: Pick<Agent, "id" | "organizationId" | "model"> &
     Partial<Pick<Agent, "kind" | "credentialSource">> &
     SandboxedAgent,
   provider: ModelProvider,
@@ -1094,18 +1121,45 @@ export const planStandsAhead = <E, R>(
     const recorded = yield* recordedPayer(userId, agent.id);
 
     if (recorded.payer === AGENT_PAYER.API_KEY) return;
+    const lookup = apiKeyLookupOf(agent);
+
+    const roomOrSoonest = (refused: LaunchRefused) =>
+      Effect.gen(function* () {
+        const { subscriptionId } = recorded;
+
+        const room = yield* roomAfterLimit(
+          userId,
+          workspaceId,
+          provider,
+          subscriptionId,
+          lookup,
+          agent.model,
+        );
+
+        if (room) return;
+
+        if (refused.planRefusal !== PLAN_REFUSAL.LIMIT_REACHED) return yield* refused;
+
+        const { plans, now } = yield* payersOf(
+          userId,
+          workspaceId,
+          provider,
+          KEY_REACH.CLOUD,
+          lookup,
+          agent.model,
+        );
+
+        const soonest = planOutOfRoom(plans, now);
+
+        if (soonest === undefined) return yield* refused;
+
+        yield* standing(soonest.id);
+      });
+
     yield* standing(recorded.subscriptionId).pipe(
-      Effect.catchTag("LaunchRefused", (refused) =>
-        Effect.flatMap(
-          roomAfterLimit(
-            userId,
-            workspaceId,
-            provider,
-            recorded.subscriptionId,
-            apiKeyLookupOf(agent),
-          ),
-          (room) => (room ? Effect.void : Effect.fail(refused)),
-        ),
+      Effect.catchIf(
+        (failure): failure is LaunchRefused => failure instanceof LaunchRefused,
+        roomOrSoonest,
       ),
     );
   });
@@ -1163,32 +1217,36 @@ const PAYER_KIND = {
 
 export type PayerKind = (typeof PAYER_KIND)[keyof typeof PAYER_KIND];
 
+export interface ProviderPayers {
+  readonly kinds: readonly PayerKind[];
+  readonly planOffers: (model: string) => boolean;
+}
+
 export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
   read?: AccountKeyRows,
-): Effect.fn.Return<
-  ReadonlyMap<ModelProvider, readonly PayerKind[]>,
-  StoreFailure,
-  DatabaseServices
-> {
+): Effect.fn.Return<ReadonlyMap<ModelProvider, ProviderPayers>, StoreFailure, DatabaseServices> {
   const rows = yield* keyRowsOf(userId, workspaceId, read);
   const environment = yield* deploymentEnvironment;
   const ring = environment?.providerKeyEncryptionKeys;
-  const kinds = new Map<ModelProvider, readonly PayerKind[]>();
+  const payers = new Map<ModelProvider, ProviderPayers>();
 
   for (const provider of Object.values(MODEL_PROVIDER)) {
-    const plan = keptPlans(userId, provider, ring, rows).length > 0;
+    const plans = keptPlans(userId, provider, ring, rows);
 
     const key = yield* keepsApiKey(userId, provider, rows, environment);
 
-    kinds.set(provider, [
-      ...(plan ? [PAYER_KIND.SUBSCRIPTION] : []),
-      ...(key ? [PAYER_KIND.API_KEY] : []),
-    ]);
+    payers.set(provider, {
+      kinds: [
+        ...(plans.length > 0 ? [PAYER_KIND.SUBSCRIPTION] : []),
+        ...(key ? [PAYER_KIND.API_KEY] : []),
+      ],
+      planOffers: (model) => plans.some((row) => planOffers(row, model)),
+    });
   }
 
-  return kinds;
+  return payers;
 });
 
 function payerCredentialOf(provider: ModelProvider, kind: PayerKind): ProviderKeyKind {
@@ -1197,32 +1255,35 @@ function payerCredentialOf(provider: ModelProvider, kind: PayerKind): ProviderKe
     : PROVIDER_KEY_KIND.API_KEY;
 }
 
-function payingCredentialOf(
-  provider: ModelProvider,
-  kinds: readonly PayerKind[],
-): ProviderKeyKind | undefined {
-  const paying = kinds[0];
+interface PaidModel {
+  readonly id: string;
+  readonly provider: ModelProvider;
+  readonly credentials?: readonly ProviderKeyKind[];
+}
 
-  return paying === undefined ? undefined : payerCredentialOf(provider, paying);
+function kindsOffering(model: PaidModel, payers: ProviderPayers): readonly PayerKind[] {
+  return payers.kinds.filter(
+    (kind) => kind !== PAYER_KIND.SUBSCRIPTION || payers.planOffers(model.id),
+  );
+}
+
+function runsOnCredential(model: PaidModel, kind: PayerKind): boolean {
+  return (
+    model.credentials === undefined ||
+    model.credentials.includes(payerCredentialOf(model.provider, kind))
+  );
 }
 
 export function modelPayerKinds(
-  model: { readonly provider: ModelProvider; readonly credentials?: readonly ProviderKeyKind[] },
-  kinds: readonly PayerKind[],
+  model: PaidModel,
+  payers: ProviderPayers | undefined,
 ): readonly PayerKind[] {
-  const { credentials } = model;
+  if (payers === undefined) return [];
 
-  if (credentials === undefined) return kinds;
-
-  return kinds.filter((kind) => credentials.includes(payerCredentialOf(model.provider, kind)));
+  return kindsOffering(model, payers).filter((kind) => runsOnCredential(model, kind));
 }
 
-export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <
-  Model extends {
-    readonly provider: ModelProvider;
-    readonly credentials?: readonly ProviderKeyKind[];
-  },
->(
+export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <Model extends PaidModel>(
   userId: string,
   workspaceId: string,
   offered: readonly Model[],
@@ -1231,11 +1292,15 @@ export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <
   const payers = yield* providerPayerKinds(userId, workspaceId, rows);
 
   return offered.flatMap((model) => {
-    const paying = payingCredentialOf(model.provider, payers.get(model.provider) ?? []);
+    const paid = payers.get(model.provider);
 
-    if (paying === undefined) return [{ ...model, credentialMissing: true }];
+    if (paid === undefined || paid.kinds.length === 0) {
+      return [{ ...model, credentialMissing: true }];
+    }
 
-    return model.credentials === undefined || model.credentials.includes(paying) ? [model] : [];
+    const paying = kindsOffering(model, paid)[0];
+
+    return paying !== undefined && runsOnCredential(model, paying) ? [model] : [];
   });
 });
 

@@ -31,6 +31,7 @@ export {
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
   chatGptDeviceStartRequestSchema,
+  claudeLoginFinishRequestSchema,
   GATEWAY_BASE_URL_MAX_CHARS,
   GEMINI_PLAN_LOGIN,
   type GeminiPlanLoginOutcome,
@@ -60,7 +61,6 @@ export {
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,
@@ -84,13 +84,23 @@ export {
   modelApiProviderSchema,
 } from "@repo/wire/agents";
 
-export const PLAN_USAGE_READ_KINDS = [
+const PLAN_USAGE_READ_KINDS = [
   PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  PROVIDER_KEY_KIND.GEMINI_PLAN,
 ] as const;
 
 export function readsPlanUsage(kind: string): boolean {
   return PLAN_USAGE_READ_KINDS.some((read) => read === kind);
+}
+
+export const PLAN_STOP_AT_KINDS = [
+  PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+  PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+] as const;
+
+export function stopsAtUsage(kind: string): boolean {
+  return PLAN_STOP_AT_KINDS.some((stops) => stops === kind);
 }
 
 export const SUBSCRIPTION_KIND_PROVIDER = {

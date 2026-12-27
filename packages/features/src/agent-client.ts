@@ -1,5 +1,4 @@
 import {
-  type CommandPrefix,
   HTTP_METHOD,
   literalsReadingUnknown,
   type UnparsedWireValue,
@@ -66,7 +65,6 @@ import {
   type AgentWorkspaceListParams,
   type AgentWorkspaceToolsAnswerView,
   type AllowedCommandsAnswerView,
-  type AllowedCommandsWriteAnswerView,
   type AttachmentUploadAnswerView,
   type ChaptersProviderAnswer,
   type ChatGptDeviceLoginParams,
@@ -74,6 +72,8 @@ import {
   type ChatGptDeviceStartAnswerView,
   type ChatGptDeviceStartParams,
   type ChatSentAnswerView,
+  type ClaudeLoginFinishParams,
+  type ClaudeLoginStartAnswerView,
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
@@ -106,7 +106,6 @@ import {
   type MemorySaveParams,
   type MessagePreviewAnswerView,
   type PlanUsageRefreshParams,
-  type ProviderKeyForAgentsParams,
   type ProviderKeyRemoveParams,
   type ProviderKeyResetCreditParams,
   type ProviderKeySaveParams,
@@ -123,7 +122,6 @@ import {
   type SlackConfigTokenAnswerView,
   type SlackConfigTokenParams,
   type SlackConfigTokenSaveParams,
-  type SlackManagerAppCreateAnswerView,
   type SlackManagerAppCreateParams,
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
@@ -182,11 +180,6 @@ import {
   type RefusedDevice,
   TRANSCRIPT_PARTS_QUERY,
 } from "./agent-wire.js";
-import {
-  ALLOWED_COMMAND_QUERY,
-  allowedCommandAddRequestSchema,
-  allowedCommandEditRequestSchema,
-} from "./allowed-command-wire.js";
 import type { BillingRefusal } from "./billing-refusal-wire.js";
 import {
   CHAPTERS_MODEL,
@@ -278,13 +271,13 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
+  claudeLoginFinishRequestSchema,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
   type ModelApiProvider,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
   providerKeysCopyRequestSchema,
@@ -300,7 +293,6 @@ import {
 } from "./push-device-wire.js";
 import type { ReadMark } from "./read-mark.js";
 import type { RepositoryUnreached } from "./repository-reach-wire.js";
-import { type Rollouts, rolloutsFrom } from "./rollouts.js";
 import { SENT_QUERY, sentRequestSchema } from "./sent-wire.js";
 import { imageAnswerOf, servedGitHubImage, servedRefusal, unansweredCall } from "./served-bytes.js";
 import { agentGitHubImagePath, agentPicturePath, inboxAttachmentPath } from "./service-paths.js";
@@ -631,31 +623,6 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.account.allowedCommands, undefined);
   }
 
-  addAllowedCommand(
-    prefix: CommandPrefix,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(allowedCommandAddRequestSchema, { prefix }, (admitted) =>
-      hostedCall(this.#hosted.account.addAllowedCommand, admitted),
-    );
-  }
-
-  editAllowedCommand(
-    id: string,
-    prefix: CommandPrefix,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(allowedCommandEditRequestSchema, { id, prefix }, (admitted) =>
-      hostedCall(this.#hosted.account.editAllowedCommand, admitted),
-    );
-  }
-
-  removeAllowedCommand(
-    id: string,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.account.removeAllowedCommand, {
-      query: { [ALLOWED_COMMAND_QUERY.ID]: id },
-    });
-  }
-
   readSound(
     params: SoundIdParams,
   ): Effect.Effect<SoundClipAnswerView, never, HttpClient.HttpClient> {
@@ -767,6 +734,20 @@ export class HostedAgentClient {
     );
   }
 
+  startClaudeLogin(): Effect.Effect<ClaudeLoginStartAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.account.startClaudeLogin, undefined);
+  }
+
+  finishClaudeLogin(
+    params: ClaudeLoginFinishParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(claudeLoginFinishRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.finishClaudeLogin, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
+  }
+
   startGeminiPlanLogin(
     params: GeminiPlanStartParams,
   ): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
@@ -803,14 +784,6 @@ export class HostedAgentClient {
     );
   }
 
-  setProviderKeyForAgents(
-    params: ProviderKeyForAgentsParams,
-  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(providerKeyForAgentsRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.setProviderKeyForAgents, admitted),
-    );
-  }
-
   useResetCredit(
     params: ProviderKeyResetCreditParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
@@ -823,7 +796,9 @@ export class HostedAgentClient {
     params: PlanUsageRefreshParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planUsageRefreshRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.refreshPlanUsage, admitted),
+      hostedCall(this.#hosted.account.refreshPlanUsage, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
     );
   }
 
@@ -925,14 +900,6 @@ export class HostedAgentClient {
 
   markActive(): Effect.Effect<void, never, HttpClient.HttpClient> {
     return Effect.asVoid(hostedCall(this.#hosted.account.active, undefined));
-  }
-
-  readRollouts(): Effect.Effect<Rollouts | undefined, never, HttpClient.HttpClient> {
-    return Effect.map(hostedCall(this.#hosted.account.rollouts, undefined), (answer) =>
-      "failure" in answer || answer.rollouts === undefined
-        ? undefined
-        : rolloutsFrom(answer.rollouts),
-    );
   }
 
   writeTimeZone(timeZone: string): Effect.Effect<boolean, never, HttpClient.HttpClient> {
@@ -1049,14 +1016,6 @@ export class HostedAgentClient {
       hostedCall(this.#hosted.sent.list, {
         [SENT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
       }),
-    );
-  }
-
-  createSlackManagerApp(
-    params: SlackManagerAppCreateParams,
-  ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(slackManagerAppCreateRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.slackManagerApp.create, admitted),
     );
   }
 

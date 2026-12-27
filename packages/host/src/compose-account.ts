@@ -281,8 +281,6 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
   const acts: HostActTable<typeof ACCOUNT_ACTS> = {
     ACCOUNT_BEGIN_SIGN_IN: ({ provider }) =>
       Effect.andThen(recordSignInStart, signInAnswer(session.beginSignIn(provider))),
-    ACCOUNT_SIGN_IN_AGAIN: ({ provider }) =>
-      Effect.andThen(recordSignInStart, refusedAs(SIGN_IN_REFUSED)(session.signInAgain(provider))),
     ACCOUNT_CANCEL_SIGN_IN: () =>
       Effect.sync(() => {
         settings.recordProductEvent(PRODUCT_EVENT.ACCOUNT_ACTION, {
@@ -297,7 +295,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
         });
         yield* settings.flushProductEvents;
 
-        return yield* refusedAs(SIGN_OUT_REFUSED)(session.signOut({ revokeRemote: true }));
+        return yield* refusedAs(SIGN_OUT_REFUSED)(session.signOut());
       }),
     ACCOUNT_DELETE: () =>
       Effect.gen(function* () {

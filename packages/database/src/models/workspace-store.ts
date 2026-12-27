@@ -195,7 +195,10 @@ export function managingRole(): SQL {
   )}]::text[]`;
 }
 
-function memberOfWorkspace(userId: string | SQLWrapper, organizationId: string | SQLWrapper): SQL {
+export function workspaceReachableBy(
+  userId: string | SQLWrapper,
+  organizationId: string | SQLWrapper,
+): SQL {
   return exists(
     queryBuilder
       .select({ one: member.id })
@@ -213,7 +216,7 @@ const findMemberWorkspace = SqlSchema.findOneOption({
         .select({ id: organization.id })
         .from(organization)
         .where(
-          and(eq(organization.id, organizationId), memberOfWorkspace(userId, organization.id)),
+          and(eq(organization.id, organizationId), workspaceReachableBy(userId, organization.id)),
         ),
     ),
 });
@@ -316,7 +319,7 @@ const findWorkspaceLogo = SqlSchema.findOneOption({
         .select({ logo: organization.logo })
         .from(organization)
         .where(
-          and(eq(organization.id, organizationId), memberOfWorkspace(userId, organization.id)),
+          and(eq(organization.id, organizationId), workspaceReachableBy(userId, organization.id)),
         ),
     ),
 });
@@ -640,13 +643,6 @@ function isOwnPersonalOrganization(
   return Effect.map(findOwnedPersonalOrganization({ userId, organizationId }), Option.isSome);
 }
 
-export function workspaceReachableBy(
-  userId: string | SQLWrapper,
-  organizationId: string | SQLWrapper,
-): SQL {
-  return memberOfWorkspace(userId, organizationId);
-}
-
 interface GitHubReachedColumns {
   readonly access: SQLWrapper;
   readonly owner: SQLWrapper;
@@ -682,7 +678,7 @@ function readsEveryTokenRepository(userId: string, organizationId: SQLWrapper): 
       .where(
         and(
           eq(workspaceTokenRepository.organizationId, organizationId),
-          memberOfWorkspace(
+          workspaceReachableBy(
             workspaceTokenRepository.addedByUserId,
             workspaceTokenRepository.organizationId,
           ),
@@ -815,7 +811,7 @@ function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL
 }
 
 export function agentReachableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
-  return sql`(${memberOfWorkspace(userId, agent.organizationId)} and ${agentSeenBy(userId, agent)})`;
+  return sql`(${workspaceReachableBy(userId, agent.organizationId)} and ${agentSeenBy(userId, agent)})`;
 }
 
 export function agentVisibleTo(userId: string): SQL {
@@ -846,7 +842,7 @@ function taskReachedThrough(userId: string, membership: SQL): SQL {
 }
 
 export function taskReachableBy(userId: string): SQL {
-  return taskReachedThrough(userId, memberOfWorkspace(userId, task.organizationId));
+  return taskReachedThrough(userId, workspaceReachableBy(userId, task.organizationId));
 }
 
 export function taskReachedByJoin(userId: string): SQL {
@@ -874,7 +870,7 @@ function pageHomeReadableBy(userId: string): SQL {
 }
 
 export function pageReadableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, taskPageVersion.workspaceId)} and ${pageHomeReadableBy(userId)})`;
+  return sql`(${workspaceReachableBy(userId, taskPageVersion.workspaceId)} and ${pageHomeReadableBy(userId)})`;
 }
 
 export function pageRevisableIn(userId: string, workspaceId: string): SQL {

@@ -3,6 +3,7 @@ import {
   ANCHOR_REACH,
   nextIntent,
   openedIntent,
+  rowInView,
   SCROLL_EVENT,
   SCROLL_INTENT,
   type ScrollIntent,
@@ -80,5 +81,17 @@ describe("what a transcript's scroll is for", () => {
     expect(letGo(dragged, ANCHOR_REACH, false)).toEqual({ kind: SCROLL_INTENT.FREE });
     expect(letGo(dragged, ANCHOR_REACH - 1, false)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
     expect(settledAt(letGo(dragged, FAR, true), 0)).toEqual({ kind: SCROLL_INTENT.FOLLOW_END });
+  });
+});
+
+describe("whether a transcript's row stands in view", () => {
+  const view = { height: 800, foot: 100 };
+
+  it("reads a transcript that follows its end from that end, before any scroll is reported", () => {
+    const newest = { bottom: 2_000, end: 2_000 };
+
+    expect(rowInView(newest, view, undefined, 120)).toBe(true);
+    expect(rowInView(newest, view, 0, 120)).toBe(false);
+    expect(rowInView({ bottom: 900, end: 2_000 }, view, undefined, 120)).toBe(false);
   });
 });

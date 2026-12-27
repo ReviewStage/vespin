@@ -21,7 +21,6 @@ import {
   DICTATION_PHASE,
   GLYPH,
   type Glyph,
-  MENU_CHIP_LOOK,
   MenuChip,
   ModelChoicePopover,
   ModelChoiceSheet,
@@ -128,17 +127,7 @@ function notesOf(...lines: readonly (string | undefined)[]): readonly string[] {
   return lines.filter((line) => line !== undefined);
 }
 
-type StartChipLook = typeof MENU_CHIP_LOOK.COMPOSER | typeof MENU_CHIP_LOOK.DOCK;
-
-function ModelChip({
-  pick,
-  look,
-  onOpen,
-}: {
-  readonly pick: ModelPick;
-  readonly look: StartChipLook;
-  readonly onOpen: () => void;
-}) {
+function ModelChip({ pick, onOpen }: { readonly pick: ModelPick; readonly onOpen: () => void }) {
   if (pick.models.length === 0) {
     return pick.failed === undefined ? null : (
       <Chip label={WORDS.TRY_AGAIN} symbol={GLYPH.RETRY} onPress={pick.retry} />
@@ -151,14 +140,7 @@ function ModelChip({
     pick.models.find((option) => option.id === pick.model)?.provider ??
     (pick.model === undefined ? undefined : providerOf(pick.model));
 
-  return (
-    <MenuChip
-      look={look}
-      label={model}
-      {...(harness === undefined ? {} : { harness })}
-      onOpen={onOpen}
-    />
-  );
+  return <MenuChip label={model} harness={harness} onOpen={onOpen} />;
 }
 
 function useModelPopover(pick: ModelPick): boolean {
@@ -221,16 +203,14 @@ function useStartCommands(
 
 function StartModelChip({
   pick,
-  look,
   shown,
   onShown,
 }: {
   readonly pick: ModelPick;
-  readonly look: StartChipLook;
   readonly shown: boolean;
   readonly onShown: (shown: boolean) => void;
 }) {
-  const chip = <ModelChip pick={pick} look={look} onOpen={() => onShown(true)} />;
+  const chip = <ModelChip pick={pick} onOpen={() => onShown(true)} />;
 
   if (!useModelPopover(pick)) return chip;
 
@@ -274,10 +254,10 @@ function RunsOnChip({
 
   return (
     <MenuChip
-      look={MENU_CHIP_LOOK.COMPOSER}
       label={choices.find((choice) => choice.on)?.label ?? WORDS.RUNS_ON}
       symbol={runsOnGlyphOf(pick, runsOn)}
-      menu={{ groups: [{ title: WORDS.RUNS_ON, choices }] }}
+      title={WORDS.RUNS_ON}
+      choices={choices}
       testId={TEST_IDS.NEW_AGENT.MACHINE}
     />
   );
@@ -535,12 +515,7 @@ export function NewAgentScreen({
             {fork === undefined ? (
               <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
             ) : null}
-            <StartModelChip
-              pick={pick}
-              look={MENU_CHIP_LOOK.COMPOSER}
-              shown={modelsShown}
-              onShown={setModelsShown}
-            />
+            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
           </>
         }
       />

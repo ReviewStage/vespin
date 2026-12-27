@@ -162,10 +162,7 @@ export function formatRecordingEvidenceBlock(options: {
   const { caption, mediaUrl, vespinUrl, marks, asGif } = options;
   const targetUrl = vespinUrl ?? mediaUrl;
 
-  const details =
-    marks !== undefined && marks.length > 0
-      ? formatRecordingStepsDetails(marks, vespinUrl)
-      : undefined;
+  const details = formatRecordingStepsDetails(marks ?? [], vespinUrl);
 
   if (!asGif) {
     const link = `▶ [Recording: ${escapeMarkdownText(caption)}](${mediaUrl})`;

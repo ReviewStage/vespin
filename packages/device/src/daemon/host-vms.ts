@@ -52,6 +52,8 @@ import {
 } from "./gateway-decider.js";
 import { pruneSmolvmImageSeeds, sweepSmolvmScratch } from "./smolvm-disk.js";
 import {
+  exited,
+  ran,
   SMOLVM_SERVE_ROUTE,
   type SmolvmPlaces,
   type SmolvmServeRoute,
@@ -206,7 +208,6 @@ export interface HostVmsOptions {
 export type HostVms =
   | {
       readonly unavailable: DeviceVmsUnavailable;
-      readonly restarted: boolean;
       readonly serve: Stream.Stream<HostVmsServe>;
     }
   | {
@@ -215,7 +216,6 @@ export type HostVms =
       readonly seeds: string;
       readonly machines: string;
       readonly images: string;
-      readonly restarted: boolean;
       readonly serve: Stream.Stream<HostVmsServe>;
     };
 
@@ -252,35 +252,6 @@ const linuxUnavailable = Effect.fnUntraced(function* (options: HostVmsOptions) {
 const machineUnavailable = (options: HostVmsOptions) =>
   options.platform === DEVICE_PLATFORM.DARWIN ? Effect.undefined : linuxUnavailable(options);
 
-const ran = (command: string, args: readonly string[]) =>
-  Effect.scoped(
-    Effect.flatMap(
-      ChildProcess.make(command, [...args], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "pipe",
-      }),
-      (handle) =>
-        Effect.all(
-          [
-            handle.exitCode,
-            Stream.runFold(
-              Stream.decodeText(handle.stderr),
-              () => "",
-              (kept, text) => (kept + text).slice(-STDERR_TAIL),
-            ),
-          ],
-          { concurrency: 2 },
-        ),
-    ),
-  ).pipe(
-    Effect.flatMap(([code, stderr]) =>
-      Number(code) === 0
-        ? Effect.void
-        : Effect.fail(`${command} ${args.join(" ")} exited ${Number(code)}: ${stderr.trim()}`),
-    ),
-  );
-
 const rootfsReady = Effect.fnUntraced(function* (smolvm: string, state: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const rootfs = path.join(state, SMOLVM_STATE.ROOTFS);
@@ -300,24 +271,15 @@ const rootfsReady = Effect.fnUntraced(function* (smolvm: string, state: string) 
   return rootfs;
 });
 
-const exclusionExit = (state: string) =>
-  Effect.scoped(
-    Effect.flatMap(
-      ChildProcess.make(TIME_MACHINE_EXCLUSION.COMMAND, [TIME_MACHINE_EXCLUSION.ADD, state], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      }),
-      (handle) => handle.exitCode,
-    ),
-  );
-
 const backupExcluded = Effect.fnUntraced(function* (options: HostVmsOptions, state: string) {
   if (options.platform !== DEVICE_PLATFORM.DARWIN) return;
   const { report } = yield* Reporter;
 
-  const reason = yield* exclusionExit(state).pipe(
-    Effect.map((code) => (Number(code) === 0 ? undefined : `tmutil exited ${Number(code)}`)),
+  const reason = yield* exited(TIME_MACHINE_EXCLUSION.COMMAND, [
+    TIME_MACHINE_EXCLUSION.ADD,
+    state,
+  ]).pipe(
+    Effect.map(([code]) => (code === 0 ? undefined : `tmutil exited ${code}`)),
     Effect.orElseSucceed(() => TIME_MACHINE_EXCLUSION.UNSTARTED),
     Effect.timeoutOrElse({
       duration: TIME_MACHINE_EXCLUSION_WITHIN,
@@ -571,7 +533,6 @@ const watched = (
 
 const stays = (unavailable: DeviceVmsUnavailable): HostVms => ({
   unavailable,
-  restarted: false,
   serve: Stream.make(UNANSWERED),
 });
 
@@ -631,7 +592,6 @@ export const hostVms = Effect.fnUntraced(function* (
           seeds: places.cacheDisks,
           machines: places.machines,
           images: places.images,
-          restarted,
           serve: SubscriptionRef.changes(serve),
         } satisfies HostVms;
       }),

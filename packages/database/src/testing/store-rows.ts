@@ -18,128 +18,47 @@ type MessageInsert = typeof messages.$inferInsert;
 
 type TurnInsert = typeof turns.$inferInsert;
 
-export interface ConversationRow {
-  readonly userId: string;
-  readonly kind?: ConversationInsert["kind"];
-  readonly parentConversationId?: string | null;
-  readonly runtimeSessionId?: string | null;
-  readonly createdAt?: Date;
-  readonly nextMessageSeq?: number;
-  readonly label?: string | null;
-  readonly title?: string | null;
-}
-
-export function insertConversation(run: HostedStoreTestRun, row: ConversationRow): Promise<string> {
+export function insertConversation(
+  run: HostedStoreTestRun,
+  row: Pick<ConversationInsert, "userId" | "parentConversationId"> &
+    Partial<Pick<ConversationInsert, "kind">>,
+): Promise<string> {
   return run(
-    Effect.gen(function* () {
-      const db = yield* Database;
-
-      const rows = yield* db
-        .insert(conversations)
-        .values({
-          userId: row.userId,
-          kind: row.kind ?? CONVERSATION_KIND.MAIN,
-          parentConversationId: row.parentConversationId ?? null,
-          runtimeSessionId: row.runtimeSessionId ?? null,
-          createdAt: row.createdAt ?? new Date(),
-          nextMessageSeq: row.nextMessageSeq ?? 1,
-          label: row.label ?? null,
-          title: row.title ?? null,
-        })
-        .returning({ id: conversations.id });
-
-      return Schema.decodeUnknownSync(IdRowSchema)(rows[0]).id;
-    }),
+    Effect.map(
+      Database.use((db) =>
+        db
+          .insert(conversations)
+          .values({ kind: CONVERSATION_KIND.MAIN, ...row })
+          .returning({ id: conversations.id }),
+      ),
+      (rows) => Schema.decodeUnknownSync(IdRowSchema)(rows[0]).id,
+    ),
   );
 }
 
-export interface MessageRow {
-  readonly userId: string;
-  readonly conversationId: string;
-  readonly seq: number;
-  readonly turnId?: string | null;
-  readonly clientId: string;
-  readonly role: MessageInsert["role"];
-  readonly parts: unknown;
-  readonly metadata?: unknown;
-  readonly createdAt?: Date;
-  readonly placedAt?: Date;
-  readonly finishedAt?: Date | null;
-}
-
-export function insertMessage(run: HostedStoreTestRun, row: MessageRow): Promise<string> {
-  const createdAt = row.createdAt ?? new Date();
-
+export function insertMessage(
+  run: HostedStoreTestRun,
+  row: Omit<MessageInsert, "placedAt">,
+): Promise<string> {
   return run(
-    Effect.gen(function* () {
-      const db = yield* Database;
-
-      const rows = yield* db
-        .insert(messages)
-        .values({
-          userId: row.userId,
-          conversationId: row.conversationId,
-          seq: row.seq,
-          turnId: row.turnId ?? null,
-          clientId: row.clientId,
-          role: row.role,
-          // SAFETY: the column's own type is what a well-formed row carries,
-          // and writing a row that is not one is what this helper is for —
-          // `storage-reads.test.ts` writes the row a corrupt write would leave
-          // and asserts the page is refused as malformed. Nothing reads the
-          // value back through this type.
-          parts: row.parts as MessageInsert["parts"],
-          // SAFETY: the same, for the metadata beside them.
-          metadata: (row.metadata ?? null) as MessageInsert["metadata"],
-          createdAt,
-          placedAt: row.placedAt ?? createdAt,
-          finishedAt: row.finishedAt ?? null,
-        })
-        .returning({ id: messages.id });
-
-      return Schema.decodeUnknownSync(IdRowSchema)(rows[0]).id;
-    }),
+    Effect.map(
+      Database.use((db) =>
+        db
+          .insert(messages)
+          .values({ ...row, placedAt: new Date() })
+          .returning({ id: messages.id }),
+      ),
+      (rows) => Schema.decodeUnknownSync(IdRowSchema)(rows[0]).id,
+    ),
   );
 }
 
-export interface TurnInsertRow {
-  readonly userId: string;
-  readonly conversationId: string;
-  readonly origin: TurnInsert["origin"];
-  readonly status: TurnInsert["status"];
-  readonly runtimeTurnId?: string | null;
-  readonly queuedAt?: Date;
-  readonly startedAt?: Date | null;
-  readonly settledAt?: Date | null;
-  readonly responseIds?: readonly string[] | null;
-  readonly usage?: TurnInsert["usage"];
-  readonly failure?: string | null;
-}
-
-export function insertTurn(run: HostedStoreTestRun, row: TurnInsertRow): Promise<string> {
+export function insertTurn(run: HostedStoreTestRun, row: TurnInsert): Promise<string> {
   return run(
-    Effect.gen(function* () {
-      const db = yield* Database;
-
-      const rows = yield* db
-        .insert(turns)
-        .values({
-          userId: row.userId,
-          conversationId: row.conversationId,
-          origin: row.origin,
-          status: row.status,
-          runtimeTurnId: row.runtimeTurnId ?? null,
-          queuedAt: row.queuedAt ?? new Date(),
-          startedAt: row.startedAt ?? null,
-          settledAt: row.settledAt ?? null,
-          responseIds: row.responseIds ? [...row.responseIds] : null,
-          usage: row.usage ?? null,
-          failure: row.failure ?? null,
-        })
-        .returning({ id: turns.id });
-
-      return Schema.decodeUnknownSync(IdRowSchema)(rows[0]).id;
-    }),
+    Effect.map(
+      Database.use((db) => db.insert(turns).values(row).returning({ id: turns.id })),
+      (rows) => Schema.decodeUnknownSync(IdRowSchema)(rows[0]).id,
+    ),
   );
 }
 

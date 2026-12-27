@@ -181,13 +181,18 @@ const upsertActivityToken = SqlSchema.void({
 });
 
 const clearOwnActivity = SqlSchema.void({
-  Request: OwnRowSchema,
-  execute: ({ userId, pushDeviceId }) =>
+  Request: Schema.Struct({ ...OwnRowSchema.fields, token: Schema.UndefinedOr(Schema.String) }),
+  execute: ({ userId, pushDeviceId, token }) =>
     Database.use((db) =>
       db
         .update(liveActivity)
         .set({ activityToken: null, startedAt: null, sentState: null })
-        .where(ownRow(userId, pushDeviceId)),
+        .where(
+          and(
+            ownRow(userId, pushDeviceId),
+            token === undefined ? undefined : eq(liveActivity.activityToken, token),
+          ),
+        ),
     ),
 });
 
@@ -200,17 +205,6 @@ const clearOwnActivityAsRead = findRows({
         .set({ activityToken: null, startedAt: null, sentState: null })
         .where(and(ownRow(userId, pushDeviceId), standsAsRead(read)))
         .returning({ pushDeviceId: liveActivity.pushDeviceId }),
-    ),
-});
-
-const clearOwnActivityToken = SqlSchema.void({
-  Request: Schema.Struct({ ...OwnRowSchema.fields, token: Schema.String }),
-  execute: ({ userId, pushDeviceId, token }) =>
-    Database.use((db) =>
-      db
-        .update(liveActivity)
-        .set({ activityToken: null, startedAt: null, sentState: null })
-        .where(and(ownRow(userId, pushDeviceId), eq(liveActivity.activityToken, token))),
     ),
 });
 
@@ -555,9 +549,7 @@ export function endLiveActivityOnPhone(
 
     if (Option.isNone(own)) return;
     const pushDeviceId = own.value.id;
-    yield* activityToken === undefined
-      ? clearOwnActivity({ userId, pushDeviceId })
-      : clearOwnActivityToken({ userId, pushDeviceId, token: activityToken });
+    yield* clearOwnActivity({ userId, pushDeviceId, token: activityToken });
   });
 }
 
@@ -618,7 +610,7 @@ export function forgetLiveActivityToken(
 ): LiveActivityEffect<void> {
   return kind === LIVE_ACTIVITY_TOKEN.START
     ? clearOwnStartToken({ userId, pushDeviceId, token })
-    : clearOwnActivityToken({ userId, pushDeviceId, token });
+    : clearOwnActivity({ userId, pushDeviceId, token });
 }
 
 export function listRunningAgentTurns(

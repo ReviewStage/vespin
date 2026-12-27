@@ -7,18 +7,11 @@ import {
   type ProcedureContract,
 } from "@orpc/contract";
 import { getOpenAPIMeta } from "@orpc/openapi";
-import {
-  bodyCap,
-  exactInput,
-  getBodyCap,
-  isNavigable,
-  type Navigable,
-  navigable,
-} from "@repo/wire/operation";
+import { bodyCap, getBodyCap, isNavigable, type Navigable, navigable } from "@repo/wire/operation";
 import { HOSTED_API_ERROR, type HostedApiError } from "../service-wire.js";
 import { HOSTED_ERRORS } from "./errors.js";
 
-export { bodyCap, exactInput, getBodyCap, isNavigable, navigable };
+export { bodyCap, getBodyCap, isNavigable, navigable };
 
 export const ANY_PROCEDURE_REFUSALS = [
   HOSTED_API_ERROR.INVALID_TOKEN,

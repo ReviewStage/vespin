@@ -33,8 +33,10 @@ import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENTS_CURSOR_START,
+  type DescriptionCommentActionRequest,
   type DescriptionCommentAsked,
   type DescriptionCommentAskRequest,
+  type DescriptionCommentStart,
   type DescriptionCommentsAnswer,
   type DescriptionCommentThread,
   type DescriptionCommentThreadAnswer,
@@ -64,7 +66,7 @@ import {
   handCommentAskOver,
   reviewAskMessage,
 } from "./comment-ask.js";
-import { memberCommentFiles } from "./comment-files.js";
+import { heldEntriesOf, memberCommentFiles } from "./comment-files.js";
 import {
   actOnDescriptionCommentThread,
   startDescriptionCommentThread,
@@ -95,7 +97,7 @@ function descriptionCommentsPast(
   );
 }
 
-export const outcomeAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
+const outcomeAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   outcome: DescriptionCommentOutcome,
 ): Effect.fn.Return<DescriptionCommentThreadAnswer, HostedRefusal> {
   if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE)
@@ -104,7 +106,7 @@ export const outcomeAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   return outcome.answer;
 });
 
-export function withTxid(
+function withTxid(
   body: DescriptionCommentThreadAnswer,
   outcome: DescriptionCommentOutcome,
 ): DescriptionCommentThreadAnswer {
@@ -137,15 +139,6 @@ function threadHomeOf(comment: MentioningComment, thread: DescriptionCommentThre
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(undefined)),
   );
-}
-
-function reviewedOn(
-  home: CommentThreadHome,
-  comment: MentioningComment,
-): CommentThreadHome | undefined {
-  if (comment.along === undefined || comment.along.length === 0) return undefined;
-
-  return home;
 }
 
 export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -183,12 +176,12 @@ export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     return unreached.length === 0 ? answer : { thread, unsent: unreached };
   }
 
-  const reviewed = reviewedOn(home, comment);
+  const { along = [] } = comment;
 
   const unsent =
-    reviewed === undefined || comment.along === undefined
+    along.length === 0
       ? yield* mentionsHandedOver(thread, comment, home)
-      : yield* reviewHandedOver(thread, comment, reviewed, comment.along);
+      : yield* reviewHandedOver(thread, comment, home, along);
 
   return unsent.length === 0 ? answer : { thread, unsent };
 });
@@ -471,7 +464,7 @@ function withdrawnAsk(threadId: string, clientKey: string) {
   );
 }
 
-export function reviewOf(comment: {
+function reviewOf(comment: {
   readonly held?: true;
   readonly along?: readonly string[];
 }): Pick<MentioningComment, "held" | "along"> {
@@ -481,17 +474,7 @@ export function reviewOf(comment: {
 }
 
 function heldWordsOf(thread: DescriptionCommentThread, userId: string): string | undefined {
-  const since = thread.entries.findLastIndex(
-    (entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED,
-  );
-
-  const words = thread.entries
-    .slice(since + 1)
-    .filter(
-      (entry) =>
-        entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT && entry.writer.by?.userId === userId,
-    )
-    .map((entry) => entry.words ?? "");
+  const words = heldEntriesOf(thread, userId).map((entry) => entry.words ?? "");
 
   return words.length === 0 ? undefined : words.join("\n\n");
 }
@@ -502,7 +485,7 @@ function sameSubject(one: DescriptionCommentThread, other: DescriptionCommentThr
   return one.media !== undefined && one.media.id === other.media?.id;
 }
 
-export function reviewable(thread: DescriptionCommentThread): boolean {
+function reviewable(thread: DescriptionCommentThread): boolean {
   return thread.page !== undefined || thread.media !== undefined;
 }
 
@@ -755,6 +738,59 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
+export const startedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
+  outcome: DescriptionCommentOutcome,
+  start: DescriptionCommentStart,
+  member: { readonly userId: string; readonly workspaceId?: string },
+) {
+  const body = yield* commentAnswer(outcome, {
+    ...member,
+    words: start.words,
+    clientKey: start.clientKey,
+    isReply: false,
+    ...("page" in start || "media" in start ? reviewOf(start) : undefined),
+  });
+
+  return {
+    status: "thread" in body ? HOSTED_HTTP_STATUS.CREATED : HOSTED_HTTP_STATUS.OK,
+    body: withTxid(body, outcome),
+  };
+});
+
+export const actedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
+  action: DescriptionCommentActionRequest,
+  member: { readonly userId: string; readonly workspaceId?: string },
+  thread: Effect.Effect<Option.Option<DescriptionCommentThread>, HostedRefusal, DatabaseServices>,
+  act: Effect.Effect<DescriptionCommentOutcome, HostedRefusal, DatabaseServices>,
+) {
+  if (
+    action.action === DESCRIPTION_COMMENT_ACTION.REPLY &&
+    (action.held === true || action.along !== undefined)
+  ) {
+    const read = yield* thread;
+
+    if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+    if (!reviewable(read.value)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
+  const outcome = yield* act;
+
+  if (action.action !== DESCRIPTION_COMMENT_ACTION.REPLY) {
+    return withTxid(yield* outcomeAnswer(outcome), outcome);
+  }
+
+  const body = yield* commentAnswer(outcome, {
+    ...member,
+    words: action.words,
+    clientKey: action.clientKey,
+    isReply: true,
+    ...reviewOf(action),
+  });
+
+  return withTxid(body, outcome);
+});
+
 export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedureSeams) {
   const member = hosted.descriptionComments.use(accountMiddleware(seams.resolveUserId));
 
@@ -807,18 +843,7 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
         startDescriptionCommentThread(writer, taskId, start),
       );
 
-      const body = yield* commentAnswer(outcome, {
-        userId,
-        words: start.words,
-        clientKey: start.clientKey,
-        isReply: false,
-        ...("page" in start || "media" in start ? reviewOf(start) : undefined),
-      });
-
-      return {
-        status: "thread" in body ? HOSTED_HTTP_STATUS.CREATED : HOSTED_HTTP_STATUS.OK,
-        body: withTxid(body, outcome),
-      };
+      return yield* startedAnswer(outcome, start, { userId });
     }),
     act: handle(hostedOperations["descriptionComments.act"], function* ({ input, db, userId }) {
       const action = input.body;
@@ -826,36 +851,12 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
       const threadId = yield* pathUuid(input.params.thread);
       const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId } as const;
 
-      if (
-        action.action === DESCRIPTION_COMMENT_ACTION.REPLY &&
-        (action.held === true || action.along !== undefined)
-      ) {
-        const read = yield* hostedStoreOrUnavailable(
-          readDescriptionCommentThread(db, taskId, threadId),
-        );
-
-        if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-        if (!reviewable(read.value)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
-
-      const outcome = yield* hostedStoreOrUnavailable(
-        actOnDescriptionCommentThread(writer, taskId, threadId, action),
+      return yield* actedAnswer(
+        action,
+        { userId },
+        hostedStoreOrUnavailable(readDescriptionCommentThread(db, taskId, threadId)),
+        hostedStoreOrUnavailable(actOnDescriptionCommentThread(writer, taskId, threadId, action)),
       );
-
-      if (action.action !== DESCRIPTION_COMMENT_ACTION.REPLY) {
-        return withTxid(yield* outcomeAnswer(outcome), outcome);
-      }
-
-      const body = yield* commentAnswer(outcome, {
-        userId,
-        words: action.words,
-        clientKey: action.clientKey,
-        isReply: true,
-        ...reviewOf(action),
-      });
-
-      return withTxid(body, outcome);
     }),
   });
 }

@@ -1,8 +1,12 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
+import { inboxItem } from "../schemas/inbox.js";
+import { chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { threadRead } from "../schemas/thread-read.js";
 import { THREAD_KIND, type ThreadKind } from "../thread-read-vocabulary.js";
 import type { AgentStoreEffect } from "./agent-store.js";
@@ -103,6 +107,47 @@ const setDone = SqlSchema.findAll({
     ),
 });
 
+const markSettled = SqlSchema.findAll({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, itemId: Schema.String }),
+  Result: TxidRowSchema,
+  execute: ({ db, itemId }) =>
+    Database.use((store) =>
+      store
+        .insert(threadRead)
+        .select(
+          db
+            .selectInboxItems(
+              {
+                userId: sql<string>`${db.userId}::text`.as(threadRead.userId.name),
+                agentId: inboxItem.agentId,
+                threadKind: sql<ThreadKind>`${THREAD_KIND.MANAGER_CHAT}::text`.as(
+                  threadRead.threadKind.name,
+                ),
+                threadId: sql<string>`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`.as(
+                  threadRead.threadId.name,
+                ),
+                readThrough: sql<Date>`${chatColumns.createdAt}`.as(threadRead.readThrough.name),
+                doneThrough: sql<Date>`${chatColumns.createdAt}`.as(threadRead.doneThrough.name),
+              },
+              eq(inboxItem.id, itemId),
+            )
+            .innerJoin(
+              inboxMessage,
+              and(eq(chatColumns.agentId, inboxItem.agentId), eq(chatColumns.id, inboxItem.key)),
+            ),
+        )
+        .onConflictDoUpdate({
+          target: THREAD_KEY,
+          set: {
+            readThrough: sql`greatest(${threadRead.readThrough}, excluded.read_through)`,
+            markedUnread: false,
+            doneThrough: DONE_KEPT,
+          },
+        })
+        .returning(TXID_RETURNING),
+    ),
+});
+
 const MarksRequestSchema = Schema.Struct({
   userId: Schema.String,
   kind: ThreadKindSchema,
@@ -187,6 +232,10 @@ export function markThreadUnread(
   through: Date,
 ): AgentStoreEffect<string | undefined> {
   return Effect.map(markUnread({ ...threadRequest(userId, thread), through }), txidOf);
+}
+
+export function markAskSettledInThread(db: MemberDatabase, itemId: string): AgentStoreEffect<void> {
+  return Effect.asVoid(markSettled({ db, itemId }));
 }
 
 export interface ThreadDoneKept {

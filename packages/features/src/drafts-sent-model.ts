@@ -8,7 +8,7 @@ import {
   type InboxItem,
   type InboxItemHome,
 } from "./inbox-wire.js";
-import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
+import { agentPlace, inboxItemPlace, type LinkDestination, messagePlace } from "./link-grammar.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
 import { SENT_PLACE, type SentRow } from "./sent-wire.js";
 import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
@@ -71,24 +71,6 @@ export interface ListedComposerDraft extends DraftPicks {
   readonly updatedAt: number;
 }
 
-function agentPlace(agentId: string, taskId: string | null): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.AGENT, agentId }
-    : { kind: LINK_DESTINATION.AGENT, taskId, agentId };
-}
-
-function messagePlace(agentId: string, taskId: string | null, messageId: string): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId }
-    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId };
-}
-
-function itemPlace(agentId: string, taskId: string | null, itemId: string): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }
-    : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
-}
-
 export function sentDestination(sent: SentRow, manager = false): LinkDestination {
   if (sent.place === SENT_PLACE.ITEM && sent.itemId !== null) {
     if (sent.threadRoot !== null) {
@@ -97,7 +79,7 @@ export function sentDestination(sent: SentRow, manager = false): LinkDestination
 
     if (manager) return agentPlace(sent.agentId, sent.taskId);
 
-    return itemPlace(sent.agentId, sent.taskId, sent.itemId);
+    return inboxItemPlace({ itemId: sent.itemId, taskId: sent.taskId, agentId: sent.agentId });
   }
 
   const messageId =
@@ -152,18 +134,24 @@ export function sentPlaceTitle(sent: SentRow): string | undefined {
   return sent.threadRoot === null ? undefined : DRAFTS_SENT_WORDS.THREAD;
 }
 
+function pickLines({
+  choices = [],
+  values = [],
+  steps = [],
+}: Partial<DraftPicks>): readonly string[] {
+  return [
+    ...choices,
+    ...values
+      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
+      .filter((line) => !line.endsWith(": ")),
+    ...(steps.length > 0 ? [`${steps.length} checked`] : []),
+  ];
+}
+
 function answersPreviewText(answers: InboxAnswers | null | undefined, separator = " · "): string {
   if (answers === undefined || answers === null) return "";
 
-  const parts = [
-    ...(answers.choices ?? []),
-    ...(answers.values ?? [])
-      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
-      .filter((line) => !line.endsWith(": ")),
-    ...((answers.steps?.length ?? 0) > 0 ? [`${answers.steps?.length} checked`] : []),
-  ];
-
-  return parts.join(separator);
+  return pickLines(answers).join(separator);
 }
 
 export function sentPreviewText(sent: SentRow): string {
@@ -252,22 +240,15 @@ export function workspaceUnsentSends(
 export function draftPlaceTitle(
   place: ComposerDraftPlace,
   itemTitle?: string | undefined,
-  managerChatThread?: boolean,
 ): string | undefined {
   if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) return itemTitle ?? DRAFTS_SENT_WORDS.REPLY;
 
-  return place.thread !== undefined || managerChatThread === true
-    ? DRAFTS_SENT_WORDS.THREAD
-    : undefined;
+  return place.thread === undefined ? undefined : DRAFTS_SENT_WORDS.THREAD;
 }
 
 export function draftPickSummary(draft: DraftPicks): readonly string[] {
   return [
-    ...draft.choices,
-    ...draft.values
-      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
-      .filter((line) => !line.endsWith(": ")),
-    ...((draft.steps?.length ?? 0) > 0 ? [`${draft.steps?.length} checked`] : []),
+    ...pickLines(draft),
     ...(draft.press !== undefined && draft.choices.length === 0 ? [draft.press] : []),
   ];
 }

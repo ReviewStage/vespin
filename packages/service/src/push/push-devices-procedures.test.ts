@@ -3,14 +3,13 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { listPushDevices } from "@repo/database/models/push-device-store";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAccount } from "@repo/database/testing";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedAnswer } from "../testing/hosted-route.js";
+import { type Answer, hostedAnswer } from "../testing/hosted-route.js";
 import { pushDevicesProcedures } from "./push-devices-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -20,18 +19,8 @@ const STATUS_PATH = "/api/account/push-devices/status";
 const NOTIFY_PATH = "/api/account/push-devices/notify";
 const BUNDLE_ID = "dev.vespin.ios";
 
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
-
 const openAccounts = Effect.gen(function* () {
-  const db = yield* Database;
-  const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
-
-  for (const id of [owner, other]) {
-    yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-  }
+  const [owner, other] = [yield* openAccount, yield* openAccount];
 
   const bearers = new Map([
     [`Bearer ${owner}`, owner],

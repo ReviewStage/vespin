@@ -6,10 +6,12 @@ import {
   dropSandboxInPool,
   dropStaleSandboxesInPool,
   readySandboxInPool,
+  returnSandboxToPool,
   type SandboxPool,
 } from "@repo/database/models/sandbox-pool";
 import { recordSandboxLeftBehind } from "@repo/database/models/sandbox-release-tombstones";
 import {
+  isStartLimited,
   type OpenedSandbox,
   SandboxRegistry,
   type SandboxService,
@@ -99,6 +101,11 @@ const refilled = Effect.fnUntraced(function* (
 const refilledLater = (api: SandboxService, pool: SandboxPool, size: number) =>
   afterResponse("a sandbox pool's refill", refilled(api, pool, size));
 
+const returnedToPool = (api: SandboxService, pool: SandboxPool, name: string) =>
+  Effect.flatMap(DateTime.nowAsDate, (now) => returnSandboxToPool(pool, name, now)).pipe(
+    Effect.catch((failure) => Effect.andThen(logStoreFailure(failure), pooledDeleted(api, name))),
+  );
+
 const claimedAndResumed = Effect.fnUntraced(function* (api: SandboxService, pool: SandboxPool) {
   const claimed = yield* claimSandboxInPool(pool);
 
@@ -109,10 +116,12 @@ const claimedAndResumed = Effect.fnUntraced(function* (api: SandboxService, pool
     .resume(name)
     .pipe(
       Effect.catch((failure) =>
-        Effect.as(
-          Effect.logWarning(`a pooled sandbox did not resume: ${failure.message}`),
-          undefined,
-        ),
+        isStartLimited(failure)
+          ? Effect.andThen(returnedToPool(api, pool, name), Effect.fail(failure))
+          : Effect.as(
+              Effect.logWarning(`a pooled sandbox did not resume: ${failure.message}`),
+              undefined,
+            ),
       ),
     );
 
@@ -127,7 +136,7 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
   api: SandboxService,
   snapshotId: string,
   coldCreate: Effect.Effect<OpenedSandbox, E, R>,
-): Effect.fn.Return<OpenedSandbox, E, R | DatabaseServices> {
+): Effect.fn.Return<OpenedSandbox, E | SandboxUnavailable, R | DatabaseServices> {
   const size = api.provider === SANDBOX_PROVIDER.INSTABOX ? yield* poolSize : 0;
 
   if (size <= 0) return yield* coldCreate;
@@ -135,7 +144,9 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
 
   const pooled = yield* claimedAndResumed(api, pool).pipe(
     Effect.catch((failure) =>
-      Effect.as(Effect.logWarning(`a sandbox pool was not read: ${failure._tag}`), undefined),
+      isStartLimited(failure)
+        ? Effect.fail(failure)
+        : Effect.as(Effect.logWarning(`a sandbox pool was not read: ${failure._tag}`), undefined),
     ),
   );
 

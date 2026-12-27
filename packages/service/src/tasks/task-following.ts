@@ -46,13 +46,7 @@ function answerOf(
 }
 
 export function followTaskAsked(db: MemberDatabase, taskId: string): FollowingEffect {
-  return Effect.gen(function* () {
-    const written = yield* hostedStoreOrUnavailable(
-      followTask(db, { taskId, followerId: db.userId, machines: false }),
-    );
-
-    return yield* answerOf(taskId, written);
-  });
+  return addTaskFollowerAsked(db, taskId, db.userId);
 }
 
 export function addTaskFollowerAsked(

@@ -23,7 +23,6 @@ import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import {
   readTask,
   readTaskDescription,
-  type StoredTask,
   setTaskParent,
   type TaskAssigneeNotMember,
   type TaskIdTaken,
@@ -51,13 +50,13 @@ import {
   type TaskRunsOnRequest,
   type TaskStartAnswer,
 } from "@repo/features/task-wire";
-import { Effect, Match, Option, Predicate } from "effect";
+import { Viewer } from "@repo/wire";
+import { Effect, Match, Option, Predicate, type Result } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { type StartReach, startRequestedAgent } from "../agents/coder-host/start.js";
+import { requestedAsk, requestedStart, type StartedAgent } from "../agents/coder-host/start.js";
 import { summaryOf } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { SandboxDeleteReach } from "../agents/session-sandboxes.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -67,6 +66,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
+import { startWork, type TaskWork } from "../intake/start-work.js";
 import { taskHistoryServed } from "../live/reads/task-history.js";
 import { tasksServed } from "../live/reads/tasks.js";
 import {
@@ -76,6 +76,7 @@ import {
   writeReceiptMiddleware,
 } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
+import type { ModelChoiceRefused } from "../providers/model-catalog.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
   DESCRIPTION_SAVE_STATUS,
@@ -83,7 +84,7 @@ import {
   saveDeveloperEdit,
 } from "./description-notes.js";
 import { taskChangeAsked, taskChangeSettled, taskChangeWritten } from "./task-change.js";
-import { createTaskAsked, type TaskCreateRelationRefused } from "./task-create-relation.js";
+import type { TaskCreateRelationRefused } from "./task-create-relation.js";
 import { deleteTaskStoppingAgents } from "./task-delete.js";
 import { moveTaskRelation, type TaskRelationRefused } from "./task-relation.js";
 
@@ -180,39 +181,26 @@ const taskAfterStart = (db: MemberDatabase, task: Task) =>
     Effect.catch((failure) => Effect.as(logStoreFailure(failure), task)),
   );
 
-const startedAgentOn = (
+const agentStartAnswered = (
   db: MemberDatabase,
-  stored: StoredTask,
-  agent: TaskAgentStart,
-  reached: StartReach | undefined,
-  manager: Agent | undefined,
-) => {
-  const { task } = stored;
-
-  return startRequestedAgent(
-    routedSessions<TypedTurn>(db.userId),
-    db.userId,
-    { taskId: task.id },
-    agent,
-    undefined,
-    reached,
-    stored,
-    undefined,
-    manager,
-  ).pipe(
-    Effect.flatMap((started) =>
+  task: Task,
+  asked: TaskAgentStart,
+  started: Result.Result<StartedAgent, HostedRefusal | ModelChoiceRefused>,
+) =>
+  requestedStart(db.userId, Effect.fromResult(started)).pipe(
+    Effect.flatMap(({ agent, txid }) =>
       Effect.map(
         taskAfterStart(db, task),
         (plan): TaskStartAnswer => ({
           task: plan,
-          agent: started.agent,
-          ...(started.txid === undefined ? undefined : { txid: started.txid }),
+          agent,
+          ...(txid === undefined ? undefined : { txid }),
         }),
       ),
     ),
     Effect.catch((refusal) =>
       Effect.gen(function* () {
-        const made = yield* agentMadeOn(db, task.id, agent.idempotencyKey);
+        const made = yield* agentMadeOn(db, task.id, asked.idempotencyKey);
 
         if (Option.isSome(made)) {
           const plan = yield* taskAfterStart(db, task);
@@ -225,17 +213,16 @@ const startedAgentOn = (
         ).pipe(
           Effect.annotateLogs({
             ...(refusal.provider === undefined ? undefined : { provider: refusal.provider }),
-            ...(agent.model === undefined ? undefined : { model: agent.model }),
+            ...(asked.model === undefined ? undefined : { model: asked.model }),
           }),
         );
 
         const agentRefusal = taskAgentRefusalOf(refusal);
 
-        return { task: task, agentRefusal } satisfies TaskStartAnswer;
+        return { task, agentRefusal } satisfies TaskStartAnswer;
       }),
     ),
   );
-};
 
 export const taskAgentRefusalOf = (refusal: HostedRefusal): TaskAgentRefusal => ({
   error: refusal.error,
@@ -288,9 +275,6 @@ function relationRefused(
       Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST),
     ),
     Match.tag("TaskParentCycle", () => Effect.fail(HOSTED_REFUSAL.TASK_PARENT_CYCLE)),
-    Match.tag("TaskParentRepositoryDiffers", () =>
-      Effect.fail(HOSTED_REFUSAL.CHILD_REPOSITORY_LOCKED),
-    ),
     Match.tag("TaskParentHeld", () => Effect.fail(HOSTED_REFUSAL.TASK_PARENT_HELD)),
     Match.tag("TaskParentUnreached", "TaskRelationUnreached", () =>
       Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
@@ -364,18 +348,12 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
 
       const planning = agent === undefined ? input.planning : false;
 
-      const {
-        task: stored,
-        txid,
-        made: _made,
-        ...reached
-      } = yield* createTaskAsked(
-        db,
-        {
+      const work: TaskWork = {
+        source: SERVER_TASK_SOURCE.SIDEBAR,
+        task: {
           ...(input.id === undefined ? undefined : { id: input.id }),
           organizationId,
           ...(input.name === undefined ? undefined : { name: input.name }),
-          ...(input.repository === undefined ? undefined : { repository: input.repository }),
           ...(planning === undefined ? undefined : { planning }),
           ...(input.brief === undefined ? undefined : { brief: input.brief }),
           ...(input.status === undefined ? undefined : { status: input.status }),
@@ -387,26 +365,35 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
           ...(input.parentTaskId === undefined ? undefined : { parentTaskId: input.parentTaskId }),
           relations: startRelationsOf(input),
         },
-        SERVER_TASK_SOURCE.SIDEBAR,
-      ).pipe(Effect.catch(createRefused));
+      };
 
-      if (input.runsOn !== undefined && agent === undefined) yield* pickKept(userId, input.runsOn);
-      const runsOnOfAgent = agent?.runsOn ?? input.runsOn;
+      const viewer = Viewer.cases.Member.make({ userId });
 
-      const answer: TaskStartAnswer =
-        agent === undefined
-          ? { task: stored.task }
-          : yield* startedAgentOn(
-              db,
-              stored,
-              runsOnOfAgent === undefined ? agent : { ...agent, runsOn: runsOnOfAgent },
-              reached.repository === null
-                ? undefined
-                : { repository: reached.repository, access: reached.githubAccess },
-              manager,
-            );
+      if (agent === undefined) {
+        const { task: stored, txid } = yield* Effect.catch(startWork(viewer, work), createRefused);
 
-      const committed = answer.txid ?? txid;
+        if (input.runsOn !== undefined) yield* pickKept(userId, input.runsOn);
+
+        return {
+          status: TASK_START_STATUS.CREATED,
+          body: txid === undefined ? { task: stored.task } : { task: stored.task, txid },
+        };
+      }
+
+      const runsOn = agent.runsOn ?? input.runsOn;
+
+      const started = yield* startWork(viewer, {
+        ...work,
+        sessions: routedSessions(userId),
+        agent: requestedAsk(userId, runsOn === undefined ? agent : { ...agent, runsOn }, {
+          startedFor: manager,
+          repository: input.repository ?? undefined,
+        }),
+      }).pipe(Effect.catch(createRefused));
+
+      const { task } = started.task;
+      const answer: TaskStartAnswer = yield* agentStartAnswered(db, task, agent, started.agent);
+      const committed = answer.txid ?? started.txid;
 
       return {
         status: TASK_START_STATUS.CREATED,
@@ -436,7 +423,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
 
     update: handle(hostedOperations["tasks.update"], function* ({ input, db, userId }) {
       const taskId = yield* pathUuid(input.params.id);
-      const { runsOn: _runsOn, ...asked } = input.body;
+      const { repository: _repository, runsOn: _runsOn, ...asked } = input.body;
       const confirmed = yield* taskChangeAsked(db, taskId, asked);
 
       const task = yield* taskChangeWritten(db, taskId, confirmed, {

@@ -1,24 +1,26 @@
-import { readAgentRepositories } from "@repo/database/models/agent-repositories";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
-import { readRunActions } from "@repo/database/models/workspace-sandbox-script-store";
+import { listRunActions } from "@repo/database/models/workspace-sandbox-script-store";
 import { RUN_ACTION_PLACE, runActionRunsIn } from "@repo/features/workspace-sandbox-setup-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
 import { repositoryFolderOf } from "./repository-folder.js";
 
 export const cloudRunActionsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Pick<Agent, "id" | "organizationId" | "repository" | "cwd">,
+  agent: Pick<Agent, "organizationId" | "repository" | "cwd">,
 ) {
-  const repositories = yield* readAgentRepositories(userId, agent.id);
+  const db = yield* memberDb(userId);
 
-  const actions = yield* Effect.forEach(
-    repositories,
-    ({ repository }) =>
-      Effect.map(readRunActions(agent.organizationId, repository), (saved) =>
-        saved.map((action) => ({ ...action, cwd: repositoryFolderOf(agent, repository) })),
-      ),
-    { concurrency: "unbounded" },
+  const saved = yield* db.requireRole(agent.organizationId, WORKSPACE_ROLE.MEMBER).pipe(
+    Effect.flatMap(listRunActions),
+    Effect.catchTags({
+      WorkspaceUnreached: () => Effect.succeed([]),
+      WorkspaceRoleRequired: () => Effect.succeed([]),
+    }),
   );
 
-  return actions.flat().filter((action) => runActionRunsIn(action, RUN_ACTION_PLACE.CLOUD));
+  return saved
+    .filter((action) => runActionRunsIn(action, RUN_ACTION_PLACE.CLOUD))
+    .map((action) => ({ ...action, cwd: repositoryFolderOf(agent, action.repository) }));
 });

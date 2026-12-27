@@ -129,8 +129,6 @@ import {
   type TasksSetFollowerMachinesParams,
   type TasksSetParentAnswer,
   type TasksSetParentParams,
-  type TasksSetRepositoryAnswer,
-  type TasksSetRepositoryParams,
   type TasksSetStandingParams,
   type TasksStartAnswer,
   type TasksStartRequest,
@@ -219,7 +217,7 @@ import { heldFetch, unfetched } from "./held-fetch.js";
 import {
   type HeldKeeping,
   type HeldKeptStore,
-  keptHeld,
+  keptAsIs,
   keptNested,
   keptWhile,
   NOT_STORED,
@@ -480,7 +478,6 @@ export type TasksClient = Pick<
   | "readCommentFile"
   | "restore"
   | "repositories"
-  | "setRepository"
   | "setStanding"
   | "move"
   | "edit"
@@ -684,14 +681,12 @@ const KEPT_TASK_READS = { PAGES: 40 } as const;
 function keptPages(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<PageOwnerKey, readonly PageLine[]> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "taskPages",
     version: 1,
     entries: KEPT_TASK_READS.PAGES,
     keyOf: (owner: PageOwnerKey) => owner.id,
     schema: Schema.Array(pageLineSchema),
-    keptOf: (pages: readonly PageLine[]) => pages,
-    rowsOf: (pages): readonly PageLine[] => pages,
   });
 }
 
@@ -733,14 +728,12 @@ const KEPT_REPOSITORY_LISTS = 20;
 function keptRepositoryLists(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, GitHubRepositoriesAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "repositoryList",
     version: 1,
     entries: KEPT_REPOSITORY_LISTS,
     keyOf: (workspace: string) => workspace,
     schema: githubRepositoriesAnswerSchema,
-    keptOf: (answer: GitHubRepositoriesAnswer) => answer,
-    rowsOf: (answer): GitHubRepositoriesAnswer => answer,
   });
 }
 
@@ -2895,17 +2888,15 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     const parent = listedTask(parentTaskId);
 
-    const defaults = taskStartDefaults(request, {
-      parent:
-        parent === undefined
-          ? undefined
-          : {
-              repository: parent.repository,
-              assigneeId: parent.assignee?.userId ?? null,
-              managerAgentId: parent.manager?.agentId ?? null,
-            },
-      child: listedTask(related(TASK_CREATE_RELATION_KIND.PARENT_OF).at(0)),
-    });
+    const defaults = taskStartDefaults(
+      request,
+      parent === undefined
+        ? undefined
+        : {
+            assigneeId: parent.assignee?.userId ?? null,
+            managerAgentId: parent.manager?.agentId ?? null,
+          },
+    );
 
     const { status, assigneeId } = defaults;
     const managerAgentId = defaults.managerAgentId ?? defaults.inheritedManagerAgentId;
@@ -2915,7 +2906,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       id: request.id,
       workspaceId,
       name: defaults.name,
-      repository: defaults.repository,
+      repository: null,
       ownerId,
       ownerName: listedName(ownerId) ?? null,
       assigneeId,
@@ -3343,16 +3334,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             }),
           )
         : Effect.succeed({ refused: declared.refused(TASK_CALL_FAILURE.UNANSWERED) }),
-  });
-
-  const repositorySet = taskChanged({
-    keys: ({ taskId }: TasksSetRepositoryParams) => [taskId],
-    drawn:
-      ({ repository }) =>
-      () => ({ repository }),
-    call: ({ taskId, repository }) => client.setRepository(taskId, repository),
-    answered: (task): TasksSetRepositoryAnswer => ({ repository: task.repository }),
-    refused: (failure): TasksSetRepositoryAnswer => ({ failure }),
   });
 
   const moved = taskChanged({
@@ -3837,7 +3818,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       read: (read) =>
         Effect.sync(() => ({ ...read, ownerId: dependencies.accountId(), at: kernel.now() })),
     }),
-    TASKS_SET_REPOSITORY: declaredWrite(dependencies.pool, repositorySet),
     TASKS_MOVE: declaredWrite(dependencies.pool, moved, {
       read: (read) =>
         Effect.sync(() => ({

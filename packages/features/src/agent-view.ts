@@ -1,4 +1,4 @@
-import { CommandPrefixSchema, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
+import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -31,10 +31,7 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
-import { dictationContract } from "./contract/dictation.js";
 import { operationsContract } from "./contract/operations.js";
-import { sentContract } from "./contract/sent.js";
-import { voiceContract } from "./contract/voice.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE } from "./github-image.js";
@@ -43,10 +40,8 @@ import { hostIdRequestSchema, machineChangeRequestSchema } from "./host-wire.js"
 import { answerView, failureSetOf, HOSTED_CALL_FAILURE } from "./hosted-failure.js";
 import {
   inboxAcknowledgeRequestSchema,
-  inboxAnswerSchema,
   inboxCloseRequestSchema,
   inboxHandOffRequestSchema,
-  inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
   inboxReadAllRequestSchema,
@@ -74,6 +69,7 @@ import { modelChoiceSchema, modelProviderSchema } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
   chatGptDeviceStartRequestSchema,
+  claudeLoginFinishRequestSchema,
   GEMINI_PLAN_LOGIN,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
@@ -81,7 +77,6 @@ import {
   modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,
@@ -124,11 +119,14 @@ import { voiceSessionRequestSchema } from "./voice-wire.js";
 
 const {
   account: accountContract,
+  dictation: dictationContract,
   inbox: inboxContract,
   liveActivities: liveActivitiesContract,
   messages: messagesContract,
   models: modelsContract,
   pushDevices: pushDevicesContract,
+  sent: sentContract,
+  voice: voiceContract,
 } = operationsContract;
 
 export const AGENT_RENAMES = {
@@ -162,6 +160,8 @@ const AGENT_ACCOUNT_CALLS = {
     startChatGptDeviceLogin: accountContract.startChatGptDeviceLogin,
     pollChatGptDeviceLogin: accountContract.pollChatGptDeviceLogin,
     cancelChatGptDeviceLogin: accountContract.cancelChatGptDeviceLogin,
+    startClaudeLogin: accountContract.startClaudeLogin,
+    finishClaudeLogin: accountContract.finishClaudeLogin,
     startGeminiPlanLogin: accountContract.startGeminiPlanLogin,
     pollGeminiPlanLogin: accountContract.pollGeminiPlanLogin,
     sendGeminiPlanLoginCode: accountContract.sendGeminiPlanLoginCode,
@@ -457,6 +457,14 @@ export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.T
 
 const inWorkspace = EffectSchema.fieldsAssign({ workspaceId: workspaceIdSchema });
 
+export const claudeLoginStartAnswerViewSchema = answerView(accountContract.startClaudeLogin);
+
+export type ClaudeLoginStartAnswerView = typeof claudeLoginStartAnswerViewSchema.Type;
+
+export const claudeLoginFinishParamsSchema = inWorkspace(claudeLoginFinishRequestSchema);
+
+export type ClaudeLoginFinishParams = typeof claudeLoginFinishParamsSchema.Type;
+
 export const geminiPlanStartParamsSchema = inWorkspace(geminiPlanLoginStartRequestSchema);
 
 export type GeminiPlanStartParams = typeof geminiPlanStartParamsSchema.Type;
@@ -503,10 +511,6 @@ export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
 });
 
 export type ProviderKeyRemoveParams = typeof providerKeyRemoveParamsSchema.Type;
-
-export const providerKeyForAgentsParamsSchema = inWorkspace(providerKeyForAgentsRequestSchema);
-
-export type ProviderKeyForAgentsParams = typeof providerKeyForAgentsParamsSchema.Type;
 
 export const providerKeyResetCreditParamsSchema = inWorkspace(providerKeyResetCreditRequestSchema);
 
@@ -587,12 +591,6 @@ export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerView
 export const slackManagerAppListParamsSchema = slackManagerAppListRequestSchema;
 
 export type SlackManagerAppListParams = typeof slackManagerAppListParamsSchema.Type;
-
-export const slackManagerAppCreateAnswerViewSchema = answerView(
-  operationsContract.slackManagerApp.create,
-);
-
-export type SlackManagerAppCreateAnswerView = typeof slackManagerAppCreateAnswerViewSchema.Type;
 
 export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
   operationsContract.slackManagerApp.installUrl,
@@ -687,22 +685,6 @@ export type MemorySaveAnswerView = typeof memorySaveAnswerViewSchema.Type;
 const allowedCommandsAnswerViewSchema = answerView(accountContract.allowedCommands);
 
 export type AllowedCommandsAnswerView = typeof allowedCommandsAnswerViewSchema.Type;
-
-export const allowedCommandWriteParamsSchema = EffectSchema.Union([
-  EffectSchema.Struct({ add: CommandPrefixSchema }),
-  EffectSchema.Struct({ edit: CommandPrefixSchema, to: CommandPrefixSchema }),
-  EffectSchema.Struct({ remove: CommandPrefixSchema }),
-]);
-
-export type AllowedCommandWriteParams = typeof allowedCommandWriteParamsSchema.Type;
-
-export const ALLOWED_COMMANDS_WRITE_FAILURE = failureSetOf({
-  addAllowedCommand: accountContract.addAllowedCommand,
-});
-
-export const allowedCommandsWriteAnswerViewSchema = answerView(accountContract.addAllowedCommand);
-
-export type AllowedCommandsWriteAnswerView = typeof allowedCommandsWriteAnswerViewSchema.Type;
 
 export const agentDefaultWriteParamsSchema = modelChoiceSchema;
 
@@ -1307,10 +1289,6 @@ export const agentInboxScopeSchema = EffectSchema.Struct({
 
 export type AgentInboxScope = typeof agentInboxScopeSchema.Type;
 
-const agentInboxAnswerViewSchema = EffectSchema.Union([inboxAnswerSchema, failed]);
-
-export type AgentInboxAnswerView = typeof agentInboxAnswerViewSchema.Type;
-
 export const agentInboxAnswerParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   ...inboxAcknowledgeRequestSchema.fields,
@@ -1385,15 +1363,6 @@ export const agentInboxItemHomeParamsSchema = EffectSchema.Struct({
 export const agentInboxItemHomeViewSchema = answerView(inboxContract.home);
 
 export type AgentInboxItemHomeView = typeof agentInboxItemHomeViewSchema.Type;
-
-export const agentInboxKeptThreadParamsSchema = EffectSchema.Struct({
-  itemId: EffectSchema.NonEmptyString,
-});
-
-export const agentInboxKeptThreadAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
-  EffectSchema.Struct({ item: EffectSchema.optionalKey(inboxItemSchema) }),
-]);
 
 export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,

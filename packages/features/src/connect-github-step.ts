@@ -77,19 +77,11 @@ export function connectStepFromSearch(search: string): ConnectStep {
   return { kind: CONNECT_STEP.NOTHING };
 }
 
-export const LINK_FAILED = {
-  CONNECT: "GitHub could not be connected",
-} as const;
+const LINK_FAILED = "GitHub could not be connected";
 
-type LinkFailed = (typeof LINK_FAILED)[keyof typeof LINK_FAILED];
-
-export function linkErrorWords(
-  failed: LinkFailed,
-  code: string | undefined,
-  message?: string,
-): string {
+export function linkErrorWords(code: string | undefined, message?: string): string {
   if (code !== undefined && isLinkError(code)) return LINK_ERROR_WORDS[code];
   const said = message ?? code;
 
-  return said ? `${failed}: ${said}` : `${failed}.`;
+  return said ? `${LINK_FAILED}: ${said}` : `${LINK_FAILED}.`;
 }

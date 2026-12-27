@@ -39,8 +39,11 @@ import {
 import {
   cappedRange,
   type DayRange,
+  dayOf,
   dayStart,
+  lastDays,
   monthRange,
+  rangeDays,
   shiftedDay,
 } from "@repo/features/day-range";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
@@ -529,34 +532,6 @@ function countsUnder<Key>(totals: Map<Key, ActivityCounts>, key: Key): ActivityC
 
 const CALENDAR_DAYS = 371;
 
-const DAY_MS = 86_400_000;
-
-interface CalendarSpan {
-  readonly from: Date;
-  readonly to: Date;
-}
-
-function calendarSpan(now: number): CalendarSpan {
-  const today = Math.floor(now / DAY_MS) * DAY_MS;
-
-  return { from: new Date(today - (CALENDAR_DAYS - 1) * DAY_MS), to: new Date(today + DAY_MS) };
-}
-
-function denseCalendar(
-  span: CalendarSpan,
-  rows: readonly { readonly day: string; readonly agents: number }[],
-): BillingActivityAnswer["calendar"] {
-  const started = new Map(rows.map((row) => [row.day, row.agents]));
-  const days: { day: string; agentsStarted: number }[] = [];
-
-  for (let at = span.from.getTime(); at < span.to.getTime(); at += DAY_MS) {
-    const day = new Date(at).toISOString().slice(0, 10);
-    days.push({ day, agentsStarted: started.get(day) ?? 0 });
-  }
-
-  return days;
-}
-
 export const billingActivity = Effect.fn("web/billingActivity")(function* (
   db: MemberDatabase,
   workspaceId: string,
@@ -575,10 +550,17 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     workspaceMergedPullRequests(scoped, read.start, read.end, member),
   );
 
-  const span = calendarSpan(now);
+  const calendar = lastDays(dayOf(new Date(now)), CALENDAR_DAYS);
 
-  const startedByDay = yield* hostedStoreOrUnavailable(
-    workspaceAgentsStartedByDay(scoped, span.from, span.to, member),
+  const startedByDay = new Map(
+    (yield* hostedStoreOrUnavailable(
+      workspaceAgentsStartedByDay(
+        scoped,
+        dayStart(calendar.from),
+        dayStart(shiftedDay(calendar.to, 1)),
+        member,
+      ),
+    )).map((row) => [row.day, row.agents]),
   );
 
   const byMember = new Map<string, ActivityCounts>();
@@ -628,7 +610,10 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     from: read.from,
     to: read.to,
     generatedAt: now,
-    calendar: denseCalendar(span, startedByDay),
+    calendar: rangeDays(calendar).map((day) => ({
+      day,
+      agentsStarted: startedByDay.get(day) ?? 0,
+    })),
     agentsStarted: started.reduce((sum, row) => sum + row.agents, 0),
     pullRequestsMerged: [...counted.values()].reduce((sum, numbers) => sum + numbers.size, 0),
     members: [...byMember].map(([each, counts]) => ({ userId: each, ...counts })),

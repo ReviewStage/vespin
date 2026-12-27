@@ -26,6 +26,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
+import type { Answer } from "../testing/hosted-route.js";
 import { LinearApp, linearAppService } from "./linear/linear-app-config.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry/sentry-app-config.js";
 import { triggerIngressApp } from "./trigger-ingress-app.js";
@@ -40,11 +41,6 @@ const SETTINGS: SentryAppSettings = {
   clientId: "client",
   clientSecret: Redacted.make(SECRET),
 };
-
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
 
 const standing = (settings: SentryAppSettings | undefined) =>
   Effect.gen(function* () {

@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type ConnectedCustomMcpServer,
+  type CustomMcpOwner,
   expireCustomMcpServer,
   keepCustomMcpGrant,
   keepCustomMcpTools,
@@ -29,6 +29,7 @@ import {
   type CustomMcpOAuthCredential,
   openCredential,
   sealCredential,
+  sealedOwnerOf,
 } from "./custom-mcp-credential.js";
 import { REFRESH_FAILURE, refreshGrant, standingAccessToken } from "./custom-mcp-oauth.js";
 import { keepableTools } from "./custom-mcp-servers.js";
@@ -50,10 +51,10 @@ export function customServerInstructions(name: string, url: string): string {
 }
 
 export function customServerTools(
-  userId: string,
+  owner: CustomMcpOwner,
   name: string,
 ): Effect.Effect<readonly McpToolSchema[], never, DatabaseServices> {
-  return Effect.flatMap(memberDb(userId), (db) => readConnectedCustomMcpServer(db, name)).pipe(
+  return readConnectedCustomMcpServer(owner, name).pipe(
     Effect.map((row) =>
       row === undefined ? [] : Option.getOrElse(decodeTools(row.tools), () => []),
     ),
@@ -86,8 +87,8 @@ const refreshedBearer = Effect.fn("web/customMcpRefreshedBearer")(function* (
     return Result.fail(SIGN_IN_AGAIN(row.name)) satisfies Signed;
   }
 
-  const owner = { userId: row.userId, serverId: row.id };
-  yield* keepCustomMcpGrant(row, sealCredential(ring, owner, refreshed.success.credential), at);
+  const sealed = sealCredential(ring, sealedOwnerOf(row), refreshed.success.credential);
+  yield* keepCustomMcpGrant(row, sealed, at);
 
   return Result.succeed(bearerCredential(refreshed.success.accessToken)) satisfies Signed;
 });
@@ -98,7 +99,7 @@ const signedCredential = Effect.fn("web/customMcpSignedCredential")(function* (
   fresh: boolean,
 ) {
   if (row.sealed === undefined) return Result.succeed(undefined) satisfies Signed;
-  const opened = openCredential(ring, { userId: row.userId, serverId: row.id }, row.sealed);
+  const opened = openCredential(ring, sealedOwnerOf(row), row.sealed);
 
   if (Option.isNone(opened)) return Result.fail(UNREADABLE_CREDENTIAL(row.name)) satisfies Signed;
   const credential = opened.value;
@@ -129,6 +130,7 @@ function failedCall(name: string, failure: McpToolsFailure): string {
 
 const signedCall = Effect.fn("web/customMcpSignedCall")(function* (
   ring: KeyRing,
+  owner: CustomMcpOwner,
   row: ConnectedCustomMcpServer,
   tool: string,
   input: WireRecord,
@@ -153,7 +155,7 @@ const signedCall = Effect.fn("web/customMcpSignedCall")(function* (
     first.success.failure.reason === MCP_TOOLS_FAILURE.REFUSED;
 
   if (!refusedGrant) return first;
-  const current = yield* readConnectedCustomMcpServer(yield* memberDb(row.userId), row.name);
+  const current = yield* readConnectedCustomMcpServer(owner, row.name);
 
   return current === undefined
     ? Result.fail(SIGN_IN_AGAIN(row.name))
@@ -161,18 +163,18 @@ const signedCall = Effect.fn("web/customMcpSignedCall")(function* (
 });
 
 export function callCustomServerTool(
-  userId: string,
+  owner: CustomMcpOwner,
   name: string,
   tool: string,
   input: WireRecord,
 ): Effect.Effect<Result.Result<WireRecord, string>, never, DatabaseServices | HostedEnvironment> {
   return Effect.gen(function* () {
-    const row = yield* readConnectedCustomMcpServer(yield* memberDb(userId), name);
+    const row = yield* readConnectedCustomMcpServer(owner, name);
 
     if (row === undefined)
       return Result.fail(`Connection "${name}" is not available to this agent.`);
     const ring = yield* hostedKeyRing;
-    const read = yield* onPublicFetch(signedCall(ring, row, tool, input));
+    const read = yield* onPublicFetch(signedCall(ring, owner, row, tool, input));
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
     const call = read.success;

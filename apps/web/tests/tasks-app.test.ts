@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
 import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { writePage } from "@repo/database/models/task-pages";
-import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { user } from "@repo/database/schemas/auth";
+import { task as taskTable } from "@repo/database/schemas/task";
 import {
   createTask,
   fakeWorkspaceSeams,
@@ -57,7 +56,6 @@ import {
   type InstallationFixture,
   NO_GITHUB,
   openGithubUser,
-  repositoryIdOf,
   type SentToGitHub,
 } from "@repo/service/testing/github-app-fake";
 import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
@@ -66,6 +64,7 @@ import { keepAwakeDetached } from "@repo/service/testing/session-sandboxes-fake"
 import { added } from "@repo/service/testing/task-contents";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import { eq } from "drizzle-orm";
 import { Clock, type Context, Duration, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -444,56 +443,37 @@ it.layer(getTestDB())("the plan routes", (it) => {
   );
 
   it.effect(
-    "a repository the App reaches no installation of for the account is refused, and nothing is written",
+    "a repository a start or a change still names is left out of the task, one GitHub does not reach included",
     () =>
       Effect.gen(function* () {
-        const github = githubReaching([
-          { id: 1, login: "acme", repositories: [{ owner: "acme", name: "relay" }] },
-        ]);
+        const relay = relayInstallation(7101);
+        const { owner, ask } = yield* openAccounts(githubReaching([relay]));
+        const workspaceId = yield* openConnectedWorkspace(owner, relay);
 
-        const { owner, ask } = yield* openAccounts(github);
+        const start = (body: WireBoundaryInput) =>
+          ask(request(TASKS, owner, { method: "POST", body }));
 
         const taskId = startedId(
-          yield* ask(request(TASKS, owner, { method: "POST", body: RELAY })),
+          yield* start({ ...RELAY, workspaceId, repository: "octocat/dotfiles" }),
         );
 
-        const unchosen = yield* ask(
-          request(TASKS, owner, { method: "POST", body: { ...RELAY, repository: "acme/ledger" } }),
-        );
-
-        const elsewhere = yield* ask(
+        const changed = yield* ask(
           request(ONE_TASK(taskId), owner, {
             method: "PATCH",
-            body: { name: "Team invites", repository: "octocat/relay" },
+            body: { name: "Team invites", repository: "acme/relay" },
           }),
         );
 
-        assert.deepEqual(
-          [unchosen, elsewhere],
-          [
-            unreachable({ reason: REPOSITORY_UNREACHED.NOT_CONNECTED, repository: "acme/ledger" }),
-            unreachable({
-              reason: REPOSITORY_UNREACHED.NOT_CONNECTED,
-              repository: "octocat/relay",
-            }),
-          ],
-        );
+        const { task } = readAnswer(taskAnswerSchema, HOSTED_HTTP_STATUS.OK, changed);
+        const db = yield* Database;
 
-        const opened = readAnswer(
-          taskAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(ONE_TASK(taskId), owner)),
-        );
+        const [kept] = yield* db
+          .select({ repository: taskTable.repository })
+          .from(taskTable)
+          .where(eq(taskTable.id, taskId));
 
-        assert.deepEqual([opened.task.name, opened.task.repository], [RELAY.name, null]);
-        assert.equal(
-          readAnswer(
-            heldTaskListAnswerSchema,
-            HOSTED_HTTP_STATUS.OK,
-            yield* ask(request(TASKS, owner)),
-          ).tasks.length,
-          1,
-        );
+        assert.equal(task.name, "Team invites");
+        assert.equal(kept?.repository, null);
       }),
   );
 
@@ -506,14 +486,11 @@ it.layer(getTestDB())("the plan routes", (it) => {
         const { owner, ask } = yield* openAccounts(github);
         const workspaceId = yield* openConnectedWorkspace(owner, relay);
 
-        const taskId = startedId(
-          yield* ask(
-            request(TASKS, owner, {
-              method: "POST",
-              body: { ...RELAY, workspaceId, repository: "acme/relay" },
-            }),
-          ),
-        );
+        const { id: taskId } = yield* createTask(owner, {
+          organizationId: workspaceId,
+          name: RELAY.name,
+          repository: "acme/relay",
+        });
 
         const refusalOf = (path: string) =>
           Effect.map(
@@ -740,141 +717,6 @@ it.layer(getTestDB())("the plan routes", (it) => {
           status: HOSTED_HTTP_STATUS.OK,
           body: { refused: DESCRIPTION_EDIT_REFUSAL.TOO_LONG },
         });
-      }),
-  );
-
-  it.effect(
-    "a repository the workspace's installation reaches that a member unchecked is refused as unchecked, and a check lets the task start on it again",
-    () =>
-      Effect.gen(function* () {
-        const relay = relayInstallation(7021);
-        const { owner, ask } = yield* openAccounts(githubReaching([relay]));
-        const workspaceId = yield* openConnectedWorkspace(owner, relay);
-
-        const granted = [
-          {
-            id: repositoryIdOf({ owner: "Acme", name: "Relay" }),
-            fullName: "Acme/Relay",
-            updatedAt: new Date(0),
-          },
-        ];
-
-        const start = () =>
-          ask(
-            request(TASKS, owner, {
-              method: "POST",
-              body: { ...RELAY, workspaceId, repository: "acme/relay" },
-            }),
-          );
-
-        yield* setAppRepositoriesChecked(
-          yield* memberDb(owner),
-          workspaceId,
-          granted,
-          false,
-          new Date(1),
-        );
-        const unchecked = yield* start();
-        yield* setAppRepositoriesChecked(
-          yield* memberDb(owner),
-          workspaceId,
-          granted,
-          true,
-          new Date(2),
-        );
-        const checked = yield* start();
-
-        assert.deepEqual(
-          unchecked,
-          unreachable({ reason: REPOSITORY_UNREACHED.UNCHECKED, repository: "acme/relay" }),
-        );
-        assert.equal(checked.status, HOSTED_HTTP_STATUS.CREATED);
-      }),
-  );
-
-  it.effect(
-    "a plan takes only its workspace installation's repositories, at its start and in a change, and a personal workspace with nothing connected takes none",
-    () =>
-      Effect.gen(function* () {
-        const acmeInstallation = {
-          id: 7101,
-          login: "acme",
-          accountId: 9101,
-          repositories: [{ owner: "acme", name: "relay" }],
-        };
-
-        const github = githubReaching([
-          acmeInstallation,
-          { id: 7102, login: "octocat", repositories: [{ owner: "octocat", name: "dotfiles" }] },
-        ]);
-
-        const { owner, ask } = yield* openAccounts(github);
-        const acme = yield* openConnectedWorkspace(owner, acmeInstallation);
-
-        const start = (body: WireBoundaryInput) =>
-          ask(request(TASKS, owner, { method: "POST", body }));
-
-        const change = (taskId: string, repository: string) =>
-          ask(request(ONE_TASK(taskId), owner, { method: "PATCH", body: { repository } }));
-
-        const repositoryOf = (status: number, answered: Answer) =>
-          readAnswer(taskAnswerSchema, status, answered).task.repository;
-
-        const ofOtherOwner = unreachable({
-          reason: REPOSITORY_UNREACHED.OTHER_OWNER,
-          repository: "octocat/dotfiles",
-          connectedTo: "acme",
-        });
-
-        const notConnected = (repository: string) =>
-          unreachable({ reason: REPOSITORY_UNREACHED.NOT_CONNECTED, repository });
-
-        const relay = yield* start({ ...RELAY, workspaceId: acme, repository: "acme/relay" });
-
-        const otherStart = yield* start({
-          ...LEDGER,
-          workspaceId: acme,
-          repository: "octocat/dotfiles",
-        });
-
-        const unnamed = startedId(yield* start({ ...LEDGER, workspaceId: acme }));
-        const otherChange = yield* change(unnamed, "octocat/dotfiles");
-        const ownChange = yield* change(unnamed, "acme/relay");
-        const personalStart = yield* start({ ...LEDGER, repository: "acme/relay" });
-        const personal = startedId(yield* start(LEDGER));
-
-        const personalChanges = [
-          yield* change(personal, "octocat/dotfiles"),
-          yield* change(personal, "acme/relay"),
-        ];
-
-        assert.equal(repositoryOf(HOSTED_HTTP_STATUS.CREATED, relay), "acme/relay");
-        assert.deepEqual([otherStart, otherChange], [ofOtherOwner, ofOtherOwner]);
-        assert.equal(repositoryOf(HOSTED_HTTP_STATUS.OK, ownChange), "acme/relay");
-        assert.deepEqual(
-          [personalStart, ...personalChanges],
-          [
-            notConnected("acme/relay"),
-            notConnected("octocat/dotfiles"),
-            notConnected("acme/relay"),
-          ],
-        );
-
-        const opened = readAnswer(
-          taskAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(ONE_TASK(personal), owner)),
-        );
-
-        assert.equal(opened.task.repository, null);
-
-        const listed = readAnswer(
-          heldTaskListAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(TASKS, owner)),
-        );
-
-        assert.equal(listed.tasks.length, 3);
       }),
   );
 

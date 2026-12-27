@@ -17,6 +17,14 @@ export const githubTokenOperations = [
     method: HTTP_METHOD.GET,
     path: GITHUB_TOKEN_PATH,
     output: githubTokenAnswerSchema,
+    expose: {
+      cli: {
+        command: ["github", "token", "show"],
+        description:
+          "Whether your GitHub token is set: the login it belongs to, its status, and its expiry",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "githubToken.save",
@@ -27,6 +35,14 @@ export const githubTokenOperations = [
     input: exactInput(githubTokenSaveRequestSchema),
     output: githubTokenAnswerSchema,
     bodyCapBytes: SAVE_BODY_BYTES,
+    expose: {
+      cli: {
+        command: ["github", "token", "set"],
+        description:
+          "Save your classic GitHub token from stdin, replacing the one set; GitHub checks it first",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "githubToken.remove",
@@ -36,5 +52,12 @@ export const githubTokenOperations = [
     path: GITHUB_TOKEN_PATH,
     input: undefined,
     output: githubTokenAnswerSchema,
+    expose: {
+      cli: {
+        command: ["github", "token", "remove"],
+        description: "Remove your GitHub token; asks first, or takes --yes",
+        flagByInput: {},
+      },
+    },
   }),
 ] as const;

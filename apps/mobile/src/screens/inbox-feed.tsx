@@ -67,6 +67,7 @@ import {
   openedEarlierOf,
   threadLineMessage,
   threadMessagesOf,
+  threadOlderBefore,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
 import { chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
@@ -1220,7 +1221,7 @@ function ManagerThreadCard({
         );
 
   const earlierCount = Math.max(0, read.replyCount - shown.length);
-  const earlierBefore = threadRead?.gaps?.[0]?.above ?? threadRead?.before;
+  const earlierBefore = threadOlderBefore(threadRead);
   const earlierFailed = earlierOpen && threadHeld.standing === HELD_STANDING.NEVER_FAILED;
 
   const earlierReading =
@@ -1590,9 +1591,7 @@ function ManagerThreadCard({
         entry.key,
         doors.remind.removeDue({
           itemIds: dueItemIds(entry),
-          thread: threadReminderDue(read, Date.now())
-            ? { agentId, rootId, remindAt: entry.remindAt, asks: asks.map(({ item }) => item) }
-            : undefined,
+          thread: threadReminderDue(read, Date.now()) ? { agentId, rootId } : undefined,
         }),
       )
     : undefined;

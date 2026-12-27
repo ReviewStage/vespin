@@ -23,6 +23,7 @@ import { Effect, FileSystem, type Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { configFile } from "../config-files.js";
+import { yesFlag } from "../flags.js";
 import { AGENT_PLUGIN_FILES } from "../generated/agent-plugin-files.js";
 import { answer, CommandFailed, columns, confirmOrYes, note } from "../output.js";
 import { askService, serviceOrigin, session } from "../session.js";
@@ -308,11 +309,7 @@ const revokeCommand = Command.make(
     client: Argument.String("client").pipe(
       Argument.withDescription("The client, by its id as mcp clients prints it"),
     ),
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Revoke without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Revoke"),
   },
   ({ client, yes }) =>
     Effect.gen(function* () {

@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type MouseEvent, type ReactNode, useId } from "react";
 import { cn } from "../../cn.js";
 import { Checkbox as ShadcnCheckbox } from "../../shadcn/checkbox.js";
 import {
@@ -21,12 +21,14 @@ type Named =
       label?: undefined;
       size?: CheckboxSize;
       aside?: undefined;
+      beside?: undefined;
     }
   | {
       children?: undefined;
       label: string;
       size?: CheckboxSize;
       aside?: ReactNode;
+      beside?: ReactNode;
     };
 
 const CHECKBOX =
@@ -50,6 +52,16 @@ const CHOICE_WORDS = "items-center gap-3 font-label";
 
 const BOX_ON_LINE = "mt-[calc((var(--ui-type-body-leading)-14px)/2)]";
 
+const BESIDE_CONTROL = "a, button, input, summary, figure, [role='button']";
+
+function pressesWords({ target }: MouseEvent): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(BESIDE_CONTROL) === null &&
+    window.getSelection()?.isCollapsed !== false
+  );
+}
+
 export function Checkbox({
   checked,
   onChange,
@@ -63,6 +75,7 @@ export function Checkbox({
   label,
   size = CHECKBOX_SIZE.REGULAR,
   aside,
+  beside,
   detail,
 }: Named & {
   checked: boolean;
@@ -125,6 +138,26 @@ export function Checkbox({
       )}
     </label>
   );
+
+  if (beside !== undefined) {
+    const pressable = disabled !== true && !readOnly;
+
+    return (
+      <div className="ui-checkbox-beside flex min-w-0 items-start gap-icon-gap">
+        <span className="flex h-(--ui-type-body-leading) shrink-0 items-center">{checkbox}</span>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer's press on the words ticks the box beside them, which carries their name and takes the keyboard. */}
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard ticks the box itself. */}
+        <div
+          className={cn("min-w-0 flex-1 font-ui text-body", pressable && "cursor-press")}
+          onClick={(event) => {
+            if (pressable && pressesWords(event)) onChange(mixed || !checked);
+          }}
+        >
+          {beside}
+        </div>
+      </div>
+    );
+  }
 
   if (detail === undefined || !words) return checkbox;
 

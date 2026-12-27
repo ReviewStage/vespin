@@ -8,8 +8,7 @@ import { openapi } from "@orpc/openapi";
 import { implement } from "@orpc/server";
 import { Database } from "@repo/database/core/query";
 import { enrollOwnDevice } from "@repo/database/models/host-store";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAccount } from "@repo/database/testing";
 import { HOSTED_ERRORS } from "@repo/features/contract";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { HOST_WIRE } from "@repo/features/host-wire";
@@ -66,12 +65,9 @@ it.layer(getTestDB())("the device middleware", (it) => {
     "hands a device on as the Device viewer of its secret, and refuses another secret",
     () =>
       Effect.gen(function* () {
-        const userId = `user-${randomUUID()}`;
+        const userId = yield* openAccount;
         const deviceId = randomUUID();
         const { secret, hash } = mintHostSecret(HOST_WIRE.DEVICE_SECRET_PREFIX);
-        yield* Database.use((db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
         yield* enrollOwnDevice(yield* memberDb(userId), {
           id: deviceId,
           version: HOST_VERSION.FLOOR,

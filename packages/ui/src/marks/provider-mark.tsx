@@ -1,14 +1,36 @@
 import { CLAUDE_PATH, CLAUDE_VIEW_BOX } from "@repo/brand/provider-marks";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { LINK_SITE } from "@repo/features/link-site";
 import React, { useId } from "react";
 import { GeminiSpark } from "./gemini-spark.js";
 
 void React;
 
 export const MARK_PROVIDER = {
-  ...INTEGRATION_PROVIDER,
-  ...LINK_SITE,
+  EXECUTOR: "executor",
+  GITHUB: "github",
+  GMAIL: "gmail",
+  GOOGLE_CALENDAR: "google-calendar",
+  GOOGLE_DRIVE: "google-drive",
+  GRANOLA: "granola",
+  LINEAR: "linear",
+  MERCURY: "mercury",
+  NEON: "neon",
+  NOTION: "notion",
+  POSTHOG: "posthog",
+  RESEND: "resend",
+  SENTRY: "sentry",
+  SLACK: "slack",
+  STRIPE: "stripe",
+  SUPABASE: "supabase",
+  VERCEL: "vercel",
+  YCOMBINATOR: "ycombinator",
+  GOOGLE_MAPS: "google-maps",
+  GOOGLE_DOCS: "google-docs",
+  GOOGLE_SHEETS: "google-sheets",
+  GOOGLE_SLIDES: "google-slides",
+  GOOGLE_FORMS: "google-forms",
+  GOOGLE_MEET: "google-meet",
+  YOUTUBE: "youtube",
+  X: "x",
   APPLE: "apple",
   GOOGLE: "google",
   LINKEDIN: "linkedin",

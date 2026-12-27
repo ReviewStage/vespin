@@ -95,11 +95,7 @@ export function keepAskDraft(place: ThreadPlace, draft: InboxDraft, pictureOf: P
   const was = keptDraft(agentId, thread);
 
   if ((was?.words ?? "") !== draft.note) {
-    keepDraft(
-      agentId,
-      thread,
-      draft.note === "" ? undefined : { words: draft.note, laidFor: was?.laidFor },
-    );
+    keepDraft(agentId, thread, draft.note === "" ? undefined : { words: draft.note });
   }
 
   const held = keptPictures(agentId, thread);

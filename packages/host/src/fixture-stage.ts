@@ -231,18 +231,24 @@ function githubApprovalView<View extends TasksView>(view: View): View {
   };
 }
 
-function applyGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
-  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
-    workspace,
-    held.rows === undefined
-      ? held
-      : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
-  ]);
+function uninstalledLists(
+  state: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.REPOSITORY_LISTS] {
+  return Object.fromEntries(
+    Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
+      workspace,
+      held.rows === undefined
+        ? held
+        : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
+    ]),
+  );
+}
 
+function applyGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
   return {
     ...state,
     tasks: githubApprovalView(state.tasks),
-    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
+    [LIVE_READ.REPOSITORY_LISTS]: uninstalledLists(state),
   };
 }
 
@@ -297,32 +303,11 @@ function githubHeldView<View extends TasksView>(view: View): View {
 }
 
 function applySetupGitHubHeld(state: AppStateSnapshot): AppStateSnapshot {
-  const audience = SETUP_AUDIENCE.TEAM;
-  const at = setupSteps(audience).indexOf(SETUP_STEP.GITHUB);
-
-  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
-    workspace,
-    held.rows === undefined
-      ? held
-      : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
-  ]);
-
-  const settings = state.settings ?? { experiments: {}, stored: APP_SETTING_DEFAULTS };
-
-  return {
+  return openedOnSetupGitHub({
     ...state,
     tasks: githubHeldView(state.tasks),
-    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
-    settings: {
-      ...settings,
-      accountRead: true,
-      stored: {
-        ...settings.stored,
-        setupFinished: false,
-        setupPlace: setupPlaceStored({ audience, at, team: FIXTURE_IDS.WORKSPACE }),
-      },
-    },
-  };
+    [LIVE_READ.REPOSITORY_LISTS]: uninstalledLists(state),
+  });
 }
 
 function applySetupGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {

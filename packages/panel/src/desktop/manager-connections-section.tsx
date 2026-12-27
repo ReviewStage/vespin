@@ -25,7 +25,6 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   queryOptions,
@@ -36,6 +35,7 @@ import {
 } from "@tanstack/react-query";
 import { askAct, toastFailure, unreachedAs } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
+import { actorName } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
@@ -205,14 +205,16 @@ function ConnectionsUnread({
 
 function OwnerServers({
   agentId,
+  workspaceId,
   title,
 }: {
   agentId: string;
+  workspaceId: string | undefined;
   title: React.ReactNode;
 }): React.JSX.Element {
   const allowed = allowedOf(useQuery(allowedServersQuery(agentId)).data);
   const statuses = useIntegrationStatuses();
-  const custom = useCustomServers(NOTHING_OFF);
+  const custom = useCustomServers(workspaceId, NOTHING_OFF);
   const { change, saving } = useAllowServers(agentId);
   const read = INTEGRATION_PROVIDER_LIST.some((provider) => statuses.statusOf(provider));
 
@@ -300,7 +302,7 @@ export function ManagerConnectionsSection({
     );
 
   return ownerId !== undefined && ownerId === readerId ? (
-    <OwnerServers agentId={agentId} title={title} />
+    <OwnerServers agentId={agentId} workspaceId={workspaceId} title={title} />
   ) : (
     <ServerSwitches title={title} servers={allowed.map(allowedManagerServer)} allowed={allowed} />
   );

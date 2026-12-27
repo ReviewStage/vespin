@@ -3,7 +3,7 @@ import {
   CONNECTED_PROVIDER_KEY_STATUSES,
   FAST_ACCESS,
   type FastAccess,
-  PLAN_USAGE_READ_KINDS,
+  PLAN_STOP_AT_KINDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
@@ -57,6 +57,7 @@ const ResetCreditsSchema = Schema.Struct({
 const SEALED_ROW_DECODERS = {
   usageWindows: Schema.NullOr(Schema.Array(UsageWindowSchema)),
   resetCredits: Schema.NullOr(ResetCreditsSchema),
+  offeredModels: Schema.NullOr(Schema.Array(Schema.String)),
 };
 
 export type ProviderKeyRow = RowOf<typeof findKeyRows>;
@@ -96,6 +97,7 @@ const ROW_COLUMNS = {
   usageHeardAt: accountProviderKey.usageHeardAt,
   usageAskedAt: accountProviderKey.usageAskedAt,
   resetCredits: accountProviderKey.resetCredits,
+  offeredModels: accountProviderKey.offeredModels,
   stopAtPercent: accountProviderKey.stopAtPercent,
   position: accountProviderKey.position,
   label: accountProviderKey.label,
@@ -253,6 +255,7 @@ const savedColumns = (write: typeof SavedSchema.Type) => ({
   usageHeardAt: null,
   usageAskedAt: null,
   resetCredits: null,
+  offeredModels: null,
   createdAt: write.now,
 });
 
@@ -566,6 +569,21 @@ const replacePlanUsage = SqlSchema.void({
     ),
 });
 
+const replaceOfferedModels = SqlSchema.void({
+  Request: Schema.Struct({
+    ...PlanTargetSchema.fields,
+    models: Schema.Array(Schema.String),
+    savedBy: Schema.Date,
+  }),
+  execute: (write) =>
+    Database.use((db) =>
+      db
+        .update(accountProviderKey)
+        .set({ offeredModels: write.models })
+        .where(and(planRow(write), lte(accountProviderKey.createdAt, write.savedBy))),
+    ),
+});
+
 const updateForAgents = SqlSchema.findAll({
   Request: Schema.Struct({ ...TargetSchema.fields, forAgents: Schema.Boolean }),
   Result: IdSchema,
@@ -612,7 +630,7 @@ const updateStopAt = SqlSchema.findAll({
             eq(accountProviderKey.userId, write.userId),
             eq(accountProviderKey.organizationId, write.workspaceId),
             eq(accountProviderKey.id, write.subscriptionId),
-            inArray(accountProviderKey.kind, PLAN_USAGE_READ_KINDS),
+            inArray(accountProviderKey.kind, PLAN_STOP_AT_KINDS),
           ),
         )
         .returning({ id: accountProviderKey.id }),
@@ -1022,6 +1040,19 @@ export function setPlanUsageWindows(
   });
 }
 
+interface PlanModelsWrite {
+  readonly userId: string;
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly models: readonly string[];
+  readonly savedBy: Date;
+  readonly subscriptionId: string;
+}
+
+export function setPlanOfferedModels(write: PlanModelsWrite): TaskStoreEffect<void> {
+  return replaceOfferedModels(write);
+}
+
 const COPY_LOCK_SEED = 7919;
 
 const COPY_COLUMNS = {
@@ -1138,6 +1169,7 @@ const writeCopiedRow = SqlSchema.void({
     limitResetsAt: Schema.NullOr(Schema.Date),
     usageWindows: SEALED_ROW_DECODERS.usageWindows,
     usageHeardAt: Schema.NullOr(Schema.Date),
+    offeredModels: SEALED_ROW_DECODERS.offeredModels,
     stopAtPercent: Schema.NullOr(Schema.Int),
     position: Schema.Int,
     label: Schema.NullOr(Schema.String),
@@ -1154,6 +1186,7 @@ const writeCopiedRow = SqlSchema.void({
         limitResetsAt: write.limitResetsAt,
         usageWindows: write.usageWindows,
         usageHeardAt: write.usageHeardAt,
+        offeredModels: write.offeredModels,
       };
 
       if (write.replaceId !== null) {
@@ -1395,6 +1428,7 @@ export function copyProviderKeysToWorkspace({
             limitResetsAt: row.limitResetsAt,
             usageWindows: usage.usageWindows,
             usageHeardAt: usage.usageHeardAt,
+            offeredModels: row.offeredModels,
             stopAtPercent: row.stopAtPercent,
             position,
             label: row.label,

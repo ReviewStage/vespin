@@ -13,9 +13,9 @@ import {
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { createContext, type ReactNode, useContext } from "react";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 
 const ManagerInstructionsContext = createContext<(() => void) | undefined>(undefined);
 
@@ -35,11 +35,9 @@ export function ManagerInstructionsProvider({
 
 export function ManagerChatIntro({
   name,
-  replayMasked,
   face,
 }: {
   name: string;
-  replayMasked: boolean;
   face: ManagerFaceValue | undefined;
 }): React.JSX.Element {
   const onEdit = useContext(ManagerInstructionsContext);
@@ -52,10 +50,10 @@ export function ManagerChatIntro({
         </span>
       )}
       <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.TITLE}>
-        <ReplayWords masked={replayMasked}>{name}</ReplayWords>
+        <ReplayPrivate>{name}</ReplayPrivate>
       </Text>
       <Text tone={TEXT_TONE.MUTED}>
-        <ReplayWords masked={replayMasked}>{managerChatIntro(name)}</ReplayWords>
+        <ReplayPrivate>{managerChatIntro(name)}</ReplayPrivate>
       </Text>
       {onEdit === undefined ? null : (
         <span className="mt-item-gap flex">

@@ -53,17 +53,6 @@ export const billingMonthRequestSchema = EffectSchema.Struct({
 
 export type BillingMonthRequest = typeof billingMonthRequestSchema.Type;
 
-export const billingRangeRequestSchema = EffectSchema.Struct({
-  [BILLING_QUERY.WORKSPACE_ID]: workspaceIdSchema,
-  [BILLING_QUERY.MONTH]: EffectSchema.optionalKey(billingMonthSchema),
-  [BILLING_QUERY.FROM]: EffectSchema.optionalKey(billingDaySchema),
-  [BILLING_QUERY.TO]: EffectSchema.optionalKey(billingDaySchema),
-  [BILLING_QUERY.USER_ID]: EffectSchema.optionalKey(EffectSchema.String),
-  [BILLING_QUERY.PROVIDER]: EffectSchema.optionalKey(modelProviderSchema),
-});
-
-export type BillingRangeRequest = typeof billingRangeRequestSchema.Type;
-
 export const billingActivityRequestSchema = EffectSchema.Struct({
   [BILLING_QUERY.WORKSPACE_ID]: workspaceIdSchema,
   [BILLING_QUERY.MONTH]: EffectSchema.optionalKey(billingMonthSchema),
@@ -73,6 +62,13 @@ export const billingActivityRequestSchema = EffectSchema.Struct({
 });
 
 export type BillingActivityRequest = typeof billingActivityRequestSchema.Type;
+
+export const billingRangeRequestSchema = EffectSchema.Struct({
+  ...billingActivityRequestSchema.fields,
+  [BILLING_QUERY.PROVIDER]: EffectSchema.optionalKey(modelProviderSchema),
+});
+
+export type BillingRangeRequest = typeof billingRangeRequestSchema.Type;
 
 export const billingDailyUsageAnswerSchema = EffectSchema.Struct({
   live: EffectSchema.Boolean,
@@ -197,9 +193,7 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
       userId: EffectSchema.String,
       model: EffectSchema.NullOr(EffectSchema.String),
       turns: EffectSchema.Number,
-      inputTokens: EffectSchema.Number,
-      outputTokens: EffectSchema.Number,
-      cachedInputTokens: EffectSchema.Number,
+      ...tokenCountsFields,
       cacheWriteTokens: EffectSchema.Number,
       reasoningTokens: EffectSchema.Number,
       listPriceMicroUsd: EffectSchema.NullOr(EffectSchema.Number),

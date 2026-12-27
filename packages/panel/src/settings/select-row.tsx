@@ -1,4 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { NO_OPTIONS_MATCH } from "@repo/settings";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   CHIP_WIDTH,
@@ -17,8 +18,6 @@ import { replayMaskedError } from "./marks.js";
 import { FIELD_WIDTH, PickerRow } from "./picker-row.js";
 import { type RowChange, useSettledWrite } from "./row-write.js";
 
-const NO_MATCH = "No options match";
-
 export function SelectRow<Value extends string | number>({
   label,
   detail,
@@ -27,7 +26,6 @@ export function SelectRow<Value extends string | number>({
   parse,
   placeholder,
   anchor,
-  busy: restBusy,
   locked,
   density,
   indent,
@@ -58,7 +56,6 @@ export function SelectRow<Value extends string | number>({
   parse: (raw: string) => Value | undefined;
   placeholder?: string | undefined;
   anchor?: string;
-  busy?: boolean;
   locked?: string | undefined;
   density?: SettingsRowDensity | undefined;
   indent?: SettingsRowIndent | undefined;
@@ -102,7 +99,7 @@ export function SelectRow<Value extends string | number>({
               aria-describedby={control["aria-describedby"]}
               aria-invalid={control["aria-invalid"]}
               className={FIELD_WIDTH[width]}
-              disabled={write?.busy === true || Boolean(restBusy)}
+              disabled={write?.busy === true}
               locked={locked}
               value={String(shown)}
               placeholder={String(shown)}
@@ -152,10 +149,10 @@ export function SelectRow<Value extends string | number>({
       }))}
       foot={foot}
       placeholder={placeholder}
-      noMatch={NO_MATCH}
+      noMatch={NO_OPTIONS_MATCH}
       replayUnmasked
       anchor={anchor}
-      disabled={write?.busy === true || Boolean(restBusy)}
+      disabled={write?.busy === true}
       locked={locked}
       onPick={pick}
     />

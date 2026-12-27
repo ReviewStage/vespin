@@ -1,6 +1,7 @@
 import { Schema as EffectSchema } from "effect";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactBodyInput } from "../operation/exact-input.js";
 import { mutation, OPERATION_SCOPE, OPERATION_STRUCTURE, query } from "../operation/operation.js";
 import { TASK_PATH } from "../tasks/paths.js";
@@ -36,6 +37,16 @@ export const taskFollowerOperations = [
     input: taskParams,
     output: taskFollowersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["task", "follow"],
+        description:
+          "Follow a task, or add members as its followers, with their machines off until they switch them on",
+        flagByInput: {
+          id: CLI_INPUT.TASK,
+        },
+      },
+    },
   }),
   mutation({
     name: "taskFollowers.unfollow",
@@ -46,6 +57,16 @@ export const taskFollowerOperations = [
     input: taskParams,
     output: taskFollowersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["task", "unfollow"],
+        description:
+          "Stop following a task, or remove other followers; its assignee keeps following while assigned",
+        flagByInput: {
+          id: CLI_INPUT.TASK,
+        },
+      },
+    },
   }),
   mutation({
     name: "taskFollowers.setMachines",

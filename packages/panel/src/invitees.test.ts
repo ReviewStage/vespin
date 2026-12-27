@@ -6,24 +6,19 @@ import {
   WORKSPACE_INVITE_REFUSAL,
   type WorkspaceInviteBatchAnswer,
 } from "@repo/features/workspace-invitation-wire";
+import { WORKSPACE_INVITE_REFUSAL_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import { EMAIL_CHIP_STATE } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { type Invitees, useInvitees, WORKSPACE_INVITE_REFUSAL_WORDS } from "./invitees.js";
+import { type Invitees, useInvitees } from "./invitees.js";
 import { type InviteAsk, useInviteDialog } from "./settings/invite-dialog.js";
 import { type AnyAct, FAKE_ANSWER, fakeActs } from "./testing/app-bridge.js";
 import { handState, signedInAs } from "./testing/app-state.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
 import { toastManager } from "./toast.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const WORKSPACE_ID = "ws-batch-test";
 

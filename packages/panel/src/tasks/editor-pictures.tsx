@@ -25,7 +25,6 @@ import {
   Card,
   FoldingButton,
   FormField,
-  isVideoDataUrl,
   MENU_SURFACE_ELEMENT,
   MENU_SURFACE_FLOW,
   MenuSurface,
@@ -55,6 +54,7 @@ import {
 } from "../description-editor/contract.js";
 import { failureShown, pictureUnread } from "../failure-report.js";
 import { encodeImage } from "../feedback-images.js";
+import { isVideoDataUrl } from "../media-data-url.js";
 import {
   isPdfDataUrl,
   PdfFile,

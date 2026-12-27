@@ -6,6 +6,7 @@ import {
 } from "@repo/features/agent-wire";
 import { machineName } from "@repo/features/machine-name";
 import { sandboxMemoryGb } from "@repo/features/sandbox-size";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { offersSandboxReset, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import {
   ChipName,
@@ -29,10 +30,10 @@ import {
   useSecond,
   VisuallyHidden,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useInDemo } from "../demo-invite.js";
 import { presenceStanding, useDevicePresence } from "../device-presence.js";
@@ -93,6 +94,7 @@ function placeMenu(
   if (reachable === undefined) {
     return {
       rows: own,
+      search: ROW_SEARCH,
       noMatch: RUNS_ON_WORDS.NO_MATCH,
       onPick: reset === undefined ? undefined : onPick,
     };
@@ -100,6 +102,7 @@ function placeMenu(
 
   return {
     rows: [...own, ...reachable.rows],
+    search: ROW_SEARCH,
     noMatch: RUNS_ON_WORDS.NO_MATCH,
     onPick,
     lastLine: reachable.lastLine,

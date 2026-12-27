@@ -98,7 +98,12 @@ import { useChosenWorkspace } from "../chosen-workspace.js";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
+import {
+  SwitcherBarLead,
+  useAccountBarItem,
+  useRailSwitcher,
+  useSettingsAccount,
+} from "../settings-button.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { StackBarLead } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
@@ -213,6 +218,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const account = useAccountBarItem();
   const { order, setOrder } = useAutomationsOrder();
   const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
   const [search, setSearch] = useState("");
@@ -244,7 +250,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      {ownBar ? <SettingsBarButton switcher={switcher} /> : null}
+      {ownBar ? <SwitcherBarLead switcher={switcher} /> : null}
       {appSidebar && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
@@ -255,6 +261,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
         >
           {NEW_AUTOMATION}
         </Stack.Toolbar.Button>
+        {ownBar ? account : null}
       </Stack.Toolbar>
       <Screen>
         {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (
@@ -301,6 +308,7 @@ function AutomationsList({
   const managers = useWorkspaceManagers(workspace.id);
   const [asking, setAsking] = useState<AutomationSummary | undefined>(undefined);
   const switcher = useWorkspaceSwitcher();
+  const account = useSettingsAccount();
   const [folded, changeFolds] = useDeviceFold(KEPT_FOLDS, FOLDED_AT_FIRST);
 
   const fold = (group: AutomationListGroup) => ({
@@ -363,6 +371,7 @@ function AutomationsList({
     <>
       <RowList
         look={LIST_LOOK.PLAIN}
+        headersPin
         scopes={tabs}
         scopesMenu={menu}
         searched={search}
@@ -373,7 +382,7 @@ function AutomationsList({
             key={group.owner}
             title={automationOwnerName(group.owner, workspace.name, true)}
             count={group.automations.length}
-            owner={sectionOwner(group.owner, switcher)}
+            owner={sectionOwner(group.owner, switcher, account)}
             leadColumn={LEAD_COLUMN.FORM}
             {...fold(group.owner)}
           >
@@ -499,14 +508,15 @@ function SuggestedAutomations({
 function sectionOwner(
   owner: AutomationScope,
   switcher: ReturnType<typeof useWorkspaceSwitcher>,
+  account: ReturnType<typeof useSettingsAccount>,
 ): ComponentProps<typeof ListSection>["owner"] {
   if (switcher === undefined) return undefined;
 
   if (owner === AUTOMATION_SCOPE.WORKSPACE) return { workspace: switcher.chosen };
 
-  return switcher.account === undefined
+  return account === undefined
     ? undefined
-    : { person: { name: switcher.account.name, picture: switcher.account.picture } };
+    : { person: { name: account.name, picture: account.picture } };
 }
 
 function automationKey(automation: AutomationSummary): string {

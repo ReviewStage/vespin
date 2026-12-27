@@ -50,7 +50,6 @@ import {
   integrationConnectOf,
 } from "../testing/integration-connect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
-import { CONNECTION_POLICY } from "./agent-runtime/role.js";
 import { turnServers } from "./agent-runtime/servers.js";
 import {
   addManagerMemberAsked,
@@ -470,15 +469,12 @@ it.layer(services)("a Manager's connections", (it) => {
         yield* managerServersAllowed(yield* memberDb(starter), chosen.id, ["notion"]);
 
         const standingFor = (caller: string, { conversationId }: typeof chosen) =>
-          turnServers(
-            {
-              caller,
-              target: { userId: starter, conversationId },
-              runtimeSessionId: undefined,
-              timeZone: undefined,
-            },
-            CONNECTION_POLICY.AGENT_SWITCHES,
-          );
+          turnServers({
+            caller,
+            target: { userId: starter, conversationId },
+            runtimeSessionId: undefined,
+            timeZone: undefined,
+          });
 
         const handedTo = (manager: typeof chosen) =>
           Effect.gen(function* () {
@@ -489,9 +485,7 @@ it.layer(services)("a Manager's connections", (it) => {
 
             const standing = yield* standingFor(starter, manager);
 
-            const handed = standing.on
-              ? standing.connections.map((each) => each.connectionName)
-              : [];
+            const handed = standing.connections.map((each) => each.connectionName);
 
             expect(handed.toSorted()).toEqual(allowedServers.toSorted());
 
@@ -504,7 +498,11 @@ it.layer(services)("a Manager's connections", (it) => {
         yield* connected(workspace, starter, INTEGRATION_PROVIDER.LINEAR);
         expect(yield* handedTo(unchosen)).toEqual(["linear", "notion"]);
         expect(yield* handedTo(chosen)).toEqual(["notion"]);
-        expect((yield* standingFor(admin, unchosen)).on).toBe(false);
+        expect(yield* standingFor(admin, unchosen)).toEqual({
+          connections: [],
+          customServers: [],
+          unconnected: [],
+        });
 
         for (const { id } of [unchosen, chosen])
           yield* managerMadePublicAsked(yield* memberDb(teammate), id);

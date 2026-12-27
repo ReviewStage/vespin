@@ -570,14 +570,14 @@ export function agentPage(
       ? undefined
       : { origin: originOf(agent.automationOrigin, names) }),
     workspaceId: agent.organizationId,
-    repository: agent.repository,
+    repository: agent.homeRepository,
     repositories: repositories.map((each) => each.repository),
     repositoryBranches: repositories.map(({ repository, baseBranch, headBranch }) => ({
       repository,
       baseBranch,
       headBranch,
     })),
-    ...(agent.branch === null ? undefined : { branch: agent.branch }),
+    ...(agent.homeBranch === null ? undefined : { branch: agent.homeBranch }),
     ...(instructions !== null && instructions !== "" ? { instructions } : undefined),
   };
 }

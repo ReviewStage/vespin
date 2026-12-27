@@ -1,12 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import {
-  type Agent,
-  hasRepository,
-  readAgent,
-  readAgentStarter,
-} from "@repo/database/models/agent-store";
+import { type Agent, readAgent, readAgentStarter } from "@repo/database/models/agent-store";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import type { ListeningPortsAnswer } from "@repo/features/listening-ports-wire";
+import { offersRunActions } from "@repo/features/run-actions-model";
 import {
   SANDBOX_STATE,
   type SandboxState,
@@ -14,8 +10,8 @@ import {
   type TerminalsAnswer,
 } from "@repo/features/terminal-wire";
 import {
+  type CommandRun,
   type ListedSandbox,
-  SANDBOX_GIT_CREDENTIAL,
   Sandbox,
   type SandboxError,
   type SandboxRegistry,
@@ -23,7 +19,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { Context, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { HostedEnvironment } from "../../environment.js";
 import { FAN_OUT } from "../../fan-out.js";
 import { afterResponse } from "../../http/after-response.js";
@@ -32,26 +28,16 @@ import {
   agentSandboxOf,
   openAgentSandboxPromptly,
   recordedSandbox,
-  recordedSandboxName,
   reopenedOf,
   snapshotTakingStands,
-  withNoSnapshotTaking,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
-import {
-  type GitHubCredentialFile,
-  githubCredentialSetup,
-  githubHeaderFiles,
-  type RepositoryCredential,
-} from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
 import { listedState, SANDBOX_KNOWN } from "../machine/sandbox-state.js";
 import { agentCwdOf, foldersOfSession } from "../repository-folder.js";
-import { boxGitCredential } from "../sandbox-git-credential-token.js";
-import { githubSetupRan } from "../sandbox-github-setup.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import type { PortProxy, PortProxyRefused } from "../sandbox-port-proxy.js";
-import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
+import { recordedTerminalOpened } from "../sandbox-use.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { listeningPortsOf, readSocketTables } from "./listening-ports.js";
 import {
@@ -90,19 +76,7 @@ import {
   runsOf,
   stoppedShellTierRun,
 } from "./run-action-log.js";
-import {
-  holdsTerminal,
-  killTerminal,
-  listTerminals,
-  renameTerminal,
-  startTerminal,
-  TMUX_EXIT,
-  terminalsOf,
-} from "./tmux.js";
-
-const TERMINAL_HOME = "/vercel";
-
-const TERMINAL_CREDENTIAL_MODE = 0o600;
+import { killTerminal, listTerminals, renameTerminal, startTerminal, terminalsOf } from "./tmux.js";
 
 export const SHELL_REFUSAL = {
   NOT_RUNNING: "not-running",
@@ -114,15 +88,6 @@ export type ShellRefusal =
   | { readonly kind: typeof SHELL_REFUSAL.NOT_FOUND };
 
 type ShellEffect<A> = Effect.Effect<Result.Result<A, ShellRefusal>, SandboxError>;
-
-type SandboxAttach =
-  | {
-      readonly state: typeof SANDBOX_STATE.RUNNING;
-      readonly sandboxName: string;
-      readonly sandboxSessionId: string;
-      readonly readOnly: boolean;
-    }
-  | { readonly state: typeof SANDBOX_STATE.STOPPED | typeof SANDBOX_STATE.STARTING };
 
 export type SandboxOpen =
   | { readonly state: typeof SANDBOX_STATE.RUNNING; readonly running: SandboxRunning }
@@ -171,41 +136,12 @@ export interface AgentSandboxService {
   readonly rename: (sessionId: string, terminalId: string, title: string) => ShellEffect<void>;
   readonly kill: (sessionId: string, terminalId: string) => ShellEffect<void>;
   readonly resume: (sessionId: string) => Effect.Effect<SandboxState, SandboxError>;
-  readonly attach: (
-    sessionId: string,
-    terminalId: string,
-    environment: Readonly<Record<string, string>>,
-  ) => Effect.Effect<SandboxAttach, SandboxError>;
   readonly open: (sessionId: string) => Effect.Effect<SandboxOpen, SandboxError>;
-  readonly setCredential: (
-    session: TerminalSession,
-    credential: RepositoryCredential,
-  ) => Effect.Effect<void, SandboxError>;
-}
-
-interface TerminalSession {
-  readonly sessionId: string;
-  readonly name: string;
-  readonly sandboxSessionId: string;
 }
 
 export class AgentSandbox extends Context.Service<AgentSandbox, AgentSandboxService>()(
   "AgentSandbox",
 ) {}
-
-function terminalFiles(files: readonly GitHubCredentialFile[]) {
-  return files.flatMap(({ path, contents }) =>
-    contents === undefined
-      ? []
-      : [
-          {
-            path: `${TERMINAL_HOME}/${path}`,
-            contents: new TextEncoder().encode(Redacted.value(contents)),
-            mode: TERMINAL_CREDENTIAL_MODE,
-          },
-        ],
-  );
-}
 
 function wireStateOf(sandbox: ListedSandbox | undefined): SandboxState {
   if (sandbox === undefined) return SANDBOX_STATE.STARTING;
@@ -306,11 +242,17 @@ function standingRun(
   );
 }
 
+function notStarted(ran: CommandRun) {
+  return Effect.fail(
+    new SandboxUnavailable({ detail: `a run action was not started: ${ran.stderr.trim()}` }),
+  );
+}
+
 function launchedRun(api: SandboxService, running: SandboxRunning, run: RunActionStart) {
   return Effect.gen(function* () {
     const prepared = yield* api.run(running, preparedRun(run));
 
-    if (prepared.exitCode !== 0) return yield* Effect.fail(new SandboxUnavailable({}));
+    if (prepared.exitCode !== 0) return yield* notStarted(prepared);
     const forgotten = Effect.ignore(api.run(running, forgottenRun(run.actionId)));
 
     const commandId = yield* api
@@ -364,7 +306,7 @@ function startedRunAction(
         const pending = claimedPendingOf(claimed);
 
         return pending === undefined
-          ? Effect.fail(new SandboxUnavailable({}))
+          ? notStarted(claimed)
           : startedUnderClaim(api, running, run, pending);
       },
       (claimed) =>
@@ -381,7 +323,7 @@ export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
 ) {
-  if (!hasRepository(agent)) return;
+  if (!offersRunActions(agent)) return;
   const kept = keptRunActionsOf(yield* api.run(running, listKeptRunActions()));
 
   if (kept.length === 0) return;
@@ -731,76 +673,6 @@ function agentSandboxOver(
           return Result.succeed(undefined);
         }),
       ),
-    attach: (sessionId, terminalId, environment) =>
-      Effect.gen(function* () {
-        const recorded = recordedSandboxName(sessionId).pipe(
-          Effect.provideService(Sandbox, api),
-          Effect.provideContext(context),
-        );
-
-        const heldIn = (sandboxName: string | undefined) =>
-          sandboxName === undefined
-            ? Effect.void
-            : Effect.provideContext(recordedTerminalOpened(sandboxName, terminalId), context);
-
-        const found = yield* standing(sessionId);
-        const heldBefore = yield* recorded;
-        yield* heldIn(heldBefore);
-
-        const woken =
-          found.sandbox !== undefined && found.state === SANDBOX_STATE.STOPPED
-            ? yield* Effect.andThen(resumed(sessionId), standing(sessionId))
-            : found;
-
-        const { sandbox, state, sandboxSessionId, running } = woken;
-        const sandboxName = woken === found ? heldBefore : yield* recorded;
-
-        if (sandbox === undefined || running === undefined || sandboxSessionId === undefined) {
-          if (sandboxName !== undefined) {
-            yield* Effect.provideContext(recordedTerminalEnded(sandboxName, terminalId), context);
-          }
-
-          return {
-            state: state === SANDBOX_STATE.STOPPED ? SANDBOX_STATE.STOPPED : SANDBOX_STATE.STARTING,
-          };
-        }
-
-        const logged = (yield* api.run(running, holdsRun(terminalId))).exitCode === 0;
-
-        if (logged) {
-          if (sandboxName !== undefined) {
-            yield* Effect.provideContext(recordedTerminalOpened(sandboxName, terminalId), context);
-          }
-
-          return {
-            state: SANDBOX_STATE.RUNNING,
-            sandboxName: sandbox.name,
-            sandboxSessionId,
-            readOnly: true,
-          };
-        }
-
-        const standingShell = yield* api.run(running, holdsTerminal(terminalId));
-
-        if (standingShell.exitCode !== 0 && standingShell.exitCode !== TMUX_EXIT.NO_SESSION) {
-          return yield* Effect.fail(new SandboxUnavailable({}));
-        }
-
-        if (standingShell.exitCode === TMUX_EXIT.NO_SESSION) {
-          const cwd = yield* cwdOf(sessionId);
-          yield* api.run(running, startTerminal(terminalId, cwd, undefined, environment));
-        }
-
-        yield* heldIn(sandboxName);
-        const readOnly = standingShell.exitCode === 0 && standingShell.stdout.trim() !== "";
-
-        return {
-          state: SANDBOX_STATE.RUNNING,
-          sandboxName: sandbox.name,
-          sandboxSessionId,
-          readOnly,
-        };
-      }),
     open: (sessionId) =>
       Effect.gen(function* () {
         const { state, running } = yield* standing(sessionId);
@@ -814,30 +686,6 @@ function agentSandboxOver(
 
         return { state: SANDBOX_STATE.RUNNING, running };
       }),
-    setCredential: (session, credential) =>
-      withNoSnapshotTaking(
-        api,
-        session.sessionId,
-        Effect.gen(function* () {
-          const place = { name: session.name, running: session.sandboxSessionId };
-
-          if (api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE) {
-            return yield* api.writeFiles(place, terminalFiles(githubHeaderFiles([credential])));
-          }
-
-          const helper = yield* boxGitCredential({
-            session: session.sessionId,
-            name: session.name,
-            running: session.sandboxSessionId,
-          });
-
-          const setup = githubCredentialSetup(credential, helper);
-
-          yield* api.writeFiles(place, terminalFiles(setup.files));
-
-          yield* githubSetupRan(api, place, setup);
-        }),
-      ).pipe(Effect.provideContext(context)),
     resume: resumed,
   };
 }
@@ -873,11 +721,7 @@ function agentSandboxPlaced(
       on(sessionId, (placed) => placed.rename(sessionId, terminalId, title)),
     kill: (sessionId, terminalId) => on(sessionId, (placed) => placed.kill(sessionId, terminalId)),
     resume: (sessionId) => on(sessionId, (placed) => placed.resume(sessionId)),
-    attach: (sessionId, terminalId, environment) =>
-      on(sessionId, (placed) => placed.attach(sessionId, terminalId, environment)),
     open: (sessionId) => on(sessionId, (placed) => placed.open(sessionId)),
-    setCredential: (session, credential) =>
-      on(session.sessionId, (placed) => placed.setCredential(session, credential)),
   };
 }
 

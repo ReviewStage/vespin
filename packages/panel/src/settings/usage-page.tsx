@@ -8,7 +8,6 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   CHIP_WIDTH,
   GAP,
-  HarnessMark,
   Inline,
   POPOVER_ALIGN,
   POPOVER_WIDTH,
@@ -17,12 +16,13 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { memberActor } from "@repo/ui/actor-model";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { memberActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { HarnessMark } from "../harness-mark.js";
 import { useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { ReadFailed } from "./marks.js";
 import { Picker } from "./picker-row.js";

@@ -2,6 +2,7 @@ import { AGENT_USER, RUNNER_DIRECTORY, RUNNER_UNIT } from "@repo/agent-runner/pi
 import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { Duration, Effect, Option, type Tracer } from "effect";
 import { agentUserCommand } from "../agent-user-command.js";
+import { ranWithCredentialFolder } from "../credential-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type { RepositorySandbox, SandboxRunOptions } from "../repository-shell.js";
 import { HOST_NAME_RESOLVED_FIRST } from "../sandbox-host-name.js";
@@ -104,15 +105,15 @@ export function repositorySandboxOver(
   run: SandboxRunner,
 ): RepositorySandbox {
   return {
-    run: (ask, parent) =>
+    run: ({ secrets, ...ask }, parent) =>
       runUnder(
         run,
         Option.fromNullishOr(parent),
-        Effect.map(api.run(place, asAgent(ask)), (ran) => ({
-          exitCode: ran.exitCode,
-          stdout: ran.stdout,
-          stderr: ran.stderr,
-        })),
+        secrets === undefined
+          ? api.run(place, asAgent(ask))
+          : ranWithCredentialFolder(api, place, (folder) =>
+              asAgent({ ...ask, env: { ...ask.env, ...folder.opened(secrets) } }),
+            ),
       ),
   };
 }

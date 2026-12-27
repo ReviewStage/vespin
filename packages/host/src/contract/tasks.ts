@@ -72,8 +72,6 @@ import {
   tasksSetFollowerMachinesParamsSchema,
   tasksSetParentAnswerSchema,
   tasksSetParentParamsSchema,
-  tasksSetRepositoryAnswerSchema,
-  tasksSetRepositoryParamsSchema,
   tasksSetStandingParamsSchema,
   tasksSettledFollowParamsSchema,
   tasksSettledPageAnswerSchema,
@@ -225,14 +223,6 @@ export const TASKS_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
     unanswered: false,
-  }),
-  TASKS_SET_REPOSITORY: hostAct({
-    input: tasksSetRepositoryParamsSchema,
-    output: tasksSetRepositoryAnswerSchema,
-    refusal: "Could not change that task's repository on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-    unanswered: UNANSWERED,
   }),
   TASKS_MOVE: hostAct({
     input: tasksMoveParamsSchema,

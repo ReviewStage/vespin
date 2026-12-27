@@ -908,7 +908,7 @@ function nativeIdentityHuesTs() {
 // the IDENTITY table in brand-palette.mjs and re-run it.
 //
 // The six hues a workspace's letter stands on, by the hue
-// @repo/features/workspace-tile's identityHue reads off its id, in the light
+// @repo/brand/identity's identityHue reads off its id, in the light
 // theme and the dark: the same values @repo/ui's identity.css names
 // --ui-color-identity-1 through -6.
 
@@ -1173,6 +1173,7 @@ export const CARD_SIZE = {
   RADIUS: RADIUS.M,
   EDGE: 1,
   PADDING: SPACE.S3,
+  SIDES: SPACE.S3 * 2,
   GAP: SPACE.S2,
   TILE_WIDTH: 120,
 } as const;
@@ -1228,6 +1229,7 @@ export const MARK_SIZE = {
   ROW_FACE: 28,
   ROW_PICTURE: 28,
   SETTINGS_GLYPH: 15,
+  SETTINGS_LEAD: 28,
   PICKED: 15,
   CONNECTION: 24,
   PROVIDER: 18,
@@ -1235,6 +1237,7 @@ export const MARK_SIZE = {
   BADGE_RING: 2,
   SWITCHER_CHEVRON: 10,
   CORNER_DOT_GAP: 1.5,
+  WORKING: { SIDE: 16, CELL: 3, PITCH: 5, INSET: 1.5 },
   CHANGE_BAR: 3,
   QUOTE_RULE: 3,
   RING: 2,
@@ -1283,7 +1286,7 @@ export const LAYOUT_SIZE = {
     SEAT: MARK_SIZE.CHAT_FACE + GLYPH_GAP.MESSAGE,
     WORDS_INSET: LAYOUT_MARGIN.NARROW + MARK_SIZE.CHAT_FACE + GLYPH_GAP.MESSAGE,
   },
-  SECTION_PART: { UNDER_ROW: 5, HEAD_HEIGHT: PRESS_SIZE },
+  SECTION_PART: { UNDER_ROW: 5, HEAD_HEIGHT: PRESS_SIZE, UNHEADED_GAP: 44 },
   INLINE_GLYPH_REACH: (PRESS_SIZE - MARK_SIZE.INLINE_GLYPH) / 2,
   HOME_ROW: {
     VERTICAL: (PRESS_SIZE - MARK_SIZE.ROW_MARK) / 2,
@@ -1291,6 +1294,7 @@ export const LAYOUT_SIZE = {
     NEST: SPACE_OFF_GRID.S4_5,
   },
   OUTLINED_BUTTON: { HEIGHT: SPACE.S8, RADIUS: RADIUS_OFF_GRID.BLOCK },
+  SYSTEM_BUTTON: { HEIGHT: 34, REACH: 5 },
   REACTION: { HEIGHT: 26 },
   CHIP_ROW: { HEIGHT: SPACE.S8, PRESS: PRESS_SIZE },
   RECIPIENT_FIELD: { HEIGHT: SPACE.S12 },
@@ -1405,6 +1409,7 @@ export const TYPE_ROLE = {
   TAG: "footnote",
   ROW_TAG: "subheadline",
   GROUP_HEADER: "footnote",
+  GROUP_FOOTER: "footnote",
   COUNT: "footnote",
   BADGE: "caption2",
   SECTION_HEAD: "body",

@@ -1,5 +1,9 @@
-import type { NumberedAddress } from "@repo/features/link-grammar";
 import { Predicate, Schema } from "effect";
+
+interface NumberedAddress {
+  readonly repository: string;
+  readonly number: number;
+}
 
 export const TAB_WORDS = {
   INBOX: "Inbox",

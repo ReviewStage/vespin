@@ -12,7 +12,7 @@ import {
 
 const READ_MARK = "vespin/read";
 
-export type ReadMark =
+type ReadMark =
   | {
       readonly tolerant: true;
       readonly inner: SchemaAST.AST | undefined;
@@ -22,7 +22,7 @@ export type ReadMark =
 
 const ITEM_KIND_MARK = "vespin/itemKind";
 
-export type ReadSetPath = string;
+type ReadSetPath = string;
 
 export function readMark(ast: SchemaAST.AST): ReadMark | undefined {
   const mark = ast.annotations?.[READ_MARK];

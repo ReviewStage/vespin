@@ -44,6 +44,7 @@ import {
   MESSAGE_SEARCH_KIND,
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
@@ -2196,34 +2197,26 @@ it.effect(
           return answers.get(paging?.cursor) ?? answer([], 0, { cursor: "c-0" });
         });
 
-      const conversations = () =>
-        Effect.gen(function* () {
-          asked.length = 0;
+      const harness = yield* subject({ pullRequests: { overviewConversation } });
 
-          const harness = yield* subject({ pullRequests: { overviewConversation } });
+      const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
 
-          const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
+      const heldNow = () => {
+        const held = harness
+          .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
+          .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
 
-          const heldNow = () => {
-            const held = harness
-              .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
-              .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
+        return held === undefined || "failure" in held ? undefined : held.pullRequest;
+      };
 
-            return held === undefined || "failure" in held ? undefined : held.pullRequest;
-          };
-
-          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
-          yield* settled;
-          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
-          yield* settled;
-          const followed = heldNow();
-          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
-          yield* settled;
-
-          return { followed, whole: heldNow() };
-        });
-
-      const { followed, whole } = yield* conversations();
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+      yield* settled;
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+      yield* settled;
+      const followed = heldNow();
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+      yield* settled;
+      const whole = heldNow();
 
       assert.deepEqual(
         asked,
@@ -2517,38 +2510,35 @@ it.effect(
 
       const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
 
-      const relaunched = () =>
+      const store = memoryKept();
+
+      const first = yield* subject({
+        held: store,
+        pullRequests: { viewed: () => Effect.succeed(marks) },
+      });
+
+      yield* Effect.scoped(
+        Effect.andThen(first.acts.PULL_REQUESTS_PART_FOLLOW.hold(part), settled),
+      );
+      yield* settled;
+
+      const next = yield* subject({
+        held: store,
+        pullRequests: { viewed: () => Effect.never },
+      });
+
+      const relaunched = yield* Effect.scoped(
         Effect.gen(function* () {
-          const store = memoryKept();
-
-          const first = yield* subject({
-            held: store,
-            pullRequests: { viewed: () => Effect.succeed(marks) },
-          });
-
-          yield* Effect.scoped(
-            Effect.andThen(first.acts.PULL_REQUESTS_PART_FOLLOW.hold(part), settled),
-          );
+          yield* next.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
           yield* settled;
 
-          const next = yield* subject({
-            held: store,
-            pullRequests: { viewed: () => Effect.never },
-          });
+          const told = next.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1);
 
-          return yield* Effect.scoped(
-            Effect.gen(function* () {
-              yield* next.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
-              yield* settled;
+          return told?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
+        }),
+      );
 
-              const told = next.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1);
-
-              return told?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
-            }),
-          );
-        });
-
-      assert.deepEqual(yield* relaunched(), marks);
+      assert.deepEqual(relaunched, marks);
     }),
 );
 
@@ -3749,6 +3739,44 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+it.effect(
+  "a stored thread whose read is unanswered after a relaunch keeps its rows and says so, through a reaction too",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-thread-");
+      const named = { agentId: AGENT_ID, root: "message-1" };
+      const before = yield* chatLaunch(stateRoot);
+      before.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold(named), settled),
+      );
+      yield* before.quit;
+
+      const after = yield* chatLaunch(stateRoot);
+      after.live.managerChatThread.refuse(OFFLINE);
+      yield* after.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold(named);
+      yield* settled;
+      vi.spyOn(after.client, "chatReact").mockReturnValue(Effect.succeed({ changed: true }));
+      yield* after.acts.AGENTS_CHAT_REACT({
+        agentId: AGENT_ID,
+        messageId: "message-3",
+        kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+        reacted: true,
+      });
+      const thread = after.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"];
+
+      assert.deepEqual(
+        {
+          kept: thread?.kept,
+          failed: thread?.failed,
+          seqs: thread?.rows?.messages.map((message) => message.seq),
+          reacted: thread?.rows?.messages[0]?.reactions?.length,
+        },
+        { kept: true, failed: true, seqs: [3, 2], reacted: 1 },
+      );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
 function pinnedRows(...seqs: readonly number[]) {
   return {
     threads: seqs.map((seq) => ({ ...threadRow(`root-${seq}`, seq), pinnedAt: NOW })),
@@ -4271,62 +4299,6 @@ it.effect(
         { failed: false, model: choice.model, effort: choice.effort },
       );
     }),
-);
-
-it.effect(
-  "a thread kept on disk is read by its id after a relaunch, before any read holds it, with a mark still sending laid over it, and neither another account nor a reader signed out reads it",
-  () =>
-    Effect.gen(function* () {
-      const root = yield* temporaryDirectoryScoped("compose-agents-kept-thread-");
-      const quit = yield* Scope.make();
-      const first = yield* Scope.provide(quit)(keptLaunch(root));
-      first.sealItems(LIVE_ANSWERED);
-      yield* first.open;
-      yield* settled;
-
-      first.live.items.set({
-        stamps: [stampOf(HELD_ITEM, TASK_ID, { unread: true })],
-        items: [{ ...ITEM_ROW, ...HELD_ITEM, unread: true }],
-        messages: [],
-        files: [],
-      });
-
-      yield* toldTimes(first.accountItems, 1);
-      yield* Scope.close(quit, Exit.void);
-
-      const elsewhere = yield* Scope.make();
-      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, { account: "user-other" }));
-      const otherRead = yield* other.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
-      yield* Scope.close(elsewhere, Exit.void);
-
-      let signedIn: string | undefined = "user-dana";
-      const next = yield* keptLaunch(root, { signedIn: () => signedIn });
-      next.answerMarks(false);
-      yield* next.acts.AGENTS_INBOX_READ_STATE({ itemId: HELD_ITEM.id, unread: false });
-      yield* settled;
-      const pending = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
-      const missing = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: OTHER_ITEM.id });
-      signedIn = undefined;
-      const signedOut = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
-
-      const unreadOf = (answer: typeof pending) =>
-        "item" in answer ? { id: answer.item?.id, unread: answer.item?.unread } : answer;
-
-      assert.deepEqual(
-        {
-          missing,
-          pending: unreadOf(pending),
-          otherRead,
-          signedOut,
-        },
-        {
-          missing: {},
-          pending: { id: HELD_ITEM.id, unread: false },
-          otherRead: {},
-          signedOut: { failure: AGENT_CALL_FAILURE.UNANSWERED },
-        },
-      );
-    }).pipe(Effect.provide(keptPlatform)),
 );
 
 it.effect(
@@ -5050,6 +5022,22 @@ it.effect(
           },
         ],
       });
+
+      for (const provider of [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI]) {
+        const refusal = { failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING, provider };
+        chatSend.mockReturnValueOnce(Effect.succeed(refusal));
+
+        yield* harness.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          text: "Status update?",
+          clientKey: SENT_KEY,
+        });
+        yield* settled;
+        expect(harness.messageSends().at(-1)).toMatchObject({
+          queued: [],
+          refused: [{ key: SENT_KEY, ...refusal }],
+        });
+      }
 
       yield* harness.acts.AGENTS_CHAT_UNSEND({ agentId: AGENT_ID, clientKey: SENT_KEY });
       yield* settled;

@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@expo/ui": "catalog:",
+    "@repo/brand": "workspace:*",
     "@repo/features": "workspace:*",
     "@repo/settings": "workspace:*",
     "@repo/wire": "workspace:*",

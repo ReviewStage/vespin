@@ -1,9 +1,9 @@
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { identityLetter } from "@repo/features/workspace-tile";
 import type { WriteVia } from "@repo/features/write-via";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
@@ -130,12 +130,14 @@ export function NativeAvatar({
   );
 }
 
-function NativeManagerFace({
+export function NativeManagerFace({
   face,
   size,
+  working = false,
 }: {
   readonly face: ManagerFaceValue;
   readonly size: number;
+  readonly working?: boolean | undefined;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
@@ -181,7 +183,7 @@ function NativeManagerFace({
 
   return (
     <Photo
-      source={{ uri: managerFaceAsset(face, false) }}
+      source={{ uri: managerFaceAsset(face, working) }}
       style={{ width: size, height: size }}
       resizeMode="contain"
       accessibilityElementsHidden

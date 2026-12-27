@@ -9,12 +9,14 @@ import {
   exactBodyInput,
   getBodyCap,
   type HostedErrorMap,
+  isMutation,
   mutation,
   OPERATION_SCOPE,
   OPERATION_STRUCTURE,
   query,
   stream,
   toContract,
+  UNDECLARED_OUTPUT,
 } from "./index.js";
 
 const noteSchema = Schema.Struct({ id: Schema.String, at: Schema.DateFromString });
@@ -61,6 +63,7 @@ describe("toContract", () => {
   it("nests each operation under its resource with its declared path, method and schemas", () => {
     expect(Object.keys(contract)).toEqual(["notes"]);
     expect(Object.keys(contract.notes)).toEqual(["list", "change"]);
+    expect(Object.values(contract.notes).map(isMutation)).toEqual([false, true]);
     expect(declared(contract.notes.list)).toEqual({
       method: HTTP_METHOD.GET,
       path: "/fixture/notes",
@@ -146,6 +149,19 @@ describe("toContract", () => {
     const { notes } = toContract(defineOperations([clear]), oc, HOSTED);
 
     expect(notes.clear["~orpc"].inputSchemas ?? []).toEqual([]);
+  });
+
+  it("holds no output for an operation whose answer is undeclared", () => {
+    const report = query({
+      ...operations["notes.list"],
+      name: "notes.report",
+      path: "/fixture/notes/report",
+      output: UNDECLARED_OUTPUT,
+    });
+
+    const { notes } = toContract(defineOperations([report]), oc, HOSTED);
+
+    expect(notes.report["~orpc"].outputSchemas ?? []).toEqual([]);
   });
 
   it("holds nothing for an empty table", () => {

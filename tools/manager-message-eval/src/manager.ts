@@ -39,6 +39,8 @@ const MANAGER: Agent = {
   prompt: null,
   repository: null,
   branch: null,
+  homeRepository: null,
+  homeBranch: null,
   startBranch: null,
   cwd: null,
   title: MANAGER_NAME,

@@ -22,7 +22,6 @@ import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.
 
 interface ReachedAgentSession {
   readonly sessionId: string | undefined;
-  readonly machine: Agent["machine"];
   readonly agent: Agent;
 }
 
@@ -40,7 +39,6 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return {
     sessionId: session?.sessionId,
-    machine: agent.machine,
     agent,
   };
 });
@@ -51,14 +49,10 @@ export const reachedShellSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReachedAgentSession, HostedRefusal, DatabaseServices> {
   const reached = yield* reachedAgentSession(db, id);
 
-  if (hostsNoShell(reached.agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  if (runsOnHostVm(reached.agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return reached;
 });
-
-function hostsNoShell(agent: Agent): boolean {
-  return runsOnHostVm(agent);
-}
 
 export function relayReachedAgent(db: MemberDatabase, agentId: string) {
   return Effect.gen(function* () {

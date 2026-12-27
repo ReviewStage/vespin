@@ -370,22 +370,6 @@ const NO_FAILURES: AdminFailureCount = { failed: 0, total: 0 };
 
 const NO_RUNS: AdminAutomationCount = { failed: 0, skipped: 0, total: 0 };
 
-const TURN_WORK = {
-  APP: "app",
-  AGENT: "agent",
-  AGENT_SUBAGENT: "agent-subagent",
-} as const;
-
-type TurnWork = (typeof TURN_WORK)[keyof typeof TURN_WORK];
-
-function turnWorkOf(kind: string, parentKind: string | null): TurnWork {
-  if (kind === CONVERSATION_KIND.AGENT) return TURN_WORK.AGENT;
-
-  if (parentKind === CONVERSATION_KIND.AGENT) return TURN_WORK.AGENT_SUBAGENT;
-
-  return TURN_WORK.APP;
-}
-
 const readTurnSeries = /* @__PURE__ */ Effect.fn("web/readReliabilityTurns")(function* (
   request: WindowScope,
   now: number,
@@ -414,18 +398,18 @@ const readTurnSeries = /* @__PURE__ */ Effect.fn("web/readReliabilityTurns")(fun
       bump(abandonedTurns, row.day, 0, (counted) => counted + row.value);
     }
 
-    const work = turnWorkOf(row.kind, row.parentKind);
+    const byAgent = row.kind === CONVERSATION_KIND.AGENT;
 
-    if (work === TURN_WORK.AGENT_SUBAGENT) continue;
+    if (!byAgent && row.parentKind === CONVERSATION_KIND.AGENT) continue;
 
-    if (work === TURN_WORK.AGENT) {
+    if (byAgent) {
       bump(harnessRuns, row.runtime, NO_FAILURES, (counted) => ({
         failed: counted.failed + failed,
         total: counted.total + row.value,
       }));
     }
 
-    bump(work === TURN_WORK.AGENT ? agentRuns : appTurns, row.day, NO_FAILURES, (counted) => ({
+    bump(byAgent ? agentRuns : appTurns, row.day, NO_FAILURES, (counted) => ({
       failed: counted.failed + failed,
       total: counted.total + row.value,
     }));

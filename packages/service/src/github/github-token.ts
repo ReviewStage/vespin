@@ -11,30 +11,15 @@ import {
   type MemberTokenAbsence,
 } from "@repo/github";
 import { DateTime, Effect, type Redacted, Result } from "effect";
-import { HostedEnvironment } from "../environment.js";
 
-export interface MemberGitHubToken {
+interface MemberGitHubToken {
   readonly token: Redacted.Redacted<string>;
   readonly githubUserId: string;
   readonly githubLogin: string;
   readonly markInvalid: TaskStoreEffect<void>;
 }
 
-export function memberGitHubToken(
-  userId: string,
-): Effect.Effect<
-  Result.Result<MemberGitHubToken, MemberTokenAbsence>,
-  TaskStoreFailure,
-  DatabaseServices | HostedEnvironment
-> {
-  return Effect.gen(function* () {
-    const environment = yield* HostedEnvironment;
-
-    return yield* openMemberGitHubToken(environment.providerKeyEncryptionKeys, userId);
-  });
-}
-
-function openMemberGitHubToken(
+export function openMemberGitHubToken(
   configured: Redacted.Redacted | undefined,
   userId: string,
 ): Effect.Effect<

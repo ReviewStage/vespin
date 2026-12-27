@@ -30,7 +30,7 @@ export const noLucideOutsideDoorRule = defineRule({
         const file = repositoryPathOf(context.filename);
         if (!TYPESCRIPT_SOURCE.test(file) || isDoorFile(file)) return false;
         imports = [];
-        expected = LUCIDE_BASELINE.get(file) ?? 0;
+        expected = LUCIDE_BASELINE[file] ?? 0;
         return true;
       },
       ImportDeclaration(node) {

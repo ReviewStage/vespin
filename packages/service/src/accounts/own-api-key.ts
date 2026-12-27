@@ -199,25 +199,14 @@ export function ownApiKeyOf(
   keyId?: string,
   lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
 ): TaskStoreEffect<OwnApiKey> {
-  return Effect.gen(function* () {
-    const standIn = (yield* previewKeysOf(userId, environment))[provider];
+  return Effect.map(
+    agentApiKeyOf(userId, workspaceId, provider, environment, KEY_REACH.NO_GATEWAY, keyId, lookup),
+    (own) => {
+      if (isOpened(own)) return own.key;
 
-    if (standIn !== undefined) return standIn;
-
-    const own = yield* openedOwnKey(
-      userId,
-      workspaceId,
-      provider,
-      environment.providerKeyEncryptionKeys,
-      keyId,
-      STRAIGHT_TO_PROVIDER,
-      lookup,
-    );
-
-    if (isOpened(own)) return own.key;
-
-    return own === PROVIDER_KEY_UNREADABLE ? own : undefined;
-  });
+      return own === PROVIDER_KEY_UNREADABLE ? own : undefined;
+    },
+  );
 }
 
 export function agentApiKeyOf(

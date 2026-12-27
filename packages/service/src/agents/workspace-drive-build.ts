@@ -26,8 +26,8 @@ import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
 import { builderDeleted } from "./base-snapshots.js";
+import { seedCredentials } from "./box-git-env.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
-import type { RepositoryCredential } from "./github-credential.js";
 import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
 import {
   COPY_HELD,
@@ -54,7 +54,6 @@ import { onProviderSandbox } from "./sandbox-placement.js";
 import {
   connectedRepositories,
   credentialsOf,
-  DRIVE_BROKEN,
   mintedSeedBuilderName,
   reportedBroken,
   type SeedStanding,
@@ -383,13 +382,22 @@ export const seedBuilderLiveSince = Effect.fn("web/seedBuilderLiveSince")(functi
 });
 
 const cloneCredentials = (
+  builder: DriveBuilder,
   reached: Effect.Success<ReturnType<typeof credentialsOf>>["reached"],
-): readonly RepositoryCredential[] =>
-  reached.map(({ token }) => ({
-    token: token.bearer.token,
-    fullName: token.repository.fullName,
-    access: token.access,
-  }));
+) =>
+  seedCredentials(
+    {
+      workspaceId: builder.workspaceId,
+      provider: builder.provider,
+      name: builder.name,
+      running: builder.running,
+    },
+    reached.map(({ token }) => ({
+      token: token.bearer.token,
+      fullName: token.repository.fullName,
+      access: token.access,
+    })),
+  );
 
 const failuresRecorded = (
   workspaceId: string,
@@ -462,7 +470,7 @@ const driveRoundStartedOn = Effect.fn("web/driveRoundStarted")(function* (
     runningOf(builder),
     run,
     copies,
-    cloneCredentials(reached),
+    yield* cloneCredentials(builder, reached),
     COPY_HELD.REFRESH,
   );
   const now = (yield* DateTime.nowAsDate).getTime();
@@ -521,7 +529,7 @@ const driveRoundPolledOn = Effect.fn("web/driveRoundPolled")(function* (
     !UP_STATUSES.has(standing.status) ||
     standing.running !== builder.running
   ) {
-    yield* reportedBroken(builder.workspaceId, DRIVE_BROKEN.BUILD_FAILED, BUILDER_STOPPED);
+    yield* reportedBroken(builder.workspaceId, BUILDER_STOPPED);
 
     return { ...round, done: true, builderGone: true } satisfies DriveRound;
   }
@@ -532,7 +540,12 @@ const driveRoundPolledOn = Effect.fn("web/driveRoundPolled")(function* (
 
   if (renewed) {
     const { reached } = yield* credentialsOf(builder.workspaceId, round.copies);
-    yield* copyCredentialsWritten(api, runningOf(builder), round.run, cloneCredentials(reached));
+    yield* copyCredentialsWritten(
+      api,
+      runningOf(builder),
+      round.run,
+      yield* cloneCredentials(builder, reached),
+    );
   }
 
   const progress = yield* copyProgress(api, runningOf(builder), round.run);
@@ -636,8 +649,6 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
     }
 
     yield* Effect.logInfo(`a workspace's seed was sealed: ${held.length} repositories`);
-
-    return true;
   });
 
 function changed(builder: DriveBuilder, landed: readonly string[]): boolean {
@@ -663,14 +674,7 @@ const driveBuildClosedOn = Effect.fn("web/driveBuildClosed")(function* (
   if (sealable) {
     yield* sealed(api, built.builder, built.landed).pipe(
       Effect.catch((failure) =>
-        Effect.as(
-          reportedBroken(
-            workspaceId,
-            DRIVE_BROKEN.BUILD_FAILED,
-            `${SEED_UNSEALED}: ${failure._tag}: ${failure.message}`,
-          ),
-          false,
-        ),
+        reportedBroken(workspaceId, `${SEED_UNSEALED}: ${failure._tag}: ${failure.message}`),
       ),
     );
   }
@@ -691,7 +695,7 @@ export const driveStepTried = <A, E, R>(
       const endsBuild = Option.exists(Cause.findErrorOption(cause), isFinalRefusal);
 
       if (tried.attempt >= tried.maxAttempts || endsBuild) {
-        return reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, causeKind(cause));
+        return reportedBroken(workspaceId, causeKind(cause));
       }
 
       return Effect.logWarning(

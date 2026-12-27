@@ -139,9 +139,6 @@ export const openedPlace = (
   layout: MachineLayout,
   first: RunnerMessage | undefined,
   paid: PaidLaunch,
-  queuedFirst?: OpenedLine,
-  sandboxOpened: Effect.Effect<void> = Effect.void,
-  path?: LaunchPath,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -193,8 +190,13 @@ export const openedPlace = (
                   layout,
                   first,
                   paid,
-                  resumedSessionOf(ctx, agent, layout, ctx.harness.sessionsInPlace !== true),
-                  queuedFirst,
+                  resumedSessionOf(
+                    ctx,
+                    agent,
+                    layout,
+                    !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace,
+                  ),
+                  undefined,
                   credentials,
                 ),
               ),
@@ -204,12 +206,7 @@ export const openedPlace = (
         },
         (opened, [skills, made]) =>
           Effect.andThen(
-            Effect.andThen(
-              Effect.logInfo(
-                `A ${HARNESS_SPEC[ctx.harness.harness].name} launch opened its sandbox`,
-              ),
-              sandboxOpened,
-            ),
+            Effect.logInfo(`A ${HARNESS_SPEC[ctx.harness.harness].name} launch opened its sandbox`),
             Effect.flatMap(
               Effect.flatMap(made, (ready) =>
                 noteFolded(ctx, agent, sessionId, ready, opened.sourceMissed),
@@ -221,7 +218,6 @@ export const openedPlace = (
                   {
                     name: opened.name,
                     running: opened.place,
-                    session: sessionId,
                     booted: opened.booted,
                   },
                   layout,
@@ -229,7 +225,7 @@ export const openedPlace = (
                   ready,
                   opened.finishCheckout,
                   Effect.succeed(opened.booted === true ? [] : skills),
-                  path ?? opened.path,
+                  opened.path,
                 ),
             ).pipe(Effect.tapError(() => discardedWhereAgentGone(ctx, agent, sessionId))),
           ).pipe(Effect.annotateLogs(runningLogId(opened.place.running))),
@@ -258,7 +254,10 @@ export const relaunched = <PE, PR>(
         [
           placed.pipe(
             Effect.tap((place) =>
-              Deferred.succeed(created, ctx.harness.sessionsInPlace !== true && place.created),
+              Deferred.succeed(
+                created,
+                !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace && place.created,
+              ),
             ),
           ),
           Effect.exit(
@@ -300,7 +299,6 @@ export const relaunched = <PE, PR>(
           {
             name: running.name,
             running,
-            session: sessionId,
             runnerDigests: place.runnerDigests,
           },
           layout,

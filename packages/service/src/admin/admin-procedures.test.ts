@@ -2,24 +2,13 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { noDatabase } from "@repo/database/testing/no-database";
-import type {
-  AdminMetrics,
-  AdminReliability,
-  AdminUserDetail,
-  AdminWorkspaceDetail,
-  AdminWorkspaceList,
-} from "@repo/features/admin-answer-wire";
-import type { AdminBilling } from "@repo/features/admin-billing-wire";
-import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
-import type { AdminCost } from "@repo/features/admin-cost-wire";
+import type { AdminMetrics } from "@repo/features/admin-answer-wire";
 import { ADMIN_ERROR } from "@repo/features/admin-wire";
 import { type Context, Effect, Layer, Logger } from "effect";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { AdminViewer } from "./admin-access.js";
-import { buildAdminDayDetail } from "./admin-day.js";
 import { type AdminProcedureSeams, adminProcedures } from "./admin-procedures.js";
-import { buildAdminUserList } from "./admin-users.js";
 
 const ORIGIN = "https://app.test";
 const ADMIN: AdminViewer = { userId: "admin-1", role: "admin" };
@@ -29,80 +18,28 @@ const NO_STORE = "no-store";
 
 const SECRET = "sk-admin-leaked-0123456789abcdef and the developer said ship it";
 
-function answerOf<Answer>(marker: { readonly generatedAt: number }): Answer {
-  // SAFETY: the route never reads the answer's fields; it writes the object it was handed.
-  return marker as Answer;
-}
-
-const CATALOG = answerOf<AdminCatalog>({ generatedAt: 7 });
-const METRICS = answerOf<AdminMetrics>({ generatedAt: 1 });
-const COST = answerOf<AdminCost>({ generatedAt: 2 });
-const RELIABILITY = answerOf<AdminReliability>({ generatedAt: 3 });
-const WORKSPACES = answerOf<AdminWorkspaceList>({ generatedAt: 4 });
-const USER = answerOf<AdminUserDetail>({ generatedAt: 5 });
-const WORKSPACE = answerOf<AdminWorkspaceDetail>({ generatedAt: 6 });
-const BILLING = answerOf<AdminBilling>({ generatedAt: 8 });
-
 const SIGNED_OUT = null;
 
 function seams(asked: string[], viewer: AdminViewer | null = ADMIN): AdminProcedureSeams {
-  const record = <Answer>(line: string, answer: Answer) =>
-    Effect.sync(() => {
-      asked.push(line);
+  const behind = (name: string) => () => {
+    asked.push(name);
 
-      return answer;
-    });
+    return Effect.die(new Error(`${name} ran behind the gate`));
+  };
 
   return {
     resolveViewer: () => Effect.succeed(viewer ?? undefined),
-    readCatalog: () => record("catalog", CATALOG),
-    readMetrics: (_now, scope, windowDays) => record(`metrics ${scope} ${windowDays}`, METRICS),
-    readCost: (_now, scope, windowDays) => record(`cost ${scope} ${windowDays}`, COST),
-    readBilling: (month) => record(`billing ${month}`, BILLING),
-    readUsers: (now, scope, viewerId, windowDays, search) =>
-      record(
-        `users ${scope} ${viewerId} ${windowDays} ${search}`,
-        buildAdminUserList(
-          {
-            total: 0,
-            signIn: { accounts: 0, methods: { github: 0, google: 0, other: 0 } },
-            rows: [],
-          },
-          now,
-          windowDays,
-          search,
-        ),
-      ),
-    readUser: (userId, _now, windowDays) =>
-      record(`user ${userId} ${windowDays}`, userId === "user-2" ? USER : undefined),
-    readDay: (day, now, scope) =>
-      record(
-        `day ${day} ${scope}`,
-        buildAdminDayDetail(
-          {
-            activity: {
-              features: {
-                agentsStarted: 0,
-                descriptionRevisions: 0,
-                inboxAnswered: 0,
-                automationRuns: 0,
-              },
-              activeDevelopers: 0,
-              accounts: [],
-            },
-            hosted: { accounts: [], totals: { accounts: 0, calls: 0 } },
-          },
-          now,
-          day,
-        ),
-      ),
-    readWorkspaces: (_now, scope, kind, search) =>
-      record(`workspaces ${scope} ${kind} ${search}`, WORKSPACES),
-    readWorkspace: (id) => record(`workspace ${id}`, id === "workspace-2" ? WORKSPACE : undefined),
-    readReliability: (_now, scope, windowDays) =>
-      record(`reliability ${scope} ${windowDays}`, RELIABILITY),
-    writeFavorite: (adminId, userId, favorite) =>
-      record(`favorite ${adminId} ${userId} ${favorite}`, userId !== "gone"),
+    readCatalog: behind("catalog"),
+    readMetrics: behind("metrics"),
+    readCost: behind("cost"),
+    readBilling: behind("billing"),
+    readUsers: behind("users"),
+    readUser: behind("user"),
+    readDay: behind("day"),
+    readWorkspaces: behind("workspaces"),
+    readWorkspace: behind("workspace"),
+    readReliability: behind("reliability"),
+    writeFavorite: behind("favorite"),
   };
 }
 
@@ -182,7 +119,8 @@ it.effect("what the gate admits runs on the admin's own system handle", () =>
           Effect.sync(() => {
             jobs.push("job" in db ? db.job : undefined);
 
-            return METRICS;
+            // SAFETY: the route never reads the answer's fields; it writes the object it was handed.
+            return { generatedAt: 1 } as AdminMetrics;
           }),
         ),
     };

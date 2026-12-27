@@ -1,17 +1,9 @@
 import { it } from "@effect/vitest";
 import { KEEPS_EVERY_KIND } from "@repo/host/local-database";
 import { storeFreeFor, usableOpfsDisk, webLocalStore } from "@repo/host/web-store";
-import { syncedCollection } from "@repo/sync";
-import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect } from "effect";
 import { assert } from "vitest";
-
-const KEPT_TURN = { name: "turn", version: 1 };
-
-interface Turn {
-  readonly id: string;
-  readonly text: string;
-}
+import { KEPT_TURN, keptTurnIds, type Turn } from "./support/kept-turns";
 
 const keptTurnsAfterOpen = (accountId: string, taken: readonly Turn[]) =>
   Effect.scoped(
@@ -31,26 +23,8 @@ const keptTurnsAfterOpen = (accountId: string, taken: readonly Turn[]) =>
       });
 
       const opened = yield* store.open(accountId, KEEPS_EVERY_KIND);
-      const collections = yield* opened.collections;
 
-      if (collections === undefined) return yield* Effect.die("the kept store did not open");
-      const synced = yield* syncedCollection((turn: Turn) => turn.id, collections.keep(KEPT_TURN));
-
-      if (taken.length > 0) synced.take(new Map(taken.map((turn) => [turn.id, turn])));
-
-      return yield* Effect.promise(async () => {
-        const read = createLiveQueryCollection({
-          query: (q) => q.from({ turn: synced.collection }),
-          startSync: true,
-          gcTime: 0,
-        });
-
-        await read.preload();
-        const ids = read.toArray.map((turn) => turn.id);
-        await read.cleanup();
-
-        return ids;
-      });
+      return yield* keptTurnIds(yield* opened.collections, taken);
     }),
   );
 
@@ -62,4 +36,41 @@ it.effect("keeps an account's rows in the browser's own OPFS store across a relo
 
     assert.deepEqual(yield* keptTurnsAfterOpen(accountId, []), ["turn-1"]);
   }),
+);
+
+const HOLDS_TEMPORARY_FOLDER = `onmessage = async () => {
+  const root = await navigator.storage.getDirectory();
+  const folder = await root.getDirectoryHandle(".ahp-departed", { create: true });
+  const file = await folder.getFileHandle("0.tmp", { create: true });
+  self.handle = await file.createSyncAccessHandle();
+  postMessage("held");
+}`;
+
+const departedTabFolderHeld = Effect.acquireRelease(
+  Effect.promise(async () => {
+    const source = URL.createObjectURL(new Blob([HOLDS_TEMPORARY_FOLDER]));
+    const worker = new Worker(source);
+
+    await new Promise((resolve, reject) => {
+      worker.onmessage = resolve;
+      worker.onerror = reject;
+      worker.postMessage(undefined);
+    });
+
+    URL.revokeObjectURL(source);
+
+    return worker;
+  }),
+  (worker) => Effect.sync(() => worker.terminate()),
+);
+
+it.effect("opens while a departed tab's temporary folder is unlocked but its files are open", () =>
+  Effect.gen(function* () {
+    yield* departedTabFolderHeld;
+
+    assert.deepEqual(
+      yield* keptTurnsAfterOpen(crypto.randomUUID(), [{ id: "turn-1", text: "Ship it" }]),
+      ["turn-1"],
+    );
+  }).pipe(Effect.scoped),
 );

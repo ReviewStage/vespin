@@ -1,4 +1,5 @@
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { ROW_SEARCH } from "@repo/features/search-score";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ArchiveIcon,
   ArrowDownIcon,
@@ -58,7 +59,7 @@ const TASK_ACTIONS: readonly (readonly MenuEntry[])[] = [
     {
       label: "Copy link",
       icon: <CopyIcon />,
-      hint: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COPY_LINK].chord} />,
+      hint: <Shortcut keys={commandKeys(APP_COMMAND.COPY_LINK)} />,
       onSelect: ignore,
     },
     { label: "Move to workspace", detail: "No other workspace", onSelect: ignore, disabled: true },
@@ -190,6 +191,7 @@ function PlusMenu(): React.JSX.Element {
         icon: <FolderIcon />,
         panel: ({ back, close }) => (
           <SearchableMenu
+            search={ROW_SEARCH}
             layer={SEARCHABLE_MENU_LAYER.EMBEDDED}
             id="catalog-related-task"
             label="Task relation"

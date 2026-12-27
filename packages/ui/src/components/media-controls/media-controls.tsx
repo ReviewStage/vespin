@@ -1,4 +1,4 @@
-import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
+import type { KeyPress } from "../../shortcut-keys.js";
 import { isTypingKey } from "../../typing-target.js";
 import { BUTTON_SIZE, Button, type ButtonVariant } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -22,7 +22,7 @@ const SPEED_KEYS: ReadonlyMap<string, number> = new Map([
   [">", 1],
 ]);
 
-const END_KEYS = { START: SHORTCUT_KEY.HOME.key, END: SHORTCUT_KEY.END.key } as const;
+const END_KEYS = { START: "Home", END: "End" } as const;
 
 export const NORMAL_SPEED = 1;
 
@@ -82,7 +82,7 @@ export function claimKey(event: React.KeyboardEvent<HTMLElement>): void {
   event.stopPropagation();
 }
 
-export function modifiedKey(event: React.KeyboardEvent<HTMLElement>): boolean {
+export function modifiedKey(event: Pick<KeyPress, "altKey" | "ctrlKey" | "metaKey">): boolean {
   return event.metaKey || event.ctrlKey || event.altKey;
 }
 

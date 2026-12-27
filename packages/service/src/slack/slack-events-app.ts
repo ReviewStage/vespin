@@ -18,6 +18,7 @@ import {
   knownAsk,
 } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { escapeHtmlText } from "@repo/features/text-escape";
 import { causeKind } from "@repo/runtime/effect";
 import { type UnparsedWireValue, unparsedWire, WireValueSchema } from "@repo/wire";
 import { send } from "@vercel/queue";
@@ -347,14 +348,10 @@ const PRESS_NOTE = {
   RETRY: "This ask changed as you tapped, so your tap didn't answer it. Try again.",
   UNREACHABLE: `This ask can't be answered from Slack. Open it in ${PRODUCT_NAME}.`,
   NOTHING_PICKED: "Tick at least one option, then press Submit.",
-  FILL_IN: (label: string) => `Fill in ${slackLiteral(label)}, then press Submit.`,
+  FILL_IN: (label: string) => `Fill in ${escapeHtmlText(label)}, then press Submit.`,
   NOT_YOURS: (name: string | undefined) =>
-    `This ask waits on ${name === undefined ? "someone else" : slackLiteral(name)}, so your tap didn't answer it. Reply in the thread to add what you think.`,
+    `This ask waits on ${name === undefined ? "someone else" : escapeHtmlText(name)}, so your tap didn't answer it. Reply in the thread to add what you think.`,
 } as const;
-
-function slackLiteral(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
 
 const managerAppPresser = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,

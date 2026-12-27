@@ -1,12 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import * as schemas from "@repo/database/schemas";
+import { getTestDB } from "@repo/database/testing";
 import { hostedContract } from "@repo/features/contract";
 import { LIVE_PARAM } from "@repo/features/live-read";
 import { THREAD_KEY } from "@repo/features/messages-live";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
-import { Option } from "effect";
+import { Effect, Option } from "effect";
+import { SqlClient } from "effect/sql";
 import type { LiveReadName, SyncMoved } from "../sync/live-query.js";
 import { boundLiveReads } from "../testing/bound-live-reads.js";
 import type { BoundLiveRead } from "./live-read-binding.js";
@@ -43,6 +45,11 @@ const UNWATCHED: readonly Unwatched[] = [
     because: "it only adds a message's Slack link, which waits for the message's next change",
   },
   {
+    tables: ["slack_installation"],
+    because:
+      "it only names the workspace in a message's Slack link, which waits for the message's next change",
+  },
+  {
     tables: ["messages", "origin_link"],
     reads: [
       "inboxItems",
@@ -77,6 +84,11 @@ const UNWATCHED: readonly Unwatched[] = [
     tables: ["workspace_token_repository"],
     because:
       "a repository connected or disconnected changes who reads an agent with none of its own from the next read, not on an open screen",
+  },
+  {
+    tables: ["workspace_repository", "github_repository"],
+    because:
+      "a repository connected or disconnected changes the one an agent or a task with none of its own shows from the next read, not on an open screen",
   },
   {
     tables: ["agent"],
@@ -170,3 +182,20 @@ it.each(READS.map((read) => [read.name, read] as const))(
     expect([...missing].sort()).toEqual([]);
   },
 );
+
+const prepared = (statement: LiveStatement) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql.unsafe(`prepare live_read as ${statement.sql}`);
+    yield* sql.unsafe("deallocate live_read");
+  });
+
+it.layer(getTestDB())("on Postgres", (it) => {
+  it.effect.each(READS.map((read) => [read.name, read] as const))(
+    "%s builds only statements whose types Postgres resolves",
+    ([, read]) =>
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        sql.withTransaction(Effect.forEach(statementsOf(read), prepared, { discard: true })),
+      ),
+  );
+});

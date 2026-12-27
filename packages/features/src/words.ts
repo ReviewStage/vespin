@@ -29,6 +29,7 @@ export const TERM = {
   MACHINE: { one: "machine", many: "machines" },
   RUN: { one: "run", many: "runs" },
   REPLY: { one: "reply", many: "replies" },
+  MESSAGE: { one: "message", many: "messages" },
   STEP: { one: "step", many: "steps" },
   PICK: { one: "pick", many: "picks" },
   OPTION: { one: "option", many: "options" },
@@ -158,10 +159,6 @@ export function noSelectionWords(noun: Noun): string {
 export const SHOW_MORE_WORDS = "Show more";
 
 export const SHOW_LESS_WORDS = "Show less";
-
-export function selectedWords(count: number): string {
-  return `${formatCount(count)} selected`;
-}
 
 export const SELECTION_WORDS = {
   SELECTED: "Selected",

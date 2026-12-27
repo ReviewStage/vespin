@@ -41,7 +41,6 @@ import {
   IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   iosAppRouteOf,
-  iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { agentActivity } from "@repo/features/ios-system-activity";
 import {
@@ -70,6 +69,7 @@ import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
+import { fullestLimitWords } from "@repo/features/plan-usage-model";
 import {
   MERGE_ACTION,
   MERGE_WORDS,
@@ -81,11 +81,11 @@ import {
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { StopAgentsWords } from "@repo/features/tasks-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -94,9 +94,10 @@ import {
   ARCHIVED_SEND_LABEL,
   agentTitleMark,
   askForName,
-  BAR_MENU_GROUP_LAYOUT,
   BAR_TITLE,
   type BarMenu,
+  type BarMenuAction,
+  type BarMenuGroup,
   BUTTON_LOOK,
   CallCardRow,
   CHOICE_MARK,
@@ -195,8 +196,11 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { useDraftedThreads } from "../agents/composer-drafts.js";
-import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
-import { useHandAgent } from "../agents/handed-agent.js";
+import {
+  managerBarGroups,
+  useOpenManagerSettings,
+  useOpenManagerUsage,
+} from "../agents/manager-menu.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
 import { undeliveredLine } from "../agents/undelivered-line.js";
@@ -230,7 +234,8 @@ import {
 import { useAgentEndLine } from "../agents/use-agent-end-line.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
-import { RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
+import { type OfferedRunAction, RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
+import { useAgentUsage } from "../agents/use-agent-usage.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatEditHistory } from "../agents/use-chat-edit-history.js";
 import { useChatReact } from "../agents/use-chat-react.js";
@@ -249,6 +254,7 @@ import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
+import { recordSurfaceOpen } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -259,7 +265,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
-import { openInSafari, useOpenLink } from "../open-link.js";
+import { openInSafari, useOpenLink, useOpenPullRequest } from "../open-link.js";
 import {
   type PullRequestKey,
   usePullRequestsRead,
@@ -315,7 +321,7 @@ function keptMembersHeld(
 const TRANSCRIPT_OPEN = {
   family: SURFACE_FAMILY.TRANSCRIPTS,
   kind: SURFACE_KIND.TRANSCRIPT,
-  switched: false,
+  sync: SYNC_FAMILY.TRANSCRIPTS.switch,
 } as const;
 
 const UNLISTED_AGENT = "Agent";
@@ -338,12 +344,10 @@ const MENU_WORDS = {
   RENAME: "Rename",
   PIN: "Pin",
   UNPIN: "Unpin",
-  STOP: "Stop",
   ARCHIVE: "Archive",
   UNARCHIVE: "Unarchive",
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
-  SETTINGS: "Settings…",
 } as const;
 
 const COPY_TRANSCRIPT_WORDS = {
@@ -691,6 +695,23 @@ export function useAgentRouteBarReads(): AgentRouteBarReads {
   return useMemo(() => ({ agentOf }), [agentOf]);
 }
 
+function runMenuAction(offered: OfferedRunAction): BarMenuAction {
+  return {
+    label: runActionMenuLabel(offered.action, offered.runs),
+    ...runActionLead(offered.action.icon),
+    detail:
+      offered.pending === RUN_PRESS.STOP
+        ? RUN_ACTION_WORDS.STOPPING
+        : offered.pending === RUN_PRESS.RUN
+          ? RUN_ACTION_WORDS.STARTING
+          : offered.runs
+            ? RUN_ACTION_WORDS.RUNNING
+            : offered.action.command,
+    disabled: offered.pending !== undefined,
+    onPress: offered.onPress,
+  };
+}
+
 export function agentRouteBar(reads: AgentRouteBarReads) {
   return (
     <Stack.Screen
@@ -822,6 +843,7 @@ const AgentConversation = memo(function AgentConversation({
   useSurfaceOpen(shown === undefined ? undefined : surface, id);
 
   const openLink = useOpenLink(shown?.workspaceId);
+  const openPullRequestOf = useOpenPullRequest();
   const pullRequests = useAgentPullRequests(id);
 
   const workspaceId = shown?.workspaceId;
@@ -888,6 +910,7 @@ const AgentConversation = memo(function AgentConversation({
     timesTranscript
       ? { newest: transcript?.word?.caughtUp === true, rows: transcript?.messages.length ?? 0 }
       : undefined,
+    recordSurfaceOpen,
   );
 
   const transcriptDrawn = useCallback(() => {
@@ -1369,7 +1392,7 @@ const AgentConversation = memo(function AgentConversation({
     transcriptCopy.copy(way);
   };
 
-  const runActions = useAgentRun(settled ? id : undefined);
+  const runGroups = useAgentRun(settled ? id : undefined);
   useWarmAgent(settled ? id : undefined);
 
   const askRename = () =>
@@ -1382,7 +1405,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState<StopAgentsWords>();
-  const [facePicking, setFacePicking] = useState(false);
 
   const leave = () => {
     if (!navigation.isFocused()) return;
@@ -1409,12 +1431,9 @@ const AgentConversation = memo(function AgentConversation({
 
   const overviewShown = shown !== undefined && chat && views === undefined;
 
-  const handAgent = useHandAgent();
-
-  const openSettings = () => {
-    if (shown !== undefined) handAgent(shown);
-    router.push({ pathname: "/manager-settings", params: { agent: id } });
-  };
+  const openSettings = useOpenManagerSettings();
+  const openUsage = useOpenManagerUsage();
+  const usage = useAgentUsage(id, chat ? agent : undefined);
 
   const openOverview = overviewShown
     ? () =>
@@ -1591,18 +1610,8 @@ const AgentConversation = memo(function AgentConversation({
     readChatGap,
   ]);
 
-  const openPullRequest = (url: string, from?: ProductOpenedFrom) => {
-    const key = keyOf(url);
-
-    if (key === undefined) {
-      openInSafari(url);
-
-      return;
-    }
-
-    if (from !== undefined) notePick(from);
-    router.push(onOwnTab(iosRepositoryPullRequestRoute(key, id)));
-  };
+  const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
+    openPullRequestOf({ url, workspaceId, agentId: id, from });
 
   const archived = shown?.archivedAt !== undefined && !actions.broughtBack;
 
@@ -1822,14 +1831,6 @@ const AgentConversation = memo(function AgentConversation({
           onDismiss={() => setDeleting(undefined)}
         />
       ) : null}
-      <FaceSheet
-        face={agent?.face}
-        name={agent !== undefined && !isChiefOfStaff(agent) ? actions.title : undefined}
-        presented={facePicking}
-        onDismiss={() => setFacePicking(false)}
-        onPick={actions.changeFace}
-        onRename={agent !== undefined && !isChiefOfStaff(agent) ? actions.rename : undefined}
-      />
     </>
   );
 
@@ -1883,176 +1884,154 @@ const AgentConversation = memo(function AgentConversation({
 
   const managerStoppable = chat && standing !== undefined && offersStop(standing);
 
-  const titleMenu =
-    copyable ||
-    agent !== undefined ||
-    box.openModels !== undefined ||
-    box.submenus.length > 0 ||
-    managerStoppable
-      ? menuOfGroups(title || MENU_WORDS.MORE, GLYPH.MORE, [
-          ...(chat && agent !== undefined
-            ? [
-                {
-                  layout: BAR_MENU_GROUP_LAYOUT.ROW,
-                  items: [
-                    {
-                      label: MENU_WORDS.SETTINGS,
-                      symbol: GLYPH.SETTINGS,
-                      onPress: openSettings,
-                    },
-                    {
-                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
-                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
-                      onPress: actions.pin,
-                    },
-                  ],
-                },
-              ]
-            : []),
+  const copyLinkItems =
+    copyable && address !== undefined
+      ? [{ label: MENU_WORDS.COPY_LINK, symbol: GLYPH.LINK, onPress: actions.copyLink }]
+      : [];
+
+  const copyTranscriptItems =
+    copyable && copiable
+      ? [
           {
-            items: [
-              ...(agent === undefined
-                ? []
-                : [
-                    ...(chat
-                      ? []
-                      : [{ label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename }]),
-                    ...(chat && !archived && agent.face !== undefined
-                      ? [
-                          {
-                            label: CHANGE_FACE,
-                            symbol: GLYPH.CHANGE_FACE,
-                            onPress: () => setFacePicking(true),
-                          },
-                        ]
-                      : []),
-                  ]),
-              ...(box.openModels === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.MODEL,
-                      ...(box.modelHarness === undefined
-                        ? { symbol: GLYPH.MODELS }
-                        : { mark: { kind: CHOICE_MARK.HARNESS, provider: box.modelHarness } }),
-                      detail: box.modelLabel,
-                      onPress: box.openModels,
-                    },
-                  ]),
-              ...box.submenus,
+            label: COPY_TRANSCRIPT_WORDS.COPY,
+            symbol: GLYPH.COPY,
+            choices: [],
+            actions: [
+              {
+                label: COPY_TRANSCRIPT_WORDS.CONCISE,
+                onPress: () => copyTranscript(TRANSCRIPT_COPY.CONCISE),
+              },
+              {
+                label: COPY_TRANSCRIPT_WORDS.FULL,
+                onPress: () => copyTranscript(TRANSCRIPT_COPY.FULL),
+              },
             ],
           },
+        ]
+      : [];
+
+  const runItems =
+    agent !== undefined && runGroups.length > 0
+      ? [
           {
-            items: [
-              ...(agent === undefined || chat
-                ? []
-                : [
-                    {
-                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
-                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
-                      onPress: actions.pin,
-                    },
-                  ]),
-              ...(copyable && address !== undefined
-                ? [{ label: MENU_WORDS.COPY_LINK, symbol: GLYPH.LINK, onPress: actions.copyLink }]
-                : []),
-              ...(copyable && copiable
-                ? [
-                    {
-                      label: COPY_TRANSCRIPT_WORDS.COPY,
-                      symbol: GLYPH.COPY,
-                      choices: [],
-                      actions: [
-                        {
-                          label: COPY_TRANSCRIPT_WORDS.CONCISE,
-                          onPress: () => copyTranscript(TRANSCRIPT_COPY.CONCISE),
-                        },
-                        {
-                          label: COPY_TRANSCRIPT_WORDS.FULL,
-                          onPress: () => copyTranscript(TRANSCRIPT_COPY.FULL),
-                        },
-                      ],
-                    },
-                  ]
-                : []),
+            label: RUN_ACTION_WORDS.SUBMENU,
+            symbol: GLYPH.RUN,
+            choices: [],
+            actions: runGroups.flatMap(({ label, actions: offered }) =>
+              label === undefined ? offered.map(runMenuAction) : [],
+            ),
+            groups: runGroups.flatMap(({ label, actions: offered }) =>
+              label === undefined ? [] : [{ title: label, items: offered.map(runMenuAction) }],
+            ),
+          },
+        ]
+      : [];
+
+  const askDelete = () => void actions.deleteQuestion(title).then(setDeleting);
+
+  const managerGroups = (): readonly BarMenuGroup[] => {
+    if (agent === undefined) return [{ items: copyLinkItems }];
+
+    return managerBarGroups({
+      agent,
+      archived,
+      pinned: actions.pinned,
+      stopping: actions.stopping,
+      onSettings: () => openSettings(agent),
+      onPin: actions.pin,
+      usage:
+        usage === undefined
+          ? undefined
+          : {
+              detail: usage.plan === undefined ? undefined : fullestLimitWords(usage.plan),
+              onOpen: () => openUsage(agent),
+            },
+      onCopyLink: address === undefined ? undefined : actions.copyLink,
+      onStop: managerStoppable ? actions.stop : undefined,
+      onArchive: askArchive,
+      onUnarchive: () => void actions.unarchive(),
+      onDelete: askDelete,
+    });
+  };
+
+  const agentGroups = (): readonly BarMenuGroup[] => [
+    {
+      items: [
+        ...(agent === undefined
+          ? []
+          : [{ label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename }]),
+        ...(box.openModels === undefined
+          ? []
+          : [
+              {
+                label: MENU_WORDS.MODEL,
+                ...(box.modelHarness === undefined
+                  ? { symbol: GLYPH.MODELS }
+                  : { mark: { kind: CHOICE_MARK.HARNESS, provider: box.modelHarness } }),
+                detail: box.modelLabel,
+                onPress: box.openModels,
+              },
+            ]),
+        ...box.submenus,
+      ],
+    },
+    {
+      items: [
+        ...(agent === undefined
+          ? []
+          : [
+              {
+                label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
+                symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
+                onPress: actions.pin,
+              },
+            ]),
+        ...copyLinkItems,
+        ...copyTranscriptItems,
+      ],
+    },
+    {
+      items: [
+        ...runItems,
+        ...(endLine.continueLabel === undefined
+          ? []
+          : [{ label: endLine.continueLabel, symbol: GLYPH.CONTINUE, onPress: continueAgent }]),
+      ],
+    },
+    {
+      items:
+        agent === undefined
+          ? []
+          : [
+              archived
+                ? {
+                    label: MENU_WORDS.UNARCHIVE,
+                    symbol: GLYPH.UNARCHIVE,
+                    onPress: actions.unarchive,
+                  }
+                : { label: MENU_WORDS.ARCHIVE, symbol: GLYPH.ARCHIVE, onPress: askArchive },
             ],
-          },
-          {
-            items: [
-              ...(agent !== undefined && runActions.length > 0
-                ? [
-                    {
-                      label: RUN_ACTION_WORDS.SUBMENU,
-                      symbol: GLYPH.RUN,
-                      choices: [],
-                      actions: runActions.map((offered) => ({
-                        label: runActionMenuLabel(offered.action, offered.runs),
-                        ...runActionLead(offered.action.icon),
-                        detail:
-                          offered.pending === RUN_PRESS.STOP
-                            ? RUN_ACTION_WORDS.STOPPING
-                            : offered.pending === RUN_PRESS.RUN
-                              ? RUN_ACTION_WORDS.STARTING
-                              : offered.runs
-                                ? RUN_ACTION_WORDS.RUNNING
-                                : offered.action.command,
-                        disabled: offered.pending !== undefined,
-                        onPress: offered.onPress,
-                      })),
-                    },
-                  ]
-                : []),
-              ...(endLine.continueLabel === undefined
-                ? []
-                : [
-                    {
-                      label: endLine.continueLabel,
-                      symbol: GLYPH.CONTINUE,
-                      onPress: continueAgent,
-                    },
-                  ]),
+    },
+    {
+      items:
+        agent === undefined
+          ? []
+          : [
+              {
+                label: MENU_WORDS.DELETE,
+                symbol: GLYPH.DELETE,
+                destructive: true,
+                onPress: askDelete,
+              },
             ],
-          },
-          {
-            items: [
-              ...(managerStoppable
-                ? [
-                    {
-                      label: MENU_WORDS.STOP,
-                      symbol: GLYPH.STOP,
-                      disabled: actions.stopping,
-                      onPress: actions.stop,
-                    },
-                  ]
-                : []),
-              ...(agent === undefined
-                ? []
-                : [
-                    archived
-                      ? {
-                          label: MENU_WORDS.UNARCHIVE,
-                          symbol: GLYPH.UNARCHIVE,
-                          onPress: actions.unarchive,
-                        }
-                      : { label: MENU_WORDS.ARCHIVE, symbol: GLYPH.ARCHIVE, onPress: askArchive },
-                  ]),
-            ],
-          },
-          {
-            items:
-              agent === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.DELETE,
-                      symbol: GLYPH.DELETE,
-                      destructive: true,
-                      onPress: () => void actions.deleteQuestion(title).then(setDeleting),
-                    },
-                  ],
-          },
-        ])
-      : undefined;
+    },
+  ];
+
+  const titleMenu = menuOfGroups(
+    title || MENU_WORDS.MORE,
+    GLYPH.MORE,
+    chat ? managerGroups() : agentGroups(),
+  );
 
   const drawerGroups = [
     {
@@ -2103,8 +2082,10 @@ const AgentConversation = memo(function AgentConversation({
                 onPress: box.ports.onOpen,
               },
             ]),
+        ...(chat ? [...runItems, ...box.submenus] : []),
       ],
     },
+    { items: chat ? copyTranscriptItems : [] },
     {
       title: MENU_WORDS.PULL_REQUESTS,
       items: pullRequests.map((pullRequest) => ({

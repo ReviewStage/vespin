@@ -6,7 +6,7 @@ import {
   type DraftsTab,
   sentDestination,
 } from "@repo/features/drafts-sent-model";
-import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { agentPlace, inboxItemPlace, messagePlace } from "@repo/features/link-grammar";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -17,7 +17,6 @@ import { inboxItemAt } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
 import {
   CHOICE_BAR_LOOK,
-  ChannelMessage,
   ChoiceBar,
   COLLECTION_STATE,
   CollectionPage,
@@ -25,7 +24,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FeedCardSkeleton,
   PAGE_FRAME,
   SKELETON_KIND,
   Skeleton,
@@ -39,6 +37,7 @@ import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
+import { FeedCardSkeleton } from "../feed-card.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -46,6 +45,7 @@ import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "../tasks/agent-reads.js";
+import { ChannelMessage } from "../tasks/channel-message.js";
 import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
 import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
 import { usePlaceSkills } from "../tasks/repository-skills.js";
@@ -61,26 +61,6 @@ import { draftItemOf, useWorkspaceDrafts } from "./workspace-drafts.js";
 const WORDS = DRAFTS_SENT_WORDS;
 
 const TAB_WORDS = DRAFTS_TAB_WORDS;
-
-function agentPlace(agentId: string, taskId: string | null): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.AGENT, agentId }
-    : { kind: LINK_DESTINATION.AGENT, taskId, agentId };
-}
-
-type MessagePlace = Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.MESSAGE }>;
-
-function messagePlace(agentId: string, taskId: string | null, messageId: string): MessagePlace {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId }
-    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId };
-}
-
-function itemPlace(agentId: string, taskId: string | null, itemId: string): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }
-    : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
-}
 
 function sentState(read: ReturnType<typeof useSentRead>): CollectionState {
   if (read.data === undefined)
@@ -255,16 +235,31 @@ function useDraftEditor(
               return;
             }
 
-            openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+            openPlace?.(
+              inboxItemPlace({
+                itemId: place.itemId,
+                taskId: place.taskId,
+                agentId: place.agentId,
+              }),
+            );
           })
           .catch(() => {
-            if (current()) openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+            if (current())
+              openPlace?.(
+                inboxItemPlace({
+                  itemId: place.itemId,
+                  taskId: place.taskId,
+                  agentId: place.agentId,
+                }),
+              );
           });
 
         return;
       }
 
-      openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+      openPlace?.(
+        inboxItemPlace({ itemId: place.itemId, taskId: place.taskId, agentId: place.agentId }),
+      );
 
       return;
     }

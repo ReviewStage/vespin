@@ -24,8 +24,8 @@ git worktree add ../vespin-before origin/main      # then ./scripts/bootstrap.sh
 # in each worktree, with /tmp/bench-before and port 4310 in ../vespin-before:
 sed -i.bak 's/if (!import.meta.env.DEV) return undefined;/if (false) return undefined;/' \
   apps/web/src/app/web-fixture.ts
-(cd apps/web && NODE_OPTIONS=--max-old-space-size=8192 npx vite build --minify false --outDir /tmp/bench-after)
-(cd apps/web && npx vite preview --outDir /tmp/bench-after --port 4311 --strictPort) &
+(cd apps/web && NODE_OPTIONS=--max-old-space-size=8192 npx vite build --configLoader runner --minify false --outDir /tmp/bench-after)
+(cd apps/web && npx vite preview --configLoader runner --outDir /tmp/bench-after --port 4311 --strictPort) &
 mv apps/web/src/app/web-fixture.ts.bak apps/web/src/app/web-fixture.ts
 ```
 
@@ -33,15 +33,45 @@ The presses that matter most:
 
 ```sh
 STAGE='/app?fixture=tasks-open&scale=large&move=none&every=0'
-MY_TASKS='nav[aria-label="My tasks"] li.ui-list-row:not([data-current]) .ui-list-row-main'
+AGENTS=':is([data-row-key$="4e21"], [data-row-key$="4e24"], [data-row-key$="4e27"]):not([data-current]) .ui-list-row-main'
 node tools/bench/bench.ts \
   --build before=http://localhost:4310 --build after=http://localhost:4311 \
-  --scene "open=$STAGE" --press "open=$MY_TASKS" \
-  --scene "new=$STAGE" --press 'new=button[aria-label="New task"]' --back "new=$MY_TASKS" \
+  --scene "open=$STAGE" --press "open=$AGENTS" \
+  --scene "new=$STAGE" --press 'new=button[aria-label="New task"]' --back "new=$AGENTS" \
   --scene "inbox=$STAGE" --press 'inbox=main li.ui-list-row:not([data-current]) .ui-list-row-main' \
   --once "inbox=[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Inbox')).click()" \
   --warm 5 --steps 15 --settle 400 --rounds 3 --top 20
 ```
+
+`$AGENTS` are generated agents with a transcript, each on its own task. `$CHATS`,
+below, are the two Managers with a chat.
+
+A press that opens what the app holds must draw it in under 100 ms. `--budget`
+reads the `surface.open` measure the app takes. A transcript, chat or thread is
+timed to its newest rows; a task to the first copy drawn, though a kept one may
+still be refreshing:
+
+```sh
+FEED="document.querySelector('.sidebar-places > button:first-child').click();
+  setTimeout(() => [...document.querySelectorAll('[role=radio]')]
+    .find((view) => view.textContent === 'Feed' && view.checkVisibility()).click(), 1000)"
+CHATS=':is([data-row-key^="d7d8fa7b"], [data-row-key^="81e2a425"]):not([data-current]) .ui-list-row-main'
+node tools/bench/bench.ts --build after=http://localhost:4311 \
+  --scene "agent=$STAGE" --press "agent=$AGENTS" \
+  --budget agent=transcript:100 --budget agent=task:100 \
+  --scene "chat=$STAGE" --press "chat=$CHATS" --budget chat=chat:100 \
+  --scene "inbox=$STAGE" --press 'inbox=.sidebar-places > button:first-child' \
+  --back "inbox=$AGENTS" --budget inbox=threads:100 \
+  --once "inbox=$FEED" \
+  --warm 5 --steps 15 --settle 400 --rounds 3
+```
+
+`$FEED` turns the Inbox to its Feed, which times `threads`. The Inbox opens on
+Focus, which times none.
+
+It fails where the median is over, or where a press opened nothing, drew nothing
+held, or drew a placeholder first. A sandbox is slower than a member's machine:
+judge the number on a Mac, and compare it with the base build's in a sandbox.
 
 For a row moving on its own, use `move=task` in the address and no `--press`.
 
@@ -55,6 +85,7 @@ These bounds held when last run, and each caught a real regression:
 | Scene | `--press` | Bound |
 | --- | --- | --- |
 | Another agent's row | `nav[aria-label="Other agents"] li.ui-list-row:not([data-current]) .ui-list-row-main` | `--expect AgentListRow:6` |
+| Inbox from an agent, with `--back "$AGENTS"` | `.sidebar-places > button:first-child` | `--expect TaskThreadCard:16` |
 | Inbox from the Inbox | `.sidebar-places > button:first-child` | `--expect-drawn FeedEntryCard:14` |
 | Back to the Inbox, with `--back 'section[aria-label="Inbox"] button.ui-inline-ref'` | `.sidebar-places > button:first-child` | `--expect FeedEntryCard:5`, `--expect-drawn AgentComposer:15` |
 

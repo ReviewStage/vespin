@@ -2,8 +2,8 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
 import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import { Database, inTransaction } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
@@ -17,7 +17,7 @@ export const MANAGER_CHAT_REACTION_OUTCOME = {
   NO_MESSAGE: "no-message",
 } as const;
 
-const HeldMessageSchema = Schema.Struct({
+export const HeldMessageSchema = Schema.Struct({
   id: Schema.String,
   agentId: Schema.String,
   chatId: Schema.NullOr(Schema.String),
@@ -96,16 +96,6 @@ export const holdMessage = SqlSchema.findAll({
         : and(eq(inboxMessage.id, messageId), eq(agentTable.id, agentId)),
     ),
 });
-
-export interface ManagerChatReactionWrite {
-  readonly agentId: string;
-  readonly messageId: string;
-  readonly by: ManagerChatAuthor;
-  readonly kind: string;
-  readonly emoji: string;
-  readonly reacted: boolean;
-  readonly now: Date;
-}
 
 export interface MessageReactionWrite {
   readonly agentId: string;
@@ -260,15 +250,13 @@ function byMessageOf(
 
 export function reactManagerChat(
   userId: string,
-  write: ManagerChatReactionWrite,
+  write: MessageReactionWrite,
 ): AgentStoreEffect<ManagerChatReactionOutcome> {
   const { agentId, messageId, ...rest } = write;
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.flatMap(holdChatMessage({ userId, agentId, messageId }), ([held]) =>
-        reactionWritten(userId, held, rest),
-      ),
+  return inTransaction(
+    Effect.flatMap(holdChatMessage({ userId, agentId, messageId }), ([held]) =>
+      reactionWritten(userId, held, rest),
     ),
   );
 }
@@ -279,11 +267,9 @@ export function reactMessage(
 ): AgentStoreEffect<ManagerChatReactionOutcome> {
   const { agentId, messageId, ...rest } = write;
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.flatMap(holdMessage({ userId, agentId, messageId }), ([held]) =>
-        reactionWritten(userId, held, rest),
-      ),
+  return inTransaction(
+    Effect.flatMap(holdMessage({ userId, agentId, messageId }), ([held]) =>
+      reactionWritten(userId, held, rest),
     ),
   );
 }

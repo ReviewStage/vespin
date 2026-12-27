@@ -75,25 +75,13 @@ import {
   WORKSPACE_SLUG,
 } from "./tool.js";
 
-const MEMBER_INBOX_TOOL = {
-  READ: MEMBER_MCP_TOOL.READ_INBOX,
-  ANSWER: MEMBER_MCP_TOOL.ANSWER_ASK,
-  ACKNOWLEDGE: MEMBER_MCP_TOOL.ACKNOWLEDGE_THREAD,
-  REPLY: MEMBER_MCP_TOOL.REPLY_TO_THREAD,
-  CLOSE: MEMBER_MCP_TOOL.CLOSE_THREAD,
-  MARK_READ: MEMBER_MCP_TOOL.MARK_THREAD_READ,
-  MARK_ALL_READ: MEMBER_MCP_TOOL.MARK_INBOX_READ,
-  REMIND: MEMBER_MCP_TOOL.REMIND_THREAD,
-  START: MEMBER_MCP_TOOL.START_THREAD,
-} as const;
-
 const MEMBER_INBOX_REFUSAL = {
-  NO_THREAD: `Not done: the member reaches no such thread, or its agent no longer stands to hear it; ${MEMBER_INBOX_TOOL.READ} names their threads.`,
-  NOT_OPEN: `Not answered: that ask no longer stands open, since it was answered, replaced by a newer ask, or withdrawn; ${MEMBER_INBOX_TOOL.READ} reads the thread as it stands.`,
+  NO_THREAD: `Not done: the member reaches no such thread, or its agent no longer stands to hear it; ${MEMBER_MCP_TOOL.READ_INBOX} names their threads.`,
+  NOT_OPEN: `Not answered: that ask no longer stands open, since it was answered, replaced by a newer ask, or withdrawn; ${MEMBER_MCP_TOOL.READ_INBOX} reads the thread as it stands.`,
   NOT_FITTING: (why: string) => `Not answered: ${why}`,
-  ASKING: `Not acknowledged: the thread holds an open ask, which only an answer settles; answer it with ${MEMBER_INBOX_TOOL.ANSWER}.`,
-  UNSEEN: `Not acknowledged: the thread's agent changed it since that revision, or it was answered or closed already; ${MEMBER_INBOX_TOOL.READ} reads it as it stands.`,
-  MOVED: `Not closed: the thread's agent changed it since that revision, or it was answered or closed already; ${MEMBER_INBOX_TOOL.READ} reads it as it stands.`,
+  ASKING: `Not acknowledged: the thread holds an open ask, which only an answer settles; answer it with ${MEMBER_MCP_TOOL.ANSWER_ASK}.`,
+  UNSEEN: `Not acknowledged: the thread's agent changed it since that revision, or it was answered or closed already; ${MEMBER_MCP_TOOL.READ_INBOX} reads it as it stands.`,
+  MOVED: `Not closed: the thread's agent changed it since that revision, or it was answered or closed already; ${MEMBER_MCP_TOOL.READ_INBOX} reads it as it stands.`,
   NOT_PERMITTED:
     "Not done: the thread's agent runs on its starter's own GitHub token or plan, so only its starter's words reach it.",
   UNTOLD:
@@ -833,7 +821,7 @@ export const ANSWER_ASK_TOOL = memberMcpTool({
     ),
 });
 
-const AcknowledgeThreadInputSchema = Schema.Struct({
+const ThreadRevisionInputSchema = Schema.Struct({
   threadId: THREAD_ID,
   revision: describeWire(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -852,7 +840,7 @@ export const ACKNOWLEDGE_THREAD_TOOL = memberMcpTool({
     `what it asked. A thread that holds an ask is refused: answer it with ` +
     `${MEMBER_MCP_TOOL.ANSWER_ASK}. Acknowledge only what the member has seen or told you ` +
     "to.",
-  input: AcknowledgeThreadInputSchema,
+  input: ThreadRevisionInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: (asked) =>
     Effect.flatMap(AdmittedMember, (member) => acknowledgeThreadAsMember(member, asked)),
@@ -877,14 +865,6 @@ export const REPLY_TO_THREAD_TOOL = memberMcpTool({
   run: (asked) => Effect.flatMap(AdmittedMember, (member) => replyAsMember(member, asked)),
 });
 
-const CloseThreadInputSchema = Schema.Struct({
-  threadId: THREAD_ID,
-  revision: describeWire(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    `The thread's revision, as ${MEMBER_MCP_TOOL.READ_INBOX} answered it.`,
-  ),
-});
-
 export const CLOSE_THREAD_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.CLOSE_THREAD,
   description:
@@ -893,7 +873,7 @@ export const CLOSE_THREAD_TOOL = memberMcpTool({
     "not closed unseen. An agent waiting on its answer is told at once that the member closed " +
     "it, which it takes as their not wanting what it asked; any other reads the close in its " +
     `own time. Close only what the member does not want.`,
-  input: CloseThreadInputSchema,
+  input: ThreadRevisionInputSchema,
   annotations: DESTRUCTIVE,
   run: (asked) => Effect.flatMap(AdmittedMember, (member) => closeThreadAsMember(member, asked)),
 });

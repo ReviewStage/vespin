@@ -110,21 +110,7 @@ export function ToolLine({
   status,
   paused = false,
   refused = false,
-}: Pick<
-  ToolHeaderProps,
-  | "state"
-  | "icon"
-  | "iconLabel"
-  | "label"
-  | "labelReplayMasked"
-  | "subject"
-  | "chip"
-  | "subjectIsCode"
-  | "placeChip"
-  | "status"
-  | "paused"
-  | "refused"
->): ReactNode {
+}: Omit<ToolHeaderProps, "subjectInBody">): ReactNode {
   const trailing = subject !== undefined || chip !== undefined;
   const failed = state === TOOL_PART_STATE.OUTPUT_ERROR || refused;
 
@@ -190,38 +176,15 @@ export function ToolSummary({
 }
 
 export function ToolHeader({
-  state,
-  icon,
-  iconLabel,
-  label,
-  labelReplayMasked,
   subject,
-  chip,
-  subjectIsCode = true,
   subjectInBody = false,
-  placeChip,
-  status,
-  paused,
-  refused,
+  ...line
 }: ToolHeaderProps): ReactNode {
   const previewed = useDisclosurePreviewShown(subjectInBody);
 
   return (
     <ToolSummary>
-      <ToolLine
-        state={state}
-        icon={icon}
-        iconLabel={iconLabel}
-        label={label}
-        labelReplayMasked={labelReplayMasked}
-        subject={previewed ? subject : undefined}
-        chip={chip}
-        subjectIsCode={subjectIsCode}
-        placeChip={placeChip}
-        status={status}
-        paused={paused}
-        refused={refused}
-      />
+      <ToolLine {...line} subject={previewed ? subject : undefined} />
     </ToolSummary>
   );
 }

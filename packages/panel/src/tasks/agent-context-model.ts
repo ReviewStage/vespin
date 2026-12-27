@@ -1,3 +1,4 @@
+import { contextPercent } from "@repo/features/agent-usage-model";
 import { AGENT_BRIEF, type AgentBrief, type AgentContext } from "@repo/features/agent-wire";
 import { formatCompact } from "@repo/features/number-format";
 import { agoText } from "@repo/features/time-format";
@@ -38,14 +39,6 @@ export interface ContextStat {
   readonly value: string;
 }
 
-export function contextShare(context: AgentContext): number {
-  return context.inputTokens / context.windowTokens;
-}
-
-function contextPercent(context: AgentContext): number {
-  return Math.round(contextShare(context) * 100);
-}
-
 export function contextLevel(context: AgentContext): ContextLevel {
   const { inputTokens, compactionThresholdTokens, windowTokens } = context;
 
@@ -62,14 +55,6 @@ export function contextHint(context: AgentContext): string {
   const used = `${contextPercent(context)}% of context used`;
 
   return contextLevel(context) === CONTEXT_LEVEL.ROOM ? used : `${used}, near the limit`;
-}
-
-export function contextFullLine(context: AgentContext): string {
-  return `${contextPercent(context)}% full`;
-}
-
-export function contextTotalLine(context: AgentContext): string {
-  return `${formatCompact(context.inputTokens)} / ${formatCompact(context.windowTokens)} tokens`;
 }
 
 export function contextRows(context: AgentContext, brief: AgentBrief | undefined): ContextRow[] {

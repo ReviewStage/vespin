@@ -39,9 +39,10 @@ import { removeAccountHost } from "../hosts-procedures.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
-import { claudeCodeSessions } from "./claude-code-sessions.js";
+import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { turnDeadlineChecks } from "./reconcile.js";
+import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, turnHandedOver } from "./runtime-sessions.js";
 import { STEER_OUTCOME, steerAgent } from "./steer.js";
 import { stoppedTurn } from "./stop.js";
@@ -62,7 +63,7 @@ const localAgent = Effect.gen(function* () {
   const api = runnerSandboxApi();
   const environment = Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT);
 
-  const sessions = yield* claudeCodeSessions({
+  const options: RunnerSessionsOptions = {
     userId,
     eventsUrl: `${RIG_ORIGIN}/api/agents/runner/events`,
     linesUrl: `${RIG_ORIGIN}/api/agents/runner-lines`,
@@ -75,7 +76,9 @@ const localAgent = Effect.gen(function* () {
     agyToolLists: () => Effect.succeed({}),
     instructions: () => Effect.succeed(instructionsHolding("You are a Vespin coding agent.")),
     nextSequence: () => Effect.succeed(1),
-  }).pipe(
+  };
+
+  const sessions = yield* runnerSessions(claudeCodeAdapter(options), options).pipe(
     Effect.provide(
       Layer.mergeAll(
         api.layer,

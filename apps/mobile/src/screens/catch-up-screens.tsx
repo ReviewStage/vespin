@@ -472,7 +472,7 @@ function DeckThreadCard({
                 }}
                 doors={thread.askDoors}
                 askInThread
-                inColumn
+                inDeck
                 sendable={sending.kind === CATCH_UP_SEND.SENDS}
                 onSend={sendFromComposer}
                 onFocusChange={setComposerFocused}

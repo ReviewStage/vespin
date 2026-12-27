@@ -1,5 +1,4 @@
 import {
-  Divider,
   Host,
   HStack,
   Image,
@@ -9,27 +8,20 @@ import {
   Toggle,
   VStack,
 } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
-  accessibilityAddTraits,
-  accessibilityElement,
   accessibilityIdentifier,
   accessibilityLabel,
   buttonStyle,
   controlSize,
-  disabled,
   foregroundStyle,
   frame,
   lineLimit,
-  type ModifierConfig,
   menuIndicator,
   padding,
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import type { TaskStatus } from "@repo/features/task-wire";
 import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
 import { COMPOSER_CALL } from "./call.js";
@@ -46,12 +38,10 @@ import type { ComposerSend } from "./composer-press.js";
 import { font } from "./font.js";
 import { GlassDock } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { actContent } from "./glyph-label.js";
 import { dropPictures, replayShownGlyph, type TakeDroppedPictures } from "./interactions.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
-import { AgentTile, HarnessMark, RepositoryPicture, TaskStatusMark } from "./marks.js";
+import { HarnessMark } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
-import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -59,166 +49,46 @@ import { TYPE_ROLE } from "./tokens/type.js";
 import { useWindowSizeClass } from "./use-window-size-class.js";
 import { WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
-export const MENU_CHIP_LOOK = {
-  COMPOSER: "composer",
-  DOCK: "dock",
-  PAGE: "page",
-} as const;
-
-type MenuChipLook = (typeof MENU_CHIP_LOOK)[keyof typeof MENU_CHIP_LOOK];
-
-export type ChipMenuGroup = {
-  readonly title?: string | undefined;
-  readonly choices: readonly MenuChoice[];
-};
-
-export type ChipMenu = {
-  readonly groups: readonly ChipMenuGroup[];
-  readonly actions?: BarMenu["actions"] | undefined;
-  readonly submenus?: readonly BarMenu[] | undefined;
-};
-
-type ChipPlace =
-  | {
-      readonly face?: ManagerFaceValue | undefined;
-      readonly harness?: ModelProvider | undefined;
-      readonly status?: undefined;
-    }
-  | { readonly status: TaskStatus; readonly face?: undefined; readonly harness?: undefined };
-
-type ChipLead =
-  | {
-      readonly symbol?: Glyph | undefined;
-      readonly repository?: undefined;
-      readonly harness?: undefined;
-      readonly place?: undefined;
-    }
-  | {
-      readonly repository: string;
-      readonly symbol?: undefined;
-      readonly harness?: undefined;
-      readonly place?: undefined;
-    }
-  | {
-      readonly harness: ModelProvider;
-      readonly symbol?: undefined;
-      readonly repository?: undefined;
-      readonly place?: undefined;
-    }
-  | {
-      readonly place: ChipPlace | undefined;
-      readonly symbol?: undefined;
-      readonly repository?: undefined;
-      readonly harness?: undefined;
-    };
-
-type MenuChipProps = ChipLead & {
+type MenuChipProps = {
   readonly label: string;
   readonly testId?: string | undefined;
 } & (
-    | {
-        readonly look: typeof MENU_CHIP_LOOK.COMPOSER | typeof MENU_CHIP_LOOK.DOCK;
-        readonly menu?: ChipMenu | undefined;
-        readonly onOpen?: undefined;
-      }
-    | {
-        readonly look: typeof MENU_CHIP_LOOK.COMPOSER | typeof MENU_CHIP_LOOK.DOCK;
-        readonly onOpen: () => void;
-        readonly menu?: undefined;
-      }
-    | {
-        readonly look?: typeof MENU_CHIP_LOOK.PAGE | undefined;
-        readonly menu?: ChipMenu | undefined;
-        readonly onOpen?: undefined;
-      }
-  );
+  | { readonly harness: ModelProvider | undefined; readonly onOpen: () => void }
+  | {
+      readonly title: string;
+      readonly choices: readonly MenuChoice[];
+      readonly symbol?: Glyph | undefined;
+      readonly onOpen?: undefined;
+    }
+);
 
-function PlaceMark({ place, size }: { readonly place: ChipPlace; readonly size: number }) {
-  const tile = useScaledSize(size);
+const CHIP_STYLE = [buttonStyle("borderless"), controlSize("small")];
 
-  if (place.status !== undefined) return <TaskStatusMark status={place.status} />;
-
-  return <AgentTile face={place.face} harness={place.harness} size={tile} />;
-}
-
-function ChipLabel({ label, symbol, repository, place }: ChipLead & { readonly label: string }) {
-  const markSize = useScaledSize(MARK_SIZE.FACE);
-  const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
-  const words = <Text modifiers={[type, lineLimit(1)]}>{label}</Text>;
-
-  if (place !== undefined) {
-    return (
-      <HStack spacing={GLYPH_GAP.REGULAR}>
-        <PlaceMark place={place} size={MARK_SIZE.LEAD} />
-        {words}
-      </HStack>
-    );
-  }
-
-  if (repository !== undefined) {
-    return (
-      <HStack spacing={GLYPH_GAP.REGULAR}>
-        <RepositoryPicture repository={repository} size={markSize} />
-        {words}
-      </HStack>
-    );
-  }
-
-  if (symbol === undefined) return words;
-
-  return (
-    <HStack spacing={GLYPH_GAP.REGULAR}>
-      <Image {...glyphImage(symbol)} modifiers={[type]} />
-      {words}
-    </HStack>
-  );
-}
-
-function ChipMark({ symbol, repository, harness, place }: ChipLead) {
+function ChipMark({
+  symbol,
+  harness,
+}: {
+  readonly symbol?: Glyph | undefined;
+  readonly harness?: ModelProvider | undefined;
+}) {
   const markSize = useScaledSize(MARK_SIZE.PROVIDER);
-  const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
-
-  if (place !== undefined) return <PlaceMark place={place} size={MARK_SIZE.PROVIDER} />;
 
   if (harness !== undefined) return <HarnessMark provider={harness} size={markSize} />;
 
-  if (repository !== undefined)
-    return <RepositoryPicture repository={repository} size={markSize} />;
-
-  return <Image {...glyphImage(symbol ?? GLYPH.MODELS)} modifiers={[type]} />;
+  return (
+    <Image
+      {...glyphImage(symbol ?? GLYPH.MODELS)}
+      modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE })]}
+    />
+  );
 }
 
-function chipStyle(look: MenuChipLook): readonly ModifierConfig[] {
-  switch (look) {
-    case MENU_CHIP_LOOK.COMPOSER:
-      return [buttonStyle("borderless"), controlSize("small")];
-    case MENU_CHIP_LOOK.DOCK:
-      return [buttonStyle("glass")];
-    case MENU_CHIP_LOOK.PAGE:
-      return [
-        buttonStyle("bordered"),
-        SwiftModifiers.buttonBorderShape("capsule"),
-        controlSize("small"),
-      ];
-  }
-}
-
-export function MenuChip(props: MenuChipProps) {
+function ChipOpens({ children }: { readonly children: ReactNode }) {
   const colors = useColors();
-  const { label, menu, testId } = props;
-  const look = props.look ?? MENU_CHIP_LOOK.PAGE;
-  const content = <ChipLabel label={label} {...leadOf(props)} />;
-  const found = testId === undefined ? [] : [accessibilityIdentifier(testId)];
-  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
 
-  const marked =
-    compact &&
-    look === MENU_CHIP_LOOK.COMPOSER &&
-    (props.onOpen !== undefined || props.symbol !== undefined);
-
-  const opens = (
+  return (
     <HStack spacing={SPACE.S1}>
-      {marked ? <ChipMark {...leadOf(props)} /> : content}
+      {children}
       <Image
         {...glyphImage(GLYPH.MENU_OPENS)}
         modifiers={[
@@ -228,101 +98,78 @@ export function MenuChip(props: MenuChipProps) {
       />
     </HStack>
   );
+}
+
+export function MenuChip(props: MenuChipProps) {
+  const colors = useColors();
+  const { label, testId } = props;
+  const found = testId === undefined ? [] : [accessibilityIdentifier(testId)];
+  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
+  const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
+  const words = <Text modifiers={[type, lineLimit(1)]}>{label}</Text>;
 
   if (props.onOpen !== undefined) {
     return (
       <SwiftUIButton
         onPress={props.onOpen}
         modifiers={[
-          ...chipStyle(look),
+          ...CHIP_STYLE,
           tint(colors.TEXT),
-          ...(marked ? [accessibilityLabel(label)] : []),
+          ...(compact ? [accessibilityLabel(label)] : []),
           ...found,
         ]}
       >
-        {opens}
+        <ChipOpens>{compact ? <ChipMark harness={props.harness} /> : words}</ChipOpens>
       </SwiftUIButton>
     );
   }
 
-  if (menu === undefined) {
-    return (
-      <HStack
-        modifiers={[
-          foregroundStyle(colors.TEXT),
-          accessibilityElement("ignore"),
-          accessibilityLabel(label),
-          accessibilityAddTraits(["isStaticText"]),
-          ...found,
-        ]}
-      >
-        {content}
+  const { symbol } = props;
+  const marked = compact && symbol !== undefined;
+
+  const content =
+    symbol === undefined ? (
+      words
+    ) : (
+      <HStack spacing={GLYPH_GAP.REGULAR}>
+        <Image {...glyphImage(symbol)} modifiers={[type]} />
+        {words}
       </HStack>
     );
-  }
-
-  const actions = menu.actions ?? [];
 
   return (
     <Menu
-      label={marked ? opens : content}
+      label={
+        marked ? (
+          <ChipOpens>
+            <ChipMark symbol={symbol} />
+          </ChipOpens>
+        ) : (
+          content
+        )
+      }
       modifiers={[
-        ...chipStyle(look),
+        ...CHIP_STYLE,
         menuIndicator(marked ? "hidden" : "visible"),
         tint(colors.TEXT),
         ...(marked ? [accessibilityLabel(label)] : []),
         ...found,
       ]}
     >
-      {menu.groups.map((group, at) => (
-        <GroupChoices key={at} group={group} />
-      ))}
-      {actions.length === 0 ? null : <Divider />}
-      {actions.map((action) => (
-        <SwiftUIButton
-          key={action.label}
-          {...actContent(action.label, action.symbol)}
-          onPress={action.onPress}
-          modifiers={[disabled(action.disabled === true)]}
-          {...(action.destructive === true ? { role: "destructive" } : {})}
-        />
-      ))}
-      {(menu.submenus ?? []).map((submenu) => (
-        <BarMenuButton key={submenu.label} menu={submenu} />
-      ))}
+      <Section title={props.title}>
+        {props.choices.map((choice, at) => (
+          <Toggle
+            key={at}
+            {...choiceContent(choice, colors)}
+            isOn={choice.on}
+            onIsOnChange={() => {
+              if (!choice.on) choice.onPress();
+            }}
+          />
+        ))}
+      </Section>
     </Menu>
   );
-}
-
-function GroupChoices({ group }: { readonly group: ChipMenuGroup }) {
-  const colors = useColors();
-
-  const choices = group.choices.map((choice, at) => (
-    <Toggle
-      key={at}
-      {...choiceContent(choice, colors)}
-      isOn={choice.on}
-      onIsOnChange={() => {
-        if (!choice.on) choice.onPress();
-      }}
-    />
-  ));
-
-  return group.title === undefined ? (
-    <Section>{choices}</Section>
-  ) : (
-    <Section title={group.title}>{choices}</Section>
-  );
-}
-
-function leadOf(props: ChipLead): ChipLead {
-  if (props.place !== undefined) return { place: props.place };
-
-  if (props.harness !== undefined) return { harness: props.harness };
-
-  if (props.repository !== undefined) return { repository: props.repository };
-
-  return { symbol: props.symbol };
 }
 
 type StartWords = {
@@ -342,21 +189,20 @@ type StartSkills = {
   readonly onPick: (name: string) => void;
 };
 
-type StartPageProps = {
+type ConversationStartPageProps = {
   readonly title?: string | undefined;
-  readonly head?: ReactNode;
   readonly words: StartWords;
   readonly skills?: StartSkills | undefined;
   readonly onDropPictures?: TakeDroppedPictures | undefined;
   readonly notes: readonly string[];
   readonly add: StartAdd;
-  readonly chips: ReactNode;
   readonly dictation?: ComposerDictation | undefined;
   readonly onTalk?: (() => void) | undefined;
   readonly testIds: { readonly field: string; readonly add: string };
   readonly pills: ComposerPills;
   readonly onStart: ComposerSend;
-  readonly startAsk: number;
+  readonly trailing?: ReactNode;
+  readonly ready: boolean;
 };
 
 function StartNote({ words }: { readonly words: string }) {
@@ -370,29 +216,11 @@ function StartNote({ words }: { readonly words: string }) {
   );
 }
 
-function startOffer({ skills }: Pick<StartPageProps, "skills">): ReactNode {
+function startOffer({ skills }: Pick<ConversationStartPageProps, "skills">): ReactNode {
   if (skills === undefined) return undefined;
 
   return <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />;
 }
-
-type ConversationStartPageProps = Pick<
-  StartPageProps,
-  | "words"
-  | "skills"
-  | "onDropPictures"
-  | "notes"
-  | "add"
-  | "dictation"
-  | "onTalk"
-  | "testIds"
-  | "pills"
-  | "onStart"
-> & {
-  readonly title?: string | undefined;
-  readonly trailing?: ReactNode;
-  readonly ready: boolean;
-};
 
 function ConversationStartHead({
   title,

@@ -11,24 +11,26 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
-import type { ConnectionLostNotice, UsageLimitMove } from "@repo/wire/ui-messages";
+import type { CanonicalPartField, CanonicalToolCall, UsageLimitMove } from "@repo/wire/ui-messages";
 import { Effect, Schema } from "effect";
 import {
   addModelUsage,
   finishedSentencesOf,
   RUN_EVENT,
   RUN_STATUS,
+  RUN_TURN_ORIGIN,
   type RunEvent,
   type RunEventBody,
   type RunStatus,
   type RunUsage,
   sessionKey,
   TURN_FAILURE,
+  TURN_TRIGGER,
   type TurnFailure,
 } from "../../core.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
-import { SESSION_TURN, SESSION_TURN_KIND } from "../sessions/agent-sessions.js";
 import {
+  LIMIT_RESET,
   limitResetAt,
   NATIVE_ENDING,
   NATIVE_MOMENT,
@@ -246,6 +248,7 @@ export const NATIVE_WRITE = {
   PLAN_STATUS: "plan_status",
   PLAN_USAGE: "plan_usage",
   PLAN_USAGE_READ: "plan_usage_read",
+  PLAN_MODELS_READ: "plan_models_read",
   CONTEXT: "context",
   FAILED: "failed",
   RETRY: "retry",
@@ -305,6 +308,10 @@ export type NativeWrite =
   | {
       readonly kind: typeof NATIVE_WRITE.PLAN_USAGE_READ;
       readonly windows: readonly NativeUsageWindow[];
+    }
+  | {
+      readonly kind: typeof NATIVE_WRITE.PLAN_MODELS_READ;
+      readonly models: readonly string[];
     };
 
 export interface NativeProjectionContext {
@@ -319,6 +326,7 @@ export interface NativeProjectionContext {
   readonly machineLogin?: boolean | undefined;
   readonly movedAfterLimit?: UsageLimitMove | undefined;
   readonly resetsBeside?: number | undefined;
+  readonly canonicalCalls: ReadonlyMap<string, CanonicalToolCall>;
   readonly registered: (name: string) => boolean;
   readonly report: (message: string) => void;
 }
@@ -416,14 +424,13 @@ class Fold {
       nativeTurnId(this.#context.conversationId, this.#context.sequence);
 
     this.writes.push({ kind: NATIVE_WRITE.ENQUEUE, turnId: id });
-    const { origin, trigger } = SESSION_TURN_KIND[SESSION_TURN.TYPED];
 
     const opened = this.#tell(
       { id, told: 0, steps: 0, calls: {}, running: {}, openedAt: this.#context.now },
       {
         kind: RUN_EVENT.TURN_STARTED,
-        origin,
-        trigger,
+        origin: RUN_TURN_ORIGIN.TYPED,
+        trigger: TURN_TRIGGER.ASK,
         at: this.#context.now,
         attempt: this.#context.attempt,
       },
@@ -560,6 +567,7 @@ class Fold {
       callId: moment.callId,
       name,
       input,
+      ...this.#canonical(moment.callId, moment.name),
     });
 
     const held = { ...told, calls: { ...told.calls, [moment.callId]: name } };
@@ -568,6 +576,13 @@ class Fold {
         ? held
         : { ...held, running: { ...told.running, [moment.callId]: this.#context.now } },
     );
+  }
+
+  #canonical(callId: string, name: string): CanonicalPartField {
+    const { canonicalCalls } = this.#context;
+    const canonical = canonicalCalls.get(callId) ?? canonicalCalls.get(name);
+
+    return canonical === undefined ? {} : { canonical };
   }
 
   #outOfMemory(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.OUT_OF_MEMORY }>): void {
@@ -599,6 +614,7 @@ class Fold {
         ...(moment.input !== undefined && name !== UNKNOWN_TOOL
           ? { input: moment.input }
           : undefined),
+        ...this.#canonical(moment.callId, name),
       }),
     );
   }
@@ -787,10 +803,6 @@ class Fold {
     this.#setTurn(undefined);
   }
 
-  #provider(): ConnectionLostNotice["provider"] {
-    return connectionLostProviderOf(this.#context.harness);
-  }
-
   #limitNotice(turn: Turn, resetsAt: number | null, moved?: UsageLimitMove): Turn {
     return this.#tell(turn, {
       kind: RUN_EVENT.USAGE_LIMIT_REACHED,
@@ -811,7 +823,12 @@ class Fold {
     if (turn.limited !== true || openedForEnd || ending === NATIVE_ENDING.STOPPED) return false;
     const moved = this.#context.movedAfterLimit;
     const resetsBeside = this.#context.ownKey ? undefined : this.#context.resetsBeside;
-    const resets = [resetsAt, resetsBeside].filter((at) => at !== undefined);
+    const { now } = this.#context;
+
+    const resets = [resetsAt, resetsBeside].flatMap((at) =>
+      at === undefined || at <= now ? [] : [at],
+    );
+
     const until = moved !== undefined || resets.length === 0 ? undefined : Math.min(...resets);
 
     if (moved === undefined && until === undefined) return false;
@@ -1046,6 +1063,10 @@ class Fold {
         this.writes.push({ kind: NATIVE_WRITE.PLAN_USAGE_READ, windows: moment.windows });
 
         return;
+      case NATIVE_MOMENT.PLAN_MODELS_READ:
+        this.writes.push({ kind: NATIVE_WRITE.PLAN_MODELS_READ, models: moment.models });
+
+        return;
       case NATIVE_MOMENT.QUOTA_RESET:
         if (moment.resetsAt > this.#context.now) {
           this.state = { ...this.state, quotaResetsAt: moment.resetsAt };
@@ -1066,6 +1087,14 @@ class Fold {
                 documented: keyResetsAt,
               })
             : undefined;
+
+        if (
+          !this.#context.ownKey &&
+          moment.keyResets?.kind === LIMIT_RESET.STATED &&
+          resetsAt !== undefined
+        ) {
+          this.state = { ...this.state, quotaResetsAt: resetsAt };
+        }
 
         const turnOpenedAt = this.state.turn?.openedAt;
         const turn = this.state.turn;
@@ -1111,7 +1140,7 @@ class Fold {
 
         const told = this.#tell(kept, {
           kind: RUN_EVENT.CONNECTION_LOST,
-          notice: { provider: this.#provider(), restoredAt: null },
+          notice: { provider: connectionLostProviderOf(this.#context.harness), restoredAt: null },
         });
 
         this.#setTurn({ ...told, reconnecting: told.told });

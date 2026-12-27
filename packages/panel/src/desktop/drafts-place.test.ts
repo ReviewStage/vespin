@@ -55,12 +55,6 @@ import { windowRouter } from "../testing/window-router.js";
 import { forgetToasts } from "../toast.js";
 import { DraftsPage } from "./drafts-place.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const WORKSPACE_ID = "workspace-acme";
 const READER_ID = "user-dean";
 const READER_IMAGE = "https://cdn.example.com/dean.png";

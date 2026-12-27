@@ -31,6 +31,7 @@
     "@fontsource-variable/geist": "catalog:",
     "@fontsource-variable/geist-mono": "catalog:",
     "@repo/agent-runner": "workspace:*",
+    "@repo/brand": "workspace:*",
     "@repo/credentials": "workspace:*",
     "@repo/database": "workspace:*",
     "@repo/features": "workspace:*",

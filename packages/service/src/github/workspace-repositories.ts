@@ -15,7 +15,6 @@ import {
   listWorkspaceTokenRepositories,
   removeWorkspaceTokenRepositories,
   type WorkspaceTokenRepositoryRow,
-  workspaceTokenRepositoryAdder,
 } from "@repo/database/models/workspace-token-repository-store";
 import type { GitHubIssueSummary, GitHubPullRequestSummary } from "@repo/features";
 import {
@@ -278,30 +277,6 @@ const addTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-const removeTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
-  db: MemberDatabase,
-  workspaceId: string,
-  repository: string,
-): Effect.fn.Return<void, HostedRefusal, DatabaseServices> {
-  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(db.userId, workspaceId));
-
-  if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  const adder = yield* hostedStoreOrUnavailable(
-    workspaceTokenRepositoryAdder(db, workspaceId, repository),
-  );
-
-  if (Option.isNone(adder)) return;
-
-  if (adder.value !== db.userId && !managesWorkspace(workspace.value)) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  }
-
-  yield* hostedStoreOrUnavailable(
-    removeWorkspaceTokenRepositories(db, workspaceId, [{ repository, addedByUserId: adder.value }]),
-  );
-});
-
 export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   change: { readonly workspaceId: string; readonly repository: string; readonly added: boolean },
@@ -310,13 +285,20 @@ export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(fun
   HostedRefusal,
   WorkspaceRepositoriesServices
 > {
-  yield* change.added
-    ? addTokenRepository(db, change.workspaceId, change.repository)
-    : removeTokenRepository(db, change.workspaceId, change.repository);
+  const { workspaceId, repository, added } = change;
 
-  yield* workspaceSeedBuildsStarted(change.workspaceId);
+  if (!added) {
+    return yield* setWorkspaceTokenRepositories(db, {
+      workspaceId,
+      repositories: [repository],
+      added,
+    });
+  }
 
-  return yield* workspaceTokenRepositories(db, change.workspaceId);
+  yield* addTokenRepository(db, workspaceId, repository);
+  yield* workspaceSeedBuildsStarted(workspaceId);
+
+  return yield* workspaceTokenRepositories(db, workspaceId);
 });
 
 const addableOnToken = /* @__PURE__ */ Effect.fnUntraced(function* (

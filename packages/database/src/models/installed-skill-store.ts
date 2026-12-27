@@ -81,8 +81,7 @@ const INSTALLED_SKILL_ACCESS = {
   MANAGE: "manage",
 } as const;
 
-export type InstalledSkillAccess =
-  (typeof INSTALLED_SKILL_ACCESS)[keyof typeof INSTALLED_SKILL_ACCESS];
+type InstalledSkillAccess = (typeof INSTALLED_SKILL_ACCESS)[keyof typeof INSTALLED_SKILL_ACCESS];
 
 function memberOf(
   userId: string,
@@ -227,18 +226,16 @@ const SKILL_FILE_SIZE_COLUMNS = {
   mainBytes: sql<Uint8Array | null>`case when ${installedSkillFile.path} = ${INSTALLED_SKILL_MAIN_FILE} then ${installedSkillFile.bytes} end`,
 };
 
-const accessSchema = Schema.Literals(Object.values(INSTALLED_SKILL_ACCESS));
-
 const findSkillWithFiles = findRows({
-  Request: Schema.Struct({ userId: Schema.String, id: Schema.String, access: accessSchema }),
+  Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
   decode: INSTALLED_SKILL_ROW_DECODERS,
-  execute: ({ userId, id, access }) =>
+  execute: ({ userId, id }) =>
     Database.use((db) =>
       db
         .select(SKILL_FILE_SIZE_COLUMNS)
         .from(installedSkill)
         .leftJoin(installedSkillFile, eq(installedSkillFile.skillId, installedSkill.id))
-        .where(allowedTo(userId, access, id))
+        .where(allowedTo(userId, INSTALLED_SKILL_ACCESS.READ, id))
         .orderBy(asc(installedSkillFile.path)),
     ),
 });
@@ -376,9 +373,8 @@ export function listInstalledSkills(
 export function readInstalledSkill(
   db: MemberDatabase,
   id: string,
-  access: InstalledSkillAccess = INSTALLED_SKILL_ACCESS.READ,
 ): TaskStoreEffect<Option.Option<InstalledSkillRead>> {
-  return Effect.map(findSkillWithFiles({ userId: db.userId, id, access }), (rows) => {
+  return Effect.map(findSkillWithFiles({ userId: db.userId, id }), (rows) => {
     const [first] = rows;
 
     if (first === undefined) return Option.none();

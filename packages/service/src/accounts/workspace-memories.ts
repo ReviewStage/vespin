@@ -272,14 +272,6 @@ export type WorkspaceMemoryPageAnswer =
     }
   | { readonly kind: typeof WORKSPACE_MEMORY.NOT_MEMBER };
 
-export type WorkspaceMemorySearchAnswer =
-  | {
-      readonly kind: typeof WORKSPACE_MEMORY.READ;
-      readonly memories: readonly MemorySummary[];
-      readonly total: number;
-    }
-  | { readonly kind: typeof WORKSPACE_MEMORY.NOT_MEMBER };
-
 export function saveWorkspaceMemory(
   db: MemberDatabase,
   workspaceId: string,
@@ -351,7 +343,7 @@ export function searchWorkspaceMemories(
   workspaceId: string,
   query: string | undefined,
   scope: MemoryScope = WORKSPACE_MEMORIES,
-): WorkspaceStoreEffect<WorkspaceMemorySearchAnswer> {
+): WorkspaceStoreEffect<WorkspaceMemoryPageAnswer> {
   return Effect.gen(function* () {
     const role = yield* roleIn(db, workspaceId, scope);
 

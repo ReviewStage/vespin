@@ -1,4 +1,3 @@
-import { INBOX_APPROVAL_OPTION } from "@repo/features/inbox-wire";
 import { WORKSPACE_EXPERIMENT_LIST } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 import { mp4Bytes } from "@repo/wire/testing";
@@ -128,7 +127,6 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
     ],
   ],
   ["replayRunId", [["automation_run", "id"]]],
-  ["fileId", [PICTURES]],
   ["beforeId", [TASKS]],
   ["before", [["automation_run", "id"]]],
   ["token", [["push_device", "token"]]],
@@ -139,11 +137,8 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["customMcpServers.id", [MCP_SERVERS]],
   ["mediaComments.ids", [PICTURES]],
   ["pageComments.ids", [PAGES]],
-  ["pageComments.id", [PAGES]],
-  ["mediaComments.id", [PICTURES]],
   ["workspaceSandboxSetup.id", [RUN_ACTIONS]],
   ["taskSections.id", [SECTIONS]],
-  ["later.id", [["later_item", "id"]]],
   ["tasks.id", [TASKS]],
   ["agents.id", [AGENTS]],
   ["live.id", [TASKS, AGENTS, ITEMS, PICTURES, PAGES, ["automation", "id"]]],
@@ -160,6 +155,7 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["agentTools.post_pull_request_evidence.id", [PICTURES]],
   ["agentTools.post_pull_request_evidence.before_id", [PICTURES]],
   ["agentTools.workspace_setup.id", [RUN_ACTIONS, MCP_SERVERS]],
+  ["agentTools.chat_send.thread", [CHATS]],
   ["agentTools.inbox_read_thread.threadId", [ITEMS, CHATS]],
   ["agentTools.inbox_withdraw_ask.key", [["inbox_item", "key"]]],
   ["agentTools.message_id", [CHATS]],
@@ -218,7 +214,7 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["pushDevices.register.token", ["ab".repeat(32)]],
   ["account.writeViewChoice.id", [ID_OF_NOTHING]],
   ["button", [ID_OF_NOTHING]],
-  ["memberTools.answer_ask.choices", [INBOX_APPROVAL_OPTION.APPROVE]],
+  ["memberTools.answer_ask.choices", ["Approve"]],
   ["memberTools.agent_pull_request_action.threadId", ["PRRT_words"]],
   ["live.before", []],
   ["tasks.find.number", ["1"]],

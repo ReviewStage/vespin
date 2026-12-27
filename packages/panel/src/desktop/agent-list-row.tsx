@@ -38,18 +38,12 @@ import {
   PlusIcon,
   RowHint,
   RowHintOptions,
-  TASK_ROW_CELL,
-  TaskRow,
-  type TaskRowCell,
-  TaskRowGlyph,
-  Time,
   Tooltip,
   useDropTarget,
   WorkingCount,
 } from "@repo/ui";
-import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
@@ -76,6 +70,7 @@ import { UsageHoldMark } from "../tasks/usage-hold.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { useTaskUnread } from "../tasks/use-task-looks.js";
+import { Time } from "../time.js";
 import { selectFixtureStaged, selectSignedIn, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
@@ -85,6 +80,7 @@ import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./section-dialogs.js";
 import { useFocusedRowKeys } from "./task-actions.js";
 import { SIDEBAR_ROW_TIME } from "./task-card.js";
+import { TASK_ROW_CELL, TaskRow, type TaskRowCell, TaskRowGlyph } from "./task-row.js";
 import { WaitingCount } from "./task-row-parts.js";
 import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
 
@@ -97,7 +93,6 @@ export type AgentRowLook = (typeof AGENT_ROW_LOOK)[keyof typeof AGENT_ROW_LOOK];
 
 export const AGENT_ROW_CELLS = [
   TASK_ROW_CELL.STATUS,
-  TASK_ROW_CELL.REPOSITORY,
   TASK_ROW_CELL.WAITING,
   TASK_ROW_CELL.SUB_TASKS,
   TASK_ROW_CELL.PULL_REQUESTS,
@@ -153,7 +148,6 @@ export function AgentListRow({
   depth,
   nest,
   fold,
-  work,
   started,
   failureShownBelow = false,
   look = AGENT_ROW_LOOK.LIST,
@@ -178,7 +172,6 @@ export function AgentListRow({
   depth?: number | undefined;
   nest?: ListRowNest | undefined;
   fold?: ListRowFold | undefined;
-  work?: readonly MenuEntry[] | undefined;
   started?: StartedAgentsStanding | undefined;
   failureShownBelow?: boolean | undefined;
   look?: AgentRowLook | undefined;
@@ -220,7 +213,7 @@ export function AgentListRow({
   const press = useRef<HTMLButtonElement | null>(null);
   const item = useRef<HTMLElement | null>(null);
   const { rename } = actions;
-  const editing = rename?.editing === true;
+  const editing = rename.editing;
   const endedByKey = useRefocusAfterEdit(editing, press);
 
   const holdPress = useCallback((held: HTMLElement | null) => {
@@ -245,7 +238,7 @@ export function AgentListRow({
     (dropped) => {
       if (handDrop(agent.id, handedOf(dropped))) onPress();
     },
-    { takes: DROPPED_KINDS, open: takesDrops },
+    { takes: DROPPED_KINDS, open: () => takesDrops },
   );
 
   const drop = takesDrops ? { over: dropTarget.over, ...dropTarget.target } : undefined;
@@ -346,7 +339,7 @@ export function AgentListRow({
     />
   ) : undefined;
 
-  const note = rename?.refused === true ? RENAME_FAILED : undefined;
+  const note = rename.refused ? RENAME_FAILED : undefined;
 
   const menu = editing
     ? undefined
@@ -359,7 +352,6 @@ export function AgentListRow({
               subject: menuSubject,
               pin: pinEntries(agent, pinned, onPin, menuSubject),
               section: sectionEntry(agent, pinned, { dialogs: sections, name }),
-              work,
             }),
             rowPlace,
           ),
@@ -383,7 +375,7 @@ export function AgentListRow({
             editor ?? (
               <PrivateName isPrivate={agent.isPrivate}>
                 <OneLine words={name}>
-                  <ReplayWords masked={!isChiefOfStaff(agent)}>{name}</ReplayWords>
+                  <ReplayPrivate>{name}</ReplayPrivate>
                 </OneLine>
               </PrivateName>
             )

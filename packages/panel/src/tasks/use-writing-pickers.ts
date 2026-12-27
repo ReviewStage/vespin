@@ -72,7 +72,7 @@ export function useWritingPickers({
     side,
   });
 
-  const custom = useCustomServers(NOTHING_OFF).switches;
+  const custom = useCustomServers(servers?.workspaceId, NOTHING_OFF).switches;
   const known = useKnownNames();
   const taskIdOf = useNumberedTaskIdOf();
 

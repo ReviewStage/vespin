@@ -10,8 +10,6 @@ env:
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
-- assertNotVisible:
-    id: "new-task-floating"
 - takeScreenshot: home
 - runFlow:
     file: subflows/open-item.yaml

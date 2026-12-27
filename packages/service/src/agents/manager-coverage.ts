@@ -131,6 +131,7 @@ export const MANAGER_COVERAGE = {
       workspaceSandboxSize: ["read", "put"],
       integrations: ["statuses", "connect"],
       github: ["connection"],
+      hosts: ["changeMachine"],
     },
     rows: [
       SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
@@ -146,6 +147,7 @@ export const MANAGER_COVERAGE = {
       SETTINGS_SEARCH_ROW.AGENT_MODEL,
       SETTINGS_SEARCH_ROW.AGENT_EFFORT,
       SETTINGS_SEARCH_ROW.AGENT_FAST,
+      SETTINGS_SEARCH_ROW.PLAN_USAGE,
       SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
       SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
       SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
@@ -192,7 +194,6 @@ type ManagerRowExclusions = {
 export const MANAGER_EXCLUSIONS = {
   account: {
     access: INTERNAL,
-    rollouts: INTERNAL,
     active: INTERNAL,
     writeTimeZone: INTERNAL,
     providerKeys: SECRET,
@@ -219,6 +220,8 @@ export const MANAGER_EXCLUSIONS = {
     startChatGptDeviceLogin: NEEDS_BROWSER,
     pollChatGptDeviceLogin: NEEDS_BROWSER,
     cancelChatGptDeviceLogin: NEEDS_BROWSER,
+    startClaudeLogin: NEEDS_BROWSER,
+    finishClaudeLogin: NEEDS_BROWSER,
     startGeminiPlanLogin: NEEDS_BROWSER,
     pollGeminiPlanLogin: NEEDS_BROWSER,
     sendGeminiPlanLoginCode: NEEDS_BROWSER,
@@ -331,7 +334,6 @@ export const MANAGER_EXCLUSIONS = {
     allowedApps: SECURITY,
     appIcon: SCREEN_ONLY,
     remove: INTERNAL,
-    changeMachine: SECURITY,
     answerMachineAsk: MEMBER_ONLY,
     removeMachine: INTERNAL,
     readPairing: INTERNAL,
@@ -524,6 +526,7 @@ export const MANAGER_EXCLUSIONS = {
 export const MANAGER_ROW_EXCLUSIONS = {
   [SETTINGS_SEARCH_ROW.UPDATES]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.CHANGELOG]: SCREEN_ONLY,
+  [SETTINGS_SEARCH_ROW.IOS_APP]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.GITHUB_ACCESS]: NEEDS_BROWSER,
   [SETTINGS_SEARCH_ROW.GITHUB_WAKES]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.MICROPHONE]: SCREEN_ONLY,

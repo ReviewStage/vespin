@@ -3,32 +3,7 @@ tags: [managers]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Agents
-- extendedWaitUntil:
-    visible: "Chief of Staff"
-    timeout: 30000
-- runFlow:
-    file: subflows/tree-row.yaml
-    env:
-      ROW: "Docs manager"
-- tapOn: "Docs manager"
-- extendedWaitUntil:
-    visible:
-      id: "agent-title-menu"
-    timeout: 15000
-- tapOn:
-    id: "agent-title-menu"
-- extendedWaitUntil:
-    visible: "Settings…"
-    timeout: 10000
-- tapOn: "Settings…"
+- runFlow: subflows/docs-manager-settings.yaml
 - scrollUntilVisible:
     element: "Cloud environment"
     direction: DOWN
@@ -42,17 +17,17 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: manager-environment
 - tapOn: "Add variable"
-- inputText: "SENTRY_DSN"
-- tapOn: "Next"
 - extendedWaitUntil:
     visible:
-      id: "variable-value-field"
+      id: "variable-name-field"
     timeout: 10000
 - waitForAnimationToEnd
-- takeScreenshot: manager-environment-value
+- inputText: "SENTRY_DSN"
 - tapOn:
     id: "variable-value-field"
 - inputText: "example"
+- waitForAnimationToEnd
+- takeScreenshot: manager-environment-value
 - tapOn: "Save"
 - extendedWaitUntil:
     notVisible:
@@ -61,3 +36,5 @@ env:
 - extendedWaitUntil:
     visible: "SENTRY_DSN"
     timeout: 10000
+- waitForAnimationToEnd
+- assertNotVisible: "Save Password?"

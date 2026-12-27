@@ -6,15 +6,10 @@ import { selfScope } from "@repo/database/core/scope";
 import { memberQueries } from "@repo/database/core/scoped-db";
 import { attachmentReadableBy } from "@repo/database/models/attachment-reach";
 import { writePage } from "@repo/database/models/task-pages";
-import {
-  pageReadableBy,
-  reachableTask,
-  taskReachableBy,
-} from "@repo/database/models/workspace-store";
+import { taskReachableBy } from "@repo/database/models/workspace-store";
 import { attachment } from "@repo/database/schemas/attachment";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
-import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   inboxItemSync,
@@ -35,22 +30,20 @@ import {
 } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
-import { TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { Viewer } from "@repo/wire";
-import { and, desc, eq, exists, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Effect, Exit, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { instantParam } from "../sync/live-param.js";
 import type { SyncMoved } from "../sync/live-query.js";
-import { liveRowsStatement } from "./live-read-binding.js";
 import { admitted, LIVE_SCOPE, type LiveRowScope, lostStatement } from "./live-scope.js";
 import { agentFollowersRead } from "./reads/agent-followers.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
 import { agentBrowserTabsRead, taskBrowserTabsRead } from "./reads/browser-tabs.js";
 import { mediaCommentsRead } from "./reads/media-comments.js";
 import { pageCommentsRead } from "./reads/page-comments.js";
-import { agentPagesRead, movedPages, taskPagesRead } from "./reads/pages.js";
+import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import { personPageRead } from "./reads/person-page.js";
 import { taskInboxRead } from "./reads/scope-inbox.js";
 import { sidebarRead } from "./reads/sidebar.js";
@@ -81,47 +74,6 @@ const movedKeys = (ids: readonly string[]): SyncMoved => ({
   named: () => [],
 });
 
-function handWrittenPages(userId: string, taskId: string, narrowed?: SQL) {
-  const newest = queryBuilder
-    .selectDistinctOn([taskPageVersion.pageId], {
-      pageId: taskPageVersion.pageId,
-      title: taskPageVersion.title,
-      version: taskPageVersion.version,
-      at: taskPageVersion.at,
-      shownBy: taskPageVersion.shownBy,
-    })
-    .from(taskPageVersion)
-    .where(
-      and(
-        pageReadableBy(userId),
-        and(
-          eq(taskPageVersion.taskId, taskId),
-          exists(
-            queryBuilder.select({ one: sql`1` }).from(task).where(reachableTask(userId, taskId)),
-          ),
-          narrowed,
-        ),
-      ),
-    )
-    .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
-    .as("newest");
-
-  return liveRowsStatement(
-    TASK_PAGES_READ.parts.pages,
-    {
-      ordered: false,
-      columns: {
-        id: newest.pageId,
-        title: newest.title,
-        version: newest.version,
-        shownBy: newest.shownBy,
-      },
-      instants: { at: newest.at },
-    },
-    (selection) => queryBuilder.select(selection).from(newest),
-  );
-}
-
 const rowsLost = (statement: Option.Option<LiveStatement>) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -130,29 +82,7 @@ const rowsLost = (statement: Option.Option<LiveStatement>) =>
     return (yield* sql.unsafe(text, [...params])).length;
   });
 
-it("a read scoped to its task is written as its hand-written form was", () => {
-  const userId = "user-1";
-  const id = randomUUID();
-  const moved = movedKeys([id]);
-  const { delta } = taskPagesRead;
-
-  expect(taskPagesRead.statements({ userId, id })).toEqual(
-    Option.map(handWrittenPages(userId, id), (pages) => ({ pages })),
-  );
-  expect(delta?.statements({ userId, id }, moved)).toEqual(
-    Option.map(handWrittenPages(userId, id, movedPages(moved)), (pages) => ({ pages })),
-  );
-  expect(delta?.lost?.({ userId, id }, moved)).toEqual(lostTask(userId, id, moved));
-  expect(delta?.lost?.({ userId, id }, movedKeys([randomUUID()]))).toBeUndefined();
-  expect(delta?.whole).toEqual(TASK_ADMISSION_TABLES);
-  expect(taskPagesRead.reads.map(({ name }) => name)).toEqual([
-    "task",
-    "task_page_version",
-    ...TASK_ADMISSION_TABLES.map(({ name }) => name),
-  ]);
-});
-
-it.each([taskRecordRead, taskHistoryRead, taskCommentsRead])(
+it.each([taskPagesRead, taskRecordRead, taskHistoryRead, taskCommentsRead])(
   "$name is lost and answered whole as its task's hand-written form was",
   ({ delta, reads }) => {
     const params = { userId: "user-1", id: randomUUID(), page: "", media: "" };

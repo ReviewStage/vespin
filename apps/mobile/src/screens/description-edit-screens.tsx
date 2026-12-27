@@ -3,7 +3,6 @@ import { editorRetried, editorTyped, pendingSave } from "@repo/features/descript
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
-  BAR_TITLE,
   BUTTON_LOOK,
   BUZZ,
   ConfirmAsk,
@@ -11,13 +10,12 @@ import {
   DocumentPage,
   EmptyState,
   GLYPH,
-  glyphSymbol,
   TRY_AGAIN_WORDS,
   useColors,
 } from "@repo/ui-native";
-import { Stack } from "expo-router";
 import { useEffect, useMemo, useRef } from "react";
 import { useCloseSheet } from "../close-sheet.js";
+import { SheetBar } from "../sheet-bar.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useDescriptionPictures } from "../tasks/use-description-pictures.js";
 import { COPY_MINE_WORDS, useDescriptionSave } from "../tasks/use-description-save.js";
@@ -54,41 +52,13 @@ function EditorBar({
 }) {
   const colors = useColors();
 
-  const options = useMemo(
-    () => ({
-      headerShown: true,
-      title: WORDS.TITLE,
-      headerTintColor: colors.TEXT,
-      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-      headerShadowVisible: false,
-      contentStyle: { backgroundColor: colors.GROUND },
-    }),
-    [colors],
-  );
-
   return (
-    <>
-      <Stack.Screen options={options} />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={WORDS.CANCEL}
-          onPress={onCancel}
-        >
-          {WORDS.CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          variant="prominent"
-          tintColor={colors.ACCENT}
-          disabled={!ready}
-          onPress={onSave}
-        >
-          {WORDS.SAVE}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-    </>
+    <SheetBar
+      title={WORDS.TITLE}
+      act={{ words: WORDS.SAVE, disabled: !ready, onPress: onSave }}
+      ground={colors.GROUND}
+      onCancel={onCancel}
+    />
   );
 }
 

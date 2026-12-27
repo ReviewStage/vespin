@@ -10,6 +10,7 @@ import {
   type Operation,
   type OperationTable,
   query,
+  servedSince,
   stream,
 } from "./index.js";
 
@@ -101,6 +102,15 @@ describe("defineOperations", () => {
     const entries: readonly Operation[] = [list, list];
 
     expect(() => defineOperations(entries)).toThrow("Two operations declare notes.list");
+  });
+});
+
+describe("servedSince", () => {
+  it("serves a client from the operation's version on, and none that names no version", () => {
+    expect(servedSince(list, list.since - 1)).toBe(false);
+    expect(servedSince(list, list.since)).toBe(true);
+    expect(servedSince(list, list.since + 1)).toBe(true);
+    expect(servedSince(list, undefined)).toBe(false);
   });
 });
 

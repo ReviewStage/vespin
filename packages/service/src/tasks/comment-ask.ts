@@ -17,7 +17,6 @@ import { Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 
 const COMMENT_CHARS = 2_000;
@@ -34,7 +33,7 @@ function chatThreadLines(chatThread: string | undefined): readonly string[] {
   return chatThread === undefined
     ? []
     : [
-        `The media stands in thread ${chatThread} of your chat, where your answer is posted too: send anything else about it with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatThread}\`.`,
+        `The media stands in thread ${chatThread} of your chat, where your answer is posted too: send anything else about it with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread\` \`${chatThread}\`.`,
       ];
 }
 
@@ -297,7 +296,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
   };
 }) {
   const { userId, to, clientKey, text, threadId, words, line, attachments } = input;
-  const agentSessions = yield* routedSessions<TypedTurn>(userId);
+  const agentSessions = yield* routedSessions(userId);
   const writer = storeWriter({ tools: CODER_TOOL_SET });
   yield* steerAgent(agentSessions, writer, userId, to, {
     text,

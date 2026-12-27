@@ -563,9 +563,7 @@ const toolsToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isSuccess(issued)) return Result.succeed(issued.success.token);
 
   if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
-    if (row.status === INTEGRATION_ROW_STATUS.CONNECTED) {
-      yield* hostedStoreOrUnavailable(expiredAfterPurge(owner, row.connectionName));
-    }
+    yield* hostedStoreOrUnavailable(expiredAfterPurge(owner, row.connectionName));
 
     return Result.fail(GRANT_REFUSED);
   }
@@ -784,8 +782,7 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { userId } = owner;
   const row = yield* standingGrant(seams, provider, connectionName, owner);
   const grant = row?.connectedAt?.getTime();
-  const holds = INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.CONNECT;
-  const held = holds && row !== undefined ? cache.get(userId)?.get(row.id) : undefined;
+  const held = row !== undefined ? cache.get(userId)?.get(row.id) : undefined;
 
   if (
     held !== undefined &&
@@ -825,7 +822,7 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const tools = listed.success;
   heldReadsSwept(cache, seams.now());
 
-  if (holds && row !== undefined) {
+  if (row !== undefined) {
     const accountReads = cache.get(userId) ?? new Map<string, ToolsRead>();
     accountReads.set(row.id, { at: seams.now(), connectedAt: grant, tools });
     cache.set(userId, accountReads);

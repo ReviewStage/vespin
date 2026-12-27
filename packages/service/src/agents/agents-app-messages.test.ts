@@ -132,7 +132,7 @@ import {
   SNAPSHOT,
   sessionCookieOf,
   startAs,
-  startedAgentOf,
+  startedAgent,
   TASK,
   TASK_AGENTS,
   userTexts,
@@ -1120,7 +1120,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         yield* Database.use((db) =>
           db
             .update(agentTable)
-            .set({ branch: "luke/invite-links" })
+            .set({ repository: RELAY_FULL_NAME, branch: "luke/invite-links" })
             .where(eq(agentTable.id, agent.id)),
         );
         const ended = yield* page();
@@ -1248,8 +1248,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         });
 
         const billing = yield* startTask(owner, { name: "Billing", repository: RELAY_FULL_NAME });
-        const onBilling = yield* startedAgentOf(owner, billing.id, ask);
-        const foreign = yield* startedAgentOf(owner, task.id, ask);
+        const onBilling = yield* startedAgent(owner, billing.id, ask);
+        const foreign = yield* startedAgent(owner, task.id, ask);
         const elsewhere = yield* openWorkspace(other);
         yield* joinWorkspace(elsewhere, owner);
         const elsewhereTask = yield* createTask(other, { organizationId: elsewhere });
@@ -2321,6 +2321,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 

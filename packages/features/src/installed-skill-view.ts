@@ -6,7 +6,6 @@ import {
   installedSkillCreateRequestSchema,
   installedSkillDraftRequestSchema,
   installedSkillDraftSchema,
-  installedSkillImportRequestSchema,
   installedSkillInstallAnswerSchema,
   installedSkillInstallRequestSchema,
   installedSkillPreviewRequestSchema,
@@ -60,8 +59,6 @@ export const installedSkillUpdateParamsSchema = EffectSchema.Struct({
   skillId: wireUuidSchema,
   form: skillFormSchema,
 });
-
-export const installedSkillImportParamsSchema = installedSkillImportRequestSchema;
 
 export const installedSkillIdParamsSchema = EffectSchema.Struct({ skillId: wireUuidSchema });
 

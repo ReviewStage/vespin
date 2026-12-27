@@ -1,4 +1,4 @@
-import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import {
   AUTOMATION_CALL_FAILURE,
   AUTOMATION_FOLLOW,
@@ -25,25 +25,23 @@ import {
   type IntegrationProvider,
   type IntegrationStatus,
 } from "@repo/features/integration-wire";
-import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import type { WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { type AppWorkspaceIntegrations, NO_KEYS_HELD } from "@repo/host/app-state";
-import type { Experiment } from "@repo/settings";
+import type { PortActPayload } from "@repo/host/contract";
 import { createMemoryHistory, useRouter } from "@tanstack/react-router";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
-import { act, createElement, Fragment, useState } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, assert, beforeAll, beforeEach, vi } from "vitest";
 import { useAutomationsRoute } from "../automations-route.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { AutomationsPage } from "../desktop/automations-page.js";
 import { OpenFeedbackProvider } from "../open-feedback.js";
-import { type ShellLeaveAsk, usePlaceLeave } from "../places/place-leave.js";
-import { useAutomationsDoor, useBoardDoor } from "../places/routed-doors.js";
+import { usePlaceLeave } from "../places/place-leave.js";
+import { useAutomationsDoor } from "../places/routed-doors.js";
 import { ProposalEditProvider, useProposalEdit } from "../proposal-edit.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
@@ -127,102 +125,61 @@ const CATALOG = [
 
 const DEFAULT_CHOICE = { model: "anthropic/claude-opus-5.5", effort: "high" };
 
-const DIGEST_TASK = "2b4d6f8a-0c1e-4a3b-9d5f-7a9c1e3b5d7f";
-
 const CI_DIGEST = {
   id: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
-  taskId: DIGEST_TASK,
+  taskId: "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32",
+  workspaceId: WORKSPACE.id,
+  repository: "acme/ledger",
   model: "anthropic/claude-opus-5.5",
   effort: "high",
   title: "CI digest",
   createdAt: 1,
-  status: "completed",
+  status: AGENT_STATUS.COMPLETED,
   turnId: null,
-} as const;
-
-const LEDGER_TASK = "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32";
-
-function onLedger(agent: AgentSummary): ListedAgent {
-  return { ...agent, taskId: LEDGER_TASK, workspaceId: WORKSPACE.id, repository: "acme/ledger" };
-}
+} as const satisfies ListedAgent;
 
 function tasksView(): WrittenTasksView {
-  const read: WrittenTasksView = IDLE_TASKS_VIEW;
-
-  const listed: WrittenTasksView = world.agentListRefused
-    ? { ...read, listStatus: TASKS_READ.FAILED }
-    : {
-        ...read,
-        listStatus: TASKS_READ.READY,
-        listAnswered: true,
-        listed: true,
-        taskAgents: carriedAgents(),
-      };
-
-  const workspaced = { ...listed, workspaces: [WORKSPACE] };
-
-  return world.workspacesRefused
-    ? { ...workspaced, workspacesStatus: TASKS_READ.FAILED }
-    : workspaced;
+  return {
+    ...IDLE_TASKS_VIEW,
+    listStatus: TASKS_READ.READY,
+    listAnswered: true,
+    listed: true,
+    taskAgents: [CI_DIGEST, ...(world.liveAgents ?? [])],
+    workspaces: [WORKSPACE],
+  };
 }
-
-function carriedAgents(): readonly ListedAgent[] {
-  const live = world.liveAgents ?? [];
-  const ids = new Set(live.map((agent) => agent.id));
-
-  return [...world.workspaceAgents.filter((agent) => !ids.has(agent.id)), ...live];
-}
-
-function layStanding(): void {
-  host.lay();
-}
-
-const modelsHeld = () =>
-  world.catalogRefused
-    ? { failed: true as const }
-    : {
-        rows: {
-          models: CATALOG.map((model) =>
-            world.catalogUnconnected ? { ...model, credentialMissing: true } : model,
-          ),
-        },
-      };
 
 function holdChoices(): void {
-  world.deliverModels = handHostReads({
-    models: modelsHeld(),
-    preferences: world.defaultRefused
-      ? { failed: true }
-      : {
-          rows: {
-            agent: DEFAULT_CHOICE,
-            chaptersModel: CHAPTERS_MODEL_DEFAULT,
-            sounds: { list: [], choices: { finish: undefined, ask: undefined } },
-          },
-        },
-  }).deliverModels;
+  handHostReads({
+    models: { rows: { models: CATALOG } },
+    preferences: {
+      rows: {
+        agent: DEFAULT_CHOICE,
+        chaptersModel: CHAPTERS_MODEL_DEFAULT,
+        sounds: { list: [], choices: { finish: undefined, ask: undefined } },
+      },
+    },
+  });
 }
 
 export function layIntegrations(workspaceId: string): void {
-  const read =
-    world.sentryRefusals > 0
-      ? { failed: true as const }
-      : {
-          rows: {
-            linear: { configured: false, organizations: [] },
-            sentry: world.sentryRead,
-            slack: {
-              configured: true,
-              ...(world.slackChannels === undefined
-                ? undefined
-                : { team: { id: "T0ACME", name: "Acme" } }),
-            },
-          },
-        };
-
-  if (world.sentryRefusals > 0) world.sentryRefusals -= 1;
-  world.workspaceIntegrations = { ...world.workspaceIntegrations, [workspaceId]: read };
-  world.deliverIntegrations(world.workspaceIntegrations);
+  world.deliverIntegrations({
+    [workspaceId]: {
+      rows: {
+        linear: { configured: false, organizations: [] },
+        sentry: {
+          configured: true,
+          installations: [{ installationId: "a1b2c3d4-0000-4000-8000-000000000001" }],
+        },
+        slack: {
+          configured: true,
+          ...(world.slackChannels === undefined
+            ? undefined
+            : { team: { id: "T0ACME", name: "Acme" } }),
+        },
+      },
+    },
+  });
 }
 
 export const MADE_SECRET = "whsec-fixture-made-once";
@@ -231,72 +188,29 @@ export const ROTATED_SECRET = "whsec-fixture-rotated-once";
 class AutomationsWorld {
   root: Root | undefined;
   standing: AutomationSummary[] = [];
-  listRefusals = 0;
-  listHeld = false;
-  unlisted = false;
-  heldChanges: (() => void)[] | undefined;
-  changes: unknown[] = [];
+  changes: PortActPayload<typeof ACT_KIND.AUTOMATIONS_CHANGE>[] = [];
   slackChannels: WorkspaceSlackBotChannels["channels"] | undefined;
   editProposal: ReturnType<typeof useProposalEdit>;
   creates: AutomationCreateParams[] = [];
-  deletes: string[] = [];
-  agentsAsked: unknown[] = [];
-  workspaceAgents: readonly ListedAgent[] = [];
-  agentsFound: (words: string) => readonly AgentSummary[] = () => [];
   runs: AutomationRunSummary[] = [];
   workspaceRuns: AutomationWorkspaceRun[] = [];
   olderRunsAnswers: AutomationWorkspaceRunsOlderView[] = [];
   olderRunsAsked = 0;
-  runsAsked: string[] = [];
   runRequests: {
     readonly automationId: string;
     readonly payload?: string | undefined;
     readonly replayRunId?: string | undefined;
   }[] = [];
-  runsHeld = false;
   runHeld = false;
   answerRun: ((failure: AutomationCallFailure) => void) | undefined;
-  runRefusal: AutomationCallFailure | undefined;
-  agentsOpened: string[] = [];
-  agentsShown: string[] = [];
   liveAgents: ListedAgent[] | undefined;
-  defaultRefused = false;
-  catalogReads = 0;
-  catalogRefused = false;
-  catalogUnconnected = false;
-  agentListRefused = false;
-  workspacesRefused = false;
-  tasksRefreshes = 0;
-  deliverTasks: (next: WrittenTasksView) => void = () => undefined;
-  deliverModels: HostReadsHanded["deliverModels"] = () => undefined;
-  agentSearchRefused = false;
-  noRecent = false;
-  integrationsHeld = false;
-  integrationsRefusals = 0;
-  sentryRead: WorkspaceSentry = {
-    configured: true,
-    installations: [{ installationId: "a1b2c3d4-0000-4000-8000-000000000001" }],
-  };
-  sentryRefusals = 0;
   integrationsFollowed = new Set<string>();
-  workspaceIntegrations: AppWorkspaceIntegrations = NO_KEYS_HELD;
   deliverIntegrations: HostReadsHanded["deliverIntegrations"] = () => undefined;
-  sentryInstalls: string[] = [];
   slackInstalls: string[] = [];
-  changeRefusal: AutomationCallFailure | undefined;
-  deleteRefusal: AutomationCallFailure | undefined;
   secretsAsked: string[] = [];
   copied: string[] = [];
-  feedbackAbout: Experiment[] = [];
-  pageRouter: TestWindowRouter | undefined;
   windowPath: () => string = () => "";
-  openBoard: () => void = () => undefined;
-  places: AutomationsPlace[] = [];
-  deletedNow: (automationId: string) => boolean = () => false;
-  shellAsk: ShellLeaveAsk | undefined;
-  sendTo: (place: AutomationsPlace) => void = () => undefined;
   back: () => void = () => undefined;
-  moveTo: (workspace: Workspace) => void = () => undefined;
 }
 
 export const world = new AutomationsWorld();
@@ -311,54 +225,20 @@ beforeEach(() => {
   world.secretsAsked = [];
   world.copied = [];
   fakeAppPlatform({ ...QUIET_PANEL, ...copyingInto(world.copied) });
-  world.feedbackAbout = [];
   world.standing = [DIGEST, SWEEP, FAILING];
-  world.listRefusals = 0;
-  world.listHeld = false;
-  world.unlisted = false;
-  world.heldChanges = undefined;
   world.changes = [];
   world.slackChannels = undefined;
   world.creates = [];
-  world.deletes = [];
-  world.agentsAsked = [];
-  world.workspaceAgents = [onLedger(CI_DIGEST)];
-  world.agentsFound = () => [];
   world.runs = [];
   world.workspaceRuns = [];
   world.olderRunsAnswers = [];
   world.olderRunsAsked = 0;
-  world.runsAsked = [];
   world.runRequests = [];
-  world.runsHeld = false;
   world.runHeld = false;
   world.answerRun = undefined;
-  world.runRefusal = undefined;
-  world.agentsOpened = [];
-  world.agentsShown = [];
   world.liveAgents = undefined;
-  world.defaultRefused = false;
-  world.catalogReads = 0;
-  world.catalogRefused = false;
-  world.catalogUnconnected = false;
-  world.workspacesRefused = false;
-  world.tasksRefreshes = 0;
-  world.agentListRefused = false;
-  world.agentSearchRefused = false;
-  world.changeRefusal = undefined;
-  world.deleteRefusal = undefined;
-  world.noRecent = false;
-  world.integrationsHeld = false;
-  world.integrationsRefusals = 0;
-  world.sentryRead = {
-    configured: true,
-    installations: [{ installationId: "a1b2c3d4-0000-4000-8000-000000000001" }],
-  };
-  world.sentryInstalls = [];
   world.slackInstalls = [];
-  world.sentryRefusals = 0;
   world.integrationsFollowed = new Set();
-  world.workspaceIntegrations = NO_KEYS_HELD;
   fakeActs({
     requestAppState: () => Promise.resolve(stateWith({}, { tasks: tasksView() })),
     act: (request: AnyAct): Promise<FakeActAnswer> => {
@@ -366,24 +246,14 @@ beforeEach(() => {
         world.changes.push(request.payload);
         const { automationId, change } = request.payload;
         const was = world.standing.find((each) => each.id === automationId);
-
-        if (world.changeRefusal !== undefined || was === undefined) {
-          const failure = world.changeRefusal ?? AUTOMATION_CALL_FAILURE.NOT_FOUND;
-
-          return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure } });
-        }
-
+        assert.ok(was, `no automation ${automationId}`);
         const automation = { ...was, ...change };
         world.standing = world.standing.map((each) =>
           each.id === automationId ? automation : each,
         );
-        layStanding();
-        const done = { status: FAKE_ANSWER.DONE, value: { automation } } as const;
+        host.lay();
 
-        if (world.heldChanges === undefined) return Promise.resolve(done);
-        const held = world.heldChanges;
-
-        return new Promise((resolve) => held.push(() => resolve(done)));
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { automation } });
       }
 
       if (request.kind === ACT_KIND.AUTOMATIONS_CREATE) {
@@ -412,7 +282,7 @@ beforeEach(() => {
           : { automation: made };
 
         world.standing = [made, ...world.standing];
-        layStanding();
+        host.lay();
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value });
       }
@@ -425,7 +295,6 @@ beforeEach(() => {
       }
 
       if (request.kind === ACT_KIND.AUTOMATIONS_RUN) {
-        world.runsAsked.push(request.payload.automationId);
         world.runRequests.push({
           automationId: request.payload.automationId,
           payload: request.payload.payload,
@@ -436,13 +305,6 @@ beforeEach(() => {
           return new Promise((resolve) => {
             world.answerRun = (failure) =>
               resolve({ status: FAKE_ANSWER.DONE, value: { failure } });
-          });
-        }
-
-        if (world.runRefusal !== undefined) {
-          return Promise.resolve({
-            status: FAKE_ANSWER.DONE,
-            value: { failure: world.runRefusal },
           });
         }
 
@@ -503,88 +365,19 @@ beforeEach(() => {
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
       }
 
-      if (request.kind === ACT_KIND.WORKSPACE_SENTRY_INSTALL) {
-        world.sentryInstalls.push(request.payload.workspaceId);
-
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
-      }
-
-      if (request.kind === ACT_KIND.AUTOMATIONS_DELETE) {
-        if (world.deleteRefusal !== undefined) {
-          return Promise.resolve({
-            status: FAKE_ANSWER.DONE,
-            value: { failure: world.deleteRefusal },
-          });
-        }
-
-        world.deletes.push(request.payload.automationId);
-        world.standing = world.standing.filter((each) => each.id !== request.payload.automationId);
-        layStanding();
-
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { deleted: true } });
-      }
-
-      if (request.kind === ACT_KIND.AGENTS_MODELS_RETRY) {
-        world.catalogReads += 1;
-        world.deliverModels(modelsHeld());
-
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
-      }
-
-      if (request.kind === ACT_KIND.AGENTS_WORKSPACE_LIST) {
-        world.agentsAsked.push(request.payload);
-
-        if (world.agentSearchRefused) {
-          return Promise.resolve({
-            status: FAKE_ANSWER.DONE,
-            value: { failure: AUTOMATION_CALL_FAILURE.UNANSWERED },
-          });
-        }
-
-        return Promise.resolve({
-          status: FAKE_ANSWER.DONE,
-          value: { agents: world.agentsFound(request.payload.words ?? "") },
-        });
-      }
-
-      if (request.kind === ACT_KIND.TASKS_REFRESH) {
-        world.tasksRefreshes += 1;
-        world.agentListRefused = false;
-        world.deliverTasks(tasksView());
-
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
-      }
-
       return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not in this test." });
     },
   });
   const reads = handHostReads({});
   world.deliverIntegrations = reads.deliverIntegrations;
-  world.deliverTasks = reads.deliverTasks;
   host = holdAutomations(reads.deliverAutomations, {
-    [AUTOMATION_FOLLOW.WORKSPACE]: (workspaceId) => {
-      if (world.listHeld) return undefined;
-
-      if (world.listRefusals > 0) {
-        world.listRefusals -= 1;
-
-        return { failed: true };
-      }
-
-      return { rows: world.standing.filter((each) => each.workspaceId === workspaceId) };
-    },
+    [AUTOMATION_FOLLOW.WORKSPACE]: (workspaceId) => ({
+      rows: world.standing.filter((each) => each.workspaceId === workspaceId),
+    }),
     [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: () => ({ rows: world.workspaceRuns }),
-    [AUTOMATION_FOLLOW.RUNS]: () => (world.runsHeld ? undefined : { rows: world.runs }),
+    [AUTOMATION_FOLLOW.RUNS]: () => ({ rows: world.runs }),
   });
   holdIntegrations(() => {
-    if (world.integrationsHeld) return undefined;
-
-    if (world.integrationsRefusals > 0) {
-      world.integrationsRefusals -= 1;
-
-      return { failed: true };
-    }
-
     const integrations = Object.fromEntries(
       INTEGRATION_PROVIDER_LIST.map((provider) => [
         provider,
@@ -622,14 +415,13 @@ export async function settle(): Promise<void> {
   await ticks();
   await settleQueries(ticks);
 
-  if (world.listHeld || world.unlisted) return;
   await vi.waitFor(() => {
     const text = document.body.textContent ?? "";
     assert.strictEqual(
       text.includes("Loading your automations") ||
         text.includes("Loading the automation") ||
-        (!world.runsHeld &&
-          (text.includes("Loading the runs") || text.includes("Loading its runs"))),
+        text.includes("Loading the runs") ||
+        text.includes("Loading its runs"),
       false,
     );
   });
@@ -670,24 +462,6 @@ function automationsAddress(place: AutomationsPlace): string {
   }
 }
 
-function placeOfAddress(path: string): AutomationsPlace | undefined {
-  const [, , head, id, tail, runId] = path.split("/");
-
-  if (head === "automations") {
-    if (id === undefined) return { kind: AUTOMATIONS_PAGE.LIST };
-
-    if (id === "runs") return { kind: AUTOMATIONS_PAGE.RUNS };
-
-    return id === "new" ? { kind: AUTOMATIONS_PAGE.NEW } : undefined;
-  }
-
-  if (head !== "automation" || id === undefined) return undefined;
-
-  return tail === "run" && runId !== undefined
-    ? { kind: AUTOMATIONS_PAGE.EDIT, automationId: id, runId }
-    : { kind: AUTOMATIONS_PAGE.EDIT, automationId: id };
-}
-
 function ProposalDoor(): null {
   world.editProposal = useProposalEdit();
 
@@ -696,27 +470,12 @@ function ProposalDoor(): null {
 
 export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKSPACE): HTMLElement {
   holdChoices();
-  world.unlisted = false;
-  world.places = [start];
-  world.shellAsk = undefined;
   const pagesRouter = routerAt(start);
-  pagesRouter.history.subscribe(({ location }) => {
-    const landed = placeOfAddress(location.pathname);
-
-    if (landed !== undefined) world.places.push(landed);
-  });
-  world.sendTo = (place) => pagesRouter.history.push(automationsAddress(place));
   world.back = () => pagesRouter.history.back();
 
   function Pages() {
-    world.deletedNow = useAutomationsRoute({ narrow: false }).deletedNow;
-    const [listed, setListed] = useState(workspace);
-    world.moveTo = setListed;
-
-    const placeLeave = usePlaceLeave((ask) => {
-      world.shellAsk = ask;
-    });
-
+    useAutomationsRoute({ narrow: false });
+    const placeLeave = usePlaceLeave(() => undefined);
     const router = useRouter();
 
     const arriveAt = (href: string, landed: () => void) =>
@@ -727,20 +486,16 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
       agentView: {
         agentId: undefined,
         onOpen: (agentId: string) =>
-          arriveAt(`/${WORKSPACE.slug}/agent/${agentId}`, () => world.agentsOpened.push(agentId)),
+          arriveAt(`/${WORKSPACE.slug}/agent/${agentId}`, () => undefined),
       },
       agentsCarried: world.liveAgents !== undefined,
-      onShowAgent: (taskId: string, agentId: string) =>
-        world.agentsShown.push(`${taskId} ${agentId}`),
-      workspace: listed,
+      workspace,
       workspaces: [PERSONAL, WORKSPACE],
     });
 
     const base = tasks.newTask;
     const automations = useAutomationsDoor(tasks);
-    const board = useBoardDoor(tasks);
     world.windowPath = () => router.history.location.pathname;
-    world.openBoard = board.open;
 
     const page = createElement(AutomationsPage, {
       tasks: {
@@ -748,14 +503,10 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
         newTask: {
           ...base,
           repositoriesIn: () => ({
-            ...base.repositoriesIn(listed.id),
-            scope: listed.id,
+            ...base.repositoriesIn(workspace.id),
+            scope: workspace.id,
             recent: () =>
-              world.noRecent
-                ? []
-                : listed.id === WORKSPACE.id
-                  ? ["acme/ledger", "acme/web"]
-                  : ["beta/app"],
+              workspace.id === WORKSPACE.id ? ["acme/ledger", "acme/web"] : ["beta/app"],
           }),
         },
       },
@@ -778,7 +529,7 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
         withQueryClient(
           createElement(
             OpenFeedbackProvider,
-            { value: (about: Experiment) => world.feedbackAbout.push(about) },
+            { value: () => undefined },
             createElement(Fragment, null, createElement(Pages), createElement(ToastHost)),
           ),
         ),

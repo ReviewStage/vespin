@@ -39,7 +39,7 @@ export interface MacShell {
 
 export interface MacShellActsDependencies<Sender> {
   mirror: (agentId: string) => Effect.Effect<string | undefined>;
-  checkout: (agentId: string, repository: string | undefined) => string | undefined;
+  checkout: (agentId: string, repository: string | undefined, own: boolean) => string | undefined;
   spawn: (folder: string, cols: number, rows: number, command?: string) => MacShell | undefined;
   ports: TerminalPortSeam<Sender>;
   createId: () => string;
@@ -349,7 +349,7 @@ export function macShellProcedures<Sender>(
       MAC_SHELL_ACT_KIND.MAC_SHELL_RUN_ACTION
     ].effect(function* ({ input, context, errors }) {
       yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());
-      const folder = checkout(input.agentId, input.repository);
+      const folder = checkout(input.agentId, input.repository, input.own !== false);
 
       if (folder === undefined) return yield* Effect.fail(errors.REFUSED());
       const actions = runs.get(input.agentId) ?? new Map<string, RunHeld>();

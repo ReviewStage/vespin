@@ -1,0 +1,55 @@
+:root {
+  --ui-thread-radius: var(--ui-radius-10);
+  --ui-thread-control-radius: var(--ui-radius-6);
+  --ui-thread-hairline: 0.5px;
+  --ui-thread-text-size: 13px;
+  --ui-thread-text-leading: 20px;
+  --ui-thread-field-size: var(--ui-thread-text-size);
+  --ui-thread-meta-size: 12px;
+  --ui-thread-meta-leading: 16px;
+  --ui-thread-avatar: var(--ui-space-20);
+  --ui-thread-gap: var(--ui-space-8);
+  --ui-thread-indent: calc(var(--ui-thread-avatar) + var(--ui-thread-gap));
+  --ui-thread-inset: var(--ui-space-16);
+  --ui-thread-inset-narrow: var(--ui-space-12);
+  --ui-thread-head: var(--ui-space-48);
+  --ui-thread-most: 340px;
+  --ui-thread-fade-top: 12px;
+  --ui-thread-fade-bottom: 10px;
+  --ui-thread-control: 28px;
+  --ui-thread-field-block: calc((var(--ui-thread-control) - var(--ui-thread-text-leading)) / 2);
+
+  --ui-thread-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-thread-in: 420ms;
+  --ui-thread-in-step: 80ms;
+  --ui-thread-press: 160ms;
+  --ui-thread-press-scale: 0.94;
+}
+
+[data-ui-profile] {
+  --ui-thread-card: var(--ui-color-overlay);
+  --ui-thread-strong: var(--ui-color-ink);
+  --ui-thread-ink: var(--ui-color-text-body);
+  --ui-thread-muted: var(--ui-color-text-soft);
+  --ui-thread-line: var(--ui-color-border);
+  --ui-thread-wash: var(--ui-color-fill-hover);
+  --ui-thread-ok: var(--ui-color-complete);
+  --ui-thread-shadow:
+    0 0 0 var(--ui-thread-hairline) var(--ui-color-border-strong),
+    0 1px 2px var(--ui-color-shadow-soft);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-thread-control: 34px;
+    --ui-thread-field-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-thread-in: 1ms;
+    --ui-thread-in-step: 0ms;
+    --ui-thread-press: 1ms;
+  }
+}

@@ -6,6 +6,7 @@ import { MAC_TERMINAL_ACT_KIND } from "./kinds.js";
 const macTerminalKeySchema = EffectSchema.Struct({
   agentId: EffectSchema.String.check(EffectSchema.isPattern(/^[0-9a-f-]{36}$/u)),
   repository: EffectSchema.optionalKey(githubRepositoryFullNameSchema),
+  cwd: EffectSchema.optionalKey(EffectSchema.String.check(EffectSchema.isPattern(/^\//u))),
 });
 
 export const macTerminalActsContract = {

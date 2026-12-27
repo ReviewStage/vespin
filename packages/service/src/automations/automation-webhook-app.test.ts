@@ -6,7 +6,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAutomation,
   listAutomationRuns,
-  updateAutomation,
+  updateAutomationCommitted,
 } from "@repo/database/models/automation-store";
 import { automationRun } from "@repo/database/schemas/automation";
 import { getTestDB, leaveWorkspace, startTask } from "@repo/database/testing";
@@ -30,17 +30,14 @@ import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { type ModelCatalog, modelCatalogOf } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { githubReaching, openGithubUser } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import type { Answer } from "../testing/hosted-route.js";
 import { automationWebhookApp } from "./automation-webhook-app.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
 const ORIGIN = "https://app.test";
-
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
 
 const standing = Effect.gen(function* () {
   const services = Layer.mergeAll(
@@ -65,10 +62,7 @@ const standing = Effect.gen(function* () {
 
   const automations = hostedFetchAsClient({
     automations: automationsProcedures({
-      resolveUserId: (incoming: Request) =>
-        Effect.succeed(
-          Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-        ),
+      resolveUserId: sessionOfBearer,
     }),
   });
 
@@ -214,7 +208,7 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
           body: { queued: 1 },
         });
 
-        yield* updateAutomation(yield* memberDb(owner), automation.id, { enabled: false });
+        yield* updateAutomationCommitted(yield* memberDb(owner), automation.id, { enabled: false });
 
         for (const body of [ALERT, "x".repeat(AUTOMATION_WEBHOOK.MAX_BODY_BYTES + 1)]) {
           assert.deepEqual(yield* ask(path, call(fresh, { body })), {

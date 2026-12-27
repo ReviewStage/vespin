@@ -14,7 +14,7 @@ import { workspaceOf } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { removesMember } from "@repo/features/workspace-role";
+import { managesAs, removesMember } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
@@ -46,11 +46,6 @@ import {
 } from "../integrations/integration-store.js";
 import { workspaceAs } from "./workspace-access.js";
 import { listMembers } from "./workspace-members.js";
-
-const HEIR_ROLES: ReadonlySet<WorkspaceRole> = new Set([
-  WORKSPACE_ROLE.ADMIN,
-  WORKSPACE_ROLE.OWNER,
-]);
 
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
 
@@ -204,7 +199,7 @@ export const workspaceTransfer = Effect.fn("web/workspaceTransfer")(function* (
   if (workspace.personal === true) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const role = yield* otherMemberRole(db.userId, workspace.id, heir);
 
-  if (!HEIR_ROLES.has(role)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!managesAs(role)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   yield* hostedStoreOrUnavailable(handOverWorkspace(scoped, heir));
   yield* memberChanged(db.userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.TRANSFER);
 

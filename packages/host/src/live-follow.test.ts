@@ -1,13 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
 import { liveRowsInSlices } from "@repo/features/live-read";
-import { LIVE_POLL_URL } from "@repo/features/live-wire";
+import { LIVE_POLL_URL, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { Reporter } from "./effect/seams.js";
 import { firstReadOf, followTakingRows, restarting } from "./live-follow.js";
-import { pushLive } from "./live-push.js";
+import { accountSeal, pushLive } from "./live-push.js";
 
 type Members = typeof WORKSPACE_MEMBERS_READ.rows.Type;
 
@@ -149,4 +149,37 @@ it.effect("a row that does not decode is dropped and reported by its read, part,
       "The live read workspaceMembers dropped rows: members 1",
     ]);
   }),
+);
+
+it.effect(
+  "a pushed follow reads as the account it began under and ends once another signs in",
+  () =>
+    Effect.gen(function* () {
+      let signedIn: string | undefined = "ada";
+      const asked: string[] = [];
+      let published = 0;
+
+      const following = yield* pushLive({
+        seal: accountSeal({ accountId: () => signedIn, gate: () => true }, (userId) =>
+          Effect.sync(() => {
+            asked.push(userId);
+
+            return { ...LIVE_SIGNED_OUT };
+          }),
+        ),
+        rows: AGENT_SUGGESTION_READ.rows,
+        decode: (rows) => Schema.decodeUnknownOption(AGENT_SUGGESTION_READ.rows)(rows),
+        publish: () => Effect.sync(() => (published += 1)),
+      }).pipe(Effect.forkChild);
+
+      yield* Effect.repeat(TestClock.adjust("1 minute"), { times: 2 });
+      const whileAda = asked.length;
+      signedIn = "grace";
+      yield* Effect.repeat(TestClock.adjust("1 minute"), { times: 2 });
+      yield* Fiber.join(following);
+
+      expect(whileAda).toBeGreaterThan(1);
+      expect(new Set(asked)).toEqual(new Set(["ada"]));
+      expect(published).toBe(asked.length);
+    }),
 );

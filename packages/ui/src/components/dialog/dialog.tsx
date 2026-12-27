@@ -1,5 +1,4 @@
 import type { DialogRoot } from "@base-ui/react/dialog";
-import { shortcutMatches } from "@repo/settings/shortcuts";
 import {
   type ReactNode,
   type Ref,
@@ -31,7 +30,7 @@ import {
 } from "../card/card.js";
 import { EdgeClip } from "../edge-clip/edge-clip.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { closesCard } from "./close-chord.js";
+import { useClosesCard } from "./close-chord.js";
 import {
   DIALOG_ANSWERS,
   DIALOG_FOOT,
@@ -67,7 +66,7 @@ export type DialogSize = (typeof DIALOG_SIZE)[keyof typeof DIALOG_SIZE];
 
 type DialogName =
   | {
-      title: string;
+      title: ReactNode;
       subtitle?: string | undefined;
       closeLabel?: string | undefined;
       labelledBy?: undefined;
@@ -112,7 +111,7 @@ const CARD_LOOK = [
 ].join(" ");
 
 const MIDDLE =
-  "flex min-h-0 flex-1 flex-col gap-[inherit] overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden data-[size=split]:-mx-px data-[size=split]:px-px room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
+  "-m-ring-reach flex min-h-0 flex-1 flex-col gap-[inherit] p-ring-reach overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden data-[size=split]:-mx-px data-[size=split]:my-0 data-[size=split]:px-px data-[size=split]:py-0 room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
 
 const COLUMNS =
   "ui-dialog-columns grid min-h-0 flex-1 grid-cols-dialog-split grid-rows-[minmax(0,1fr)] gap-section-gap room-narrow:flex-none room-narrow:grid-cols-1 room-narrow:grid-rows-none";
@@ -123,6 +122,19 @@ const COLUMN =
 const VEIL_ATTRIBUTE = "data-dialog-veil";
 
 export const DIALOG_VEIL = { [VEIL_ATTRIBUTE]: "" } as const;
+
+const DIALOG_ROOM = '[data-slot="dialog-viewport"]';
+
+export function dialogRoomOf(within: Element | null): HTMLElement | null {
+  return within?.closest<HTMLElement>(DIALOG_ROOM) ?? null;
+}
+
+export function isDialogVeil(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    (target.hasAttribute(VEIL_ATTRIBUTE) || target.matches(DIALOG_ROOM))
+  );
+}
 
 export function DialogCard({
   hug = false,
@@ -171,7 +183,7 @@ function DialogHead({
 }: {
   titleId: string;
   subtitleId: string;
-  title: string;
+  title: ReactNode;
   subtitle: string | undefined;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
@@ -212,7 +224,7 @@ function PageSheetHead({
   onClose,
 }: {
   titleId: string;
-  title: string;
+  title: ReactNode;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
   onClose: () => void;
@@ -462,6 +474,7 @@ export function Dialog({
   expand,
   children,
 }: DialogProps): React.JSX.Element | null {
+  const closesCard = useClosesCard();
   const card = useRef<HTMLDivElement | null>(null);
   const pressedOn = useRef<EventTarget | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -563,12 +576,7 @@ export function Dialog({
     if (event.key === "Escape") return;
     const chorded = chordAct.current;
 
-    if (
-      chorded !== undefined &&
-      !still &&
-      !event.defaultPrevented &&
-      shortcutMatches(chorded.chord, event)
-    ) {
+    if (chorded !== undefined && !still && !event.defaultPrevented && chorded.keys.matches(event)) {
       event.preventDefault();
       chorded.press();
 

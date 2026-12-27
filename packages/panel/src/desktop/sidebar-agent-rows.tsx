@@ -3,14 +3,8 @@ import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { isChiefOfStaff, isManager } from "@repo/features/workspace-managers-model";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
-import {
-  commandKeyshortcuts,
-  type ListRowFold,
-  type ListRowNest,
-  type ListRowShortcut,
-  Shortcut,
-} from "@repo/ui";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
+import { type ListRowFold, type ListRowNest, type ListRowShortcut, Shortcut } from "@repo/ui";
 import { agentTab, changesTab, sameTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { createContext, memo, useContext, useMemo, useRef } from "react";
@@ -20,7 +14,6 @@ import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { sameForManagers, useManagerAgents } from "../tasks/workspace-managers.js";
-import type { MenuEntry } from "./action-menu.js";
 import { AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
 import { ManagerRow } from "./manager-row.js";
 import { movedBeside, nestsOf } from "./nested-rows.js";
@@ -31,10 +24,11 @@ import { useRunRowDrag } from "./use-row-drag.js";
 
 const AGENTS_OF = "Agents of";
 
-const CHIEF_OF_STAFF_SHORTCUT: ListRowShortcut = {
-  chord: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />,
-  keys: commandKeyshortcuts(APP_COMMAND.HOME),
-};
+function chiefOfStaffShortcut(): ListRowShortcut {
+  const keys = commandKeys(APP_COMMAND.HOME);
+
+  return { chord: <Shortcut keys={keys} />, keys: keys.aria };
+}
 
 export interface SidebarAgentRows {
   readonly pullRequests: ReadonlyMap<string, AgentPullRequest>;
@@ -71,8 +65,6 @@ const NO_GROUPS: SidebarAgentGroups = {
 };
 
 export const SidebarAgentGroupsContext = createContext<SidebarAgentGroups>(NO_GROUPS);
-
-export const ChiefOfStaffWorkContext = createContext<readonly MenuEntry[] | undefined>(undefined);
 
 const SidebarAgentRowsContext = createContext<SidebarAgentRows>(NO_ROWS);
 
@@ -169,8 +161,6 @@ function SidebarManagerRow({
   const folded = groups.folded(agent.id);
   const current = useSidebarOpen((open) => open.tasks.agentView.agentId === agent.id);
   const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
-  const chief = isChiefOfStaff(agent);
-  const chiefWork = useContext(ChiefOfStaffWorkContext);
 
   const fold = useMemo(
     (): ListRowFold | undefined =>
@@ -201,8 +191,7 @@ function SidebarManagerRow({
       depth={depth}
       fold={fold}
       look={AGENT_ROW_LOOK.SIDEBAR}
-      work={chief ? chiefWork : undefined}
-      shortcut={chief ? CHIEF_OF_STAFF_SHORTCUT : undefined}
+      shortcut={isChiefOfStaff(agent) ? chiefOfStaffShortcut() : undefined}
       onOpen={open}
     />
   );

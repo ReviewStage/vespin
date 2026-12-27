@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_ENVIRONMENT_FAILURE,
   type AgentEnvironmentAnswerView,
 } from "@repo/features/agent-environment-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
+  AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentPage,
   type AgentSummary,
@@ -30,7 +33,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
-import { act, createElement, Fragment } from "react";
+import { act, type ComponentProps, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentActAnswer } from "../act.js";
@@ -48,12 +51,6 @@ import type { ManagerSettingsPage } from "./manager-settings-page.js";
 import { MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
 import { prefetchManagerSettings } from "./pages-on-demand.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const MANAGER: AgentSummary = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
   taskId: null,
@@ -66,7 +63,7 @@ const MANAGER: AgentSummary = {
   kind: AGENT_KIND.MANAGER,
 };
 
-const ACTS = { renamable: false, archive: undefined, archiving: false, deletion: undefined };
+const ACTS = { archive: undefined, archiving: false, deletion: undefined };
 
 const AGENTS = agentsControl();
 
@@ -134,6 +131,26 @@ function settingsPage(instructions: string): ManagerSettingsPage {
   };
 }
 
+function drawBody(shown: Partial<ComponentProps<typeof ManagerSettingsBody>>): void {
+  root ??= createRoot(document.body.appendChild(document.createElement("div")));
+
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(ManagerSettingsBody, {
+          agent: MANAGER,
+          agents: AGENTS,
+          acts: ACTS,
+          section: MANAGER_SETTINGS_SECTION.GENERAL,
+          onClose: () => undefined,
+          page: settingsPage("Follow the release checklist."),
+          ...shown,
+        }),
+      ),
+    ),
+  );
+}
+
 function instructionsField(): HTMLTextAreaElement {
   const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Instructions"]');
 
@@ -161,22 +178,7 @@ const SAVED_AGENT: AgentActAnswer = { agent: MANAGER };
 
 test("Manager instructions hide Save and Cancel at rest and discard edits on Cancel", () => {
   const onInstructions = vi.fn((): Promise<AgentActAnswer> => Promise.resolve(SAVED_AGENT));
-  root = createRoot(document.body.appendChild(document.createElement("div")));
-
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(ManagerSettingsBody, {
-          agent: MANAGER,
-          agents: { ...AGENTS, onInstructions },
-          acts: ACTS,
-          section: MANAGER_SETTINGS_SECTION.GENERAL,
-          onClose: () => undefined,
-          page: settingsPage("Follow the release checklist."),
-        }),
-      ),
-    ),
-  );
+  drawBody({ agents: { ...AGENTS, onInstructions } });
 
   expect(buttonNamed("Cancel")).toBeUndefined();
   expect(buttonNamed("Save")).toBeUndefined();
@@ -206,22 +208,13 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
 
 test("a private Manager's and a Chief of Staff's settings each hold a Slack app", async () => {
   fakeActs({ act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }) });
-  root = createRoot(document.body.appendChild(document.createElement("div")));
 
   const draw = (agent: ManagerSettingsSubject) =>
     act(async () =>
-      root?.render(
-        withQueryClient(
-          createElement(ManagerSettingsBody, {
-            agent,
-            agents: AGENTS,
-            acts: ACTS,
-            section: MANAGER_SETTINGS_SECTION.GENERAL,
-            onClose: () => undefined,
-            page: { ...settingsPage(""), agent: { ...MANAGER_PAGE, isPrivate: true } },
-          }),
-        ),
-      ),
+      drawBody({
+        agent,
+        page: { ...settingsPage(""), agent: { ...MANAGER_PAGE, isPrivate: true } },
+      }),
     );
 
   await draw(MANAGER);
@@ -240,22 +233,7 @@ test("Manager instructions commit edits on Save, disable while pending, and hide
       }),
   );
 
-  root = createRoot(document.body.appendChild(document.createElement("div")));
-
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(ManagerSettingsBody, {
-          agent: MANAGER,
-          agents: { ...AGENTS, onInstructions },
-          acts: ACTS,
-          section: MANAGER_SETTINGS_SECTION.GENERAL,
-          onClose: () => undefined,
-          page: settingsPage("Follow the release checklist."),
-        }),
-      ),
-    ),
-  );
+  drawBody({ agents: { ...AGENTS, onInstructions } });
 
   typeInstructions("  Verify all tests before merging.  ");
   act(() => {
@@ -279,29 +257,16 @@ test("Manager instructions commit edits on Save, disable while pending, and hide
 
 test("Manager instructions that could not be read say so in General and read again on Try again", () => {
   const retry = vi.fn();
-  root = createRoot(document.body.appendChild(document.createElement("div")));
-
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(ManagerSettingsBody, {
-          agent: MANAGER,
-          agents: AGENTS,
-          acts: ACTS,
-          section: MANAGER_SETTINGS_SECTION.GENERAL,
-          onClose: () => undefined,
-          page: {
-            agent: undefined,
-            kept: false,
-            confirmFailed: false,
-            failed: true,
-            cause: undefined,
-            retry,
-          },
-        }),
-      ),
-    ),
-  );
+  drawBody({
+    page: {
+      agent: undefined,
+      kept: false,
+      confirmFailed: false,
+      failed: true,
+      cause: undefined,
+      retry,
+    },
+  });
 
   expect(document.body.textContent).toContain("Couldn't load the instructions.");
 
@@ -775,4 +740,46 @@ test("a Manager's usage names whose plans and keys it counts against: yours, its
     chosen: "Workspace",
     line: "Uses workspace API keys in Settings › Agents.",
   });
+});
+
+function permissionsField(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[role="combobox"][aria-label="Permissions"]');
+}
+
+async function permissionOptions(): Promise<HTMLElement[]> {
+  await act(async () => permissionsField()?.click());
+
+  return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+}
+
+test("a Manager's settings change its permission mode among those its harness takes, and say so when refused", async () => {
+  HTMLElement.prototype.scrollIntoView = () => undefined;
+
+  const onPermissionMode = vi.fn(
+    (): Promise<AgentActAnswer> => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+  );
+
+  const draw = (change: Partial<AgentSummary>) =>
+    drawBody({ agent: { ...MANAGER, ...change }, agents: { ...AGENTS, onPermissionMode } });
+
+  draw({ runtime: AGENT_RUNTIME.CLAUDE_CODE });
+  expect(permissionsField()?.textContent).toContain("Full access");
+
+  const options = await permissionOptions();
+  expect(options).toHaveLength(3);
+  await act(async () =>
+    options.find((option) => option.textContent?.includes("Ask for approval"))?.click(),
+  );
+
+  expect(onPermissionMode).toHaveBeenCalledWith(MANAGER.id, AGENT_PERMISSION_MODE.ASK);
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("The permission mode could not be changed."),
+  );
+
+  draw({ runtime: AGENT_RUNTIME.CURSOR, permissionMode: AGENT_PERMISSION_MODE.AUTO });
+  expect(permissionsField()?.textContent).toContain("Approve for me");
+  expect(await permissionOptions()).toHaveLength(2);
+
+  draw({});
+  expect(permissionsField()).toBeNull();
 });

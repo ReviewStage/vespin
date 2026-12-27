@@ -19,6 +19,7 @@ import {
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -38,13 +39,22 @@ import {
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
-import { menuItem } from "../testing/desktop-inbox.js";
+import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
 import { AgentTab } from "./agent-tab.js";
 import type { MessageSender } from "./use-agent-composer.js";
+
+function menuItem(label: string): HTMLElement {
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((each) =>
+    each.textContent?.startsWith(label),
+  );
+
+  assert.ok(item, `the menu offers ${label}`);
+
+  return item;
+}
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
@@ -115,13 +125,6 @@ afterEach(() => {
   window.localStorage.clear();
   vi.restoreAllMocks();
 });
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
-}
 
 async function drawnTab(
   later: readonly AgentTranscriptMessage[],
@@ -274,10 +277,15 @@ async function drawnTab(
       );
 
       const mark =
-        line?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-        assert.fail("the line wears the red alert");
+        line?.querySelector<HTMLElement>(".ui-message-not-sent") ??
+        assert.fail("the line says it was not sent");
 
-      await act(async () => mark.click());
+      await act(
+        async () =>
+          void mark.dispatchEvent(
+            new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+          ),
+      );
       await act(async () => menuItem(label).click());
       await settle();
     },
@@ -329,10 +337,10 @@ test("a message sent stands in the transcript at once with its time, the box emp
 });
 
 function statusOf(line: HTMLElement | undefined): string | null | undefined {
-  return line?.querySelector('.ui-message-line [role="alert"]')?.textContent;
+  return line?.querySelector('.ui-message-not-sent [role="alert"]')?.textContent;
 }
 
-test("a message refused stays where it went, marked Not delivered, the box empty, and its alert's Try again sends it again under its key as the newest line", async () => {
+test("a message refused stays where it went, marked Not sent, the box empty, and its menu's Try again sends it again under its key as the newest line", async () => {
   const tab = await drawnTab([]);
   await tab.send("Rebase on main");
   await tab.send("Then fix CI");
@@ -343,7 +351,7 @@ test("a message refused stays where it went, marked Not delivered, the box empty
     "",
     "the words never come back into the box",
   );
-  assert.equal(statusOf(tab.lines("Rebase on main")[0]), "Not delivered");
+  assert.equal(statusOf(tab.lines("Rebase on main")[0]), "Not sent");
   assert.deepEqual(
     tab.sent.map((each) => each.text),
     ["Rebase on main", "Then fix CI"],
@@ -407,13 +415,8 @@ test("a refused message carrying a video sent by upload sends the same upload ag
 
   const why = async (at: number, failure: AgentCallFailure) => {
     await tab.answer(at, { failure });
-    const line = tab.lines("Watch the recording")[0];
-    const mark = line?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]');
-    await act(async () => mark?.click());
-    const words = document.body.textContent ?? "";
-    await act(async () => mark?.click());
 
-    return words;
+    return tab.lines("Watch the recording")[0]?.textContent ?? "";
   };
 
   const refusedChoice = await why(1, AGENT_CALL_FAILURE.INVALID_CHOICE);
@@ -771,5 +774,9 @@ test("a message from another agent draws the reaction this agent gave it", async
 
   const line = tab.container.querySelector("[data-agent-message]");
   expect(line?.textContent).toContain("The digest is out.");
-  expect(line?.querySelector('[aria-label="Reactions"]')?.textContent).toBe("👍1");
+  const reactions = line?.querySelector('[aria-label="Reactions"]');
+
+  for (const drum of reactions?.querySelectorAll(`[${FIND_SKIP_ATTRIBUTE}]`) ?? []) drum.remove();
+
+  expect(reactions?.textContent).toBe("👍1");
 });

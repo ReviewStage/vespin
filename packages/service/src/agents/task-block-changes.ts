@@ -10,7 +10,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { describeWire } from "@repo/wire/effect";
 import { Data, Effect, Option, Result, Schema } from "effect";
 import { type AgentViewer, answerableTaskIds } from "./answer-reach.js";
-import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdsOfInput } from "./task-ref.js";
+import { TASK_REF_INPUT, taskIdsOfInput } from "./task-ref.js";
 
 const MAX_TASKS_PER_LIST = 50;
 
@@ -32,12 +32,12 @@ const blockChangesInput = (side: string) =>
       add: Schema.optionalKey(TASK_IDS),
       remove: Schema.optionalKey(TASK_IDS),
     }),
-    `Its ${side}, changed: tasks of your workspace to add and to take away, each by ${TASK_REF_WORDS}.`,
+    `The tasks ${side}, to add and to take away, each by id or key; a block is advice, never a lock.`,
   );
 
-export const BLOCKED_BY_INPUT = blockChangesInput("blocked-by (the tasks it waits on)");
+export const BLOCKED_BY_INPUT = blockChangesInput("it waits on");
 
-export const BLOCKS_INPUT = blockChangesInput("blocks (the tasks that wait on it)");
+export const BLOCKS_INPUT = blockChangesInput("that wait on it");
 
 interface BlockSideChanges {
   readonly add?: readonly string[];

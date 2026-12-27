@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
-import { AGENT_CALL_FAILURE, type AgentInboxMessageParams } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentInboxMessageParams,
+  INBOX_SCOPE_KIND,
+} from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BRIEF,
@@ -15,6 +19,7 @@ import {
   type AgentTurn,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { inboxItemOfRow, inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -24,20 +29,27 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
+  type InboxAnswers,
   type InboxAskStatus,
   type InboxItem,
+  type InboxMessage,
   SETUP_CARD,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { CHAT_EDIT_WORDS, CHAT_RUN_ALONE } from "@repo/features/manager-chat-view";
+import {
+  CHAT_EDIT_WORDS,
+  CHAT_RUN_ALONE,
+  CHAT_THREAD_WORDS,
+} from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppHostRead } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
-import { ThreadReplies } from "@repo/ui";
 import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -51,6 +63,7 @@ import { installEditorLayout, pressInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
+import { ThreadReplies } from "./channel-message.js";
 import { CHIEF_START } from "./chief-welcome-model.js";
 import {
   AsksInThreadProvider,
@@ -274,6 +287,51 @@ function kept(id: string, chatId: string, seq: number, fields: Partial<Message>)
   };
 }
 
+type DeviceThreads = Readonly<Record<string, AppHostRead<readonly Message[]>>>;
+
+async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const gone = vi.fn();
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: chat } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: thread },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const marked = vi.fn(() => Promise.resolve({}));
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_MARK_READ]: marked });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+          root: "a1b2c3d4",
+          onGone: gone,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  return { container, text: container.textContent ?? "", gone, marked };
+}
+
 test("a thread opened under sync-messages draws its root and replies from the device's read of that thread, though the chat's window doesn't hold its root", async () => {
   installScrollIntoView();
 
@@ -327,6 +385,178 @@ test("a thread opened under sync-messages draws its root and replies from the de
   const text = container.textContent ?? "";
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes("Yes, after the last fix lands."), text);
+});
+
+test.each<{ read: string; thread: DeviceThreads }>([
+  { read: "is not read yet", thread: {} },
+  { read: "holds none of its rows yet", thread: { a1b2c3d4: { rows: [], kept: true } } },
+])(
+  "a thread whose device read $read draws the root its chat holds and says its replies are loading",
+  async ({ thread }) => {
+    const { text, gone } = await threadOnDevice(
+      [
+        kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+          text: "Cut the release tonight?",
+          thread: { count: 2, lastAt: null, repliers: [], asked: [] },
+        }),
+      ],
+      thread,
+    );
+
+    expect(text).toContain("Cut the release tonight?");
+    expect(text).toContain(CHAT_THREAD_WORDS.READING);
+    expect(gone).not.toHaveBeenCalled();
+  },
+);
+
+const EARLIER_MESSAGES = "Earlier messages";
+
+const THREAD_REPLY = {
+  text: "Yes, after the last fix lands.",
+  threadRoot: "a1b2c3d4",
+  topLevel: false,
+} as const;
+
+const ANSWERED_ASK = {
+  ...THREAD_REPLY,
+  itemId: "3c9e7a10-2b4d-4f6e-8a1c-5d7f9b0e2a4c",
+  settlesAsk: true,
+} as const;
+
+test.each<{ held: string; count: number | null; replies: readonly Message[]; earlier: boolean }>([
+  { held: "no replies", count: null, replies: [], earlier: false },
+  {
+    held: "every reply",
+    count: 2,
+    replies: [kept("reply-3", "c3", 3, THREAD_REPLY), kept("reply-2", "c2", 2, THREAD_REPLY)],
+    earlier: false,
+  },
+  {
+    held: "every reply, one of them an ask's withdraw note",
+    count: 2,
+    replies: [kept("note-3", "c3", 3, ANSWERED_ASK), kept("reply-2", "c2", 2, THREAD_REPLY)],
+    earlier: false,
+  },
+  {
+    held: "fewer replies than its root counts",
+    count: 2,
+    replies: [kept("reply-3", "c3", 3, THREAD_REPLY)],
+    earlier: true,
+  },
+  {
+    held: "fewer replies than its root counts beside an answer the count leaves out",
+    count: 2,
+    replies: [
+      kept("answer-4", "c4", 4, { ...ANSWERED_ASK, author: INBOX_MESSAGE_AUTHOR.MEMBER }),
+      kept("reply-3", "c3", 3, THREAD_REPLY),
+    ],
+    earlier: true,
+  },
+])(
+  "a thread whose device holds $held says it has earlier messages: $earlier",
+  async ({ count, replies, earlier }) => {
+    const root = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+      text: "Cut the release tonight?",
+      thread: count === null ? null : { count, lastAt: null, repliers: [], asked: [] },
+    });
+
+    const { text } = await threadOnDevice([root], { a1b2c3d4: { rows: [...replies, root] } });
+
+    expect(text).toContain("Cut the release tonight?");
+    expect(text.includes(EARLIER_MESSAGES)).toBe(earlier);
+  },
+);
+
+async function reachEarlier(container: HTMLElement): Promise<void> {
+  const log = container.querySelector("[role='log']") ?? assert.fail("the thread's log stands");
+
+  await act(async () => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+  });
+  await settle();
+}
+
+const LONG_THREAD_ROOT = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+  text: "Cut the release tonight?",
+  thread: { count: 60, lastAt: null, repliers: [], asked: [] },
+});
+
+const LONG_THREAD = {
+  a1b2c3d4: { rows: [kept("reply-61", "c61", 61, THREAD_REPLY), LONG_THREAD_ROOT] },
+};
+
+test("reaching Earlier messages in a device's thread reads its older replies from the device's pool, and the line goes once the pool holds the thread's start", async () => {
+  const { container, text } = await threadOnDevice([LONG_THREAD_ROOT], LONG_THREAD);
+  expect(text).toContain(EARLIER_MESSAGES);
+
+  const pooled = vi.fn<FakeActPort[typeof ACT_KIND.POOL_THREAD_OLDER]>(() =>
+    Promise.resolve({ more: false }),
+  );
+
+  const live = vi.fn(() => Promise.resolve({ landed: true }));
+  Object.assign(fakeActPortCalls(), {
+    [ACT_KIND.POOL_THREAD_OLDER]: pooled,
+    [ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: live,
+  });
+
+  await reachEarlier(container);
+
+  expect(pooled.mock.calls.map(([asked]) => asked)).toEqual([
+    { agentId: MANAGER, root: "a1b2c3d4" },
+  ]);
+  expect(live).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain(EARLIER_MESSAGES);
+});
+
+test("a device's thread whose older replies could not be read says so, and its retry reads the pool again", async () => {
+  const { container } = await threadOnDevice([LONG_THREAD_ROOT], LONG_THREAD);
+  const pooled = vi.fn(() => Promise.reject(new Error("offline")));
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.POOL_THREAD_OLDER]: pooled });
+
+  await reachEarlier(container);
+
+  const retry = [...container.querySelectorAll("button")].find((button) =>
+    [button.textContent, button.getAttribute("aria-label")].includes(VERB.TRY_AGAIN),
+  );
+
+  assert.ok(retry !== undefined, container.innerHTML);
+  await act(async () => retry.click());
+  await settle();
+
+  expect(pooled).toHaveBeenCalledTimes(2);
+});
+
+test("a thread is gone only once the service confirmed the device's empty read of it", async () => {
+  const painted = await threadOnDevice([], { a1b2c3d4: { rows: [], kept: true } });
+  expect(painted.gone).not.toHaveBeenCalled();
+  expect(painted.text).not.toContain(CHAT_THREAD_WORDS.GONE);
+
+  const confirmed = await threadOnDevice([], { a1b2c3d4: { rows: [] } });
+  expect(confirmed.gone).toHaveBeenCalled();
+});
+
+test("a thread draws the replies the device kept, and is marked read only once the service confirmed them", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+
+  const rows = [
+    kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 2, {
+      text: "Yes, after the last fix lands.",
+      threadRoot: "a1b2c3d4",
+      topLevel: false,
+    }),
+    kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+      text: "Cut the release tonight?",
+      thread: { count: 1, lastAt: null, repliers: [], asked: [] },
+    }),
+  ];
+
+  const painted = await threadOnDevice([], { a1b2c3d4: { rows, kept: true } });
+  expect(painted.text).toContain("Yes, after the last fix lands.");
+  expect(painted.text).not.toContain(CHAT_THREAD_WORDS.READING);
+  expect(painted.marked).not.toHaveBeenCalled();
+
+  const confirmed = await threadOnDevice([], { a1b2c3d4: { rows } });
+  expect(confirmed.marked).toHaveBeenCalled();
 });
 
 test("a reply still sending in an Inbox thread card joins the reader's own reply above it, and one that failed keeps its own header", async () => {
@@ -440,6 +670,8 @@ function askedRow(
 async function threadWithAsks(
   rows: readonly Message[],
   outbox: readonly Message[] = [],
+  listed: readonly InboxItem[] = [],
+  keptMessages: readonly InboxMessage[] = [],
 ): Promise<string> {
   installScrollIntoView();
 
@@ -458,7 +690,19 @@ async function threadWithAsks(
           [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } },
           [POOL_INDEX.OUTBOX]: { "user-dana": { rows: outbox } },
         },
+        [POOL_KIND.INBOX_MESSAGE]: {
+          [POOL_INDEX.THREAD]: {
+            [ASKED_ITEM_ID]: {
+              rows: keptMessages.map((message) => ({ ...message, threadId: ASKED_ITEM_ID })),
+            },
+          },
+        },
       },
+      ...(keptMessages.length === 0
+        ? undefined
+        : {
+            [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
+          }),
       [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [...rows, root] } } },
     },
   );
@@ -484,7 +728,7 @@ async function threadWithAsks(
     });
 
     const asks: ManagerAsks = {
-      byMessage: new Map(),
+      byMessage: chatAsksByMessage(listed.map(inbox.sentOn), MANAGER),
       inbox,
       agents: control,
       readerId: "user-dana",
@@ -534,6 +778,214 @@ test("a thread opened under sync-messages draws a resolve of an ask from the dev
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes(INBOX_EVENT_WORDS.RESOLVED), text);
 });
+
+test.each<{
+  readonly type: string;
+  readonly ask: NonNullable<Message["ask"]>;
+  readonly answers: Omit<InboxAnswers, "ask">;
+  readonly shown: readonly string[];
+}>([
+  {
+    type: "decide",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      status: INBOX_ASK_STATUS.ANSWERED,
+      options: [{ label: "Cut it" }, { label: "Wait for rounding" }],
+    },
+    answers: { reply: INBOX_REPLY.CHOSE, choices: ["Cut it"] },
+    shown: ["Cut it", "Wait for rounding"],
+  },
+  {
+    type: "answer",
+    ask: {
+      type: INBOX_ASK.ANSWER,
+      status: INBOX_ASK_STATUS.ANSWERED,
+      fields: [
+        { type: INBOX_FIELD.TEXT, label: "Version" },
+        { type: INBOX_FIELD.TEXT, label: "Release notes" },
+      ],
+    },
+    answers: { reply: INBOX_REPLY.SUBMITTED, values: [{ label: "Version", value: "0.25.0" }] },
+    shown: ["Version", "Release notes"],
+  },
+  {
+    type: "do",
+    ask: {
+      type: INBOX_ASK.DO,
+      status: INBOX_ASK_STATUS.ANSWERED,
+      steps: ["Tag the commit", "Publish the notes"],
+    },
+    answers: { reply: INBOX_REPLY.NOT_DONE, steps: [0] },
+    shown: ["1/2 done"],
+  },
+])(
+  "an answered $type ask draws whole in a thread whose Inbox item is listed without its messages",
+  async ({ ask, answers, shown }) => {
+    const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+    const settledAt = 1_800_000_000_009;
+
+    const asking = kept(askId, "", 3, {
+      itemId: ASKED_ITEM_ID,
+      agentId: null,
+      chatId: null,
+      text: "Cut the release tonight?",
+      ask,
+      item: {
+        id: ASKED_ITEM_ID,
+        key: "a1b2c3d4",
+        title: "Cut the release tonight?",
+        revision: 2,
+        status: INBOX_STATUS.ANSWERED,
+        closedReason: null,
+        closedBy: null,
+        settledAt,
+        updatedAt: settledAt,
+      },
+    });
+
+    const reply = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 4, {
+      itemId: ASKED_ITEM_ID,
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      userId: "user-dana",
+      name: "Dana",
+      threadRoot: "a1b2c3d4",
+      topLevel: false,
+      answers: { ask: askId, ...answers },
+      createdAt: settledAt,
+    });
+
+    const listed = inboxItemOfRow(
+      inboxRowOf({
+        id: ASKED_ITEM_ID,
+        agentId: MANAGER,
+        key: "a1b2c3d4",
+        revision: 2,
+        version: INBOX_WIRE_VERSION,
+        title: "Cut the release tonight?",
+        needsReply: true,
+        status: INBOX_STATUS.ANSWERED,
+        postedAt: 1_800_000_000_003,
+        updatedAt: settledAt,
+        thread: [],
+      }),
+    );
+
+    await threadWithAsks([asking, reply], [], [listed]);
+    const answered = document.querySelector('[data-message-id="e5f6a7b8"] [data-inbox-answered]');
+
+    for (const words of shown) expect(answered?.textContent).toContain(words);
+  },
+);
+
+test.each([
+  {
+    settled: "answered",
+    status: INBOX_ASK_STATUS.ANSWERED,
+    repliesAfter: 0,
+  },
+  {
+    settled: "withdrawn, too long ago for the listed item to hold it,",
+    status: INBOX_ASK_STATUS.WITHDRAWN,
+    repliesAfter: 7,
+  },
+])(
+  "an ask $settled draws settled with every option while the thread's older read holds it open",
+  async ({ status, repliesAfter }) => {
+    const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+    const replyId = "5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31";
+    const waitsOn = { userId: "user-dana", name: "Dana" };
+    const options = [{ label: "Cut it" }, { label: "Wait for rounding" }];
+    const answers = { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Cut it"] };
+    const answered = status === INBOX_ASK_STATUS.ANSWERED;
+
+    const asking = kept(askId, "", 3, {
+      itemId: ASKED_ITEM_ID,
+      agentId: null,
+      chatId: null,
+      text: "Cut the release tonight?",
+      ask: { type: INBOX_ASK.DECIDE, status: INBOX_ASK_STATUS.OPEN, options },
+      item: {
+        id: ASKED_ITEM_ID,
+        key: "a1b2c3d4",
+        title: "Cut the release tonight?",
+        revision: 2,
+        status: INBOX_STATUS.OPEN,
+        waitsOn,
+        closedReason: null,
+        closedBy: null,
+        settledAt: null,
+        updatedAt: 1_800_000_000_003,
+      },
+    });
+
+    const reply = kept(replyId, "e5f6a7b8", 4, {
+      itemId: ASKED_ITEM_ID,
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      userId: "user-dana",
+      name: "Dana",
+      threadRoot: "a1b2c3d4",
+      topLevel: false,
+      answers,
+    });
+
+    const thread: readonly InboxMessage[] = [
+      {
+        id: askId,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Cut the release tonight?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options,
+          status,
+          ...(answered ? undefined : { withdrawnReason: "The release went out" }),
+        },
+        createdAt: 1_800_000_000_003,
+      },
+      ...(answered
+        ? [
+            {
+              id: replyId,
+              author: INBOX_MESSAGE_AUTHOR.MEMBER,
+              member: waitsOn,
+              text: "",
+              answers,
+              createdAt: 1_800_000_000_004,
+            },
+          ]
+        : []),
+      ...Array.from({ length: repliesAfter }, (_, at) => ({
+        id: `5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f4${at}`,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: `Note ${at}`,
+        createdAt: 1_800_000_000_010 + at,
+      })),
+    ];
+
+    const listed = inboxItemOfRow(
+      inboxRowOf({
+        id: ASKED_ITEM_ID,
+        agentId: MANAGER,
+        key: "a1b2c3d4",
+        revision: 3,
+        version: INBOX_WIRE_VERSION,
+        title: "Cut the release tonight?",
+        needsReply: true,
+        status: INBOX_STATUS.OPEN,
+        waitsOn,
+        postedAt: 1_800_000_000_003,
+        updatedAt: 1_800_000_000_020,
+        thread,
+      }),
+    );
+
+    await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+
+    const text = await threadWithAsks(answered ? [asking, reply] : [asking], [], [listed], thread);
+
+    expect(text.split("Wait for rounding")).toHaveLength(2);
+    expect(document.querySelector("[data-inbox-draft-ask]")).toBeNull();
+  },
+);
 
 test("Edit on a reader's resolve without an answer opens the ask's options, and saves a pick as the answer", async () => {
   const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -683,6 +1135,101 @@ test("a reply in words to an ask only the device's rows hold settles the ask at 
   expect(answered).toContain("1 option, none picked");
   expect(answered).not.toContain("Cut it");
   expect(answered).not.toContain("Sending");
+});
+
+test("an answer to an ask the Inbox lists without its thread draws once from the moment it is sent until its row lands", async () => {
+  const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const key = "5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31";
+  const words = "What do you recommend?";
+  const answers = { ask: askId, reply: INBOX_REPLY.ANSWERED, choices: [] };
+  const createdAt = 1_800_000_000_010;
+
+  const standing = {
+    id: ASKED_ITEM_ID,
+    key: "a1b2c3d4",
+    title: "Cut the release tonight?",
+    revision: 2,
+    status: INBOX_STATUS.OPEN,
+    waitsOn: { userId: "user-dana", name: "Dana" },
+    closedReason: null,
+    closedBy: null,
+    settledAt: null,
+    updatedAt: 1_800_000_000_003,
+  };
+
+  const asking = askedRow(askId, 3, "Cut the release tonight?", "Cut it", standing);
+  const answered = { ...asking, item: { ...standing, status: INBOX_STATUS.ANSWERED } };
+
+  const reply = kept(key, "", UNSEQUENCED, {
+    itemId: ASKED_ITEM_ID,
+    agentId: null,
+    chatId: null,
+    clientKey: key,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    text: words,
+    answers,
+    createdAt,
+  });
+
+  const listed = (status: InboxAskStatus, said: readonly InboxMessage[]): InboxItem =>
+    inboxItemOfRow(
+      inboxRowOf({
+        id: ASKED_ITEM_ID,
+        agentId: MANAGER,
+        key: standing.key,
+        revision: standing.revision,
+        version: standing.revision,
+        title: standing.title,
+        needsReply: false,
+        status: status === INBOX_ASK_STATUS.OPEN ? INBOX_STATUS.OPEN : INBOX_STATUS.ANSWERED,
+        waitsOn: standing.waitsOn,
+        postedAt: standing.updatedAt,
+        updatedAt: standing.updatedAt,
+        thread: [
+          {
+            id: askId,
+            author: INBOX_MESSAGE_AUTHOR.AGENT,
+            text: standing.title,
+            ask: { type: INBOX_ASK.DECIDE, status, options: [{ label: "Cut it" }] },
+            createdAt: asking.createdAt,
+          },
+          ...said,
+        ],
+      }),
+    );
+
+  const open = listed(INBOX_ASK_STATUS.OPEN, []);
+
+  const settled = listed(INBOX_ASK_STATUS.ANSWERED, [
+    {
+      id: "0c4b7d92-6e1f-4a35-8b60-3f9d2a7c5e18",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      member: { userId: "user-dana", name: "Dana" },
+      text: words,
+      answers,
+      clientKey: key,
+      createdAt,
+    },
+  ]);
+
+  const landed = { ...reply, id: "0c4b7d92-6e1f-4a35-8b60-3f9d2a7c5e18", seq: 5 };
+
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+
+  const drawn = {
+    sending: await threadWithAsks([asking], [reply], [open]),
+    listedFirst: await threadWithAsks([asking], [reply], [settled]),
+    leftOutbox: await threadWithAsks([asking], [], [settled]),
+    landed: await threadWithAsks([answered, landed], [], [settled]),
+  };
+
+  for (const [at, text] of Object.entries(drawn)) {
+    expect(text.split(words), at).toHaveLength(2);
+    expect(text, at).not.toContain("Cut it");
+    expect(text, at).not.toContain("Sending");
+  }
 });
 
 test("a setup card's answer still sending draws no reply of its own in the thread, since its card says it is sending", async () => {

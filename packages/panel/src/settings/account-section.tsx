@@ -1,22 +1,18 @@
-import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import {
   ACCOUNT_PROVIDER,
   type ACCOUNT_STATUS,
-  signedInAccountId,
+  type AccountSnapshot,
 } from "@repo/credentials/snapshot";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { IRREVERSIBLE_WORDS, VERB } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND, accountDeleteRefusalWords, accountDeleteWorkspacesWords } from "@repo/host/acts";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   BUTTON_VARIANT,
   Button,
   CONFIRM_LOSS,
   ConfirmDialog,
-  ErrorState,
   OneLine,
   PROVIDER_MARK_SIZE,
   ProviderMark,
@@ -27,24 +23,16 @@ import {
   useConfirmDialog,
   wholeWordsHint,
 } from "@repo/ui";
-import { accountActor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import { sendAct } from "../act.js";
+import { accountActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useConfirmAct } from "../confirm-act.js";
-import { confirmFailure, failureShown } from "../failure-report.js";
-import { githubTokenQuery, useLiveRead } from "../live-reads.js";
+import { confirmFailure } from "../failure-report.js";
 import { showToast } from "../toast.js";
-import { GitHubTokenDialog, TokenFacts, useGitHubTokenDisconnect } from "./github-dialog.js";
-import { MenuRow } from "./menu-row.js";
-
-const TOKEN_LABEL = "GitHub personal access token";
-
-const TOKEN_READ_FAILED = "Couldn't load the token.";
 
 const SIGN_OUT_FAILED = "Couldn't sign out.";
 
@@ -58,60 +46,6 @@ export async function signOutSayingFailure(onSignOut: () => Promise<void>): Prom
       failure: { surface: FAILURE_SURFACE.ACCOUNT_SIGN_OUT, cause },
     });
   }
-}
-
-function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React.JSX.Element {
-  const { held, retry } = useLiveRead(githubTokenQuery(accountId));
-  const token = heldValue(held)?.token;
-  const [adding, setAdding] = useState(false);
-  const disconnect = useGitHubTokenDisconnect();
-  const kept = Boolean(token);
-  useEffect(() => {
-    if (kept) setAdding(false);
-  }, [kept]);
-
-  return (
-    <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.GITHUB_ACCESS)}>
-      <MenuRow
-        thing={TOKEN_LABEL}
-        actions={token ? [disconnect.act] : []}
-        row={{
-          lead: SETTINGS_ROW_LEAD.FACE,
-          leading: (
-            <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} size={PROVIDER_MARK_SIZE.ROW} />
-          ),
-          label: <OneLine hint={wholeWordsHint(TOKEN_LABEL)}>{TOKEN_LABEL}</OneLine>,
-          description: token ? <TokenFacts token={token} /> : undefined,
-          control:
-            token === null ? (
-              <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setAdding(true)}>
-                Add
-              </Button>
-            ) : undefined,
-          below:
-            held.standing === HELD_STANDING.NEVER_FAILED ? (
-              <ErrorState
-                failure={failureShown({
-                  surface: FAILURE_SURFACE.ACCOUNT_TOKEN_READ,
-                  cause: held.cause ?? FAILURE_CONDITION.UNREAD,
-                })}
-                onRetry={retry}
-              >
-                {TOKEN_READ_FAILED}
-              </ErrorState>
-            ) : undefined,
-        }}
-      />
-      {token ? disconnect.question : null}
-      {token === null ? (
-        <GitHubTokenDialog
-          open={adding}
-          onClose={() => setAdding(false)}
-          onExited={() => setAdding(false)}
-        />
-      ) : null}
-    </div>
-  );
 }
 
 const ACCOUNT_DELETE_MUTATION = mutationOptions({
@@ -189,7 +123,6 @@ export function AccountSection({
             )}
           </SettingsRow>
         </div>
-        <GitHubTokenRow key={account.id} accountId={signedInAccountId(account)} />
       </SettingsSection>
       {children}
       <SettingsSection>

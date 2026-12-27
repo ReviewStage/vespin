@@ -1,4 +1,12 @@
-import { GAP, ONE_LINE_ELEMENT, ONE_LINE_END, OneLine, Stack, wholeWordsHint } from "@repo/ui";
+import {
+  ClippedLine,
+  GAP,
+  ONE_LINE_ELEMENT,
+  ONE_LINE_END,
+  OneLine,
+  Stack,
+  wholeWordsHint,
+} from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -22,6 +30,9 @@ function OneLines(): React.JSX.Element {
           <OneLine as={ONE_LINE_ELEMENT.SMALL} hint={wholeWordsHint("sam@relay.dev")}>
             sam@relay.dev
           </OneLine>
+          <ClippedLine as={ONE_LINE_ELEMENT.SPAN} end={ONE_LINE_END.FADE}>
+            {ADDRESS}
+          </ClippedLine>
         </Stack>
       </div>
     </CatalogSection>

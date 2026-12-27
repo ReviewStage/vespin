@@ -108,6 +108,7 @@ import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskStatus } from "@repo/features/task-wire";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_BLOCK } from "@repo/features/tool-call-block";
 import {
   calledAgent,
@@ -168,40 +169,29 @@ import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   ANNOUNCE,
-  CarryOnLine,
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChatBubble,
   CodeCard,
-  CompactedLine,
-  ConnectionLostNotice,
   DisclosureChevron,
   DocumentIcon,
-  FolderFallbackLine,
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineRef,
   LineSummary,
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
+  MessageActions,
   MessageHead,
   MessageLine,
-  MovedLine,
-  NewSessionLine,
   OneLine,
-  PlaceholderScope,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
-  UsageLimitNotice,
   useKeptAnnounce,
-  WorkerUsageLimit,
+  withContextMenu,
+  yieldingToInner,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -238,6 +228,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import {
   ActorLine,
   ActorRef,
@@ -248,8 +239,8 @@ import {
 import { Fold, FoldBody } from "../ai-elements/fold.js";
 import {
   Message,
-  MessageBeside,
   MessageContent,
+  MessageToolbar,
   RECEIVED_MESSAGE_CLASS,
 } from "../ai-elements/message.js";
 import { Plan, PlanContent, PlanHeader, PlanIcon, PlanTitle } from "../ai-elements/plan.js";
@@ -259,17 +250,20 @@ import { AutomationsWanted, useAutomation } from "../automation-directory.js";
 import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { TaskStatusMark } from "../entities/task-marks.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { useVoiceCall } from "../voice-call.js";
@@ -330,8 +324,11 @@ import { AgentRail, type RailLine } from "./agent-rail.js";
 import { AgentHoverCard, listedActor, SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./chat-bubble.js";
+import { useMessageActions } from "./chat-message-actions.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
+import { ConnectionLostNotice } from "./connection-lost-notice.js";
 import { ConnectionNames, useNamedServer } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { DescriptionPictures } from "./description-pictures.js";
@@ -382,6 +379,13 @@ import {
 import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
+import {
+  CarryOnLine,
+  CompactedLine,
+  FolderFallbackLine,
+  MovedLine,
+  NewSessionLine,
+} from "./session-line.js";
 import { SetupCallCard } from "./setup-call-card.js";
 import { ShownPage } from "./shown-page.js";
 import { SentMessage, type SentMessageBody, useSkill } from "./skill-chip.js";
@@ -411,16 +415,17 @@ import {
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
 import {
+  NotSentLine,
   UndeliveredLines,
-  UndeliveredMark,
   useLineMarked,
+  useLineRemedies,
   useLineSending,
-  useLineStatus,
   useSentLineMarks,
   useUndeliveredLines,
   useUnsentLines,
 } from "./undelivered-mark.js";
 import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
+import { UsageLimitNotice, WorkerUsageLimit } from "./usage-limit-notice.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentPullRequest } from "./use-agent-pull-request.js";
@@ -429,6 +434,7 @@ import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-tra
 import type { AgentsControl } from "./use-agents.js";
 import { useTaskStatus } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
+import { opensAsLink } from "./use-open-link.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { PersistentLine, WorkedFor, WorkingLine } from "./working-time.js";
@@ -559,7 +565,11 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
       {reactions === undefined ? null : <AgentReactions reactions={reactions} />}
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
@@ -586,7 +596,11 @@ function GitHubLineRow({
       <GitHubLineCard line={line} words={messageWords(message)} sender={sender} />
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
@@ -1265,7 +1279,7 @@ function PlanCard({
         </Plan>
         <MessageLine
           sender={named ? sender : undefined}
-          at={sentAt}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
           wrap
           actions={<CopyMessageAction words={text} messageId={messageId} />}
         />
@@ -1599,14 +1613,14 @@ function TurnFoot({ workedFor, copy }: { workedFor: ReactNode; copy: ReactNode }
   if (workedFor === null && copy === null) return null;
 
   return (
-    <div className="agent-turn-foot mt-tight-gap" data-turn-foot="">
+    <MessageToolbar className="agent-turn-foot" data-turn-foot="">
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
         inset={MESSAGE_LINE_INSET.FLUSH}
         sender={<span className="flex min-w-0 flex-wrap items-center">{workedFor}</span>}
         actions={copy}
       />
-    </div>
+    </MessageToolbar>
   );
 }
 
@@ -1634,6 +1648,50 @@ function turnStretchesOf(
       delegated,
       holdDocked: true,
     }),
+  );
+}
+
+function NotSentMessage({
+  message,
+  words,
+  body,
+  head,
+}: {
+  message: AgentTranscriptMessage;
+  words: string;
+  body: SentMessageBody;
+  head: ReactNode;
+}): React.JSX.Element {
+  const { sentAt } = message;
+  const actions = useMessageActions({ words, ...useLineRemedies(message.id) });
+
+  return (
+    <>
+      <Message
+        from={message.role}
+        data-message-id={message.id}
+        data-undelivered=""
+        {...withContextMenu<HTMLDivElement>(yieldingToInner(actions.contextMenu, opensAsLink), {})}
+      >
+        {head}
+        {body.files}
+        {body.words === null ? null : (
+          <ChatBubble side={CHAT_SIDE.SENT} run={CHAT_RUN.ALONE}>
+            <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
+              {body.words}
+            </SentToAgent>
+          </ChatBubble>
+        )}
+        <NotSentLine messageId={message.id} />
+        <MessageLine
+          align={MESSAGE_LINE_ALIGN.END}
+          sender={viaMarkOf(message.sentBy?.via)}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
+          actions={<MessageActions held={actions.held}>{actions.bar}</MessageActions>}
+        />
+      </Message>
+      {actions.menu}
+    </>
   );
 }
 
@@ -1676,7 +1734,6 @@ function AgentMessage({
   const forkOffered = useForkOffered();
   const sending = useLineSending(message.id);
   const marked = useLineMarked(message.id);
-  const status = useLineStatus(message.id);
   const editor = useMessageEdit(message.id);
   const editing = useDisclosure(editor !== undefined);
   const lastEditor = useRef(editor);
@@ -1796,7 +1853,13 @@ function AgentMessage({
       />
     );
 
-    const mark = marked ? <UndeliveredMark messageId={message.id} /> : null;
+    if (marked) {
+      return (
+        <SentMessage files={messageFileChips(message)} words={shown}>
+          {(body) => <NotSentMessage message={message} words={shown} body={body} head={subject} />}
+        </SentMessage>
+      );
+    }
 
     return (
       <SentMessage files={messageFileChips(message)} words={shown} sending={sending}>
@@ -1805,7 +1868,6 @@ function AgentMessage({
             from={received ? MESSAGE_ROLE.ASSISTANT : message.role}
             className={received ? RECEIVED_MESSAGE_CLASS : undefined}
             data-message-id={message.id}
-            data-undelivered={marked ? "" : undefined}
           >
             {received ? <MessageHead sender={named}>{subject}</MessageHead> : subject}
             {body.files}
@@ -1813,20 +1875,16 @@ function AgentMessage({
               <ChatBubble
                 side={received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
                 run={CHAT_RUN.ALONE}
-                beside={mark}
               >
                 <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
                   {body.words}
                 </SentToAgent>
               </ChatBubble>
-            ) : mark === null ? null : (
-              <MessageBeside mark={mark}>{null}</MessageBeside>
-            )}
+            ) : null}
             <MessageLine
               align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
               sender={received ? undefined : viaMarkOf(via)}
-              status={status}
-              at={sentAt}
+              time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
               actions={copy}
             />
           </Message>
@@ -2865,7 +2923,7 @@ function AgentTranscriptView({
   }
 
   return (
-    <ConversationEmptyState wide>
+    <ConversationEmptyState>
       {
         <>
           {ended === undefined ? (

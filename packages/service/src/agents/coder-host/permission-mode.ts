@@ -75,10 +75,3 @@ export function startingPermissionMode(
 
   return mode === undefined ? AGENT_PERMISSION_MODE.FULL_ACCESS : modeTakenOn(runtime, mode);
 }
-
-export function harnessTakesMode(
-  runtime: ConversationRuntime | undefined,
-  mode: AgentPermissionMode,
-): boolean {
-  return runtimeTakesMode(runtime, mode);
-}

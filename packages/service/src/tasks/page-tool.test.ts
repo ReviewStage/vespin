@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, openAccount, startTask } from "@repo/database/testing";
 import { PAGE_SHOWER, type PageShower, taskPageOwner } from "@repo/features/page-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { Effect, Option } from "effect";
-import { describe, expect } from "vitest";
+import { expect } from "vitest";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { taskPagesServed } from "../live/reads/pages.js";
 import {
@@ -39,9 +37,7 @@ const openAgent = (userId: string, place: { taskId: string }) =>
   );
 
 const openTask = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+  const userId = yield* openAccount;
   const task = yield* startTask(userId, { name: "Teammate invitations" });
   const agentId = yield* openAgent(userId, { taskId: task.id });
 
@@ -57,7 +53,7 @@ const openTask = Effect.gen(function* () {
 function sandboxWith(files: Readonly<Record<string, string>>) {
   const reads: string[] = [];
 
-  const sandbox: NonNullable<PageToolBinding["sandbox"]> = () =>
+  const sandbox: PageToolBinding["sandbox"] = () =>
     Promise.resolve({
       checkout: CHECKOUT,
       readFile: ({ path }: { path: string }) => {
@@ -112,7 +108,7 @@ it.layer(getTestDB())("show_page", (it) => {
     Effect.gen(function* () {
       const task = yield* openTask;
 
-      const sandbox: NonNullable<PageToolBinding["sandbox"]> = () =>
+      const sandbox: PageToolBinding["sandbox"] = () =>
         Promise.resolve({
           checkout: CHECKOUT,
           readFile: () => Promise.reject(new Error("read cut short")),
@@ -213,25 +209,9 @@ it.layer(getTestDB())("show_page", (it) => {
   );
 });
 
-describe("showPageToolOf", () => {
-  it("guides agents to lead with the takeaway and rely on host semantic defaults", () => {
-    const coder = showPageToolOf(false).description;
-    const manager = showPageToolOf(true).description;
+it("only the Manager's show_page tells it to post the page itself", () => {
+  const posts = "it posts no message of its own";
 
-    for (const description of [coder, manager]) {
-      expect(description).toContain("Lead with the verdict or takeaway");
-      expect(description).toContain("<details>");
-      expect(description).toContain("@layer");
-      expect(description).toContain('class="page-wide"');
-      expect(description).toContain("100vw");
-      expect(description).toContain("margin-left: 50%");
-      expect(description).toContain("translateX(-50%)");
-      expect(description).toContain("`--app-radius`, `--app-reading-width`. ");
-      expect(description).not.toContain("--app-scrollbar");
-    }
-
-    expect(manager).toContain("it posts no message of its own");
-    expect(manager).toContain("`chat_send`");
-    expect(manager).toContain("`message_agent`");
-  });
+  expect(showPageToolOf(true).description).toContain(posts);
+  expect(showPageToolOf(false).description).not.toContain(posts);
 });

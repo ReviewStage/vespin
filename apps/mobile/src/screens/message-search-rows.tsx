@@ -12,9 +12,8 @@ import {
   type MessageHitOpening,
   messageHitAuthor,
   messageHitIcon,
-  messageHitPlaceHeading,
-  messageHitPlaces,
   messageHitSnippet,
+  messageHitWhere,
   messageHitWho,
   type OpenedMessageHit,
 } from "@repo/features/message-search-model";
@@ -103,12 +102,6 @@ function authorLead(opened: OpenedMessageHit, pictureOf: PictureOf): MessageHitL
   }
 }
 
-function hitHeading(opened: OpenedMessageHit, workspaceName: string | undefined): string {
-  const [place] = messageHitPlaces([opened]);
-
-  return place === undefined ? opened.hit.placeName : messageHitPlaceHeading(place, workspaceName);
-}
-
 function FoundMessageRow({
   opened,
   wraps,
@@ -126,7 +119,7 @@ function FoundMessageRow({
     <MessageHitRow
       id={hit.id}
       who={messageHitWho(hit)}
-      place={hitHeading(opened, workspaceName)}
+      place={messageHitWhere(hit, workspaceName)}
       {...messageHitSnippet(hit)}
       wraps={wraps}
       lead={authorLead(opened, pictureOf)}

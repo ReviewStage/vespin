@@ -5,10 +5,10 @@ import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
-import { CONNECTION_POLICY } from "../agents/agent-runtime/role.js";
 import {
   type HandedConnection,
   type HandedCustomServer,
+  type HandedServers,
   turnServers,
 } from "../agents/agent-runtime/servers.js";
 import { heldProjection, turnServersOf } from "../agents/native-events/native-projection.js";
@@ -93,23 +93,10 @@ function turnMentionsOf(
   );
 }
 
-interface Handed {
-  readonly connections: readonly HandedConnection[];
-  readonly customServers: readonly HandedCustomServer[];
-  readonly unconnected: readonly IntegrationProvider[];
-}
-
-const NONE_HANDED: Handed = { connections: [], customServers: [], unconnected: [] };
-
 function handedServers(
   admitted: AdmittedConversation,
-): Effect.Effect<Handed, never, ConnectionDoorServices> {
-  return Effect.map(
-    Effect.flatMap(turnMentionsOf(admitted), (mentioned) =>
-      turnServers(admitted, CONNECTION_POLICY.AGENT_SWITCHES, mentioned),
-    ),
-    (standing) => (standing.on ? standing : NONE_HANDED),
-  );
+): Effect.Effect<HandedServers, never, ConnectionDoorServices> {
+  return Effect.flatMap(turnMentionsOf(admitted), (mentioned) => turnServers(admitted, mentioned));
 }
 
 function handedConnection(
@@ -175,11 +162,7 @@ function grantToken(
   const { connectionName } = connection;
 
   return grantAccessToken(grant, { fresh }).pipe(
-    Effect.map((answer) =>
-      Result.isSuccess(answer)
-        ? Result.succeed(answer.success.token)
-        : Result.fail(refusedFor(connection, answer.failure)),
-    ),
+    Effect.map(Result.mapError((sentence) => refusedFor(connection, sentence))),
     Effect.timeoutOrElse({
       duration: GRANT_TIMEOUT,
       orElse: () =>
@@ -395,7 +378,7 @@ export function listConnectionTools(
     if (Option.isNone(connection)) {
       const custom = yield* handedCustomServer(admitted, name);
 
-      return Option.isNone(custom) ? [] : yield* customServerTools(admitted.caller, name);
+      return Option.isNone(custom) ? [] : yield* customServerTools(custom.value.owner, name);
     }
 
     const grant = yield* connectionGrant(admitted, connection.value);
@@ -432,13 +415,14 @@ export function listConnectionTools(
 }
 
 function customServerCall(
-  caller: string,
-  name: string,
+  server: HandedCustomServer,
   tool: string,
   input: WireRecord,
 ): Effect.Effect<ConnectionCall, never, ConnectionDoorServices | HostedEnvironment> {
+  const name = server.connectionName;
+
   return Effect.map(
-    callCustomServerTool(caller, name, tool, input),
+    callCustomServerTool(server.owner, name, tool, input),
     Result.mapError((sentence) => refused(sentence, { connection: name })),
   );
 }
@@ -508,12 +492,10 @@ export function callConnectionTool(
       handed.customServers.find((each) => each.connectionName === name),
     );
 
-    if (Option.isNone(connection) && Option.isNone(custom)) {
-      return Result.fail(refused(`Connection "${name}" is not available to this agent.`));
-    }
-
     if (Option.isNone(connection)) {
-      return yield* customServerCall(admitted.caller, name, tool, input);
+      return Option.isSome(custom)
+        ? yield* customServerCall(custom.value, tool, input)
+        : Result.fail(refused(`Connection "${name}" is not available to this agent.`));
     }
 
     const grant = yield* connectionGrant(admitted, connection.value);

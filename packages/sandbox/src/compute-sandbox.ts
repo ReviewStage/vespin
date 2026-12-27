@@ -46,6 +46,7 @@ import {
   SANDBOX_SPAN_ATTRIBUTE,
   type SandboxLeg,
 } from "./sandbox-call.js";
+import { SANDBOX_TEMP } from "./sandbox-temp.js";
 import { redactedTail } from "./scrubbed-output.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
@@ -118,7 +119,7 @@ const BOUND_PASSED_SAID = "the command outlasted its bound";
 
 const TOUCH = { LEAST: Duration.seconds(30) } as const;
 
-const SHELL_TIER_ENV_FOLDER = "/tmp/.sandbox-env";
+const SHELL_TIER_ENV_FOLDER = `${SANDBOX_TEMP.FOLDER}/${SANDBOX_TEMP.COMMAND_ENV}`;
 
 const STALE_FILES = {
   OLDER_THAN_MINUTES: 10,
@@ -327,6 +328,7 @@ export interface ComputeSandboxConfig {
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
+  readonly pausedSavedAfter?: Duration.Duration | undefined;
   readonly commands?: NativeCommands | undefined;
   readonly portAuth?: SandboxPortAuth;
   readonly snapshotExpiry?: SandboxSnapshotExpiry | undefined;
@@ -368,7 +370,14 @@ function startedLate(started: NativeProcess, signal: AbortSignal): Promise<never
     .then(() => Promise.reject(signal.reason));
 }
 
-export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
+export interface ComputeSandboxService extends SandboxService {
+  readonly forgetHandle: (name: string) => void;
+}
+
+export function computeSandbox(
+  provider: Provider,
+  config: ComputeSandboxConfig,
+): ComputeSandboxService {
   const lifetime = provider.instances.lifetime;
   const providerName = config.name ?? provider.name;
   const commands = config.commands ?? SHELL_TIER_COMMANDS;
@@ -1021,6 +1030,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   return {
+    forgetHandle: forgetReached,
     provider: providerName,
     namespace: "",
     ids: config.ids ?? SANDBOX_IDS.LABELED,
@@ -1039,6 +1049,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           )
         : Effect.succeed(putAway),
     snapshotRetention: config.snapshotExpiry?.after,
+    pausedSavedAfter: config.pausedSavedAfter,
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(

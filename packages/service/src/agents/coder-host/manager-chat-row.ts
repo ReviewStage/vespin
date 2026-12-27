@@ -143,7 +143,7 @@ export function chatThreadNote(
   ).pipe(
     Effect.map((message) =>
       Option.isSome(message)
-        ? `this ask stands on your chat message ${key}: reply with ${AGENT_TOOL.SEND_TO_USER} in thread_ts ${key}`
+        ? `this ask stands on your chat message ${key}: reply with ${AGENT_TOOL.SEND_TO_USER} in thread ${key}`
         : "",
     ),
     Effect.tapError(logStoreFailure),

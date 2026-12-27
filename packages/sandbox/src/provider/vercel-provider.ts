@@ -7,6 +7,7 @@ import {
   Sandbox as VercelSandbox,
 } from "@vercel/sandbox";
 import { Clock, Duration, Effect, Predicate, Redacted } from "effect";
+import { commandLine } from "../command-line.js";
 import {
   createRefusal,
   fileRefusal,
@@ -262,8 +263,8 @@ function ranOn(session: Session, ask: CommandAsk): Effect.Effect<CommandRun, Ref
 
     return called(SANDBOX_CALL.CMD, async (signal) => {
       const finished = await session.runCommand({
-        cmd: ask.command,
-        args: [...ask.args],
+        cmd: "sh",
+        args: ["-c", commandLine([ask.command, ...ask.args])],
         ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
         ...(ask.env === undefined ? undefined : { env: { ...ask.env } }),
         timeoutMs: Math.ceil(Duration.toMillis(Duration.sum(bound, BOUND.RUN_BACKSTOP))),

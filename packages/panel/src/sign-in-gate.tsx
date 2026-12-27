@@ -1,9 +1,13 @@
-import type { AccountSnapshot } from "@repo/credentials/snapshot";
-import { ACCOUNT_STATUS, type AccountProvider } from "@repo/credentials/snapshot";
+import {
+  ACCOUNT_STATUS,
+  type AccountProvider,
+  type AccountSnapshot,
+} from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SIGN_IN_FAILURE, SIGN_IN_FAILURE_WORDS, type SignInFailure } from "@repo/features/words";
-import { ANNOUNCE, SocialSignInCard } from "@repo/ui";
+import { ANNOUNCE } from "@repo/ui";
+import { SocialSignInCard } from "./auth-page/social-sign-in.js";
 import { failureShown } from "./failure-report.js";
 import { useAnnounceShown } from "./use-announce-shown.js";
 

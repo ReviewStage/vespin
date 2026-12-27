@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { StoreFailure } from "@repo/database/core/query";
 import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { findUserName } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
@@ -117,7 +117,6 @@ import {
   workspacePhotoSetRequestSchema,
   workspaceRenameRequestSchema,
 } from "@repo/features/workspace-wire";
-import { isExperiment, isWorkspaceExperiment, type WorkspaceExperiment } from "@repo/settings";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";
@@ -3059,7 +3058,7 @@ const AgentRunActionInputSchema = Schema.Struct({
   agentId: AgentIdInputSchema.fields.agentId,
   actionId: describeWire(
     wireUuidSchema,
-    "The run action, by its id among the agent's repository's actions as " +
+    "The run action, by its id among the workspace's repositories' actions as " +
       `${MEMBER_MCP_TOOL.READ_SANDBOX_SETUP} answered them.`,
   ),
 });
@@ -3067,11 +3066,11 @@ const AgentRunActionInputSchema = Schema.Struct({
 const RUN_ACTION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.RUN_ACTION,
   description:
-    "Run one of the run actions of a coding agent's repository in its cloud sandbox, by the " +
+    "Run one of the workspace's run actions in a coding agent's cloud sandbox, by the " +
     "agent's id and the action's, as the member's press in the agent's Run menu would: its " +
-    "command runs from the checkout with the workspace's environment variables in a Terminal " +
+    "command runs from its repository's checkout with the workspace's environment variables in a Terminal " +
     "tab of its own, and an action already running is left running rather than started twice. " +
-    "Only a cloud agent with a repository has them. A " +
+    "Only a cloud agent has them, and a Manager with no repository has none. A " +
     "sandbox that is not running is refused, never woken; " +
     `${MEMBER_MCP_TOOL.WAKE_AGENT} wakes it. Only the member who started an agent runs one on ` +
     "their own GitHub token. " +
@@ -3385,10 +3384,6 @@ const SETTINGS_REFUSAL = {
   NOT_PERMITTED:
     "Not made: only an owner or admin of the workspace may set its Slack bot's repository, " +
     "or disconnect it.",
-  NOT_REACHABLE:
-    "Not made: the GitHub installation connected to the workspace reaches no repository of " +
-    "that name.",
-  GITHUB_UNANSWERED: "Not made: GitHub could not be reached just now. The call may be made again.",
   TOO_MANY_PINS: `Not made: the member already holds ${REPOSITORY_PIN_BOUNDS.MAX_PINS} pins, the most there may be; unpin one first.`,
   UNAVAILABLE:
     "Not made: Slack, or this deployment's Slack bot, could not be reached just now. The call " +
@@ -3401,10 +3396,6 @@ function settingsRefusalWords(refusal: HostedRefusal): string {
       return SETTINGS_REFUSAL.NO_BOT;
     case HOSTED_API_ERROR.NOT_PERMITTED:
       return SETTINGS_REFUSAL.NOT_PERMITTED;
-    case HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE:
-      return SETTINGS_REFUSAL.NOT_REACHABLE;
-    case HOSTED_API_ERROR.GITHUB_UNANSWERED:
-      return SETTINGS_REFUSAL.GITHUB_UNANSWERED;
     case HOSTED_API_ERROR.INVALID_REQUEST:
       return SETTINGS_REFUSAL.TOO_MANY_PINS;
     default:
@@ -3451,8 +3442,7 @@ const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_SLACK_BOT,
   description:
     "Set the member's own notifications from the workspace's own Slack bot, as its Settings do. " +
-    "An agent started from Slack works in the repository its message names, else the member's " +
-    "last one. Connecting and disconnecting the bot is not done here, and the bot is added " +
+    "Connecting and disconnecting the bot is not done here, and the bot is added " +
     "to a channel from Slack with /invite. A refusal changes nothing unless it says the change " +
     "is not confirmed.",
   input: UpdateSlackBotInputSchema,
@@ -3771,21 +3761,6 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
       }
     }),
 });
-
-export const memberExperimentsOn = (
-  userId: string,
-): Effect.Effect<ReadonlySet<WorkspaceExperiment>, StoreFailure, DatabaseServices> =>
-  Effect.map(
-    listWorkspaces(userId),
-    (workspaces) =>
-      new Set(
-        workspaces.flatMap((workspace) =>
-          (workspace.experiments ?? []).flatMap(({ experiment, on }) =>
-            on && isExperiment(experiment) && isWorkspaceExperiment(experiment) ? [experiment] : [],
-          ),
-        ),
-      ),
-  );
 
 export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   LIST_WORKSPACES_TOOL,

@@ -10,9 +10,9 @@ import {
 } from "@repo/settings";
 import { NOTIFICATIONS_STATUS, type NotificationsControl } from "@repo/settings/settings-controls";
 import { IconButton, Reveal, SettingsSection, Tooltip } from "@repo/ui";
-import { playCompletionSound } from "@repo/ui/completion-sound";
 import { PlayIcon } from "@repo/ui/icons";
 import { appPlatform } from "../app-platform.js";
+import { playCompletionSound } from "../completion-sound.js";
 import { NotificationsOff } from "./notifications-off.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
