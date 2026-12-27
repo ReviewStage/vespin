@@ -71,10 +71,6 @@ export type AdminView =
   | { kind: typeof ADMIN_PAGE.WORKSPACE; id: string }
   | { kind: typeof ADMIN_PAGE.DAY; day: string };
 
-export function adminSection(view: AdminView): boolean {
-  return Object.values(ADMIN_TAB).some((tab) => tab === view.kind);
-}
-
 export function adminSectionOf(view: AdminView): AdminTab {
   if (view.kind === ADMIN_PAGE.ACCOUNT) return ADMIN_TAB.USERS;
 

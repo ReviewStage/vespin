@@ -152,10 +152,6 @@ export * from "./components/document-outline/document-outline.js";
 
 export * from "./components/document-rule/document-rule.js";
 
-export * from "./components/drawer-swipe/drawer-scrim.js";
-
-export * from "./components/drawer-swipe/use-drawer-swipe.js";
-
 export * from "./components/drop-line/drop-line.js";
 
 export * from "./components/drop-slot/drop-slot.js";

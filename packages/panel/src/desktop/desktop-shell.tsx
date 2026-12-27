@@ -14,7 +14,6 @@ import {
   CALL_CARD_SURFACE,
   COLLECTION_STATE,
   CollectionPage,
-  DrawerScrim,
   IconButton,
   joinRefs,
   KeptPane,
@@ -32,7 +31,6 @@ import {
   TOOLBAR_LOOK,
   Toolbar,
   Tooltip,
-  useDrawerSwipe,
   withinReach,
 } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
@@ -62,10 +60,11 @@ import { useAdminView } from "../admin/admin-route.js";
 import { AdminCollectionPage, AdminPlaceFrameProvider } from "../admin/chrome/page-header.js";
 import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
+import { useAutomationsPlace } from "../automations-route.js";
 import { CallCardDock } from "../call/standing-call.js";
-import { useCoarsePointer } from "../coarse-pointer.js";
 import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
+import { useInboxView } from "../inbox-route.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
@@ -80,7 +79,12 @@ import {
   useSearchDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
-import { ROUTED_PLACE, type RoutedPlace, useRoutesLeft } from "../places/routed-places.js";
+import {
+  ROUTED_PLACE,
+  type RoutedPlace,
+  useRoutesLeft,
+  useWindowPlace,
+} from "../places/routed-places.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import type { SettingsPanelProps } from "../settings/settings-panel.js";
 import { type HiddenColumns, hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -111,13 +115,11 @@ import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
-import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
 import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
-import { PhoneWorkspace } from "./phone-account.js";
-import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
+import { PhoneBack, PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
@@ -338,12 +340,6 @@ function leaveFrame(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElem
   }
 
   sidebar.onOverlay(PANE_FLOAT.CLOSED);
-}
-
-function SidebarChord({ sidebar }: { sidebar: SidebarCollapse }): null {
-  useAppCommand(APP_COMMAND.TOGGLE_SIDEBAR, sidebar.onToggle);
-
-  return null;
 }
 
 interface Holder {
@@ -912,7 +908,7 @@ interface ShellPlacesInput {
   readonly watched: string | undefined;
   readonly mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
   readonly chipCards: React.ComponentProps<typeof ChipCards>["value"];
-  readonly phoneWorkspace: React.JSX.Element | null;
+  readonly phoneBack: React.JSX.Element | null;
   readonly away: { readonly label: string; readonly onPress: () => void };
   readonly descriptionToggle: boolean;
   readonly taskDrawn: boolean;
@@ -976,22 +972,13 @@ export function DesktopShell({
   const keptStanding =
     !gated && tasks.signedIn && tab !== APP_PANEL_TAB.SETTINGS && !tasks.history.open;
 
-  const bar = useBarStanding(tasks);
-  const inboxKept = usePageKept(bar.inbox.open, tasks.workspace?.id, keptStanding);
+  const { place } = useWindowPlace();
+  const inboxOpen = useInboxView(tasks).open;
+  const inAutomations = useAutomationsPlace().open;
+  const inboxKept = usePageKept(inboxOpen, tasks.workspace?.id, keptStanding);
   const [tasksPagesHeld] = useState(() => new TasksPagesHeld());
   const focusHolder = useSettingsFocusHolder(tab === APP_PANEL_TAB.SETTINGS);
   const keepOverlay = useFloatDismiss({ state: sidebar.overlay, onState: sidebar.onOverlay });
-  const { place } = bar;
-  const inAutomations = bar.automations !== undefined;
-  const coarse = useCoarsePointer();
-  useDrawerSwipe({
-    enabled: room === SHELL_ROOM.NARROW && coarse && !mobileBarShown(room, tasks, bar),
-    open: sidebar.overlay === PANE_FLOAT.OPEN,
-    stage: shell,
-    drawer: () => shell.current?.querySelector<HTMLElement>(":scope > .desktop-sidebar") ?? null,
-    onOpen: () => sidebar.onOverlay(PANE_FLOAT.OPEN),
-    onClose: () => sidebar.onOverlay(PANE_FLOAT.CLOSED),
-  });
   const setToggleRoom = usePanelToggleRoom();
   const newWorkspace = useNewWorkspace(tasks.placeLeave);
   const founding = !gated && !updateNeeded && newWorkspace.open;
@@ -1007,7 +994,7 @@ export function DesktopShell({
   const { region } = tasks;
 
   const standingIn =
-    bar.inbox.open ||
+    inboxOpen ||
     tasks.agentView.agentId !== undefined ||
     place === ROUTED_PLACE.PERSON ||
     inAutomations ||
@@ -1076,17 +1063,17 @@ export function DesktopShell({
     };
   }, [onShowAgent, onSelect, me, workspaces, typedNames, cardModels, taskRows]);
 
-  const phoneWorkspace = useMemo(
-    () => (room === SHELL_ROOM.NARROW && tasks.signedIn ? <PhoneWorkspace tasks={tasks} /> : null),
-    [room, tasks],
-  );
-
   const detailsShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
   const descriptionToggle = tasks.page === TASKS_PAGE.TASK && !standingIn && !detailsShown;
   const behind = history.canGoBack ? history.steps.back[0] : undefined;
   const awayLabel = awayBack(behind).label;
   const awayPress = history.canGoBack ? history.onBack : tasks.onGoHome;
   const away = useMemo(() => ({ label: awayLabel, onPress: awayPress }), [awayLabel, awayPress]);
+
+  const phoneBack = useMemo(
+    () => (room === SHELL_ROOM.NARROW ? <PhoneBack back={away} /> : null),
+    [room, away],
+  );
 
   if (!updateNeeded && setup !== SETUP_GATE.NONE && signedInId !== undefined) {
     return (
@@ -1163,7 +1150,7 @@ export function DesktopShell({
     watched: lookedAt?.id,
     mentionedAgents,
     chipCards,
-    phoneWorkspace,
+    phoneBack,
     away,
     descriptionToggle,
     taskDrawn,
@@ -1227,25 +1214,25 @@ export function ShellPlaces(): React.JSX.Element {
     setToggleRoom,
     focusHolder,
     inboxKept,
-    phoneWorkspace,
+    phoneBack,
     watched,
   } = places;
 
   const { account } = settings;
   useFocusHandedBack(focusHolder);
-  const bar = useBarStanding(tasks);
   const marks = useShellMarks();
   const shellRef = useMemo(() => joinRefs(shell, marks.ref), [shell, marks.ref]);
-  const inboxOpen = bar.inbox.open;
+  const inboxOpen = useInboxView(tasks).open;
 
   const panelToggle = descriptionToggle && room !== SHELL_ROOM.NARROW;
   const panelStrip = panelToggle && tasks.sidePanel.open && !tasks.sidePanel.fullScreen;
 
-  const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== PANE_FLOAT.CLOSED;
-  const barShown = mobileBarShown(room, tasks, bar);
-  const phoneHome = barShown && tasks.atHome;
+  const phone = room === SHELL_ROOM.NARROW;
+  const phoneHome = phone && tasks.atHome;
 
-  const placed = phoneHome ? { ...sidebar, collapsed: false, overlay: PANE_FLOAT.CLOSED } : sidebar;
+  const placed = phone
+    ? { ...sidebar, collapsed: !phoneHome, overlay: PANE_FLOAT.CLOSED }
+    : sidebar;
 
   const leaveShellFrame = useCallback(
     (event: React.PointerEvent<HTMLElement>) => leaveFrame(sidebar, event),
@@ -1280,7 +1267,6 @@ export function ShellPlaces(): React.JSX.Element {
       data-sidebar-overlay={placed.overlay}
       data-panel-toggle={String(panelToggle)}
       data-panel-strip={panelStrip ? "true" : undefined}
-      data-mobile-bar={String(barShown)}
     >
       <ComposerPoolProvider>
         <ShellMarks hold={marks.hold}>
@@ -1305,12 +1291,7 @@ export function ShellPlaces(): React.JSX.Element {
             room={room}
             watched={watched}
           />
-          {room === SHELL_ROOM.NARROW ? <DrawerScrim open={drawerOver} /> : null}
-          <main
-            className="desktop-main"
-            inert={drawerOver || phoneHome}
-            data-inbox-shown={String(inboxOpen)}
-          >
+          <main className="desktop-main" inert={phoneHome} data-inbox-shown={String(inboxOpen)}>
             <LeftPageHold places={places} mentionedAgents={mentionedAgents} chipCards={chipCards} />
             <KeptPages />
             {inboxOpen || inboxKept ? (
@@ -1333,12 +1314,11 @@ export function ShellPlaces(): React.JSX.Element {
                 chipCards={chipCards}
                 mentionedAgents={mentionedAgents}
               >
-                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneWorkspace} />
+                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneBack} />
               </KeptPage>
             ) : null}
           </main>
           <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
-          {barShown ? <MobileBar tasks={tasks} /> : null}
           {sidebar.overlay !== PANE_FLOAT.CLOSED && room === SHELL_ROOM.WIDE ? (
             <div className="sidebar-float-claim" />
           ) : null}
@@ -1351,9 +1331,7 @@ export function ShellPlaces(): React.JSX.Element {
               onPointerEnter={() => sidebar.onOverlay(PANE_FLOAT.PEEK)}
             />
           ) : null}
-          {room === SHELL_ROOM.NARROW ? (
-            <SidebarChord sidebar={sidebar} />
-          ) : (
+          {phone ? null : (
             <WindowTitleBar
               history={history}
               workspace={tasks.workspace}
@@ -1363,12 +1341,7 @@ export function ShellPlaces(): React.JSX.Element {
             />
           )}
           {panelToggle ? (
-            <div
-              ref={setToggleRoom}
-              className="title-bar-controls"
-              data-edge="end"
-              inert={drawerOver}
-            >
+            <div ref={setToggleRoom} className="title-bar-controls" data-edge="end">
               <SidePanelToggle
                 open={tasks.sidePanel.open}
                 fullScreenOnly={tasks.sidePanel.fullScreenOnly}
@@ -1437,11 +1410,19 @@ export function HomePlace(): React.JSX.Element | null {
 }
 
 export function BoardRouteLoading(): React.JSX.Element {
+  const { phoneBack } = useShellPlaces();
+
   return (
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
       label="Tasks"
-      toolbar={<Toolbar title="Tasks" />}
+      toolbar={
+        phoneBack === null ? (
+          <Toolbar title="Tasks" />
+        ) : (
+          <PhoneHead place="tasks" start={phoneBack} title="Tasks" end={null} />
+        )
+      }
       state={COLLECTION_STATE.LOADING}
       loadingLabel="Loading tasks"
     />
@@ -1449,16 +1430,20 @@ export function BoardRouteLoading(): React.JSX.Element {
 }
 
 export function AutomationsRouteLoading(): React.JSX.Element {
-  const { room } = useShellPlaces();
+  const { room, phoneBack } = useShellPlaces();
 
   return (
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
       label="Automations"
       toolbar={
-        <AutomationsToolbar>
-          <AutomationsActsSkeleton />
-        </AutomationsToolbar>
+        phoneBack === null ? (
+          <AutomationsToolbar>
+            <AutomationsActsSkeleton />
+          </AutomationsToolbar>
+        ) : (
+          <PhoneHead place="automations" start={phoneBack} title="Automations" end={null} />
+        )
       }
       state={COLLECTION_STATE.LOADING}
       loadingLabel={READING_AUTOMATIONS}
@@ -1478,12 +1463,12 @@ export function PersonRouteLoading(): React.JSX.Element {
 }
 
 export function AdminRouteLoading(): React.JSX.Element {
-  const { tasks, room } = useShellPlaces();
+  const { tasks, phoneBack } = useShellPlaces();
   const admin = useAdminDoor(tasks);
   const view = useAdminView();
 
   return (
-    <AdminPlaceFrameProvider value={adminFrame(room, view, admin.open, admin.back)}>
+    <AdminPlaceFrameProvider value={adminFrame(phoneBack, view, admin.open, admin.back)}>
       <AdminCollectionPage
         title={ADMIN_TITLE}
         controls={null}
@@ -1500,19 +1485,14 @@ export function SettingsFrame({
 }: {
   children: (exit: () => void) => React.ReactNode;
 }): React.JSX.Element {
-  const { tasks, history, room, onTabChange } = useShellPlaces();
+  const { history, room, onTabChange } = useShellPlaces();
 
   const exitSettings =
     history.away === undefined ? () => onTabChange(APP_PANEL_TAB.TASKS) : history.onLeave;
 
-  const settingsBar = room === SHELL_ROOM.NARROW && tasks.signedIn;
-
   return (
-    <div className="desktop-shell" data-room={room} data-mobile-bar={String(settingsBar)}>
+    <div className="desktop-shell" data-room={room}>
       {children(exitSettings)}
-      {settingsBar ? (
-        <MobileBar tasks={tasks} leave={() => onTabChange(APP_PANEL_TAB.TASKS)} />
-      ) : null}
     </div>
   );
 }

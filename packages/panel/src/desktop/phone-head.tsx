@@ -114,9 +114,9 @@ export function phoneFindGroups(): MenuAction[][] {
   ];
 }
 
-export const SEARCH_WORDS = "Search";
+const SEARCH_WORDS = "Search";
 
-export function openPhoneSearch(): void {
+function openPhoneSearch(): void {
   raiseKeyboard();
   runAppCommand(APP_COMMAND.COMMAND_PALETTE);
 }

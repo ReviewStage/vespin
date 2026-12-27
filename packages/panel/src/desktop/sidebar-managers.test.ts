@@ -486,7 +486,19 @@ test("an empty section draws only its header at rest, and its drop hint while an
   expect(sections.textContent).not.toContain(DROP_HINT);
 });
 
-test("a phone opens on Home, which lists the Chief of Staff, and its Tasks tab opens the task list", async () => {
+const PHONE_BACK = /^(?:Home|Back)$/u;
+
+function phoneBack(): HTMLElement {
+  const back = [...document.querySelectorAll<HTMLElement>("main:not([inert]) header button")].find(
+    (each) => PHONE_BACK.test(each.getAttribute("aria-label") ?? each.textContent.trim()),
+  );
+
+  if (back === undefined) throw new Error("No Back is drawn.");
+
+  return back;
+}
+
+test("a phone opens on Home with no tab bar, its Tasks tile opens the task list, and Back returns to Home", async () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 390, 844),
   );
@@ -497,27 +509,41 @@ test("a phone opens on Home, which lists the Chief of Staff, and its Tasks tab o
     "Chief of Staff",
   );
 
-  const tab = (label: string) => {
-    const found = [
-      ...document.querySelectorAll<HTMLElement>('nav[aria-label="Places"] button'),
-    ].find((each) => each.textContent?.trim() === label);
+  const tile = document.querySelector<HTMLElement>(
+    'ul[aria-label="Home"] button[aria-label^="Tasks"]',
+  );
 
-    if (found === undefined) throw new Error(`No ${label} tab.`);
-
-    return found;
-  };
-
-  expect(appWindowAt()).toBe(`/${ACME.slug}`);
-  expect(tab("Home").getAttribute("aria-current")).toBe("page");
+  if (tile === null) throw new Error("No Tasks tile.");
   expect(chiefs.closest("[inert]")).toBeNull();
+  expect(document.querySelector('nav[aria-label="Places"]')).toBeNull();
 
-  await click(tab("Tasks"));
+  await click(tile);
 
   await vi.waitFor(() =>
     expect(document.querySelector("main:not([inert]) h1")?.textContent).toBe("Tasks"),
   );
   expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(true);
+
+  await click(phoneBack());
+
+  await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+  expect(document.querySelector(".desktop-sidebar")?.hasAttribute("inert")).toBe(false);
 });
+
+test.each(["inbox", "drafts", "automations", "tasks", "search", `agent/${RELEASE.id}`])(
+  "a phone that lands on %s goes Back to Home",
+  async (place) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 390, 844),
+    );
+    await drawSidebar(LISTED, `/${ACME.slug}/${place}`);
+    await vi.waitFor(() => phoneBack());
+
+    await click(phoneBack());
+
+    await vi.waitFor(() => expect(appWindowAt()).toBe(`/${ACME.slug}`));
+  },
+);
 
 test("a phone's Home draws a tile for each place with its count, and a tile opens its place", async () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(

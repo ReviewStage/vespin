@@ -242,8 +242,7 @@ import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
-import { MobileBar } from "./mobile-bar.js";
-import { PhoneHead } from "./phone-head.js";
+import { PhoneBack, PhoneHead } from "./phone-head.js";
 import { type SearchRecent, useSearchRecent } from "./search-recent.js";
 import { ADD_SECTION, changesOffers, panelOffers } from "./side-panel.js";
 import type { AddEntry } from "./strip-tabs.js";
@@ -1771,7 +1770,7 @@ const PaletteDialog = memo(function PaletteDialog({
   filter: PaletteFilter;
   groups: readonly CommandGroup[];
   query: string;
-  page: { readonly head: ReactNode; readonly foot: ReactNode } | undefined;
+  page: { readonly head: ReactNode } | undefined;
 } & Pick<
   CommandDialogProps,
   | "open"
@@ -1807,7 +1806,7 @@ const PaletteDialog = memo(function PaletteDialog({
       onSelectedChange={setSelected}
       presentation={page === undefined ? COMMAND_PRESENTATION.DIALOG : COMMAND_PRESENTATION.PAGE}
       head={page?.head}
-      foot={page === undefined ? <PaletteFooter typed={query !== ""} runs={runs} /> : page.foot}
+      foot={page === undefined ? <PaletteFooter typed={query !== ""} runs={runs} /> : undefined}
     />
   );
 });
@@ -2502,8 +2501,14 @@ const PaletteBody = memo(function PaletteBody({
         page={
           phone
             ? {
-                head: <PhoneHead place="search" start={null} title={SEARCH_TITLE} end={null} />,
-                foot: <MobileBar tasks={tasks} leave={() => setOpen(false)} searching />,
+                head: (
+                  <PhoneHead
+                    place="search"
+                    start={<PhoneBack back={{ label: "Back", onPress: () => setOpen(false) }} />}
+                    title={SEARCH_TITLE}
+                    end={null}
+                  />
+                ),
               }
             : undefined
         }

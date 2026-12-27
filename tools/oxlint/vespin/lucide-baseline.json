@@ -6,7 +6,6 @@
   "packages/panel/src/desktop/automation-editor.tsx": 1,
   "packages/panel/src/desktop/automation-runs-panel.tsx": 1,
   "packages/panel/src/desktop/automations-page.tsx": 1,
-  "packages/panel/src/desktop/mobile-bar.tsx": 1,
   "packages/panel/src/desktop/person-page.tsx": 1,
   "packages/panel/src/desktop/sidebar-foot.tsx": 1,
   "packages/panel/src/desktop/tasks-board.tsx": 1,
