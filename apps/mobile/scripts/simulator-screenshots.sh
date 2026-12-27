@@ -2,16 +2,39 @@
 set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-USAGE="usage: $0 [--flows <name>,...] <path to Vespin.app> <output directory> <simulator name>..."
+USAGE="usage: $0 [--flows <name>,... | --tags <tag>,...] <path to Vespin.app> <output directory> <simulator name>..."
+
+flows_tagged() {
+    local tag file tagged
+    while IFS= read -r tag; do
+        [[ -n "$tag" ]] || continue
+        tagged=$(grep -lE "^tags: \\[(.*, )?$tag(,.*)?\\]\$" \
+            "$APP_DIRECTORY"/maestro/*.yaml "$APP_DIRECTORY"/maestro/notification/*.yaml) || {
+            echo "error: no flow under maestro/ is tagged \"$tag\"" >&2
+            return 1
+        }
+        while IFS= read -r file; do
+            if [[ "$file" == */notification/* ]]; then
+                echo notification
+            else
+                basename "$file" .yaml
+            fi
+        done <<<"$tagged"
+    done < <(printf '%s\n' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//') | sort -u
+}
 
 all_flows=1
 flows=()
 notification=1
-if [[ "${1:-}" == "--flows" ]]; then
+if [[ "${1:-}" == "--flows" || "${1:-}" == "--tags" ]]; then
     (($# >= 2)) || {
         echo "$USAGE" >&2
         exit 2
     }
+    names=$2
+    if [[ "$1" == "--tags" ]]; then
+        names=$(flows_tagged "$2") || exit 2
+    fi
     all_flows=0
     notification=0
     while IFS= read -r name; do
@@ -25,11 +48,12 @@ if [[ "${1:-}" == "--flows" ]]; then
             echo "error: no flow named \"$name\" under maestro/" >&2
             exit 2
         fi
-    done < <(printf '%s\n' "$2" | tr ',' '\n' | sed 's/^ *//; s/ *$//')
+    done < <(printf '%s\n' "$names" | tr ',' '\n' | sed 's/^ *//; s/ *$//')
     if ((${#flows[@]} == 0 && notification == 0)); then
-        echo "error: --flows named no flow" >&2
+        echo "error: $1 named no flow" >&2
         exit 2
     fi
+    echo "==> flows: ${names//$'\n'/,}" >&2
     shift 2
 fi
 if (($# < 3)); then
@@ -130,35 +154,13 @@ simulator_udid() {
     printf '%s' "$udid"
 }
 
-simulator_is_ipad() {
+simulator_type() {
     simctl list devices --json |
         node -e '
           const udid = process.argv[1];
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
           const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          process.stdout.write(String(/\.iPad/.test(found?.deviceTypeIdentifier ?? "")));
-        ' "$1"
-}
-
-simulator_has_island() {
-    simctl list devices --json |
-        node -e '
-          const udid = process.argv[1];
-          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(!/\.iPad|\.iPhone-SE|\.iPhone-\d+e$|Duo/.test(type)));
-        ' "$1"
-}
-
-simulator_rotates() {
-    simctl list devices --json |
-        node -e '
-          const udid = process.argv[1];
-          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(!/Duo/.test(type)));
+          process.stdout.write(found?.deviceTypeIdentifier ?? "");
         ' "$1"
 }
 
@@ -173,28 +175,6 @@ shutdown_simulator() {
         ' "$1") || return 1
     [[ "$state" == Shutdown ]] && return 0
     simctl shutdown "$1"
-}
-
-simulator_side_rail() {
-    simctl list devices --json |
-        node -e '
-          const udid = process.argv[1];
-          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(/Duo/.test(type)));
-        ' "$1"
-}
-
-simulator_migrates() {
-    simctl list devices --json |
-        node -e '
-          const udid = process.argv[1];
-          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(!/Duo/.test(type)));
-        ' "$1"
 }
 
 udid=""
@@ -213,7 +193,7 @@ boot_simulator() {
     said=$(simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
     grep -q 'Data Migration Failed' <<<"$said" || return 0
-    if [[ "$(simulator_migrates "$1")" == false ]]; then
+    if [[ "$(simulator_type "$1")" == *Duo* ]]; then
         echo "==> the data migration failed on $1, as it does on every iPhone Duo; going on" >&2
         return 0
     fi
@@ -695,10 +675,11 @@ for name in "$@"; do
     granted=0
     slug=$(printf '%s' "$name" | sed 's/@/ iOS /' | tr '[:upper:] ' '[:lower:]-')
     udid=$(simulator_udid "$name")
-    floating_tabs=$(simulator_is_ipad "$udid")
-    dynamic_island=$(simulator_has_island "$udid")
-    rotates=$(simulator_rotates "$udid")
-    side_rail=$(simulator_side_rail "$udid")
+    device_type=$(simulator_type "$udid")
+    floating_tabs=false dynamic_island=true rotates=true side_rail=false
+    [[ "$device_type" == *.iPad* ]] && floating_tabs=true
+    [[ "$device_type" =~ \.iPad|\.iPhone-SE|\.iPhone-[0-9]+e$|Duo ]] && dynamic_island=false
+    [[ "$device_type" == *Duo* ]] && rotates=false side_rail=true
     device_output="$output/$slug"
     mkdir -p "$device_output"
     echo "==> $name ($udid)"

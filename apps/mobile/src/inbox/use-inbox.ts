@@ -1,30 +1,26 @@
 import {
   AGENT_CALL_FAILURE,
   type AgentCallFailure,
+  type AgentInboxReadStateParams,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import { sizeLabel } from "@repo/features/attachment-model";
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { type InboxFields, type InboxRow, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import {
-  agentInboxGroups,
   INBOX_MEDIA,
   INBOX_SHOW,
   type InboxAnyHolder,
-  type InboxCounts,
   type InboxGroup,
   type InboxListed,
   type InboxMessageMedia,
-  type InboxPinnedRun,
   type InboxRun,
   type InboxShow,
   type InboxWhose,
   inboxAtNow,
-  inboxCounts,
   inboxGroup,
   inboxKeptSearchWordsOf,
   inboxList,
-  inboxPinnedRuns,
   inboxSearchWordsOf,
   inboxShownItems,
   isUnread,
@@ -90,6 +86,7 @@ import { cachedFile, cachedPicture, cachedPlayed } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { logRefused } from "../log-refused.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { serviceFile } from "../service-file.js";
 import { useTaskRow } from "../tasks/task-windows.js";
@@ -100,20 +97,14 @@ import {
   useChosenInbox,
   useInboxGroupsRead,
   useInboxThreadRowRead,
-  useInboxWholeGroupsIn,
+  useWholeGroupsOf,
 } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
+import { refusedWords } from "./inbox-sends.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useInboxRunFolds } from "./inbox-view-choices.js";
-import { type InboxOlderPages, useInboxOlderPages } from "./use-inbox-older-pages.js";
 import { useInboxServiceSearch } from "./use-inbox-service-search.js";
-import {
-  refusedWords,
-  SETTLE,
-  type SettledThread,
-  useSendsDrawn,
-  useSettleUndo,
-} from "./use-thread-answer.js";
+import { SETTLE, type SettledThread, useSendsDrawn, useSettleUndo } from "./use-thread-answer.js";
 
 const INBOX_MEDIA_PREFIX = "inbox";
 
@@ -132,12 +123,9 @@ const CLOSE_WENT = {
 export interface InboxListing {
   readonly listed: readonly InboxListed<InboxAnyHolder>[];
   readonly shown: readonly InboxListed<InboxAnyHolder>[];
-  readonly runs: readonly InboxPinnedRun<InboxAnyHolder>[] | undefined;
   readonly held: HeldStanding;
-  readonly counts: InboxCounts;
   readonly readerId: string | undefined;
   readonly wordsOf: (row: InboxRow) => readonly string[];
-  readonly olderPages: InboxOlderPages | undefined;
   readonly searching: boolean;
 }
 
@@ -147,42 +135,14 @@ function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
 
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
-function holdsDrawn(
-  older: AppInboxItems | undefined,
-  drawn: readonly { readonly item: { readonly id: string } }[],
-): boolean {
-  if (older === undefined) return false;
-  const ids = new Set(drawn.map(({ item }) => item.id));
-
-  const lists = [
-    ...Object.values(older[INBOX_SCOPE_KIND.TASK]),
-    ...Object.values(older.agents ?? {}),
-  ];
-
-  return lists.some((items) => items.some(({ id }) => ids.has(id)));
-}
-
 export function useInboxListing(view: {
   readonly show: InboxShow;
   readonly search: string;
-  readonly chosen?: string | undefined;
   readonly pinnedFirst?: boolean | undefined;
   readonly whose?: InboxWhose | undefined;
-  readonly agent?: string | undefined;
-  readonly readsOlder?: boolean | undefined;
   readonly searchPlace?: InboxSearchPlace | undefined;
 }): InboxListing {
-  const reach = useMemo(
-    (): InboxReach =>
-      view.agent !== undefined
-        ? { kind: INBOX_REACH.AGENT, agentId: view.agent }
-        : view.show === INBOX_SHOW.ALL
-          ? INBOX_WHOLE
-          : view.chosen === undefined
-            ? INBOX_ATTENTION
-            : { kind: INBOX_REACH.ATTENTION, thread: view.chosen },
-    [view.agent, view.show, view.chosen],
-  );
+  const reach = view.show === INBOX_SHOW.ALL ? INBOX_WHOLE : INBOX_ATTENTION;
 
   const service = useInboxServiceSearch(
     view.searchPlace ?? INBOX_SEARCH_PLACE.INBOX,
@@ -192,30 +152,12 @@ export function useInboxListing(view: {
 
   const place = service.asks ? view.searchPlace : undefined;
 
-  const { groups: reached, listed: reachedListed, whole, read } = useChosenInbox(reach, place);
-
-  const { agent } = view;
-
-  const groups = useMemo(
-    () => (agent === undefined ? reached : agentInboxGroups(reached, agent)),
-    [reached, agent],
-  );
-
-  const listedGroups = useMemo(
-    () =>
-      reachedListed === reached
-        ? groups
-        : agent === undefined
-          ? reachedListed
-          : agentInboxGroups(reachedListed, agent),
-    [reachedListed, reached, groups, agent],
-  );
+  const { listed: groups, whole, read } = useChosenInbox(reach, place);
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const listsOlder = view.show === INBOX_SHOW.ALL && view.readsOlder === true;
 
   const held = useInboxStanding(read);
-  const { show, search, chosen, pinnedFirst = false, whose = MINE } = view;
+  const { show, search, pinnedFirst = false, whose = MINE } = view;
   const tokens = useMemo(() => searchTokens(search), [search]);
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
   const stored = told?.stored === true;
@@ -244,60 +186,32 @@ export function useInboxListing(view: {
   const folded = pinnedFirst ? folds.folded : NO_FOLDS;
   const [keep] = useState(answerKeeper<InboxListing>);
 
-  const { standing, list } = useMemo(() => {
-    const now = Date.now();
-    const standing = inboxAtNow(groups, now);
-    const listedStanding = listedGroups === groups ? standing : inboxAtNow(listedGroups, now);
+  const list = useMemo(
+    () =>
+      inboxList(inboxAtNow(groups, Date.now()), {
+        show,
+        chosen: undefined,
+        readerId,
+        whose,
+        search: { tokens, wordsOf },
+        pinnedFirst,
+        folded,
+      }),
+    [groups, wordsOf, readerId, show, search, pinnedFirst, whose, folded],
+  );
 
-    const list = inboxList(listedStanding, {
-      show,
-      chosen,
-      readerId,
-      whose,
-      search: { tokens, wordsOf },
-      pinnedFirst,
-      folded,
-    });
-
-    return { standing, list };
-  }, [groups, listedGroups, wordsOf, readerId, show, search, chosen, pinnedFirst, whose, folded]);
-
-  const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
-
-  const keptOlder = useMemo(() => {
-    const runs = inboxPinnedRuns(list);
-    const displayed = runs === undefined ? list.items : runs.flatMap((run) => run.items);
-
-    return holdsDrawn(olderHeld, displayed);
-  }, [olderHeld, list]);
-
-  const olderPaging = useInboxOlderPages(readerId, listsOlder && read, keptOlder);
-  const olderPages = listsOlder ? olderPaging : undefined;
-
-  const listing = useMemo(
+  return useMemo(
     () =>
       keep({
         listed: list.items,
-        shown: inboxShownItems(list, chosen),
-        runs: inboxPinnedRuns(list),
+        shown: inboxShownItems(list, undefined),
         held,
-        counts: inboxCounts(standing, readerId, whose),
         readerId,
         wordsOf,
-        olderPages,
         searching: service.searching,
       }),
-    [keep, list, standing, chosen, held, readerId, whose, wordsOf, olderPages, service.searching],
+    [keep, list, held, readerId, wordsOf, service.searching],
   );
-
-  const olderDrawn = olderPages?.onDrawn;
-  const drawsOlder = listing.listed.length > 0 || tokens.length > 0;
-
-  useEffect(() => {
-    olderDrawn?.(drawsOlder);
-  }, [olderDrawn, drawsOlder]);
-
-  return listing;
 }
 
 export interface InboxThreadHeld {
@@ -378,7 +292,7 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const keyedHolds = useMemo(() => listsThread(keyed.listed, id), [keyed.listed, id]);
   const ownHolds = useMemo(() => listsThread(own.listed, id), [own.listed, id]);
   const read = !ownHolds && keyedHolds ? keyed : own;
-  const wholeRead = useInboxWholeGroupsIn(undefined, reach);
+  const wholeRead = useWholeGroupsOf(undefined, reach);
   const messages = useThreadMessages(id);
   const stored = told?.stored === true;
   const olderWhole = id === undefined ? undefined : inboxOlderItem(older, id);
@@ -477,8 +391,8 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     else if (lookedFor && home === HOME_READ.FAILED) again();
     else if (lookedFor && homed.read === INBOX_FEED.FAILED) homed.again();
     else {
-      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(refused("Reading the inbox again"));
-      acts[ACT_KIND.TASKS_REFRESH]().catch(refused("Reading the task list again"));
+      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox again"));
+      acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again"));
     }
   };
 
@@ -580,8 +494,8 @@ function useThreadWait(id: string | undefined, awaited: boolean): ThreadWait {
 
   useEffect(() => {
     if (current === undefined) return;
-    acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(refused("Reading the inbox for the thread"));
-    acts[ACT_KIND.TASKS_REFRESH]().catch(refused("Reading the task list for the thread"));
+    acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox for the thread"));
+    acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list for the thread"));
     const timer = setTimeout(() => setOverdueRound(current), THREAD_WAIT_MS);
 
     return () => clearTimeout(timer);
@@ -642,14 +556,10 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
     again: () => {
       if (taskId === undefined) return;
       acts[ACT_KIND.AGENTS_INBOX_RETRY]({ kind: INBOX_SCOPE_KIND.TASK, id: taskId }).catch(
-        refused("Reading the thread's task inbox again"),
+        logRefused("Reading the thread's task inbox again"),
       );
     },
   };
-}
-
-function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} failed.`, error);
 }
 
 const NOD_WENT = { TAKEN: "taken", SETTLED: "settled", CHANGED: "changed" } as const;
@@ -667,10 +577,13 @@ function unanswered(went: NodWent | undefined): went is NodUnanswered {
 const UNREAD_HOLDS = unreadHolds();
 
 export function useInboxActs(): {
-  readonly mark: (item: InboxRow, unread: boolean) => void;
+  readonly mark: (
+    item: InboxRow,
+    unread: boolean,
+    from?: AgentInboxReadStateParams["unreadFrom"],
+  ) => void;
   readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   readonly resolve: (item: InboxFields) => void;
-  readonly markMany: (items: readonly InboxRow[], unread: boolean) => void;
   readonly readEach: (items: readonly InboxRow[]) => void;
   readonly remindMany: (itemIds: readonly string[], until: number | null) => void;
   readonly resolveMany: (items: readonly InboxFields[]) => void;
@@ -745,49 +658,17 @@ export function useInboxActs(): {
       );
     };
 
-    const markState = (items: readonly InboxRow[], unread: boolean) => {
-      if (items.length === 0) return;
-      const itemIds = items.map((item) => item.id);
-
-      if (unread) for (const itemId of itemIds) UNREAD_HOLDS.holdUnread(itemId);
-      let pending = itemIds;
-      let marked = 0;
-      write(
-        () =>
-          Promise.all(
-            pending.map((itemId) =>
-              Promise.resolve(acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread })).then(
-                (answer) => !("failure" in answer),
-                () => false,
-              ),
-            ),
-          ).then((landed) => {
-            marked += landed.filter(Boolean).length;
-            pending = pending.filter((_, at) => landed[at] !== true);
-
-            return pending.length;
-          }),
-        {
-          refused: (left) => (left === 0 ? undefined : markedNote(unread, marked, left)),
-          retry: true,
-          subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
-          went: BUZZ.SUCCESS,
-        },
-      );
-    };
-
-    const markMany = (items: readonly InboxRow[], unread: boolean) => {
-      if (!unread) nodRead(items);
-      markState(items, unread);
-    };
-
     return {
-      mark: (item, unread) => {
+      mark: (item, unread, from) => {
         const itemId = item.id;
 
         if (!unread) nodRead([item]);
         const letGo = unread ? UNREAD_HOLDS.holdUnread(itemId) : undefined;
-        void write(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread }), {
+
+        const asked =
+          unread && from !== undefined ? { itemId, unread, unreadFrom: from } : { itemId, unread };
+
+        void write(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE](asked), {
           refused: (answer) => ("failure" in answer ? markedNote(unread, 0, 1) : undefined),
           retry: true,
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
@@ -854,10 +735,37 @@ export function useInboxActs(): {
           if (!went) withdraw();
         });
       },
-      markMany,
       readEach: (items) => {
         nodRead(items);
-        markState(items.filter(isUnread), false);
+        const itemIds = items.filter(isUnread).map((item) => item.id);
+
+        if (itemIds.length === 0) return;
+        let pending = itemIds;
+        let marked = 0;
+        write(
+          () =>
+            Promise.all(
+              pending.map((itemId) =>
+                Promise.resolve(
+                  acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread: false }),
+                ).then(
+                  (answer) => !("failure" in answer),
+                  () => false,
+                ),
+              ),
+            ).then((landed) => {
+              marked += landed.filter(Boolean).length;
+              pending = pending.filter((_, at) => landed[at] !== true);
+
+              return pending.length;
+            }),
+          {
+            refused: (left) => (left === 0 ? undefined : markedNote(false, marked, left)),
+            retry: true,
+            subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
+            went: BUZZ.SUCCESS,
+          },
+        );
       },
       remindMany: (itemIds, until) => {
         if (itemIds.length === 0) return;
@@ -939,9 +847,9 @@ export function useInboxActs(): {
         );
       },
       refresh: () =>
-        acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(refused("Reading the inbox again")),
+        acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(logRefused("Reading the inbox again")),
       refreshTasks: () =>
-        acts[ACT_KIND.TASKS_REFRESH]().catch(refused("Reading the task list again")),
+        acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again")),
     };
   }, [acts, write, settled, readerId]);
 }
@@ -963,7 +871,7 @@ export function useReadOnOpen(listed: { readonly item: InboxFields } | undefined
   useEffect(() => {
     if (id === undefined || !onScreen || !UNREAD_HOLDS.reads(id, unread)) return;
     acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId: id, unread: false }).catch(
-      refused("The mark"),
+      logRefused("The mark"),
     );
   }, [id, onScreen, unread]);
 }
@@ -1063,7 +971,7 @@ export function useThreadsMedia(
         ids.add(each.attachmentId);
 
         const failed = (cause: unknown) => {
-          refused("Reading a thread's file")(cause);
+          logRefused("Reading a thread's file")(cause);
           setRead((held) =>
             withItemRead(held, itemId, (was) => ({
               ...was,

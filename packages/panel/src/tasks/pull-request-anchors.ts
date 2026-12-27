@@ -1,5 +1,6 @@
 import type { ConversationEntry, ReviewThread } from "@repo/features/agent-wire";
 import { samePullRequest } from "@repo/features/link-grammar";
+import { parsedUrl } from "@repo/features/parsed-url";
 
 export const ANCHOR_KIND = {
   THREAD: "thread",
@@ -15,11 +16,7 @@ const LINE_COMMENT = /^#(?:discussion_)?r(\d{1,20})$/u;
 const ENTRY_FRAGMENT = /^#(?:issuecomment|pullrequestreview)-\d{1,20}$/u;
 
 function fragmentOf(href: string): string {
-  try {
-    return new URL(href).hash;
-  } catch {
-    return "";
-  }
+  return parsedUrl(href)?.hash ?? "";
 }
 
 export function anchorIn(

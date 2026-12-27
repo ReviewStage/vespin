@@ -1,26 +1,12 @@
-import { HStack, Image, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
-import {
-  accessibilityHidden,
-  accessibilityLabel,
-  accessibilityValue,
-  buttonStyle,
-  foregroundStyle,
-} from "@expo/ui/swift-ui/modifiers";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { stepsTallyWords, unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
+import { stepsTallyWords, unpickedAskWords } from "@repo/features/inbox-ask-words";
 import {
   allStepsTicked,
   fieldValueOf,
   type InboxDraft,
   picksNone,
 } from "@repo/features/inbox-draft";
-import {
-  decideButtons,
-  type InboxDecideAsk,
-  type InboxDoAsk,
-  type InboxKnownAsk,
-} from "@repo/features/inbox-list-model";
-import { stepParts } from "@repo/features/inbox-step-parts";
+import type { InboxDoAsk, InboxKnownAsk } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
   INBOX_BOUNDS,
@@ -31,6 +17,8 @@ import {
   type InboxOptionMedia,
   type InboxOptionPage,
   knownOptionMedia,
+  LINKED_MEDIA,
+  linkedMediaOf,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
@@ -39,28 +27,33 @@ import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
 import { storedTitle } from "@repo/features/plain-words";
 import { Predicate } from "effect";
 import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import {
-  ANSWER_FIELD,
-  type AnswerField,
-  type AnswerFieldKind,
-  AnswerFields,
-  type AskAct,
-  AskActs,
-  type AskStep,
-  StepList,
-} from "./ask-card.js";
+import { ANSWER_FIELD, type AnswerField, type AnswerFieldKind } from "./ask-card.js";
+import { AnsweredFields, StepList } from "./ask-rows.js";
 import { CHOICE_LIST_LOOK, type Choice, ChoiceList, type ChoiceListLook } from "./choice-list.js";
 import { CHOICE_MEDIA, type ChoiceMedia } from "./choice-media.js";
-import { font } from "./font.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { GLYPH } from "./glyph.js";
+import { NativeGlyph } from "./native-glyph.js";
+import { NativeText as Text } from "./native-text.js";
 import type { PictureRef } from "./picture-source.js";
+import { Press } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
-import { Text } from "./text.js";
 import type { ThreadMessage } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { ROLE_SIZE } from "./tokens/type.js";
+
+const styles = StyleSheet.create({
+  folded: { gap: SPACE.S2 },
+  fold: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: GLYPH_GAP.COMPACT,
+  },
+  foldWords: { flexShrink: 1, fontSize: ROLE_SIZE.TIME },
+});
 
 const FIELD_KIND = {
   [INBOX_FIELD.TEXT]: ANSWER_FIELD.TEXT,
@@ -115,12 +108,27 @@ function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedi
         title: piece.title,
         onOpen: () => doors.openPage(piece),
       };
-    case INBOX_OPTION_MEDIA.LINK:
+    case INBOX_OPTION_MEDIA.LINK: {
+      const linked = linkedMediaOf(piece.url);
+
+      if (linked === undefined) {
+        return {
+          kind: CHOICE_MEDIA.LINK,
+          title: piece.label ?? piece.url,
+          onOpen: () => doors.openLink(piece.url),
+        };
+      }
+
+      const recording = linked === LINKED_MEDIA.RECORDING;
+
       return {
-        kind: CHOICE_MEDIA.LINK,
-        title: piece.label ?? piece.url,
-        onOpen: () => doors.openLink(piece.url),
+        kind: recording ? CHOICE_MEDIA.VIDEO : CHOICE_MEDIA.PICTURE,
+        title: piece.label ?? (recording ? RECORDING_WORD : PICTURE_WORD),
+        caption: piece.label,
+        source: piece.url,
+        onOpen: recording ? () => doors.openLink(piece.url) : undefined,
       };
+    }
   }
 }
 
@@ -128,12 +136,6 @@ export function cardChoice(option: InboxOption, doors: OptionMediaDoors): Choice
   const media = knownOptionMedia(option).map((piece) => cardMedia(piece, doors));
 
   return { label: option.label, detail: option.detail, media };
-}
-
-export function stepOf(step: string, at: number): AskStep {
-  const { say, fences } = stepParts(step);
-
-  return { words: say === "" ? unnamedStep(at) : say, code: fences.map((fence) => fence.code) };
 }
 
 export function cardFields(
@@ -155,28 +157,8 @@ export function cardFields(
   });
 }
 
-function doSteps(ask: InboxDoAsk, title: string): readonly AskStep[] {
-  return ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf);
-}
-
-export function decideActs(
-  ask: Pick<InboxDecideAsk, "options"> & Parameters<typeof recommendedLabels>[0],
-  picks: readonly string[],
-  pick?: ((labels: readonly string[]) => void) | undefined,
-): readonly AskAct[] {
-  const recommended = recommendedLabels(ask);
-
-  return ask.options.map((option, at) => {
-    const picked = picks.includes(option.label);
-
-    return {
-      label: option.label,
-      symbol: at === 0 ? GLYPH.CHECK : GLYPH.UNDO,
-      pressed: picked,
-      recommended: recommended.includes(option.label),
-      onPress: pick === undefined ? undefined : () => pick(picked ? [] : [option.label]),
-    };
-  });
+export function doSteps(ask: InboxDoAsk, title: string): readonly string[] {
+  return ask.steps.length === 0 ? [title] : ask.steps;
 }
 
 const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
@@ -193,31 +175,23 @@ function FoldedAskCard({
   const glyph = useScaledSize(MARK_SIZE.SMALL_GLYPH);
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
-      <SwiftUIButton
+    <View style={styles.folded}>
+      <Press
         onPress={() => setOpen((was) => !was)}
-        modifiers={[
-          buttonStyle("plain"),
-          accessibilityLabel(label),
-          accessibilityValue(open ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED),
-        ]}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityValue={{ text: open ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED }}
+        style={styles.fold}
       >
-        <HStack alignment="center" spacing={GLYPH_GAP.COMPACT}>
-          <Image
-            {...glyphImage(open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
-            size={glyph}
-            color={colors.TEXT_MUTED}
-            modifiers={[accessibilityHidden()]}
-          />
-          <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-          >
-            {label}
-          </Text>
-        </HStack>
-      </SwiftUIButton>
+        <NativeGlyph
+          glyph={open ? GLYPH.UNFOLDED : GLYPH.FOLDED}
+          size={glyph}
+          color={colors.TEXT_MUTED}
+        />
+        <Text style={[styles.foldWords, { color: colors.TEXT_MUTED }]}>{label}</Text>
+      </Press>
       {open ? children : null}
-    </VStack>
+    </View>
   );
 }
 
@@ -239,7 +213,7 @@ function SettledAskBody({
   const linked = { repository: links.repository, onOpenLink: links.openLink };
 
   if (ask.type === INBOX_ASK.DECIDE) {
-    const rows = (
+    return (
       <ChoiceList
         choices={ask.options.map((option) =>
           doors === undefined
@@ -255,12 +229,6 @@ function SettledAskBody({
         }
         {...linked}
       />
-    );
-
-    return look === CHOICE_LIST_LOOK.ROWS && decideButtons(ask) ? (
-      <AskActs rows={rows} acts={decideActs(ask, draft.choices)} />
-    ) : (
-      rows
     );
   }
 
@@ -278,7 +246,7 @@ function SettledAskBody({
 
   if (ask.type === INBOX_ASK.SETUP || ask.fields === undefined) return null;
 
-  return <AnswerFields fields={cardFields(ask.fields, draft)} />;
+  return <AnsweredFields fields={cardFields(ask.fields, draft)} />;
 }
 
 export function SettledAskCard({

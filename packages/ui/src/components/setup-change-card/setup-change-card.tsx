@@ -1,12 +1,16 @@
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/icons.js";
-import { ReplayMask } from "../../session-replay-marks.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { AVATAR_SIZE } from "../avatar/avatar.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 import { CHIP_LOOK, CHIP_SIZE, ChipName, StaticChip } from "../chip/chip.js";
 import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
 import { OneLine } from "../one-line/one-line.js";
-import { RepositoryCard, RepositoryPicture } from "../repository/repository.js";
+import {
+  RepositoryCard,
+  RepositoryPicture,
+  type RepositoryPictures,
+} from "../repository/repository.js";
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -39,7 +43,9 @@ export function SetupChangeChip({
   return (
     <StaticChip look={CHIP_LOOK.PILL} size={CHIP_SIZE.COMPACT}>
       {glyph}
-      <ChipName>{children}</ChipName>
+      <ChipName>
+        <ReplayPrivate>{children}</ReplayPrivate>
+      </ChipName>
     </StaticChip>
   );
 }
@@ -49,7 +55,7 @@ export function SetupRepositoryChip({
   pictures,
 }: {
   repository: string;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
   return (
     <Tooltip
@@ -59,7 +65,7 @@ export function SetupRepositoryChip({
       <StaticChip look={CHIP_LOOK.PILL} size={CHIP_SIZE.COMPACT}>
         <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.GLYPH} />
         <ChipName>
-          <ReplayMask>{repository}</ReplayMask>
+          <ReplayPrivate>{repository}</ReplayPrivate>
         </ChipName>
       </StaticChip>
     </Tooltip>

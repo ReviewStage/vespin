@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
   CONNECTION_PREVIEW_PROVIDER,
@@ -18,6 +18,7 @@ import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
   integrationConnectOf,
+  openIntegrationOwner,
 } from "../testing/integration-connect.js";
 import {
   type ConnectionToolRead,
@@ -38,9 +39,9 @@ function answering(
   provider: ConnectionPreviewProvider,
   ...connections: readonly WireValue[]
 ): ConnectionToolRead<never> {
-  return (userId, asked, _tool, _input, accept) =>
+  return (reader, asked, _tool, _input, accept) =>
     Effect.sync(() => {
-      if (userId !== owner || asked !== provider) return undefined;
+      if (reader.userId !== owner || asked !== provider) return undefined;
 
       for (const result of connections) {
         const read = accept(result);
@@ -97,7 +98,7 @@ const PAGE = textResult({
 it.effect("a Linear issue previews its key, status, assignee, and first words", () =>
   Effect.gen(function* () {
     const read = yield* readConnectionPreview(
-      "user-ada",
+      { organizationId: "workspace-one", userId: "user-ada" },
       ISSUE_URL,
       ISSUE_ROUTE,
       answering("user-ada", CONNECTION_PREVIEW_PROVIDER.LINEAR, ISSUE),
@@ -110,7 +111,7 @@ it.effect("a Linear issue previews its key, status, assignee, and first words", 
 it.effect("an issue with the same key in another workspace is passed over", () =>
   Effect.gen(function* () {
     const alone = yield* readConnectionPreview(
-      "user-ada",
+      { organizationId: "workspace-one", userId: "user-ada" },
       ISSUE_URL,
       ISSUE_ROUTE,
       answering("user-ada", CONNECTION_PREVIEW_PROVIDER.LINEAR, OTHER_WORKSPACE_ISSUE),
@@ -119,7 +120,7 @@ it.effect("an issue with the same key in another workspace is passed over", () =
     expect(alone).toEqual({ refused: LINK_PREVIEW_REFUSAL.UNREAD });
 
     const after = yield* readConnectionPreview(
-      "user-ada",
+      { organizationId: "workspace-one", userId: "user-ada" },
       ISSUE_URL,
       ISSUE_ROUTE,
       answering("user-ada", CONNECTION_PREVIEW_PROVIDER.LINEAR, OTHER_WORKSPACE_ISSUE, ISSUE),
@@ -132,7 +133,7 @@ it.effect("an issue with the same key in another workspace is passed over", () =
 it.effect("an answer that is not the issue does not stop a later connection", () =>
   Effect.gen(function* () {
     const read = yield* readConnectionPreview(
-      "user-ada",
+      { organizationId: "workspace-one", userId: "user-ada" },
       ISSUE_URL,
       ISSUE_ROUTE,
       answering(
@@ -155,7 +156,7 @@ it.effect("a Notion page previews its title, place, and the start of its content
     } as const;
 
     const read = yield* readConnectionPreview(
-      "user-ada",
+      { organizationId: "workspace-one", userId: "user-ada" },
       PAGE_URL,
       route,
       answering("user-ada", CONNECTION_PREVIEW_PROVIDER.NOTION, PAGE),
@@ -177,7 +178,7 @@ it.effect("a Notion page previews its title, place, and the start of its content
 it.effect("a member with no connection that answers gets no preview", () =>
   Effect.gen(function* () {
     const read = yield* readConnectionPreview(
-      "user-grace",
+      { organizationId: "workspace-one", userId: "user-grace" },
       ISSUE_URL,
       ISSUE_ROUTE,
       answering("user-ada", CONNECTION_PREVIEW_PROVIDER.LINEAR, ISSUE),
@@ -196,14 +197,16 @@ it.layer(
 )("a member's own connections", (it) => {
   it.effect("one member's Linear connection reads nothing for another member", () =>
     Effect.gen(function* () {
-      const ada = yield* openGithubUser();
-      const grace = yield* openGithubUser();
-      const account = firstIntegrationAccount(ada, INTEGRATION_PROVIDER.LINEAR);
+      const ada = yield* openIntegrationOwner(yield* openGithubUser());
+      const grace = yield* openIntegrationOwner(yield* openGithubUser());
+      const adaElsewhere = { ...ada, organizationId: yield* openWorkspace(ada.userId) };
+      const account = firstIntegrationAccount(ada.userId, INTEGRATION_PROVIDER.LINEAR);
       yield* beginIntegrationSignIn(ada, account, "state-ada");
       yield* completeIntegrationSignIn(ada, INTEGRATION_PROVIDER.LINEAR, "state-ada");
 
       expect(Result.isSuccess(yield* memberIntegrationGrant(account, ada))).toBe(true);
       expect(Result.isFailure(yield* memberIntegrationGrant(account, grace))).toBe(true);
+      expect(Result.isFailure(yield* memberIntegrationGrant(account, adaElsewhere))).toBe(true);
 
       const read = yield* readThroughOwnConnections(
         grace,

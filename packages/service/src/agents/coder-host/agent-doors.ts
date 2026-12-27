@@ -1,16 +1,23 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
-  hasRepository,
-  readAgentHeaderOfConversation,
   readAgentOfConversation,
+  readVisibleAgent,
 } from "@repo/database/models/agent-store";
+import { readCommentThreadHolder } from "@repo/database/models/comment-threads";
+import { readPictureChatThread } from "@repo/database/models/manager-chat-messages";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import type { StoreWriter } from "@repo/database/models/writer";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import type { InboxAttachmentRef } from "@repo/features/inbox-attachment-link";
+import { commentPlace, linkOf } from "@repo/features/link-grammar";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
-import { Effect, Option, Result } from "effect";
+import { ACTION_RESULT_STATUS } from "@repo/wire";
+import { Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import type { UnparsedWireValue, WireRecord } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
@@ -36,8 +43,16 @@ import {
   runLookAtPicture,
   runLookAtThreadPicture,
 } from "../../tasks/picture-look.js";
+import {
+  type AgentViewer,
+  agentViewer,
+  holderRefusal,
+  SIDE_USE,
+  taskWriteRefusal,
+} from "../answer-reach.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { taskIdOfInput } from "../task-ref.js";
+import { workspaceStepOf } from "../written-mentions.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import {
   DESCRIPTION_EDIT_REFUSAL,
@@ -47,6 +62,7 @@ import {
   recordDescriptionEdit,
 } from "./description-edit.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
+import { writeManagerSaid } from "./manager-chat-row.js";
 import {
   openPullRequest,
   PULL_REQUEST_UNAVAILABLE,
@@ -82,13 +98,6 @@ function agentOfConversation(admitted: AdmittedConversation) {
   );
 }
 
-function agentHeaderOfConversation(admitted: AdmittedConversation) {
-  return Effect.map(
-    readAgentHeaderOfConversation(admitted.target.userId, admitted.target.conversationId),
-    foundOrRefused,
-  );
-}
-
 function agentTaskOf(
   admitted: AdmittedConversation,
   agent: Pick<Agent, "organizationId">,
@@ -106,7 +115,7 @@ function agentTaskOf(
     if (Result.isFailure(named)) return named;
 
     const task = Option.filter(
-      yield* readTaskHeader(admitted.caller, named.success),
+      yield* readTaskHeader(yield* memberDb(admitted.caller), named.success),
       (header) => header.workspaceId === agent.organizationId,
     );
 
@@ -135,6 +144,14 @@ export function runAgentEditDescription(
     });
 
     if (Result.isFailure(task)) return descriptionEditRejected(task.failure);
+
+    const shut = yield* taskWriteRefusal(
+      agentViewer(found.success),
+      task.success,
+      DESCRIPTION_EDIT_REFUSAL.NO_TASK,
+    );
+
+    if (shut !== undefined) return descriptionEditRejected(shut);
     const agentId = found.success.id;
     const binding = { userId: admitted.caller, taskId: task.success };
 
@@ -148,15 +165,24 @@ export function runAgentEditDescription(
 }
 
 function lookInThread(
-  agent: Pick<Agent, "userId" | "organizationId">,
+  agent: Agent,
   named: InboxAttachmentRef,
 ): InboxStoreEffect<PictureLookResult> {
   return Effect.gen(function* () {
-    const home = yield* readInboxItemHome(agent.userId, named.itemId);
+    const home = yield* readInboxItemHome(yield* memberDb(agent.userId), named.itemId);
 
     if (Option.isNone(home) || home.value.workspaceId !== agent.organizationId) {
       return pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE);
     }
+
+    const hidden = yield* holderRefusal(
+      agentViewer(agent),
+      { taskId: null, agentId: home.value.agentId },
+      SIDE_USE.READ,
+      PICTURE_LOOK_REFUSAL.ELSEWHERE,
+    );
+
+    if (hidden !== undefined) return pictureNotLooked(hidden);
 
     return yield* runLookAtThreadPicture(agent.userId, named);
   });
@@ -206,6 +232,15 @@ export function runAgentLookAtPicture(
 
     if (Result.isFailure(task)) return pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE);
 
+    const hidden = yield* holderRefusal(
+      agentViewer(found.success),
+      { taskId: task.success, agentId: null },
+      SIDE_USE.READ,
+      PICTURE_LOOK_REFUSAL.ELSEWHERE,
+    );
+
+    if (hidden !== undefined) return pictureNotLooked(hidden);
+
     const writePdf = taskId === found.success.taskId ? pdfWriteThrough(sandbox) : pdfElsewhere;
 
     return yield* runLookAtPicture({ userId: admitted.caller, taskId }, input, writePdf);
@@ -228,8 +263,6 @@ export function runAgentOpenPullRequest(
 
     if (Result.isFailure(found)) return pullRequestRejected(found.failure);
 
-    if (!hasRepository(found.success)) return pullRequestRejected(CODER_REFUSAL.NO_REPOSITORY);
-
     return yield* openPullRequest(admitted.target, found.success, input);
   }).pipe(
     Effect.tapError(logStoreFailure),
@@ -247,14 +280,22 @@ export function runAgentPostPullRequestEvidence(
 
     if (Result.isFailure(found)) return evidenceRejected(found.failure);
 
-    if (!hasRepository(found.success)) return evidenceRejected(CODER_REFUSAL.NO_REPOSITORY);
-
     return yield* postPullRequestEvidence(admitted.target, found.success, input, sandbox);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE))),
   );
 }
+
+const ACCEPTED_MEDIA_COMMENT_REPLY = Schema.Struct({
+  status: Schema.Literal(ACTION_RESULT_STATUS.ACCEPTED),
+  mediaId: Schema.NonEmptyString,
+  thread: Schema.NonEmptyString,
+});
+
+const COMMENT_REPLY_INPUT = Schema.Struct({
+  words: Schema.NonEmptyString,
+});
 
 export function runAgentComment(
   admitted: AdmittedConversation,
@@ -276,9 +317,68 @@ export function runAgentComment(
     } as const;
 
     const workspaceId = found.success.organizationId;
+    const viewer: AgentViewer = agentViewer(found.success);
 
-    if (named.success === undefined)
-      return yield* runCommentTool(name, { workspaceId, writer }, input);
+    if (named.success === undefined) {
+      const answered = yield* runCommentTool(name, { workspaceId, writer, viewer }, input);
+
+      const mediaReply =
+        name === AGENT_TOOL.REPLY_TO_COMMENT
+          ? Option.getOrUndefined(
+              Schema.decodeUnknownOption(ACCEPTED_MEDIA_COMMENT_REPLY)(answered),
+            )
+          : undefined;
+
+      const replyInput =
+        mediaReply === undefined
+          ? undefined
+          : Option.getOrUndefined(Schema.decodeUnknownOption(COMMENT_REPLY_INPUT)(input));
+
+      const replyWords = replyInput?.words.trim() ?? "";
+
+      if (mediaReply !== undefined && replyWords !== "") {
+        const { mediaId, thread: threadId } = mediaReply;
+
+        yield* Effect.gen(function* () {
+          const holder = yield* readCommentThreadHolder(yield* memberDb(admitted.caller), threadId);
+
+          if (
+            Option.isNone(holder) ||
+            holder.value.agentId === null ||
+            holder.value.taskId !== null
+          ) {
+            return;
+          }
+
+          const manager =
+            found.success.id === holder.value.agentId
+              ? found.success
+              : Option.getOrUndefined(
+                  yield* readVisibleAgent(admitted.caller, holder.value.agentId),
+                );
+
+          if (manager === undefined || manager.kind !== AGENT_KIND.MANAGER) return;
+          const place = commentPlace({ agentId: manager.id }, threadId, { mediaId });
+
+          if (place === undefined) return;
+          const step = yield* workspaceStepOf(admitted.caller, workspaceId);
+          const href = linkOf(place, step);
+
+          const inReplyTo = Option.getOrUndefined(
+            yield* readPictureChatThread(yield* memberDb(admitted.caller), manager.id, mediaId),
+          );
+
+          yield* writeManagerSaid(manager, {
+            clientKey: `comment-reply:${randomUUID()}`,
+            text: `[a picture](${href})\n\n${replyWords}`,
+            attachments: [],
+            inReplyTo,
+          });
+        }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
+      }
+
+      return answered;
+    }
 
     const task = yield* agentTaskOf(admitted, found.success, named.success, {
       opening: "Not run",
@@ -286,6 +386,15 @@ export function runAgentComment(
     });
 
     if (Result.isFailure(task)) return commentToolRejected(task.failure);
+
+    const shut = yield* holderRefusal(
+      viewer,
+      { taskId: task.success, agentId: null },
+      name === AGENT_TOOL.READ_COMMENTS ? SIDE_USE.READ : SIDE_USE.WRITE,
+      COMMENT_TOOL_REFUSAL.NO_TASK,
+    );
+
+    if (shut !== undefined) return commentToolRejected(shut);
 
     return yield* runCommentTool(name, { taskId: task.success, workspaceId, writer }, input);
   }).pipe(
@@ -300,12 +409,13 @@ export function runAgentShowPage(
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return Effect.gen(function* () {
-    const found = yield* agentHeaderOfConversation(admitted);
+    const found = yield* agentOfConversation(admitted);
 
     if (Result.isFailure(found)) return showPageRejected(found.failure);
     const { id: agentId, taskId } = found.success;
     const home = taskId === null ? agentPageOwner(agentId) : taskPageOwner(taskId);
-    const binding = { userId: admitted.target.userId, home, sandbox };
+    const viewer = agentViewer(found.success);
+    const binding = { userId: admitted.target.userId, home, viewer, sandbox };
 
     return yield* runShowPage(binding, input, {
       kind: PAGE_SHOWER.AGENT,

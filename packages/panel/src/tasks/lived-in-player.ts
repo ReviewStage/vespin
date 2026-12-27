@@ -1,3 +1,6 @@
+import { refOf } from "@repo/demo/people";
+import { LIVED_IN_MEDIA } from "@repo/demo/pictures";
+import type { InboxSpec, StorySpec } from "@repo/demo/stories";
 import { AGENT_STATUS, type ListedAgent, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
@@ -14,8 +17,6 @@ import { TASK_STATUS, type Task, type TaskSummary } from "@repo/features/task-wi
 import type { AppTranscript } from "@repo/host/app-state";
 import { TURN_STATUS } from "@repo/wire";
 import { fixtureMoved } from "./fixture-moves.js";
-import { refOf } from "./lived-in-people.js";
-import { LIVED_IN_MEDIA } from "./lived-in-pictures.js";
 import {
   BEAT_STEP,
   BEAT_TRIGGER,
@@ -28,7 +29,6 @@ import {
   type ScriptedPicture,
   STORY_CLOCK,
 } from "./lived-in-script.js";
-import type { InboxSpec, StorySpec } from "./lived-in-stories.js";
 import {
   LIVED_IN_AGENT_PULL_REQUESTS,
   LIVED_IN_AGENTS,

@@ -1,4 +1,5 @@
 import { Database, queryBuilder } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { markThreadRead } from "@repo/database/models/thread-reads";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
@@ -44,6 +45,8 @@ export const THREAD_ROOT = chatColumnsOf(THREAD_ROOT_TABLE);
 
 export const THREAD_ROOT_MESSAGE_ID = THREAD_ROOT_TABLE.id;
 
+export const THREAD_ROOT_AGENT_ID = THREAD_ROOT_TABLE.agentId;
+
 const THREAD_REPLY_TABLE = alias(inboxMessage, "thread_reply");
 
 const THREAD_REPLY = chatColumnsOf(THREAD_REPLY_TABLE);
@@ -76,7 +79,7 @@ const PINNED_MESSAGE_TABLE = alias(inboxMessage, "pinned_message");
 
 const PINNED_MESSAGE = chatColumnsOf(PINNED_MESSAGE_TABLE);
 
-const READ_THROUGH = outerJoined(threadRead.readThrough);
+export const THREAD_READ_THROUGH = outerJoined(threadRead.readThrough);
 
 function askKeyedBy(messageId: SQLWrapper, also?: SQL): SQL {
   return exists(
@@ -111,7 +114,7 @@ function mentionOf(userId: string): string {
 
 function repliesOf(userId: string) {
   const mention = mentionOf(userId);
-  const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
+  const past = sql`coalesce(${THREAD_READ_THROUGH}, '-infinity'::timestamptz)`;
   const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and not ${askKeyedBy(THREAD_REPLY.id, CLOSED_BY_AGENT)}`;
   const mentioned = sql`strpos(${THREAD_REPLY.text}, ${mention}) > 0`;
 
@@ -173,11 +176,6 @@ const OF_THREAD: ThreadMessages = (message) =>
 export function threadReminderFor(userId: string): ReminderColumns {
   return laterReminderOf(userId, OF_THREAD);
 }
-
-export const THREAD_COLUMNS = {
-  root: THREAD_ROOT,
-  readThrough: READ_THROUGH,
-} as const;
 
 export interface ThreadsNarrowed {
   readonly workspaceId?: string | undefined;
@@ -249,6 +247,8 @@ function pinsOfThread(selection: SelectedFields) {
 
 export const THREAD_PINNED_AT = sql<Date>`(${pinsOfThread({ pinnedAt: sql`max(${managerChatPin.pinnedAt})` })})`;
 
+export const THREAD_PINNED = sql<boolean>`${exists(pinsOfThread({ one: sql`1` }))}`;
+
 export function threadsPinnedOn(
   userId: string,
   agentId: string,
@@ -258,7 +258,7 @@ export function threadsPinnedOn(
   return threadsReadBy(
     userId,
     selection,
-    and(eq(THREAD_ROOT.agentId, agentId), exists(pinsOfThread({ one: sql`1` })), narrowed),
+    and(eq(THREAD_ROOT.agentId, agentId), THREAD_PINNED, narrowed),
   );
 }
 
@@ -286,15 +286,23 @@ const findUnreadThreads = SqlSchema.findAll({
 });
 
 export function markInboxAndThreadsRead(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string | undefined,
 ): InboxStoreEffect<{ readonly marked: number; readonly txid?: string }> {
   return Effect.gen(function* () {
-    const items = yield* markInboxRead(userId, workspaceId);
-    const threads = yield* findUnreadThreads({ userId, workspaceId: workspaceId ?? null });
+    const items = yield* markInboxRead(db, workspaceId);
+
+    const threads = yield* findUnreadThreads({
+      userId: db.userId,
+      workspaceId: workspaceId ?? null,
+    });
 
     const txids = yield* Effect.forEach(threads, ({ agentId, threadId, lastActiveAt }) =>
-      markThreadRead(userId, { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId }, lastActiveAt),
+      markThreadRead(
+        db.userId,
+        { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId },
+        lastActiveAt,
+      ),
     );
 
     const txid = items.txid ?? txids.findLast((id) => id !== undefined);

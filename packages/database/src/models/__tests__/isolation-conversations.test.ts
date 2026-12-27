@@ -21,6 +21,7 @@ import { Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
 import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
@@ -32,6 +33,7 @@ import {
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import { getTestDB, openAccount, startTask } from "../../testing/index.js";
+import { openRunningTurn } from "../../testing/turns.js";
 import { settleRunnerLostTurns } from "../abandoned-turns.js";
 import { carryOnsUnanswered } from "../agent-carry-ons.js";
 import { markAgentRead } from "../agent-chat-reads.js";
@@ -55,8 +57,11 @@ import {
   listSessionEntrySubkeys,
   loadSessionEntries,
   loadSessionEntryPage,
+  markSessionBroken,
+  readSessionEntryOfUuid,
   type SessionEntry,
   type SessionEntryPage,
+  sessionBroken,
 } from "../claude-session-entries.js";
 import {
   keepConversationPicture,
@@ -71,7 +76,10 @@ import {
   listMessagesFrom,
   listMessagesPast,
   messageCursorNow,
+  messageStandingNow,
+  openTurnIdsOf,
   readMessageById,
+  turnPeopleOf,
   turnSendersOf,
 } from "../message-reads.js";
 import { nativeCallKeyOf } from "../native-call-keys.js";
@@ -82,7 +90,7 @@ import {
 } from "../native-projection-store.js";
 import { claimRuntimeSession } from "../recorded-session.js";
 import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
-import { type ConversationTarget, storeWriter } from "../writer.js";
+import { type ConversationTarget, readSentLine, storeWriter, unsentTurnLines } from "../writer.js";
 
 it.layer(getTestDB())(
   "an agent's conversation and its lines, which no account outside its reach reads or writes",
@@ -347,12 +355,7 @@ it.layer(getTestDB())(
           Effect.map((stored) => stored.map((row) => row.entry)),
         );
 
-      const paged = (
-        userId: string,
-        conversationId: string,
-        key: typeof MAIN | typeof SUBAGENT,
-        options: { readonly fromLatestCompaction?: boolean } = {},
-      ) =>
+      const paged = (userId: string, conversationId: string, key: typeof MAIN | typeof SUBAGENT) =>
         Effect.gen(function* () {
           const pages: Array<ReadonlyArray<unknown>> = [];
           let after: number | null = null;
@@ -363,7 +366,6 @@ it.layer(getTestDB())(
               conversationId,
               key,
               after,
-              options,
             );
 
             pages.push(page.entries.map((row) => row.entry));
@@ -421,7 +423,69 @@ it.layer(getTestDB())(
             [...(yield* turnSendersOf(owner.userId, owner.conversationId, turnId))],
             [MESSAGE_SENDER.SLACK],
           );
+          assert.deepEqual(
+            [
+              ...(yield* turnPeopleOf(
+                { userId: other.userId, conversationId: owner.conversationId },
+                turnId,
+              )),
+            ],
+            [],
+          );
+          const open = yield* openRunningTurn(owner, []);
+          assert.deepEqual(
+            yield* openTurnIdsOf({ userId: other.userId, conversationId: owner.conversationId }),
+            [],
+          );
+          assert.deepEqual(yield* openTurnIdsOf(owner), [open]);
+          assert.deepEqual([...(yield* turnPeopleOf(owner, turnId))], [null]);
         }),
+      );
+
+      it.effect(
+        "an account reads a line its own agent's turn took, and never a queued line or another's",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAgent;
+            const other = yield* openAgent;
+            const db = yield* Database;
+            const clientId = randomUUID();
+            const turnId = randomUUID();
+
+            const [line] = yield* db
+              .insert(messages)
+              .values({
+                userId: owner.userId,
+                conversationId: owner.conversationId,
+                seq: 1,
+                clientId,
+                role: MESSAGE_ROLE.USER,
+                parts: [{ type: "text", text: "Ship it" }],
+                placedAt: new Date(0),
+              })
+              .returning({ id: messages.id });
+
+            const id = line?.id ?? "";
+            const read = (target: ConversationTarget) => readSentLine(target, id);
+
+            expect(yield* read(owner)).toStrictEqual(Option.none());
+
+            yield* db.insert(turns).values({
+              id: turnId,
+              userId: owner.userId,
+              conversationId: owner.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.SETTLED,
+            });
+            yield* db.update(messages).set({ turnId }).where(eq(messages.id, id));
+
+            expect(
+              yield* read({ userId: other.userId, conversationId: owner.conversationId }),
+            ).toStrictEqual(Option.none());
+            expect(Option.map(yield* read(owner), (sent) => sent.clientId)).toStrictEqual(
+              Option.some(clientId),
+            );
+          }),
       );
 
       it.effect("an account reads and writes its own agent's transcript, and never another's", () =>
@@ -448,6 +512,42 @@ it.layer(getTestDB())(
             [],
           );
           assert.deepEqual(yield* loaded(owner.userId, owner.conversationId, MAIN), [entry("a")]);
+          expect(
+            yield* readSessionEntryOfUuid(other.userId, owner.conversationId, "a"),
+          ).toStrictEqual(Option.none());
+          expect(
+            Option.map(
+              yield* readSessionEntryOfUuid(owner.userId, owner.conversationId, "a"),
+              (stored) => stored.entry,
+            ),
+          ).toStrictEqual(Option.some(entry("a")));
+
+          yield* markSessionBroken(other.userId, owner.conversationId, MAIN.sessionId);
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(owner.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            false,
+          );
+          yield* markSessionBroken(owner.userId, owner.conversationId, MAIN.sessionId);
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(owner.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            true,
+          );
+          assert.equal(
+            yield* sessionBroken(
+              yield* memberDb(other.userId),
+              owner.conversationId,
+              MAIN.sessionId,
+            ),
+            false,
+          );
         }),
       );
 
@@ -712,7 +812,6 @@ it.layer(getTestDB())(
         role: typeof MESSAGE_ROLE.USER | typeof MESSAGE_ROLE.ASSISTANT,
         turnId: string | null,
         at: number,
-        takenAfterStep: number | null = null,
       ) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -727,7 +826,6 @@ it.layer(getTestDB())(
             parts: [{ type: "text", text: `row ${seq}` }],
             placedAt: new Date(at),
             createdAt: new Date(at),
-            takenAfterStep,
           });
 
           return id;
@@ -736,52 +834,33 @@ it.layer(getTestDB())(
       const threeLines = (target: Target) =>
         Effect.gen(function* () {
           const first = yield* turnAt(target, 1_000);
-          const firstLine = yield* rowAt(target, 1, MESSAGE_ROLE.USER, first, 1_000);
+          yield* rowAt(target, 1, MESSAGE_ROLE.USER, first, 1_000);
           yield* rowAt(target, 2, MESSAGE_ROLE.ASSISTANT, first, 1_001);
           const second = yield* turnAt(target, 2_000);
           const secondLine = yield* rowAt(target, 3, MESSAGE_ROLE.USER, second, 2_000);
-          const answer = yield* rowAt(target, 4, MESSAGE_ROLE.ASSISTANT, second, 2_001);
+          yield* rowAt(target, 4, MESSAGE_ROLE.ASSISTANT, second, 2_001);
           yield* rowAt(target, 5, MESSAGE_ROLE.USER, null, 3_000);
 
-          return { first, firstLine, second, secondLine, answer };
+          return secondLine;
         });
 
-      const standing = (target: Target) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-
-          const rows = yield* db
-            .select({ seq: messages.seq })
-            .from(messages)
-            .where(eq(messages.conversationId, target.conversationId))
-            .orderBy(asc(messages.seq));
-
-          const turnRows = yield* db
-            .select({ id: turns.id, status: turns.status })
-            .from(turns)
-            .where(eq(turns.conversationId, target.conversationId));
-
-          const [conversation] = yield* db
-            .select({
-              journalRevision: conversations.journalRevision,
-              rewoundRevision: conversations.rewoundRevision,
-            })
-            .from(conversations)
-            .where(eq(conversations.id, target.conversationId));
-
-          return {
-            seqs: rows.map((row) => row.seq),
-            turns: turnRows.map((row) => row.id),
-            statuses: turnRows.map((row) => row.status),
-            conversation,
-          };
-        });
+      const seqsOf = (target: Target) =>
+        Effect.map(
+          Database.use((db) =>
+            db
+              .select({ seq: messages.seq })
+              .from(messages)
+              .where(eq(messages.conversationId, target.conversationId))
+              .orderBy(asc(messages.seq)),
+          ),
+          (rows) => rows.map((row) => row.seq),
+        );
 
       it.effect("never cuts another account's conversation", () =>
         Effect.gen(function* () {
           const target = yield* openConversation;
           const stranger = yield* openConversation;
-          const { secondLine } = yield* threeLines(target);
+          const secondLine = yield* threeLines(target);
 
           const refused = yield* rewindConversation(
             { userId: stranger.userId, conversationId: target.conversationId },
@@ -789,25 +868,17 @@ it.layer(getTestDB())(
           );
 
           assert.deepEqual(refused, Result.fail(REWIND_REFUSAL.NOT_FOUND));
-          assert.deepEqual((yield* standing(target)).seqs, [1, 2, 3, 4, 5]);
+          assert.deepEqual(yield* seqsOf(target), [1, 2, 3, 4, 5]);
         }),
       );
     });
 
     describe("a conversation's reader", () => {
-      const openConversation = (userId: string, parentConversationId?: string) =>
+      const openConversation = (userId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
           const id = randomUUID();
-          yield* db.insert(conversations).values({
-            id,
-            userId,
-            kind:
-              parentConversationId === undefined
-                ? CONVERSATION_KIND.OBSERVED
-                : CONVERSATION_KIND.CHILD,
-            ...(parentConversationId === undefined ? undefined : { parentConversationId }),
-          });
+          yield* db.insert(conversations).values({ id, userId, kind: CONVERSATION_KIND.OBSERVED });
 
           return id;
         });
@@ -844,6 +915,14 @@ it.layer(getTestDB())(
             yield* writeLine(owner, conversation, 3);
             assert.equal((yield* listMessagesPast(owner, conversation, {}, now)).cursor.seq, 3);
             assert.deepEqual(yield* messageCursorNow(other, conversation), { seq: 0, revision: 0 });
+            assert.deepEqual(yield* messageStandingNow(owner, conversation), {
+              cursor: { seq: 3, revision: 0 },
+              rewound: Option.none(),
+            });
+            assert.deepEqual(yield* messageStandingNow(other, conversation), {
+              cursor: { seq: 0, revision: 0 },
+              rewound: Option.none(),
+            });
           }),
       );
 
@@ -1156,6 +1235,15 @@ it.layer(getTestDB())(
           const owner = yield* openAccount;
           const other = yield* openAccount;
           const lineId = yield* lineSent(owner, "theirs");
+
+          const unsentTo = (userId: string) =>
+            Effect.map(
+              unsentTurnLines({ userId, conversationId: owner.conversationId }, owner.agentId),
+              (lines) => lines.map((line) => line.clientId),
+            );
+
+          assert.deepEqual(yield* unsentTo(other.userId), []);
+          assert.deepEqual(yield* unsentTo(owner.userId), [lineId]);
           yield* queueRunnerLine(owner.userId, {
             agentId: owner.agentId,
             launch: LAUNCH.FIRST,
@@ -1169,6 +1257,7 @@ it.layer(getTestDB())(
             text: "intruder",
           });
 
+          assert.deepEqual(yield* unsentTo(owner.userId), []);
           assert.ok(Option.isNone(foreign));
           assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.FIRST), []);
           yield* acceptRunnerLine(other.userId, owner.agentId, lineId);

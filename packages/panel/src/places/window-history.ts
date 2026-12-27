@@ -40,6 +40,7 @@ import {
   tabSurface,
   useWindowPlace,
 } from "./routed-places.js";
+import { useScreenSnapshots } from "./screen-snapshots.js";
 import type { LinkStep, PanelStep, SideStep, TaskAt, TaskStep, ThreadsStep } from "./task-step.js";
 import {
   type AwayStep,
@@ -374,7 +375,7 @@ function useWindowSteps(input: {
   const { record, place, address, reachable, named, placeLeave, opened, onTaskRoute } = input;
   const { samePlace, revealing } = input;
 
-  const latest = useRef({
+  const now = {
     place,
     reachable,
     stand: input.stand,
@@ -382,18 +383,12 @@ function useWindowSteps(input: {
     opened,
     onTaskRoute,
     revealing,
-  });
+  };
+
+  const latest = useRef(now);
 
   useLayoutEffect(() => {
-    latest.current = {
-      place,
-      reachable,
-      stand: input.stand,
-      placeLeave,
-      opened,
-      onTaskRoute,
-      revealing,
-    };
+    latest.current = now;
   });
   const wentUp = useRef<Place | undefined>(undefined);
   const openedWritten = useRef(opened);
@@ -961,6 +956,12 @@ export function useWindowHistory(input: {
     },
     [router, access],
   );
+
+  useScreenSnapshots({
+    place: untitled,
+    routed: routed?.place,
+    reachable,
+  });
 
   const { backTo, upTo, stepBack, stepAway, visit, recent, standingPlace, visitStep, ...history } =
     useWindowSteps({

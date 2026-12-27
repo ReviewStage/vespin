@@ -381,13 +381,52 @@ func drawItemMark(_ mark: ItemMark, textStart: CGFloat, baseline: CGFloat, font:
   }
 }
 
+private let codeFillKey = NSAttributedString.Key("VespinCodeFill")
+
+private enum CodeFill {
+  static let across: CGFloat = 2
+  static let over: CGFloat = 0.22
+  static let under: CGFloat = 0.25
+  static let corner: CGFloat = 0.3
+}
+
 final class ItemMarkFragment: NSTextLayoutFragment {
   override var renderingSurfaceBounds: CGRect {
     let gutter = CGRect(x: -layoutFragmentFrame.minX, y: 0, width: layoutFragmentFrame.maxX, height: layoutFragmentFrame.height)
     return super.renderingSurfaceBounds.union(gutter)
   }
 
+  private func drawCodeFills(at point: CGPoint, in context: CGContext) {
+    for line in textLineFragments {
+      let words = line.attributedString.string as NSString
+
+      line.attributedString.enumerateAttribute(codeFillKey, in: line.characterRange) { value, range, _ in
+        guard let color = value as? UIColor,
+          let font = line.attributedString.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont
+        else { return }
+        var end = NSMaxRange(range)
+        while end > range.location, [0x20, 0x0A].contains(words.character(at: end - 1)) { end -= 1 }
+        guard end > range.location else { return }
+
+        let from = line.locationForCharacter(at: range.location).x
+        let to = line.locationForCharacter(at: end).x
+        let baseline = line.typographicBounds.minY + line.glyphOrigin.y
+        let top = baseline - font.capHeight - font.pointSize * CodeFill.over
+        let bottom = baseline + font.pointSize * CodeFill.under
+        let start = line.typographicBounds.minX
+        let left = max(-layoutFragmentFrame.minX, start + min(from, to) - CodeFill.across)
+        let right = start + max(from, to) + CodeFill.across
+        let box = CGRect(x: point.x + left, y: point.y + top, width: right - left, height: bottom - top)
+        color.setFill()
+        UIBezierPath(roundedRect: box, cornerRadius: font.pointSize * CodeFill.corner).fill()
+      }
+    }
+  }
+
   override func draw(at point: CGPoint, in context: CGContext) {
+    UIGraphicsPushContext(context)
+    drawCodeFills(at: point, in: context)
+    UIGraphicsPopContext()
     super.draw(at: point, in: context)
     guard let paragraph = textElement as? NSTextParagraph, let line = textLineFragments.first else { return }
     let text = paragraph.attributedString
@@ -600,6 +639,13 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   private var changes = 0
 
   private var quiet = false
+
+  private func quietly(_ edit: () -> Void) {
+    let wasQuiet = quiet
+    quiet = true
+    defer { quiet = wasQuiet }
+    edit()
+  }
 
   private var typed: NSRange?
 
@@ -853,6 +899,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     endMark.isHidden = true
     textView.backgroundColor = .clear
     textView.contentInsetAdjustmentBehavior = .always
+    textView.topEdgeEffect.style = .soft
     textView.textContainer.lineFragmentPadding = 0
     textView.allowsEditingTextAttributes = false
     textView.adjustsFontForContentSizeCategory = true
@@ -1013,9 +1060,9 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let looksOnly = held.count == lines.count && zip(held, lines).allSatisfy { $0.writesAs($1) }
 
     if textView.markedTextRange != nil, !looksOnly {
-      quiet = true
-      textView.unmarkText()
-      quiet = false
+      quietly {
+        textView.unmarkText()
+      }
     }
 
     redraw(lines, keepUndo: looksOnly)
@@ -1144,15 +1191,15 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     forgetRestParagraphs()
     let storage = textView.textStorage
     var touched: NSRange?
-    quiet = true
-    storage.beginEditing()
-    storage.enumerateAttribute(lineKey, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-      guard let facts = value as? LineFacts, let from = facts.from, blocks.contains(from) else { return }
-      storage.addAttribute(.paragraphStyle, value: paragraphStyle(facts), range: range)
-      touched = touched.map { NSUnionRange($0, range) } ?? range
+    quietly {
+      storage.beginEditing()
+      storage.enumerateAttribute(lineKey, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+        guard let facts = value as? LineFacts, let from = facts.from, blocks.contains(from) else { return }
+        storage.addAttribute(.paragraphStyle, value: paragraphStyle(facts), range: range)
+        touched = touched.map { NSUnionRange($0, range) } ?? range
+      }
+      storage.endEditing()
     }
-    storage.endEditing()
-    quiet = false
     guard let touched else { return }
     relay(touched)
     tellHeight()
@@ -1394,6 +1441,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   func textViewDidEndEditing(_ textView: UITextView) {
     keyboardTaken = false
     if tapsToEdit {
+      laidWhole = false
       textView.selectedRange = NSRange(location: textView.selectedRange.location, length: 0)
       textView.isEditable = false
       standBar()
@@ -1467,41 +1515,42 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   private func redraw(_ lines: [DocumentLine], keepUndo: Bool = false) {
     forgetRestParagraphs()
     let selected = textView.selectedRange
-    quiet = true
-    pendingLine = nil
-    linkRange = nil
-    linkWords = nil
-    let next = drawn(lines)
-    let storage = textView.textStorage
+    quietly {
+      pendingLine = nil
+      linkRange = nil
+      linkWords = nil
+      let next = drawn(lines)
+      let storage = textView.textStorage
 
-    let inPlace = keepUndo && next.string == storage.string
-    underlined = []
+      let inPlace = keepUndo && next.string == storage.string
+      underlined = []
 
-    if inPlace {
-      storage.beginEditing()
-      next.enumerateAttributes(in: NSRange(location: 0, length: next.length)) { attributes, range, _ in
-        storage.setAttributes(attributes, range: range)
+      if inPlace {
+        storage.beginEditing()
+        next.enumerateAttributes(in: NSRange(location: 0, length: next.length)) { attributes, range, _ in
+          storage.setAttributes(attributes, range: range)
+        }
+        storage.endEditing()
+        if let layout = textView.textLayoutManager { layout.invalidateLayout(for: layout.documentRange) }
+        laidWhole = false
+      } else {
+        textView.attributedText = next
+        laidWhole = false
       }
-      storage.endEditing()
-      if let layout = textView.textLayoutManager { layout.invalidateLayout(for: layout.documentRange) }
-    } else {
-      textView.attributedText = next
-      laidWhole = false
-    }
 
-    if !keepUndo { textView.undoManager?.removeAllActions() }
-    let length = textView.textStorage.length
-    if length == 0 { textView.typingAttributes = wordAttributes(.paragraph, nil, [], nil) }
-    var location = min(selected.location, length)
-    if selected.length == 0, location < length,
-      textView.textStorage.attribute(.attachment, at: location, effectiveRange: nil) is TaskBoxAttachment {
-      location = min(location + 2, length)
+      if !keepUndo { textView.undoManager?.removeAllActions() }
+      let length = textView.textStorage.length
+      if length == 0 { textView.typingAttributes = wordAttributes(.paragraph, nil, [], nil) }
+      var location = min(selected.location, length)
+      if selected.length == 0, location < length,
+        textView.textStorage.attribute(.attachment, at: location, effectiveRange: nil) is TaskBoxAttachment {
+        location = min(location + 2, length)
+      }
+      textView.selectedRange = NSRange(location: location, length: min(selected.length, length - location))
+      if inPlace, let typing = lineLooks(at: location) { textView.typingAttributes = typing }
+      forgetTypedFacts()
     }
-    textView.selectedRange = NSRange(location: location, length: min(selected.length, length - location))
-    if inPlace, let typing = lineLooks(at: location) { textView.typingAttributes = typing }
-    forgetTypedFacts()
-    quiet = false
-    placeholderLabel.isHidden = length > 0
+    placeholderLabel.isHidden = textView.textStorage.length > 0
     layMarks()
     setNeedsLayout()
   }
@@ -1523,26 +1572,25 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     guard shown != was || underlinedInk != markedInk else { return }
 
     let undo = textView.undoManager
-    let wasQuiet = quiet
     undo?.disableUndoRegistration()
-    quiet = true
-    storage.beginEditing()
+    quietly {
+      storage.beginEditing()
 
-    for range in was {
-      storage.removeAttribute(.underlineColor, range: range)
-      restyleWords(in: range)
-    }
-
-    for range in shown {
-      storage.enumerateAttribute(.attachment, in: range) { attachment, piece, _ in
-        guard attachment == nil else { return }
-        storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: piece)
-        storage.addAttribute(.underlineColor, value: self.markedInk, range: piece)
+      for range in was {
+        storage.removeAttribute(.underlineColor, range: range)
+        restyleWords(in: range)
       }
-    }
 
-    storage.endEditing()
-    quiet = wasQuiet
+      for range in shown {
+        storage.enumerateAttribute(.attachment, in: range) { attachment, piece, _ in
+          guard attachment == nil else { return }
+          storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: piece)
+          storage.addAttribute(.underlineColor, value: self.markedInk, range: piece)
+        }
+      }
+
+      storage.endEditing()
+    }
     undo?.enableUndoRegistration()
     underlined = shown
     underlinedInk = markedInk
@@ -1589,18 +1637,18 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let storage = textView.textStorage
     let string = storage.string as NSString
     var location = 0
-    quiet = true
-    storage.beginEditing()
+    quietly {
+      storage.beginEditing()
 
-    for line in lines {
-      let paragraph = string.paragraphRange(for: NSRange(location: min(location, string.length), length: 0))
-      if paragraph.length > 0 { storage.addAttribute(lineKey, value: line.facts, range: paragraph) }
-      location = NSMaxRange(paragraph)
-      if location >= string.length { break }
+      for line in lines {
+        let paragraph = string.paragraphRange(for: NSRange(location: min(location, string.length), length: 0))
+        if paragraph.length > 0 { storage.addAttribute(lineKey, value: line.facts, range: paragraph) }
+        location = NSMaxRange(paragraph)
+        if location >= string.length { break }
+      }
+
+      storage.endEditing()
     }
-
-    storage.endEditing()
-    quiet = false
     forgetTypedFacts()
   }
 
@@ -1689,7 +1737,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     ]
 
     if looks.contains(.strike) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-    if looks.contains(.code) || kind == .code { attributes[.backgroundColor] = look.pillFill }
+    if kind == .code {
+      attributes[.backgroundColor] = look.pillFill
+    } else if looks.contains(.code) {
+      attributes[codeFillKey] = look.pillFill
+    }
     if let link {
       attributes[linkKey] = link
       attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
@@ -1708,7 +1760,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let bold = looks.contains(.strong) || heading == 1 || heading == 2
 
     if looks.contains(.code) || kind == .code {
-      return .monospacedSystemFont(ofSize: base.pointSize * 0.92, weight: bold ? .semibold : .regular)
+      return .monospacedSystemFont(ofSize: base.pointSize * 0.88, weight: bold ? .semibold : .regular)
     }
 
     var traits = base.fontDescriptor.symbolicTraits
@@ -1795,43 +1847,48 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let blockFrom = after ?? before
     let looksFrom = before.flatMap { string.character(at: $0) == 0x0A ? nil : $0 } ?? after
 
-    quiet = true
-    storage.beginEditing()
+    quietly {
+      storage.beginEditing()
 
-    if let facts = ownBreak ?? blockFrom.flatMap({ storage.attribute(lineKey, at: $0, effectiveRange: nil) }) {
-      storage.addAttribute(lineKey, value: facts, range: piece)
-    }
-
-    storage.removeAttribute(markStylesKey, range: piece)
-    storage.removeAttribute(linkKey, range: piece)
-
-    if let looksFrom {
-      if let marks = storage.attribute(markStylesKey, at: looksFrom, effectiveRange: nil) {
-        storage.addAttribute(markStylesKey, value: marks, range: piece)
+      if let facts = ownBreak ?? blockFrom.flatMap({ storage.attribute(lineKey, at: $0, effectiveRange: nil) }) {
+        storage.addAttribute(lineKey, value: facts, range: piece)
       }
 
-      if let link = storage.attribute(linkKey, at: looksFrom, effectiveRange: nil) {
-        storage.addAttribute(linkKey, value: link, range: piece)
-      }
-    }
-
-    if let pendingLine, pendingLine.at == piece.location {
-      let line = NSRange(location: piece.location, length: storage.length - piece.location)
-      storage.addAttribute(lineKey, value: pendingLine.facts, range: line)
-      storage.addAttribute(.paragraphStyle, value: paragraphStyle(pendingLine.facts), range: line)
-      self.pendingLine = nil
-      restyleWords(in: line)
-    }
-
-    if let typingMarks, typingMarks.at == piece.location {
       storage.removeAttribute(markStylesKey, range: piece)
-      if !typingMarks.marks.isEmpty { storage.addAttribute(markStylesKey, value: typingMarks.marks, range: piece) }
-      restyleWords(in: piece)
-      self.typingMarks = (NSMaxRange(piece), typingMarks.marks)
-    }
+      storage.removeAttribute(codeFillKey, range: piece)
+      storage.removeAttribute(linkKey, range: piece)
 
-    storage.endEditing()
-    quiet = false
+      if let looksFrom {
+        if let marks = storage.attribute(markStylesKey, at: looksFrom, effectiveRange: nil) {
+          storage.addAttribute(markStylesKey, value: marks, range: piece)
+        }
+
+        if let fill = storage.attribute(codeFillKey, at: looksFrom, effectiveRange: nil) {
+          storage.addAttribute(codeFillKey, value: fill, range: piece)
+        }
+
+        if let link = storage.attribute(linkKey, at: looksFrom, effectiveRange: nil) {
+          storage.addAttribute(linkKey, value: link, range: piece)
+        }
+      }
+
+      if let pendingLine, pendingLine.at == piece.location {
+        let line = NSRange(location: piece.location, length: storage.length - piece.location)
+        storage.addAttribute(lineKey, value: pendingLine.facts, range: line)
+        storage.addAttribute(.paragraphStyle, value: paragraphStyle(pendingLine.facts), range: line)
+        self.pendingLine = nil
+        restyleWords(in: line)
+      }
+
+      if let typingMarks, typingMarks.at == piece.location {
+        storage.removeAttribute(markStylesKey, range: piece)
+        if !typingMarks.marks.isEmpty { storage.addAttribute(markStylesKey, value: typingMarks.marks, range: piece) }
+        restyleWords(in: piece)
+        self.typingMarks = (NSMaxRange(piece), typingMarks.marks)
+      }
+
+      storage.endEditing()
+    }
   }
 
   private func takePendingLine() {
@@ -1843,9 +1900,9 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     guard line.location == pendingLine.at, line.length > 0,
       storage.attribute(lineKey, at: line.location, effectiveRange: nil) as? LineFacts !== pendingLine.facts
     else { return }
-    quiet = true
-    storage.addAttribute(lineKey, value: pendingLine.facts, range: line)
-    quiet = false
+    quietly {
+      storage.addAttribute(lineKey, value: pendingLine.facts, range: line)
+    }
     self.pendingLine = nil
     let selected = textView.selectedRange
     redraw(heldLines(), keepUndo: true)
@@ -1902,10 +1959,10 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     box.append(NSAttributedString(string: " "))
     box.addAttributes(attributes, range: NSRange(location: 0, length: box.length))
 
-    quiet = true
-    storage.insert(box, at: start)
-    textView.selectedRange = NSRange(location: start + box.length, length: 0)
-    quiet = false
+    quietly {
+      storage.insert(box, at: start)
+      textView.selectedRange = NSRange(location: start + box.length, length: 0)
+    }
   }
 
   private func glyphImage(_ name: String) -> UIImage? {
@@ -2118,16 +2175,16 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     }
 
     let on = !isOn(mark)
-    quiet = true
-    storage.beginEditing()
-    storage.enumerateAttribute(markStylesKey, in: selected) { value, piece, _ in
-      var marks = (value as? [String] ?? []).filter { $0 != mark }
-      if on { marks.append(mark) }
-      storage.addAttribute(markStylesKey, value: marks, range: piece)
+    quietly {
+      storage.beginEditing()
+      storage.enumerateAttribute(markStylesKey, in: selected) { value, piece, _ in
+        var marks = (value as? [String] ?? []).filter { $0 != mark }
+        if on { marks.append(mark) }
+        storage.addAttribute(markStylesKey, value: marks, range: piece)
+      }
+      restyleWords(in: selected)
+      storage.endEditing()
     }
-    restyleWords(in: selected)
-    storage.endEditing()
-    quiet = false
     edited()
   }
 
@@ -2143,6 +2200,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       storage.removeAttribute(.strikethroughStyle, range: piece)
       storage.removeAttribute(.underlineStyle, range: piece)
       storage.removeAttribute(.backgroundColor, range: piece)
+      storage.removeAttribute(codeFillKey, range: piece)
       storage.removeAttribute(linkKey, range: piece)
       storage.addAttributes(wordAttributes(facts?.drawnKind ?? .paragraph, facts?.level, marks, link), range: piece)
     }
@@ -2219,10 +2277,10 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let box = NSMutableAttributedString(attachment: TaskBoxAttachment(checked: false, look: look))
     box.append(NSAttributedString(string: " "))
     box.addAttributes(attributes, range: NSRange(location: 0, length: box.length))
-    quiet = true
-    storage.insert(box, at: at)
-    textView.selectedRange = NSRange(location: at + box.length, length: 0)
-    quiet = false
+    quietly {
+      storage.insert(box, at: at)
+      textView.selectedRange = NSRange(location: at + box.length, length: 0)
+    }
     placeholderLabel.isHidden = true
     edited()
   }
@@ -2252,30 +2310,30 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
     var nesting: ListNesting?
     var carried: LineFacts?
-    quiet = true
-    storage.beginEditing()
+    quietly {
+      storage.beginEditing()
 
-    while paragraph.length > 0 {
-      guard let facts = heldFacts(paragraph) ?? carried, facts.block == block || paragraph.location < end else { break }
-      carried = facts
-      let mark = itemMark(facts, in: &nesting)
-      var held = NSRange()
-      let drawn = storage.attribute(itemMarkKey, at: paragraph.location, longestEffectiveRange: &held, in: paragraph) as? ItemMarkValue
+      while paragraph.length > 0 {
+        guard let facts = heldFacts(paragraph) ?? carried, facts.block == block || paragraph.location < end else { break }
+        carried = facts
+        let mark = itemMark(facts, in: &nesting)
+        var held = NSRange()
+        let drawn = storage.attribute(itemMarkKey, at: paragraph.location, longestEffectiveRange: &held, in: paragraph) as? ItemMarkValue
 
-      if let mark {
-        if drawn?.mark != mark || held != paragraph {
-          storage.addAttribute(itemMarkKey, value: ItemMarkValue(mark, color: look.placeholder), range: paragraph)
+        if let mark {
+          if drawn?.mark != mark || held != paragraph {
+            storage.addAttribute(itemMarkKey, value: ItemMarkValue(mark, color: look.placeholder), range: paragraph)
+          }
+        } else if drawn != nil {
+          storage.removeAttribute(itemMarkKey, range: paragraph)
         }
-      } else if drawn != nil {
-        storage.removeAttribute(itemMarkKey, range: paragraph)
+
+        guard NSMaxRange(paragraph) < string.length else { break }
+        paragraph = string.paragraphRange(for: NSRange(location: NSMaxRange(paragraph), length: 0))
       }
 
-      guard NSMaxRange(paragraph) < string.length else { break }
-      paragraph = string.paragraphRange(for: NSRange(location: NSMaxRange(paragraph), length: 0))
+      storage.endEditing()
     }
-
-    storage.endEditing()
-    quiet = false
   }
 
   private func lastLineMark(_ facts: LineFacts) -> ItemMark? {
@@ -2479,16 +2537,16 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     guard (storage.string as NSString).substring(with: range) == asked else { return }
     let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
 
-    quiet = true
-    storage.beginEditing()
-    if trimmed.isEmpty {
-      storage.removeAttribute(linkKey, range: range)
-    } else {
-      storage.addAttribute(linkKey, value: trimmed, range: range)
+    quietly {
+      storage.beginEditing()
+      if trimmed.isEmpty {
+        storage.removeAttribute(linkKey, range: range)
+      } else {
+        storage.addAttribute(linkKey, value: trimmed, range: range)
+      }
+      restyleWords(in: range)
+      storage.endEditing()
     }
-    restyleWords(in: range)
-    storage.endEditing()
-    quiet = false
     edited()
   }
 
@@ -2596,21 +2654,21 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let laid = NSRange(location: range.location, length: (words as NSString).length)
 
     textView.changeApartFromKeyboard {
-      quiet = true
-      if textView.markedTextRange != nil { textView.unmarkText() }
-      textView.replace(replaced, withText: words)
-      typed = nil
-      storage.beginEditing()
-      var attributes = wordAttributes(facts?.drawnKind ?? .paragraph, facts?.level, [], nil)
-      if let facts { attributes[lineKey] = facts }
-      if let paragraph { attributes[.paragraphStyle] = paragraph }
-      storage.setAttributes(attributes, range: laid)
-      for (index, pill) in pills.enumerated() {
-        let character = NSRange(location: laid.location + index * 2, length: 1)
-        storage.addAttribute(.attachment, value: pillAttachment(pill), range: character)
+      quietly {
+        if textView.markedTextRange != nil { textView.unmarkText() }
+        textView.replace(replaced, withText: words)
+        typed = nil
+        storage.beginEditing()
+        var attributes = wordAttributes(facts?.drawnKind ?? .paragraph, facts?.level, [], nil)
+        if let facts { attributes[lineKey] = facts }
+        if let paragraph { attributes[.paragraphStyle] = paragraph }
+        storage.setAttributes(attributes, range: laid)
+        for (index, pill) in pills.enumerated() {
+          let character = NSRange(location: laid.location + index * 2, length: 1)
+          storage.addAttribute(.attachment, value: pillAttachment(pill), range: character)
+        }
+        storage.endEditing()
       }
-      storage.endEditing()
-      quiet = false
       textView.selectedRange = NSRange(location: NSMaxRange(laid), length: 0)
     }
     placeholderLabel.isHidden = storage.length > 0

@@ -1,16 +1,17 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { devicesSeenSince } from "@repo/database/models/device-store";
 import { AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import { AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import {
   PROPOSAL_SETUP_KEY,
+  type ProposalSetupKey,
   SETUP_PROPOSAL_KIND,
   setupProposalOf,
 } from "@repo/features/setup-proposal-wire";
 import { Effect, Option, Schema } from "effect";
 import { startManager } from "../agents/coder-host/manager-start.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { createAutomationAs } from "../automations/automation-writes.js";
 import { wireUuidSchema } from "../core.js";
 import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
@@ -32,7 +33,7 @@ const proposalConfirmed: SetupConfirm = (reach, ask) => {
     const { name } = proposal.request;
 
     return Effect.succeed(
-      startManager(routedSessions<TypedTurn>(reach.userId), reach.userId, {
+      startManager(routedSessions(reach.db.userId), reach.db.userId, {
         ...proposal.request,
         id,
         idempotencyKey: id,
@@ -52,14 +53,15 @@ const proposalConfirmed: SetupConfirm = (reach, ask) => {
   }
 
   return Effect.gen(function* () {
-    yield* ownRunsOn(reach.userId, runsOn);
+    yield* ownRunsOn(reach.db.userId, runsOn);
 
     return Effect.flatMap(
       createAutomationAs(
-        reach.userId,
+        reach.db,
         { ...request, id, workspaceId: reach.workspaceId },
         SERVER_AUTOMATION_SOURCE.MEMBER,
         runsOn,
+        null,
       ),
       ({ automation }) =>
         automation.name === request.name ? Effect.void : Effect.fail(HOSTED_REFUSAL.ID_TAKEN),
@@ -72,7 +74,10 @@ const ownsRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
   runsOn: AgentRunsOnRequest | null,
 ) {
   if (runsOn === null || runsOn.machine !== AGENT_MACHINE.DEVICE) return true;
-  const devices = yield* hostedStoreOrUnavailable(devicesSeenSince(userId, new Date(0)));
+
+  const devices = yield* hostedStoreOrUnavailable(
+    devicesSeenSince(yield* memberDb(userId), new Date(0)),
+  );
 
   return devices.some((device) => device.id === runsOn.deviceId);
 });
@@ -86,27 +91,42 @@ const ownRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 });
 
+const openProposalOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string | undefined,
+  key: ProposalSetupKey,
+  subject: string,
+) {
+  const open = yield* hostedStoreOrUnavailable(
+    readOpenSetupAsks(userId, key, workspaceId ?? null, null, subject),
+  );
+
+  const [only] = open;
+
+  if (only === undefined || open.length > 1) return undefined;
+
+  const read = Option.getOrUndefined(
+    yield* hostedStoreOrUnavailable(readOpenAsk(yield* memberDb(userId), only.itemId)),
+  );
+
+  const ask = read?.id === only.askId ? read.ask : undefined;
+
+  return ask?.type === INBOX_ASK.SETUP && ask.subject === subject
+    ? setupProposalOf(ask)
+    : undefined;
+});
+
 export const proposedRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string | undefined,
   subject: string,
 ) {
-  const open = yield* hostedStoreOrUnavailable(
-    readOpenSetupAsks(userId, PROPOSAL_SETUP_KEY.AUTOMATION, workspaceId ?? null, null, subject),
+  const proposal = yield* openProposalOf(
+    userId,
+    workspaceId,
+    PROPOSAL_SETUP_KEY.AUTOMATION,
+    subject,
   );
-
-  const [only] = open;
-
-  if (only === undefined || open.length > 1) return null;
-
-  const read = Option.getOrUndefined(
-    yield* hostedStoreOrUnavailable(readOpenAsk(userId, only.itemId)),
-  );
-
-  const ask = read?.id === only.askId ? read.ask : undefined;
-
-  const proposal =
-    ask?.type === INBOX_ASK.SETUP && ask.subject === subject ? setupProposalOf(ask) : undefined;
 
   const runsOn = proposal?.kind === SETUP_PROPOSAL_KIND.AUTOMATION ? proposal.runsOn : null;
 

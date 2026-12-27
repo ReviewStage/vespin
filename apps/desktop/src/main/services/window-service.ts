@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { APP_LINK_CLAIM, APP_LINK_SCHEME, appLinkClaim } from "@repo/features/app-links";
-import { LINK_DESTINATION, type ShownLink } from "@repo/features/link-grammar";
+import { agentPlace, type ShownLink } from "@repo/features/link-grammar";
 import { PAGE_SCHEME } from "@repo/features/page-frame";
 import { NO_TASK_LIST, type TaskListParts } from "@repo/features/tasks-view";
 import {
+  type SharePick,
   type StandingCall,
   VOICE_CALL_PRESS,
+  VOICE_CALL_STAGE,
   type VoiceCallPress,
 } from "@repo/features/voice-wire";
 import {
@@ -24,6 +26,8 @@ import {
 import type { AppStateStore, OperatorClient } from "@repo/host/client";
 import { PUSH } from "@repo/host/contract";
 import type { DesktopService } from "@repo/host/desktop-service";
+import { sharePicking, systemPickerAnswers } from "@repo/host/share-picking";
+import { shellReadsOnly } from "@repo/host/shell-client";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { devBuildBadge } from "@repo/settings/dev-build";
 import type { PermissionCoach } from "@repo/settings/mac-permissions";
@@ -43,13 +47,25 @@ import {
   session,
   type WebContents,
 } from "electron";
+import {
+  RENDERER_CLIENT,
+  type RendererClient,
+  rendererClientArguments,
+} from "../../renderer-client";
 import type { BuildLabelMenu } from "../app-menu";
 import { whenPageGone } from "../ipc/page-gone";
 import { appBundlePath, appNotificationSettings } from "../native/app-bundle";
 import { permissionGuideHelper } from "../native/permission-guide-helper";
+import {
+  answerDisplayMedia,
+  type CapturedSource,
+  listShareSources,
+} from "../screen-share/display-media";
+import { FIXTURE_SHARE_SOURCES } from "../screen-share/fixture-sources";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
 import { drawDockIconWithBand } from "../window/dock-icon";
+import { introduce, MAIN_WINDOW_FILE, takeFirstLaunch } from "../window/introduction";
 import { askForNotifications } from "../window/notice-doors";
 import { NotificationPrompt } from "../window/notification-prompt";
 import { pageResponse } from "../window/page-protocol";
@@ -82,7 +98,9 @@ export interface WindowServiceDependencies {
   run: <A>(effect: Effect.Effect<A>) => Promise<A>;
   launchStanding: () => boolean;
   notificationsAnswered: (status: NotificationsStatus) => void;
+  screenRecording: () => boolean;
   quietLaunch: boolean;
+  rendererClient: RendererClient | undefined;
 }
 
 export interface WindowService extends DesktopService {
@@ -97,6 +115,7 @@ export interface WindowService extends DesktopService {
   reporterOf: (sender: WebContents) => string;
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
+  pickShare: (sender: WebContents, pick: SharePick) => boolean;
   readonly permissionGuide: PermissionGuideWindow;
   readonly notificationPrompt: NotificationPrompt;
   trustedSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
@@ -104,8 +123,17 @@ export interface WindowService extends DesktopService {
 }
 
 export function createWindowService(dependencies: WindowServiceDependencies): WindowService {
-  const { config, state, operator, run, launchStanding, notificationsAnswered, quietLaunch } =
-    dependencies;
+  const {
+    config,
+    state,
+    operator,
+    run,
+    launchStanding,
+    notificationsAnswered,
+    screenRecording,
+    quietLaunch,
+    rendererClient,
+  } = dependencies;
 
   const { runMode } = config;
 
@@ -122,7 +150,13 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   }
 
   const preloadPath = path.join(config.resourceDirectory, "preload.js");
-  const rendererHtmlPath = path.join(config.resourceDirectory, "renderer", "index.html");
+
+  const rendererHtmlPath = path.join(
+    config.resourceDirectory,
+    "renderer",
+    rendererClient === undefined ? "index.html" : RENDERER_CLIENT.DOCUMENT,
+  );
+
   const { scenario } = config.launch;
   const rendererSearch = scenario === undefined ? undefined : new URLSearchParams({ scenario });
   const rendererFileUrl = pathToFileURL(rendererHtmlPath).href;
@@ -140,13 +174,18 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     material,
     instance: config.instance,
     preloadPath,
+    additionalArguments: rendererClientArguments(rendererClient),
     rendererHtmlPath,
     rendererSearch: rendererSearch?.toString(),
     rendererUrl,
     zoomFactor: () => zoomFactorOf(state.snapshot().settings?.stored.zoom),
-    placementPath: runMode.takesFocus ? path.join(config.stateRoot, "main-window.json") : undefined,
+    placementPath: runMode.takesFocus ? path.join(config.stateRoot, MAIN_WINDOW_FILE) : undefined,
     closing: () => !launchStanding(),
     quietFirstShow: quietLaunch,
+    introduce: (panel) =>
+      takeFirstLaunch(config, state.snapshot().account.status, quietLaunch)
+        ? introduce(panel, config)
+        : undefined,
     onAllClosed: () => config.quit(),
     onFullScreenChanged: () => publishAppState(),
     followResponsiveness: (window) => {
@@ -219,6 +258,30 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   let callHolder: WebContents | undefined;
   const callPagesFollowed = new WeakSet<WebContents>();
 
+  const liveCall = () => {
+    const call = state.snapshot().voiceCall;
+
+    return call?.stage === VOICE_CALL_STAGE.LIVE ? call : undefined;
+  };
+
+  const callLiveIn = (page: WebContents) => page === callHolder && liveCall() !== undefined;
+
+  const { fixtureMode } = config.launch;
+
+  const systemPicker =
+    !fixtureMode && systemPickerAnswers(config.platform, process.getSystemVersion());
+
+  const sharePicks = sharePicking<WebContents, CapturedSource>({
+    systemPicker,
+    screenRecording: () => Promise.resolve(fixtureMode || screenRecording()),
+    list: fixtureMode
+      ? () => Promise.resolve(FIXTURE_SHARE_SOURCES)
+      : () => listShareSources((windows) => guideHelper.owners(windows)),
+    agentName: () => liveCall()?.agentName,
+    offer: (page, offer) => windowPushes.push(page, PUSH.SHARE_PICKER, offer),
+    mintId: randomUUID,
+  });
+
   let stopRendererErrors = (): void => undefined;
 
   const withNativeTheme = Effect.provideService(NativeTheme, nativeTheme);
@@ -250,18 +313,18 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   function appStateFor(sender: WebContents): AppStateSnapshot {
     const document = { ...state.snapshot(), window: windowFactsFor(sender) };
 
-    return sideWindow(sender) ? withoutPanelReads(document) : document;
+    if (sideWindow(sender)) return withoutPanelReads(document);
+
+    return rendererClient === undefined ? document : shellReadsOnly(document);
   }
 
   function taskListFor(sender: WebContents): TaskListParts {
-    return sideWindow(sender) ? NO_TASK_LIST : state.taskList();
+    return sideWindow(sender) || rendererClient !== undefined ? NO_TASK_LIST : state.taskList();
   }
 
   function publishAppState(): void {
-    const taskList = state.taskList();
-
     for (const sender of panels.senders()) {
-      windowPushes.pushState(sender, appStateFor(sender), taskList);
+      windowPushes.pushState(sender, appStateFor(sender), taskListFor(sender));
     }
 
     const sides = [callWindow.current(), permissionGuide.current(), permissionCoach.current()];
@@ -286,6 +349,9 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     }
 
     state.update({ voiceCall: call });
+    callWindow.protect(call?.share !== undefined);
+
+    if (call?.stage !== VOICE_CALL_STAGE.LIVE) sharePicks.end();
     callPresence.callChanged(call !== null);
   }
 
@@ -307,10 +373,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     if (displayId !== undefined) panels.focusIfExpanded(displayId);
     windowPushes.push(holder, PUSH.SHOW_LINK, {
       workspace: "",
-      place:
-        call.taskId === null
-          ? { kind: LINK_DESTINATION.AGENT, agentId: call.agentId }
-          : { kind: LINK_DESTINATION.AGENT, taskId: call.taskId, agentId: call.agentId },
+      place: agentPlace(call.agentId, call.taskId),
     });
 
     return true;
@@ -366,7 +429,11 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   }
 
   function configurePermissions(): void {
-    grantWindowPermissions(session.defaultSession, (webContents) => panels.owns(webContents));
+    grantWindowPermissions(session.defaultSession, (webContents) => panels.owns(webContents), {
+      live: callLiveIn,
+      ask: sharePicks.ask,
+    });
+    answerDisplayMedia(session.defaultSession, systemPicker, sharePicks);
   }
 
   function handleDisplayChange(): void {
@@ -388,23 +455,18 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     panels.focusExpanded();
   };
 
-  const wake = (eventName: "resume" | "unlock-screen" | "user-did-become-active") => () => {
+  const handleUnlock = (): void => {
     handleDisplayChange();
-
-    if (eventName === "resume") hostedConnection.reconnect();
-
-    if (eventName === "resume") void run(operator.host.terminalWake());
-
-    if (eventName === "resume") void run(operator.acts.HOSTS_PRESENCE_FOLLOW.retry(undefined));
-
-    if (eventName !== "user-did-become-active") void run(operator.host.tasksResync());
+    void run(operator.host.tasksResync());
   };
 
-  const wakeHandlers = {
-    resume: wake("resume"),
-    "unlock-screen": wake("unlock-screen"),
-    "user-did-become-active": wake("user-did-become-active"),
-  } as const;
+  const handleResume = (): void => {
+    handleDisplayChange();
+    hostedConnection.reconnect();
+    void run(operator.host.terminalWake());
+    void run(operator.acts.HOSTS_PRESENCE_FOLLOW.retry(undefined));
+    void run(operator.host.tasksResync());
+  };
 
   return {
     name: "windows",
@@ -419,6 +481,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     reporterOf,
     tellVoiceCall,
     pressVoiceCall,
+    pickShare: sharePicks.pick,
     permissionGuide,
     notificationPrompt,
     trustedSender: trustedSenderOf([rendererUrl, callUrl, guideUrl, coachUrl]),
@@ -487,9 +550,9 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       screen.on("display-added", handleDisplayChange);
       screen.on("display-removed", handleDisplayChange);
       screen.on("display-metrics-changed", handleDisplayChange);
-      powerMonitor.on("resume", wakeHandlers.resume);
-      powerMonitor.on("unlock-screen", wakeHandlers["unlock-screen"]);
-      powerMonitor.on("user-did-become-active", wakeHandlers["user-did-become-active"]);
+      powerMonitor.on("resume", handleResume);
+      powerMonitor.on("unlock-screen", handleUnlock);
+      powerMonitor.on("user-did-become-active", handleDisplayChange);
     },
     stop: async () => {
       config.appLinks.close();
@@ -501,9 +564,9 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       screen.removeListener("display-added", handleDisplayChange);
       screen.removeListener("display-removed", handleDisplayChange);
       screen.removeListener("display-metrics-changed", handleDisplayChange);
-      powerMonitor.removeListener("resume", wakeHandlers.resume);
-      powerMonitor.removeListener("unlock-screen", wakeHandlers["unlock-screen"]);
-      powerMonitor.removeListener("user-did-become-active", wakeHandlers["user-did-become-active"]);
+      powerMonitor.removeListener("resume", handleResume);
+      powerMonitor.removeListener("unlock-screen", handleUnlock);
+      powerMonitor.removeListener("user-did-become-active", handleDisplayChange);
 
       for (const wait of pendingWaits) clearTimeout(wait);
       pendingWaits.clear();
@@ -512,6 +575,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
         session.defaultSession.protocol.unhandle(PAGE_SCHEME);
       }
 
+      sharePicks.end();
       callWindow.closeForGood();
       permissionGuide.close();
       notificationPrompt.end();

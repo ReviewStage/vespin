@@ -2,15 +2,17 @@ import { Result } from "effect";
 import { FIRING_MARK, type FiringMark } from "./automation-firing-mark.js";
 import type { AutomationPreset } from "./automation-presets.js";
 import {
-  nextScheduledRun,
   ONCE_AT,
   readSchedule,
   SCHEDULE_REFUSAL,
   type ScheduleRefusal,
+  scheduleNextRuns,
+  scheduleRunsPerDay,
 } from "./automation-schedule.js";
 import type { AutomationChangeParams, AutomationCreateParams } from "./automation-view.js";
 import {
   AUTOMATION_ACTION,
+  AUTOMATION_ACTION_UNREAD,
   AUTOMATION_BOUNDS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -33,7 +35,7 @@ import {
   type ScheduleTrigger,
   scheduleRunsOnce,
 } from "./automation-wire.js";
-import { dateLabel, dateOfWords, dateWall } from "./date-mention.js";
+import { dateOfWords } from "./date-mention.js";
 import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import type { ModelChoice } from "./models-wire.js";
 import { formatCount } from "./number-format.js";
@@ -42,11 +44,8 @@ import type { AutomationProposal } from "./setup-proposal-wire.js";
 import {
   INTEGRATION_TRIGGER_FILTER,
   LINEAR_TRIGGER_EVENT,
-  type LinearTriggerEvent,
   SENTRY_TRIGGER_EVENT,
-  type SentryTriggerEvent,
   SLACK_TRIGGER_EVENT,
-  type SlackTriggerEvent,
   TRIGGER_PROVIDER,
   type TriggerEvent,
   type TriggerProvider,
@@ -117,6 +116,7 @@ export interface AutomationDraft {
   readonly choice: ModelChoice | null;
   readonly archiveSuccessful: boolean;
   readonly disabledServers: readonly string[];
+  readonly unread: boolean;
 }
 
 export interface GitHubTriggerSettings {
@@ -164,7 +164,6 @@ const NEW_SCHEDULE: ScheduleDraft = {
 const SCHEDULE_REFUSAL_WORDS = {
   [SCHEDULE_REFUSAL.CRON]: `That isn't a schedule ${PRODUCT_NAME} can read.`,
   [SCHEDULE_REFUSAL.TIMEZONE]: "Pick a time zone.",
-  [SCHEDULE_REFUSAL.TOO_FREQUENT]: "It can run at most every 15 minutes.",
   [SCHEDULE_REFUSAL.AT]: "Pick a date.",
   [SCHEDULE_REFUSAL.PAST]: "Pick a time in the future.",
 } as const satisfies Record<ScheduleRefusal, string>;
@@ -388,17 +387,6 @@ export function withScheduleKind(
   return { ...schedule, kind, date: tomorrow };
 }
 
-export function onceDateOf(words: string, now: Date, zone: string): string | undefined {
-  const span = dateOfWords(words, now.getTime(), zone);
-  const wall = span === undefined ? undefined : dateWall(span, zone);
-
-  return wall?.start.time === undefined && wall?.end === undefined ? wall?.start.day : undefined;
-}
-
-export function onceDateText(date: string): string {
-  return date === "" ? "" : dateLabel({ start: date });
-}
-
 function cronOf(schedule: ScheduleDraft): string {
   const { minute, hour } = schedule;
 
@@ -451,6 +439,7 @@ export function automationDraft(
       choice: null,
       archiveSuccessful: true,
       disabledServers: [],
+      unread: false,
     };
   }
 
@@ -487,6 +476,7 @@ export function automationDraft(
     choice: automation.action.choice ?? null,
     archiveSuccessful: automation.archiveSuccessful ?? false,
     disabledServers: automation.action.disabledServers ?? [],
+    unread: automation.action.kind === AUTOMATION_ACTION_UNREAD,
   };
 }
 
@@ -517,12 +507,15 @@ export function draftProblems(
     `Keep the name under ${AUTOMATION_BOUNDS.MAX_NAME_CHARS} characters.`,
   );
 
-  const prompt = textProblem(
-    draft.prompt,
-    AUTOMATION_BOUNDS.MAX_PROMPT_CHARS,
-    "Tell the agent what to do.",
-    `Keep the prompt under ${formatCount(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS)} characters.`,
-  );
+  const prompt =
+    opened?.unread === true
+      ? `This automation uses a setting this version cannot read. Update ${PRODUCT_NAME} to change it.`
+      : textProblem(
+          draft.prompt,
+          AUTOMATION_BOUNDS.MAX_PROMPT_CHARS,
+          "Tell the agent what to do.",
+          `Keep the prompt under ${formatCount(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS)} characters.`,
+        );
 
   const read = readSchedule(scheduleOf(draft), now);
 
@@ -588,21 +581,28 @@ function githubSettingsProblem(draft: AutomationDraft): string | undefined {
   return undefined;
 }
 
+const DAILY_RUNS_SHOWN_FROM = 2;
+
 export function draftNextRuns(draft: AutomationDraft, now: Date, count: number): readonly number[] {
   if (draft.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE) return [];
-  const schedule = scheduleOf(draft);
-  const runs: number[] = [];
-  let after = now;
 
-  while (runs.length < count) {
-    const next = nextScheduledRun(schedule, after);
+  return scheduleNextRuns(scheduleOf(draft), now, count);
+}
 
-    if (next === undefined) break;
-    runs.push(next.getTime());
-    after = next;
-  }
+export function draftDailyRuns(draft: AutomationDraft, now: Date): number | undefined {
+  if (draft.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE) return undefined;
 
-  return runs;
+  if (draft.schedule.kind === SCHEDULE_KIND.ONCE) return undefined;
+
+  const perDay = scheduleRunsPerDay(
+    { cron: cronOf(draft.schedule), timezone: draft.timezone },
+    now,
+  );
+
+  if (perDay === undefined) return undefined;
+  const rounded = Math.round(perDay);
+
+  return rounded >= DAILY_RUNS_SHOWN_FROM ? rounded : undefined;
 }
 
 export function createRequestOf(
@@ -648,7 +648,7 @@ export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean
         sameSettings(one.githubSettings, other.githubSettings))) &&
     (one.triggerKind !== AUTOMATION_TRIGGER.INTEGRATION ||
       sameIntegrationTrigger(one.integrationTrigger, other.integrationTrigger)) &&
-    sameScheduleOf(one, other) &&
+    (one.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE || sameScheduleOf(one, other)) &&
     one.repository === other.repository &&
     one.owner === other.owner &&
     one.target === other.target &&
@@ -752,22 +752,12 @@ export function presetDraft(
   }
 }
 
-const SENTRY_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(SENTRY_TRIGGER_EVENT));
-
-const SLACK_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(SLACK_TRIGGER_EVENT));
-
-function isSentryEvent(event: TriggerEvent): event is SentryTriggerEvent {
-  return SENTRY_EVENTS.has(event);
-}
-
-function isSlackEvent(event: TriggerEvent): event is SlackTriggerEvent {
-  return SLACK_EVENTS.has(event);
-}
-
-const LINEAR_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(LINEAR_TRIGGER_EVENT));
-
-function isLinearEvent(event: TriggerEvent): event is LinearTriggerEvent {
-  return LINEAR_EVENTS.has(event);
+function eventAmong<Event extends TriggerEvent>(
+  events: Readonly<Record<string, Event>>,
+  event: TriggerEvent,
+  otherwise: Event,
+): Event {
+  return Object.values(events).find((each) => each === event) ?? otherwise;
 }
 
 function keptFilters<Filters extends IntegrationTriggerFilters>(
@@ -795,7 +785,7 @@ function integrationTriggerOf(
       return {
         kind,
         provider,
-        event: isSentryEvent(event) ? event : SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
+        event: eventAmong(SENTRY_TRIGGER_EVENT, event, SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED),
         ...keptFilters({
           ...(project === undefined ? undefined : { project }),
           ...(environment === undefined ? undefined : { environment }),
@@ -810,7 +800,7 @@ function integrationTriggerOf(
       return {
         kind,
         provider,
-        event: isSlackEvent(event) ? event : SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
+        event: eventAmong(SLACK_TRIGGER_EVENT, event, SLACK_TRIGGER_EVENT.MESSAGE_POSTED),
         ...keptFilters(channel === undefined ? {} : { channel }),
       };
     }
@@ -821,7 +811,7 @@ function integrationTriggerOf(
       return {
         kind,
         provider,
-        event: isLinearEvent(event) ? event : LINEAR_TRIGGER_EVENT.ISSUE_CREATED,
+        event: eventAmong(LINEAR_TRIGGER_EVENT, event, LINEAR_TRIGGER_EVENT.ISSUE_CREATED),
         ...keptFilters({
           ...(team === undefined ? undefined : { team }),
           ...(label === undefined ? undefined : { label }),

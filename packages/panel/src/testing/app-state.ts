@@ -5,35 +5,18 @@ import { AUTOMATION_FOLLOW, type AutomationFollow } from "@repo/features/automat
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ModelsAnswer } from "@repo/features/models-wire";
-import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
 import { IDLE_TASKS_VIEW, type TaskListParts, type TasksView } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
-  type AppAllowedCommandList,
   type AppAutomationReads,
-  type AppBrowserTabs,
-  type AppDescriptionComments,
-  type AppHolderInboxes,
   type AppHostRead,
-  type AppInboxFoundPlaces,
   type AppInboxItems,
-  type AppInboxSlice,
-  type AppIntegrationTools,
-  type AppPages,
   type AppProviderKeyList,
-  type AppRepositoryLists,
-  type AppRepositoryPullRequestHeld,
-  type AppRepositoryPullRequestParts,
-  type AppState,
   type AppStateDelivery,
   type AppStateSnapshot,
-  type AppTokenRepositories,
   type AppTranscript,
   type AppTranscripts,
   type AppWorkspaceIntegrations,
-  type AppWorkspaceInvitations,
-  type AppWorkspaceMembers,
-  type AppWorkspaceTools,
   NO_KEYS_HELD,
   NO_LIVE_READS,
   NO_TRANSCRIPTS,
@@ -66,6 +49,10 @@ export type ListedAppState = Omit<AppStateSnapshot, "tasks"> & { tasks: WrittenT
 export type WrittenTasksView = TasksView & Partial<TaskListParts>;
 
 const DESKTOP_CAPABILITIES: readonly HostCapability[] = Object.values(HOST_CAPABILITY);
+
+function heldInCaseWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
+  return Object.fromEntries(CASE_WORKSPACES.map(({ id }) => [id, held]));
+}
 
 const CASE_WORKSPACES: readonly { readonly id: string; readonly slug?: string }[] = [
   { id: "workspace-personal", slug: "personal" },
@@ -232,31 +219,9 @@ export function writeExperiments(
 
 export interface HostReadsHanded {
   readonly deliverItems: (next: AppHostRead<AppInboxItems>) => void;
-  readonly deliverOlder: (next: AppHostRead<AppInboxItems>) => void;
-  readonly deliverFound: (next: AppInboxFoundPlaces) => void;
-  readonly deliverHolders: (next: AppHolderInboxes) => void;
-  readonly deliverPages: (next: AppPages) => void;
-  readonly deliverChapters: (next: AppRepositoryChapters) => void;
-  readonly deliverBrowserTabs: (next: AppBrowserTabs) => void;
   readonly deliverAutomations: (next: Partial<AppAutomationReads>) => void;
-  readonly deliverComments: (next: AppDescriptionComments) => void;
-  readonly deliverTools: (next: AppIntegrationTools) => void;
-  readonly deliverParts: (
-    next: Partial<
-      AppRepositoryPullRequestParts & Pick<AppState, typeof LIVE_READ.PULL_REQUEST_PUBLISHED>
-    >,
-  ) => void;
-  readonly deliverKeys: (next: AppHostRead<AppProviderKeyList>) => void;
-  readonly deliverModels: (next: AppHostRead<ModelsAnswer>) => void;
-  readonly deliverPreferences: (next: AppHostRead<AccountPreferencesLive>) => void;
-  readonly deliverRepositoryLists: (next: AppRepositoryLists) => void;
-  readonly deliverMembers: (next: AppWorkspaceMembers) => void;
   readonly deliverIntegrations: (next: AppWorkspaceIntegrations) => void;
-  readonly deliverInvitations: (next: AppWorkspaceInvitations) => void;
-  readonly deliverTokenRepositories: (next: AppTokenRepositories) => void;
   readonly deliverTranscripts: (next: AppTranscripts) => void;
-  readonly deliverTasks: (next: WrittenTasksView) => void;
-  readonly deliverInbox: (next: AppInboxSlice) => void;
 }
 
 const HELD_ACCOUNT_ID = "user-held";
@@ -271,18 +236,9 @@ function withAccountId(snapshot: AppStateSnapshot): AppStateSnapshot {
 
 export function handHostReads(first: {
   readonly items?: AppHostRead<AppInboxItems>;
-  readonly holders?: AppHolderInboxes;
-  readonly chapters?: AppRepositoryChapters;
-  readonly tools?: AppIntegrationTools;
   readonly keys?: AppHostRead<AppProviderKeyList>;
-  readonly allowedCommands?: AppHostRead<AppAllowedCommandList>;
   readonly preferences?: AppHostRead<AccountPreferencesLive>;
   readonly models?: AppHostRead<ModelsAnswer>;
-  readonly members?: AppWorkspaceMembers;
-  readonly tokenRepositories?: AppTokenRepositories;
-  readonly transcripts?: AppTranscripts;
-  readonly workspaceTools?: AppWorkspaceTools;
-  readonly inbox?: AppInboxSlice;
 }): HostReadsHanded {
   const handed = fakeAppBridgeCalls().requestAppState;
   const earlier = fakeAppBridgeCalls().onAppState;
@@ -304,36 +260,19 @@ export function handHostReads(first: {
         ...snapshot,
         version: asked,
         ...(first.items === undefined ? undefined : { [LIVE_READ.INBOX_ITEMS]: first.items }),
-        ...(first.holders === undefined ? undefined : { [LIVE_READ.HOLDER_INBOX]: first.holders }),
-        ...(first.chapters === undefined
-          ? undefined
-          : { [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: first.chapters }),
-        ...(first.tools === undefined ? undefined : { [LIVE_READ.INTEGRATION_TOOLS]: first.tools }),
         ...(first.keys === undefined
           ? undefined
-          : { [LIVE_READ.PROVIDER_KEYS]: { [account]: first.keys } }),
-        ...(first.allowedCommands === undefined
-          ? undefined
-          : { [LIVE_READ.ALLOWED_COMMANDS]: { [account]: first.allowedCommands } }),
+          : { [LIVE_READ.PROVIDER_KEYS]: { [account]: heldInCaseWorkspaces(first.keys) } }),
         ...(first.preferences === undefined
           ? undefined
-          : { [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: first.preferences } }),
+          : {
+              [LIVE_READ.ACCOUNT_PREFERENCES]: {
+                [account]: heldInCaseWorkspaces(first.preferences),
+              },
+            }),
         ...(first.models === undefined
           ? undefined
-          : { [LIVE_READ.MODELS]: { [account]: first.models } }),
-        ...(first.members === undefined
-          ? undefined
-          : { [LIVE_READ.WORKSPACE_MEMBERS]: first.members }),
-        ...(first.tokenRepositories === undefined
-          ? undefined
-          : { [LIVE_READ.TOKEN_REPOSITORIES]: first.tokenRepositories }),
-        ...(first.transcripts === undefined
-          ? undefined
-          : { [LIVE_READ.TRANSCRIPT]: first.transcripts }),
-        ...(first.workspaceTools === undefined
-          ? undefined
-          : { [LIVE_READ.WORKSPACE_TOOLS]: first.workspaceTools }),
-        ...(first.inbox === undefined ? undefined : { inbox: first.inbox }),
+          : { [LIVE_READ.MODELS]: { [account]: heldInCaseWorkspaces(first.models) } }),
       };
     },
     onAppState: (listener: (delivery: AppStateDelivery) => void) => {
@@ -360,27 +299,9 @@ export function handHostReads(first: {
 
   return {
     deliverItems: (next) => deliver({ [LIVE_READ.INBOX_ITEMS]: next }),
-    deliverOlder: (next) => deliver({ [LIVE_READ.INBOX_OLDER]: next }),
-    deliverFound: (next) => deliver({ [LIVE_READ.INBOX_FOUND]: next }),
-    deliverHolders: (next) => deliver({ [LIVE_READ.HOLDER_INBOX]: next }),
-    deliverPages: (next) => deliver({ [LIVE_READ.PAGES]: next }),
-    deliverChapters: (next) => deliver({ [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: next }),
-    deliverBrowserTabs: (next) => deliver({ [LIVE_READ.BROWSER_TABS]: next }),
     deliverAutomations: (next) => deliver(next),
-    deliverComments: (next) => deliver({ [LIVE_READ.DESCRIPTION_COMMENTS]: next }),
-    deliverTools: (next) => deliver({ [LIVE_READ.INTEGRATION_TOOLS]: next }),
-    deliverParts: (next) => deliver(next),
-    deliverKeys: (next) => deliver({ [LIVE_READ.PROVIDER_KEYS]: { [account]: next } }),
-    deliverModels: (next) => deliver({ [LIVE_READ.MODELS]: { [account]: next } }),
-    deliverPreferences: (next) => deliver({ [LIVE_READ.ACCOUNT_PREFERENCES]: { [account]: next } }),
-    deliverRepositoryLists: (next) => deliver({ [LIVE_READ.REPOSITORY_LISTS]: next }),
-    deliverMembers: (next) => deliver({ [LIVE_READ.WORKSPACE_MEMBERS]: next }),
     deliverIntegrations: (next) => deliver({ [LIVE_READ.WORKSPACE_INTEGRATIONS]: next }),
-    deliverInvitations: (next) => deliver({ [LIVE_READ.WORKSPACE_INVITATIONS]: next }),
-    deliverTokenRepositories: (next) => deliver({ [LIVE_READ.TOKEN_REPOSITORIES]: next }),
     deliverTranscripts: (next) => deliver({ [LIVE_READ.TRANSCRIPT]: next }),
-    deliverTasks: (next) => deliver({ tasks: next }),
-    deliverInbox: (next) => deliver({ inbox: next }),
   };
 }
 
@@ -396,23 +317,11 @@ export type AutomationReadsOf = {
   ) => AppAutomationReads[(typeof AUTOMATIONS_READ_OF)[Kind]][string] | undefined;
 };
 
-interface AutomationsHold {
-  readonly held: AutomationFollow;
-  closed: boolean;
-}
-
-type HoldAutomationsResult = {
-  readonly holds: readonly AutomationsHold[];
-  readonly asked: readonly AutomationFollow[];
-  readonly lay: () => void;
-};
-
 export function holdAutomations(
   deliver: HostReadsHanded["deliverAutomations"],
   readsOf: AutomationReadsOf,
-): HoldAutomationsResult {
-  const holds: AutomationsHold[] = [];
-  const asked: AutomationFollow[] = [];
+) {
+  const holds: AutomationFollow[] = [];
 
   const laid: Record<
     keyof AppAutomationReads,
@@ -441,19 +350,13 @@ export function holdAutomations(
   fakeActPort({
     ...fakeActPortCalls(),
     [AUTOMATION_ACT_KIND.AUTOMATIONS_FOLLOW]: (held) => {
-      const hold: AutomationsHold = { held, closed: false };
-      holds.push(hold);
-      asked.push(held);
+      holds.push(held);
 
       if (layKey(held)) void Promise.resolve().then(delivered);
 
-      return heldUntilClosed(() => {
-        hold.closed = true;
-      });
+      return quietHold();
     },
     [AUTOMATION_ACT_KIND.AUTOMATIONS_RETRY]: (held) => {
-      asked.push(held);
-
       if (layKey(held)) delivered();
 
       return Promise.resolve();
@@ -461,16 +364,12 @@ export function holdAutomations(
   });
 
   return {
-    holds,
-    asked,
     lay: () => {
-      for (const { held } of holds) layKey(held);
+      for (const held of holds) layKey(held);
       delivered();
     },
   };
 }
-
-export type AppRepositoryChapters = AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>;
 
 export interface TranscriptsHeld {
   readonly lay: (transcript: AgentTranscriptKey, read: AppHostRead<AppTranscript>) => void;
@@ -535,20 +434,24 @@ export interface IntegrationsHeld {
   readonly retries: () => number;
 }
 
-function heldForAccount<Rows>(
+function heldForWorkspaces<Rows>(
   sliceOf: (held: Readonly<Record<string, AppHostRead<Rows>>>) => Partial<ListedAppState>,
   readOf: () => AppHostRead<Rows> | undefined,
 ): () => void {
   const handed = fakeAppBridgeCalls().requestAppState;
   const listening = fakeAppBridgeCalls().onAppState;
   const listeners = new Set<(delivery: AppStateDelivery) => void>();
-  let accountId = HELD_FOR_ACCOUNT_ID;
+  let workspaceIds: readonly string[] = [];
   let version = 0;
 
   const laid = () => {
     const read = readOf();
 
-    return sliceOf(read === undefined ? NO_KEYS_HELD : { [accountId]: read });
+    return sliceOf(
+      read === undefined
+        ? NO_KEYS_HELD
+        : Object.fromEntries(workspaceIds.map((workspaceId) => [workspaceId, read])),
+    );
   };
 
   fakeAppBridge({
@@ -559,9 +462,15 @@ function heldForAccount<Rows>(
       const { account } = snapshot;
 
       if (account.status !== ACCOUNT_STATUS.SIGNED_IN) return snapshot;
-      accountId = account.id ?? HELD_FOR_ACCOUNT_ID;
+      const tasks = withWorkspaceExperiments(snapshot.tasks, {}, true);
+      workspaceIds = tasks.workspaces.map(({ id }) => id);
 
-      return { ...snapshot, account: { ...account, id: accountId }, ...laid() };
+      return {
+        ...snapshot,
+        tasks,
+        account: { ...account, id: account.id ?? HELD_FOR_ACCOUNT_ID },
+        ...laid(),
+      };
     },
     onAppState: (listener: (delivery: AppStateDelivery) => void) => {
       listeners.add(listener);
@@ -588,7 +497,7 @@ export function holdIntegrations(
 ): IntegrationsHeld {
   let holds = 0;
   let retries = 0;
-  const lay = heldForAccount((held) => ({ [LIVE_READ.INTEGRATIONS]: held }), readOf);
+  const lay = heldForWorkspaces((held) => ({ [LIVE_READ.INTEGRATIONS]: held }), readOf);
   fakeActPort({
     ...fakeActPortCalls(),
     [INTEGRATION_ACT_KIND.INTEGRATIONS_FOLLOW]: () => {

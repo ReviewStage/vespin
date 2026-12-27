@@ -1,31 +1,37 @@
 appId: dev.vespin.ios
+tags: [settings]
 ---
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-- extendedWaitUntil:
-    visible: "Chief of Staff|Weekly digest email"
-    timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
-- waitForAnimationToEnd
+- runFlow: subflows/open-settings.yaml
 - scrollUntilVisible:
     element: "Your machines"
 - tapOn: "Your machines"
 - waitForAnimationToEnd
-- assertVisible: "Ada's MacBook Pro"
+- assertVisible: "Commands run on.*"
+- assertVisible: "Dean's MacBook Pro"
 - assertVisible: "build-box"
+- assertVisible: "MacBook Air"
 - takeScreenshot: settings-machines
-- longPressOn: "build-box"
-- tapOn: "Remove"
+- tapOn:
+    text: "Dean's MacBook Pro"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: settings-machines-default-menu
+- tapOn:
+    text: "MacBook Air"
+    index: 0
+- waitForAnimationToEnd
+- assertVisible: "Commands run on, MacBook Air"
+- takeScreenshot: settings-machines-default-picked
+- tapOn: "build-box"
+- waitForAnimationToEnd
+- assertVisible: "Status, Offline"
+- takeScreenshot: settings-machine
+- tapOn: "Remove this machine"
 - assertVisible: "Remove build-box?"
 - waitForAnimationToEnd
-- takeScreenshot: settings-machines-remove
+- takeScreenshot: settings-machine-remove
 - runFlow:
     file: subflows/dismiss-ask.yaml
     env:
       QUESTION: "Remove build-box?"
-- assertVisible: "build-box"
+- assertVisible: "Remove this machine"

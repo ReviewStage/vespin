@@ -4,12 +4,16 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import { useKeptShown, useWait, whileKeptShown } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
-import { useCreateStore, useSelector } from "@tanstack/react-store";
+import { Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import type { ComposerEditorHandle, ComposerMark } from "../description-editor/contract.js";
-import { MICROPHONE_REFUSAL, useOpenMicrophone } from "./use-open-microphone.js";
+import {
+  MICROPHONE_REFUSAL,
+  microphoneDeniedNote,
+  useOpenMicrophone,
+} from "./use-open-microphone.js";
 
 export const DICTATION_PHASE = {
   IDLE: "idle",
@@ -21,10 +25,10 @@ type DictationPhase = (typeof DICTATION_PHASE)[keyof typeof DICTATION_PHASE];
 
 const DICTATION_NOTE = {
   MICROPHONE_DENIED: `${PRODUCT_NAME} cannot use the microphone. Allow it in System Settings › Privacy & Security › Microphone.`,
-  MICROPHONE_FAILED: "The microphone could not be opened.",
+  MICROPHONE_FAILED: "Couldn't open the microphone.",
   BOX_FULL: "There is no room for the dictated words.",
   NO_WORDS: "No words were heard.",
-  FAILED: "The recording could not be transcribed. Try again.",
+  FAILED: "Couldn't transcribe the recording.",
 } as const;
 
 const RECORDING_TYPE = `${DICTATION_AUDIO_TYPE};codecs=opus`;
@@ -51,7 +55,14 @@ export interface DictationControl {
   start: () => void;
   finish: () => void;
   cancel: () => void;
+  toggle: () => void;
   onFieldKey: (event: KeyboardEvent) => boolean;
+}
+
+const dictations = new Store(0);
+
+export function useDictating(): boolean {
+  return useSelector(dictations, (count) => count > 0);
 }
 
 function release(opened: { readonly stream: MediaStream; readonly context?: AudioContext }): void {
@@ -80,6 +91,15 @@ export function useDictation(input: {
   const [phase, setPhase] = useState<DictationPhase>(DICTATION_PHASE.IDLE);
   const [analyzer, setAnalyzer] = useState<AnalyserNode | undefined>(undefined);
   const [startedAt, setStartedAt] = useState<number | undefined>(undefined);
+  const idle = phase === DICTATION_PHASE.IDLE;
+
+  useLayoutEffect(() => {
+    if (idle) return undefined;
+    dictations.setState((count) => count + 1);
+
+    return () => dictations.setState((count) => count - 1);
+  }, [idle]);
+
   const generation = useRef(0);
   const recording = useRef<Recording | undefined>(undefined);
   const marked = useRef<ComposerMark | undefined>(undefined);
@@ -194,7 +214,7 @@ export function useDictation(input: {
       return fail(
         asked,
         opened.refused === MICROPHONE_REFUSAL.DENIED
-          ? DICTATION_NOTE.MICROPHONE_DENIED
+          ? microphoneDeniedNote(DICTATION_NOTE.MICROPHONE_DENIED)
           : DICTATION_NOTE.MICROPHONE_FAILED,
       );
     }
@@ -279,6 +299,12 @@ export function useDictation(input: {
       });
   };
 
+  const toggle = () => {
+    if (phase === DICTATION_PHASE.IDLE) start();
+    else if (phase === DICTATION_PHASE.RECORDING && recording.current === undefined) cancel();
+    else finish();
+  };
+
   const onFieldKey = (event: KeyboardEvent): boolean => {
     if (phase === DICTATION_PHASE.IDLE) return false;
 
@@ -301,5 +327,5 @@ export function useDictation(input: {
     return false;
   };
 
-  return { phase, analyzer, startedAt, start, finish, cancel, onFieldKey };
+  return { phase, analyzer, startedAt, start, finish, cancel, toggle, onFieldKey };
 }

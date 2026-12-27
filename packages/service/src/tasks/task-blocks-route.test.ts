@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readTaskBlocks } from "@repo/database/models/task-block-store";
-import { createTask, readTaskHeader } from "@repo/database/models/task-store";
-import { fakeWorkspaceSeams, getTestDB, openWorkspace } from "@repo/database/testing";
+import { readTaskHeader } from "@repo/database/models/task-store";
+import { createTask, fakeWorkspaceSeams, getTestDB, openWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   TASK_BLOCK_CHANGE,
@@ -142,7 +143,7 @@ it.layer(getTestDB())("a member's blocks on a task", (it) => {
           body: { error: HOSTED_API_ERROR.TASK_BLOCK_CYCLE },
         });
         assert.deepEqual(
-          yield* readTaskBlocks(owner, panel),
+          yield* readTaskBlocks(yield* memberDb(owner), panel),
           Option.some({ blockedBy: [schema], blocks: [] }),
         );
       }),
@@ -151,14 +152,14 @@ it.layer(getTestDB())("a member's blocks on a task", (it) => {
 
 const parentOf = (userId: string, taskId: string) =>
   Effect.map(
-    readTaskHeader(userId, taskId),
+    Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)),
     (header) =>
       Option.getOrElse(header, () => assert.fail("the task was not reached")).parentTaskId,
   );
 
 it.layer(getTestDB())("a member's parent and relations on a task", (it) => {
   it.effect(
-    "a parent is set and cleared on the task the path names, and refused by name under which the task would descend from itself, in another repository, or out of reach",
+    "a parent is set and cleared on the task the path names, and refused by name under which the task would descend from itself or out of reach, a parent in another repository taken",
     () =>
       Effect.gen(function* () {
         const owner = yield* openTokenMember();
@@ -195,12 +196,12 @@ it.layer(getTestDB())("a member's parent and relations on a task", (it) => {
           status: 409,
           body: { error: HOSTED_API_ERROR.TASK_PARENT_CYCLE },
         });
-        assert.deepEqual(differs, {
-          status: 409,
-          body: { error: HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED },
-        });
+        assert.equal(differs.body.task.parentTaskId, apart);
         assert.deepEqual(byStranger, { status: 404, body: { error: HOSTED_API_ERROR.NOT_FOUND } });
-        assert.deepEqual([yield* parentOf(owner, leaf), yield* parentOf(owner, top)], [top, null]);
+        assert.deepEqual(
+          [yield* parentOf(owner, leaf), yield* parentOf(owner, top)],
+          [apart, null],
+        );
 
         const cleared = yield* parent(leaf, "Bearer owner", null);
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   type AgentBriefText,
@@ -8,16 +9,31 @@ import {
   createAgent,
   type NewAgent,
 } from "@repo/database/models/agent-store";
+import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
 import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
-import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
+import {
+  queryManagerChat,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
+import { startMediaCommentThread } from "@repo/database/models/media-comments";
+import { readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+  storedAttachmentOf,
+} from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import {
   DESCRIPTION_COMMENT_ACTOR,
@@ -26,8 +42,11 @@ import {
 } from "@repo/features/description-comment-wire";
 import { inboxAttachmentAddress } from "@repo/features/inbox-attachment-link";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
+import { mediaCommentReplyOf } from "@repo/features/transcript-lines";
+import { MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { postInboxMessage, readInboxItem, taskInboxItems } from "../../inbox/inbox-store.js";
@@ -98,7 +117,7 @@ const openAgent = (brief?: AgentBriefText) =>
 
 const openThread = (userId: string, taskId: string) =>
   Effect.gen(function* () {
-    yield* saveDescriptionText(userId, taskId, DESCRIPTION_TEXT);
+    yield* saveDescriptionText(yield* memberDb(userId), taskId, DESCRIPTION_TEXT);
     const quote = "Invite a teammate";
     const from = DESCRIPTION_TEXT.indexOf(quote);
 
@@ -135,7 +154,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           organizationId: elsewhere,
         });
 
-        const before = Option.getOrThrow(yield* readTask(userId, other.id));
+        const before = Option.getOrThrow(yield* readTask(yield* memberDb(userId), other.id));
         const notes = [{ kind: "add", section: "Approach", text: "- Ship it." }];
 
         const unnamed = yield* runAgentEditDescription(
@@ -160,7 +179,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           status: ACTION_RESULT_STATUS.REJECTED,
           reason: DESCRIPTION_EDIT_REFUSAL.NO_TASK,
         });
-        const after = Option.getOrThrow(yield* readTask(userId, other.id));
+        const after = Option.getOrThrow(yield* readTask(yield* memberDb(userId), other.id));
         assert.equal(after.text, before.text);
       }),
   );
@@ -184,7 +203,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
 
         const look = (taskId: string) =>
           Effect.gen(function* () {
-            const kept = yield* keepDescriptionFileBytes(userId, taskId, picture);
+            const kept = yield* keepDescriptionFileBytes(yield* memberDb(userId), taskId, picture);
             assert.equal(kept.status, DESCRIPTION_ATTACHMENT_KEEP.KEPT);
 
             if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT) return assert.fail("no picture");
@@ -235,9 +254,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
               }),
               noSandbox,
             );
-            const [item] = yield* taskInboxItems(userId, poster.taskId);
+            const [item] = yield* taskInboxItems(yield* memberDb(userId), poster.taskId);
             assert.ok(item);
-            yield* postInboxMessage(userId, item.id, {
+            yield* postInboxMessage(yield* memberDb(userId), item.id, {
               text: "This one.",
               clientKey: randomUUID(),
               files: [
@@ -248,7 +267,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
                 },
               ],
             });
-            const read = Option.getOrThrow(yield* readInboxItem(userId, item.id)).item;
+
+            const read = Option.getOrThrow(
+              yield* readInboxItem(yield* memberDb(userId), item.id),
+            ).item;
 
             const attachmentId = read.thread?.flatMap((message) => message.files ?? [])[0]
               ?.attachmentId;
@@ -317,9 +339,117 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           [teammate, theirs.id],
           [userId, elsewhere.id],
         ] as const) {
-          const [stored] = Option.getOrThrow(yield* readDescriptionCommentThreads(owner, taskId));
+          const [stored] = Option.getOrThrow(
+            yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId),
+          );
+
           assert.equal(stored?.entries.length, 1, taskId);
         }
+      }),
+  );
+
+  it.effect(
+    "replying to a media comment on a Manager mirrors a message linking the comment thread into the chat thread its picture stands in",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+        const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        const stored = storedAttachmentOf(png.length);
+        blobs.objects.set(stored.blobKey, {
+          bytes: png,
+          contentType: CONVERSATION_MEDIA_TYPE.PNG,
+          etag: stored.id,
+        });
+
+        const mediaId = Option.getOrThrow(
+          yield* keepConversationPicture(
+            { userId, conversationId: manager.conversationId },
+            {
+              stored,
+              sha256: randomUUID().replaceAll("-", "").repeat(2),
+              contentType: CONVERSATION_MEDIA_TYPE.PNG,
+              width: 800,
+              height: 600,
+            },
+          ),
+        ).id;
+
+        const say = (id: string, inReplyTo: string | null, pictureId?: string) =>
+          Effect.flatMap(memberDb(userId), (db) =>
+            writeManagerChatMessage(db, {
+              agentId: manager.id,
+              id,
+              clientKey: randomUUID(),
+              authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+              authorUserId: null,
+              authorName: "Release manager",
+              text: "The mockup",
+              attachments:
+                pictureId === undefined
+                  ? []
+                  : [{ id: pictureId, mediaType: CONVERSATION_MEDIA_TYPE.PNG }],
+              inReplyTo,
+              broadcast: false,
+              turnId: null,
+              lineId: null,
+              now: new Date(0),
+            }),
+          );
+
+        yield* say("a1b2c3d4", null);
+        yield* say("0f0f0f0f", "a1b2c3d4", mediaId);
+        yield* say("1e1e1e1e", null, mediaId);
+
+        const started = yield* startMediaCommentThread(
+          { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId },
+          {
+            clientKey: randomUUID(),
+            media: { id: mediaId, region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } },
+            quote: "mockup.png",
+            words: "Tighten the header spacing.",
+          },
+        );
+
+        assert.ok("answer" in started && "thread" in started.answer);
+        const threadId = started.answer.thread.id;
+
+        const admitted: AdmittedConversation = {
+          caller: userId,
+          target: { userId, conversationId: manager.conversationId },
+          runtimeSessionId: undefined,
+          timeZone: undefined,
+        };
+
+        const answered = yield* runAgentComment(
+          admitted,
+          AGENT_TOOL.REPLY_TO_COMMENT,
+          unparsedWire({ thread: threadId, words: "Tightened the header spacing." }),
+        );
+
+        assert.equal(answered.status, ACTION_RESULT_STATUS.ACCEPTED);
+
+        const messages = yield* queryManagerChat(yield* memberDb(userId), manager.id, {
+          limit: 10,
+        });
+
+        const mirrored = messages.find(
+          (message) => mediaCommentReplyOf(message.text) !== undefined,
+        );
+
+        assert.ok(mirrored);
+        assert.equal(mirrored.threadRoot, "a1b2c3d4");
+        assert.deepEqual(mediaCommentReplyOf(mirrored.text), {
+          line: {
+            channel: MESSAGE_CHANNEL.COMMENT,
+            thread_id: threadId,
+            agent_id: manager.id,
+            media_id: mediaId,
+            words: "Tightened the header spacing.",
+          },
+          words: "Tightened the header spacing.",
+        });
       }),
   );
 });

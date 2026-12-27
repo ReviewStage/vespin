@@ -11,7 +11,7 @@ import { FAILURE_REASON, type FailureReason } from "./failure-remedy.js";
 
 export const CONTINUE_LABEL = "Continue in new agent";
 
-export const CONTINUE_AGAIN_LABEL = "Continue again";
+export const CONTINUED_ARCHIVE_REASON = "Continued in a new agent";
 
 export const CONTINUE_OTHER_MODEL_LABEL = "Continue on another model";
 
@@ -32,7 +32,7 @@ function continuationsOf(
 }
 
 export function continuedByIds(
-  agent: AgentSummary,
+  agent: Pick<AgentSummary, "id" | "continuedBy">,
   agents: readonly AgentSummary[] | undefined,
   archived: readonly AgentSummary[] | undefined,
 ): readonly string[] {
@@ -57,16 +57,15 @@ export function endLineContinues(status: AgentStatus, endReason: FailureReason):
   return status === AGENT_STATUS.FAILED && endReason !== FAILURE_REASON.API_KEY;
 }
 
-export function endLineOffersContinue(input: {
+export interface AgentEnding {
   readonly status: AgentStatus;
   readonly endReason: FailureReason;
   readonly failure: AgentFailure | undefined;
-  readonly continued: boolean;
   readonly boxClosed: boolean;
-}): boolean {
-  if (!endLineContinues(input.status, input.endReason)) return false;
+}
 
-  if (input.continued) return true;
+export function endLineOffersContinue(input: AgentEnding): boolean {
+  if (!endLineContinues(input.status, input.endReason)) return false;
 
   return !input.boxClosed && mendedByNewAgent(input.failure);
 }

@@ -1,38 +1,18 @@
-import { Schema as EffectSchema } from "effect";
+import { SKILL_FILE_BOUNDS, type SkillForm } from "@repo/wire/installed-skills";
 import {
   frontmatterLinesWithout,
   readSkillFile,
-  SKILL_FILE_BOUNDS,
   SKILL_FRONTMATTER,
   SKILL_KEY,
 } from "./skill-file.js";
 
-const MAX_PART_CHARS = SKILL_FILE_BOUNDS.MAX_FILE_BYTES;
+export { type SkillForm, skillFormSchema } from "@repo/wire/installed-skills";
 
-const FORM_KEYS: ReadonlySet<string> = new Set([
-  SKILL_KEY.NAME,
-  SKILL_KEY.DESCRIPTION,
-  SKILL_KEY.DISABLE_MODEL_INVOCATION,
-]);
-
-export const skillFormSchema = EffectSchema.Struct({
-  name: EffectSchema.String.check(EffectSchema.isMaxLength(SKILL_FILE_BOUNDS.MAX_NAME_CHARS)),
-  description: EffectSchema.String.check(EffectSchema.isMaxLength(MAX_PART_CHARS)),
-  modelInvocable: EffectSchema.Boolean,
-  instructions: EffectSchema.String.check(
-    EffectSchema.isMaxLength(SKILL_FILE_BOUNDS.MAX_FILE_BYTES),
-  ),
-  frontmatter: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(MAX_PART_CHARS)),
-  ),
-});
-
-export type SkillForm = typeof skillFormSchema.Type;
+const FORM_KEYS: ReadonlySet<string> = new Set([SKILL_KEY.NAME, SKILL_KEY.DESCRIPTION]);
 
 export const EMPTY_SKILL_FORM: SkillForm = {
   name: "",
   description: "",
-  modelInvocable: true,
   instructions: "",
 };
 
@@ -61,8 +41,6 @@ export function skillFormOf(text: string, fallbackName = ""): SkillForm {
   return {
     name: name(read.keys.get(SKILL_KEY.NAME)),
     description: read.keys.get(SKILL_KEY.DESCRIPTION)?.trim() ?? "",
-    modelInvocable:
-      read.keys.get(SKILL_KEY.DISABLE_MODEL_INVOCATION)?.trim().toLowerCase() !== "true",
     instructions: read.body,
     ...(frontmatter === "" ? undefined : { frontmatter }),
   };
@@ -79,7 +57,6 @@ export function skillFileOfForm(form: SkillForm): string {
   const head = [
     `${SKILL_KEY.NAME}: ${form.name.trim()}`,
     `${SKILL_KEY.DESCRIPTION}: ${JSON.stringify(formDescription(form))}`,
-    ...(form.modelInvocable ? [] : [`${SKILL_KEY.DISABLE_MODEL_INVOCATION}: true`]),
     ...other,
   ];
 

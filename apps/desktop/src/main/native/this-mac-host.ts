@@ -2,20 +2,23 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
-import { HOST_INSTALL_PATH } from "@repo/features/host-release";
-import type { AppFlavorHost } from "@repo/host/app-flavor";
-import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import {
   DARWIN_HOST,
   launchdJobOf,
   machineUsageSampler,
   smolvmEngineServed,
-} from "@repo/host/daemon";
+  smolvmPlaces,
+  smolvmServeArgs,
+} from "@repo/device/daemon";
+import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
+import { HOST_INSTALL_PATH } from "@repo/features/host-release";
+import type { AppFlavorHost } from "@repo/host/app-flavor";
+import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 import { app } from "electron";
+import { printed } from "./cli-install";
 
 const LAUNCH_AGENTS = ["Library", "LaunchAgents"] as const;
 
@@ -75,34 +78,9 @@ const completed = (
   input?: string,
   env?: Readonly<Record<string, string>>,
 ) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const handle = yield* ChildProcess.make(command, [...args], {
-        stdin: input === undefined ? "ignore" : Stream.make(new TextEncoder().encode(input)),
-        ...(env === undefined ? undefined : { env: { ...env }, extendEnv: true }),
-      });
-
-      const [, said, code] = yield* Effect.all(
-        [
-          Stream.runDrain(handle.stdout),
-          Stream.mkString(Stream.decodeText(handle.stderr)),
-          handle.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-
-      return Number(code) === 0
-        ? Result.succeed<void>(undefined)
-        : Result.fail(said.trim() || `${command} ${args.join(" ")} exited ${Number(code)}`);
-    }),
-  ).pipe(
-    Effect.timeoutOption(INSTALL_WITHIN),
-    Effect.map(
-      Option.getOrElse(() =>
-        Result.fail<string>(`${command} did not answer in ${Duration.format(INSTALL_WITHIN)}`),
-      ),
-    ),
-    Effect.catch((failure) => Effect.succeed(Result.fail(`${command}: ${String(failure)}`))),
+  Effect.map(
+    printed(command, args, INSTALL_WITHIN, input, env),
+    Result.map((): void => undefined),
   );
 
 interface ThisMacHostFacts {
@@ -135,10 +113,12 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
   const standsRegistered = (now: string) =>
     now === THIS_MAC_AGENT_STATUS.ENABLED || now === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL;
 
-  const smolvmRegisteredHere = (engine: string) =>
+  const hostStateRoot = path.join(os.homedir(), facts.host.stateFolder);
+
+  const smolvmRegisteredHere = (command: string) =>
     Effect.sync(() => {
       try {
-        return readFileSync(smolvmRegisteredFile, "utf8") === engine;
+        return readFileSync(smolvmRegisteredFile, "utf8") === command;
       } catch {
         return false;
       }
@@ -156,7 +136,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
 
   const smolvmCopied = smolvmEngineServed({
     smolvm: path.join(process.resourcesPath, ...SMOLVM),
-    stateRoot: path.join(os.homedir(), facts.host.stateFolder),
+    stateRoot: hostStateRoot,
   }).pipe(
     Effect.provide(NodeFileSystem.layer),
     Effect.map((engine) => Result.succeed(engine)),
@@ -169,11 +149,11 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
     const copied = yield* smolvmCopied;
 
     if (Result.isFailure(copied)) return Result.fail(copied.failure);
-    const engine = copied.success;
+    const command = [copied.success, ...smolvmServeArgs(smolvmPlaces(hostStateRoot))].join("\n");
 
     if (
       (yield* smolvmStatus) === THIS_MAC_AGENT_STATUS.ENABLED &&
-      (yield* smolvmRegisteredHere(engine))
+      (yield* smolvmRegisteredHere(command))
     )
       return Result.succeed<void>(undefined);
     yield* Effect.sync(() => app.setLoginItemSettings({ ...smolvmService, openAtLogin: false }));
@@ -181,7 +161,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
     const now = yield* smolvmStatus;
 
     if (!standsRegistered(now)) return Result.fail(`macOS did not register smolVM: ${now}`);
-    yield* Effect.ignore(Effect.try(() => writeFileSync(smolvmRegisteredFile, engine)));
+    yield* Effect.ignore(Effect.try(() => writeFileSync(smolvmRegisteredFile, command)));
 
     return Result.succeed<void>(undefined);
   });
@@ -243,7 +223,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
   );
 
   return {
-    stateRoot: path.join(os.homedir(), facts.host.stateFolder),
+    stateRoot: hostStateRoot,
     home: os.homedir(),
     launcher,
     runsHost:
@@ -279,13 +259,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       yield* Effect.sync(() => app.setLoginItemSettings({ ...service, openAtLogin: true }));
       const now = yield* status;
 
-      if (
-        now !== THIS_MAC_AGENT_STATUS.ENABLED &&
-        now !== THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL
-      ) {
-        return Result.fail(`macOS did not register it: ${now}`);
-      }
-
+      if (!standsRegistered(now)) return Result.fail(`macOS did not register it: ${now}`);
       yield* Effect.ignore(Effect.try(() => writeFileSync(registeredFile, facts.appVersion)));
 
       return Result.succeed<void>(undefined);
@@ -295,13 +269,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       yield* Effect.ignore(Effect.try(() => rmSync(registeredFile, { force: true })));
       const now = yield* status;
 
-      if (
-        now === THIS_MAC_AGENT_STATUS.ENABLED ||
-        now === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL
-      ) {
-        return Result.fail(`macOS did not unregister it: ${now}`);
-      }
-
+      if (standsRegistered(now)) return Result.fail(`macOS did not unregister it: ${now}`);
       yield* agentJobGone;
 
       return yield* daemonExited;

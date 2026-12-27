@@ -42,6 +42,7 @@ interface Standing {
   settledTaskId?: string;
   repository: string | null;
   listedAgents?: readonly AgentSummary[];
+  agentsFollowed?: boolean;
 }
 
 function standingView({ taskId, repository, listedAgents }: Standing): ListedTasksView {
@@ -163,7 +164,7 @@ function mount(initial: Standing, keyPrefix = "key") {
       taskId: held.taskId,
       settledTaskId: held.settledTaskId ?? held.taskId,
       repository: held.repository,
-      agentsFollowed: true,
+      agentsFollowed: held.agentsFollowed ?? true,
       onOpenIntegrations: () => undefined,
       onOpenApiKeys: () => undefined,
       onStarted: (agentId) => started.push(agentId),
@@ -281,7 +282,9 @@ test("a draft asks nothing of the service, one per plan, until its first message
 
   let failed: Failure | undefined;
   await act(async () => {
-    failed = await tab.control().startPrompt(draft, prompt, choice, [], []);
+    failed = await tab
+      .control()
+      .startPrompt({ draftId: draft, prompt, choice, attachments: [], disabledServers: [] });
   });
   assert.equal(failed?.text, "The agent could not be started.");
   assert.equal(tab.control().draft?.id, draft, "a send that did not start keeps the draft");
@@ -293,7 +296,13 @@ test("a draft asks nothing of the service, one per plan, until its first message
   );
   assert.deepEqual(tab.control().draft?.attachments, [notes]);
   await act(async () => {
-    failed = await tab.control().startPrompt(draft, prompt, undefined, [notes], disabledServers);
+    failed = await tab.control().startPrompt({
+      draftId: draft,
+      prompt,
+      choice: undefined,
+      attachments: [notes],
+      disabledServers,
+    });
   });
   assert.equal(failed, undefined);
   assert.deepEqual(startPayloads(tab.asked), [
@@ -308,8 +317,16 @@ test("a draft asks nothing of the service, one per plan, until its first message
   ]);
   assert.deepEqual(tab.started, [AGENT]);
   assert.equal(tab.control().draft, undefined, "the started draft is let go");
+  assert.deepEqual(tab.control().agentIds, [AGENT], "its tab stands before the list carries it");
   await tab.stand({ taskId: OTHER_TASK });
   assert.equal(tab.control().draft?.id, other, "another plan's draft stands");
+  await tab.stand({ taskId: TASK, listedAgents: [STARTED], agentsFollowed: false });
+  assert.deepEqual(tab.control().agentIds, [AGENT], "nor does a list still loading take it");
+  await tab.stand({ taskId: TASK, listedAgents: [STARTED] });
+  assert.deepEqual(tab.control().agentIds, [AGENT]);
+  await tab.stand({ taskId: OTHER_TASK, listedAgents: [] });
+  await tab.stand({ taskId: TASK, listedAgents: [] });
+  assert.deepEqual(tab.control().agentIds, [], "once listed, only the list keeps it");
 });
 
 test("a plan's Start stands its agent's tab at once under the press's key, which gives way to the agent the list carries once made, or to nothing where it was refused, naming a file whose upload was not kept", async () => {
@@ -361,7 +378,13 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
   const startedWith = async (failure: AgentCallFailure) => {
     tab.answer(ACT_KIND.AGENTS_START, { failure });
     await act(async () => {
-      refused = await tab.control().startPrompt("draft-video", "Watch it.", undefined, [video], []);
+      refused = await tab.control().startPrompt({
+        draftId: "draft-video",
+        prompt: "Watch it.",
+        choice: undefined,
+        attachments: [video],
+        disabledServers: [],
+      });
     });
 
     return refused?.text;
@@ -377,6 +400,45 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
     "Screen Recording.mov couldn't be uploaded.",
     "by the file it lost",
   );
+});
+
+test("a blank start pressed again after a lost answer carries the same key, never the draft's, while an answered one or another draft's takes a new key", async () => {
+  const tab = mount({ taskId: TASK, repository: "acme/relay", listedAgents: [] });
+  tab.answer(
+    ACT_KIND.AGENTS_START,
+    { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    { failure: AGENT_CALL_FAILURE.INVALID_CHOICE },
+    { agent: STARTED },
+    { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    { agent: STARTED },
+  );
+  await tab.mount();
+
+  let draftId = "";
+  act(() => {
+    draftId = tab.control().onNewDraft();
+  });
+
+  const press = (from = draftId) =>
+    act(async () => {
+      await tab.control().startBlank({ draftId: from, choice: undefined, call: () => undefined });
+    });
+
+  await press();
+  await press();
+  await press();
+  await press();
+  await press("another-draft");
+
+  const [lost, again, afterRefusal, afterStart, otherDraft] = startPayloads(tab.asked).map(
+    (each) => each.idempotencyKey,
+  );
+
+  assert.notEqual(lost, draftId, "the draft may still be sent under its own key");
+  assert.equal(again, lost, "a lost answer is asked for again");
+  assert.notEqual(afterRefusal, again, "a refused start lets its key go");
+  assert.notEqual(afterStart, afterRefusal, "a made agent lets its key go");
+  assert.notEqual(otherDraft, afterStart, "another draft's start is its own");
 });
 
 test("continuing an agent starts on the task from its whole transcript under the agent's own key, a press asked again after no answer carrying the same key, and the new agent's tab opens as a Start's does", async () => {

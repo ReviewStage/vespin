@@ -10,6 +10,7 @@ import {
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -30,6 +31,12 @@ import {
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import {
+  placeholderDrawnWithin,
+  SURFACE_KIND,
+  SURFACE_PLACEHOLDER,
+  SURFACE_PLATFORM,
+} from "@repo/features/surface-open";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import {
   IDLE_TASKS_VIEW,
@@ -45,9 +52,11 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
 import { Effect } from "effect";
 import { act } from "react";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { prefetchAgentPlaces } from "../desktop/pages-on-demand.js";
+import type { PanelSpan } from "../panel-spans.js";
+import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -59,6 +68,7 @@ import {
   typeInComposer,
 } from "../testing/composer.js";
 import { advanceFakeTimers, testQueryClientNow } from "../testing/copy-feedback.js";
+import { openedSpans } from "../testing/recorded-spans.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
 declare global {
@@ -568,6 +578,83 @@ test("Mail rows draw a pull request's state in their previews, as the thread doe
   ).toEqual(["Pull request #14905, merged", "Pull request #14905, merged"]);
 });
 
+test("Mail rows draw a video's still beside its name in their previews, from a task's thread and a Manager's", async () => {
+  Object.assign(URL, { createObjectURL: () => "blob:still", revokeObjectURL: () => undefined });
+  const recording = { contentType: CONVERSATION_MEDIA_TYPE.WEBM, base64: "AAAA" };
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: () => Promise.resolve(recording),
+    [ACT_KIND.AGENTS_PICTURE]: () => Promise.resolve(recording),
+  });
+
+  const replied: InboxItem = {
+    ...SUBJECT,
+    thread: [
+      ...(SUBJECT.thread ?? []),
+      {
+        id: "f1b2c3d4-0000-4000-8000-000000000009",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: "It skips here",
+        files: [
+          {
+            attachmentId: "recording-skip",
+            name: "skip.webm",
+            mediaType: CONVERSATION_MEDIA_TYPE.WEBM,
+          },
+        ],
+        createdAt: 5_000,
+      },
+    ],
+  };
+
+  const thread = managerThread(1, "Launch video ready", APART);
+
+  handInbox(
+    [replied],
+    [
+      {
+        ...thread,
+        root: {
+          ...thread.root,
+          attachments: [
+            {
+              id: "recording-launch",
+              mediaType: CONVERSATION_MEDIA_TYPE.WEBM,
+              caption: "Launch preview",
+            },
+          ],
+        },
+      },
+    ],
+    true,
+    TASKS,
+    [],
+    { [EXPERIMENT.INBOX_VIEWS]: true },
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+
+  const chips = [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key] .ui-inline-ref',
+    ),
+  ].map((chip) => ({
+    name: chip.textContent,
+    still: chip.querySelector("video")?.getAttribute("src"),
+  }));
+
+  expect(chips).toEqual([
+    { name: "Launch preview", still: "blob:still" },
+    { name: "skip.webm", still: "blob:still" },
+  ]);
+});
+
 test("Mail lists a read thread with no open ask only until the reader moves off it", async () => {
   handInbox([SUBJECT, BUTTON, SENDER], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
   const read: string[] = [];
@@ -854,6 +941,65 @@ test("Reply over an ask's selected words quotes them into the box that answers i
   assert.ok(composerEditor(card).textContent?.includes(ASKED_WORDS));
 });
 
+test.each([
+  { select: "one", multiple: false, afterSecond: ["news@acme.dev"] },
+  { select: "many", multiple: true, afterSecond: ["digest@acme.dev", "news@acme.dev"] },
+])(
+  "number keys pick a Focus card's options where the reader may pick $select, and leave digits typed in its reply alone",
+  async ({ multiple, afterSecond }) => {
+    const labels = ["digest@acme.dev", "news@acme.dev", "team@acme.dev"];
+
+    const asking: InboxItem = {
+      ...SENDER,
+      thread: (SENDER.thread ?? []).map((each) => ({
+        ...each,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: labels.map((label) => ({ label })),
+          multiple,
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+      })),
+    };
+
+    handInbox([asking]);
+
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    await openView("Focus");
+
+    const stack = document.querySelector<HTMLElement>('[aria-roledescription="card stack"]');
+    assert.ok(stack, "Focus draws its card");
+
+    const picked = () =>
+      labels.filter((label) =>
+        [...stack.querySelectorAll('[aria-checked="true"]')].some((row) =>
+          row.textContent?.includes(label),
+        ),
+      );
+
+    const press = (target: Element, key: string) =>
+      act(() => {
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+      });
+
+    const editor = composerEditor(stack);
+    act(() => editor.focus());
+    press(editor, "1");
+    expect(picked(), "a digit typed in the reply picks nothing").toEqual([]);
+    act(() => editor.blur());
+
+    press(document.body, "1");
+    expect(picked()).toEqual(["digest@acme.dev"]);
+
+    press(document.activeElement ?? document.body, "2");
+    expect(picked()).toEqual(afterSecond);
+  },
+);
+
 test("a reply the reader sends, or the agent answers, on a Focus card leaves the replies it drew standing", async () => {
   const read = note(SUBJECT.id, SUBJECT.title, [3_000, 5_000, 6_000]);
 
@@ -1030,6 +1176,51 @@ test("the Inbox opens again on the view the reader last chose, once the window i
 
   const chosen = document.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
   expect(chosen?.textContent).toBe("Feed");
+});
+
+test("a Feed hidden behind Focus counts no loading picture as the Inbox's placeholder and times no open", async () => {
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: () => new Promise(() => undefined),
+  });
+
+  const pictured: InboxItem = {
+    ...SUBJECT,
+    thread: (SUBJECT.thread ?? []).map((message) => ({
+      ...message,
+      files: [{ attachmentId: "picture-draft", name: "draft.png", mediaType: "image/png" }],
+    })),
+  };
+
+  handInbox([pictured]);
+  const recorded: PanelSpan[] = [];
+  onTestFinished(installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB));
+
+  const threadsOpens = () =>
+    openedSpans(recorded).filter(({ kind }) => kind === SURFACE_KIND.THREADS).length;
+
+  const placeholderNow = () => {
+    const now = performance.now();
+
+    return placeholderDrawnWithin(SURFACE_KIND.THREADS, now, now);
+  };
+
+  const visit = await drawAppWindow();
+  await layAppState(() => ({
+    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+  }));
+  await visit(`/${ACME.slug}/inbox`);
+  await openFeed();
+  await vi.waitFor(() => expect(placeholderNow()).toBe(SURFACE_PLACEHOLDER.SPINNER));
+  expect(threadsOpens()).toBe(1);
+
+  await openView("Focus");
+  expect(placeholderNow()).toBe(SURFACE_PLACEHOLDER.NONE);
+
+  await visit(`/${ACME.slug}/settings`);
+  await visit(`/${ACME.slug}/inbox`);
+  expect(threadsOpens()).toBe(1);
 });
 
 test("a Manager's thread with no title draws its first line's picture, with its thumbnail, and mention as chips", async () => {

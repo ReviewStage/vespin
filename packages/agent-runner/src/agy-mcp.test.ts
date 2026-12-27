@@ -249,7 +249,7 @@ function listing(names: readonly string[], readOnly: readonly string[] = []) {
   return { names, readOnly };
 }
 
-it("declares only our answering tools upfront and hands agy every server whole, as every other harness is", () => {
+it("declares only our answering tools upfront and hands agy every server whole, as every other harness is, dropping relays for servers no longer handed over", () => {
   const plan = agyToolPlanFor(SERVERS, {
     team: listing(["chat_send", "read_task", "message_agent"]),
     big: listing(["tool_a", "tool_b"]),
@@ -273,6 +273,10 @@ it("declares only our answering tools upfront and hands agy every server whole, 
     JSON.stringify({
       mcpServers: {
         mine: { command: "kept" },
+        gone: {
+          command: "node",
+          args: ["runner.mjs", "mcp-relay", `${SERVER}/gone`, "gone", "60"],
+        },
         left: { command: "node", env: { [AGY_RELAY_BEARER]: "an-earlier-bearer", KEPT: "yes" } },
       },
     }),

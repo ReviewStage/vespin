@@ -1,25 +1,9 @@
 import { integrationAutomationsOn } from "@repo/database/models/automation-store";
 import { AUTOMATION_FIRING, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
-import {
-  type TriggerEvent,
-  type TriggerProvider,
-  triggerEventFilters,
-} from "@repo/features/trigger-catalog";
+import { type TriggerProvider, triggerEventFilters } from "@repo/features/trigger-catalog";
 import { Effect } from "effect";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { integrationFiltersMatch, type NormalizedEvent } from "./trigger-source.js";
-
-const MAXIMUM_AUTOMATIONS = 100;
-
-export const integrationEventHeard = Effect.fnUntraced(function* (
-  provider: TriggerProvider,
-  organizationId: string,
-  event: TriggerEvent,
-) {
-  const listening = yield* integrationAutomationsOn(organizationId, provider, event, 1);
-
-  return listening.length > 0;
-});
 
 export const queueIntegrationEvent = Effect.fnUntraced(function* (
   provider: TriggerProvider,
@@ -27,12 +11,7 @@ export const queueIntegrationEvent = Effect.fnUntraced(function* (
   event: NormalizedEvent,
   firedAt: number,
 ) {
-  const listening = yield* integrationAutomationsOn(
-    organizationId,
-    provider,
-    event.event,
-    MAXIMUM_AUTOMATIONS,
-  );
+  const listening = yield* integrationAutomationsOn(organizationId, provider, event.event);
 
   const cadence = yield* AutomationCadence;
   const applied = triggerEventFilters(provider, event.event);

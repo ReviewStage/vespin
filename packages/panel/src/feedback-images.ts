@@ -1,8 +1,8 @@
 import { base64Of } from "@repo/features/attached-files";
 import type { FeedbackImage } from "@repo/features/feedback";
 import { FEEDBACK_IMAGE_TYPE, FEEDBACK_LIMITS, isFeedbackImageType } from "@repo/features/feedback";
+import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import { ACT_KIND } from "@repo/host/acts";
-import { Predicate } from "effect";
 import { askAct } from "./act.js";
 import { isHeicFile, isPictureFile } from "./picture-files.js";
 
@@ -18,6 +18,8 @@ const RECODE_ROUNDS = [
   { maxEdge: 2000, quality: 0.82 },
   { maxEdge: 1400, quality: 0.6 },
 ] as const;
+
+const MAX_IMAGE_EDGE = 4_096;
 
 const IMAGE_UNREADABLE = {
   HEIC: (name: string) =>
@@ -48,21 +50,6 @@ function renamedImage(name: string, extension: string): string {
   const stem = name.replace(/\.[^.]*$/, "");
 
   return `${stem || "screenshot"}.${extension}`;
-}
-
-function base64FromBlob(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = reader.result;
-
-      if (Predicate.isString(url)) resolve(url.slice(url.indexOf(",") + 1));
-      else reject(new TypeError("FileReader read a data URL as no string"));
-    };
-
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
 }
 
 interface RecodeRegion {
@@ -145,7 +132,7 @@ async function recodedImage(
       return {
         name: renamedImage(file.name, "webp"),
         mediaType: FEEDBACK_IMAGE_TYPE.WEBP,
-        base64: await base64FromBlob(blob),
+        base64: base64Of(new Uint8Array(await blob.arrayBuffer())),
       };
     }
 
@@ -183,7 +170,18 @@ async function encodedImage(
 
   try {
     if (intake === IMAGE_INTAKE.KEEP && isFeedbackImageType(file.type)) {
-      return { name: file.name, mediaType: file.type, base64: await base64FromBlob(file) };
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const sniffed = sniffImageType(bytes);
+      const dimensions = sniffed === undefined ? undefined : imageDimensions(bytes, sniffed);
+
+      if (
+        dimensions !== undefined &&
+        Math.max(dimensions.width, dimensions.height) > MAX_IMAGE_EDGE
+      ) {
+        return await recodedImage(file, maxBytes, square);
+      }
+
+      return { name: file.name, mediaType: file.type, base64: base64Of(bytes) };
     }
 
     return await recodedImage(file, maxBytes, square);

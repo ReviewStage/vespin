@@ -8,9 +8,9 @@ import type { MenuAction } from "./action-menu.js";
 import { type ManagerSettingsPage, useManagerSettingsPage } from "./manager-settings-page.js";
 import {
   MANAGER_SETTINGS_SECTION,
-  MANAGER_SETTINGS_SECTIONS,
   MANAGER_SETTINGS_UNNAMED,
   type ManagerSettingsSection,
+  managerSettingsSections,
 } from "./manager-settings-section.js";
 import { MANAGER_SETTINGS_BODY, managerSettingsLoaded } from "./pages-on-demand.js";
 
@@ -21,7 +21,6 @@ export type ManagerSettingsSubject = AgentSummary & {
 export type ManagerSettingsDoors = AgentsControl;
 
 export interface ManagerSettingsActs {
-  readonly renamable: boolean;
   readonly archive: MenuAction | undefined;
   readonly archiving: boolean;
   readonly deletion: MenuAction | undefined;
@@ -59,7 +58,7 @@ export function useManagerSettingsDialog(
       open={open && shown}
       title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
       titleReplayMasked={agent.title !== undefined}
-      sections={MANAGER_SETTINGS_SECTIONS}
+      sections={managerSettingsSections(agent)}
       current={section}
       onChoose={setSection}
       onDismiss={close}

@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [live-activity]
 ---
 - launchApp:
     clearState: true
@@ -27,7 +28,7 @@ appId: dev.vespin.ios
           visible: "Resend expired invites"
           timeout: 10000
       - assertVisible: "1 working"
-      - assertNotVisible: "1 needs you"
+      - assertNotVisible: "Needs you"
 - waitForAnimationToEnd
 - takeScreenshot: live-activity-one-lock-screen
 - pressKey: Home
@@ -45,7 +46,7 @@ appId: dev.vespin.ios
           visible: "Resend expired invites"
           timeout: 5000
       - assertVisible: "1 working"
-      - assertNotVisible: "1 needs you"
+      - assertNotVisible: "Needs you"
       - takeScreenshot: live-activity-one-expanded
       - pressKey: Home
 - launchApp:

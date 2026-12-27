@@ -117,6 +117,26 @@ function sent(
   }
 }
 
+export function onShareService<Answer>(
+  token: string,
+  service: ShareService,
+  ask: (agents: HostedAgentClient) => Effect.Effect<Answer, never, HttpClient.HttpClient>,
+): Effect.Effect<Answer, never, HttpClient.HttpClient> {
+  const agents = new HostedAgentClient({
+    serviceBaseUrl: service.origin,
+    credential: fixedBearer(token),
+  });
+
+  return Effect.flatMap(HttpClient.HttpClient, (http) =>
+    ask(agents).pipe(
+      Effect.provideService(
+        HttpClient.HttpClient,
+        clientNamedOnService(http, service.client, service.origin),
+      ),
+    ),
+  );
+}
+
 export function sendShare(
   send: ShareSend,
   token: string | undefined,
@@ -124,16 +144,10 @@ export function sendShare(
 ): Effect.Effect<ShareSent, never, HttpClient.HttpClient> {
   if (token === undefined) return Effect.succeed({ went: false, noToken: true });
 
-  const target = { serviceBaseUrl: service.origin, credential: fixedBearer(token) };
-  const agents = new HostedAgentClient(target);
-
-  return Effect.gen(function* () {
-    const http = clientNamedOnService(yield* HttpClient.HttpClient, service.client, service.origin);
-
-    const went = yield* sent(send, agents).pipe(Effect.provideService(HttpClient.HttpClient, http));
-
-    return { went, noToken: false };
-  });
+  return Effect.map(
+    onShareService(token, service, (agents) => sent(send, agents)),
+    (went) => ({ went, noToken: false }),
+  );
 }
 
 export function reactShare(
@@ -144,20 +158,12 @@ export function reactShare(
 ): Effect.Effect<boolean, never, HttpClient.HttpClient> {
   if (token === undefined) return Effect.succeed(false);
 
-  const agents = new HostedAgentClient({
-    serviceBaseUrl: service.origin,
-    credential: fixedBearer(token),
-  });
-
-  return Effect.gen(function* () {
-    const http = clientNamedOnService(yield* HttpClient.HttpClient, service.client, service.origin);
-
-    const answer = yield* agents
-      .chatReact(agentId, messageId, { kind, reacted })
-      .pipe(Effect.provideService(HttpClient.HttpClient, http));
-
-    return !("failure" in answer);
-  });
+  return Effect.map(
+    onShareService(token, service, (agents) =>
+      agents.chatReact(agentId, messageId, { kind, reacted }),
+    ),
+    (answer) => !("failure" in answer),
+  );
 }
 
 export const SHARE_EXTENSION_WORDS = {

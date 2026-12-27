@@ -9,7 +9,7 @@ test("agent approval surface approves a pending command ask and submits a follow
   const main = page.getByRole("main");
   await expect(main).toBeVisible();
 
-  const approveButton = main.getByRole("button", { name: /Allow|Approve|Run/i }).first();
+  const approveButton = main.getByRole("button", { name: "Allow", exact: true });
   await expect(approveButton).toBeVisible();
   await approveButton.click();
 

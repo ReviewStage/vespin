@@ -1,7 +1,6 @@
 import type { SendingMessage } from "@repo/features/agent-view";
 import type { AppTranscript } from "@repo/host/app-state";
-import { MESSAGE_ROLE } from "@repo/wire";
-import { sentLineId } from "@repo/wire/host-ids";
+import { landedLines, sendingOf } from "@repo/host/sending-line";
 import type { MessageSender, MessageUnsender } from "../tasks/use-agent-composer.js";
 
 const record = new Map<string, readonly SendingMessage[]>();
@@ -40,14 +39,7 @@ function outboxOf(agentId: string): readonly SendingMessage[] {
 }
 
 export function withOutbox(agentId: string, rows: AppTranscript): AppTranscript {
-  const landed = new Set(
-    rows.messages.flatMap((message) =>
-      message.role === MESSAGE_ROLE.USER && message.clientId !== undefined
-        ? [message.clientId]
-        : [],
-    ),
-  );
-
+  const landed = landedLines(rows.messages);
   const { sending: _drawn, ...page } = rows;
   record.set(
     agentId,
@@ -60,25 +52,7 @@ export function withOutbox(agentId: string, rows: AppTranscript): AppTranscript 
 
 export function outboxed(send: MessageSender): MessageSender {
   return (agentId, message) => {
-    const line: SendingMessage = {
-      id: sentLineId(message.clientKey),
-      clientKey: message.clientKey,
-      text: message.text,
-      ...(message.attachments === undefined
-        ? undefined
-        : {
-            files: message.attachments.map((file, at) => ({
-              name: file.name,
-              mediaType: file.mediaType,
-              ...(message.pictures?.[at] === undefined ? undefined : { id: message.pictures[at] }),
-            })),
-          }),
-      sentAt: Date.now(),
-      steers: message.steers === true,
-      ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds.messageId }),
-      ...(message.taskId === undefined ? undefined : { taskId: message.taskId }),
-    };
-
+    const line = sendingOf({ params: message, sentAt: Date.now(), sentBy: null });
     changed(agentId, (was) => [...without(line.id)(was), line]);
 
     return send(agentId, message).then((answer) => {

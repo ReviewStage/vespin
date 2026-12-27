@@ -1,7 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import { CHOOSE_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
+import { repositoryLabel } from "@repo/features/task-list-model";
 import type { TaskRelationSubject } from "@repo/features/task-relation-model";
 import {
   DESCRIPTION_ACTOR,
@@ -16,6 +16,7 @@ import {
   settleOffered,
   TASK_REGION,
 } from "@repo/features/tasks-model";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   CONFIRM_LOSS,
@@ -23,23 +24,20 @@ import {
   type DialogQuestion,
   type MenuRow,
   nextRowOrHead,
-  STATUS_TONE,
-  TIME_LOOK,
-  Time,
   useConfirmDialog,
   useMinute,
 } from "@repo/ui";
-import { accountActor, creatorActor } from "@repo/ui/actor-model";
 import { confirmAsked } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type RefObject, useEffect, useId, useState } from "react";
+import { accountActor, creatorActor } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { viaMarkOf } from "../app-marks.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { confirmFailure } from "../failure-report.js";
 import { useRefusalToast } from "../settings/instant-writes.js";
@@ -62,7 +60,6 @@ import {
 import { lastEditOf } from "../tasks/description-body.js";
 import { EditedBy, type EditPlace, editAgentsOf, useEditReader } from "../tasks/edit-ref.js";
 import { useFollowerWrites } from "../tasks/following-chip.js";
-import { RepositoryMenuPanel } from "../tasks/repository-chip.js";
 import { PRIORITY_ROWS } from "../tasks/standing-rows.js";
 import { useTaskDelete } from "../tasks/task-delete.js";
 import {
@@ -74,7 +71,6 @@ import {
   versionHistoryItem,
 } from "../tasks/task-menu-items.js";
 import { type TaskRelationDoor, taskRelationMenuPanel } from "../tasks/task-relation-menu.js";
-import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import {
   NO_ASSIGNEE,
   NO_MANAGER,
@@ -83,14 +79,14 @@ import {
 } from "../tasks/task-standing.js";
 import type { TaskAgentsControl } from "../tasks/use-agents.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
-import { useMarkedUnread, useReadMark } from "../tasks/use-task-looks.js";
+import { useReadMark } from "../tasks/use-task-looks.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import {
   type TaskRelationWrites,
   useTaskRelationWrites,
 } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { useToast } from "../toast.js";
+import { Time } from "../time.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import {
   type MenuAction,
@@ -101,34 +97,30 @@ import {
 } from "./action-menu.js";
 import { useMoveTaskDialog } from "./move-task-dialog.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
-import type { SidebarTasksControl } from "./sidebar-open.js";
 import { chipSubmenu, keyedStatusSubmenu, STANDING_WORDS } from "./standing-submenus.js";
 import { type StandingDoor, taskSubject, useStandingDoor } from "./task-row-parts.js";
 
 export interface TaskRowTab
   extends Pick<
     TasksControl,
-    | "shown"
-    | "signedIn"
-    | "me"
-    | "workspaces"
-    | "typedNamesNow"
-    | "onChangeRepository"
-    | "onMoveTask"
-    | "moveTask"
+    "shown" | "signedIn" | "me" | "workspaces" | "typedNamesNow" | "onMoveTask" | "moveTask"
   > {
   readonly onCopyDescription: () => void;
   readonly onOpenHistory: TasksControl["onOpenHistory"];
 }
 
-export function taskRowTab(tasks: SidebarTasksControl): TaskRowTab {
+export type RowTabTasks = Pick<
+  TasksControl,
+  Exclude<keyof TaskRowTab, "onCopyDescription"> | "copy"
+>;
+
+export function taskRowTab(tasks: RowTabTasks): TaskRowTab {
   return {
     shown: tasks.shown,
     signedIn: tasks.signedIn,
     me: tasks.me,
     workspaces: tasks.workspaces,
     typedNamesNow: tasks.typedNamesNow,
-    onChangeRepository: tasks.onChangeRepository,
     onMoveTask: tasks.onMoveTask,
     moveTask: tasks.moveTask,
     onCopyDescription: tasks.copy.onPress,
@@ -136,7 +128,7 @@ export function taskRowTab(tasks: SidebarTasksControl): TaskRowTab {
   };
 }
 
-export function useTaskRowTab(tasks: TasksControl): TaskRowTab {
+export function useTaskRowTab(tasks: RowTabTasks): TaskRowTab {
   return useSteadyDoors(taskRowTab(tasks));
 }
 
@@ -296,11 +288,13 @@ function standingSubmenus(
       : [
           {
             ...assigned,
-            ...(assigned.icon !== undefined && { icon: <ReplayMask>{assigned.icon}</ReplayMask> }),
+            ...(assigned.icon !== undefined && {
+              icon: <ReplayPrivate>{assigned.icon}</ReplayPrivate>,
+            }),
             items: assigned.items.map((item, at) =>
               assignees[at]?.id === NO_ASSIGNEE
                 ? item
-                : { ...item, replayMasked: true, icon: <ReplayMask>{item.icon}</ReplayMask> },
+                : { ...item, replayMasked: true, icon: <ReplayPrivate>{item.icon}</ReplayPrivate> },
             ),
           },
         ]),
@@ -329,48 +323,6 @@ function relationDoor(
     onChange: (change) => writes.onSetTaskBlock(task.id, change),
     onSetParent: writes.onSetTaskParent,
   };
-}
-
-function TaskRepositoryPanel({
-  task,
-  writes,
-  onBack,
-  onClose,
-}: {
-  task: TaskSummary;
-  writes: Pick<TaskRelationWrites, "onSetRepository">;
-  onBack: () => void;
-  onClose: () => void;
-}): React.JSX.Element {
-  const chooser = useRepositoryChooser(task.workspaceId);
-  const toast = useToast();
-
-  const choose = (repository: string) => {
-    if (repository === task.repository) return;
-    void writes.onSetRepository(task.id, repository).then((note) => {
-      if (note === undefined) return;
-      toast({
-        words: note,
-        tone: STATUS_TONE.DANGER,
-        failure: {
-          surface: FAILURE_SURFACE.REPOSITORY_PIN,
-          cause: FAILURE_CONDITION.REFUSED,
-          refused: true,
-          about: { taskId: task.id },
-        },
-      });
-    });
-  };
-
-  return (
-    <RepositoryMenuPanel
-      value={task.repository}
-      chooser={chooser}
-      onChoose={choose}
-      onBack={onBack}
-      onClose={onClose}
-    />
-  );
 }
 
 export const TASK_MENU_LABEL = "Task actions";
@@ -448,23 +400,6 @@ function taskActionGroups(
 
   const versions: MenuAction[] = [versionHistoryItem(() => tasks.onOpenHistory(taskId), subject)];
 
-  const change = commandAction(
-    PANEL_COMMAND.CHANGE_REPOSITORY,
-    () => tasks.onChangeRepository(taskId),
-    subject,
-  );
-
-  const repository: MenuEntry =
-    task === undefined
-      ? change
-      : {
-          label: task.repository === null ? CHOOSE_REPOSITORY : change.label,
-          icon: <GLYPH.REPOSITORY />,
-          panel: ({ back, close }) => (
-            <TaskRepositoryPanel task={task} writes={writes} onBack={back} onClose={close} />
-          ),
-        };
-
   const move =
     doors.askMove === undefined
       ? []
@@ -481,7 +416,7 @@ function taskActionGroups(
     const more: MenuPage = {
       label: MORE,
       groups: filled([
-        [...relate, ...move, repository],
+        [...relate, ...move],
         [...link, ...copy],
         [...versions, ...unparent, ...doors.follow],
       ]),
@@ -496,7 +431,7 @@ function taskActionGroups(
     standing: doors.standing,
     relations: [...relate, ...unparent],
     keeping: [...doors.follow, ...move],
-    work: [repository],
+    work: [],
     removal: [remove],
   });
 }
@@ -528,37 +463,33 @@ function TaskMenuFooter({
   return (
     <>
       <p className="task-menu-note actor-line m-0 flex-wrap overflow-clip [overflow-clip-margin:var(--ui-focus-ring-room)]">
-        <ReplayUnmask>
-          {"Created by "}
-          {origin === undefined ? null : (
-            <>
-              <ReplayMask>
-                <ActorRef actor={origin} />
-              </ReplayMask>
-              {" for "}
-            </>
-          )}
-          <ReplayMask>
-            <ActorRef actor={creatorActor(task, reader, you)} sentence />
-          </ReplayMask>
-          {" · "}
-          <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
-        </ReplayUnmask>
+        {"Created by "}
+        {origin === undefined ? null : (
+          <>
+            <ReplayPrivate>
+              <ActorRef actor={origin} />
+            </ReplayPrivate>
+            {" for "}
+          </>
+        )}
+        <ReplayPrivate>
+          <ActorRef actor={creatorActor(task, reader, you)} sentence />
+        </ReplayPrivate>
+        {" · "}
+        <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
       </p>
       {edit === undefined && task.updatedAt <= task.createdAt ? null : (
         <p className="task-menu-note actor-line m-0 flex-wrap overflow-clip [overflow-clip-margin:var(--ui-focus-ring-room)]">
-          <ReplayUnmask>
-            {named ? "Last edited by " : "Last edited"}
-            {edit === undefined ? null : (
-              <ReplayMask>
-                <EditedBy edit={edit} place={place} sentence />
-              </ReplayMask>
-            )}
-            {edit?.via === undefined ? null : " "}
-            {viaMarkOf(edit?.via)}
-            {" · "}
-            <Time at={edit?.at ?? task.updatedAt} now={now} look={TIME_LOOK.AGO} />
-          </ReplayUnmask>
+          {named ? "Last edited by " : "Last edited"}
+          {edit === undefined ? null : (
+            <ReplayPrivate>
+              <EditedBy edit={edit} place={place} sentence />
+            </ReplayPrivate>
+          )}
+          {edit?.via === undefined ? null : " "}
+          {viaMarkOf(edit?.via)}
+          {" · "}
+          <Time at={edit?.at ?? task.updatedAt} now={now} look={TIME_LOOK.AGO} />
         </p>
       )}
     </>
@@ -570,7 +501,6 @@ function deleteQuestion(task: TaskSummary | undefined): DialogQuestion {
     ...deleteTaskWords(task),
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -602,15 +532,14 @@ export function useTaskMenuItems(
     deleting,
     {
       send: () => deleting.mutateAsync(taskId),
-      answered: sameAnswer,
     },
     { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: deleteRefusalToast },
   );
 
   const deletion = useConfirmDialog(
-    { subject: task !== undefined, surfaceOpen: tasks.shown },
     deletionAct,
     confirmFailure(FAILURE_SURFACE.TASK_DELETE, { taskId }),
+    { subject: task !== undefined, subjectKey: taskId, surfaceOpen: tasks.shown },
   );
 
   const markDone =
@@ -701,31 +630,24 @@ export function useTaskMenuItems(
 
 export type TaskMenuItems = ReturnType<typeof useTaskMenuItems>;
 
-export function TaskActions({
-  tasks,
-  task,
-  onRename,
-  hand,
-}: {
-  tasks: TasksControl;
-  task: TaskSummary;
-  onRename: () => void;
-  hand: React.RefObject<TaskMenuItems | undefined>;
-}): React.JSX.Element {
-  const actions = useTaskMenuItems(taskRowTab(tasks), task.id, {
-    rename: onRename,
-    drawn: true,
-    unread: useMarkedUnread(task.id),
-    opened: openedTaskOf(tasks),
-  });
-
-  hand.current = actions;
+export function useTaskShortcuts(
+  taskId: string | undefined,
+  actions: Pick<TaskMenuItems, "deletion" | "markDone">,
+  onOpenHistory: (taskId: string) => void,
+): void {
   const { deletion } = actions;
   const asking = confirmAsked(deletion.stage);
-  useShortcutTarget(shortcutSubject(SHORTCUT_SUBJECT.TASK, task.id), OPEN_TASK_KEYS);
-  useAppCommand(APP_COMMAND.DELETE, asking || deletion.busy ? undefined : deletion.ask);
-  useAppCommand(APP_COMMAND.MARK_TASK_DONE, actions.markDone);
-  useAppCommand(APP_COMMAND.VERSION_HISTORY, () => tasks.onOpenHistory(task.id));
-
-  return actions.dialog;
+  useShortcutTarget(
+    taskId === undefined ? undefined : shortcutSubject(SHORTCUT_SUBJECT.TASK, taskId),
+    OPEN_TASK_KEYS,
+  );
+  useAppCommand(
+    APP_COMMAND.DELETE,
+    taskId === undefined || asking || deletion.busy ? undefined : deletion.ask,
+  );
+  useAppCommand(APP_COMMAND.MARK_TASK_DONE, taskId === undefined ? undefined : actions.markDone);
+  useAppCommand(
+    APP_COMMAND.VERSION_HISTORY,
+    taskId === undefined ? undefined : () => onOpenHistory(taskId),
+  );
 }

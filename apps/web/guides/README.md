@@ -47,8 +47,9 @@ Link another guide by its file, `[the Codex guide](run-codex-in-the-cloud.md)`,
 and a section of it by the id GitHub gives the heading,
 `run-codex-in-the-cloud.md#a-section`: the page links them at
 `/guides/run-codex-in-the-cloud`, and the Markdown copy and GitHub read them
-as written. A picture is written from the repository's root,
-`apps/web/public/…`, as the changelog's are, and served from the site's.
+as written. Upload a picture with `pnpm assets:upload --prefix guides/<slug> <file>`
+and link its printed public CDN URL; nothing is committed under
+`apps/web/public/guides/`.
 
 The body has no `#` heading, since the page sets the title, and no FAQ of its
 own, since the front matter's is drawn for it. Every page closes on the FAQ, the

@@ -28,10 +28,11 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { heldNote } from "../refusal-place.js";
-import { useTaskListMarks } from "../tasks/task-windows.js";
+import { useAgentRow, useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
-import { AGENT_INSTRUCTIONS_QUERY, useFollowedAgent, useReadAgent } from "./use-agent.js";
+import { AGENT_INSTRUCTIONS_QUERY, useReadAgent } from "./use-agent.js";
+import { useTasksOpened } from "./use-tasks-opened.js";
 
 const ACT_FAILED = {
   RENAME: RENAME_FAILED,
@@ -162,7 +163,7 @@ export interface AgentActions {
   readonly archive: (onArchived: () => void) => void;
   readonly unarchive: () => Promise<boolean>;
   readonly broughtBack: boolean;
-  readonly deleteQuestion: (name: string) => StopAgentsWords;
+  readonly deleteQuestion: (name: string) => Promise<StopAgentsWords>;
   readonly remove: (onDeleted: () => void) => void;
   readonly note: string | undefined;
   readonly clearNote: () => void;
@@ -171,9 +172,10 @@ export interface AgentActions {
 
 export function useAgentActions(agentId: string, address: string | undefined): AgentActions {
   const acts = useHostActs();
+  const tasksOpened = useTasksOpened();
   const write = useWrite();
   const queryClient = useQueryClient();
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
   const pinned = useAgentPinned(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [stopping, setStopping] = useState(false);
@@ -239,7 +241,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     },
     changeInstructions: (instructions) =>
       send(
-        () => acts[ACT_KIND.AGENTS_INSTRUCTIONS]({ agentId, instructions }),
+        () => acts[ACT_KIND.AGENTS_MANAGER_CHANGE]({ agentId, instructions }),
         ACT_FAILED.INSTRUCTIONS,
         () => void queryClient.invalidateQueries({ queryKey: [AGENT_INSTRUCTIONS_QUERY] }),
       ),
@@ -307,7 +309,10 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       return going;
     },
     broughtBack,
-    deleteQuestion: (name) => deleteAgentWords(name, agent?.archivedAt !== undefined),
+    deleteQuestion: (name) =>
+      tasksOpened(agentId).then((opened) =>
+        deleteAgentWords(name, agent?.archivedAt !== undefined, opened),
+      ),
     remove: (onDeleted) =>
       send(
         () => acts[ACT_KIND.AGENTS_DELETE]({ agentId }),

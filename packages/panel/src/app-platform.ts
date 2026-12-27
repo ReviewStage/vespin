@@ -2,6 +2,7 @@ import type { ProductEventPropertiesFor, ProductSurfaceEventName } from "@repo/f
 import type { HandoffActivity } from "@repo/features/ios-system-activity";
 import type { FramedPage } from "@repo/features/page-frame";
 import type { StandingCall } from "@repo/features/voice-wire";
+import type { CapturedScreen, ScreenRect } from "@repo/host/contract";
 import {
   type AppCommand,
   COMMAND_KEY,
@@ -49,8 +50,11 @@ export interface AppPlatform {
   menuOffers?(commands: readonly AppCommand[]): void;
   handoff?(activity: HandoffActivity | null): void;
   voiceCall?(call: StandingCall | null): void;
+  openScreenRecordingSettings?(): void;
+  sharedWindowName?(): string | undefined;
   stopImpersonating?(memberId: string): Promise<string | undefined>;
   askForNotifications?(): void;
+  captureScreen?(rect: ScreenRect): Promise<CapturedScreen>;
   readDroppedFile?(file: File): Promise<File | undefined>;
 }
 

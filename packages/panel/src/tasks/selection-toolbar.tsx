@@ -1,4 +1,15 @@
-import { WRITING_MARK, type WritingBlock, type WritingMark } from "@repo/settings/shortcuts";
+import {
+  APP_COMMAND,
+  commandKeys,
+  linkChoice,
+  markChoices,
+  turnIntoChoices,
+  WRITING_BLOCK,
+  WRITING_MARK,
+  type WritingBlock,
+  type WritingMark,
+  writingChoice,
+} from "@repo/settings/shortcuts";
 import {
   FormatToolbar,
   LinkField,
@@ -38,6 +49,7 @@ function sameFormat(a: EditorFormat | undefined, b: EditorFormat): boolean {
     a.code === b.code &&
     a.cell === b.cell &&
     a.block === b.block &&
+    a.quoted === b.quoted &&
     a.link === b.link &&
     a.marks.length === b.marks.length &&
     a.marks.every((mark, at) => mark === b.marks[at])
@@ -175,10 +187,29 @@ export function useSelectionToolbar({
     >
       <FormatToolbar
         ref={toolbar}
+        choices={markChoices()}
+        link={linkChoice()}
         marks={format.marks}
         onMark={mark}
-        turnInto={blocks && !format.cell ? { current: format.block, onTurn: turn } : undefined}
-        onComment={onComment}
+        quote={
+          format.cell
+            ? undefined
+            : {
+                choice: writingChoice(WRITING_BLOCK.QUOTE),
+                pressed: format.quoted,
+                onToggle: () => editor.current?.toggleQuote(),
+              }
+        }
+        turnInto={
+          blocks && !format.cell
+            ? { groups: turnIntoChoices(), current: format.block, onTurn: turn }
+            : undefined
+        }
+        comment={
+          onComment === undefined
+            ? undefined
+            : { keys: commandKeys(APP_COMMAND.COMMENT_ON_SELECTION), onComment }
+        }
       />
     </RectFloat>
   );

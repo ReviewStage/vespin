@@ -34,7 +34,6 @@ import {
   glyphSymbol,
   LIST_LOOK,
   ListSection,
-  MENU_CHIP_LOOK,
   MenuChip,
   RowList,
   Screen,
@@ -298,6 +297,7 @@ export function PullRequestFileScreen() {
       <EmptyState
         title={CHANGES_WORDS.FAILED}
         symbol={GLYPH.FAILED}
+        readFailed
         retry={() => void changes.refresh()}
       />
     ) : (
@@ -391,20 +391,13 @@ export function PullRequestLineCommentScreen() {
 
   const modeChip = (
     <MenuChip
-      look={MENU_CHIP_LOOK.COMPOSER}
       label={MODE_WORDS[mode]}
-      menu={{
-        groups: [
-          {
-            title: COMMENT_WORDS.SENDS_AS,
-            choices: [REVIEW_COMMENT_MODE.REVIEW, REVIEW_COMMENT_MODE.SINGLE].map((each) => ({
-              label: MODE_WORDS[each],
-              on: each === mode,
-              onPress: () => setMode(each),
-            })),
-          },
-        ],
-      }}
+      title={COMMENT_WORDS.SENDS_AS}
+      choices={[REVIEW_COMMENT_MODE.REVIEW, REVIEW_COMMENT_MODE.SINGLE].map((each) => ({
+        label: MODE_WORDS[each],
+        on: each === mode,
+        onPress: () => setMode(each),
+      }))}
     />
   );
 

@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -28,6 +29,7 @@ import {
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import {
   connectedDefaultChoice,
+  defaultChoiceIn,
   MODEL_PROVIDER,
   type ModelChoice,
   type ModelProvider,
@@ -37,7 +39,8 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { AutomationCadence } from "../automations/automation-cadence.js";
-import { providerModelOf } from "../providers/model-catalog.js";
+import { currentChoiceOf, type OfferedModel, providerModelOf } from "../providers/model-catalog.js";
+import { SUPPORTED_MODELS } from "../providers/supported-models.js";
 import {
   CHECK_IN_LEARNING_LINES,
   CHECK_IN_NAME,
@@ -46,10 +49,9 @@ import {
   isChiefOfStaffCheckIn,
 } from "./chief-of-staff-check-in.js";
 import { chiefOfStaffRoundArmed } from "./chief-of-staff-round-clock.js";
-import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
+import { markedRunnable, unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 
 const MAKE_RETRY = {
   TIMES: 3,
@@ -66,12 +68,13 @@ const CHECK_IN = {
   NAME: CHECK_IN_NAME,
   CRON: SCHEDULE_PRESET.WEEKDAYS,
   FALLBACK_ZONE: "UTC",
-  PROMPT: [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE, ...CHECK_IN_LEARNING_LINES].join("\n"),
+  PROMPT: [...CHECK_IN_INTRO_LINES, ...CHECK_IN_LEARNING_LINES].join("\n"),
 } as const;
 
 const PREVIOUS_CHECK_IN_PROMPTS: ReadonlySet<string> = new Set([
   CHECK_IN_INTRO_LINES.join("\n"),
   [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE].join("\n"),
+  [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE, ...CHECK_IN_LEARNING_LINES].join("\n"),
 ]);
 
 export function resolvedChiefOfStaffCheckInPrompt(
@@ -89,15 +92,19 @@ export function resolvedChiefOfStaffCheckInPrompt(
 }
 
 function madeOn(
-  stored: ModelChoice | undefined,
+  saved: ModelChoice | undefined,
   connected: ReadonlySet<string>,
+  offered: readonly OfferedModel[],
 ): ChiefOfStaffChoice {
+  const stored = saved === undefined ? undefined : currentChoiceOf(SUPPORTED_MODELS, saved);
   const provider = stored === undefined ? undefined : providerModelOf(stored.model)?.provider;
 
-  const choice =
+  const choice = defaultChoiceIn(
+    offered,
     stored !== undefined && provider !== undefined && connected.has(provider)
       ? stored
-      : connectedDefaultChoice((each: ModelProvider) => connected.has(each));
+      : connectedDefaultChoice((each: ModelProvider) => connected.has(each)),
+  );
 
   const runtimeProvider = providerModelOf(choice.model)?.provider ?? MODEL_PROVIDER.ANTHROPIC;
 
@@ -113,7 +120,10 @@ function madeOn(
 
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
-    const preferences = yield* readAccountPreferences(membership.userId);
+    const preferences = yield* readMemberPreferences(
+      yield* memberDb(membership.userId),
+      membership.workspaceId,
+    );
 
     if (
       preferences?.preferences.setupFinished !== true &&
@@ -122,14 +132,26 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
       return Option.none<string>();
     }
 
-    const keys = yield* listAccountProviderKeyRows(membership.userId);
-    const unconnected = yield* unconnectedProviders(membership.userId, keys);
+    const keys = yield* listAccountProviderKeyRows(membership.userId, membership.workspaceId);
+
+    const unconnected = yield* unconnectedProviders(
+      membership.userId,
+      membership.workspaceId,
+      keys,
+    );
 
     const connected = new Set<string>(
       Object.values(MODEL_PROVIDER).filter((provider) => !unconnected.has(provider)),
     );
 
-    return yield* ensureChiefOfStaff(membership, madeOn(preferences?.agent, connected));
+    const offered = yield* markedRunnable(
+      membership.userId,
+      membership.workspaceId,
+      SUPPORTED_MODELS,
+      keys,
+    );
+
+    return yield* ensureChiefOfStaff(membership, madeOn(preferences?.agent, connected, offered));
   }).pipe(
     Effect.retry({
       schedule: Schedule.exponential(MAKE_RETRY.FIRST),
@@ -138,7 +160,7 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   );
 
 const checkInZone = (userId: string, now: Date) =>
-  Effect.map(readAccountTimeZone(userId), (stored) =>
+  Effect.map(Effect.flatMap(memberDb(userId), readAccountTimeZone), (stored) =>
     Option.match(stored, {
       onNone: () => CHECK_IN.FALLBACK_ZONE,
       onSome: (timezone) =>
@@ -157,7 +179,9 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
   const timezone = yield* checkInZone(userId, now);
   const trigger = { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: CHECK_IN.CRON, timezone };
 
-  const made = yield* createAutomationCommitted(userId, {
+  const db = yield* memberDb(userId);
+
+  const made = yield* createAutomationCommitted(db, {
     organizationId: workspaceId,
     repositories: [],
     name: CHECK_IN.NAME,
@@ -167,8 +191,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
     nextRunAt: Result.getOrNull(readSchedule(trigger, now)),
     webhookSecretHash: null,
     scope: AUTOMATION_SCOPE.PERSONAL,
-    targetKind: AUTOMATION_TARGET.SAME_AGENT,
-    targetAgentId: agentId,
+    target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId },
     preset: CHECK_IN_PRESET,
   });
 
@@ -183,7 +206,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
         Effect.logWarning(
           `Chief of Staff's check-in paused, its schedule not kept: ${failure.code ?? "unreachable"}`,
         ),
-        updateAutomationCommitted(userId, automation.id, { enabled: false, nextRunAt: null }),
+        updateAutomationCommitted(db, automation.id, { enabled: false, nextRunAt: null }),
       ),
     ),
   );
@@ -204,7 +227,7 @@ export function chiefOfStaffEnsured(
             catchAllButInterrupt(checkInMade(membership, made.value), (cause) =>
               Effect.logWarning(`Chief of Staff's check-in not made: ${causeKind(cause)}`),
             ).pipe(Effect.andThen(chiefOfStaffRoundArmed(userId, made.value))),
-            introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
+            introduceMadeManager(routedSessions(userId), made.value, userId),
           ),
     ),
     (cause) => Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),

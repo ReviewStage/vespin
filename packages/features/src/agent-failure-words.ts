@@ -11,7 +11,7 @@ import {
   type DeviceLaunchStep,
   type DeviceLaunchUnstarted,
 } from "./device-agent-wire.js";
-import { HARNESS_SPEC } from "./harness-spec.js";
+import { HARNESS_SPEC, type HarnessSpec } from "./harness-spec.js";
 
 export const LIMIT_REACHED_WORDS = "Usage limit reached";
 
@@ -20,9 +20,10 @@ const AGENT_FAILURE_WORDS = {
   [AGENT_FAILURE.SANDBOX]: "the sandbox or checkout failed",
   [AGENT_FAILURE.GITHUB]: "GitHub refused or could not be reached",
   [AGENT_FAILURE.ABANDONED]: "it ran out of time",
-  [AGENT_FAILURE.PROVIDER_KEY]: "your API key was refused or cannot be read",
+  [AGENT_FAILURE.PROVIDER_KEY]:
+    "your API key was refused or cannot be read; check its permissions and billing, or replace it in Settings",
   [AGENT_FAILURE.MACHINE_SIGN_IN]:
-    "the machine isn't signed in to the agent's harness; sign in to Claude Code or Codex on that machine, or to Cursor with vespin-host cursor-login there, then send a message",
+    "the machine isn't signed in to the agent's harness; sign in to Claude Code or Codex on that machine, or to Grok Build with vespin-host cursor-login there, then send a message",
   [AGENT_FAILURE.NOT_STARTED]: "the agent never started",
   [AGENT_FAILURE.FAST_ON_OWN_KEY]:
     "Fast isn't available on your own API key; choose the model with Fast off",
@@ -45,6 +46,8 @@ const AGENT_FAILURE_WORDS = {
     "the plan paying for this agent can't be read; its starter connects it again in Settings",
   [AGENT_FAILURE.PLAN_UNREACHABLE]: "the plan's provider didn't answer; try again in a moment",
   [AGENT_FAILURE.PLAN_INELIGIBLE]: "the plan paying for this agent isn't eligible to run it",
+  [AGENT_FAILURE.MODEL_NOT_IN_PLAN]:
+    "the plan or key this agent runs on doesn't include its model; choose another model",
   [AGENT_FAILURE.CREDENTIAL_MISSING]:
     "no API key or plan is connected for this agent's model provider; connect one in Settings",
   [AGENT_FAILURE.MACHINE_REMOVED]:
@@ -123,12 +126,19 @@ export function agentFailureWords(
   continuable = false,
   runtime?: AgentRuntime,
 ): string | undefined {
-  if (failure === AGENT_FAILURE.PLAN_INELIGIBLE && runtime === AGENT_RUNTIME.CLAUDE_CODE) {
+  const spec: HarnessSpec | undefined =
+    runtime === undefined || runtime === AGENT_RUNTIME.RETIRED ? undefined : HARNESS_SPEC[runtime];
+
+  if (failure === AGENT_FAILURE.PLAN_INELIGIBLE && spec?.planNeedsOrganization === true) {
     return claudePlanRefusedByOrgWords(holder);
   }
 
+  if (failure === AGENT_FAILURE.MODEL_NOT_IN_PLAN && spec?.modelNotInPlan !== undefined) {
+    return spec.modelNotInPlan;
+  }
+
   if (holder !== undefined && failure === AGENT_FAILURE.PROVIDER_KEY) {
-    return `${holder}'s API key was refused or cannot be read`;
+    return `${holder}'s API key was refused or cannot be read; ${holder} can check its permissions and billing, or replace it in Settings`;
   }
 
   if (holder !== undefined && failure === AGENT_FAILURE.FAST_ON_OWN_KEY) {

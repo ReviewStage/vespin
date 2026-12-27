@@ -15,7 +15,7 @@ import {
   launchSharePage,
   launchSwipeCard,
 } from "../../host/launch-arguments.js";
-import { APP_SIDEBAR } from "../../sidebar-shown.js";
+import { appSidebarNow } from "../../sidebar-shown.js";
 import { useSplashKept } from "../../splash.js";
 import { SPLIT_TAB } from "../../split-route.js";
 
@@ -25,9 +25,11 @@ const SHARE_PAGE_ROUTE = "/share-page";
 
 const SWIPE_CARD_ROUTE = "/swipe-card";
 
-const HOME_ROUTE = APP_SIDEBAR
-  ? iosRouteOnTab(SPLIT_TAB.TASKS, IOS_TAB.TASKS)
-  : iosRouteOnTab(IOS_AGENTS_ROUTE, IOS_TAB.AGENTS);
+function homeRoute(): string {
+  return appSidebarNow()
+    ? iosRouteOnTab(SPLIT_TAB.TASKS, IOS_TAB.TASKS)
+    : iosRouteOnTab(IOS_AGENTS_ROUTE, IOS_TAB.AGENTS);
+}
 
 function launchedHref(): string | undefined {
   if (launchPillField()) return PILL_FIELD_ROUTE;
@@ -50,5 +52,5 @@ function launchedHref(): string | undefined {
 export default function RootIndex() {
   useSplashKept();
 
-  return <Redirect href={launchedHref() ?? HOME_ROUTE} withAnchor />;
+  return <Redirect href={launchedHref() ?? homeRoute()} withAnchor />;
 }

@@ -1,20 +1,14 @@
 import type { AgentSummary } from "./agent-wire.js";
-import {
-  COMPOSER_DRAFT_PLACE,
-  type ComposerDraftPlace,
-  type ComposerDraftRow,
-  composerDraftPlaceKey,
-} from "./composer-draft-wire.js";
+import { COMPOSER_DRAFT_PLACE, type ComposerDraftPlace } from "./composer-draft-wire.js";
+import { type DraftPicks, draftHoldsPicks } from "./inbox-draft.js";
 import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
 import {
   INBOX_STATUS,
   type InboxAnswers,
-  type InboxFormValue,
   type InboxItem,
   type InboxItemHome,
-  type InboxReplyKind,
 } from "./inbox-wire.js";
-import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
+import { agentPlace, inboxItemPlace, type LinkDestination, messagePlace } from "./link-grammar.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
 import { SENT_PLACE, type SentRow } from "./sent-wire.js";
 import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
@@ -68,38 +62,13 @@ export const DRAFTS_SENT_WORDS = {
 
 const FILE_NOUN = { one: "file", many: "files" } as const;
 
-export interface DraftPicksInput {
-  readonly choices: readonly string[];
-  readonly values: readonly InboxFormValue[];
-  readonly steps?: readonly number[] | undefined;
-  readonly press?: InboxReplyKind | undefined;
-}
-
-export interface ListedComposerDraft extends DraftPicksInput {
+export interface ListedComposerDraft extends DraftPicks {
   readonly placeKey: string;
   readonly place: ComposerDraftPlace;
   readonly text: string;
   readonly attachmentCount: number;
   readonly revision?: number | undefined;
   readonly updatedAt: number;
-}
-
-function agentPlace(agentId: string, taskId: string | null): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.AGENT, agentId }
-    : { kind: LINK_DESTINATION.AGENT, taskId, agentId };
-}
-
-function messagePlace(agentId: string, taskId: string | null, messageId: string): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId }
-    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId };
-}
-
-function itemPlace(agentId: string, taskId: string | null, itemId: string): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }
-    : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
 }
 
 export function sentDestination(sent: SentRow, manager = false): LinkDestination {
@@ -110,7 +79,7 @@ export function sentDestination(sent: SentRow, manager = false): LinkDestination
 
     if (manager) return agentPlace(sent.agentId, sent.taskId);
 
-    return itemPlace(sent.agentId, sent.taskId, sent.itemId);
+    return inboxItemPlace({ itemId: sent.itemId, taskId: sent.taskId, agentId: sent.agentId });
   }
 
   const messageId =
@@ -165,18 +134,24 @@ export function sentPlaceTitle(sent: SentRow): string | undefined {
   return sent.threadRoot === null ? undefined : DRAFTS_SENT_WORDS.THREAD;
 }
 
+function pickLines({
+  choices = [],
+  values = [],
+  steps = [],
+}: Partial<DraftPicks>): readonly string[] {
+  return [
+    ...choices,
+    ...values
+      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
+      .filter((line) => !line.endsWith(": ")),
+    ...(steps.length > 0 ? [`${steps.length} checked`] : []),
+  ];
+}
+
 function answersPreviewText(answers: InboxAnswers | null | undefined, separator = " · "): string {
   if (answers === undefined || answers === null) return "";
 
-  const parts = [
-    ...(answers.choices ?? []),
-    ...(answers.values ?? [])
-      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
-      .filter((line) => !line.endsWith(": ")),
-    ...((answers.steps?.length ?? 0) > 0 ? [`${answers.steps?.length} checked`] : []),
-  ];
-
-  return parts.join(separator);
+  return pickLines(answers).join(separator);
 }
 
 export function sentPreviewText(sent: SentRow): string {
@@ -265,31 +240,15 @@ export function workspaceUnsentSends(
 export function draftPlaceTitle(
   place: ComposerDraftPlace,
   itemTitle?: string | undefined,
-  managerChatThread?: boolean,
 ): string | undefined {
   if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) return itemTitle ?? DRAFTS_SENT_WORDS.REPLY;
 
-  return place.thread !== undefined || managerChatThread === true
-    ? DRAFTS_SENT_WORDS.THREAD
-    : undefined;
+  return place.thread === undefined ? undefined : DRAFTS_SENT_WORDS.THREAD;
 }
 
-function draftHasPicks(draft: DraftPicksInput): boolean {
-  return (
-    draft.choices.length > 0 ||
-    draft.values.some(({ value }) => String(value).trim() !== "") ||
-    (draft.steps?.length ?? 0) > 0 ||
-    draft.press !== undefined
-  );
-}
-
-export function draftPickSummary(draft: DraftPicksInput): readonly string[] {
+export function draftPickSummary(draft: DraftPicks): readonly string[] {
   return [
-    ...draft.choices,
-    ...draft.values
-      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
-      .filter((line) => !line.endsWith(": ")),
-    ...((draft.steps?.length ?? 0) > 0 ? [`${draft.steps?.length} checked`] : []),
+    ...pickLines(draft),
     ...(draft.press !== undefined && draft.choices.length === 0 ? [draft.press] : []),
   ];
 }
@@ -300,7 +259,7 @@ export function draftHasContent(
     "text" | "attachmentCount" | "choices" | "values" | "steps" | "press"
   >,
 ): boolean {
-  return draft.text.trim() !== "" || draft.attachmentCount > 0 || draftHasPicks(draft);
+  return draft.text.trim() !== "" || draft.attachmentCount > 0 || draftHoldsPicks(draft);
 }
 
 export function sortComposerDrafts<
@@ -311,28 +270,6 @@ export function sortComposerDrafts<
 
     return one.placeKey < other.placeKey ? -1 : one.placeKey > other.placeKey ? 1 : 0;
   });
-}
-
-function cloudRowToDraft(row: ComposerDraftRow): ListedComposerDraft | undefined {
-  if (
-    row.place.kind !== COMPOSER_DRAFT_PLACE.AGENT &&
-    row.place.kind !== COMPOSER_DRAFT_PLACE.INBOX
-  ) {
-    return undefined;
-  }
-
-  return {
-    placeKey: composerDraftPlaceKey(row.place),
-    place: row.place,
-    text: row.text,
-    attachmentCount: 0,
-    choices: row.choices ?? [],
-    values: row.values ?? [],
-    ...(row.steps === null ? undefined : { steps: row.steps }),
-    ...(row.press === null ? undefined : { press: row.press }),
-    ...(row.revision === null ? undefined : { revision: row.revision }),
-    updatedAt: row.updatedAt,
-  };
 }
 
 type InboxDraftPlace = Extract<
@@ -351,7 +288,7 @@ function draftWithoutLapsedPicks(
   draft: ListedComposerDraft,
   item: AskStanding | undefined,
 ): ListedComposerDraft {
-  if (!draftHasPicks(draft)) return draft;
+  if (!draftHoldsPicks(draft)) return draft;
 
   const standing =
     item !== undefined && item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;
@@ -369,52 +306,22 @@ function draftWithoutLapsedPicks(
   };
 }
 
-export function mergeWorkspaceDrafts(input: {
-  readonly workspaceId: string;
-  readonly cloud: readonly ComposerDraftRow[];
-  readonly local: readonly ListedComposerDraft[];
-  readonly clearedLocal?: ReadonlyMap<string, number> | undefined;
+export function workspaceDrafts(input: {
+  readonly drafts: readonly ListedComposerDraft[];
   readonly agentIds: ReadonlySet<string>;
-  readonly inboxItemOf?: ((place: InboxDraftPlace) => AskStanding | undefined) | undefined;
-  readonly threadAskOf?: ((place: AgentDraftPlace) => AskStanding | undefined) | undefined;
+  readonly inboxItemOf: (place: InboxDraftPlace) => AskStanding | undefined;
+  readonly threadAskOf: (place: AgentDraftPlace) => AskStanding | undefined;
 }): readonly ListedComposerDraft[] {
-  const byKey = new Map<string, ListedComposerDraft>();
-
-  for (const row of input.cloud) {
-    if (row.workspaceId !== input.workspaceId) continue;
-    const draft = cloudRowToDraft(row);
-
-    if (draft === undefined) continue;
-    const clearedAt = input.clearedLocal?.get(draft.placeKey);
-
-    if (clearedAt !== undefined && draft.updatedAt <= clearedAt) continue;
-    const prev = byKey.get(draft.placeKey);
-
-    if (prev === undefined || draft.updatedAt > prev.updatedAt) byKey.set(draft.placeKey, draft);
-  }
-
-  for (const draft of input.local) {
-    const prev = byKey.get(draft.placeKey);
-
-    if (prev === undefined || draft.updatedAt >= prev.updatedAt || draft.attachmentCount > 0) {
-      byKey.set(draft.placeKey, draft);
-    }
-  }
-
-  const kept: ListedComposerDraft[] = [];
-
-  for (const raw of byKey.values()) {
-    const draft =
-      raw.place.kind === COMPOSER_DRAFT_PLACE.INBOX
-        ? input.inboxItemOf === undefined
-          ? raw
-          : draftWithoutLapsedPicks(raw, input.inboxItemOf(raw.place))
-        : draftWithoutLapsedPicks(raw, input.threadAskOf?.(raw.place));
-
-    if (draftHasContent(draft) && input.agentIds.has(draft.place.agentId)) {
-      kept.push(draft);
-    }
-  }
+  const kept = input.drafts
+    .map((draft) =>
+      draftWithoutLapsedPicks(
+        draft,
+        draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX
+          ? input.inboxItemOf(draft.place)
+          : input.threadAskOf(draft.place),
+      ),
+    )
+    .filter((draft) => draftHasContent(draft) && input.agentIds.has(draft.place.agentId));
 
   return sortComposerDrafts(kept);
 }

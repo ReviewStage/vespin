@@ -9,7 +9,7 @@ import {
   type StartedAgentsStanding,
 } from "@repo/features/task-agents-model";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
   GROUP_ACTIONS,
@@ -23,11 +23,9 @@ import {
   ListRow,
   type ListRowFold,
   type ListRowNest,
-  TaskRows,
   Tooltip,
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { agentTab, sameTab } from "@repo/ui/tab-strip-model";
 import { Schema } from "effect";
 import { memo, useMemo, useState } from "react";
@@ -52,6 +50,7 @@ import { useAgentsSelection } from "./agents-selection.js";
 import { nestsOf } from "./nested-rows.js";
 import { type CountNoun, foldedCount } from "./sidebar-fold.js";
 import type { HeldTranscripts } from "./strip-tabs.js";
+import { TaskRows } from "./task-row.js";
 import type { ChosenRows } from "./tasks-selection.js";
 
 interface PlanAgentsPhone {
@@ -73,7 +72,11 @@ const KEPT_UNFOLDED = keptKey("app.taskArchivedUnfolded", Schema.fromJsonString(
 function NewAgentAction({ start }: { start: MenuAction }): React.JSX.Element {
   return (
     <GroupAction>
-      <Tooltip label={start.detail ?? start.label} command={APP_COMMAND.NEW_TAB}>
+      <Tooltip
+        label={start.detail ?? start.label}
+        keys={commandKeys(APP_COMMAND.NEW_TAB)}
+        fixedCopy
+      >
         <IconButton
           icon={start.icon ?? <PlusIcon />}
           label={start.label}
@@ -322,73 +325,71 @@ export function OverviewAgents({
   return (
     <div className="overview-agents -mx-row-inset mb-block-gap">
       {grouped ? (
-        <ReplayUnmask>
-          <GroupHeader
-            key={holds ? "holds" : "empty"}
-            heading={GROUP_HEADING.NONE}
-            label={AGENTS_LIST}
-            look={GROUP_LOOK.SECTION}
-            actions={newAgent === undefined ? undefined : <NewAgentAction start={newAgent} />}
-            actionsShown={GROUP_ACTIONS.AT_REST}
-            count={
-              listedPlaces.length === 0
-                ? undefined
-                : {
-                    value: listedPlaces.length,
-                    noun: listedPlaces.length === 1 ? AGENTS_NOUN.one : AGENTS_NOUN.many,
-                  }
-            }
-            fold={holds ? { defaultOpen: !folded } : undefined}
-          >
-            {listedPlaces.length === 0 ? null : (
-              <div className="min-w-0">
-                <TaskRows
-                  id={selection.regionId}
-                  label={AGENTS_LIST}
-                  cells={AGENT_ROW_CELLS}
-                  more={more}
-                  selection={{ selected: selection.selected, onChange: selection.onChange }}
-                >
-                  {tree.map(({ entry, depth, started, folded }, at) => (
-                    <PlanAgentRow
-                      key={entry.id}
-                      agents={agentsSource}
-                      agentId={entry.id}
-                      depth={depth}
-                      nest={nests[at]}
-                      fold={started === undefined ? undefined : foldOf(entry, opened.has(entry.id))}
-                      started={started}
-                      waits={waitsUnder(entry, folded)}
-                      held={held}
-                      opened={tab !== undefined && sameTab(agentTab(entry.id), tab)}
-                      shown={shown}
-                      more={more}
-                      chosen={selection.chosenOf(entry.id)}
-                      onOpen={onOpenAgent}
-                      onOpenPullRequest={onOpenPullRequest}
-                    />
-                  ))}
-                </TaskRows>
-              </div>
-            )}
-            <PlanArchivedAgents
-              agents={agentsSource}
-              acts={acts}
-              archived={places.archived ?? []}
-              shown={shown}
-              more={more}
-              onOpen={onOpenArchived}
-              onOpenPullRequest={onOpenPullRequest}
-            />
-          </GroupHeader>
-        </ReplayUnmask>
+        <GroupHeader
+          key={holds ? "holds" : "empty"}
+          heading={GROUP_HEADING.NONE}
+          label={AGENTS_LIST}
+          look={GROUP_LOOK.SECTION}
+          actions={newAgent === undefined ? undefined : <NewAgentAction start={newAgent} />}
+          actionsShown={GROUP_ACTIONS.AT_REST}
+          count={
+            listedPlaces.length === 0
+              ? undefined
+              : {
+                  value: listedPlaces.length,
+                  noun: listedPlaces.length === 1 ? AGENTS_NOUN.one : AGENTS_NOUN.many,
+                }
+          }
+          fold={holds ? { defaultOpen: !folded } : undefined}
+        >
+          {listedPlaces.length === 0 ? null : (
+            <div className="min-w-0">
+              <TaskRows
+                id={selection.regionId}
+                label={AGENTS_LIST}
+                cells={AGENT_ROW_CELLS}
+                more={more}
+                selection={{ selected: selection.selected, onChange: selection.onChange }}
+              >
+                {tree.map(({ entry, depth, started, folded }, at) => (
+                  <PlanAgentRow
+                    key={entry.id}
+                    agents={agentsSource}
+                    agentId={entry.id}
+                    depth={depth}
+                    nest={nests[at]}
+                    fold={started === undefined ? undefined : foldOf(entry, opened.has(entry.id))}
+                    started={started}
+                    waits={waitsUnder(entry, folded)}
+                    held={held}
+                    opened={tab !== undefined && sameTab(agentTab(entry.id), tab)}
+                    shown={shown}
+                    more={more}
+                    chosen={selection.chosenOf(entry.id)}
+                    onOpen={onOpenAgent}
+                    onOpenPullRequest={onOpenPullRequest}
+                  />
+                ))}
+              </TaskRows>
+            </div>
+          )}
+          <PlanArchivedAgents
+            agents={agentsSource}
+            acts={acts}
+            archived={places.archived ?? []}
+            shown={shown}
+            more={more}
+            onOpen={onOpenArchived}
+            onOpenPullRequest={onOpenPullRequest}
+          />
+        </GroupHeader>
       ) : null}
       {selection.dialog}
       {inboxRow === undefined ? null : (
         <List label={NEEDS_YOU.LABEL} density={LIST_DENSITY.DENSE}>
           <ListRow
             leading={<GLYPH.INBOX />}
-            title={<ReplayUnmask>{threadsWaitingWords(unmarked)}</ReplayUnmask>}
+            title={threadsWaitingWords(unmarked)}
             chevron
             onPress={inboxRow.onOpenInbox}
           />

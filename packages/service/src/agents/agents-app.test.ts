@@ -2,27 +2,30 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
-import { createAgent, readAgent, updateAgentBranch } from "@repo/database/models/agent-store";
-import { createTask } from "@repo/database/models/task-store";
+import { createAgent, readAgent } from "@repo/database/models/agent-store";
+import { registerDevice } from "@repo/database/models/device-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openedPullRequest, startTask } from "@repo/database/testing";
+import { createTask, DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { agentAnswerSchema, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_BOUNDS, AGENT_MACHINE, agentAnswerSchema } from "@repo/features/agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { RUN_STATUS } from "@repo/features/turn-run";
 import type { WireBoundaryInput } from "@repo/wire";
+import { TOOL_PART_STATE, toolPartType } from "@repo/wire/ui-messages";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { MESSAGE_ROLE } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { endedAt } from "../testing/agent-turns.js";
 import {
   AGENT_STARTS,
-  type fakeAgentSessions,
   openedParts,
   openTask,
-  PUBLISHED,
   RELAY_FULL_NAME,
   readAnswer,
   refusal,
@@ -32,75 +35,8 @@ import {
   text,
   transcriptRow,
 } from "../testing/agents-app-support.js";
-import type { RepositoryScript } from "../testing/github-app-fake.js";
 
 it.layer(getTestDB())("starting an agent from another", (it) => {
-  const sourceAgentOn = (
-    github?: RepositoryScript,
-    agentSessions?: ReturnType<typeof fakeAgentSessions>,
-  ) =>
-    Effect.gen(function* () {
-      const opened = yield* openTask({
-        ...(github === undefined ? undefined : { github }),
-        ...(agentSessions === undefined ? undefined : { agentSessions }),
-      });
-
-      const source = readAnswer(
-        agentAnswerSchema,
-        HOSTED_HTTP_STATUS.CREATED,
-        yield* opened.ask(
-          startAs(opened.owner, opened.task.id, {
-            idempotencyKey: randomUUID(),
-            model: SOL,
-            effort: "low",
-            disabledServers: [INTEGRATION_PROVIDER.LINEAR],
-          }),
-        ),
-      ).agent;
-
-      const stored = Option.getOrThrow(yield* readAgent(opened.owner, source.id));
-      yield* transcriptRow(stored, 2, MESSAGE_ROLE.USER, [text("Use the mailer.")]);
-
-      const firstTurn = yield* transcriptRow(stored, 3, MESSAGE_ROLE.ASSISTANT, [
-        { type: "reasoning", text: "A thought of its own.", state: "done" },
-        text("On it."),
-        {
-          type: "tool-bash",
-          toolCallId: "call-1",
-          state: "output-available",
-          input: { command: "pnpm test" },
-          output: "ok",
-        },
-      ]);
-
-      const laterLine = yield* transcriptRow(stored, 4, MESSAGE_ROLE.USER, [
-        text("Also add tests."),
-      ]);
-
-      yield* transcriptRow(stored, 5, MESSAGE_ROLE.ASSISTANT, [text("Done.")]);
-      yield* updateAgentBranch(opened.owner, source.id, PUBLISHED.branch);
-      yield* openedPullRequest(
-        opened.owner,
-        source.id,
-        {
-          number: PUBLISHED.number,
-          title: "Expire teammate invitations",
-          url: `https://github.com/${RELAY_FULL_NAME}/pull/${PUBLISHED.number}`,
-          state: PULL_REQUEST_STATE.OPEN,
-          checks: CHECK_SUMMARY.NONE,
-          additions: 4,
-          deletions: 1,
-          changedFiles: 1,
-        },
-        stored.repository ?? RELAY_FULL_NAME,
-        PUBLISHED.branch,
-      );
-
-      return { ...opened, source, stored, firstTurn, laterLine };
-    });
-
-  const sourceAgent = sourceAgentOn();
-
   afterEach(() => {
     vi.unstubAllEnvs();
   });
@@ -109,7 +45,16 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
     "a source on another plan, or one the account does not reach, is refused as naming nothing, and a prompt beside a source as invalid",
     () =>
       Effect.gen(function* () {
-        const { owner, other, task, ask, agentSessions, source } = yield* sourceAgent;
+        const { owner, other, task, ask, agentSessions } = yield* openTask();
+
+        const source = readAnswer(
+          agentAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(
+            startAs(owner, task.id, { idempotencyKey: randomUUID(), model: SOL, effort: "low" }),
+          ),
+        ).agent;
+
         const elsewhere = yield* startTask(owner, { name: "Billing", repository: RELAY_FULL_NAME });
 
         const away = Option.getOrThrow(
@@ -185,7 +130,20 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         ]);
 
         yield* transcriptRow(source, 3, MESSAGE_ROLE.USER, [text("Now the clock.")]);
-        yield* transcriptRow(source, 4, MESSAGE_ROLE.ASSISTANT, [text("Fixed the clock read.")]);
+        const command = `echo \\\n${"go ".repeat(5_000)}`;
+
+        yield* transcriptRow(source, 4, MESSAGE_ROLE.ASSISTANT, [
+          {
+            type: toolPartType(AGENT_TOOL.BASH),
+            toolCallId: "call-transfer",
+            state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
+            input: { command },
+            output: { exitCode: 0 },
+          },
+          text("Fixed the clock read."),
+        ]);
+
+        yield* endedAt(source, RUN_STATUS.FAILED, Date.now());
 
         const startFromAs = (bearer: string, agentId: string, body: WireBoundaryInput) =>
           ask(request(AGENT_STARTS, bearer, { method: "POST", id: agentId, body }));
@@ -211,14 +169,22 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         assert.deepEqual(replayed(), [
           "Said: Fixed the shared temp dir.",
           "The developer: Now the clock.",
+          `Ran: echo \\ ${"go ".repeat(5_000).slice(0, 152)}…`,
           "Said: Fixed the clock read.",
         ]);
+        const input = openedParts(agentSessions).parts.replay?.steps[2]?.input ?? "";
+        expect(input.length).toBeLessThanOrEqual(AGENT_BOUNDS.MAX_PART_CHARS);
+        expect(JSON.parse(input).command).toMatch(
+          /^echo \\\n(?:go )+.*…\[\d+ characters omitted\]….*(?:go )+$/u,
+        );
         assert.equal(
           stored.prompt,
           openedParts(agentSessions).text,
           "it keeps the message it was handed",
         );
-        assert.deepEqual(continued.from, { agentId: source.id, steps: 3, totalSteps: 3 });
+        assert.deepEqual(continued.from, { agentId: source.id, steps: 4, totalSteps: 4 });
+        const archived = Option.getOrThrow(yield* readAgent(owner, source.id));
+        assert.ok(archived.archivedAt !== null, "the agent it continued is archived");
         const opened = agentSessions.opened.length;
 
         const again = readAnswer(
@@ -338,13 +304,53 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         assert.equal(retried.id, continued.id);
       }),
   );
+
+  it.effect(
+    "a source that ran in a device's folder is left unarchived, so its folder stays on the device",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, ask } = yield* openTask();
+        const deviceId = randomUUID();
+        yield* registerDevice(owner, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+
+        const made = yield* createAgent(owner, {
+          taskId: task.id,
+          descriptionSnapshot: null,
+          prompt: "Sweep the flaky tests.",
+          idempotencyKey: randomUUID(),
+          model: SOL,
+          effort: "low",
+          repository: RELAY_FULL_NAME,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId,
+        });
+
+        const source = Option.getOrThrow(made).agent;
+        yield* endedAt(source, RUN_STATUS.FAILED, Date.now());
+
+        readAnswer(
+          agentAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(
+            startAs(owner, task.id, {
+              idempotencyKey: randomUUID(),
+              from: { agentId: source.id },
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+            }),
+          ),
+        );
+
+        expect(Option.getOrThrow(yield* readAgent(owner, source.id)).archivedAt).toBeNull();
+      }),
+  );
 });
 
 it.layer(getTestDB())("a new agent's servers", (it) => {
   it.effect("a member's stored new-agent servers pick no longer turns any server off", () =>
     Effect.gen(function* () {
       const { owner, task, ask } = yield* openTask();
-      yield* writeAccountPreferences(owner, {
+      yield* writeAccountPreferences(yield* memberDb(owner), {
         newAgentServersOff: JSON.stringify([INTEGRATION_PROVIDER.LINEAR]),
       });
 

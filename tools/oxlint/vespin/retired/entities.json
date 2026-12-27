@@ -151,8 +151,8 @@
       "baseline": {
         "packages/panel/src/desktop/automation-editor.tsx": 1,
         "packages/panel/src/tasks/agent-tab.tsx": 1,
-        "packages/ui/src/components/icon-picker/icon-picker-glyphs.tsx": 1,
-        "packages/ui/src/components/landing/landing-scenes.tsx": 1
+        "packages/panel/src/icon-picker/icon-picker-glyphs.tsx": 1,
+        "apps/web/src/landing/landing-scenes.tsx": 1
       }
     },
     {
@@ -166,7 +166,7 @@
       "baseline": {
         "packages/panel/src/desktop/mobile-bar.tsx": 1,
         "packages/panel/src/desktop/tasks-list.tsx": 1,
-        "packages/ui/src/components/landing/landing-scenes.tsx": 1
+        "apps/web/src/landing/landing-scenes.tsx": 1
       }
     },
     {
@@ -247,8 +247,16 @@
     },
     {
       "import": "@repo/ui",
-      "names": ["AgentPlaceholderIcon", "TaskStatusMark"],
+      "names": ["AgentPlaceholderIcon"],
       "allow": ["packages/panel/src/entities/", "packages/ui/", "apps/catalog/"],
+      "baseline": {
+        "packages/panel/src/tasks/tab-look.tsx": 1
+      }
+    },
+    {
+      "import": "packages/panel/src/entities/task-marks",
+      "names": ["TaskStatusMark"],
+      "allow": ["packages/panel/src/entities/"],
       "baseline": {
         "packages/panel/src/command-items.tsx": 1,
         "packages/panel/src/desktop/standing-submenus.tsx": 1,
@@ -259,10 +267,15 @@
         "packages/panel/src/desktop/tasks-page-options.tsx": 1,
         "packages/panel/src/tasks/agent-tab.tsx": 1,
         "packages/panel/src/tasks/inbox-item-parts.tsx": 1,
-        "packages/panel/src/tasks/tab-look.tsx": 2,
+        "packages/panel/src/tasks/tab-look.tsx": 1,
         "packages/panel/src/tasks/task-relation-menu.tsx": 1,
         "packages/panel/src/tasks/task-standing.tsx": 1
       }
+    },
+    {
+      "import": "@repo/panel/entities/task-marks",
+      "names": ["TaskStatusMark"],
+      "allow": ["apps/web/src/landing/landing-team.tsx"]
     }
   ]
 }

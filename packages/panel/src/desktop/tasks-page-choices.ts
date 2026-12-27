@@ -4,6 +4,7 @@ import {
   DEFAULT_LIST_DISPLAY,
   type KeptTasksDisplay,
   keptTasksDisplay,
+  keptTasksFilter,
   NO_TASKS_FILTER,
   TASK_MAKER_ORDER,
   TASK_PROPERTY_ORDER,
@@ -137,6 +138,8 @@ export function useTasksPageChoices(
     [workspaceId === undefined ? undefined : keptFilters[workspaceId], forgetKeptFilter],
   );
 
+  const shownFilter = useMemo(() => keptTasksFilter(filter.value), [filter.value]);
+
   const displays = useMemo(
     () => ({
       [TASKS_PAGE_VIEW.LIST]: keptTasksDisplay(list.value, INITIAL_DISPLAY[TASKS_PAGE_VIEW.LIST]),
@@ -158,7 +161,7 @@ export function useTasksPageChoices(
   return {
     view: view.value,
     onView: view.choose,
-    filter: filter.value,
+    filter: shownFilter,
     onFilter: filter.choose,
     displays,
     onDisplay,

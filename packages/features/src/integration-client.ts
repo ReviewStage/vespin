@@ -34,8 +34,14 @@ export class HostedIntegrationsClient {
     return askLiveRead(this.#hosted.live, read, params, poll, LIVE_RENAMES);
   }
 
-  settle(): Effect.Effect<void, never, HttpClient.HttpClient> {
-    return Effect.asVoid(hostedCall(this.#hosted.integrations.settle, undefined, READING));
+  settle(workspaceId?: string): Effect.Effect<void, never, HttpClient.HttpClient> {
+    return Effect.asVoid(
+      hostedCall(
+        this.#hosted.integrations.settle,
+        workspaceId === undefined ? undefined : { [INTEGRATION_QUERY.WORKSPACE]: workspaceId },
+        READING,
+      ),
+    );
   }
 
   github() {
@@ -58,6 +64,9 @@ export class HostedIntegrationsClient {
         ...(target?.connection !== undefined
           ? { [INTEGRATION_QUERY.CONNECTION]: target.connection }
           : undefined),
+        ...(target?.workspaceId !== undefined
+          ? { [INTEGRATION_QUERY.WORKSPACE]: target.workspaceId }
+          : undefined),
       },
       READING,
     );
@@ -79,10 +88,10 @@ export class HostedIntegrationsClient {
     );
   }
 
-  rename(provider: IntegrationProvider, connection: string, label: string) {
+  rename(provider: IntegrationProvider, connection: string, label: string, workspaceId?: string) {
     return hostedCall(
       this.#hosted.integrations.rename,
-      { ...integrationAccountInput(provider, { connection }), body: { label } },
+      { ...integrationAccountInput(provider, { connection, workspaceId }), body: { label } },
       READING,
     );
   }

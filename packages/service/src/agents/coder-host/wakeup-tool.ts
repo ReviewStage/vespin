@@ -1,9 +1,6 @@
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import {
-  bookAgentWakeup,
-  cancelAgentWakeup,
-  deleteAgentWakeup,
-} from "@repo/database/models/agent-wakeups";
+import { bookAgentWakeup, cancelAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -11,7 +8,6 @@ import { Clock, Duration, Effect, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { type AgentCall, agentToolRejected, callerAgent, orStoreRefusal } from "../agent-tools.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
-import { type AgentWakeupServices, AgentWakeups } from "./agent-wakeups.js";
 
 export const WAKEUP_DELAY = {
   MIN_SECONDS: 60,
@@ -40,25 +36,24 @@ const WAKEUP_REFUSAL = {
     `Not canceled: stop: true takes no ${keys.join(" or ")}; leave ${keys.length > 1 ? "them" : "it"} out to cancel, or pass stop: false to book.`,
   UNKNOWN: (key: string) => `Not booked: schedule_wakeup takes no ${key}; ${ASK_WORDS}.`,
   NOT_AGENT: "Not booked: only a coding agent books a wakeup.",
-  NOT_PUBLISHED: "Not booked: the wakeup could not be scheduled just now; book it again.",
   RENAMED: (key: string, described: string) =>
     `Not booked: schedule_wakeup takes no ${key}; pass ${described}.`,
 } as const;
 
 const delayValue = describeWire(
   Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-  `Seconds from now to wake up, held to ${WAKEUP_DELAY.MIN_SECONDS} through ${WAKEUP_DELAY.MAX_SECONDS}, a minute through 7 days less an hour. Required when stop is false; refused when stop is true.`,
+  `Seconds from now, held to ${WAKEUP_DELAY.MIN_SECONDS} through ${WAKEUP_DELAY.MAX_SECONDS}; for longer, book again when it fires. Only with stop false, which requires it.`,
 );
 
 const promptValue = describeWire(
   Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(WAKEUP_PROMPT_CHARS)),
-  "What to do once it fires, as the first line of your next turn, such as `Read the checks on pull request #<number>`. Required when stop is false; refused when stop is true.",
+  "What to do once it fires, such as `Read the checks on pull request #<number>`. Only with stop false, which requires it.",
 );
 
 const SCHEDULE_WAKEUP_INPUT = Schema.Struct({
   stop: describeWire(
     Schema.Boolean,
-    "false to book a wakeup, with delaySeconds and prompt; true to cancel the wakeup you booked, such as once what you waited on reached you first, with no other field.",
+    "false to book, with delaySeconds and prompt; true, with no other field, to cancel.",
   ),
   delaySeconds: Schema.optionalKey(delayValue),
   prompt: Schema.optionalKey(promptValue),
@@ -71,7 +66,7 @@ const BOOKING_KEYS = ["delaySeconds", "prompt"] as const;
 
 const INPUT_KEYS: ReadonlySet<string> = new Set(["stop", ...BOOKING_KEYS]);
 
-const CLAUDE_CODE_KEYS = [
+export const CLAUDE_CODE_KEYS = [
   { key: "delay_seconds", described: "the delay as delaySeconds, a whole number of seconds" },
   { key: "seconds", described: "the delay as delaySeconds, a whole number of seconds" },
   { key: "minutes", described: "the delay as delaySeconds, a whole number of seconds" },
@@ -81,15 +76,10 @@ const CLAUDE_CODE_KEYS = [
 export const SCHEDULE_WAKEUP_TOOL = {
   name: AGENT_TOOL.SCHEDULE_WAKEUP,
   description:
-    "Book a wakeup for later with stop: false, a delay, and a prompt: end your turn once you have " +
-    "booked it, and when the delay has run the prompt reaches you as a line of your own, which " +
-    "starts your next turn. Use it to wait on something slow, such as your pull request's checks, " +
-    "rather than polling or sleeping in your shell, which holds your sandbox up. The delay is held " +
-    `to ${WAKEUP_DELAY.MIN_SECONDS} through ${WAKEUP_DELAY.MAX_SECONDS} seconds, a minute through ` +
-    "7 days less an hour; wait longer by booking again when it fires. One wakeup stands at a time: " +
-    "booking again replaces it, and stop: true, with no other field, cancels it. A message that " +
-    "reaches you first, such as GitHub's that every check finished, starts a turn on its own, so " +
-    "cancel the wakeup then.",
+    "Book a wakeup, then end your turn: when the delay has run, the prompt reaches you as a line of your " +
+    "own and starts your next turn. Use it to wait on something slow, such as your pull request's checks, " +
+    "rather than polling or sleeping in your shell. One wakeup stands at a time: booking again replaces " +
+    "it, and stop: true cancels it. A message that reaches you first starts a turn on its own, so cancel the wakeup then.",
   inputSchema: SCHEDULE_WAKEUP_INPUT,
 } as const;
 
@@ -164,19 +154,7 @@ const booked = (agent: Agent, delaySeconds: number, prompt: string) =>
     const held = heldDelay(delaySeconds);
     const now = yield* Clock.currentTimeMillis;
     const at = new Date(now + held * SECOND_MS);
-    const wakeupId = yield* bookAgentWakeup(agent.id, { at, prompt });
-    const wakeups = yield* AgentWakeups;
-
-    const published = yield* Effect.result(
-      wakeups.publish({ wakeupId, delay: Duration.seconds(held) }),
-    );
-
-    if (Result.isFailure(published)) {
-      yield* Effect.logWarning(`a wakeup was not published: ${published.failure.reason}`);
-      yield* deleteAgentWakeup(wakeupId);
-
-      return agentToolRejected(WAKEUP_REFUSAL.NOT_PUBLISHED);
-    }
+    yield* bookAgentWakeup(agent.id, { at, prompt });
 
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -189,7 +167,7 @@ const booked = (agent: Agent, delaySeconds: number, prompt: string) =>
 export function runScheduleWakeup(
   call: AgentCall,
   input: UnparsedWireValue,
-): Effect.Effect<WireRecord, never, AgentWakeupServices> {
+): Effect.Effect<WireRecord, never, DatabaseServices> {
   const asked = readAsk(input);
 
   if (Result.isFailure(asked)) return Effect.succeed(agentToolRejected(asked.failure));

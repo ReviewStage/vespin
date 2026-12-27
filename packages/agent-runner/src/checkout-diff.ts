@@ -13,12 +13,12 @@ export const CHECKOUT_DIFF_FORMAT = {
 
 export type CheckoutDiffFormat = (typeof CHECKOUT_DIFF_FORMAT)[keyof typeof CHECKOUT_DIFF_FORMAT];
 
-export const CHECKOUT_DIFF_EXIT = {
+const CHECKOUT_DIFF_EXIT = {
   MISSING: 3,
   TOO_LARGE: 4,
 } as const;
 
-export const CHECKOUT_DIFF_BOUNDS = {
+const CHECKOUT_DIFF_BOUNDS = {
   MAX_BYTES: 4 * 1024 * 1024,
 } as const;
 

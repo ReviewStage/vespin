@@ -20,11 +20,12 @@ import {
   type ListToolsResult,
   type RequestId,
   SdkHttpError,
-  StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { Duration, Effect, Option, Redacted, Schema } from "effect";
+import { Array as Arr, Duration, Effect, Option, Redacted, Schema } from "effect";
+import { forwardMessage, mcpTransport } from "./mcp-client.js";
 import type { McpServer } from "./mcp-servers.js";
+import { AGY_FOLDER } from "./pins.js";
 import { AGY_EAGER_TOOL, type AgyToolListing, MCP_SERVER } from "./protocol.js";
 
 export const AGY_MCP_RELAY_ARG = "mcp-relay";
@@ -37,9 +38,7 @@ const LISTED_WAIT = Duration.seconds(20);
 
 const INTEGRATIONS_LISTED_WAIT = Duration.seconds(5);
 
-const AGY_MCP_CONFIG = join(".gemini", "config", "mcp_config.json");
-
-const JSON_RPC_INTERNAL_ERROR = -32603;
+export const AGY_MCP_CONFIG = join(AGY_FOLDER.CONFIG, "mcp_config.json");
 
 const AGY_TOOL_NAME_LENGTH = 64;
 
@@ -84,11 +83,8 @@ function settledWithin(
   return Promise.race([Promise.allSettled([...inFlight]).then(() => undefined), bound]);
 }
 
-function remoteOf(url: string, bearer: Redacted.Redacted, fetch: FetchLike) {
-  return new StreamableHTTPClientTransport(new URL(url), {
-    requestInit: { headers: { Authorization: `Bearer ${Redacted.value(bearer)}` } },
-    fetch,
-  });
+function failureWords(cause: unknown): string {
+  return cause instanceof SdkHttpError ? `${UNANSWERED} (${cause.status})` : UNREACHABLE;
 }
 
 function agyToolNameOf(server: string, tool: string): string {
@@ -185,6 +181,12 @@ function standingServers(path: string): Readonly<Record<string, Schema.Json>> | 
   }
 }
 
+function isRelayEntry(entry: Schema.Json): boolean {
+  const args = Option.getOrUndefined(decodeFields(entry))?.["args"];
+
+  return Arr.isArray(args) && args[1] === AGY_MCP_RELAY_ARG;
+}
+
 function withoutRelayAccess(entry: Schema.Json): Schema.Json {
   const fields = Option.getOrUndefined(decodeFields(entry));
   const env = Option.getOrUndefined(decodeFields(fields?.env));
@@ -226,10 +228,9 @@ export function writeAgyMcpConfig(
     plan.servers.map((each) => [each.server.name, entryOf(each, relay, access)]),
   );
 
-  const kept = Object.entries(standingServers(path) ?? {}).map(([name, entry]) => [
-    name,
-    withoutRelayAccess(entry),
-  ]);
+  const kept = Object.entries(standingServers(path) ?? {}).flatMap(([name, entry]) =>
+    isRelayEntry(entry) ? [] : [[name, withoutRelayAccess(entry)]],
+  );
 
   replaceConfig(path, { ...Object.fromEntries(kept), ...ours });
 }
@@ -300,7 +301,7 @@ export function runAgyMcpRelay(
 ): Effect.Effect<void> {
   return Effect.callback<void>((resume) => {
     const local = new StdioServerTransport(io.stdin, io.stdout);
-    const remote = remoteOf(url, bearer, fetch ?? globalThis.fetch);
+    const remote = mcpTransport(url, bearer, fetch ?? globalThis.fetch);
     const inFlight = new Set<Promise<void>>();
     const names = new Map<string, string>();
     const listings = new Map<RequestId, boolean>();
@@ -312,22 +313,16 @@ export function runAgyMcpRelay(
         listings.set(message.id, message.params?.["cursor"] === undefined);
       }
 
-      const sent = remote.send(toServer(message, names)).catch((cause: unknown) => {
-        if (!isJSONRPCRequest(message)) return;
+      const settled = forwardMessage(remote, toServer(message, names), failureWords).then(
+        (failure) => {
+          if (failure === undefined) return;
 
-        listings.delete(message.id);
+          if (isJSONRPCRequest(message)) listings.delete(message.id);
 
-        const words =
-          cause instanceof SdkHttpError ? `${UNANSWERED} (${cause.status})` : UNREACHABLE;
+          return answer(failure);
+        },
+      );
 
-        return answer({
-          jsonrpc: "2.0",
-          id: message.id,
-          error: { code: JSON_RPC_INTERNAL_ERROR, message: words },
-        });
-      });
-
-      const settled = sent.then(() => undefined);
       inFlight.add(settled);
       void settled.finally(() => inFlight.delete(settled));
     };

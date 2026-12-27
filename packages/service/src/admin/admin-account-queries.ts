@@ -2,11 +2,16 @@ import { Database, type DatabaseServices, type StoreFailure } from "@repo/databa
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { BootPhaseColumnSchema } from "@repo/database/models/agent-boot-store";
 import {
+  PULL_REQUEST_IDENTITY,
+  PULL_REQUEST_MERGED,
+} from "@repo/database/models/agent-pull-requests";
+import {
   AGENT_BRIEF_OF_ROW,
   latestTurnsOfReached,
   PULL_REQUEST_OF_AGENT_BRANCH,
 } from "@repo/database/models/agent-store";
 import { InstantColumnSchema } from "@repo/database/models/columns";
+import { AGENT_HOME_REPOSITORY } from "@repo/database/models/home-repository";
 import { utcDayKey } from "@repo/database/models/quota";
 import { agentPullRequest } from "@repo/database/schemas";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
@@ -100,8 +105,8 @@ const findAgentTotals = SqlSchema.findOneOption({
       db
         .select({
           started: countDistinct(agentTable.id),
-          opened: count(agentPullRequest.agentId),
-          merged: sql<number>`count(*) filter (where ${agentPullRequest.state} = ${PULL_REQUEST_STATE.MERGED})`,
+          opened: sql<number>`count(distinct ${PULL_REQUEST_IDENTITY}) filter (where ${isNotNull(agentPullRequest.agentId)})`,
+          merged: sql<number>`count(distinct ${PULL_REQUEST_IDENTITY}) filter (where ${PULL_REQUEST_MERGED})`,
         })
         .from(agentTable)
         .leftJoin(agentPullRequest, eq(agentPullRequest.agentId, agentTable.id))
@@ -133,7 +138,7 @@ const AGENT_COLUMNS = {
   id: agentTable.id,
   conversationId: agentTable.conversationId,
   createdAt: agentTable.createdAt,
-  repository: agentTable.repository,
+  repository: AGENT_HOME_REPOSITORY,
   model: agentTable.model,
   effort: agentTable.effort,
   contextWindow: agentTable.contextWindow,
@@ -354,14 +359,7 @@ const withStandings = Effect.fnUntraced(function* (
   const turns = yield* latestTurnsOfReached(conversations);
 
   const standing = (row: AgentRow): AdminAccountAgentSource => ({
-    id: row.id,
-    createdAt: row.createdAt,
-    repository: row.repository,
-    model: row.model,
-    effort: row.effort,
-    contextWindow: row.contextWindow,
-    pullRequestState: row.pullRequestState,
-    brief: row.brief,
+    ...row,
     turn: turns.get(row.conversationId),
     boot: row.boot ?? undefined,
   });

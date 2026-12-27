@@ -1,5 +1,4 @@
 import {
-  CONTINUE_AGAIN_LABEL,
   CONTINUE_LABEL,
   CONTINUE_OTHER_MODEL_LABEL,
   continuedByIds,
@@ -7,6 +6,7 @@ import {
   settledFailure,
 } from "@repo/features/agent-continue-model";
 import {
+  continuedEndLine,
   END_LINE_PRESS,
   type EndLinePress,
   endLineParts,
@@ -56,7 +56,6 @@ function endLineOf(input: {
       readonly words: string;
       readonly failed: boolean;
       readonly press: EndLinePress | undefined;
-      readonly continued: boolean;
     }
   | undefined {
   const { agent, status, readerId } = input;
@@ -88,18 +87,21 @@ function endLineOf(input: {
 
   const continuable = press === END_LINE_PRESS.CONTINUE;
 
-  const parts = endLineParts(
-    status,
-    failure,
-    starter,
-    continuable,
-    input.hostLost,
-    undefined,
-    input.hostAsleep,
-    agent.runtime,
+  const parts = continuedEndLine(
+    endLineParts(
+      status,
+      failure,
+      starter,
+      continuable,
+      input.hostLost,
+      undefined,
+      input.hostAsleep,
+      agent.runtime,
+    ),
+    continued,
   );
 
-  return parts === undefined ? undefined : { ...parts, press, continued };
+  return parts === undefined ? undefined : { ...parts, press };
 }
 
 export function useAgentEndLine({
@@ -152,9 +154,7 @@ export function useAgentEndLine({
 
   const label =
     line?.press === END_LINE_PRESS.CONTINUE
-      ? line.continued
-        ? CONTINUE_AGAIN_LABEL
-        : CONTINUE_LABEL
+      ? CONTINUE_LABEL
       : line?.press === END_LINE_PRESS.OTHER_MODEL
         ? CONTINUE_OTHER_MODEL_LABEL
         : line?.press === END_LINE_PRESS.KEY

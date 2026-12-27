@@ -69,7 +69,7 @@ const setCommand = Command.make(
   ),
   Command.withExamples([
     {
-      command: "vespin preferences set --model anthropic/claude-opus-5.5 --effort high",
+      command: "vespin preferences set --model anthropic/claude-opus-5.6 --effort high",
       description: "Start agents on Opus at high effort by default",
     },
   ]),

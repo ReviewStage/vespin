@@ -1,9 +1,4 @@
 import {
-  type DrawnPlaceholder,
-  placeholderShown,
-  type SurfaceKind,
-} from "@repo/features/surface-open";
-import {
   createContext,
   type ReactNode,
   useContext,
@@ -12,32 +7,35 @@ import {
 } from "react";
 import { useKeptOnScreen } from "../kept-pane/kept-pane.js";
 
-const NO_SURFACES: readonly SurfaceKind[] = [];
+export const PLACEHOLDER = {
+  SKELETON: "skeleton",
+  SPINNER: "spinner",
+} as const;
 
-const PlaceholderSurfacesContext = createContext<readonly SurfaceKind[]>(NO_SURFACES);
+export type Placeholder = (typeof PLACEHOLDER)[keyof typeof PLACEHOLDER];
+
+export type PlaceholderShown = (placeholder: Placeholder) => () => void;
+
+const PlaceholderShownContext = createContext<PlaceholderShown | undefined>(undefined);
 
 export function PlaceholderScope({
-  surfaces,
+  onShown,
   children,
 }: {
-  surfaces: readonly SurfaceKind[];
+  onShown: PlaceholderShown;
   children: ReactNode;
 }): React.JSX.Element {
-  return (
-    <PlaceholderSurfacesContext.Provider value={surfaces}>
-      {children}
-    </PlaceholderSurfacesContext.Provider>
-  );
+  return <PlaceholderShownContext value={onShown}>{children}</PlaceholderShownContext>;
 }
 
-export function usePlaceholderDrawn(placeholder: DrawnPlaceholder, drawn: boolean): void {
-  const surfaces = useContext(PlaceholderSurfacesContext);
+export function usePlaceholderDrawn(placeholder: Placeholder, drawn: boolean): void {
+  const onShown = useContext(PlaceholderShownContext);
   const onScreen = useKeptOnScreen();
   const seen = useSyncExternalStore(onScreen.listen, onScreen.now, onScreen.now);
   const shown = drawn && seen;
   useLayoutEffect(() => {
     if (!shown) return;
 
-    return placeholderShown(surfaces, placeholder);
-  }, [shown, placeholder, surfaces]);
+    return onShown?.(placeholder);
+  }, [shown, placeholder, onShown]);
 }

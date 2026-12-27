@@ -1,8 +1,13 @@
-import { bigint, pgTable, text } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 
-export const githubRepository = pgTable("github_repository", {
-  id: bigint("id", { mode: "number" }).primaryKey(),
-  fullName: text("full_name").notNull(),
-  githubUpdatedAt: timestamptz("github_updated_at").notNull(),
-});
+export const githubRepository = pgTable(
+  "github_repository",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey(),
+    fullName: text("full_name").notNull(),
+    githubUpdatedAt: timestamptz("github_updated_at").notNull(),
+  },
+  (table) => [uniqueIndex("github_repository_full_name_lower").on(sql`lower(${table.fullName})`)],
+);

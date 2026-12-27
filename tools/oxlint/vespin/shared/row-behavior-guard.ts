@@ -1,8 +1,6 @@
 import { Schema } from "effect";
 import { readPluginFile } from "./repository-path.ts";
 
-export const ROW_BEHAVIOR_GUARD_RULE = "vespin/row-behavior-in-row";
-
 const NonEmpty = Schema.NonEmptyString;
 
 const RowBehaviorFileSchema = Schema.Struct({

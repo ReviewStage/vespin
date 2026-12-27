@@ -1,9 +1,14 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
-import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import {
+  MACHINE_CARD_WORDS,
+  machineOnlineWords,
+  machineOwnerHeard,
+  machineWhose,
+} from "@repo/features/machine-card-model";
 import { type WorkspaceMachine, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
@@ -17,12 +22,12 @@ import {
   STATUS_TONE,
   type WordsMark,
 } from "@repo/ui";
-import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Duration } from "effect";
 import { type ReactNode, useContext } from "react";
 import { askAct } from "../act.js";
+import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { workspaceToolsQuery } from "../live-reads.js";
@@ -36,8 +41,6 @@ import { TranscriptAgent } from "./transcript-agent.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const FRESH_FOR = Duration.seconds(30);
-
-const UNLISTED_WORDS = "No longer one of the workspace's machines";
 
 function workspaceMachinesQuery(workspaceId: string | undefined) {
   return queryOptions({
@@ -183,7 +186,7 @@ export function useMachineOwnerHeard(
 
   const owner = members?.find((member) => member.userId === machine.userId)?.name;
 
-  return owner === undefined ? undefined : ` (${owner}'s)`;
+  return owner === undefined ? undefined : machineOwnerHeard(owner);
 }
 
 export function useMachinePress(
@@ -202,29 +205,6 @@ export function useMachinePress(
 
   return () =>
     openLink(linkOf({ kind: LINK_DESTINATION.PERSON, userId, machineId: id }, workspace));
-}
-
-const MACHINE_CARD_WORDS = {
-  ONLINE: "Online",
-  OFFLINE: "Offline",
-  DEFAULT: "This agent's default machine",
-  COMMANDS: "Terminal commands",
-  COMPUTER_USE: "Computer use",
-  ON: "On",
-  OFF: "Off",
-} as const;
-
-function machineWhose(input: {
-  readonly kind: string;
-  readonly isThis: boolean;
-  readonly yours: boolean;
-  readonly owner: string | undefined;
-}): string {
-  if (input.isThis) return `This ${input.kind}`;
-
-  if (input.yours) return `Your ${input.kind}`;
-
-  return input.owner === undefined ? input.kind : `${input.owner}'s ${input.kind}`;
 }
 
 function MachineSettingsRows({ machine }: { machine: WorkspaceMachine }): React.JSX.Element {
@@ -270,8 +250,7 @@ export function MachineChipCard({
   const sub =
     machine === undefined
       ? undefined
-      : machineWhose({
-          kind: DEVICE_PLATFORM_NAME[machine.platform],
+      : machineWhose(machine, {
           isThis: thisMac?.deviceId === machine.id,
           yours: machine.userId === readerId,
           owner,
@@ -289,18 +268,14 @@ export function MachineChipCard({
         }
         name={machine?.name ?? name}
         sub={sub}
-        corner={
-          machine === undefined
-            ? undefined
-            : machine.online
-              ? MACHINE_CARD_WORDS.ONLINE
-              : MACHINE_CARD_WORDS.OFFLINE
-        }
+        corner={machine === undefined ? undefined : machineOnlineWords(machine.online)}
         cornerTone={machine?.online === true ? STATUS_TONE.COMPLETE : STATUS_TONE.NEUTRAL}
       />
       {machine === undefined ? null : <MachineSettingsRows machine={machine} />}
       {routed === machineId ? <HoverCardNote>{MACHINE_CARD_WORDS.DEFAULT}</HoverCardNote> : null}
-      {read && machine === undefined ? <HoverCardNote>{UNLISTED_WORDS}</HoverCardNote> : null}
+      {read && machine === undefined ? (
+        <HoverCardNote>{MACHINE_CARD_WORDS.UNLISTED}</HoverCardNote>
+      ) : null}
     </HoverCard>
   );
 }

@@ -18,7 +18,7 @@ import { selectCapability, useAppStateSlice } from "./use-app-state.js";
 
 const ZOOM_PROPERTY = "--zoom";
 
-const ZOOM_REFUSED = "The window could not be zoomed. Try again.";
+const ZOOM_REFUSED = "Couldn't zoom the window.";
 
 export function useWindowZoom(
   zoom: ZoomPercent | undefined,

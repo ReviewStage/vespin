@@ -3,6 +3,7 @@ import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { fileMarker, fileMarkers, writtenMarkers } from "@repo/features/file-marker";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
+import { IN_CONTEXT_KEY, inContextKeys } from "@repo/settings/shortcuts";
 import {
   COMPOSER_LOOK,
   ComposerBody,
@@ -13,7 +14,6 @@ import {
   type ComposerNote,
   type ComposerSend,
   type ComposerStop,
-  type ComposerTalk,
   cn,
   MicrophoneIcon,
   MoreButton,
@@ -121,6 +121,7 @@ interface MessageBoxOptions<Uploaded extends UploadedAttachment = never> extends
   readonly draft: BoxWords;
   readonly setDraft: (text: string) => void;
   readonly placeholder: string;
+  readonly suggestion?: string | undefined;
   readonly label: string;
   readonly maxLength: number;
   readonly onSubmit: () => void;
@@ -288,7 +289,6 @@ function BoxMore({
       </span>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={moreLabel(BOX_WORDS.MORE_THING)}
           menu={menu.drawn}
           groups={[actions]}
@@ -406,17 +406,54 @@ function BoxFoot({
   return <ComposerFoot {...foot} counter={{ length, limit }} />;
 }
 
+function takesSuggestion(event: KeyboardEvent): boolean {
+  return (
+    event.key === "Tab" &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.isComposing
+  );
+}
+
 function BoxField<Uploaded extends UploadedAttachment>({
   box,
   onEnter,
+  onDictate,
 }: {
   box: MessageBoxControl<Uploaded>;
   onEnter: () => void;
+  onDictate?: (() => void) | undefined;
 }): React.JSX.Element {
   const { options, words, module, pickers, takesFocus, say, inWords } = box[DRAWN];
   const { files } = box;
   const held = options.held === true;
   const takesFiles = options.takesFiles !== false;
+
+  const suggestion =
+    held || box.dictating || files.attachments.length > 0 ? undefined : options.suggestion;
+
+  const accepted = (event: KeyboardEvent): boolean => {
+    if (suggestion === undefined || !takesSuggestion(event)) return false;
+
+    if (words.get() !== "" || files.now().length > 0) return false;
+
+    if (pickers.field.aria["aria-expanded"] === "true") return false;
+    box.editor.current?.replace(suggestion);
+
+    return true;
+  };
+
+  const dictated = (event: KeyboardEvent): boolean => {
+    if (onDictate === undefined) return false;
+
+    if (inContextKeys(IN_CONTEXT_KEY.DICTATE)?.matches(event) !== true) return false;
+
+    if (!event.repeat) onDictate();
+
+    return true;
+  };
 
   return (
     <ComposerField
@@ -433,6 +470,7 @@ function BoxField<Uploaded extends UploadedAttachment>({
       }}
       onPasteCut={() => say(SAID.CUT, pasteCutWords(options.maxLength))}
       placeholder={options.placeholder}
+      suggestion={suggestion}
       label={options.label}
       input={
         held
@@ -447,7 +485,12 @@ function BoxField<Uploaded extends UploadedAttachment>({
       enterWrites={options.enterWrites === true}
       {...pickers.field}
       aria={{ ...pickers.field.aria, ...options.aria }}
-      onKey={(event) => pickers.field.onKey(event) || options.onKey?.(event) === true}
+      onKey={(event) =>
+        dictated(event) ||
+        pickers.field.onKey(event) ||
+        accepted(event) ||
+        options.onKey?.(event) === true
+      }
       onEnter={onEnter}
       onPasteFiles={takesFiles ? files.paste : () => false}
       onPasteText={files.pasteText}
@@ -584,9 +627,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   head,
   tools,
   actions,
-  call,
-  talk,
-  dictates = true,
   beforeSend,
   plus = NO_ROWS,
   more = NO_OFFERS,
@@ -601,9 +641,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   head?: ReactNode;
   tools?: ReactNode;
   actions?: ReactNode;
-  call?: ReactNode;
-  talk?: ComposerTalk | undefined;
-  dictates?: boolean | undefined;
   beforeSend?: ReactNode;
   plus?: readonly MenuEntry[] | undefined;
   more?: readonly OverflowOffer[] | undefined;
@@ -618,7 +655,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   const takesFiles = options.takesFiles !== false;
   const openPicker = () => picker.current?.open();
   const dictateStart = useSteadyDoor(dictation.start);
-  const steady = useSteadyDoors({ send, stop, talk });
+  const steady = useSteadyDoors({ send, stop });
   const attach = useSteadyDoor(files.attach);
 
   const offers: readonly OverflowOffer[] = [
@@ -641,21 +678,17 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         ]
       : []),
     ...more,
-    ...(dictates
-      ? [
-          {
-            press: OVERFLOW_PRESS.DICTATE,
-            entries: [
-              {
-                label: BOX_WORDS.DICTATE,
-                icon: <MicrophoneIcon />,
-                disabled: held || module === undefined,
-                onSelect: dictation.start,
-              },
-            ],
-          },
-        ]
-      : []),
+    {
+      press: OVERFLOW_PRESS.DICTATE,
+      entries: [
+        {
+          label: BOX_WORDS.DICTATE,
+          icon: <MicrophoneIcon />,
+          disabled: held || module === undefined,
+          onSelect: dictation.start,
+        },
+      ],
+    },
   ];
 
   return (
@@ -674,6 +707,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
           onEnter={() => {
             if (room.current !== null) submitPromptInput(room.current);
           }}
+          onDictate={held ? undefined : dictation.toggle}
         />
       </ComposerBody>
       {takesFiles ? inWords.viewer : null}
@@ -699,10 +733,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         actions={
           <ComposerActions>
             {actions}
-            {dictates ? (
-              <DictateButton onStart={dictateStart} disabled={held || module === undefined} />
-            ) : null}
-            {call}
+            <DictateButton onStart={dictateStart} disabled={held || module === undefined} />
             <BoxMore card={box.frame} offers={offers} />
             {beforeSend}
           </ComposerActions>
@@ -710,7 +741,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
         strip={box.dictating ? <DictationStrip dictation={dictation} /> : undefined}
         send={steady.send}
         stop={steady.stop}
-        talk={steady.talk}
         notes={notes?.some((note) => note !== undefined) === true ? notes : [box.note?.note]}
       />
     </PromptInput>

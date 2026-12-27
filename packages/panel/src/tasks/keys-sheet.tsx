@@ -3,6 +3,7 @@ import {
   FILES_CHANGED_SHORTCUT_GROUPS,
   FILES_CHANGED_SHORTCUTS,
   type ShortcutChord,
+  shortcutKeys,
   shortcutMatches,
 } from "@repo/settings/shortcuts";
 import {
@@ -50,7 +51,6 @@ export function KeysSheet({
       open={open}
       title={SHEET_WORDS.TITLE}
       size={DIALOG_SIZE.WIDE}
-      replayUnmasked
       initialFocus={done}
       onDismiss={onDismiss}
       onKeyDown={(event) => {
@@ -66,7 +66,7 @@ export function KeysSheet({
             <SettingsSection key={group.title} title={group.title}>
               {group.keys.map((key) => (
                 <SettingsRow key={key.label} density={SETTINGS_ROW_DENSITY.LIST} label={key.label}>
-                  {() => <Shortcut value chord={key.chord} spoken />}
+                  {() => <Shortcut value keys={shortcutKeys(key.chord)} spoken />}
                 </SettingsRow>
               ))}
             </SettingsSection>

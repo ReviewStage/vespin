@@ -1,6 +1,7 @@
 import { ACCOUNT_PREFERENCES_READ } from "../account-preferences-live.js";
 import { AGENT_FOLLOWERS_READ } from "../agent-followers-live.js";
 import { AGENT_ORIGIN_READ } from "../agent-origin-live.js";
+import { AGENT_SUGGESTION_READ } from "../agent-suggestion-live.js";
 import { AGENT_TRANSCRIPT_READ } from "../agent-transcript-live.js";
 import {
   AUTOMATION_RUNS_READ,
@@ -8,7 +9,6 @@ import {
   AUTOMATIONS_READ,
 } from "../automation-live.js";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "../browser-tabs-live.js";
-import { COMPOSER_DRAFTS_READ } from "../composer-draft-live.js";
 import {
   MEDIA_COMMENTS_READ,
   PAGE_COMMENTS_READ,
@@ -77,6 +77,7 @@ export const liveContract = {
   [TASK_PAGES_READ.name]: liveProcedure(TASK_PAGES_READ),
   [AGENT_PAGES_READ.name]: liveProcedure(AGENT_PAGES_READ),
   [AGENT_ORIGIN_READ.name]: liveProcedure(AGENT_ORIGIN_READ),
+  [AGENT_SUGGESTION_READ.name]: liveProcedure(AGENT_SUGGESTION_READ),
   [TASK_HISTORY_READ.name]: liveProcedure(TASK_HISTORY_READ),
   [TASK_COMMENTS_READ.name]: liveProcedure(TASK_COMMENTS_READ),
   [MEDIA_COMMENTS_READ.name]: liveProcedure(MEDIA_COMMENTS_READ),
@@ -124,5 +125,4 @@ export const liveContract = {
   [ACCOUNT_PREFERENCES_READ.name]: liveProcedure(ACCOUNT_PREFERENCES_READ),
   [VIEW_CHOICES_READ.name]: liveProcedure(VIEW_CHOICES_READ),
   [LATER_READ.name]: liveProcedure(LATER_READ),
-  [COMPOSER_DRAFTS_READ.name]: liveProcedure(COMPOSER_DRAFTS_READ),
 };

@@ -44,14 +44,12 @@ import {
   monospacedDigit,
   onAppear,
   onDisappear,
-  onGeometryChange,
   overlay,
   padding,
   refreshable,
   rotationEffect,
   scrollContentBackground,
   scrollDismissesKeyboard,
-  scrollEdgeEffectStyle,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { searchTokens } from "@repo/features/search-tokens";
@@ -80,7 +78,7 @@ import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } f
 import { FadingScroll } from "./fading-scroll.js";
 import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
-import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
+import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import {
@@ -90,15 +88,16 @@ import {
   holdsPlace,
   rowHeard,
   rowMinHeight,
-  sideMargins,
+  softTopEdge,
   stackScrollEdge,
 } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
-import { type LongPressGroup, ROW_HEAD_LOOK } from "./list-row.js";
+import { type LongPressGroup, ROW_HEAD_LOOK, TaskRowLookContext } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
 import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
+import { ReadingSidesContext, useReadingColumn, useReadingSides } from "./reading-width.js";
 import { useRollingCount } from "./rolling-count.js";
 import { menuPressAt, menuTree } from "./row-menu-model.js";
 import {
@@ -124,7 +123,6 @@ import {
   type LeadColumn,
   MARK_SIZE,
   PRESS_SIZE,
-  READING_WIDTH,
   ROW_INSET,
   ROW_MIN_HEIGHT,
   SPACE,
@@ -217,6 +215,7 @@ type RowListProps = {
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   readonly holdsRows?: boolean | undefined;
   readonly barStands?: boolean | undefined;
+  readonly headersPin?: boolean | undefined;
   readonly newAbove?:
     | {
         readonly keys: readonly string[];
@@ -279,7 +278,7 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
 }
 
 function DockEndRoom() {
-  const room = useDockRoom() + useDockKeyboard();
+  const room = useDockRoom();
 
   if (room === 0) return null;
 
@@ -461,14 +460,14 @@ export function RowList({
   onChooseStart,
   holdsRows = false,
   barStands = false,
+  headersPin = false,
   newAbove,
   children,
 }: RowListProps) {
   const colors = useColors();
   const reduceMotion = useReduceMotion();
   const searchedWords = useMemo(() => searchTokens(searched ?? ""), [searched]);
-  const [width, setWidth] = useState(0);
-  const sides = Math.max(0, (width - READING_WIDTH) / 2);
+  const reading = useReadingColumn();
   const dragged = useRef(false);
   const chooses = choosing !== undefined;
   const sidebar = look === LIST_LOOK.SIDEBAR;
@@ -563,14 +562,13 @@ export function RowList({
         listStyle(look),
         scrollContentBackground("hidden"),
         ...(sidebar ? [] : listGround(colors, look)),
-        onGeometryChange(({ width: next }) => setWidth(next)),
-        ...(sides > 0 ? [sideMargins(sides)] : []),
+        ...reading.modifiers,
         ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
         ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
         scrollDismissesKeyboard("interactively"),
         floatingFieldRoom(),
         stackScrollEdge({ inline: barStands }),
-        ...(barStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
+        ...(headersPin ? [] : [softTopEdge()]),
         ...(holds ? [holdsPlace()] : []),
         ...(newAbove === undefined ? [] : [landed.scroll]),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
@@ -581,35 +579,39 @@ export function RowList({
         ...(reduceMotion ? [] : [animation(Animation.default, chooses)]),
       ]}
     >
-      <ListLookContext value={look}>
-        <RowGroupedContext value={grouped}>
-          <RowSystemLookContext value={sidebar}>
-            <RowOpenContext value={onSelect}>
-              <RowSelectedContext value={choosing === undefined && !sidebar ? selected : undefined}>
-                <RowSidebarPickedContext value={sidebar ? selected : undefined}>
-                  {lead === undefined || choosing !== undefined ? null : lead}
-                  {scopes === undefined || choosing !== undefined ? null : (
-                    <ScopeRow scopes={scopes} menu={scopesMenu} />
-                  )}
-                  {narrowing === undefined || choosing !== undefined ? null : (
-                    <ScopeRow scopes={narrowing} />
-                  )}
-                  {filters === undefined || choosing !== undefined ? null : (
-                    <FilterRow filters={filters} />
-                  )}
-                  <RowSearchedContext value={searchedWords}>
-                    <RowChoosingContext value={choosing !== undefined}>
-                      <RowPickedContext value={pickedIds}>{children}</RowPickedContext>
-                    </RowChoosingContext>
-                  </RowSearchedContext>
-                  {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
-                  {choosing === undefined ? <DockEndRoom /> : null}
-                </RowSidebarPickedContext>
-              </RowSelectedContext>
-            </RowOpenContext>
-          </RowSystemLookContext>
-        </RowGroupedContext>
-      </ListLookContext>
+      <ReadingSidesContext value={reading.sides}>
+        <ListLookContext value={look}>
+          <RowGroupedContext value={grouped}>
+            <RowSystemLookContext value={sidebar}>
+              <RowOpenContext value={onSelect}>
+                <RowSelectedContext
+                  value={choosing === undefined && !sidebar ? selected : undefined}
+                >
+                  <RowSidebarPickedContext value={sidebar ? selected : undefined}>
+                    {lead === undefined || choosing !== undefined ? null : lead}
+                    {scopes === undefined || choosing !== undefined ? null : (
+                      <ScopeRow scopes={scopes} menu={scopesMenu} />
+                    )}
+                    {narrowing === undefined || choosing !== undefined ? null : (
+                      <ScopeRow scopes={narrowing} />
+                    )}
+                    {filters === undefined || choosing !== undefined ? null : (
+                      <FilterRow filters={filters} />
+                    )}
+                    <RowSearchedContext value={searchedWords}>
+                      <RowChoosingContext value={choosing !== undefined}>
+                        <RowPickedContext value={pickedIds}>{children}</RowPickedContext>
+                      </RowChoosingContext>
+                    </RowSearchedContext>
+                    {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+                    {choosing === undefined ? <DockEndRoom /> : null}
+                  </RowSidebarPickedContext>
+                </RowSelectedContext>
+              </RowOpenContext>
+            </RowSystemLookContext>
+          </RowGroupedContext>
+        </ListLookContext>
+      </ReadingSidesContext>
     </List>
   );
 
@@ -634,6 +636,14 @@ export function PartedSections({ children }: { readonly children: ReactNode }) {
       {section}
     </SectionPartedContext>
   ));
+}
+
+export function HomeSections({ children }: { readonly children: ReactNode }) {
+  return (
+    <TaskRowLookContext value={ROW_HEAD_LOOK.AGENTS}>
+      <PartedSections>{children}</PartedSections>
+    </TaskRowLookContext>
+  );
 }
 
 export function SidebarRule() {
@@ -737,6 +747,7 @@ type ListSectionProps = {
   readonly footer?: string | undefined;
   readonly footerTone?: FooterTone | undefined;
   readonly footerLink?: FooterLink | undefined;
+  readonly footerAct?: SectionWordsAct | undefined;
   readonly onDropLink?: ((url: string) => void) | undefined;
   readonly progress?: SectionProgress | undefined;
   readonly add?: SectionAdd | undefined;
@@ -925,6 +936,9 @@ function GroupHeader({
     SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
     accessibilityElement("combine"),
     accessibilityAddTraits(["isHeader"]),
+    ...(home && folded === undefined && count !== undefined
+      ? [accessibilityValue(String(count))]
+      : []),
   ];
 
   const gaps = HEADER_GAP[systemHead ? SECTION_LOOK.GROUP : look];
@@ -1084,6 +1098,7 @@ function SectionAddRoom() {
 export const FOOTER_TONE = {
   NOTE: "note",
   FAILURE: "failure",
+  DANGER: "danger",
   READ_FAILED: "read-failed",
 } as const;
 
@@ -1102,25 +1117,55 @@ export function SectionFooter({
   words,
   tone,
   link,
+  act,
 }: {
   readonly words: string;
   readonly tone: FooterTone;
   readonly link?: FooterLink | undefined;
+  readonly act?: SectionWordsAct | undefined;
 }) {
   const colors = useColors();
   const reached = useServiceReached();
   const offline = tone === FOOTER_TONE.READ_FAILED && !reached;
   const failure = tone === FOOTER_TONE.FAILURE || (tone === FOOTER_TONE.READ_FAILED && reached);
-  useAnnounced(failure ? words : undefined, true);
+  const danger = tone === FOOTER_TONE.DANGER;
+  useAnnounced(failure || danger ? words : undefined, true);
 
-  if (offline) return <Text>{OFFLINE_READ.title}</Text>;
+  const type = font({ textStyle: TYPE_ROLE.GROUP_FOOTER });
+
+  if (offline) return <Text modifiers={[type]}>{OFFLINE_READ.title}</Text>;
 
   if (failure) return <ProblemLine text={words} />;
 
-  if (link === undefined) return <Text>{words}</Text>;
+  if (danger) {
+    const said = <Text modifiers={[type, foregroundStyle(colors.DANGER)]}>{words}</Text>;
+
+    if (act === undefined) return said;
+
+    return (
+      <HStack spacing={SPACE.S2} alignment="firstTextBaseline">
+        {said}
+        <Button
+          onPress={act.onPress}
+          modifiers={[buttonStyle("borderless"), accessibilityLabel(act.heard)]}
+        >
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.GROUP_FOOTER, weight: "semibold" }),
+              foregroundStyle(colors.ACCENT_TEXT),
+            ]}
+          >
+            {act.label}
+          </Text>
+        </Button>
+      </HStack>
+    );
+  }
+
+  if (link === undefined) return <Text modifiers={[type]}>{words}</Text>;
 
   return (
-    <Text modifiers={[tint(colors.ACCENT)]}>
+    <Text modifiers={[type, tint(colors.ACCENT)]}>
       {`${words} `}
       <Text markdownEnabled>{`[${link.label}](${link.address})`}</Text>
     </Text>
@@ -1249,6 +1294,7 @@ export function ListSection({
   footer,
   footerTone = FOOTER_TONE.NOTE,
   footerLink,
+  footerAct,
   onDropLink,
   add,
   options,
@@ -1269,7 +1315,14 @@ export function ListSection({
   const inset = useRowInset();
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const headerLead = leadColumn === undefined ? inset.lead : inset.margin + leadColumn.gutter;
+  const sides = useReadingSides();
+
+  const headerLead =
+    leadColumn !== undefined
+      ? inset.margin + leadColumn.gutter
+      : sectionLook === SECTION_LOOK.HOME
+        ? inset.margin
+        : inset.lead;
 
   const setFolded = (next: boolean) => {
     setOwn(next);
@@ -1401,14 +1454,17 @@ export function ListSection({
 
   const edges = listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 });
 
-  const padded = [
+  const paddedBeside = (beside: number) => [
     padding({
-      leading: headerLead,
-      trailing: inset.margin,
+      leading: beside + headerLead,
+      trailing: beside + inset.margin,
       vertical: HEADER_VERTICAL[sectionLook],
     }),
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" as const }),
   ];
+
+  const padded = paddedBeside(0);
+  const outsideRows = paddedBeside(sides);
 
   const plainList = look !== LIST_LOOK.DETAIL && !sidebar;
 
@@ -1429,16 +1485,40 @@ export function ListSection({
       </VStack>
     );
 
+  const partRow =
+    header !== undefined ||
+    !plainList ||
+    !parted ||
+    sectionLook !== SECTION_LOOK.GROUP ? undefined : (
+      <VStack
+        spacing={0}
+        modifiers={[
+          edges,
+          padding({ top: LAYOUT_SIZE.SECTION_PART.UNHEADED_GAP }),
+          listRowBackground("clear"),
+          listRowSeparator("hidden"),
+          accessibilityHidden(true),
+        ]}
+      >
+        <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+      </VStack>
+    );
+
   const grounded =
     headRow !== undefined ? undefined : header === undefined || !plainList ? (
       header
     ) : sectionLook !== SECTION_LOOK.CAPTION && parted ? (
       <VStack spacing={0} modifiers={[edges, padding({ top: SPACE_OFF_GRID.S5_5 })]}>
         <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
-        <HStack modifiers={padded}>{header}</HStack>
+        <HStack modifiers={outsideRows}>{header}</HStack>
       </VStack>
     ) : (
-      <HStack modifiers={[edges, ...padded]}>{header}</HStack>
+      <HStack modifiers={[edges, ...outsideRows]}>{header}</HStack>
+    );
+
+  const footerWords =
+    footer === undefined ? undefined : (
+      <SectionFooter words={footer} tone={footerTone} link={footerLink} act={footerAct} />
     );
 
   const expansion =
@@ -1453,9 +1533,19 @@ export function ListSection({
       {...(grounded === undefined ? {} : { header: grounded })}
       {...(footer === undefined
         ? {}
-        : { footer: <SectionFooter words={footer} tone={footerTone} link={footerLink} /> })}
+        : {
+            footer:
+              plainList && sides > 0 ? (
+                <VStack alignment="leading" modifiers={[padding({ horizontal: sides })]}>
+                  {footerWords}
+                </VStack>
+              ) : (
+                footerWords
+              ),
+          })}
     >
       {headRow}
+      {partRow}
       {folds && folded ? [] : children}
     </Section>
   );

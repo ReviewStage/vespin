@@ -7,13 +7,18 @@ import {
   type InboxReplyKind,
   SETUP_CARD,
 } from "./inbox-wire.js";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
 import {
   type InboxSetupReadAsk,
   SETUP_ACT,
   SETUP_NAMED,
   type SetupAct,
+  setupActPrimary,
   setupAnsweredWords,
   setupAskCard,
+  setupManagerFace,
+  setupManagerId,
+  setupManagerPrivate,
   setupResultCard,
 } from "./setup-card-model.js";
 import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "./setup-proposal-wire.js";
@@ -150,6 +155,21 @@ describe("setupAskCard", () => {
   });
 });
 
+describe("setupActPrimary", () => {
+  it("fills the act a waiting card asks for, and no act that removes, undoes, or was dismissed", () => {
+    const primary = (card: InboxSetupReadAsk["card"], key: string, reply?: InboxReplyKind) =>
+      setupActPrimary(setupAskCard(ask(card, key, "Card", reply !== undefined), reply));
+
+    expect(primary(SETUP_CARD.CONNECT, "gmail")).toBe(true);
+    expect(primary(SETUP_CARD.CONFIRM, "environment-sandbox")).toBe(true);
+    expect(primary(SETUP_CARD.HAND_OFF, "api-key-openai")).toBe(true);
+    expect(primary(SETUP_CARD.CONFIRM, WORKSPACE_SETUP_KEY.MEMBER_REMOVE)).toBe(false);
+    expect(primary(SETUP_CARD.CONFIRM, WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE)).toBe(false);
+    expect(primary(SETUP_CARD.CONNECT, "gmail", INBOX_REPLY.DECLINED)).toBe(false);
+    expect(setupActPrimary({ act: SETUP_ACT.UNDO, quiet: false })).toBe(false);
+  });
+});
+
 describe("setupResultCard", () => {
   it("offers Undo on a Done card and words the change with the given labels", () => {
     const drawn = setupResultCard(
@@ -167,6 +187,37 @@ describe("setupResultCard", () => {
       "Was Off",
       SETUP_ACT.UNDO,
     ]);
+  });
+});
+
+describe("a confirm card's button", () => {
+  const confirm = (key: string, from: string, to: string) => {
+    const card = setupAskCard(
+      {
+        type: INBOX_ASK.SETUP,
+        card: SETUP_CARD.CONFIRM,
+        key,
+        title: "Release desk",
+        change: { from, to },
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+      undefined,
+      {
+        valueLabel: (_key, value) => `<${value}>`,
+        actLabel: (named, value) => (named === "soundWhen" ? `<${value}>` : undefined),
+      },
+    );
+
+    return [card.actLabel, card.detail];
+  };
+
+  it("names the value it sets, and says Change with both values where it has no name", () => {
+    expect(confirm("soundWhen", "off", "always")).toEqual(["<always>", "Now: <off>"]);
+    expect(confirm("workspace-rename", "Acme", "Acme Labs")).toEqual([
+      "Change",
+      "<Acme> → <Acme Labs>",
+    ]);
+    expect(confirm(WORKSPACE_SETUP_KEY.MEMBER_ROLE, "member", "admin")[0]).toBe("Make admin");
   });
 });
 
@@ -253,6 +304,56 @@ describe("a proposal card", () => {
         "Ada created the Manager Release desk",
         "Ada created the Manager Release desk with their own edits",
       ],
+    });
+  });
+
+  it("says a Manager is private only where its proposal is, one for the member alone included", () => {
+    const privateTo = (members: readonly string[]) => ({
+      ...proposed(false),
+      proposal: { ...proposal, request: { ...proposal.request, privateTo: members } },
+    });
+
+    expect(
+      [proposed(false), privateTo([]), privateTo(["user-grace"])].map((ask) =>
+        setupManagerPrivate(setupAskCard(ask, undefined)),
+      ),
+    ).toEqual([false, true, true]);
+  });
+
+  it("wears the created Manager's face, else the proposed one, else none", () => {
+    const proposedFace = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL };
+
+    const pickedFace = { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.PINK };
+
+    const faced = {
+      ...proposed(false),
+      proposal: { ...proposal, request: { ...proposal.request, face: proposedFace } },
+    };
+
+    const open = setupAskCard(faced, undefined);
+
+    const created = setupAskCard(proposed(true), INBOX_REPLY.APPROVED);
+
+    const automation = setupAskCard(
+      { ...proposed(false), key: PROPOSAL_SETUP_KEY.AUTOMATION },
+      undefined,
+    );
+
+    expect({
+      id: [
+        setupManagerId(proposed(false)),
+        setupManagerId({ key: PROPOSAL_SETUP_KEY.AUTOMATION, subject: "x" }),
+      ],
+      open: setupManagerFace(open, undefined),
+      created: setupManagerFace(created, pickedFace),
+      unpicked: setupManagerFace(setupAskCard(proposed(false), undefined), undefined),
+      automation: setupManagerFace(automation, pickedFace),
+    }).toEqual({
+      id: ["b1946ac9-2b6e-4c4b-9c1b-1f0d0e0a0b0c", undefined],
+      open: proposedFace,
+      created: pickedFace,
+      unpicked: undefined,
+      automation: undefined,
     });
   });
 });

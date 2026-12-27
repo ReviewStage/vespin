@@ -1,20 +1,21 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import { type DatabaseServices, inTransaction } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { noteGitHubRepositories } from "@repo/database/models/github-repositories";
 import {
-  isWorkspaceMember,
+  checkedAppRepositoryIds,
+  setAppRepositoriesChecked,
+} from "@repo/database/models/workspace-repositories";
+import {
   personalWorkspaceOf,
+  reachesWorkspace,
   workspaceOf,
 } from "@repo/database/models/workspace-store";
 import {
-  addWorkspaceTokenRepository,
+  addWorkspaceTokenRepositories,
   listWorkspaceTokenRepositories,
-  removeWorkspaceTokenRepository,
+  removeWorkspaceTokenRepositories,
   type WorkspaceTokenRepositoryRow,
-  workspaceTokenRepositoryAdder,
 } from "@repo/database/models/workspace-token-repository-store";
-import {
-  listWorkspaceUncheckedAppRepositories,
-  setWorkspaceAppRepositoryChecked,
-} from "@repo/database/models/workspace-unchecked-app-repository-store";
 import type { GitHubIssueSummary, GitHubPullRequestSummary } from "@repo/features";
 import {
   byLastPushed,
@@ -29,10 +30,14 @@ import type {
   TaskTreeAnswer,
 } from "@repo/features/task-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import type {
+  WorkspaceAppRepositoriesRequest,
+  WorkspaceTokenRepositoriesRequest,
+} from "@repo/features/workspace-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { DateTime, Effect, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
-import { workspaceDriveBuildStarted } from "../agents/workspace-drive.js";
+import { workspaceSeedBuildsStarted } from "../agents/host-workspace-seed.js";
 import type { GitHubRepository } from "../core.js";
 import {
   HOSTED_REFUSAL,
@@ -46,6 +51,8 @@ import { type RepositoryTreeRead, readRepositoryTree } from "../tasks/task-tree.
 import {
   GitHubApp,
   type GitHubWorkspaceReadFailure,
+  isChecked,
+  listedSighting,
   markRefusedToken,
   type WorkspaceListing,
 } from "./github-app.js";
@@ -70,14 +77,14 @@ export interface RepositoryPlace {
 }
 
 export const memberPlace = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   place: Omit<RepositoryPlace, "member">,
 ): Effect.fn.Return<RepositoryPlace, HostedRefusal, DatabaseServices> {
-  const member = yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, place.workspaceId));
+  const member = yield* hostedStoreOrUnavailable(reachesWorkspace(db, place.workspaceId));
 
   if (!member) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  return { workspaceId: place.workspaceId, repository: place.repository, member: userId };
+  return { workspaceId: place.workspaceId, repository: place.repository, member: db.userId };
 });
 
 function nameKey(fullName: string): string {
@@ -94,10 +101,10 @@ function pickedRepositories(
   throughApp: readonly GitHubRepository[],
   onToken: readonly GitHubRepository[],
   added: readonly WorkspaceTokenRepositoryRow[],
-  unchecked: ReadonlySet<string>,
+  checked: ReadonlySet<number>,
 ): PickedRepositories {
-  const checkedApp = throughApp.filter((one) => !unchecked.has(nameKey(one.fullName)));
-  const uncheckedApp = throughApp.filter((one) => unchecked.has(nameKey(one.fullName)));
+  const checkedApp = throughApp.filter((one) => isChecked(checked, one));
+  const uncheckedApp = throughApp.filter((one) => !isChecked(checked, one));
   const listed = new Set(checkedApp.map((one) => nameKey(one.fullName)));
   const ownByName = new Map(onToken.map((one) => [nameKey(one.fullName), one]));
 
@@ -127,11 +134,11 @@ function pickedRepositories(
 }
 
 const listedWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   named: string | undefined,
 ): Effect.fn.Return<Option.Option<string>, HostedRefusal, DatabaseServices> {
-  if (named === undefined) return yield* hostedStoreOrUnavailable(personalWorkspaceOf(userId));
-  const member = yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, named));
+  if (named === undefined) return yield* hostedStoreOrUnavailable(personalWorkspaceOf(db.userId));
+  const member = yield* hostedStoreOrUnavailable(reachesWorkspace(db, named));
 
   if (!member) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -139,13 +146,13 @@ const listedWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const listWorkspaceRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   named: string | undefined,
 ): Effect.fn.Return<GitHubRepositoriesAnswer, HostedRefusal, WorkspaceRepositoriesServices> {
-  const workspace = yield* listedWorkspace(userId, named);
-  const read = yield* readGitHubListing(userId, workspace);
+  const workspace = yield* listedWorkspace(db, named);
+  const read = yield* readGitHubListing(db, workspace);
 
-  return yield* answeredListing(userId, workspace, read);
+  return yield* answeredListing(db, workspace, read);
 });
 
 interface GitHubListingRead {
@@ -155,7 +162,7 @@ interface GitHubListingRead {
 }
 
 const readGitHubListing = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspace: Option.Option<string>,
 ): Effect.fn.Return<GitHubListingRead, HostedRefusal, WorkspaceRepositoriesServices> {
   const app = yield* GitHubApp;
@@ -167,7 +174,7 @@ const readGitHubListing = /* @__PURE__ */ Effect.fnUntraced(function* (
         onSome: app.workspaceListing,
       }),
       app.installUrl,
-      app.memberRepositories(userId),
+      app.memberRepositories(db.userId),
     ]),
   );
 
@@ -175,18 +182,18 @@ const readGitHubListing = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const answeredListing = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspace: Option.Option<string>,
   read: GitHubListingRead,
 ): Effect.fn.Return<GitHubRepositoriesAnswer, HostedRefusal, DatabaseServices> {
   const { listed, installationUrl, own } = read;
 
-  const [added, unchecked] = Option.isNone(workspace)
-    ? [[], []]
+  const [added, checked] = Option.isNone(workspace)
+    ? [[], new Set<number>()]
     : yield* hostedStoreOrUnavailable(
         Effect.all([
-          listWorkspaceTokenRepositories(userId, workspace.value),
-          listWorkspaceUncheckedAppRepositories(userId, workspace.value),
+          listWorkspaceTokenRepositories(db, workspace.value),
+          checkedAppRepositoryIds(workspace.value),
         ]),
       );
 
@@ -196,7 +203,7 @@ const answeredListing = /* @__PURE__ */ Effect.fnUntraced(function* (
       Option.match(listed, { onNone: () => [], onSome: (listing) => listing.repositories }),
       Option.getOrElse(own, () => []),
       added,
-      new Set(unchecked.map((row) => nameKey(row.repository))),
+      checked,
     ),
     installations: Option.match(listed, {
       onNone: () => [],
@@ -207,17 +214,17 @@ const answeredListing = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const workspaceTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<
   WorkspaceTokenRepositoriesAnswer,
   HostedRefusal,
   WorkspaceRepositoriesServices
 > {
-  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, workspaceId));
+  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(db.userId, workspaceId));
 
   if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const rows = yield* hostedStoreOrUnavailable(listWorkspaceTokenRepositories(userId, workspaceId));
+  const rows = yield* hostedStoreOrUnavailable(listWorkspaceTokenRepositories(db, workspaceId));
 
   if (rows.length === 0) return { repositories: [] };
   const app = yield* GitHubApp;
@@ -244,145 +251,226 @@ export const workspaceTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(func
         fullName: row.repository,
         addedBy: row.addedByUserId,
         addedAt: row.addedAt,
-        removable: manages || row.addedByUserId === userId,
+        removable: manages || row.addedByUserId === db.userId,
       })),
   };
 });
 
 const addTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   repository: string,
 ): Effect.fn.Return<void, HostedRefusal, WorkspaceRepositoriesServices> {
+  yield* memberPlace(db, { workspaceId, repository });
   const app = yield* GitHubApp;
-  const reach = yield* githubReachOrRefusal(app.repositoryReach(workspaceId, repository, userId));
+
+  const reach = yield* githubReachOrRefusal(
+    app.repositoryReach(workspaceId, repository, db.userId),
+  );
 
   if (Result.isFailure(reach)) return yield* Effect.fail(repositoryNotReachable(reach.failure));
 
   if (reach.success.access !== GITHUB_ACCESS.TOKEN) return;
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(
-    addWorkspaceTokenRepository(userId, workspaceId, reach.success.repository.fullName, now),
-  );
-});
-
-const removeTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  workspaceId: string,
-  repository: string,
-): Effect.fn.Return<void, HostedRefusal, DatabaseServices> {
-  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, workspaceId));
-
-  if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  const adder = yield* hostedStoreOrUnavailable(
-    workspaceTokenRepositoryAdder(userId, workspaceId, repository),
-  );
-
-  if (Option.isNone(adder)) return;
-
-  if (adder.value !== userId && !managesWorkspace(workspace.value)) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  }
-
-  yield* hostedStoreOrUnavailable(
-    removeWorkspaceTokenRepository(userId, workspaceId, repository, adder.value),
+    addWorkspaceTokenRepositories(db, workspaceId, [reach.success.repository.fullName], now),
   );
 });
 
 export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   change: { readonly workspaceId: string; readonly repository: string; readonly added: boolean },
 ): Effect.fn.Return<
   WorkspaceTokenRepositoriesAnswer,
   HostedRefusal,
   WorkspaceRepositoriesServices
 > {
-  const member = yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, change.workspaceId));
+  const { workspaceId, repository, added } = change;
 
-  if (!member) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  yield* change.added
-    ? addTokenRepository(userId, change.workspaceId, change.repository)
-    : removeTokenRepository(userId, change.workspaceId, change.repository);
+  if (!added) {
+    return yield* setWorkspaceTokenRepositories(db, {
+      workspaceId,
+      repositories: [repository],
+      added,
+    });
+  }
 
-  yield* workspaceDriveBuildStarted(change.workspaceId);
+  yield* addTokenRepository(db, workspaceId, repository);
+  yield* workspaceSeedBuildsStarted(workspaceId);
 
-  return yield* workspaceTokenRepositories(userId, change.workspaceId);
+  return yield* workspaceTokenRepositories(db, workspaceId);
 });
 
-export const setWorkspaceAppRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  change: { readonly workspaceId: string; readonly repository: string; readonly checked: boolean },
+const addableOnToken = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  workspaceId: string,
+  named: ReadonlySet<string>,
+): Effect.fn.Return<readonly GitHubRepository[], HostedRefusal, WorkspaceRepositoriesServices> {
+  if (named.size === 0) return [];
+  const { addable = [] } = yield* listWorkspaceRepositories(db, workspaceId);
+
+  return addable.filter((one) => named.has(nameKey(one.fullName)));
+});
+
+const removableOnToken = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  workspace: { readonly id: string; readonly manages: boolean },
+  named: ReadonlySet<string>,
+): Effect.fn.Return<readonly WorkspaceTokenRepositoryRow[], HostedRefusal, DatabaseServices> {
+  if (named.size === 0) return [];
+
+  const rows = yield* hostedStoreOrUnavailable(listWorkspaceTokenRepositories(db, workspace.id));
+
+  const leaving = rows.filter((row) => named.has(nameKey(row.repository)));
+
+  if (!workspace.manages && leaving.some((row) => row.addedByUserId !== db.userId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+
+  return leaving;
+});
+
+export const setWorkspaceTokenRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  change: WorkspaceTokenRepositoriesRequest,
+): Effect.fn.Return<
+  WorkspaceTokenRepositoriesAnswer,
+  HostedRefusal,
+  WorkspaceRepositoriesServices
+> {
+  const { workspaceId, repositories, added, alsoRemoved = [] } = change;
+  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(db.userId, workspaceId));
+
+  if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const removing = new Set([...(added ? [] : repositories), ...alsoRemoved].map(nameKey));
+
+  const leaving = yield* removableOnToken(
+    db,
+    { id: workspaceId, manages: managesWorkspace(workspace.value) },
+    removing,
+  );
+
+  const adding = yield* addableOnToken(
+    db,
+    workspaceId,
+    new Set(added ? repositories.map(nameKey) : []),
+  );
+
+  const now = yield* DateTime.nowAsDate;
+
+  yield* hostedStoreOrUnavailable(
+    Effect.andThen(
+      noteGitHubRepositories(adding.flatMap(listedSighting)),
+      inTransaction(
+        Effect.andThen(
+          removeWorkspaceTokenRepositories(db, workspaceId, leaving),
+          addWorkspaceTokenRepositories(
+            db,
+            workspaceId,
+            adding.map((one) => one.fullName),
+            now,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  yield* workspaceSeedBuildsStarted(workspaceId);
+
+  return yield* workspaceTokenRepositories(db, workspaceId);
+});
+
+export const setWorkspaceAppRepositories = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  change: WorkspaceAppRepositoriesRequest,
 ): Effect.fn.Return<GitHubRepositoriesAnswer, HostedRefusal, WorkspaceRepositoriesServices> {
-  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, change.workspaceId));
+  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(db.userId, change.workspaceId));
 
   if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   if (!managesWorkspace(workspace.value)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const place = Option.some(change.workspaceId);
-  const read = yield* readGitHubListing(userId, place);
+  const read = yield* readGitHubListing(db, place);
 
-  const named = Option.flatMap(read.listed, (listing) =>
-    Option.fromUndefinedOr(
-      listing.repositories.find((one) => nameKey(one.fullName) === nameKey(change.repository)),
-    ),
-  );
+  const listedAmong = (repositories: readonly string[]) => {
+    const names = new Set(repositories.map(nameKey));
 
-  if (Option.isNone(named)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    return Option.match(read.listed, {
+      onNone: () => [],
+      onSome: (listing) =>
+        listing.repositories
+          .filter((one) => names.has(nameKey(one.fullName)))
+          .flatMap(listedSighting),
+    });
+  };
+
+  const named = listedAmong(change.repositories);
+  const unchecking = listedAmong(change.alsoUnchecked ?? []);
+
+  if (named.length + unchecking.length === 0) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const now = yield* DateTime.nowAsDate;
 
   yield* hostedStoreOrUnavailable(
-    setWorkspaceAppRepositoryChecked(
-      userId,
-      change.workspaceId,
-      named.value.fullName,
-      change.checked,
-      now,
+    inTransaction(
+      Effect.andThen(
+        setAppRepositoriesChecked(db, change.workspaceId, named, change.checked, now),
+        setAppRepositoriesChecked(db, change.workspaceId, unchecking, false, now),
+      ),
     ),
   );
 
-  yield* workspaceDriveBuildStarted(change.workspaceId);
+  yield* workspaceSeedBuildsStarted(change.workspaceId);
 
-  return yield* answeredListing(userId, place, read);
+  return yield* answeredListing(db, place, read);
 });
 
+export function setWorkspaceAppRepository(
+  db: MemberDatabase,
+  {
+    repository,
+    ...change
+  }: { readonly workspaceId: string; readonly repository: string; readonly checked: boolean },
+) {
+  return setWorkspaceAppRepositories(db, { ...change, repositories: [repository] });
+}
+
 export const readPlaceFile = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   named: Omit<RepositoryPlace, "member">,
   window: TaskFileRequest,
 ): Effect.fn.Return<TaskFileAnswer, HostedRefusal, WorkspaceRepositoriesServices> {
-  const place = yield* memberPlace(userId, named);
+  const place = yield* memberPlace(db, named);
 
   return yield* readRepositoryFileWindow(place.workspaceId, place.repository, place.member, window);
 });
 
 export const readPlaceTree = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   named: Omit<RepositoryPlace, "member">,
   folder: RepositoryTreeRead,
 ): Effect.fn.Return<TaskTreeAnswer, HostedRefusal, WorkspaceRepositoriesServices> {
-  const place = yield* memberPlace(userId, named);
+  const place = yield* memberPlace(db, named);
 
   return yield* readRepositoryTree(place.workspaceId, place.repository, place.member, folder);
 });
 
 export const readPlaceSkills = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   repository: string | null,
   installed: boolean,
 ): Effect.fn.Return<TaskSkillsAnswer, HostedRefusal, WorkspaceRepositoriesServices> {
-  const member = yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, workspaceId));
+  const member = yield* hostedStoreOrUnavailable(reachesWorkspace(db, workspaceId));
 
   if (!member) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return yield* hostedStoreOrUnavailable(
-    readWorkspaceSkills(workspaceId, repository, userId, installed),
+    readWorkspaceSkills(workspaceId, repository, db.userId, installed),
   );
 });
 
 export const readPlacePullRequest = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   named: Omit<RepositoryPlace, "member">,
   number: number,
 ): Effect.fn.Return<
@@ -390,7 +478,7 @@ export const readPlacePullRequest = /* @__PURE__ */ Effect.fnUntraced(function* 
   HostedRefusal,
   WorkspaceRepositoriesServices | PullRequestLinks
 > {
-  const place = yield* memberPlace(userId, named);
+  const place = yield* memberPlace(db, named);
   const links = yield* PullRequestLinks;
 
   return yield* links
@@ -424,11 +512,11 @@ const issueOfPlace = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const readPlaceIssue = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   named: Omit<RepositoryPlace, "member">,
   number: number,
 ): Effect.fn.Return<GitHubIssueSummary | null, HostedRefusal, WorkspaceRepositoriesServices> {
-  const place = yield* memberPlace(userId, named);
+  const place = yield* memberPlace(db, named);
 
   return yield* githubReadOrRefusal(issueOfPlace(place, number));
 });

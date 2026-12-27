@@ -15,8 +15,6 @@ import {
   Button,
   ComposerFrame,
   IconButton,
-  NOTE_LINE_LOOK,
-  NoteLine,
   POPOVER_ALIGN,
   riseAboveEnd,
   TEXT_TONE,
@@ -25,11 +23,11 @@ import {
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND } from "@repo/ui/actor-model";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { ACTOR_KIND } from "../actor-model.js";
 import { ActorMark } from "../actor-ref.js";
 import { DRAFT_PLACE, type Draft, EMPTY_DRAFT, useDraftWriter } from "../composer-drafts.js";
 import { ActionMenu } from "../desktop/action-menu.js";
@@ -151,12 +149,10 @@ export function ContinueAgent({
   agentId,
   control,
   carry,
-  label = CONTINUE_LABEL,
 }: {
   agentId: string;
   control: Pick<AgentsControl, "continueAgent">;
   carry?: ContinueCarry | undefined;
-  label?: string;
 }): React.JSX.Element | null {
   const { busy, note, start, letGo } = useContinueStart(agentId, control, carry);
   const opensDraft = useContinueDoor();
@@ -176,7 +172,8 @@ export function ContinueAgent({
 
   if (control.continueAgent === undefined) return null;
 
-  if (unavailable !== undefined) return <UnavailableContinue label={label} words={unavailable} />;
+  if (unavailable !== undefined)
+    return <UnavailableContinue label={CONTINUE_LABEL} words={unavailable} />;
 
   return (
     <span className="inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap">
@@ -187,7 +184,7 @@ export function ContinueAgent({
         busyLabel={CONTINUED_COPY.CONTINUING}
         onClick={press}
       >
-        {label}
+        {CONTINUE_LABEL}
       </Button>
       <ContinueNote note={note} />
     </span>
@@ -376,14 +373,6 @@ function ContinuedIn({
   );
 }
 
-export function ContinuedTrail(doors: ContinuedDoors): React.JSX.Element {
-  return (
-    <NoteLine look={NOTE_LINE_LOOK.TRAIL} glyph={<ArrowRightIcon />} data-continued-trail="">
-      <ContinuedIn {...doors} />
-    </NoteLine>
-  );
-}
-
 export function ContinuedComposerNote({
   agent,
   doors,
@@ -413,7 +402,7 @@ export function ContinuedComposerNote({
   return (
     <>
       <div className={COMPOSER_ROOM_CLASS}>
-        <ComposerFrame className="continued-composer py-row-inset pr-row-inset pl-list-inset">
+        <ComposerFrame className="continued-composer px-ui-16 py-row-inset">
           <Banner
             look={BANNER_LOOK.ROW}
             glyph={<ArrowRightIcon aria-hidden="true" />}

@@ -3,15 +3,15 @@ import {
   PRODUCT_TIP_OUTCOME,
   type ProductTipOutcome,
 } from "@repo/features/analytics";
+import { IOS_TESTFLIGHT_URL } from "@repo/features/ios-testflight";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { FIXTURE_STAGE, fixtureStageApplies, fixtureStageNamed } from "@repo/host/fixture-stage";
 import {
   APP_SETTING_SCHEMA,
-  EXPERIMENT,
-  tipsSeenFrom,
-  tipsSeenWith,
+  seenIdsFrom,
+  seenIdsWith,
   WORKING_STYLE_DEFAULT,
 } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
@@ -26,7 +26,8 @@ import { appPlatform } from "../app-platform.js";
 import { useDrawnDark } from "../drawn-dark.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useFirstAgentStartedAt } from "../task-list-collections.js";
-import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { useOpenLink } from "../tasks/use-open-link.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "../use-when-idle.js";
 import { useCommandsRun } from "./command-log.js";
@@ -52,8 +53,6 @@ const TIP_WAIT_MS = 60_000;
 const TIP_SCHEDULE = keptKey("app.tipSchedule", Schema.fromJsonString(tipScheduleSchema));
 
 const TIP_LABEL = "Tip";
-
-const SELECT_TIPS_EXPERIMENT = selectExperiment(EXPERIMENT.TIPS);
 
 function selectTipSettings(state: AppStateSnapshot) {
   const stored = state.settings?.stored;
@@ -117,8 +116,15 @@ function useTipsUsed(workspaceId: string | undefined, styled: boolean): Readonly
 
 function useTipAction(workspaceId: string | undefined): (kind: TipActionKind) => void {
   const openSettings = useOpenSettings();
+  const openLink = useOpenLink();
 
   return (kind) => {
+    if (kind === TIP_ACTION.IOS_APP) {
+      openLink(IOS_TESTFLIGHT_URL);
+
+      return;
+    }
+
     if (kind === TIP_ACTION.AUTOMATIONS) {
       runAppCommand(APP_COMMAND.AUTOMATIONS);
 
@@ -148,7 +154,6 @@ export function SidebarTip({
   workspaceId: string | undefined;
   roomy: boolean;
 }): React.JSX.Element | null {
-  const experiment = useAppStateSlice(SELECT_TIPS_EXPERIMENT) === true;
   const settings = useAppStateSlice(selectTipSettings);
   const staged = useAppStateSlice(selectTipsStaged) === true;
   const firstAgentAt = useFirstAgentStartedAt(accountId);
@@ -161,10 +166,10 @@ export function SidebarTip({
   const held = useRef<HTMLDivElement>(null);
 
   const world: TipWorld = {
-    experiment: experiment && settings?.read === true,
+    read: settings?.read === true,
     staged,
     firstAgentAt,
-    seen: tipsSeenFrom(settings?.seen),
+    seen: seenIdsFrom(settings?.seen),
     used,
     now,
   };
@@ -172,7 +177,7 @@ export function SidebarTip({
   const markSeen = (tip: Tip) =>
     updateSetting({
       field: APP_SETTING_SCHEMA.tipsSeen.field,
-      value: tipsSeenWith(settings?.seen, tip),
+      value: seenIdsWith(settings?.seen, tip),
     });
 
   const due = roomy && tipDue(world, schedule);
@@ -252,7 +257,9 @@ export function SidebarTip({
           markSeen(tip);
           countTip(tip, PRODUCT_TIP_OUTCOME.DISMISSED);
         }}
-      />
+      >
+        {words.body?.()}
+      </SidebarCard>
     </div>
   );
 }

@@ -59,6 +59,6 @@ export function followerRefusedNote(failure: FollowerCallFailure): string {
     case FOLLOWER_CALL_FAILURE.NOT_FOUND:
       return "This task can't be followed. It may be gone, or Following is off for its workspace.";
     default:
-      return "Following could not be changed. Try again.";
+      return "Couldn't change following.";
   }
 }

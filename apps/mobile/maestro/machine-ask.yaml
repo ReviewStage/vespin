@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [tool-calls]
 ---
 - launchApp:
     clearState: true
@@ -8,7 +9,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Run this command?"
     timeout: 30000
-- assertVisible: "Ada's MacBook Pro"
+- assertVisible: "Dean's MacBook Pro"
 - assertVisible: "Deny…"
 - waitForAnimationToEnd
 - takeScreenshot: machine-ask

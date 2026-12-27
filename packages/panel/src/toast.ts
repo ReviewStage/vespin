@@ -9,11 +9,10 @@ import {
 import { useEffect, useRef } from "react";
 import { failureOfConnection, reportShownFailure, type ShownFailure } from "./failure-report.js";
 
-interface ToastAction {
+export interface ToastAction {
   readonly label: string;
   readonly href?: string | undefined;
   readonly onPress: () => void;
-  readonly replayUnmasked?: boolean | undefined;
 }
 
 type ToastSaying =
@@ -22,13 +21,13 @@ type ToastSaying =
 
 export type ToastNotice = {
   readonly words: string;
+  readonly replayMasked?: boolean | undefined;
   readonly glyph?: (() => React.JSX.Element) | undefined;
   readonly mark?: MarkProvider;
   readonly chip?: ToastChip | undefined;
   readonly afterChip?: string | undefined;
   readonly detail?: string;
   readonly subject?: string;
-  readonly replayUnmasked?: boolean | undefined;
   readonly onDismiss?: () => void;
   readonly onGone?: () => void;
 } & ToastSaying &
@@ -59,6 +58,23 @@ export const toastManager = createToastManager<ToastData>();
 const kept = new Map<string, Kept>();
 
 const closingByHost = new Set<string>();
+
+let dangerDiverted: (() => void) | undefined;
+
+export function divertDangerToasts(divert: () => void): () => void {
+  dangerDiverted = divert;
+
+  return () => {
+    if (dangerDiverted === divert) dangerDiverted = undefined;
+  };
+}
+
+function diverted(notice: ToastNotice): boolean {
+  if (notice.tone !== STATUS_TONE.DANGER || dangerDiverted === undefined) return false;
+  dangerDiverted();
+
+  return true;
+}
 
 function standsOn(notice: ToastNotice): boolean {
   return notice.persists === true || notice.tone === STATUS_TONE.WORKING;
@@ -150,7 +166,7 @@ export function useToastsOwner(account: string | undefined): void {
 export function showToast(notice: ToastNotice): void {
   const said = reportSaid(notice);
 
-  if (said === undefined) return;
+  if (said === undefined || diverted(said)) return;
   const id = said.subject ?? crypto.randomUUID();
   replace(id, said);
   toastManager.add({ id, ...toastOptions(id, said) });
@@ -167,7 +183,7 @@ export function useWorkingToast(): (words: string) => (notice: ToastNotice) => v
 function settleWork(subject: string, notice: ToastNotice): void {
   const said = reportSaid(notice);
 
-  if (said === undefined) {
+  if (said === undefined || diverted(said)) {
     closeByHost(subject);
 
     return;

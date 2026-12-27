@@ -11,7 +11,7 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { AgentGlyph } from "../tasks/tab-look.js";
 
@@ -19,8 +19,10 @@ export function PendingManagerRow({
   agent,
   place,
   nest,
+  depth,
 }: {
   agent: ListedAgent;
+  depth?: number | undefined;
   place?: VirtualRowPlace | undefined;
   nest?: ListRowNest | undefined;
 }): React.JSX.Element {
@@ -33,7 +35,7 @@ export function PendingManagerRow({
       leading={<AgentGlyph agent={agent} showsManagerWork />}
       title={
         <OneLine words={name}>
-          <ReplayMask>{name}</ReplayMask>
+          <ReplayPrivate>{name}</ReplayPrivate>
         </OneLine>
       }
       meta={
@@ -44,6 +46,8 @@ export function PendingManagerRow({
       muted
       place={place}
       nest={nest}
+      depth={depth}
+      lineage
     />
   );
 }

@@ -8,7 +8,7 @@ export const TASK_MOVE_WORDS = {
   TITLE: "Move to workspace",
   ACT: "Move",
   LEGEND: "Workspace",
-  REFUSED: "The task could not be moved. Try again.",
+  REFUSED: "Couldn't move the task.",
   CHOOSE: "Choose a workspace.",
   RUNNING: "Moving",
 } as const;

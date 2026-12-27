@@ -1,4 +1,5 @@
 import { playheadText } from "@repo/features/time-format";
+import { IN_CONTEXT_KEY, inContextKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_CORNERS,
   BUTTON_VARIANT,
@@ -43,12 +44,15 @@ export const DictateButton = memo(function DictateButton({
   onStart: () => void;
   disabled: boolean;
 }): React.JSX.Element {
+  const keys = inContextKeys(IN_CONTEXT_KEY.DICTATE);
+
   return (
     <span className="dictate-button flex">
-      <Tooltip label={LABEL.DICTATE}>
+      <Tooltip label={LABEL.DICTATE} keys={keys} fixedCopy>
         <IconButton
           icon={<MicrophoneIcon />}
           label={LABEL.DICTATE}
+          aria-keyshortcuts={keys?.aria}
           disabled={disabled}
           keepFocus
           onClick={onStart}
@@ -163,7 +167,7 @@ export function DictationStrip({ dictation }: { dictation: DictationControl }): 
           <DictationClock startedAt={dictation.startedAt} />
         </>
       )}
-      <Tooltip label={LABEL.CANCEL}>
+      <Tooltip label={LABEL.CANCEL} fixedCopy>
         <IconButton
           icon={<CloseIcon />}
           label={LABEL.CANCEL}
@@ -172,7 +176,7 @@ export function DictationStrip({ dictation }: { dictation: DictationControl }): 
         />
       </Tooltip>
       {transcribing ? null : (
-        <Tooltip label={LABEL.FINISH}>
+        <Tooltip label={LABEL.FINISH} fixedCopy>
           <IconButton
             icon={<CheckIcon />}
             label={LABEL.FINISH}

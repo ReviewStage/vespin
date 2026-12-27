@@ -8,7 +8,7 @@ import { machinesQuery } from "../live-reads.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useComputerApps, useKeptPicture } from "./agent-pictures.js";
 import { useAllowedAppIcon, useAskedAppIcon, useMacAppIcon } from "./mac-apps.js";
-import { OnMachine } from "./transcript-blocks.js";
+import { OnMachine } from "./on-machine.js";
 import { useWorkspaceMachines } from "./workspace-machines.js";
 
 type CardMachine = Pick<CallMachine, "id" | "name">;

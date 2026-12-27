@@ -1,8 +1,8 @@
 import { CommentsIcon, DocumentIcon } from "@repo/ui";
 import { InboxIcon } from "@repo/ui/icons";
-import { STRIP_TAB_KIND, type SubagentStripTab, TAB_WORDS } from "@repo/ui/tab-strip-model";
+import { type SubagentStripTab, TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { type FixedSidePanelTab, SIDE_PANEL_TAB, SIDE_PANEL_TABS } from "./task-tab-model.js";
-import type { ChangesKindTab, DrawnTabs } from "./use-side-panel.js";
+import type { DrawnTabs } from "./use-side-panel.js";
 
 interface SidePanelTabKind {
   label: string;
@@ -31,14 +31,4 @@ export function drawsSubagent(
   if (tab.delegation === undefined) return drawn.subagents.includes(tab.subagent);
 
   return drawn.agents === undefined || drawn.agents.includes(tab.delegation.agent);
-}
-
-export function drawsChanges(
-  tab: ChangesKindTab,
-  drawn: Pick<DrawnTabs, "taskAgents" | "heldAgents">,
-): boolean {
-  if (tab.kind === STRIP_TAB_KIND.CHANGES) return true;
-  const held = drawn.heldAgents ?? drawn.taskAgents;
-
-  return held === undefined || held.includes(tab.turnChanges);
 }

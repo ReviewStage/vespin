@@ -7,18 +7,21 @@ import {
   type AppCommand,
   COMMAND_KEY,
   commandKeyNow,
+  commandKeys,
   type KeyedCommand,
   shortcutAccelerator,
   shortcutGlyphs,
 } from "@repo/settings/shortcuts";
 import { Shortcut } from "@repo/ui";
 import type { ReactNode } from "react";
+import { IosAppQrCode } from "../ios-app-qr-code.js";
 import { TIP, type Tip } from "./tip-schedule.js";
 
 export const TIP_ACTION = {
   WORKING_STYLE: "working-style",
   AUTOMATIONS: "automations",
   SLACK: "slack",
+  IOS_APP: "ios-app",
 } as const;
 
 export type TipActionKind = (typeof TIP_ACTION)[keyof typeof TIP_ACTION];
@@ -26,6 +29,7 @@ export type TipActionKind = (typeof TIP_ACTION)[keyof typeof TIP_ACTION];
 export interface TipWords {
   readonly title: () => ReactNode;
   readonly line: () => string;
+  readonly body?: () => ReactNode;
   readonly action?: { readonly label: string; readonly kind: TipActionKind };
 }
 
@@ -43,8 +47,7 @@ export const TIP_WORDS: Readonly<Record<Tip, TipWords>> = {
   [TIP.COMMAND_PALETTE]: {
     title: () => (
       <>
-        Go anywhere with{" "}
-        <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} spoken />
+        Go anywhere with <Shortcut keys={commandKeys(APP_COMMAND.COMMAND_PALETTE)} spoken />
       </>
     ),
     line: () => "Jump to any task, agent, page, or setting.",
@@ -54,7 +57,7 @@ export const TIP_WORDS: Readonly<Record<Tip, TipWords>> = {
     line: () => `Press ${chordWords(APP_COMMAND.NEW_TASK)} from anywhere to hand it new work.`,
   },
   [TIP.INBOX_KEYS]: {
-    title: () => "Clear the Inbox by keyboard",
+    title: () => "Inbox keyboard shortcuts",
     line: () =>
       `${keyWords(APP_COMMAND.NEXT_INBOX_ITEM)} and ${keyWords(APP_COMMAND.PREVIOUS_INBOX_ITEM)} move, ${keyWords(APP_COMMAND.RESOLVE)} resolves, ${keyWords(APP_COMMAND.REMIND_ME)} saves for later.`,
   },
@@ -80,6 +83,8 @@ export const TIP_WORDS: Readonly<Record<Tip, TipWords>> = {
   [TIP.IPHONE]: {
     title: () => `${PRODUCT_NAME} on your iPhone`,
     line: () => "Catch up and answer agents from the iOS app.",
+    body: () => <IosAppQrCode />,
+    action: { label: "Open TestFlight", kind: TIP_ACTION.IOS_APP },
   },
 };
 

@@ -1,7 +1,7 @@
 import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Schema } from "effect";
 import { PRODUCT_NAME } from "./product-name.js";
-import { type Noun, noneYetWords } from "./words.js";
+import { type Noun, noMatchWords, noneYetWords } from "./words.js";
 import {
   type WorkspaceVariable,
   workspaceVariableNameSchema,
@@ -9,6 +9,7 @@ import {
 import type { CloudSetupScriptRun } from "./workspace-sandbox-setup-wire.js";
 
 export const CLOUD_ENVIRONMENT_HEAD = {
+  PAGE: "Cloud environment",
   SANDBOX: "Sandbox",
   VARIABLES: "Environment variables",
   INSTALL: "Install script",
@@ -28,14 +29,21 @@ const VARIABLE: Noun = { one: "variable", many: "variables" };
 
 export const VARIABLE_WORDS = {
   NONE: noneYetWords(VARIABLE),
+  SEARCH: "Search variables",
+  NO_MATCH: noMatchWords(VARIABLE),
   READ_FAILED: "Couldn't load the variables.",
   ADDED: "Added",
   UPDATED: "Updated",
   BY: "by",
   DELETE: "Delete variable",
   ADD: "Add variable",
-  NEXT: "Next",
+  NAME: "Name",
   VALUE: "Value",
+  KIND: "Type",
+  SAVE: "Save",
+  COPY_NAME: "Copy name",
+  COPY_VALUE: "Copy value",
+  MAKE_SECRET: "Make secret",
   NAME_SPELLING: "Use letters, digits, and _, not starting with a digit.",
   SAVING: "Saving…",
 } as const;
@@ -43,7 +51,27 @@ export const VARIABLE_WORDS = {
 export const SECRET_VARIABLE_WORDS = {
   LABEL: "Secret",
   DETAIL: "Its value is hidden once it's saved. Agents still get it.",
+  SEAL_BODY:
+    "Its value will be hidden from everyone in the workspace, for good. Agents still get it.",
 } as const;
+
+export const CONFIG_VARIABLE_WORDS = {
+  LABEL: "Config",
+  DETAIL: "Its value stays visible to everyone in the workspace.",
+} as const;
+
+export const VARIABLE_KIND = { SECRET: "secret", CONFIG: "config" } as const;
+
+export type VariableKind = (typeof VARIABLE_KIND)[keyof typeof VARIABLE_KIND];
+
+export const VARIABLE_KIND_LABEL = {
+  [VARIABLE_KIND.SECRET]: SECRET_VARIABLE_WORDS.LABEL,
+  [VARIABLE_KIND.CONFIG]: CONFIG_VARIABLE_WORDS.LABEL,
+} as const satisfies Record<VariableKind, string>;
+
+export function variableKind(variable: WorkspaceVariable): VariableKind {
+  return variable.secret === false ? VARIABLE_KIND.CONFIG : VARIABLE_KIND.SECRET;
+}
 
 export const CLOUD_SCRIPT_WORDS = {
   INSTALL_CAPTION: "Install tools in every new cloud sandbox, runs with sudo.",
@@ -95,6 +123,10 @@ export function variableChangeWord(variable: WorkspaceVariable): string {
 
 export function variableDeleteTitle(name: string): string {
   return `Delete ${name}?`;
+}
+
+export function variableSealTitle(name: string): string {
+  return `Make ${name} secret?`;
 }
 
 const isVariableName = Schema.is(workspaceVariableNameSchema);

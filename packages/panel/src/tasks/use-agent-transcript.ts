@@ -2,13 +2,12 @@ import { type AgentBoot, bootHolds } from "@repo/features/agent-boot";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { agentAtWork } from "@repo/features/agent-status";
 import type { TranscriptHead } from "@repo/features/agent-transcript-live";
-import type { SendingMessage } from "@repo/features/agent-view";
 import {
   type AgentTranscriptKey,
   type AgentTranscriptOlderAnswer,
   type AgentTranscriptOlderParams,
   agentTranscriptOlderParamsSchema,
-  TRANSCRIPT_KIND,
+  type SendingMessage,
 } from "@repo/features/agent-view";
 import {
   AGENT_LAUNCH,
@@ -25,6 +24,7 @@ import {
   type HostAsleep,
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
+import { type MessageReactions, messageReactionsOf } from "@repo/features/message-reactions";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
 import { SURFACE_FAMILY, type SurfaceKind } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
@@ -45,12 +45,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useShownWhileKept } from "../kept-pool.js";
-import {
-  poolTurnsRetryMutation,
-  transcriptQuery,
-  transcriptRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { transcriptQuery, useLiveRead } from "../live-reads.js";
 import {
   jsonBytes,
   LIVE_SEAL_ERROR_ATTRIBUTE,
@@ -66,14 +61,12 @@ import { usePoolRows, usePoolTurnsRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 import type { AgentRun } from "./agent-model.js";
-import { type MessageReactions, messageReactionsOf } from "./message-reactions.js";
 
-export type TranscriptOlderReader = (
+function readTranscriptOlder(
   params: AgentTranscriptOlderParams,
-) => Promise<AgentTranscriptOlderAnswer>;
-
-const windowTranscriptOlder: TranscriptOlderReader = (params) =>
-  askAct(ACT_KIND.AGENTS_TRANSCRIPT_OLDER, params);
+): Promise<AgentTranscriptOlderAnswer> {
+  return askAct(ACT_KIND.AGENTS_TRANSCRIPT_OLDER, params);
+}
 
 const isOlderParams = Schema.is(agentTranscriptOlderParamsSchema);
 
@@ -173,7 +166,7 @@ function messagesOfTurns(turns: readonly PooledTurn[]): readonly AgentTranscript
 }
 
 function useTurnsTranscript(transcript: AgentTranscriptKey, drawn: boolean) {
-  const window = usePoolTurnsRows(drawn ? transcript : undefined);
+  const { window, retry } = usePoolTurnsRows(drawn ? transcript : undefined);
   const turns = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
 
   const messages = useMemo(
@@ -183,15 +176,9 @@ function useTurnsTranscript(transcript: AgentTranscriptKey, drawn: boolean) {
 
   const olderRead = useMutation(actMutation(ACT_KIND.POOL_TURNS_OLDER));
   const { mutate: readOlder, isPending, isError } = olderRead;
-  const { mutate: retryRows } = useMutation(poolTurnsRetryMutation());
   const { agentId, callId } = transcript;
   const [doneOn, setDoneOn] = useState<readonly PooledTurn[] | undefined>(undefined);
   const more = turns === undefined || doneOn !== turns;
-
-  const retry = useCallback(
-    () => retryRows(callId === undefined ? { agentId } : { agentId, call: callId }),
-    [retryRows, agentId, callId],
-  );
 
   const loadOlder = useCallback(() => {
     if (isPending || !more) return;
@@ -368,13 +355,12 @@ export function useAgentTranscript(input: {
   shown: boolean;
   reads?: boolean | undefined;
   timesOpen?: SurfaceKind | undefined;
-  older?: TranscriptOlderReader | undefined;
   onStatus?: ((agentId: string, run: AgentRun) => void) | undefined;
 }): AgentTranscriptControl {
   const { transcript, shown, timesOpen, onStatus } = input;
   const keptReads = useShownWhileKept(shown);
   const reads = input.reads ?? keptReads;
-  const read = useHeld({ ...transcriptQuery(transcript), enabled: reads });
+  const { held: read, retry } = useLiveRead({ ...transcriptQuery(transcript), enabled: reads });
   const held = heldValue(read);
   const applied = useAppStateSlice(SELECT_TRANSCRIPTS_APPLIED) === true;
   const fromDevice = applied;
@@ -386,17 +372,15 @@ export function useAgentTranscript(input: {
 
   const drawingNow = useRef(drawing);
   drawingNow.current = drawing;
-  const { mutate: retry } = useMutation(transcriptRetryMutation());
   const ownKept = shown && fromDevice && transcript.callId === undefined;
   const keptHead = useKeptHead(transcript.agentId, ownKept, turns.drawing.newest);
   const word: TranscriptWord | undefined = ownKept ? (keptHead ?? held?.word) : held?.word;
-  const older = input.older ?? windowTranscriptOlder;
-  const latest = useRef({ onStatus, older });
-  latest.current = { onStatus, older };
+  const latest = useRef({ onStatus });
+  latest.current = { onStatus };
 
   const olderRead = useMutation({
     mutationKey: olderKeyOf(transcript),
-    mutationFn: (params: AgentTranscriptOlderParams) => latest.current.older(params),
+    mutationFn: readTranscriptOlder,
   });
 
   const queryClient = useQueryClient();
@@ -510,25 +494,17 @@ export function useAgentTranscript(input: {
   }, [askOlder, queryClient, transcript, before, standing]);
 
   const readGap = useCallback(
-    (gap: AppTranscriptGap) => latest.current.older({ ...transcript, before: gap.before }),
+    (gap: AppTranscriptGap) => readTranscriptOlder({ ...transcript, before: gap.before }),
     [transcript],
   );
-
-  const { agentId: retriedAgent, callId: retriedCall } = transcript;
 
   const turnsFailed = fromDevice && turns.failed;
   const retryTurns = turns.retry;
 
   const onRetry = useCallback(() => {
-    const kind = TRANSCRIPT_KIND.AGENT;
-
-    if (turnsFailed) retryTurns();
-    retry(
-      retriedCall === undefined
-        ? { kind, agentId: retriedAgent }
-        : { kind, agentId: retriedAgent, callId: retriedCall },
-    );
-  }, [retry, retriedAgent, retriedCall, turnsFailed, retryTurns]);
+    if (turnsFailed) void retryTurns();
+    void retry();
+  }, [retry, turnsFailed, retryTurns]);
 
   const subagentTitles = useKeyed(
     word?.subagentTitles,

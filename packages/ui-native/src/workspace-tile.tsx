@@ -7,8 +7,8 @@ import {
   frame,
   resizable,
 } from "@expo/ui/swift-ui/modifiers";
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
-import { identityLetter } from "@repo/features/workspace-tile";
 import { useState } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { font } from "./font.js";
@@ -30,6 +30,7 @@ export type SwitcherWorkspace = {
   readonly picture?: string | undefined;
   readonly menuPhoto?: MenuPhotoFile | undefined;
   readonly menuPhotoComing?: boolean | undefined;
+  readonly waiting?: boolean | undefined;
 };
 
 function tilePicture(workspace: SwitcherWorkspace, size: number): string | undefined {

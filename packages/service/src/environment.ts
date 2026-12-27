@@ -1,6 +1,10 @@
-import { PROVIDER_KEY_ENCRYPTION_ENVIRONMENT } from "@repo/database/models/provider-key-seal";
+import {
+  KEY_RING_FAULT,
+  PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
+  parseKeyRing,
+} from "@repo/database/models/provider-key-seal";
 import { PROVIDER_KEY_PROVIDER, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
-import { Config, ConfigProvider, Context, Effect, Layer, Option, Redacted } from "effect";
+import { Config, ConfigProvider, Context, Effect, Layer, Option, Redacted, Result } from "effect";
 import {
   AUTH_DEPLOYMENT_ENVIRONMENT,
   DEPLOYMENT_ENVIRONMENT,
@@ -10,12 +14,21 @@ import { text } from "./core.js";
 import { CRON_ENVIRONMENT } from "./maintenance/maintenance-bounds.js";
 import { POSTHOG_ENVIRONMENT } from "./providers/posthog.js";
 
+const DEPLOYMENT_ORIGIN_ENVIRONMENT = {
+  NAMED: "APP_DEPLOYMENT_ORIGIN",
+  PRODUCTION_HOST: "VERCEL_PROJECT_PRODUCTION_URL",
+} as const;
+
 const TITLE_MODEL_ENVIRONMENT = {
   ANTHROPIC_API_KEY: "TITLE_ANTHROPIC_API_KEY",
 } as const;
 
 const VOICE_ENVIRONMENT = {
   OPENAI_API_KEY: "VOICE_OPENAI_API_KEY",
+} as const;
+
+const SUGGESTIONS_ENVIRONMENT = {
+  OPENAI_API_KEY: "SUGGESTIONS_OPENAI_API_KEY",
 } as const;
 
 export const PREVIEW_API_KEY_ENVIRONMENT = {
@@ -38,7 +51,10 @@ export interface HostedEnvironmentValues {
   readonly providerKeyEncryptionKeys: Redacted.Redacted | undefined;
   readonly titleAnthropicApiKey: Redacted.Redacted | undefined;
   readonly voiceOpenAiApiKey: Redacted.Redacted | undefined;
+  readonly suggestionsOpenAiApiKey: Redacted.Redacted | undefined;
   readonly previewApiKeys: PreviewApiKeys;
+  readonly deployment: string | undefined;
+  readonly deploymentOrigin: string | undefined;
   readonly onPreview: boolean;
 }
 
@@ -63,13 +79,13 @@ export function presentSecret(
 
 function previewApiKeysOf(
   environment: string | undefined,
-  read: Record<ProviderKeyProvider, Option.Option<Redacted.Redacted>>,
+  read: Record<ProviderKeyProvider, Redacted.Redacted | undefined>,
 ): PreviewApiKeys {
   if (environment !== DEPLOYMENT_ENVIRONMENT.PREVIEW) return {};
   const keys: Partial<Record<ProviderKeyProvider, Redacted.Redacted>> = {};
 
   for (const provider of Object.values(PROVIDER_KEY_PROVIDER)) {
-    const key = presentSecret(read[provider]);
+    const key = read[provider];
 
     if (key !== undefined) keys[provider] = key;
   }
@@ -77,60 +93,85 @@ function previewApiKeysOf(
   return keys;
 }
 
+interface DeploymentOriginVariables {
+  readonly deployment: string | undefined;
+  readonly named: string | undefined;
+  readonly productionHost: string | undefined;
+  readonly deploymentHost: string | undefined;
+}
+
+function deploymentOriginOf(read: DeploymentOriginVariables): string | undefined {
+  if (read.named !== undefined) return read.named;
+
+  const production =
+    read.deployment === DEPLOYMENT_ENVIRONMENT.PRODUCTION ? read.productionHost : undefined;
+
+  const host = production ?? read.deploymentHost;
+
+  return host === undefined ? undefined : `https://${host}`;
+}
+
+const logUnreadableKeyRing = Effect.fnUntraced(function* (keys: Redacted.Redacted | undefined) {
+  const ring = parseKeyRing(keys);
+
+  if (Result.isFailure(ring) && ring.failure !== KEY_RING_FAULT.EMPTY) {
+    yield* Effect.logError(
+      `${PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS} cannot be read: ${ring.failure}`,
+    );
+  }
+});
+
+const secret = (name: string) => Config.map(Config.option(Config.Redacted(name)), presentSecret);
+
+const plain = (name: string) => Config.map(Config.option(Config.String(name)), present);
+
 export const hostedEnvironment = Layer.effect(
   HostedEnvironment,
   Effect.flatMap(
     Config.all({
-      posthogPersonalApiKey: Config.option(Config.Redacted(POSTHOG_ENVIRONMENT.PERSONAL_API_KEY)),
-      posthogProjectId: Config.option(Config.String(POSTHOG_ENVIRONMENT.PROJECT_ID)),
-      posthogApiHost: Config.option(Config.String(POSTHOG_ENVIRONMENT.API_HOST)),
-      posthogProjectApiKey: Config.option(Config.Redacted(POSTHOG_ENVIRONMENT.PROJECT_API_KEY)),
-      posthogIngestHost: Config.option(Config.String(POSTHOG_ENVIRONMENT.HOST)),
-      cronSecret: Config.option(Config.Redacted(CRON_ENVIRONMENT.CRON_SECRET)),
-      githubWebhookSecret: Config.option(Config.Redacted(GITHUB_APP_ENVIRONMENT.WEBHOOK_SECRET)),
-      providerKeyEncryptionKeys: Config.option(
-        Config.Redacted(PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS),
-      ),
-      titleAnthropicApiKey: Config.option(
-        Config.Redacted(TITLE_MODEL_ENVIRONMENT.ANTHROPIC_API_KEY),
-      ),
-      voiceOpenAiApiKey: Config.option(Config.Redacted(VOICE_ENVIRONMENT.OPENAI_API_KEY)),
-      deployment: Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
+      values: Config.all({
+        posthogPersonalApiKey: secret(POSTHOG_ENVIRONMENT.PERSONAL_API_KEY),
+        posthogProjectId: plain(POSTHOG_ENVIRONMENT.PROJECT_ID),
+        posthogApiHost: plain(POSTHOG_ENVIRONMENT.API_HOST),
+        posthogProjectApiKey: secret(POSTHOG_ENVIRONMENT.PROJECT_API_KEY),
+        posthogIngestHost: plain(POSTHOG_ENVIRONMENT.HOST),
+        cronSecret: secret(CRON_ENVIRONMENT.CRON_SECRET),
+        githubWebhookSecret: secret(GITHUB_APP_ENVIRONMENT.WEBHOOK_SECRET),
+        providerKeyEncryptionKeys: secret(PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS),
+        titleAnthropicApiKey: secret(TITLE_MODEL_ENVIRONMENT.ANTHROPIC_API_KEY),
+        voiceOpenAiApiKey: secret(VOICE_ENVIRONMENT.OPENAI_API_KEY),
+        suggestionsOpenAiApiKey: secret(SUGGESTIONS_ENVIRONMENT.OPENAI_API_KEY),
+        deployment: plain(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT),
+      }),
+      origin: Config.all({
+        named: plain(DEPLOYMENT_ORIGIN_ENVIRONMENT.NAMED),
+        productionHost: plain(DEPLOYMENT_ORIGIN_ENVIRONMENT.PRODUCTION_HOST),
+        deploymentHost: plain(AUTH_DEPLOYMENT_ENVIRONMENT.DEPLOYMENT_HOST),
+      }),
       previewApiKeys: Config.all({
-        [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Config.option(
-          Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.ANTHROPIC]),
+        [PROVIDER_KEY_PROVIDER.ANTHROPIC]: secret(
+          PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.ANTHROPIC],
         ),
-        [PROVIDER_KEY_PROVIDER.OPENAI]: Config.option(
-          Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.OPENAI]),
+        [PROVIDER_KEY_PROVIDER.OPENAI]: secret(
+          PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.OPENAI],
         ),
-        [PROVIDER_KEY_PROVIDER.CURSOR]: Config.option(
-          Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.CURSOR]),
+        [PROVIDER_KEY_PROVIDER.CURSOR]: secret(
+          PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.CURSOR],
         ),
-        [PROVIDER_KEY_PROVIDER.GOOGLE]: Config.option(
-          Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.GOOGLE]),
+        [PROVIDER_KEY_PROVIDER.GOOGLE]: secret(
+          PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.GOOGLE],
         ),
       }),
     }),
-    (read) => {
-      const cronSecret = presentSecret(read.cronSecret);
-      const deployment = present(read.deployment);
+    ({ values, origin, previewApiKeys }) => {
+      const { deployment } = values;
 
-      const values: HostedEnvironmentValues = {
-        posthogPersonalApiKey: presentSecret(read.posthogPersonalApiKey),
-        posthogProjectId: present(read.posthogProjectId),
-        posthogApiHost: present(read.posthogApiHost),
-        posthogProjectApiKey: presentSecret(read.posthogProjectApiKey),
-        posthogIngestHost: present(read.posthogIngestHost),
-        cronSecret,
-        githubWebhookSecret: presentSecret(read.githubWebhookSecret),
-        providerKeyEncryptionKeys: presentSecret(read.providerKeyEncryptionKeys),
-        titleAnthropicApiKey: presentSecret(read.titleAnthropicApiKey),
-        voiceOpenAiApiKey: presentSecret(read.voiceOpenAiApiKey),
-        previewApiKeys: previewApiKeysOf(deployment, read.previewApiKeys),
+      return Effect.as(logUnreadableKeyRing(values.providerKeyEncryptionKeys), {
+        ...values,
+        previewApiKeys: previewApiKeysOf(deployment, previewApiKeys),
+        deploymentOrigin: deploymentOriginOf({ deployment, ...origin }),
         onPreview: deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW,
-      };
-
-      return Effect.succeed(values);
+      });
     },
   ).pipe(
     Effect.provideServiceEffect(

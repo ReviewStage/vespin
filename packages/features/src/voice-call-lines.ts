@@ -72,14 +72,8 @@ interface PlacedRow {
 
 export const CALL_ITEM = {
   START: "start",
-  ROW: "row",
   END: "end",
 } as const;
-
-type CallItem =
-  | { readonly kind: typeof CALL_ITEM.START; readonly span: CallSpan }
-  | { readonly kind: typeof CALL_ITEM.END; readonly span: CallSpan }
-  | { readonly kind: typeof CALL_ITEM.ROW; readonly message: AgentTranscriptMessage };
 
 interface HeldSpan {
   opensIn: string;
@@ -191,33 +185,6 @@ export function delegatedTurnsOf(rows: readonly PlacedRow[]): ReadonlySet<string
   return delegated;
 }
 
-function callItemsOf(
-  rows: readonly PlacedRow[],
-  standing: readonly AgentStandingCall[] = [],
-): readonly CallItem[] {
-  const stands = new Map(standing.map((call) => [call.callId, call]));
-  const lined = spansOf(rows, stands);
-  const spans = [...lined.values()];
-
-  const drawn = rows.flatMap(({ message }): CallItem[] => [
-    ...spans.flatMap((span) =>
-      span.opensIn === message.id ? [{ kind: CALL_ITEM.START, span }] : [],
-    ),
-    { kind: CALL_ITEM.ROW, message },
-    ...spans.flatMap((span) =>
-      span.closesIn === message.id && !stands.has(span.callId)
-        ? [{ kind: CALL_ITEM.END, span }]
-        : [],
-    ),
-  ]);
-
-  const opening = standing.flatMap((call): CallItem[] =>
-    lined.has(call.callId) ? [] : [{ kind: CALL_ITEM.START, span: openingSpan(call) }],
-  );
-
-  return [...drawn, ...opening];
-}
-
 export interface CallMarks {
   readonly opens: ReadonlyMap<string, readonly CallSpan[]>;
   readonly closes: ReadonlyMap<string, readonly CallSpan[]>;
@@ -226,21 +193,26 @@ export interface CallMarks {
 
 export function callMarksOf(
   rows: readonly PlacedRow[],
-  standing?: readonly AgentStandingCall[],
+  standing: readonly AgentStandingCall[] = [],
 ): CallMarks {
+  const stands = new Map(standing.map((call) => [call.callId, call]));
+  const lined = spansOf(rows, stands);
   const opens = new Map<string, CallSpan[]>();
   const closes = new Map<string, CallSpan[]>();
-  const opening: CallSpan[] = [];
 
-  for (const item of callItemsOf(rows, standing)) {
-    if (item.kind === CALL_ITEM.ROW) continue;
+  const mark = (marks: Map<string, CallSpan[]>, at: string | undefined, span: CallSpan) => {
+    if (at !== undefined) marks.set(at, [...(marks.get(at) ?? []), span]);
+  };
 
-    const marks = item.kind === CALL_ITEM.START ? opens : closes;
-    const at = item.kind === CALL_ITEM.START ? item.span.opensIn : item.span.closesIn;
+  for (const span of lined.values()) {
+    mark(opens, span.opensIn, span);
 
-    if (at === undefined) opening.push(item.span);
-    else marks.set(at, [...(marks.get(at) ?? []), item.span]);
+    if (!stands.has(span.callId)) mark(closes, span.closesIn, span);
   }
 
-  return { opens, closes, opening };
+  return {
+    opens,
+    closes,
+    opening: standing.flatMap((call) => (lined.has(call.callId) ? [] : [openingSpan(call)])),
+  };
 }

@@ -132,3 +132,28 @@ test("a Manager's page ask draws its message's picture from the Manager's chat, 
   ]);
   expect(copies).toEqual([]);
 });
+
+test("a Manager's message keeps each line it wrote on a line of its own, bullets written as • included", async () => {
+  handState({});
+  const text = "**Needs approval:**\n• **Connecting the bot.** Installs it.\n• Reactions";
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () => {
+    root.render(
+      withQueryClient(
+        createElement(PageAskContext, {
+          agentId: MANAGER_ID,
+          itemId: ITEM_ID,
+          message: { ...ASKED, text, files: [] },
+          said: { ...SAID, text, attachments: [] },
+          images: { read: () => Promise.resolve({ failure: "unanswered" as const }) },
+        }),
+      ),
+    );
+  });
+  await settle();
+
+  expect(container.querySelector("p")?.querySelectorAll("br")).toHaveLength(2);
+});

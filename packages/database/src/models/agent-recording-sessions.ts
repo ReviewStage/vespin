@@ -9,16 +9,14 @@ import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption } from "../core/rows.js";
 import { agentRecordingSession } from "../schemas/agent-recording-session.js";
-import { InstantColumnSchema } from "./columns.js";
 
 type RecordingSessionEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const SessionRowSchema = Schema.Struct({
-  machineId: Schema.NullOr(Schema.String),
-  startedAt: InstantColumnSchema,
+const SESSION_ROW_DECODERS = {
   marks: recordingMarksReadSchema,
-});
+};
 
 const upsertSession = SqlSchema.void({
   Request: Schema.Struct({
@@ -38,9 +36,9 @@ const upsertSession = SqlSchema.void({
     ),
 });
 
-const findSession = SqlSchema.findOneOption({
+const findSession = findRowOption({
   Request: Schema.Struct({ conversationId: Schema.String }),
-  Result: SessionRowSchema,
+  decode: SESSION_ROW_DECODERS,
   execute: ({ conversationId }) =>
     Database.use((db) =>
       db
@@ -68,25 +66,12 @@ const saveSessionMarks = SqlSchema.void({
     ),
 });
 
-const deleteSession = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String }),
-  Result: SessionRowSchema,
-  execute: ({ conversationId }) =>
-    Database.use((db) =>
-      db
-        .delete(agentRecordingSession)
-        .where(eq(agentRecordingSession.conversationId, conversationId))
-        .returning({
-          machineId: agentRecordingSession.machineId,
-          startedAt: agentRecordingSession.startedAt,
-          marks: agentRecordingSession.marks,
-        }),
-    ),
-});
-
-const deleteSessionForMachine = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String, machineId: Schema.String }),
-  Result: SessionRowSchema,
+const deleteSession = findRowOption({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    machineId: Schema.UndefinedOr(Schema.String),
+  }),
+  decode: SESSION_ROW_DECODERS,
   execute: ({ conversationId, machineId }) =>
     Database.use((db) =>
       db
@@ -94,7 +79,7 @@ const deleteSessionForMachine = SqlSchema.findOneOption({
         .where(
           and(
             eq(agentRecordingSession.conversationId, conversationId),
-            eq(agentRecordingSession.machineId, machineId),
+            machineId === undefined ? undefined : eq(agentRecordingSession.machineId, machineId),
           ),
         )
         .returning({
@@ -138,14 +123,11 @@ export function takeRecordingSessionMarks(
   conversationId: string,
   machineId?: string,
 ): RecordingSessionEffect<readonly RecordingMark[]> {
-  const deleted =
-    machineId === undefined
-      ? deleteSession({ conversationId })
-      : deleteSessionForMachine({ conversationId, machineId });
-
-  return Effect.map(deleted, (row) => (Option.isSome(row) ? row.value.marks : []));
+  return Effect.map(deleteSession({ conversationId, machineId }), (row) =>
+    Option.isSome(row) ? row.value.marks : [],
+  );
 }
 
 export function clearRecordingSession(conversationId: string): RecordingSessionEffect<void> {
-  return Effect.asVoid(deleteSession({ conversationId }));
+  return Effect.asVoid(deleteSession({ conversationId, machineId: undefined }));
 }

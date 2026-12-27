@@ -1,5 +1,4 @@
 {
-  "agentTurnChanges": "Live sandbox or Mac state, drawn as it stands with no device copy",
   "computerUseStatus": "Live sandbox or Mac state, drawn as it stands with no device copy",
   "devicePresence": "Live sandbox or Mac state, drawn as it stands with no device copy",
   "githubToken": "A credential, which never enters the pool",

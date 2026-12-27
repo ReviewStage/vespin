@@ -1,11 +1,5 @@
 import type { UnparsedWireValue } from "@repo/wire";
-import {
-  encodeSeenIds,
-  isSeenIdsJson,
-  seenIdsFrom,
-  seenIdsUnion,
-  seenIdsWith,
-} from "./seen-ids.js";
+import { encodeSeenIds, seenIdsFrom, seenIdsUnion, seenIdsWith } from "./seen-ids.js";
 
 export const INTRO = {
   AUTOMATIONS: "automations",
@@ -31,19 +25,8 @@ function isIntro(id: string): id is Intro {
   return INTRO_LIST.some((intro) => intro === id);
 }
 
-export function isIntrosSeenJson(value: UnparsedWireValue): value is string {
-  return isSeenIdsJson(value);
-}
-
 export function introsSeenFrom(value: UnparsedWireValue): readonly Intro[] {
   return [...new Set(seenIdsFrom(value).filter(isIntro))];
-}
-
-export function introsSeenUnion(
-  one: UnparsedWireValue,
-  other: UnparsedWireValue,
-): string | undefined {
-  return seenIdsUnion(one, other);
 }
 
 export function introsSeenWith(stored: UnparsedWireValue, intro: Intro): string {

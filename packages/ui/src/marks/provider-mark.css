@@ -4,8 +4,8 @@
   }
 
   .ui-provider-mark-caption {
-    width: 12px;
-    height: 12px;
+    width: var(--ui-type-caption-size);
+    height: var(--ui-type-caption-size);
   }
 
   .ui-provider-mark-icon {

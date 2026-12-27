@@ -20,12 +20,13 @@ import {
 } from "./device-agent-wire.js";
 import { devicePlatformOf } from "./device-platform.js";
 import { FAILURE_REASON, type Failure } from "./failure-remedy.js";
-import { planPayerOf } from "./harness-spec.js";
+import { planPayerOf, providerOfRuntime } from "./harness-spec.js";
 import { MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { REPOSITORY_UNREACHED, type RepositoryUnreached } from "./repository-reach-wire.js";
 import type { DescriptionEditor } from "./task-wire.js";
 import { dayAndTimeText } from "./time-format.js";
+import { PLAN_CAPS_WORDS } from "./usage-limit-words.js";
 import { orList } from "./words.js";
 
 const START_NEEDS_REPOSITORY = "Choose a repository";
@@ -81,12 +82,15 @@ export const DELETE_FAILED = "The agent could not be deleted. Try again.";
 
 export const CLEAR_FAILED = "A new session could not be started. Try again once the agent is idle.";
 
+export const SANDBOX_RESET_FAILED = "The sandbox could not be reset. Try again.";
+
 export const STOP_NOTHING_YET = "There's nothing to stop yet. Try again once the agent is working.";
 
 export interface RefusedCall {
   readonly failure: AgentCallFailure;
   readonly unreached?: RepositoryUnreached | undefined;
   readonly resetsAt?: number | undefined;
+  readonly capped?: true | undefined;
   readonly provider?: ModelProvider | undefined;
   readonly localAgentRefusal?: LocalAgentRefusal | undefined;
   readonly refusedDevice?: RefusedDevice | undefined;
@@ -110,7 +114,7 @@ const DEVICE_WAKE = {
   [DEVICE_PLATFORM.LINUX]: "Check that it's on, connected, and running vespin-host",
 } as const satisfies Record<DevicePlatform, string>;
 
-export function localAgentRefusalWords(
+function localAgentRefusalWords(
   refusal: LocalAgentRefusal | undefined,
   device: RefusingDevice | undefined,
 ): string {
@@ -122,7 +126,7 @@ export function localAgentRefusalWords(
     case LOCAL_AGENT_REFUSAL.CODEX:
       return `${name} can't run Codex agents yet. Wait for its Codex download to finish, choose a Claude model, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.CURSOR:
-      return `${name} can't run Cursor agents. Update its host if it's a Mac, choose another model, ${RUN_IN_CLOUD}.`;
+      return `${name} can't run Grok Build agents. Update its host if it's a Mac, choose another model, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.NO_HARNESS:
       return `${name} can't run this model's agents. Choose a model it runs, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.PREPARING:
@@ -152,7 +156,11 @@ function deviceAwayWords(device: RefusingDevice | undefined): string {
   return `${device?.name ?? UNNAMED_DEVICE} is offline. Unpushed changes stay on it.`;
 }
 
-const ACTION = { START: "start an agent", MESSAGE: "message this agent" } as const;
+const ACTION = {
+  START: "start an agent",
+  MESSAGE: "message this agent",
+  CALL: "call this agent",
+} as const;
 
 function credentialMissingWords(
   provider: ModelProvider | undefined,
@@ -400,9 +408,18 @@ function limitResetsWords(resetsAt: number): string {
   return `${LIMIT_REACHED_WORDS} · Resets ${dayAndTimeText(resetsAt)}`;
 }
 
+function capsResumeWords(resetsAt: number): string {
+  return `${PLAN_CAPS_WORDS.REACHED} · ${PLAN_CAPS_WORDS.RESUMES_AT} ${dayAndTimeText(resetsAt)}`;
+}
+
 function planRefusalWords(refused: RefusedCall, payer: AgentPayer | undefined): string | undefined {
   if (refused.failure === AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED) {
-    return refused.resetsAt === undefined ? undefined : limitResetsWords(refused.resetsAt);
+    if (refused.resetsAt === undefined)
+      return refused.capped === true ? PLAN_CAPS_WORDS.REACHED : undefined;
+
+    return refused.capped === true
+      ? capsResumeWords(refused.resetsAt)
+      : limitResetsWords(refused.resetsAt);
   }
 
   if (refused.failure === AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT && planPayer(payer)) {
@@ -554,24 +571,21 @@ function unreachedFailure(
       };
     case REPOSITORY_UNREACHED.OTHER_OWNER:
       return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        reason: FAILURE_REASON.OTHER,
         text:
           unreached.connectedTo === undefined
             ? `${repository} isn't under the GitHub account this workspace is connected to.`
             : `${repository} isn't under ${unreached.connectedTo}, the GitHub account this workspace is connected to.`,
-        taskId: taskId,
       };
     case REPOSITORY_UNREACHED.GONE:
       return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        reason: FAILURE_REASON.OTHER,
         text: `${repository} was renamed, transferred, or deleted on GitHub.`,
-        taskId: taskId,
       };
     case REPOSITORY_UNREACHED.UNCHECKED:
       return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        reason: FAILURE_REASON.OTHER,
         text: `${repository} is unchecked in this workspace's GitHub repositories, so ${PRODUCT_NAME} cannot reach it.`,
-        taskId: taskId,
       };
     case REPOSITORY_UNREACHED.OTHER_WORKSPACE:
       return {
@@ -593,6 +607,18 @@ function starterKeyWords(failure: AgentCallFailure, starter: string): string | u
   }
 
   return undefined;
+}
+
+export function callRefusalWords(
+  refused: RefusedCall,
+  starter: string | undefined,
+): string | undefined {
+  if (refused.failure !== AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING) return undefined;
+
+  return (
+    (starter === undefined ? undefined : starterKeyWords(refused.failure, starter)) ??
+    credentialMissingWords(refused.provider, ACTION.CALL)
+  );
 }
 
 export function messageRefusalNote(
@@ -655,10 +681,11 @@ export function messageRefusalWords(
 ): string {
   const payer = planPayerOf(agent?.runtime);
   const starter = teammateStarter(agent?.startedBy, readerId);
+  const named = { ...refused, provider: refused.provider ?? providerOfRuntime(agent?.runtime) };
 
-  const note = messageRefusalNote(refused, agent?.taskId ?? null, payer, starter);
+  const note = messageRefusalNote(named, agent?.taskId ?? null, payer, starter);
 
-  return wordsAlone(refused, note, ACTION.MESSAGE);
+  return wordsAlone(named, note, ACTION.MESSAGE);
 }
 
 function messageNoteWords(failure: AgentCallFailure): string {

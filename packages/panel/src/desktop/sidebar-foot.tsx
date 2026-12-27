@@ -8,7 +8,7 @@ import { BUILD_TOO_OLD_WORDS, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import type { UpdateControl } from "@repo/settings/settings-controls";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import { UPDATE_STATUS } from "@repo/settings/update";
 import { updateInSidebar } from "@repo/settings/update-row";
 import {
@@ -36,8 +36,7 @@ import {
   UpdateIcon,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, accountActor, SOMEONE_REASON } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import {
   LifeBuoyIcon,
@@ -49,6 +48,7 @@ import {
 } from "lucide-react";
 import { useMemo } from "react";
 import { pressMutation } from "../act-mutations.js";
+import { ACTOR_KIND, type Actor, accountActor, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, type ActorSize } from "../actor-ref.js";
 import { runAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
@@ -84,9 +84,9 @@ export function AccountAvatar({
   }
 
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <ActorMark actor={accountActor(account)} size={size} />
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 
@@ -184,7 +184,7 @@ function AccountHeading({
           truncate
           className="account-menu-name font-ui-semibold text-foreground"
         >
-          {account.name}
+          <ReplayPrivate>{account.name}</ReplayPrivate>
         </Text>
       )}
       <Text
@@ -193,7 +193,7 @@ function AccountHeading({
         truncate
         className="account-menu-email text-muted-foreground"
       >
-        {account.email}
+        <ReplayPrivate>{account.email}</ReplayPrivate>
       </Text>
     </>
   );
@@ -290,12 +290,15 @@ function AccountMenu({
         icon={<AccountAvatar account={account} size={ACTOR_SIZE.ROW} />}
         menu={trigger(riseAbove)}
       >
-        {signedIn ? <ReplayMask>{account.name ?? account.email}</ReplayMask> : "Not signed in"}
+        {signedIn ? (
+          <ReplayPrivate>{account.name ?? account.email}</ReplayPrivate>
+        ) : (
+          "Not signed in"
+        )}
       </NavItem>
       {drawn === undefined ? null : (
         <ActionMenu
           label="Account"
-          replayUnmasked
           menu={drawn}
           heading={signedIn ? <AccountHeading account={account} /> : undefined}
           groups={groups}
@@ -342,7 +345,7 @@ export function SidebarFoot({
         <OfflineMark />
         {pill === undefined ? null : <UpdatePill {...pill} />}
         <span className="sidebar-foot-end flex flex-none">
-          <Tooltip label="Send feedback">
+          <Tooltip label="Send feedback" fixedCopy>
             <IconButton
               icon={<MessageSquareIcon />}
               label="Send feedback"
@@ -350,7 +353,7 @@ export function SidebarFoot({
             />
           </Tooltip>
           {onSettings === undefined ? null : (
-            <Tooltip label="Settings" command={APP_COMMAND.SETTINGS}>
+            <Tooltip label="Settings" keys={commandKeys(APP_COMMAND.SETTINGS)} fixedCopy>
               <IconButton
                 icon={<GearIcon />}
                 label="Settings"

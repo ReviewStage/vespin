@@ -1,9 +1,4 @@
-import { AGENT_STATUS, CHECK_SUMMARY } from "@repo/features/agent-wire";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
-import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
-import { LIVED_IN_REPOSITORY, LIVED_IN_SLUG } from "./lived-in-people.js";
-import { LIVED_IN_PICTURE } from "./lived-in-pictures.js";
+import { LIVED_IN_PICTURE } from "@repo/demo/pictures";
 import {
   type InboxSpec,
   LIVED_IN_MANAGER_KEY,
@@ -11,7 +6,12 @@ import {
   livedInManagerId,
   type StorySpec,
   type TranscriptSpec,
-} from "./lived-in-stories.js";
+} from "@repo/demo/stories";
+import { LIVED_IN_REPOSITORY, LIVED_IN_SLUG } from "@repo/demo/workspace";
+import { AGENT_STATUS, CHECK_SUMMARY } from "@repo/features/agent-wire";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
+import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import {
   LIVED_IN_SCENARIO,
   LIVED_IN_SCENARIO_NAME,

@@ -77,30 +77,25 @@ Fixture mode (`--fixture smoke`) signs in to nothing, answers every service
 read "unanswered", and stages only a few `--profile`s (`RUN_PROFILE` in
 `packages/host/src/app-state.ts`). Everything a picture needs
 beyond that is a throwaway patch, never committed, applied on the Mac to the
-release commit. Start from 0.12.0's, beside this file:
+release commit. Start from the `lived-in` profile and `@repo/demo`, with what
+stands beside this file:
 
-- `WORLD.md` is the invented company every release's pictures happen in: its
-  name and mark, repositories, the task everything is about, its coding agents
-  and pull requests, people, and how times are told. Reuse it, so the pictures
-  stay one continuing story; add new tasks and work for what a release shows,
-  and record what is worth keeping there.
-- `assets/` holds acme's mark (`acme-mark.svg`) and Dean's photo
-  (`dean-stratakos.jpg`), the two images every picture carries.
-- `staging/shots/` is 0.12.0's `apps/desktop/src/renderer/shots/` module:
-  the shared world as data, one file per shot, and the machinery. Copy it into
-  the release's checkout and adapt it to that release's types.
-- `staging/releases/` holds every earlier release's staging patch and a table
-  of each picture's profile, zoom, and crop, so any picture can be taken again
-  exactly; redoing an old release starts from its patch there.
-- `staging/hooks-0.12.0.patch` is the small set of hooks that module needs in
-  0.12.0's app files; it will not apply to another release as it stands, but
-  it says where each hook goes. Together on `6d47d20f` the two reproduce
-  0.12.0's staging exactly.
+- `WORLD.md` is the world every release's pictures happen in: Stage building
+  Vespin, drawn from `@repo/demo` and the `lived-in` fixture profile, and how
+  a shot stages on it. Reuse it, so the pictures stay one continuing story;
+  add new stories for what a release shows, and record what is worth keeping
+  there.
+- `assets/` holds the Manager faces a Slack mockup draws, and the images the
+  older patches embed.
+- `staging/releases/` holds a table of each picture's profile, zoom, and crop,
+  and the pages behind the mockups and cards. Its `README.md` gives the command
+  that restores an earlier release's staging patch from git history, so any
+  picture can be taken again exactly; redoing an old release starts from its
+  patch.
 
-Hand the Mac one patch: in a cloud worktree of the release commit, copy
-`staging/shots/` in, make the hooks, `git add -N .`, and `git diff` to
-`.context/shots/staging.patch`. The module's own `README.md` explains its
-design, which is, in short:
+Hand the Mac one patch: in a cloud worktree of the release commit, write the
+staging, `git add -N .`, and `git diff` to `.context/shots/staging.patch`.
+Where no existing profile draws a shot, stage it in a throwaway shot module:
 
 - One `--profile shot-<name>` per picture, each a `ShotSpec` in its own file
   under `renderer/shots/`, so agents can fill shots in parallel without
@@ -117,17 +112,16 @@ design, which is, in short:
 
 Every picture, whatever it shows:
 
-- Signed in as Dean Stratakos with his GitHub photo in the account row, the
-  photo embedded as a data URL (`https://avatars.githubusercontent.com/u/29683763`).
+- Signed in as Dean Stratakos with his portrait in the account row
+  (`LIVED_IN_ME`, `@repo/demo/people`).
 - No Update pill, no "Voice is off: sign in" bar, no other development or
   signed-out chrome; no call bar unless the shot is about the call.
 - Times counted back from launch (`now - 4 minutes`), because the fixture's
   own timestamps draw "Dec 31, 1969" and "Working… 146h". A running turn
   started seconds before launch reads "Working… 20s".
-- Synthetic data on the acme organization: its repositories (`acme/relay`,
-  `acme/ledger`, `acme/web`), its teal two-peak mark as the owner picture,
-  believable tasks, agents, diffs, and dialogue about one feature
-  ("Teammate invitations"). Model ids from the repository's real catalog.
+- Invented data in the Stage world (`WORLD.md`): the Stage workspace,
+  `ReviewStage/vespin`, Stage's Managers and their stories, from
+  `@repo/demo`. Model ids from the repository's real catalog.
 - Positive states: everything connected, checks passing, work done or
   moving. An error, an empty list, a disconnected service, or a "Connect"
   button goes in only when that state is what the section announces. The
@@ -275,16 +269,17 @@ to stdout, and decode the output here (a run-on-Mac tool may cut or
 spill long output; keep each transfer under about 10 MB). Read each one against the spec and the rules above, fix
 the staging, rebuild, and capture again; it took 0.12.0 four rounds.
 
-Upload the finished PNGs to the `vespin-public-assets` Vercel Blob store instead
-of committing new images to `apps/web/public/changelog/` or `apps/docs/images/`:
+Upload the finished PNGs to the `vespin-public-assets` Vercel Blob store; never
+commit an image to `apps/web/public/changelog/` or `apps/docs/images/`:
 
 ```sh
 pnpm assets:upload --prefix changelog/<version> out/*.png
 ```
 
-For docs screenshots, pass `--prefix docs` instead. The script reads
+For a release email's pictures, pass `--prefix changelog/email/<date>`; for docs
+screenshots, `--prefix docs`. The script reads
 `PUBLIC_ASSETS_READ_WRITE_TOKEN` from the environment or `.env.local` (run
 `vercel env pull --environment=development` once to pull it) and prints each
 file's public CDN URL and a ready-to-paste Markdown line. Link each picture by
 its CDN URL under its section's pull request links in `CHANGELOG.md` with alt
-text that says what the picture shows. Leave existing historical PNGs in place.
+text that says what the picture shows.

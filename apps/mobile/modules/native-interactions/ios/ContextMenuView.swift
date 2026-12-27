@@ -4,15 +4,29 @@ import UIKit
 final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
   let onPressPlace = EventDispatcher()
   let onPressPreview = EventDispatcher()
+  let onTap = EventDispatcher()
 
   var menu = ""
 
   var corner: CGFloat = 0
 
+  var taps = false {
+    didSet { tap.isEnabled = taps }
+  }
+
+  private let tap = UITapGestureRecognizer()
+
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     addInteraction(UIContextMenuInteraction(delegate: self))
+    tap.addTarget(self, action: #selector(tapped))
+    tap.isEnabled = false
+    addGestureRecognizer(tap)
     MenuHoldGuard.guarding(self)
+  }
+
+  @objc private func tapped() {
+    onTap()
   }
 
   func contextMenuInteraction(
@@ -20,7 +34,7 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
     configurationForMenuAtLocation location: CGPoint
   ) -> UIContextMenuConfiguration? {
     let built = treeUIMenu(menu) { [weak self] place in self?.onPressPlace(["path": place]) }
-    guard let built else { return nil }
+    guard built != nil || treeHasPreview(menu) else { return nil }
     InputWatch.menuBuilt()
     let json = menu
     let preview: UIContextMenuContentPreviewProvider? =

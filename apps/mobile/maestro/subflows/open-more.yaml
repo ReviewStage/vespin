@@ -1,0 +1,15 @@
+appId: dev.vespin.ios
+---
+- runFlow:
+    when:
+      visible:
+        id: "place-row"
+        text: "More.*"
+      notVisible:
+        id: "place-row"
+        text: "Tasks"
+    commands:
+      - tapOn:
+          id: "place-row"
+          text: "More.*"
+      - waitForAnimationToEnd

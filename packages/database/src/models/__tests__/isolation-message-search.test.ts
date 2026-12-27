@@ -32,16 +32,17 @@ import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { task } from "../../schemas/task.js";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openAccount,
   openChiefOfStaff,
   openInboxItem,
   openManagerAgent,
+  openTaskAgent,
   openWorkspace,
 } from "../../testing/index.js";
 import { searchMessages } from "../message-search.js";
-import { createTask } from "../task-store.js";
 
 const ZONE = "UTC";
 
@@ -363,6 +364,17 @@ it.layer(getTestDB())("message search", (it) => {
           "The quillotine export shipped.",
         );
 
+        const coder = yield* openTaskAgent(owner, workspaceId, done.id);
+
+        const coded = yield* itemSaying(
+          owner,
+          workspaceId,
+          done.id,
+          coder,
+          "Chart axes",
+          "The quillotine axes are drawn.",
+        );
+
         yield* sql`insert into inbox_message (item_id, author, user_id, text, created_at)
           values (${turned.itemId}, ${INBOX_MESSAGE_AUTHOR.MEMBER}, ${owner}, 'Teal, please.', now())`;
 
@@ -373,6 +385,17 @@ it.layer(getTestDB())("message search", (it) => {
           .update(inboxItem)
           .set({ status: INBOX_STATUS.CLOSED, closedBy: owner })
           .where(eq(inboxItem.id, resolved.itemId));
+
+        const hiddenCoder = yield* openTaskAgent(owner, workspaceId, hidden.id);
+
+        const taskless = yield* itemSaying(
+          owner,
+          workspaceId,
+          null,
+          hiddenCoder,
+          "Payroll axes",
+          "The quillotine payroll axes are drawn.",
+        );
 
         const byId = (looks: readonly Look[]) =>
           looks.toSorted((one, other) => (one.id < other.id ? -1 : 1));
@@ -392,7 +415,7 @@ it.layer(getTestDB())("message search", (it) => {
         const manageds = { agentModel: manager.model, agentFace: face, taskStatus: null };
         const placeless = { agentModel: null, agentFace: null, taskStatus: null };
         const chatLook = { kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT, ...manageds, itemKind: null };
-        const itemLook = { kind: MESSAGE_SEARCH_KIND.INBOX_THREAD, ...placeless };
+        const itemLook = { kind: MESSAGE_SEARCH_KIND.INBOX_THREAD, ...manageds };
         const taskLook = { kind: MESSAGE_SEARCH_KIND.TASK, ...placeless, itemKind: null };
 
         const both = [
@@ -401,6 +424,13 @@ it.layer(getTestDB())("message search", (it) => {
           { id: turned.messageId, ...itemLook, itemKind: INBOX_LINE.SAID },
           { id: settled.messageId, ...itemLook, itemKind: INBOX_LINE.SETTLED },
           { id: resolved.messageId, ...itemLook, itemKind: INBOX_LINE.RESOLVED },
+          {
+            id: coded.messageId,
+            ...itemLook,
+            agentModel: "anthropic/claude-opus-5.5",
+            agentFace: null,
+            itemKind: INBOX_LINE.SAID,
+          },
         ];
 
         expect(looksOf(yield* searched(owner, "quillotine"))).toEqual(
@@ -408,13 +438,94 @@ it.layer(getTestDB())("message search", (it) => {
             ...both,
             { id: hidden.id, ...taskLook, taskStatus: TASK_STATUS.TODO },
             { id: asked.messageId, ...itemLook, itemKind: INBOX_LINE.DECIDE },
+            {
+              id: taskless.messageId,
+              ...itemLook,
+              agentModel: "anthropic/claude-opus-5.5",
+              agentFace: null,
+              itemKind: INBOX_LINE.SAID,
+            },
             { id: linked?.id ?? "", ...itemLook, itemKind: INBOX_LINE.DECIDE },
           ]),
         );
         expect(looksOf(yield* searched(teammate, "quillotine"))).toEqual(
-          byId([...both, { id: linked?.id ?? "", ...chatLook }]),
+          byId([
+            ...both,
+            { id: linked?.id ?? "", ...chatLook },
+            {
+              id: taskless.messageId,
+              ...itemLook,
+              agentModel: null,
+              agentFace: null,
+              itemKind: INBOX_LINE.SAID,
+            },
+          ]),
         );
       }),
+  );
+
+  it.effect("marks the words a loose match does hold, and shows a link by its label", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const lead = "The rig was never registered so none of its jobs have run. ".repeat(4);
+
+      const loose = yield* said(
+        manager.id,
+        `${lead}See [@Rig review](https://vespin.dev/acme/agent/1/page/2_(rig)): **the vexillum problem** stands.`,
+      );
+
+      const [hit] = yield* searched(owner, "vexillums problem taylor");
+
+      expect(hit?.id).toBe(loose.id);
+      expect(hit?.snippet).toContain("See Rig review: the vexillum problem stands");
+      expect(hit?.marks.map(([start, end]) => hit.snippet.slice(start, end))).toEqual([
+        "vexillum",
+        "problem",
+      ]);
+    }),
+  );
+
+  it.effect("credits a Slack teammate's message to them, not to the member it ran as", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const other = yield* openManagerAgent(owner, workspaceId);
+
+      yield* Database.use((db) =>
+        db.update(user).set({ name: "Ada Quill" }).where(eq(user.id, owner)),
+      );
+
+      const own = yield* said(manager.id, "The grimblewick export is done.", {
+        userId: owner,
+        at: "2026-11-01T12:00:00Z",
+      });
+
+      const guests = yield* said(other.id, "The grimblewick export is done.", {
+        userId: owner,
+        at: "2026-11-02T12:00:00Z",
+      });
+
+      yield* Database.use((db) =>
+        db
+          .update(inboxMessage)
+          .set({ slackAuthor: { name: "Maya" } })
+          .where(eq(inboxMessage.id, guests.id)),
+      );
+
+      const authorsOf = (hits: readonly MessageSearchHit[]) =>
+        hits.map(({ id, authorUserId, authorName }) => ({ id, authorUserId, authorName }));
+
+      const ownHit = { id: own.id, authorUserId: owner, authorName: "Ada Quill" };
+
+      expect(authorsOf(yield* searched(owner, "grimblewick"))).toEqual([
+        ownHit,
+        { id: guests.id, authorUserId: null, authorName: "Maya" },
+      ]);
+      expect(authorsOf(yield* searched(owner, "grimblewick from:@ada"))).toEqual([ownHit]);
+    }),
   );
 
   it.effect("ranks closer and newer matches first, and Newest orders by date alone", () =>
@@ -605,8 +716,38 @@ it.layer(getTestDB())("message search", (it) => {
       const mistyped = yield* searched(owner, "vintrelpoe elsewhere");
 
       expect(mistyped.map((hit) => hit.id)).toContain(elsewhere.id);
-      expect(mistyped.every((hit) => hit.marks.length === 0)).toBe(true);
+      const found = mistyped.find((hit) => hit.id === elsewhere.id);
+
+      expect(found?.marks.map(([start, end]) => found.snippet.slice(start, end))).toEqual([
+        "elsewhere",
+      ]);
     }),
+  );
+
+  it.effect(
+    "finds a mistyped word in a task's name, and only an exact one in its description",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const named = yield* taskDescribed(owner, workspaceId, "Quandrifold export", "Ship it.");
+
+        const described = yield* taskDescribed(
+          owner,
+          workspaceId,
+          "Ship it",
+          "Quandrifold export.",
+        );
+
+        const mistyped = yield* searched(owner, "quandrfold");
+
+        expect(mistyped.map(({ id, field }) => ({ id, field }))).toEqual([
+          { id: named.id, field: MESSAGE_SEARCH_FIELD.TITLE },
+        ]);
+        expect(idsOf(yield* searched(owner, "quandrifold"))).toEqual(
+          [named.id, described.id].toSorted(),
+        );
+      }),
   );
 
   it.effect("orders exact and mistyped hits together by date under Newest", () =>

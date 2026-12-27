@@ -191,7 +191,7 @@ export function CommentEditor({
         <ComposerFoot
           tools={
             block === undefined ? undefined : (
-              <Tooltip label={COMMENT_EDITOR_WORDS.ADD_SUGGESTION}>
+              <Tooltip label={COMMENT_EDITOR_WORDS.ADD_SUGGESTION} fixedCopy>
                 <IconButton
                   size={BUTTON_SIZE.COMPACT}
                   icon={block.row.icon}

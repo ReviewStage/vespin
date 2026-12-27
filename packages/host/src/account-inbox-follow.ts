@@ -13,9 +13,9 @@ import {
 } from "@repo/features/inbox-live";
 import { liveRowsInSlices } from "@repo/features/live-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
-import { type EntityPool, ephemeral, NOT_KEPT, type PoolRead } from "@repo/sync";
+import { type EntityPool, type Ephemeral, ephemeral, NOT_KEPT, type PoolRead } from "@repo/sync";
 import { Clock, Duration, Effect, Queue, RcMap, type Scope, Stream, SubscriptionRef } from "effect";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import {
   type AccountWideReads,
   changedIds,
@@ -31,7 +31,7 @@ import {
 } from "./inbox-collections.js";
 import { answeredCollection, rowsOf } from "./live-collection.js";
 import {
-  confirmWrite,
+  confirmationOf,
   firstRead,
   followTakingRows,
   LIVE_STATE,
@@ -52,7 +52,7 @@ type AnsweredPart = Exclude<
 
 const ACCOUNT_INBOX_ROWS_A_SLICE = 250;
 
-const ACCOUNT_INBOX_ROWS = liveRowsInSlices(ACCOUNT_INBOX_READ.parts, ACCOUNT_INBOX_ROWS_A_SLICE);
+const ACCOUNT_INBOX_ROWS = liveRowsInSlices(ACCOUNT_INBOX_READ, ACCOUNT_INBOX_ROWS_A_SLICE);
 
 type AccountInboxState = LiveState<{
   readonly answer: AccountInboxAnswer;
@@ -86,14 +86,12 @@ export interface AccountInboxes {
 }
 
 export function keptAccountInbox(store: HeldKeptStore): HeldKept<string, AccountInboxAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "account-inbox",
     version: 1,
     entries: 1,
     keyOf: (userId) => userId,
     schema: accountInboxAnswerSchema,
-    keptOf: (answer) => answer,
-    rowsOf: (answer) => answer,
   });
 }
 
@@ -292,8 +290,7 @@ function standingInboxes(
 
         const shown = (): Changeable => {
           const held: Changeable = {
-            // SAFETY: each collection holds only the rows of its own part, which the read answered.
-            items: rowsOf(items.collection) as AccountInboxLiveRows["items"],
+            items: rowsOf(items.collection),
             tasks: rowsOf(tasks.collection),
           };
 
@@ -310,14 +307,12 @@ function standingInboxes(
 
         const lists = (id: string) => answered?.items.some((entry) => entry.id === id) === true;
 
-        const beside: PoolRead<PlacedInboxFields, InboxChange> = {
+        const beside: Omit<PoolRead<PlacedInboxFields, InboxChange>, "kept"> & {
+          readonly kept: Ephemeral;
+        } = {
           kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => Effect.asVoid(drawn),
-          confirmation: () => {
-            const handed = wait;
-
-            return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-          },
+          confirmation: () => confirmationOf(wait),
           beside: {
             shows: lists,
             take: (change) => {

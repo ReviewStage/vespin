@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
+import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
+import { saveDescriptionText } from "@repo/database/models/task-store";
 import {
-  DESCRIPTION_COMMENT_OUTCOME,
-  startDescriptionCommentThread,
-} from "@repo/database/models/description-comments";
-import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, leaveWorkspace, openWorkspace } from "@repo/database/testing";
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
+  openAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -21,12 +26,13 @@ import {
 } from "@repo/features/description-comment-wire";
 import { unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Context, Duration, Effect, Layer, Option, Queue, Result } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Queue, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { syncHub } from "../sync/hub.js";
 import { Sync, type SyncService } from "../sync/watch.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { announcingClock, driven } from "../testing/clock-driven.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { descriptionCommentsProcedures } from "./description-comments-procedures.js";
@@ -39,21 +45,13 @@ const DESCRIPTION_TEXT = "## Goal\n\nAn admin invites a teammate by email.\n";
 
 const WORDS = "An admin invites a teammate by email.";
 
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
-
 const openSharedDescription = Effect.gen(function* () {
   const owner = yield* openAccount;
   const teammate = yield* openAccount;
   const workspace = yield* openWorkspace(owner);
   yield* joinWorkspace(workspace, teammate);
   const { id: taskId } = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
-  yield* saveDescriptionText(owner, taskId, DESCRIPTION_TEXT);
+  yield* saveDescriptionText(yield* memberDb(owner), taskId, DESCRIPTION_TEXT);
 
   return { owner, teammate, workspace, taskId };
 });
@@ -109,10 +107,7 @@ const onHub = Effect.gen(function* () {
 
   const handle = hostedFetchAsClient({
     descriptionComments: descriptionCommentsProcedures({
-      resolveUserId: (asked) =>
-        Effect.succeed(
-          Option.fromNullishOr(asked.headers.get("authorization")?.replace("Bearer ", "")),
-        ),
+      resolveUserId: sessionOfBearer,
     }),
   });
 

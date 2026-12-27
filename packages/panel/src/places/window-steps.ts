@@ -16,6 +16,7 @@ import { useTaskListCollections } from "../task-list-collections.js";
 import { keptInboxItemIn } from "../tasks/use-inbox-items.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
+import { ROUTER_STATE_KEYS } from "./history-entry.js";
 import type { HistoryRows } from "./history-rows.js";
 import { type PlaceParams, placeParamsOf } from "./place-params.js";
 import {
@@ -163,7 +164,7 @@ export function sameStep(one: Place | undefined, other: Place): boolean {
   return one !== undefined && samePage(one, other) && sameStepShown(shownOf(one), shownOf(other));
 }
 
-function sameScreen(one: Place, other: Place): boolean {
+export function sameScreen(one: Place, other: Place): boolean {
   return samePage(one, other) && stoodAlike(shownOf(one), shownOf(other));
 }
 
@@ -185,10 +186,6 @@ export function samePlaceSubStep(one: Place, other: Place): boolean {
 
 export function routedPlace(address: string): Place {
   return { kind: ROUTED_KIND, address };
-}
-
-function searchOf(address: string): URLSearchParams {
-  return new URL(address, "https://panel.invalid").searchParams;
 }
 
 export function pathOf(address: string): string {
@@ -466,13 +463,7 @@ function taggedPlace(place: Place): Place {
   return { ...place, task: { ...task, column, side, panel } };
 }
 
-const WRITTEN_STATE_KEYS: ReadonlySet<string> = new Set([
-  "key",
-  "__TSR_key",
-  "__TSR_index",
-  "__hashScrollIntoViewOptions",
-  "step",
-]);
+const WRITTEN_STATE_KEYS: ReadonlySet<string> = new Set([...ROUTER_STATE_KEYS, "step"]);
 
 function namesNoState(state: HistoryLocation["state"]): boolean {
   return Object.keys(state).every((key) => WRITTEN_STATE_KEYS.has(key));
@@ -586,7 +577,7 @@ export function useStepReach(input: {
   const reachable = (to: Place) => {
     const matches = matchesAt(router, to.address);
 
-    return routedStepStands(matches, searchOf(to.address), access, thereOf(matches, to.task));
+    return routedStepStands(matches, access, thereOf(matches, to.task));
   };
 
   const workspaceOf = (to: Place) => {
@@ -676,11 +667,7 @@ export function useStepNames(input: {
       managerStep: to.manager,
     };
 
-    return stepPlaceOf(matches, access, to.task)?.named(
-      placeParamsOf(matches),
-      searchOf(to.address),
-      naming,
-    );
+    return stepPlaceOf(matches, access, to.task)?.named(placeParamsOf(matches), naming);
   };
 
   const { typedNames, activeTaskId, agents, pages } = tasks;

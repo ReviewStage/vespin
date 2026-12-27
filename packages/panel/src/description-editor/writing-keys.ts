@@ -12,6 +12,7 @@ import { type AnyExtension, type Editor, Extension, InputRule } from "@tiptap/co
 import { keydownHandler } from "@tiptap/pm/keymap";
 import type { ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
+import { toggleQuote } from "./quote-toggle.js";
 
 const WRITING_EXTENSIONS: ReadonlySet<string> = new Set([
   "bold",
@@ -56,7 +57,7 @@ const WRITING_RUN = {
   [WRITING_BLOCK.BULLETED_LIST]: (editor) => editor.commands.toggleBulletList(),
   [WRITING_BLOCK.NUMBERED_LIST]: (editor) => editor.commands.toggleOrderedList(),
   [WRITING_BLOCK.TODO_LIST]: (editor) => editor.commands.toggleTaskList(),
-  [WRITING_BLOCK.QUOTE]: (editor) => editor.commands.toggleBlockquote(),
+  [WRITING_BLOCK.QUOTE]: toggleQuote,
   [WRITING_BLOCK.CODE_BLOCK]: (editor) => editor.commands.toggleCodeBlock(),
   [WRITING_INSERT.DIVIDER]: (editor) => editor.commands.setHorizontalRule(),
 } as const satisfies Record<

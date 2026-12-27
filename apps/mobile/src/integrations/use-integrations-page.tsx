@@ -16,29 +16,23 @@ import {
   INTEGRATION_ROW_WORDS,
 } from "@repo/features/integration-settings-words";
 import { SIGN_IN, SIGN_IN_ACTION } from "@repo/features/integration-sign-in";
-import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_CALL_FAILURE } from "@repo/features/integration-view";
 import {
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
   INTEGRATION_LABEL_MAX,
   INTEGRATION_NAME,
-  INTEGRATION_PURPOSE,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   integrationAccountLabel,
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  askForName,
-  type ConnectionLine,
-  type MemberRowAct,
-  TRY_AGAIN_WORDS,
-} from "@repo/ui-native";
+import { askForName, GLYPH, type MemberRowAct, TRY_AGAIN_WORDS } from "@repo/ui-native";
 import { createContext, type ReactNode, use, useCallback, useEffect, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
+import { heldRows } from "./integration-lines.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "./use-integration-statuses.js";
 import { type IntegrationToolReads, useIntegrationTools } from "./use-integration-tools.js";
 
@@ -74,7 +68,7 @@ function bySignIn(provider: IntegrationProvider): boolean {
 interface ConnectDoors {
   readonly acts: ReturnType<typeof useHostActs>;
   readonly write: ReturnType<typeof useWrite>;
-  readonly statuses: Pick<IntegrationStatuses, "signInBegun">;
+  readonly statuses: Pick<IntegrationStatuses, "signInBegun" | "workspaceId">;
 }
 
 export function connectWrite(
@@ -93,6 +87,7 @@ export function connectWrite(
     () =>
       acts[ACT_KIND.INTEGRATIONS_CONNECT]({
         provider,
+        ...(statuses.workspaceId === undefined ? undefined : { workspaceId: statuses.workspaceId }),
         ...(anew ? { add: true } : connection === provider ? undefined : { connection }),
       }).then((answer) => {
         if (!("failure" in answer)) statuses.signInBegun(answer.connection ?? connection);
@@ -109,27 +104,6 @@ export function connectWrite(
       ...(inPlace === undefined ? undefined : { inPlace }),
     },
   );
-}
-
-export function rowLines(row: ServerRow, refusal: string | undefined): readonly ConnectionLine[] {
-  const purpose = INTEGRATION_PURPOSE[row.provider];
-
-  const standing: ConnectionLine | undefined =
-    row.problem !== undefined
-      ? { text: row.problem, problem: true }
-      : row.note !== undefined
-        ? { text: row.note }
-        : row.kind === SERVER_ROW.RECONNECT
-          ? { text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED], problem: true }
-          : row.kind === SERVER_ROW.CONNECT && purpose !== undefined
-            ? { text: purpose }
-            : undefined;
-
-  return [
-    ...(standing === undefined ? [] : [standing]),
-    ...(row.said === undefined ? [] : [{ text: row.said }]),
-    ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
-  ];
 }
 
 function useIntegrationActs(
@@ -199,6 +173,9 @@ function useIntegrationActs(
         () =>
           acts[ACT_KIND.INTEGRATIONS_DISCONNECT]({
             provider,
+            ...(statuses.workspaceId === undefined
+              ? undefined
+              : { workspaceId: statuses.workspaceId }),
             ...(connection === provider ? undefined : { connection }),
           }),
         {
@@ -224,6 +201,9 @@ function useIntegrationActs(
               provider: row.provider,
               connection: row.connection,
               label,
+              ...(statuses.workspaceId === undefined
+                ? undefined
+                : { workspaceId: statuses.workspaceId }),
             }),
           {
             refused: (answer) =>
@@ -289,32 +269,50 @@ function useIntegrationActs(
       ...(row.accounts > 1 && account !== undefined
         ? [{ label: INTEGRATION_ROW_WORDS.RENAME, onPress: () => askRename(row, account) }]
         : []),
-      ...(statuses.canAdd(row.provider)
-        ? [{ label: INTEGRATION_ROW_WORDS.ADD_ACCOUNT, onPress: () => connect(row, true) }]
-        : []),
       ...(row.kind === SERVER_ROW.SWITCH
         ? [{ label: INTEGRATION_ROW_WORDS.RECONNECT, onPress: () => connect(row) }]
         : []),
-      { label: INTEGRATION_ROW_WORDS.DISCONNECT, destructive: true, onPress: () => onAsk(row) },
+      {
+        label: INTEGRATION_ROW_WORDS.DISCONNECT,
+        symbol: GLYPH.DISCONNECT,
+        destructive: true,
+        onPress: () => onAsk(row),
+      },
     ];
   };
 
-  const retry = () =>
-    void acts[ACT_KIND.INTEGRATIONS_RETRY]().catch((cause: unknown) =>
+  const addOf = (
+    rows: readonly ServerRow[],
+  ): { label: string; disabled: boolean; onPress: () => void } | undefined => {
+    const first = rows[0];
+
+    if (
+      first === undefined ||
+      bySignIn(first.provider) ||
+      heldRows(rows, statuses).length === 0 ||
+      !statuses.canAdd(first.provider)
+    ) {
+      return undefined;
+    }
+
+    return {
+      label: INTEGRATION_ROW_WORDS.ADD_ACCOUNT,
+      disabled: busy.has(first.connection),
+      onPress: () => connect({ ...first, name: INTEGRATION_NAME[first.provider] }, true),
+    };
+  };
+
+  const retry = () => {
+    const { workspaceId } = statuses;
+
+    if (workspaceId === undefined) return;
+
+    void acts[ACT_KIND.INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
       console.error("Failed to refetch integrations.", cause),
     );
+  };
 
-  return { refusals, busy, actOf, menuOf, disconnect, retry };
-}
-
-export function opensPage(row: ServerRow, statuses: IntegrationStatuses): boolean {
-  const status = statuses.statusOf(row.connection);
-
-  return (
-    !bySignIn(row.provider) &&
-    row.kind !== SERVER_ROW.SIGNING_IN &&
-    (status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED)
-  );
+  return { refusals, busy, actOf, menuOf, addOf, disconnect, retry };
 }
 
 export function disconnectAsked(asked: ServerRow | undefined) {

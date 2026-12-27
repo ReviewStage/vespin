@@ -5,10 +5,11 @@ import {
   type MemorySaveAnswerView,
   type MemorySaveParams,
 } from "@repo/features/agent-view";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type MemoryLiveRow,
-  memoriesOfLiveRows,
+  memorySummaryOf,
   WORKSPACE_MEMORIES_READ,
   type WorkspaceMemoriesLiveAnswer,
 } from "@repo/features/memory-live";
@@ -24,7 +25,7 @@ import {
 } from "@repo/sync";
 import { Data, Effect, Equal, Schema, type Scope } from "effect";
 import { type AppMemories, memoriesHolder, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptAsIs, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -66,24 +67,20 @@ function firstOfEachId(rows: readonly MemoryLiveRow[]): readonly MemoryLiveRow[]
 const KEPT_MEMORIES = { WORKSPACES: 10, MANAGERS: 20 } as const;
 
 function keptMemories(store: HeldKeptStore): HeldKept<MemoriesKey, readonly MemorySummary[]> {
-  const managers = keptHeld(store, {
+  const managers = keptAsIs(store, {
     read: "manager-memories",
     version: 1,
     entries: KEPT_MEMORIES.MANAGERS,
     keyOf: (managerId: string) => managerId,
     schema: Schema.Array(memorySummarySchema),
-    keptOf: (memories: readonly MemorySummary[]) => memories,
-    rowsOf: (memories): readonly MemorySummary[] => memories,
   });
 
-  const kept = keptHeld(store, {
+  const kept = keptAsIs(store, {
     read: "memories",
     version: 1,
     entries: KEPT_MEMORIES.WORKSPACES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: Schema.Array(memorySummarySchema),
-    keptOf: (memories: readonly MemorySummary[]) => memories,
-    rowsOf: (memories): readonly MemorySummary[] => memories,
   });
 
   return {
@@ -120,7 +117,10 @@ export function heldMemories(
           kind: MEMORY,
           endsFollow: (failure) => failure === AGENT_CALL_FAILURE.NOT_FOUND,
           beside: () => undefined,
-          draw: (rows) => memoriesOfLiveRows(firstOfEachId(rows)),
+          draw: (rows) =>
+            orderedLiveRows(WORKSPACE_MEMORIES_READ.parts.memories, firstOfEachId(rows)).map(
+              memorySummaryOf,
+            ),
           adopts: (row) => Equal.equals(dependencies.made?.get(row.id), key),
         },
         answers,
@@ -170,6 +170,7 @@ export function memoryDrawn(
     sourceTaskName: null,
     recalls30d: 0,
     lastRecalledAt: null,
+    ...(save.pinned === undefined ? undefined : { pinned: save.pinned }),
   };
 }
 
@@ -191,6 +192,7 @@ function memoryRowOf(memory: MemorySummary): MemoryLiveRow {
     ...(managerSource === undefined ? undefined : { sourceManagerName: managerSource.name }),
     recalls30d: memory.recalls30d,
     lastRecalledAt: memory.lastRecalledAt,
+    ...(memory.pinned === undefined ? undefined : { pinned: memory.pinned }),
   };
 }
 
@@ -239,7 +241,10 @@ export function memorySave(
     change: ({ save, drawn }) =>
       save.replaces === undefined && drawn !== undefined
         ? { made: drawn }
-        : () => ({ text: save.text }),
+        : () => ({
+            text: save.text,
+            ...(save.pinned === undefined ? undefined : { pinned: save.pinned }),
+          }),
     send: ({ save, drawn }) =>
       Effect.suspend(() => {
         const place = drawn === undefined ? undefined : drawing?.made.get(drawn.id);
@@ -278,6 +283,7 @@ export function memorySave(
                 keeperName: memory.keptBy?.name ?? null,
                 forgettable: memory.forgettable,
                 updatedAt: memory.updatedAt,
+                ...(memory.pinned === undefined ? undefined : { pinned: memory.pinned }),
               }),
             });
           },

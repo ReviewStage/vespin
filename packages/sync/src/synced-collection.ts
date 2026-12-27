@@ -123,6 +123,7 @@ export interface SyncedCollection<Row extends object, Key extends string> {
   readonly accepted: () => Effect.Effect<void>;
   readonly adopt: (rows: readonly Row[]) => readonly Key[];
   readonly deleted: (key: Key) => boolean;
+  readonly over: (stored: readonly Row[], matches: (row: Row) => boolean) => ReadonlyMap<Key, Row>;
   readonly read: (options: LoadSubsetOptions) => Effect.Effect<ReadonlyMap<Key, Row> | undefined>;
 }
 
@@ -335,6 +336,19 @@ export function syncedCollection<Row extends object, Key extends string>(
           return [key];
         }),
       deleted: (key) => gone.has(key),
+      over: (stored, matches) => {
+        const laid = new Map<Key, Row>();
+
+        for (const row of stored) {
+          const key = getKey(row);
+
+          if (!held.has(key) && !gone.has(key) && !whole) laid.set(key, row);
+        }
+
+        for (const [key, row] of held) if (matches(row)) laid.set(key, row);
+
+        return laid;
+      },
       read,
     };
   });

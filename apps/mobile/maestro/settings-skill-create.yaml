@@ -1,17 +1,7 @@
 appId: dev.vespin.ios
+tags: [settings]
 ---
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-- extendedWaitUntil:
-    visible: "Chief of Staff|Weekly digest email"
-    timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
-- waitForAnimationToEnd
+- runFlow: subflows/open-settings.yaml
 - scrollUntilVisible:
     element: "Skills"
     centerElement: true
@@ -22,9 +12,13 @@ appId: dev.vespin.ios
 - assertVisible: "Create skill"
 - assertVisible: "Paste an npx skills command or GitHub link to prefill"
 - assertVisible: "or fill it in yourself"
+- assertVisible:
+    text: "Everyone in .*"
+    selected: true
+- takeScreenshot: settings-skill-create
 - tapOn:
     id: "skill-source"
-- inputText: "npx skills add acme/agent-skills"
+- inputText: "npx skills add ReviewStage/agent-skills"
 - tapOn: "Fill"
 - extendedWaitUntil:
     visible: "frontend-design.*"

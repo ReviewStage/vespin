@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
@@ -17,10 +17,9 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, type Context, Effect, Layer, Option, Schema } from "effect";
-import { type HttpClient, HttpRouter } from "effect/http";
+import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
-import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { cookieOriginGuard } from "../http/origin-guard.js";
 import type { WebServices } from "../runtime.js";
@@ -38,7 +37,6 @@ import {
   renameIntegrationConnection,
 } from "./integration-store.js";
 import {
-  type IntegrationsAppSeams,
   type IntegrationsRouteSeams,
   integrationsApp,
   mintIntegrationState,
@@ -46,7 +44,6 @@ import {
 import { integrationsProcedures } from "./integrations-procedures.js";
 
 const ORIGIN = "https://app.test";
-const GITHUB = INTEGRATION_PROVIDER.GITHUB;
 const SLACK = INTEGRATION_PROVIDER.SLACK;
 const SLACK_CONNECTOR = { SLACK_CONNECTOR_UID: "oauth/slack" } as const;
 const NOTION = INTEGRATION_PROVIDER.NOTION;
@@ -66,7 +63,6 @@ interface Sent {
   readonly cookieOf?: string;
   readonly origin?: string;
   readonly body?: string;
-  readonly contentLength?: number;
 }
 
 function statusIn(body: WireBoundaryInput, provider: IntegrationProvider): string {
@@ -78,21 +74,14 @@ const openAccount = (email: string) =>
     const db = yield* Database;
     const userId = `user-${randomUUID()}`;
     yield* db.insert(user).values({ id: userId, name: "Test User", email });
+    yield* openWorkspace(userId);
 
     return userId;
   });
 
 const standing = (
   variables: Readonly<Record<string, string>>,
-  githubApp: Layer.Layer<GitHubApp, never, HttpClient.HttpClient> = fixtureGitHubApp(undefined),
-  network: Layer.Layer<HttpClient.HttpClient> = noNetwork,
-  connect: {
-    readonly declines?: boolean;
-    readonly names?: (subject: string) => string | undefined;
-    readonly grantsOnce?: boolean;
-    readonly unreachable?: boolean;
-  } = {},
-  seams: Partial<IntegrationsAppSeams> = {},
+  connect: { readonly unreachable?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
@@ -104,7 +93,7 @@ const standing = (
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, clock),
       integrationConnectOver(variables, connect),
-      Layer.provideMerge(githubApp, network),
+      Layer.provideMerge(fixtureGitHubApp(undefined), noNetwork),
       memorySandbox().layer,
     );
 
@@ -133,7 +122,6 @@ const standing = (
         return `subject-${minted}-${subjects}`;
       },
       now: () => clock.currentTimeMillisUnsafe(),
-      ...seams,
     };
 
     const app = HttpRouter.toWebHandler(
@@ -146,7 +134,12 @@ const standing = (
       Effect.provide(services),
     )) as Context.Context<WebServices>;
 
-    const procedures = hostedFetchAsClient({ integrations: integrationsProcedures(groupSeams) });
+    const procedures = hostedFetchAsClient({
+      integrations: integrationsProcedures({
+        ...groupSeams,
+        integrationReads: { tools: new Map(), unnamed: new Map() },
+      }),
+    });
 
     const pages: readonly string[] = [
       HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_BEGIN,
@@ -172,10 +165,6 @@ const standing = (
         if (init.origin !== undefined) headers.set("origin", init.origin);
 
         if (init.body !== undefined) headers.set("content-type", "application/json");
-
-        if (init.contentLength !== undefined) {
-          headers.set("content-length", String(init.contentLength));
-        }
 
         const request = new Request(new URL(path, ORIGIN), {
           method: init.method ?? "GET",
@@ -210,26 +199,6 @@ const standing = (
             text: yield* Effect.promise(() => response.text()),
           };
         }),
-      githubStatus: (userId: string) =>
-        Effect.map(
-          ask(HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS, { userId }),
-          // SAFETY: a statuses answer is a record of every provider's word.
-          ({ body }) => (body as { integrations: Record<string, string> }).integrations[GITHUB],
-        ),
-      disconnectGithub: (userId: string) =>
-        ask(`/api/account/integrations/${GITHUB}/disconnect`, { method: "POST", userId }),
-      githubTools: (userId: string) =>
-        Effect.map(
-          ask(`/api/account/integrations/${GITHUB}/tools`, { userId }),
-          // SAFETY: a tools answer is a list of named tools.
-          ({ body }) => (body as { tools: { name: string }[] }).tools.map((tool) => tool.name),
-        ),
-      cancelSlack: (userId: string) =>
-        Effect.map(
-          ask(`/api/account/integrations/${SLACK}/cancel`, { method: "POST", userId }),
-          // SAFETY: a cancel answers the one provider's word.
-          ({ body }) => (body as { status: string }).status,
-        ),
       connectSlack: (userId: string) =>
         ask(`/api/account/integrations/${SLACK}/connect`, { method: "POST", userId }),
     };
@@ -309,10 +278,47 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
   );
 
   it.effect(
+    "a connect naming no workspace lands in the member's most recently active one, one naming another of theirs mints its own grant there, and one naming a workspace they are not in is not found",
+    () =>
+      Effect.gen(function* () {
+        const group = yield* standing(SLACK_CONNECTOR);
+        const owner = yield* openAccount("di@workspace-connect.example");
+        const stranger = yield* openAccount("ed@workspace-connect.example");
+        const quiet = yield* openWorkspace(owner);
+        const active = yield* openWorkspace(owner);
+        yield* openAgentOnOwnTask(owner, active);
+
+        const connectIn = (workspaceId: string) =>
+          group.ask(`/api/account/integrations/${SLACK}/connect?workspaceId=${workspaceId}`, {
+            method: "POST",
+            userId: owner,
+          });
+
+        const subjectsIn = (organizationId: string) =>
+          Effect.map(readIntegrationConnections({ organizationId, userId: owner }), (rows) =>
+            rows.map((row) => row.connectSubject),
+          );
+
+        assert.equal((yield* group.connectSlack(owner)).status, HOSTED_HTTP_STATUS.OK);
+        assert.equal((yield* connectIn(quiet)).status, HOSTED_HTTP_STATUS.OK);
+        const [activeSubject] = yield* subjectsIn(active);
+        const [quietSubject] = yield* subjectsIn(quiet);
+
+        assert.ok(activeSubject !== undefined && quietSubject !== undefined);
+        assert.notEqual(activeSubject, quietSubject);
+        assert.notEqual(activeSubject, owner);
+        assert.deepEqual(yield* connectIn(yield* openWorkspace(stranger)), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+      }),
+  );
+
+  it.effect(
     "a sign-in Vercel Connect could not begin is ended, so it neither stays pending nor settles later",
     () =>
       Effect.gen(function* () {
-        const group = yield* standing(SLACK_CONNECTOR, undefined, undefined, { unreachable: true });
+        const group = yield* standing(SLACK_CONNECTOR, { unreachable: true });
         const owner = yield* openAccount("cy@unreachable-connect.example");
         const begun = yield* group.connectSlack(owner);
         // SAFETY: a connect answers the address the client opens.

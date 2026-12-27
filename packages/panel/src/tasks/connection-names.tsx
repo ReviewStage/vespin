@@ -1,6 +1,7 @@
 import { serverName } from "@repo/features/agent-servers-model";
 import { INTEGRATION_PROVIDER, integrationConnectionOf } from "@repo/features/integration-wire";
 import type { ToolCallView } from "@repo/features/tool-call-model";
+import { CALL_KIND } from "@repo/features/turn-rows";
 import { createContext, type ReactNode, useCallback, useContext } from "react";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 
@@ -42,12 +43,12 @@ export function ConnectionNames({
   return needed ? <ConnectionNamesReading>{children}</ConnectionNamesReading> : children;
 }
 
-export function useServerName(
-  view: Pick<ToolCallView, "server" | "connection" | "account">,
-): string | undefined {
+export function useNamedServer(view: ToolCallView): ToolCallView {
   const nameOf = useContext(ConnectionNamesContext);
 
-  if (view.account !== undefined) return view.server;
+  if (view.kind !== CALL_KIND.MCP_TOOL && view.kind !== CALL_KIND.SEARCH_TOOLS) return view;
+  const { account, connection } = view;
+  const name = connection === undefined ? undefined : nameOf?.(connection);
 
-  return (view.connection === undefined ? undefined : nameOf?.(view.connection)) ?? view.server;
+  return account !== undefined || name === undefined ? view : { ...view, server: name };
 }

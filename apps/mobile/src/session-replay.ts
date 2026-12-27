@@ -1,3 +1,5 @@
+import type { ProductEvent } from "@repo/features/analytics";
+import { LINK_ORIGIN } from "@repo/features/link-home";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import {
   type AppStateSnapshot,
@@ -7,12 +9,20 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import Constants from "expo-constants";
+import { useSegments } from "expo-router";
 import PostHog, { type PostHogSessionReplayConfig } from "posthog-react-native";
 import { useEffect } from "react";
+import { reportReplayFailure } from "./crash-reports.js";
+import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
-import { launchFixtureProfile } from "./host/launch-arguments.js";
+import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
+import { recordsReplay, replayFollower, screenNameOf } from "./replay-account.js";
+import { useTasksWorkspace } from "./tasks/tasks-workspace.js";
 
-const SESSION_REPLAY_SAMPLE_RATE = 0.1;
+const SESSION_REPLAY_SAMPLE_RATE = {
+  TESTFLIGHT: 1,
+  APP_STORE: 0.1,
+} as const;
 
 const SESSION_REPLAY_CONFIG = {
   maskAllTextInputs: true,
@@ -20,34 +30,46 @@ const SESSION_REPLAY_CONFIG = {
   maskAllSandboxedViews: true,
   captureLog: false,
   captureNetworkTelemetry: false,
-  sampleRate: SESSION_REPLAY_SAMPLE_RATE,
 } as const satisfies PostHogSessionReplayConfig;
 
-const PostHogBuildSchema = Schema.Struct({ projectApiKey: Schema.String });
+const PostHogBuildSchema = Schema.Struct({
+  projectApiKey: Schema.String,
+  released: Schema.Boolean,
+});
+
+type PostHogBuild = typeof PostHogBuildSchema.Type;
+
+const UNRELEASED_BUILD: PostHogBuild = { projectApiKey: "", released: false };
 
 const decodePostHogBuild = Schema.decodeUnknownOption(PostHogBuildSchema);
 
-function projectApiKey(): string {
-  return Option.match(decodePostHogBuild(Constants.expoConfig?.extra?.posthog), {
-    onNone: () => "",
-    onSome: (build) => build.projectApiKey,
-  });
-}
-
 function replayClient(): PostHog | undefined {
-  const key = projectApiKey();
+  const build = Option.getOrElse(
+    decodePostHogBuild(Constants.expoConfig?.extra?.posthog),
+    () => UNRELEASED_BUILD,
+  );
 
-  if (key === "" || launchFixtureProfile() !== undefined) return undefined;
+  const records = recordsReplay({
+    ...build,
+    development: __DEV__,
+    stubsServer: launchFixtureProfile() !== undefined || launchStubsAuthServer(),
+  });
 
-  return new PostHog(key, {
-    host: POSTHOG_PROXY.INGEST_ORIGIN,
+  if (!records) return undefined;
+
+  return new PostHog(build.projectApiKey, {
+    host: `${LINK_ORIGIN}${POSTHOG_PROXY.PATH}`,
     defaultOptIn: false,
     captureAppLifecycleEvents: false,
     disableSurveys: true,
-    preloadFeatureFlags: false,
     personProfiles: "always",
     enableSessionReplay: true,
-    sessionReplayConfig: SESSION_REPLAY_CONFIG,
+    sessionReplayConfig: {
+      ...SESSION_REPLAY_CONFIG,
+      sampleRate: crashReportsModule.installedFromTestFlight()
+        ? SESSION_REPLAY_SAMPLE_RATE.TESTFLIGHT
+        : SESSION_REPLAY_SAMPLE_RATE.APP_STORE,
+    },
   });
 }
 
@@ -59,27 +81,36 @@ function recordedAccount(state: AppStateSnapshot): string | undefined {
   return bootstrap.permitted ? bootstrap.accountId : undefined;
 }
 
-function followReplay(posthog: PostHog, accountId: string | undefined): void {
-  if (accountId === undefined) {
-    posthog.reset();
-    void posthog.optOut();
+const UNVERSIONED = "0.0.0";
 
-    return;
-  }
+const follower =
+  replay === undefined
+    ? undefined
+    : replayFollower(replay, Constants.expoConfig?.version ?? UNVERSIONED, reportReplayFailure);
 
-  const switched = posthog.getDistinctId() !== accountId;
-
-  if (switched) posthog.reset();
-
-  void posthog.optIn();
-
-  if (switched) posthog.identify(accountId);
+export function captureAppEvent(event: ProductEvent): void {
+  follower?.capture(event);
 }
 
 export function useSessionReplay(): void {
   const { data: accountId, isSuccess } = useQuery({ ...appStateQuery, select: recordedAccount });
+  const { data: sharing } = useQuery({ ...appStateQuery, select: sharesUsageData });
+  const workspaceId = useTasksWorkspace()?.id;
+  const screen = screenNameOf(useSegments());
 
   useEffect(() => {
-    if (replay !== undefined && isSuccess) followReplay(replay, accountId);
+    if (sharing === false) follower?.dropWaiting();
+  }, [sharing]);
+
+  useEffect(() => {
+    if (follower !== undefined && isSuccess) void follower.follow(accountId);
   }, [accountId, isSuccess]);
+
+  useEffect(() => {
+    if (follower !== undefined) void follower.showWorkspace(workspaceId);
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (follower !== undefined) void follower.showScreen(screen);
+  }, [screen]);
 }

@@ -1,4 +1,3 @@
-import { SELECTION_WORDS } from "@repo/features/words";
 import {
   type ButtonHTMLAttributes,
   type KeyboardEvent,
@@ -10,11 +9,13 @@ import {
   useEffect,
   useRef,
 } from "react";
+import { SELECTED } from "../../action-words.js";
 import { middleOpensTab } from "../../middle-press.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { rovingItem } from "../roving-keys/roving-keys.js";
 import { holdRun, ListSelectionContext, selectableRow } from "../selection/list-selection.js";
 import { SelectBox, type SelectBoxPlace } from "../selection/select-box.js";
+import type { HintProps } from "../tooltip/hint.js";
 
 export { SELECT_BOX_PLACE, type SelectBoxPlace } from "../selection/select-box.js";
 
@@ -35,6 +36,7 @@ export const CARD_PRESS_CORNER = {
   CONTROL: "control",
   MENU: "menu",
   WITHIN: "within",
+  TITLE: "title",
 } as const;
 
 export type CardPressCorner = (typeof CARD_PRESS_CORNER)[keyof typeof CARD_PRESS_CORNER];
@@ -66,18 +68,8 @@ export type CardPressEvent = Pick<
   "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "button"
 >;
 
-type CardPressHintProps = Pick<
-  ButtonHTMLAttributes<HTMLButtonElement>,
-  | "onPointerEnter"
-  | "onPointerLeave"
-  | "onPointerDown"
-  | "onTouchEnd"
-  | "onClick"
-  | "onFocus"
-  | "onBlur"
-  | "aria-describedby"
-  | "aria-keyshortcuts"
->;
+type CardPressHintProps = HintProps<ButtonHTMLAttributes<HTMLButtonElement>> &
+  Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "aria-pressed">;
 
 const CONTROL =
   "a, button, input, select, textarea, summary, [role='button'], [role='menuitem'], [role='checkbox']";
@@ -171,15 +163,13 @@ export function CardPress({
         {...{ [CARD_PRESS_ATTRIBUTE]: "" }}
         aria-label={label}
         aria-labelledby={labelledBy}
-        aria-description={chosen ? SELECTION_WORDS.SELECTED : undefined}
+        aria-description={chosen ? SELECTED : undefined}
         data-selected={chosen ? "true" : undefined}
         {...(choosable ? selectableRow(selectKey) : {})}
         {...(roving ? rovingItem() : {})}
         disabled={disabled}
         {...middleOpensTab(onOpenInTab, choosable ? holdRun : undefined)}
         onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-          if (!choosable) selecting?.passOver(event);
-
           if (!(choosable && selecting.press(selectKey, event))) onPress(event);
           onClick?.(event);
         }}
@@ -188,7 +178,9 @@ export function CardPress({
         {...withContextMenu(contextMenu, { onPointerDown, onTouchEnd })}
       >
         {children}
-        <span className={REACH} data-focus-ring="" aria-hidden="true" />
+        {corner === CARD_PRESS_CORNER.TITLE ? null : (
+          <span className={REACH} data-focus-ring="" aria-hidden="true" />
+        )}
       </button>
       {choosable && !disabled && selectBox !== undefined ? (
         <SelectBox selectKey={selectKey} place={selectBox} />

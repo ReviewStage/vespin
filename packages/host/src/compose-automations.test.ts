@@ -6,7 +6,6 @@ import {
   AUTOMATION_RUNS_READ,
   AUTOMATION_WORKSPACE_RUNS_READ,
   AUTOMATIONS_READ,
-  type AutomationRunsLiveAnswer,
   type AutomationsLiveRows,
 } from "@repo/features/automation-live";
 import {
@@ -37,6 +36,7 @@ import { type AutomationsClient, composeAutomations } from "./compose-automation
 import type { HeldKeptStore } from "./held-kept.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { type PolledLive, polledLive } from "./testing/polled-live.js";
+import { recordingEmit } from "./testing/recording-emit.js";
 import { tellingsOf } from "./testing/told-live.js";
 
 const AUTOMATION_ID = "3f0e6f5c-7d1a-4f6e-9a55-1b2c3d4e5f60";
@@ -122,7 +122,6 @@ const CREATE = {
 type Replies = {
   change: Effect.Success<ReturnType<AutomationsClient["change"]>>;
   create: Effect.Success<ReturnType<AutomationsClient["create"]>>;
-  createAnswered: Effect.Effect<void>;
   run: Effect.Success<ReturnType<AutomationsClient["runNow"]>>;
   runAnswered: Effect.Effect<void>;
   runs: Effect.Success<ReturnType<AutomationsClient["runs"]>>;
@@ -134,9 +133,7 @@ type Replies = {
 type Live = {
   readonly list: PolledLive<"automations", typeof LIVE_SIGNED_OUT>;
   readonly workspaceRuns: PolledLive<"runs">;
-  runs?: AutomationRunsLiveAnswer;
   runsLive?: PolledLive<"runs">;
-  runsPolled?: { readonly failure: typeof AUTOMATION_CALL_FAILURE.NOT_FOUND };
   workspaceRunsUnanswered?: boolean;
 };
 
@@ -154,7 +151,6 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
   const replies: Replies = {
     change: { automation: SUMMARY },
     create: { automation: SUMMARY },
-    createAnswered: Effect.void,
     run: { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND },
     runAnswered: Effect.void,
     runs: { runs: [] },
@@ -173,11 +169,7 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
       });
 
   const client: AutomationsClient = {
-    create: (params) =>
-      Effect.andThen(
-        Effect.suspend(() => replies.createAnswered),
-        answer("create", () => replies.create)(params),
-      ),
+    create: answer("create", () => replies.create),
     change: answer("change", () => replies.change),
     remove: answer("remove", () => ({ deleted: true }) as const),
     runNow: (params) =>
@@ -190,6 +182,12 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
         Effect.suspend(() => replies.runsAnswered),
         answer("runs", () => replies.runs)(params),
       ),
+    runsDaily: answer("runsDaily", () => ({
+      from: "2026-10-01",
+      to: "2026-10-30",
+      generatedAt: 0,
+      days: [],
+    })),
     workspaceRuns: (params) =>
       Effect.andThen(
         Effect.suspend(() => replies.workspaceRunsAnswered),
@@ -217,21 +215,11 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
                   return live.list.first();
                 });
           case AUTOMATION_RUNS_READ.name:
-            if (live.runsLive !== undefined) {
-              return poll !== undefined
-                ? live.runsLive.poll(poll.after)
-                : Effect.sync(() => live.runsLive?.first());
-            }
+            if (live.runsLive === undefined) return assert.fail("no script answers the runs read");
 
             return poll !== undefined
-              ? live.runsPolled === undefined
-                ? Effect.never
-                : Effect.as(Effect.repeat(Effect.yieldNow, { times: 20 }), live.runsPolled)
-              : Effect.sync(() => {
-                  asked.push(["runs-live", params.id, params.userId]);
-
-                  return live.runs ?? { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND };
-                });
+              ? live.runsLive.poll(poll.after)
+              : Effect.succeed(live.runsLive.first());
           case AUTOMATION_WORKSPACE_RUNS_READ.name:
             if (live.workspaceRunsUnanswered === true) return Effect.never;
 
@@ -248,12 +236,7 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
 }
 
 function subject(
-  options: {
-    signedIn?: boolean;
-    sendsNetwork?: boolean;
-    replaceRefused?: boolean;
-    held?: HeldKeptStore;
-  } = {},
+  options: { signedIn?: boolean; replaceRefused?: boolean; held?: HeldKeptStore } = {},
 ) {
   return Effect.gen(function* () {
     const service = fakeService(options);
@@ -261,11 +244,11 @@ function subject(
 
     const composer = yield* composeAutomations({
       kernel: {
-        runMode: { sendsNetwork: options.sendsNetwork ?? true },
+        runMode: { sendsNetwork: true },
         now: () => 0,
         createId: () => AUTOMATION_ID,
         hostedServiceBaseUrl: "https://service.example",
-        emit: (kind, payload) => emitted.push({ kind, payload }),
+        emit: recordingEmit((kind, payload) => emitted.push({ kind, payload })),
       },
       account: { capabilitiesActive: () => options.signedIn ?? true },
       accountId: () => (options.signedIn === false ? undefined : ACCOUNT_ID),
@@ -285,15 +268,6 @@ function subject(
         each.kind === GATEWAY_EVENT.LIVE_READ_CHANGED ? [each.payload] : [],
       );
 
-    const listed = () =>
-      toldOf(LIVE_READ.AUTOMATIONS).flatMap((held) => {
-        const automations = held[WORKSPACE_ID]?.rows;
-
-        return automations === undefined
-          ? []
-          : [automations.map(({ id, enabled }) => ({ id, enabled }))];
-      });
-
     return {
       hold,
       acts: composer.acts,
@@ -302,10 +276,8 @@ function subject(
       replies: service.replies,
       told,
       toldOf,
-      listed,
       open: composer.open,
       reset: composer.reset,
-      options,
     };
   });
 }

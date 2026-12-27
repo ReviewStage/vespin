@@ -9,16 +9,16 @@ import type { WireRecord } from "@repo/wire";
 
 export const STUB_ACCOUNT = {
   sub: "stub-account",
-  email: "ada@example.com",
-  name: "Ada Lovelace",
+  email: "dean@example.com",
+  name: "Dean Stratakos",
   picture: "https://avatars.githubusercontent.com/u/583231?v=4",
 } as const;
 
 const STUB_WORKSPACES = [
   {
     id: "stub-workspace-own",
-    name: "Ada's workspace",
-    slug: "ada",
+    name: "Dean's workspace",
+    slug: "dean",
     own: true,
     personal: true,
     role: "owner",

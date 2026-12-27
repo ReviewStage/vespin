@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [manager-chat]
 ---
 - launchApp:
     clearState: true
@@ -18,6 +19,8 @@ appId: dev.vespin.ios
 - assertNotVisible: "Reply 28: .*"
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible:
+    id: "BackButton"
 - takeScreenshot: manager-thread-apart
 - runFlow:
     file: subflows/scroll-in.yaml

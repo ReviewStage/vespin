@@ -4,6 +4,7 @@ import {
   type BrowserLivePortTicket,
   browserLivePortInboundSchema,
 } from "@repo/features/browser-live-acts";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result } from "effect";
@@ -27,11 +28,7 @@ interface BrowserLivePortSeam<Sender> {
 export interface BrowserLiveActsDependencies<Sender> {
   host: Pick<
     HostOperator,
-    | "browserLiveConnect"
-    | "browserLiveSend"
-    | "browserLiveDisconnect"
-    | "onBrowserLiveMessage"
-    | "onBrowserLiveClosed"
+    "browserLiveConnect" | "browserLiveSend" | "browserLiveDisconnect" | "on"
   >;
   ports: BrowserLivePortSeam<Sender>;
   createId: () => string;
@@ -53,10 +50,10 @@ export function browserLiveProcedures<Sender>(
   const panels = new Map<Sender, Map<string, Attached>>();
   const byConnection = new Map<string, MainBrowserLivePort>();
 
-  host.onBrowserLiveMessage(({ connectionId, text }) => {
+  host.on(GATEWAY_EVENT.BROWSER_LIVE_MESSAGE, ({ connectionId, text }) => {
     byConnection.get(connectionId)?.post({ type: BROWSER_LIVE_PORT_MESSAGE.MESSAGE, text });
   });
-  host.onBrowserLiveClosed(({ connectionId, code }) => {
+  host.on(GATEWAY_EVENT.BROWSER_LIVE_CLOSED, ({ connectionId, code }) => {
     const port = byConnection.get(connectionId);
 
     if (port === undefined) return;

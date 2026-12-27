@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [tasks]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -32,7 +33,7 @@ env:
     env:
       ELEMENT: "build-box"
 - assertVisible: "Machines.*"
-- assertVisible: "Ada's MacBook Pro"
+- assertVisible: "Dean's MacBook Pro"
 - waitForAnimationToEnd
 - takeScreenshot: person-automations-machines
 - launchApp:
@@ -60,7 +61,7 @@ env:
     text: ".*reviewed the flow.*"
     point: "6%, 50%"
 - extendedWaitUntil:
-    visible: "Grace Hopper"
+    visible: "Charles Pan"
     timeout: 10000
 - assertNotVisible: "Not in this workspace"
 - waitForAnimationToEnd
@@ -73,7 +74,7 @@ env:
 - takeScreenshot: person-menu
 - runFlow: subflows/dismiss.yaml
 - assertNotVisible: "Copy email"
-- assertVisible: "Grace Hopper"
+- assertVisible: "Charles Pan"
 - runFlow:
     when:
       visible:

@@ -12,6 +12,7 @@ const TakenHoldSchema = Schema.Struct({
   inboxItemId: Schema.NullOr(Schema.String),
   agentId: Schema.NullOr(Schema.String),
   turnId: Schema.NullOr(Schema.String),
+  laterItemId: Schema.NullOr(Schema.String),
   heldAt: Schema.Date,
   lastActiveAt: Schema.NullOr(Schema.Date),
 });
@@ -55,9 +56,23 @@ const upsertTurnHold = SqlSchema.void({
     ),
 });
 
+const upsertReminderHold = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, laterItemId: Schema.String, now: Schema.Date }),
+  execute: ({ userId, laterItemId, now }) =>
+    Database.use((db) =>
+      db
+        .insert(heldPush)
+        .values({ userId, laterItemId, heldAt: now })
+        .onConflictDoUpdate({
+          target: [heldPush.userId, heldPush.laterItemId],
+          set: { heldAt: now },
+        }),
+    ),
+});
+
 const deleteAbsentHolds = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.NullOr(Schema.String),
+    userId: Schema.String,
     activeSince: Schema.Date,
     limit: Schema.Number,
   }),
@@ -74,7 +89,7 @@ const deleteAbsentHolds = SqlSchema.findAll({
               .from(heldPush)
               .where(
                 and(
-                  userId === null ? undefined : eq(heldPush.userId, userId),
+                  eq(heldPush.userId, userId),
                   notExists(
                     queryBuilder
                       .select({ one: memberPresence.userId })
@@ -97,6 +112,7 @@ const deleteAbsentHolds = SqlSchema.findAll({
           inboxItemId: heldPush.inboxItemId,
           agentId: heldPush.agentId,
           turnId: heldPush.turnId,
+          laterItemId: heldPush.laterItemId,
           heldAt: heldPush.heldAt,
           lastActiveAt: sql<Date | null>`(${queryBuilder
             .select({ lastActiveAt: memberPresence.lastActiveAt })
@@ -139,11 +155,10 @@ export function holdTurnPush(
   );
 }
 
-export function takeAbsentHolds(
-  activeSince: Date,
-  limit: number,
-): HeldPushEffect<readonly TakenHold[]> {
-  return deleteAbsentHolds({ userId: null, activeSince, limit });
+export function holdReminderPush(userId: string, laterItemId: string): HeldPushEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    upsertReminderHold({ userId, laterItemId, now }),
+  );
 }
 
 export function takeAbsentHoldsOf(

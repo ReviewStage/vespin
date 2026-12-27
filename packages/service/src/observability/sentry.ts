@@ -54,11 +54,7 @@ const LOW_VOLUME_TRACES_SAMPLE_RATE = 0.001;
 
 const LIVE_SPAN_PREFIX = "live.";
 
-const NAMED_HTTP_SPAN_PATH = {
-  GITHUB_WEBHOOK: "/api/github/webhook",
-} as const;
-
-const NAMED_HTTP_SPAN_PATHS: ReadonlySet<string> = new Set(Object.values(NAMED_HTTP_SPAN_PATH));
+const GITHUB_WEBHOOK_PATH = "/api/github/webhook";
 
 const SEND_ROOT_SPAN = {
   AGENTS_START: "agents.start",
@@ -92,9 +88,7 @@ function httpServerSpanName(request: HttpServerRequest.HttpServerRequest): strin
     Option.map(HttpServerRequest.toURL(request), (url) => url.pathname),
   );
 
-  return pathname !== undefined && NAMED_HTTP_SPAN_PATHS.has(pathname)
-    ? `${request.method} ${pathname}`
-    : request.method;
+  return pathname === GITHUB_WEBHOOK_PATH ? `${request.method} ${pathname}` : request.method;
 }
 
 export interface AgentTraceIds {

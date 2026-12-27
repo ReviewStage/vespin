@@ -1,6 +1,6 @@
 import { scheduleAfterPushTransition } from "@repo/ui-native";
 import { type NativeStackNavigationProp, useNavigation } from "expo-router";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 export function useAfterPushTransition(): boolean {
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
@@ -40,7 +40,7 @@ export function usePushStood(): boolean {
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
   const [stood, setStood] = useState(false);
 
-  useEffect(
+  useLayoutEffect(
     () =>
       navigation.addListener("transitionEnd", (event) => {
         if (!event.data.closing) setStood(true);

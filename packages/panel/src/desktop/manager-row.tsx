@@ -20,6 +20,7 @@ export const ManagerRow = memo(function ManagerRow({
   chosen,
   place,
   nest,
+  depth,
   fold,
   look,
   shortcut,
@@ -34,6 +35,7 @@ export const ManagerRow = memo(function ManagerRow({
   chosen: ChosenRows | undefined;
   place?: VirtualRowPlace | undefined;
   nest?: ListRowNest | undefined;
+  depth?: number | undefined;
   fold?: ListRowFold | undefined;
   look: AgentRowLook;
   shortcut?: ListRowShortcut | undefined;
@@ -59,6 +61,7 @@ export const ManagerRow = memo(function ManagerRow({
       chosen={chosen}
       place={place}
       nest={nest}
+      depth={depth}
       fold={fold}
       more={more}
       current={current}

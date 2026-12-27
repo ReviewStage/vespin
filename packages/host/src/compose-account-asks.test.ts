@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { CALL_FAULT } from "@repo/features";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "@repo/features/composer-draft-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { isRecord, isWireArray } from "@repo/wire";
-import { Deferred, Effect, Fiber } from "effect";
+import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
+import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 
@@ -15,6 +16,7 @@ import {
   GITHUB_TOKEN,
   heldInMemory,
   KEPT,
+  KEYS_WORKSPACE,
   NOW,
   PROVIDER_KEY,
   SAVED_TOKEN,
@@ -35,16 +37,21 @@ it.effect(
       const saved = yield* acts.PROVIDER_KEYS_SAVE({
         provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
         key: PROVIDER_KEY,
+        workspaceId: KEYS_WORKSPACE,
       });
 
       const removed = yield* acts.PROVIDER_KEYS_REMOVE({
         provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        workspaceId: KEYS_WORKSPACE,
       });
 
-      assert.deepEqual(read, { "user-dana": { rows: { keys: [KEPT] } } });
+      assert.deepEqual(read, { "user-dana": { [KEYS_WORKSPACE]: { rows: { keys: [KEPT] } } } });
       assert.deepEqual(saved, { keys: [KEPT] });
       assert.deepEqual(removed, { keys: [] });
-      assert.deepEqual(providerKeys().at(-1), { "user-dana": { rows: { keys: [] } } });
+
+      assert.deepEqual(providerKeys().at(-1), {
+        "user-dana": { [KEYS_WORKSPACE]: { rows: { keys: [] } } },
+      });
       assert.ok(!JSON.stringify([providerKeys(), saved, removed]).includes(PROVIDER_KEY));
       assert.deepEqual(asked, [
         "keys",
@@ -57,6 +64,304 @@ it.effect(
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+function shownWorkspace() {
+  return Effect.gen(function* () {
+    let shownId: string | undefined;
+    const switches = yield* PubSub.sliding<void>(1);
+
+    return {
+      keysWorkspace: {
+        shown: () => Effect.sync(() => shownId),
+        moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
+      },
+      show: (workspaceId: string) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            shownId = workspaceId;
+          }),
+          Effect.andThen(PubSub.publish(switches, undefined), settled),
+        ),
+    };
+  });
+}
+
+function heldRows(read: UnparsedWireValue | undefined, workspaceId: string) {
+  const ofUser = isRecord(read) ? read["user-dana"] : undefined;
+  const held = isRecord(ofUser) ? ofUser[workspaceId] : undefined;
+
+  return isRecord(held) ? held.rows : undefined;
+}
+
+const OFFLINE = {
+  failure: AGENT_CALL_FAILURE.UNANSWERED,
+  cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+} as const;
+
+const ANTHROPIC = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+
+it.effect(
+  "the keys follow reads a workspace only once it is shown, and keeps each one it was shown",
+  () =>
+    Effect.gen(function* () {
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+      const readFor: (string | undefined)[] = [];
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+        Effect.sync(() => {
+          readFor.push(workspaceId);
+
+          return { keys: workspaceId === "workspace-b" ? [] : [KEPT] };
+        }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* settled;
+      const untold = [...readFor];
+      yield* show("workspace-a");
+      yield* show("workspace-b");
+      yield* show("workspace-a");
+
+      expect(untold).toEqual([]);
+      expect(readFor).toEqual(["workspace-a", "workspace-b"]);
+
+      expect(providerKeys().at(-1)).toEqual({
+        "user-dana": {
+          "workspace-a": { rows: { keys: [KEPT] } },
+          "workspace-b": { rows: { keys: [] } },
+        },
+      });
+    }),
+);
+
+it.effect(
+  "a key write goes to the workspace it was asked in, though another is shown before it is sent",
+  () =>
+    Effect.gen(function* () {
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client } = yield* subject({ keysWorkspace });
+      const saving = yield* Deferred.make<void>();
+      const removedIn: string[] = [];
+
+      vi.spyOn(client, "saveProviderKey").mockImplementation(() =>
+        Effect.as(Deferred.await(saving), { keys: [KEPT] }),
+      );
+
+      vi.spyOn(client, "removeProviderKey").mockImplementation((removal) =>
+        Effect.sync(() => {
+          removedIn.push(removal.workspaceId);
+
+          return { keys: [] };
+        }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* show("workspace-a");
+
+      const save = yield* Effect.forkChild(
+        acts.PROVIDER_KEYS_SAVE({
+          provider: ANTHROPIC,
+          key: PROVIDER_KEY,
+          workspaceId: "workspace-a",
+        }),
+      );
+
+      yield* settled;
+
+      const removal = yield* Effect.forkChild(
+        acts.PROVIDER_KEYS_REMOVE({ provider: ANTHROPIC, workspaceId: "workspace-a" }),
+      );
+
+      yield* settled;
+      yield* show("workspace-b");
+      yield* Deferred.succeed(saving, undefined);
+      yield* Fiber.join(save);
+      yield* Fiber.join(removal);
+
+      expect(removedIn).toEqual(["workspace-a"]);
+    }),
+);
+
+it.effect(
+  "switching A to B and back while B's read is out never lays B's keys under A, and A's shows at once",
+  () =>
+    Effect.gen(function* () {
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+      const bAnswers = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+        Effect.gen(function* () {
+          if (workspaceId === "workspace-b") yield* Deferred.await(bAnswers);
+
+          return { keys: workspaceId === "workspace-b" ? [] : [KEPT] };
+        }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* show("workspace-a");
+      yield* show("workspace-b");
+      const whileB = heldRows(providerKeys().at(-1), "workspace-b");
+      yield* show("workspace-a");
+      const backInA = heldRows(providerKeys().at(-1), "workspace-a");
+      yield* Deferred.succeed(bAnswers, undefined);
+      yield* settled;
+
+      expect(whileB).toBeUndefined();
+      expect(backInA).toEqual({ keys: [KEPT] });
+
+      expect(providerKeys().map((read) => heldRows(read, "workspace-a"))).not.toContainEqual({
+        keys: [],
+      });
+
+      expect(heldRows(providerKeys().at(-1), "workspace-b")).toEqual({ keys: [] });
+    }),
+);
+
+it.effect("a removal still out in one workspace leaves another workspace's keys as they are", () =>
+  Effect.gen(function* () {
+    const { keysWorkspace, show } = yield* shownWorkspace();
+    const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+    const removing = yield* Deferred.make<void>();
+
+    vi.spyOn(client, "readProviderKeys").mockImplementation(() => Effect.succeed({ keys: [KEPT] }));
+
+    vi.spyOn(client, "removeProviderKey").mockImplementation(() =>
+      Effect.as(Deferred.await(removing), { keys: [] }),
+    );
+
+    yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+    yield* show("workspace-a");
+    yield* show("workspace-b");
+
+    const removal = yield* Effect.forkChild(
+      acts.PROVIDER_KEYS_REMOVE({ provider: ANTHROPIC, workspaceId: "workspace-a" }),
+    );
+
+    yield* settled;
+    const whileRemoving = providerKeys().at(-1);
+    yield* Deferred.succeed(removing, undefined);
+    yield* Fiber.join(removal);
+
+    expect(heldRows(whileRemoving, "workspace-a")).toEqual({ keys: [] });
+    expect(heldRows(whileRemoving, "workspace-b")).toEqual({ keys: [KEPT] });
+    expect(heldRows(providerKeys().at(-1), "workspace-b")).toEqual({ keys: [KEPT] });
+  }),
+);
+
+it.effect(
+  "an offline launch shows the keys kept for the told workspace from the last launch, never another workspace's",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { keysWorkspace, show } = yield* shownWorkspace();
+          const first = yield* subject({ held, keysWorkspace });
+
+          vi.spyOn(first.client, "readProviderKeys").mockImplementation((workspaceId) =>
+            Effect.succeed({ keys: workspaceId === "workspace-a" ? [KEPT] : [] }),
+          );
+
+          yield* first.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+          yield* show("workspace-a");
+          yield* show("workspace-b");
+        }),
+      );
+
+      const launch = (workspaceId: string) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { keysWorkspace, show } = yield* shownWorkspace();
+            const next = yield* subject({ held, keysWorkspace });
+
+            vi.spyOn(next.client, "readProviderKeys").mockImplementation(() =>
+              Effect.succeed(OFFLINE),
+            );
+
+            yield* show(workspaceId);
+            yield* next.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+            yield* settled;
+
+            return heldRows(next.providerKeys().at(-1), workspaceId);
+          }),
+        );
+
+      expect(yield* launch("workspace-a")).toEqual({ keys: [KEPT] });
+      expect(yield* launch("workspace-b")).toEqual({ keys: [] });
+      expect(held.json("providerKeysByWorkspace", "user-dana")).not.toContain(PROVIDER_KEY);
+    }),
+);
+
+it.effect(
+  "a failed read in one workspace shows that read as failed and leaves the others' keys",
+  () =>
+    Effect.gen(function* () {
+      const { keysWorkspace, show } = yield* shownWorkspace();
+      const { acts, client, providerKeys } = yield* subject({ keysWorkspace });
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+        Effect.succeed(workspaceId === "workspace-b" ? OFFLINE : { keys: [KEPT] }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* show("workspace-a");
+      yield* show("workspace-b");
+
+      expect(providerKeys().at(-1)).toEqual({
+        "user-dana": {
+          "workspace-a": { rows: { keys: [KEPT] } },
+          "workspace-b": { failed: true, cause: OFFLINE.cause },
+        },
+      });
+    }),
+);
+
+it.effect(
+  "a copy that finishes after an account switch never returns the previous account's connections",
+  () =>
+    Effect.gen(function* () {
+      let signedIn = "user-dana";
+
+      const { acts, client, providerKeys, answerKeys } = yield* subject({
+        accountId: () => signedIn,
+      });
+
+      answerKeys([], []);
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "copyProviderKeys").mockReturnValue(
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+
+          return { keys: [KEPT] };
+        }),
+      );
+
+      const pending = yield* Effect.forkChild(
+        acts.PROVIDER_KEYS_SAVE({
+          sourceWorkspaceId: "workspace-source",
+          providers: [ANTHROPIC],
+          workspaceId: KEYS_WORKSPACE,
+        }),
+      );
+
+      yield* Deferred.await(started);
+      signedIn = "user-eve";
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* settled;
+      yield* Deferred.succeed(release, undefined);
+      const reply = yield* Fiber.join(pending);
+      expect(reply).toMatchObject({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      expect(providerKeys().at(-1)).toEqual({
+        "user-eve": { [KEYS_WORKSPACE]: { rows: { keys: [] } } },
+      });
+    }),
+);
 
 it.effect("a key save waiting its turn is never sent once another account has signed in", () =>
   Effect.gen(function* () {
@@ -75,6 +380,7 @@ it.effect("a key save waiting its turn is never sent once another account has si
     const save = acts.PROVIDER_KEYS_SAVE({
       provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
       key: PROVIDER_KEY,
+      workspaceId: KEYS_WORKSPACE,
     });
 
     const first = yield* Effect.forkChild(save);
@@ -123,13 +429,16 @@ it.effect(
       const launch = () =>
         Effect.scoped(
           Effect.gen(function* () {
-            const at = yield* subject({ held });
+            const { keysWorkspace, show } = yield* shownWorkspace();
+            const at = yield* subject({ held, keysWorkspace });
+            yield* show("workspace-a");
             yield* at.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
             yield* at.acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
             yield* settled;
             yield* at.acts.PROVIDER_KEYS_SAVE({
               provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
               key: PROVIDER_KEY,
+              workspaceId: "workspace-a",
             });
             yield* at.acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN });
             yield* settled;
@@ -139,76 +448,16 @@ it.effect(
         );
 
       yield* launch();
-      const kept = [held.json("providerKeys", "user-dana"), held.json("githubToken", "user-dana")];
-      assert.deepEqual(JSON.parse(kept[0] ?? "null"), { keys: [KEPT] });
-      assert.deepEqual(JSON.parse(kept[1] ?? "null"), { token: SAVED_TOKEN });
-      assert.ok(!JSON.stringify(kept).includes(PROVIDER_KEY), "no key on the disk");
-      assert.ok(!JSON.stringify(kept).includes(GITHUB_TOKEN), "no token on the disk");
-    }),
-);
 
-it.effect(
-  "a command write waiting its turn as the account changes is never sent for the account signed in after",
-  () =>
-    Effect.gen(function* () {
-      let signedIn = "user-dana";
-      const { acts, asked, holdCommandAdds } = yield* subject({ accountId: () => signedIn });
-      const firstAnswered = yield* Deferred.make<void>();
-      holdCommandAdds(Deferred.await(firstAnswered));
+      const kept = [
+        held.json("providerKeysByWorkspace", "user-dana"),
+        held.json("githubToken", "user-dana"),
+      ];
 
-      const first = yield* Effect.forkChild(acts.ALLOWED_COMMANDS_WRITE({ add: ["pnpm", "test"] }));
-      yield* settled;
-
-      const second = yield* Effect.forkChild(
-        acts.ALLOWED_COMMANDS_WRITE({ add: ["pnpm", "lint"] }),
-      );
-
-      yield* settled;
-      signedIn = "user-eli";
-      yield* Deferred.succeed(firstAnswered, undefined);
-
-      yield* Fiber.join(first);
-      const queued = yield* Fiber.join(second);
-      assert.ok("failure" in queued);
-      assert.equal(queued.failure, AGENT_CALL_FAILURE.UNANSWERED);
-      assert.deepEqual(
-        asked.filter((each) => each.startsWith("add-command")),
-        ["add-command:pnpm test"],
-      );
-    }),
-);
-
-it.effect(
-  "a command write answered after the account changes is answered to the window but never laid on the list of the account signed in after",
-  () =>
-    Effect.gen(function* () {
-      let signedIn = "user-dana";
-
-      const { acts, open, holdCommandAdds, allowedCommands } = yield* subject({
-        accountId: () => signedIn,
-      });
-
-      const answered = yield* Deferred.make<void>();
-      holdCommandAdds(Deferred.await(answered));
-      yield* acts.ALLOWED_COMMANDS_FOLLOW.hold(undefined);
-      yield* settled;
-
-      const adding = yield* Effect.forkChild(
-        acts.ALLOWED_COMMANDS_WRITE({ add: ["pnpm", "test"] }),
-      );
-
-      yield* settled;
-      signedIn = "user-eli";
-      yield* open;
-      yield* settled;
-      yield* Deferred.succeed(answered, undefined);
-      const answer = yield* Fiber.join(adding);
-      yield* settled;
-
-      assert.ok("commands" in answer && answer.commands.length === 1);
-      const told = allowedCommands().at(-1);
-      assert.ok(isRecord(told));
-      assert.deepEqual(told["user-eli"], { rows: { commands: [] } });
+      expect(JSON.parse(kept[0] ?? "null")).toEqual({ "workspace-a": { keys: [KEPT] } });
+      expect(JSON.parse(kept[1] ?? "null")).toEqual({ token: SAVED_TOKEN });
+      expect(JSON.stringify(kept)).not.toContain(PROVIDER_KEY);
+      expect(JSON.stringify(kept)).not.toContain(GITHUB_TOKEN);
     }),
 );
 
@@ -289,6 +538,93 @@ it.effect(
 );
 
 it.effect(
+  "a pin draws on the memory at once and stands once the service keeps it, and an unpin the service refuses goes back to pinned",
+  () =>
+    Effect.gen(function* () {
+      const id = "6a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+      const workspaceId = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
+      const text = "Release dates are written in Eastern time.";
+      const { acts, live, memories, answerSaves } = yield* subject();
+
+      const pinned = () => {
+        const told = memories().at(-1);
+        const rows = isRecord(told) ? told[workspaceId] : undefined;
+        const own = isRecord(rows) ? rows[WORKSPACE_OWN_MEMORIES] : undefined;
+
+        return isRecord(own) && isWireArray(own.rows)
+          ? own.rows.map((memory) => (isRecord(memory) ? memory.pinned : undefined))
+          : undefined;
+      };
+
+      live.memories.set({
+        memories: [
+          {
+            id,
+            text,
+            keeperId: "user-dana",
+            keeperName: "Dana",
+            forgettable: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+            sourceAgentId: null,
+            sourceMessageId: null,
+            sourceTaskId: null,
+            sourceTaskName: null,
+            recalls30d: 0,
+            lastRecalledAt: null,
+          },
+        ],
+      });
+      yield* acts.MEMORIES_FOLLOW.hold({ workspaceId });
+      yield* settled;
+      const before = pinned();
+
+      const answered = yield* Deferred.make<void>();
+
+      answerSaves(
+        {
+          outcome: MEMORY_SAVED.ALREADY_KEPT,
+          memory: {
+            id,
+            text,
+            keptBy: { userId: "user-dana", name: "Dana" },
+            forgettable: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+            source: null,
+            recalls30d: 0,
+            lastRecalledAt: null,
+            pinned: true,
+          },
+        },
+        Deferred.await(answered),
+      );
+
+      const pinning = yield* Effect.forkChild(
+        acts.MEMORIES_SAVE({ workspaceId, text, replaces: id, pinned: true }),
+      );
+
+      yield* settled;
+      const drawn = pinned();
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(pinning);
+      yield* settled;
+      const kept = pinned();
+
+      answerSaves({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* acts.MEMORIES_SAVE({ workspaceId, text, replaces: id, pinned: false });
+      yield* settled;
+
+      expect({ before, drawn, kept, refused: pinned() }).toEqual({
+        before: [false],
+        drawn: [true],
+        kept: [true],
+        refused: [true],
+      });
+    }),
+);
+
+it.effect(
   "a GitHub token save is drawn by its hint the moment it is asked, and taken back where GitHub rejects it, the token itself never drawn",
   () =>
     Effect.gen(function* () {
@@ -323,31 +659,65 @@ it.effect(
 );
 
 it.effect(
+  "a GitHub token save answered after another account signed in leaves that account's token as it is",
+  () =>
+    Effect.gen(function* () {
+      let signedIn = "user-dana";
+
+      const { acts, client, githubToken } = yield* subject({ accountId: () => signedIn });
+
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "saveGitHubToken").mockReturnValue(
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+
+          return { token: SAVED_TOKEN };
+        }),
+      );
+
+      const pending = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
+      yield* Deferred.await(started);
+      signedIn = "user-eve";
+      yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
+      yield* settled;
+      yield* Deferred.succeed(release, undefined);
+      const reply = yield* Fiber.join(pending);
+      yield* settled;
+
+      expect(reply).toMatchObject({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      expect(githubToken().at(-1)).toEqual({ "user-eve": { rows: { token: null } } });
+    }),
+);
+
+const LATER_ITEM: LaterRow = {
+  id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  subject: {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+    agentId: "agent-1",
+    chatId: "chat-1",
+    threadRoot: null,
+    itemId: null,
+    taskId: null,
+    title: "Release",
+    authorUserId: null,
+    authorName: "Release",
+    preview: "Ship it?",
+    sentAt: NOW,
+  },
+  savedAt: NOW,
+  remindAt: null,
+  completedAt: null,
+};
+
+it.effect(
   "a Later item put lands as the service answered it, a change draws its completion at once, and a removal takes it away at once",
   () =>
     Effect.gen(function* () {
       const { acts, client, live, later } = yield* subject();
-
-      const item: LaterRow = {
-        id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
-        subject: {
-          kind: LATER_SUBJECT.MESSAGE,
-          messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
-          agentId: "agent-1",
-          chatId: "chat-1",
-          threadRoot: null,
-          itemId: null,
-          taskId: null,
-          title: "Release",
-          authorUserId: null,
-          authorName: "Release",
-          preview: "Ship it?",
-          sentAt: NOW,
-        },
-        savedAt: NOW,
-        remindAt: null,
-        completedAt: null,
-      };
 
       const shown = () => {
         const told = later().at(-1);
@@ -366,7 +736,9 @@ it.effect(
       yield* acts.LATER_FOLLOW.hold(undefined);
       yield* settled;
 
-      vi.spyOn(client, "putLater").mockImplementation(() => Effect.succeed({ item, txid: "1" }));
+      vi.spyOn(client, "putLater").mockImplementation(() =>
+        Effect.succeed({ item: LATER_ITEM, txid: "1" }),
+      );
 
       yield* acts.LATER_PUT({
         subject: { kind: LATER_SUBJECT.MESSAGE, agentId: "agent-1", chatId: "chat-1" },
@@ -378,10 +750,13 @@ it.effect(
       const changeAnswered = yield* Deferred.make<void>();
 
       vi.spyOn(client, "changeLater").mockImplementation(() =>
-        Effect.as(Deferred.await(changeAnswered), { item: { ...item, completedAt: NOW } }),
+        Effect.as(Deferred.await(changeAnswered), { item: { ...LATER_ITEM, completedAt: NOW } }),
       );
 
-      const changing = yield* Effect.forkChild(acts.LATER_CHANGE({ id: item.id, completed: true }));
+      const changing = yield* Effect.forkChild(
+        acts.LATER_CHANGE({ id: LATER_ITEM.id, completed: true }),
+      );
+
       yield* settled;
       const completing = shown();
       yield* Deferred.succeed(changeAnswered, undefined);
@@ -389,17 +764,21 @@ it.effect(
       const removeAnswered = yield* Deferred.make<void>();
 
       vi.spyOn(client, "removeLater").mockImplementation(() =>
-        Effect.as(Deferred.await(removeAnswered), { id: item.id }),
+        Effect.as(Deferred.await(removeAnswered), { id: LATER_ITEM.id }),
       );
 
-      const removing = yield* Effect.forkChild(acts.LATER_REMOVE({ id: item.id }));
+      const removing = yield* Effect.forkChild(acts.LATER_REMOVE({ id: LATER_ITEM.id }));
       yield* settled;
       const removed = shown();
       yield* Deferred.succeed(removeAnswered, undefined);
       yield* Fiber.join(removing);
 
-      assert.deepEqual(put, [[item.id, null]], "the answered row lands before the follow moves");
-      assert.deepEqual(completing, [[item.id, NOW]], "completed before the service answers");
+      assert.deepEqual(
+        put,
+        [[LATER_ITEM.id, null]],
+        "the answered row lands before the follow moves",
+      );
+      assert.deepEqual(completing, [[LATER_ITEM.id, NOW]], "completed before the service answers");
       assert.deepEqual(removed, [], "gone before the service answers");
     }),
 );
@@ -408,34 +787,13 @@ it.effect("a Later item put answered late never draws over a newer row the follo
   Effect.gen(function* () {
     const { acts, client, live, later } = yield* subject();
 
-    const item: LaterRow = {
-      id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
-      subject: {
-        kind: LATER_SUBJECT.MESSAGE,
-        messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
-        agentId: "agent-1",
-        chatId: "chat-1",
-        threadRoot: null,
-        itemId: null,
-        taskId: null,
-        title: "Release",
-        authorUserId: null,
-        authorName: "Release",
-        preview: "Ship it?",
-        sentAt: NOW,
-      },
-      savedAt: NOW,
-      remindAt: null,
-      completedAt: null,
-    };
-
     live.later.set({ items: [] });
     yield* acts.LATER_FOLLOW.hold(undefined);
     yield* settled;
     const putAnswered = yield* Deferred.make<void>();
 
     vi.spyOn(client, "putLater").mockImplementation(() =>
-      Effect.as(Deferred.await(putAnswered), { item, txid: "1" }),
+      Effect.as(Deferred.await(putAnswered), { item: LATER_ITEM, txid: "1" }),
     );
 
     const putting = yield* Effect.forkChild(
@@ -446,7 +804,7 @@ it.effect("a Later item put answered late never draws over a newer row the follo
     );
 
     yield* settled;
-    live.later.set({ items: [{ ...item, completedAt: NOW }] }, ["1", "2"]);
+    live.later.set({ items: [{ ...LATER_ITEM, completedAt: NOW }] }, ["1", "2"]);
     yield* settled;
     yield* Deferred.succeed(putAnswered, undefined);
     yield* Fiber.join(putting);
@@ -458,69 +816,36 @@ it.effect("a Later item put answered late never draws over a newer row the follo
 
     assert.deepEqual(
       held.rows.map((row) => (isRecord(row) ? [row.id, row.completedAt] : row)),
-      [[item.id, NOW]],
+      [[LATER_ITEM.id, NOW]],
     );
   }),
 );
 
-it.effect("composer drafts follow streams cloud rows and put/remove forward to the service", () =>
+it.effect("the model list is read in each workspace shown and held apart per workspace", () =>
   Effect.gen(function* () {
-    const { acts, client, live, composerDrafts } = yield* subject();
+    const { keysWorkspace, show } = yield* shownWorkspace();
+    const { acts, client, models } = yield* subject({ keysWorkspace });
+    const readFor: (string | undefined)[] = [];
 
-    const draft: ComposerDraftRow = {
-      id: "draft-1",
-      workspaceId: "workspace-1",
-      placeKey: "agent:agent-1",
-      place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: "task-1", agentId: "agent-1" },
-      text: "Check the logs",
-      choices: null,
-      values: null,
-      steps: null,
-      press: null,
-      revision: null,
-      updatedAt: NOW,
-    };
+    vi.spyOn(client, "models").mockImplementation((workspaceId) =>
+      Effect.sync(() => {
+        readFor.push(workspaceId);
 
-    live.composerDrafts.set({ drafts: [draft] });
-    yield* acts.COMPOSER_DRAFTS_FOLLOW.hold(undefined);
-    yield* settled;
+        return { models: [] };
+      }),
+    );
 
-    const told = composerDrafts().at(-1);
-    expect(isRecord(told)).toBe(true);
-    const held = isRecord(told) ? told["user-dana"] : undefined;
-    expect(isRecord(held) && isWireArray(held.rows) ? held.rows : undefined).toEqual([draft]);
+    yield* acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+    yield* show("workspace-a");
+    yield* show("workspace-b");
 
-    const putSpy = vi
-      .spyOn(client, "putComposerDraft")
-      .mockImplementation(() => Effect.succeed({ draft, txid: "1" }));
+    expect(readFor).toEqual(["workspace-a", "workspace-b"]);
 
-    const removeSpy = vi
-      .spyOn(client, "removeComposerDraft")
-      .mockImplementation(() =>
-        Effect.succeed({ workspaceId: draft.workspaceId, placeKey: draft.placeKey, txid: "2" }),
-      );
-
-    const written = yield* acts.COMPOSER_DRAFT_PUT({
-      workspaceId: draft.workspaceId,
-      placeKey: draft.placeKey,
-      place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: "task-1", agentId: "agent-1" },
-      text: draft.text,
-      updatedAt: NOW,
-    });
-
-    const removed = yield* acts.COMPOSER_DRAFT_REMOVE({
-      workspaceId: draft.workspaceId,
-      placeKey: draft.placeKey,
-      updatedAt: NOW + 1,
-    });
-
-    expect(putSpy).toHaveBeenCalledTimes(1);
-    expect(removeSpy).toHaveBeenCalledTimes(1);
-    expect(written).toEqual({ draft, txid: "1" });
-    expect(removed).toEqual({
-      workspaceId: draft.workspaceId,
-      placeKey: draft.placeKey,
-      txid: "2",
+    expect(models().at(-1)).toEqual({
+      "user-dana": {
+        "workspace-a": { rows: { models: [] } },
+        "workspace-b": { rows: { models: [] } },
+      },
     });
   }),
 );

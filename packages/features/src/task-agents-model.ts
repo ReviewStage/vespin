@@ -1,3 +1,4 @@
+import { continuedByIds } from "./agent-continue-model.js";
 import { agentAtWork } from "./agent-status.js";
 import {
   AGENT_FAILURE,
@@ -163,7 +164,10 @@ export function inAgentListOrder<Entry>(
   return entries.toSorted((a, b) => started(a) - started(b));
 }
 
-type TreeAgent = Pick<AgentSummary, "id" | "status" | "startedByAgentId" | "from"> & {
+type TreeAgent = Pick<
+  AgentSummary,
+  "id" | "status" | "startedByAgentId" | "from" | "continuedBy"
+> & {
   readonly turn?: { readonly failure?: AgentFailure };
 };
 
@@ -191,8 +195,14 @@ export function startedHeard(count: number, standing: StartedStanding): string {
   return `${agents} it started ${count === 1 ? "is" : "are"} working`;
 }
 
-function agentFailedByFault(agent: Pick<TreeAgent, "status" | "turn">): boolean {
-  return agent.status === AGENT_STATUS.FAILED && agent.turn?.failure !== AGENT_FAILURE.PLAN_LIMIT;
+export function agentFailedByFault(
+  agent: Pick<TreeAgent, "id" | "status" | "turn" | "continuedBy">,
+): boolean {
+  return (
+    agent.status === AGENT_STATUS.FAILED &&
+    agent.turn?.failure !== AGENT_FAILURE.PLAN_LIMIT &&
+    continuedByIds(agent, undefined, undefined).length === 0
+  );
 }
 
 export interface AgentTreeRow<Entry> {
@@ -327,6 +337,18 @@ export const RUNS_ON_WORDS = {
   REMOVED: "Removed device",
   NO_MATCH: "No devices match",
 } as const;
+
+export const SANDBOX_RESET_WORDS = {
+  TITLE: "Reset sandbox?",
+  BODY: "Any running turn stops, and files not pushed to GitHub are deleted. The chat is kept, and the next message opens a new sandbox.",
+  VERB: "Reset sandbox",
+  RUNNING: "Resetting",
+  DONE: "Sandbox reset",
+} as const;
+
+export function offersSandboxReset(agent: Pick<AgentSummary, "machine" | "archivedAt">): boolean {
+  return agent.machine !== AGENT_MACHINE.DEVICE && agent.archivedAt === undefined;
+}
 
 type RunsOnMac = NonNullable<AgentSummary["mac"]>;
 

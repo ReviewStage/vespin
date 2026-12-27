@@ -1,9 +1,9 @@
 import { AsyncIteratorClass } from "@orpc/client";
+import { LIVED_IN_PEOPLE } from "@repo/demo/people";
 import { AGENT_STATUS, type AgentTranscriptMessage } from "@repo/features/agent-wire";
 import type { AppTranscript } from "@repo/host/app-state";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { MESSAGE_ROLE, type WireRecord, type WireValue } from "@repo/wire";
-import { Predicate } from "effect";
 import { rendererPause } from "../renderer-runtime.js";
 import { fixtureMoved } from "./fixture-moves.js";
 
@@ -20,7 +20,7 @@ const MINUTE = 60_000;
 
 const RUN_STARTED_AT = Date.parse("2026-10-22T09:00:00Z");
 
-const PEOPLE = ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Katherine Johnson"] as const;
+const PEOPLE = [LIVED_IN_PEOPLE.DEAN.name, LIVED_IN_PEOPLE.CHARLES.name] as const;
 
 const JOBS = [
   "fix(panel): menus keep their place on a small window",
@@ -51,15 +51,11 @@ function agentMention(turn: number): string {
 function pullRequestMention(turn: number): string {
   const number = 5_000 + turn;
 
-  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/ada/relay/pull/${number})`;
+  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/ReviewStage/vespin/pull/${number})`;
 }
 
 function toolPart(tool: string, callId: string, input: WireRecord, output: WireValue): WireRecord {
   return { type: `tool-${tool}`, toolCallId: callId, state: "output-available", input, output };
-}
-
-function runningPart(tool: string, callId: string, input: WireRecord): WireRecord {
-  return { type: `tool-${tool}`, toolCallId: callId, state: "input-available", input };
 }
 
 function turnWords(turn: number): string {
@@ -76,7 +72,7 @@ function turnWords(turn: number): string {
     "| --- | --- | --- |",
     ...rows,
     "",
-    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/ada/relay/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
+    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/ReviewStage/vespin/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
   ].join("\n");
 }
 
@@ -282,19 +278,14 @@ function newestJournal(steps: number): AgentTranscriptMessage {
 
   for (let at = 0; at < steps; at += 1) {
     const done = call(turn, at);
+    const { output: _output, ...asked } = done;
     parts.push(
       { type: "step-start" },
-      at === steps - 1 && isRecord(done.input)
-        ? runningPart(String(done.type).slice("tool-".length), String(done.toolCallId), done.input)
-        : done,
+      at === steps - 1 ? { ...asked, state: "input-available" } : done,
     );
   }
 
   return turnJournal(turn, parts, true);
-}
-
-function isRecord(value: WireValue | undefined): value is WireRecord {
-  return Predicate.isObject(value);
 }
 
 let step = 1;

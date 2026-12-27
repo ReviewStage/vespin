@@ -4,12 +4,23 @@ import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import * as SqlClient from "effect/sql/SqlClient";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
+import type {
+  ManagedWorkspaceDatabase,
+  OwnedWorkspaceDatabase,
+  WorkspaceDatabase,
+} from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization } from "../schemas/auth.js";
 import { memory } from "../schemas/memory.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { leaveWorkspaceManagers, type ManagerDeparture } from "./manager-member-store.js";
 
 export type OrganizationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -73,47 +84,54 @@ const deleteOrganizationRow = SqlSchema.void({
 });
 
 export function removeWorkspaceMember(
-  organizationId: string,
-  userId: string,
-): OrganizationStoreEffect<void> {
-  return deleteMember({ organizationId, userId });
+  db: WorkspaceDatabase,
+  leaverId: string,
+): OrganizationStoreEffect<readonly ManagerDeparture[]> {
+  const organizationId = db.workspace.id;
+
+  return inTransaction(
+    Effect.tap(leaveWorkspaceManagers(organizationId, leaverId), () =>
+      deleteMember({ organizationId, userId: leaverId }),
+    ),
+  );
 }
 
 export function setWorkspaceMemberRole(
-  organizationId: string,
-  userId: string,
+  db: OwnedWorkspaceDatabase,
+  memberId: string,
   role: WorkspaceRole,
 ): OrganizationStoreEffect<void> {
-  return updateMemberRole({ organizationId, userId, role });
+  return updateMemberRole({ organizationId: db.workspace.id, userId: memberId, role });
 }
 
 export function handOverWorkspace(
-  organizationId: string,
-  ownerId: string,
+  db: OwnedWorkspaceDatabase,
   heirId: string,
 ): OrganizationStoreEffect<void> {
+  const organizationId = db.workspace.id;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.andThen(
         updateMemberRole({ organizationId, userId: heirId, role: WORKSPACE_ROLE.OWNER }),
-        updateMemberRole({ organizationId, userId: ownerId, role: WORKSPACE_ROLE.ADMIN }),
+        updateMemberRole({ organizationId, userId: db.userId, role: WORKSPACE_ROLE.ADMIN }),
       ),
     ),
   );
 }
 
 export function renameWorkspace(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   name: string,
 ): OrganizationStoreEffect<void> {
-  return updateName({ organizationId, name });
+  return updateName({ organizationId: db.workspace.id, name });
 }
 
 export function setWorkspaceLogo(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   logo: string | null,
 ): OrganizationStoreEffect<void> {
-  return updateLogo({ organizationId, logo });
+  return updateLogo({ organizationId: db.workspace.id, logo });
 }
 
 export const lockOrganizationRow = SqlSchema.findOneOption({
@@ -150,9 +168,11 @@ const findChiefOfStaffMemory = SqlSchema.findOneOption({
 });
 
 export function deleteWorkspaceRows(
-  organizationId: string,
+  db: OwnedWorkspaceDatabase,
   keepRemembered = false,
 ): OrganizationStoreEffect<boolean> {
+  const organizationId = db.workspace.id;
+
   return transactionArmingDueChecks(
     Effect.gen(function* () {
       if (keepRemembered) {

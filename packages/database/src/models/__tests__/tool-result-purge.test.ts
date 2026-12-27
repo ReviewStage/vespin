@@ -27,6 +27,7 @@ const PURGE = {
   partTypes: [MAIL_PART.type],
   purgedPart: () => ({ ...MAIL_PART, output: PURGED }),
   sessionMarks: ["mcp__gmail__"],
+  workspaceId: undefined,
 } as const;
 
 const ISSUE_PART = {

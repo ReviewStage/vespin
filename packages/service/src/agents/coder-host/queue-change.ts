@@ -30,7 +30,7 @@ import { wireQueue } from "./agent-queue-page.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { spokenLineMetadata } from "./spoken-line.js";
-import { STEER_OUTCOME } from "./steer.js";
+import { STEER_OUTCOME, type SteerChat } from "./steer.js";
 
 const HANDS_ON: ReadonlySet<string> = new Set([
   QUEUE_CHANGE.ADD,
@@ -47,6 +47,7 @@ function queuedLine(
   body: Parameters<typeof spokenLineMetadata>[0] & {
     readonly lines?: readonly string[] | undefined;
   },
+  chat: SteerChat | undefined,
 ) {
   const metadata = spokenLineMetadata(body);
 
@@ -60,6 +61,7 @@ function queuedLine(
     sender,
     metadata,
     ...(body.lines === undefined ? undefined : { adopts: body.lines }),
+    ...(chat === undefined ? undefined : { chat }),
   };
 }
 
@@ -72,6 +74,7 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
   userId: string,
   agent: Agent,
   body: AgentQueueChange,
+  chat: SteerChat | undefined,
 ) {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
 
@@ -87,7 +90,7 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
           id: body.id,
           text: body.text,
           attachments,
-          line: queuedLine(yield* memberSenderOf(userId), body),
+          line: queuedLine(yield* memberSenderOf(userId), body, chat),
         }),
       );
 
@@ -173,8 +176,9 @@ export const changedAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
   userId: string,
   agent: Agent,
   body: AgentQueueChange,
+  chat?: SteerChat,
 ) {
-  const steered = yield* applyChange(userId, agent, body);
+  const steered = yield* applyChange(userId, agent, body, chat);
 
   const claimed = HANDS_ON.has(body.change)
     ? yield* claimNext(agent)
@@ -192,5 +196,9 @@ export const changedAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
   };
 });
 
-export const changeAgentQueue = (userId: string, agent: Agent, body: AgentQueueChange) =>
-  Effect.map(changedAgentQueue(userId, agent, body), ({ queue }) => queue);
+export const changeAgentQueue = (
+  userId: string,
+  agent: Agent,
+  body: AgentQueueChange,
+  chat?: SteerChat,
+) => Effect.map(changedAgentQueue(userId, agent, body, chat), ({ queue }) => queue);

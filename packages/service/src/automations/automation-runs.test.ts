@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { agentSandboxRelease, recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import {
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   lineSendersOf,
   readAgent,
@@ -22,7 +23,6 @@ import { findTurnCause, TURN_CAUSE } from "@repo/database/models/from-message";
 import { readMessageByClientId, sentLineStands } from "@repo/database/models/message-reads";
 import { readAgentOriginsUngated } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { createTask } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -33,15 +33,18 @@ import { origin as originTable } from "@repo/database/schemas/origin";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openAccount,
+  openPrivateManager,
   openRunningTurn,
   startTask,
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import { AGENT_KIND, type AgentRunsOnRequest } from "@repo/features/agent-wire";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -52,11 +55,9 @@ import {
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
   type AutomationGuards,
-  type AutomationTrigger,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS } from "@repo/wire";
@@ -64,9 +65,14 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { HANDOVER_REFUSAL } from "../agents/coder-host/bounds.js";
 import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import {
   type AgentSessions,
+  KEY_REFUSAL,
+  type KeyRefusal,
+  PLAN_REFUSAL,
+  type PlanRefusal,
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
@@ -118,7 +124,13 @@ interface Opened {
   readonly message: SessionMessage;
 }
 
-function fakeAgentSessions() {
+type CredentialRefusal =
+  | { readonly planRefusal: PlanRefusal }
+  | { readonly keyRefusal: KeyRefusal };
+
+function fakeAgentSessions(
+  options: { readonly refusing?: () => CredentialRefusal | undefined } = {},
+) {
   const opened: Opened[] = [];
   const sent: { readonly sessionId: string; readonly message: SessionMessage }[] = [];
 
@@ -132,6 +144,16 @@ function fakeAgentSessions() {
         }),
       send: (sessionId, message) =>
         Effect.sync(() => {
+          const refusal = options.refusing?.();
+
+          if (refusal !== undefined) {
+            return {
+              outcome: SESSION_SEND_OUTCOME.FAILED,
+              status: 403,
+              ...refusal,
+            } as const;
+          }
+
           sent.push({ sessionId, message });
 
           return {
@@ -156,63 +178,52 @@ const services = Layer.mergeAll(
 );
 
 const openAutomation = (
-  options: {
-    readonly repository?: string | null;
-    readonly guards?: AutomationGuards;
-    readonly archiveSuccessful?: boolean;
-    readonly disabledServers?: readonly IntegrationProvider[];
-    readonly prompt?: string;
-    readonly trigger?: AutomationTrigger;
-    readonly runsOn?: AgentRunsOnRequest;
-  } = {},
+  options: { readonly guards?: AutomationGuards; readonly archiveSuccessful?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
-    yield* connectAgentApiKeys(owner);
 
     const task = yield* startTask(owner, {
       name: "Flaky tests",
-      repository: options.repository === undefined ? `${RELAY.owner}/${RELAY.name}` : null,
+      repository: `${RELAY.owner}/${RELAY.name}`,
     });
+
+    yield* connectAgentApiKeys(owner);
 
     const installation = INSTALLATIONS[installationsConnected++];
     assert.ok(installation);
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
     const now = yield* Clock.currentTimeMillis;
 
-    const made = yield* createAutomation(owner, {
+    const made = yield* createAutomation(yield* memberDb(owner), {
       organizationId: task.workspaceId,
       repositories: task.repository === null ? [] : [task.repository],
       name: "Flaky-test sweep",
-      trigger: options.trigger ?? {
+      trigger: {
         kind: AUTOMATION_TRIGGER.SCHEDULE,
         cron: "0 9 * * 1-5",
         timezone: "UTC",
       },
       action: {
         kind: AUTOMATION_ACTION.AGENT,
-        prompt: options.prompt ?? PROMPT,
+        prompt: PROMPT,
         choice: { model: SOL, effort: "low" },
-        ...(options.disabledServers === undefined
-          ? undefined
-          : { disabledServers: options.disabledServers }),
       },
       guards: options.guards ?? AUTOMATION_DEFAULT_GUARDS,
       nextRunAt: new Date(now - 60_000),
       webhookSecretHash: null,
       archiveSuccessful: options.archiveSuccessful ?? false,
-      ...(options.runsOn === undefined ? undefined : { runsOn: options.runsOn }),
     });
 
     return { owner, automation: Option.getOrThrow(made), now, workspaceId: task.workspaceId };
   });
 
-const runNow = (automation: Automation) =>
+const runNow = (automation: Automation, firedAt = new Date()) =>
   Effect.map(
     recordAutomationRun(automation, {
       dedupeKey: randomUUID(),
       firing: { kind: AUTOMATION_FIRING.MANUAL },
-      firedAt: new Date(),
+      firedAt,
     }),
     Option.getOrThrow,
   );
@@ -298,7 +309,7 @@ const agentOfRun = (agentSessions: ReturnType<typeof fakeAgentSessions>, run: Au
     (outcome) => (outcome?.status === AUTOMATION_RUN_STATUS.STARTED ? outcome.agentId : ""),
   );
 
-const agentTurnFailed = (owner: string, agentId: string) =>
+const agentTurnFailed = (owner: string, agentId: string, failureDetail: string | null = null) =>
   Effect.gen(function* () {
     const agent = yield* readAgent(owner, agentId);
     const { conversationId } = Option.getOrThrow(agent);
@@ -317,7 +328,7 @@ const agentTurnFailed = (owner: string, agentId: string) =>
     yield* Database.use((db) =>
       db
         .update(turns)
-        .set({ status: TURN_STATUS.FAILED, failure: "model", settledAt })
+        .set({ status: TURN_STATUS.FAILED, failure: "model", failureDetail, settledAt })
         .where(eq(turns.id, turn.id)),
     );
     yield* recordRunOutcomeAfterTurn(
@@ -327,7 +338,7 @@ const agentTurnFailed = (owner: string, agentId: string) =>
         turnId: turn.id,
         status: TURN_STATUS.FAILED,
         failure: "model",
-        failureDetail: null,
+        failureDetail,
         ranMs: 0,
       },
       agent,
@@ -346,6 +357,32 @@ const runRow = (runId: string) =>
   );
 
 it.layer(SUITE)("an automation's runs", (it) => {
+  it.effect(
+    "a private Manager's automation starts its agent on a private task of that Manager",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation, workspaceId } = yield* openAutomation();
+        const manager = yield* openPrivateManager(owner, workspaceId);
+        const teammate = yield* openAccount;
+        yield* joinWorkspace(workspaceId, teammate);
+
+        yield* Database.use((db) =>
+          db
+            .update(automationTable)
+            .set({ privateManagerId: manager.id })
+            .where(eq(automationTable.id, automation.id)),
+        );
+
+        const run = yield* runNow({ ...automation, privateManagerId: manager.id });
+        const agentId = yield* agentOfRun(agentSessions, run);
+        const started = Option.getOrThrow(yield* readAgent(owner, agentId));
+
+        expect(started.privateManagerId).toBe(manager.id);
+        expect(Option.isNone(yield* readAgent(teammate, agentId))).toBe(true);
+      }),
+  );
+
   it.effect(
     "the agent an automation hands every run to keeps a scheduled run's trail, and a member's run that starts it names no requester on it, since its later runs reuse that agent",
     () =>
@@ -437,7 +474,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           "the turn that takes the run's line comes from the run",
         );
 
-        yield* archiveAgent(owner, first, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), first, true);
         const replacing = yield* runNow(same);
         const replaced = yield* agentOfRun(agentSessions, replacing);
         assert.notEqual(replaced, first);
@@ -449,7 +486,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           "the automation keeps the fresh agent",
         );
 
-        const kept = (yield* listAutomationRuns(owner, automation.id)).find(
+        const kept = (yield* listAutomationRuns(yield* memberDb(owner), automation.id)).find(
           (each) => each.id === replacing.id,
         );
 
@@ -581,6 +618,49 @@ it.layer(SUITE)("an automation's runs", (it) => {
   );
 
   it.effect(
+    "a run of a private Manager's automation whose creator was removed from it fails as manager-unreachable and starts nothing, and three in a row turn it off",
+    () =>
+      Effect.gen(function* () {
+        const { automation, workspaceId } = yield* openAutomation();
+        const other = yield* openAccount;
+        yield* joinWorkspace(workspaceId, other);
+        const manager = yield* openPrivateManager(other, workspaceId);
+
+        yield* Database.use((db) =>
+          db
+            .update(automationTable)
+            .set({ privateManagerId: manager.id })
+            .where(eq(automationTable.id, automation.id)),
+        );
+
+        const agentSessions = fakeAgentSessions();
+
+        for (const _run of [1, 2, 3]) {
+          const outcome = yield* executeAutomationRun(
+            agentSessions.sessionsFor,
+            yield* runNow({ ...automation, privateManagerId: manager.id }),
+          ).pipe(Effect.provide(services));
+
+          expect(outcome).toEqual({
+            status: AUTOMATION_RUN_STATUS.FAILED,
+            reason: AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE,
+          });
+        }
+
+        expect(agentSessions.opened).toEqual([]);
+
+        const rows = yield* Database.use((db) =>
+          db
+            .select({ enabled: automationTable.enabled })
+            .from(automationTable)
+            .where(eq(automationTable.id, automation.id)),
+        );
+
+        expect(rows).toEqual([{ enabled: false }]);
+      }),
+  );
+
+  it.effect(
     "a run's agent archived as its run finishes has its sandbox released by the next sweep, while a member's own agent used as long ago keeps its sandbox",
     () =>
       Effect.gen(function* () {
@@ -669,11 +749,11 @@ it.layer(SUITE)("an automation's runs", (it) => {
         const archivedSince = yield* openedAgent("archived-since-sandbox");
         const unarchived = yield* openedAgent("unarchived-sandbox");
 
-        yield* archiveAgent(owner, archivedLong, true);
-        yield* archiveAgent(owner, unarchived, true);
-        yield* archiveAgent(owner, unarchived, false);
+        yield* archiveAgentCommitted(yield* memberDb(owner), archivedLong, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), unarchived, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), unarchived, false);
         yield* TestClock.adjust("59 minutes");
-        yield* archiveAgent(owner, archivedSince, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), archivedSince, true);
         yield* TestClock.adjust("1 minute");
         yield* releaseUnusedSandboxes(yield* Clock.currentTimeMillis);
 
@@ -789,6 +869,63 @@ it.layer(SUITE)("an automation's runs", (it) => {
           enabled: false,
           pausedFor: AUTOMATION_PAUSED_REASON.FAILURES,
         });
+      }),
+  );
+
+  it.effect(
+    "a run refused because no usable plan or key is connected fails as a missing credential and is not retried, whether the hand-over or the started turn is refused",
+    () =>
+      Effect.gen(function* () {
+        const unretried = {
+          run: {
+            status: AUTOMATION_RUN_STATUS.FAILED,
+            reason: AUTOMATION_RUN_REASON.CREDENTIAL_MISSING,
+          },
+          retried: false,
+        };
+
+        const standingOf = (automation: Automation, run: AutomationRun) =>
+          Effect.gen(function* () {
+            const retry = yield* automationRunToAct(
+              automation.id,
+              JSON.stringify(["retry", run.id]),
+            );
+
+            return { run: yield* runRow(run.id), retried: Option.isSome(retry) };
+          });
+
+        const firedAt = new Date(yield* Clock.currentTimeMillis);
+
+        const refusals = [
+          {
+            refusal: { planRefusal: PLAN_REFUSAL.NONE },
+            detail: HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.NONE],
+          },
+          {
+            refusal: { planRefusal: PLAN_REFUSAL.SIGNED_OUT },
+            detail: HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.SIGNED_OUT],
+          },
+          {
+            refusal: { keyRefusal: KEY_REFUSAL.UNREADABLE },
+            detail: HANDOVER_REFUSAL.KEY[KEY_REFUSAL.UNREADABLE],
+          },
+        ];
+
+        for (const { refusal, detail } of refusals) {
+          let refusing: CredentialRefusal | undefined;
+          const agentSessions = fakeAgentSessions({ refusing: () => refusing });
+          const { owner, automation } = yield* openAutomation();
+
+          const started = yield* runNow(automation, firedAt);
+          const agentId = yield* agentOfRun(agentSessions, started);
+          yield* agentTurnFailed(owner, agentId, detail);
+          expect(yield* standingOf(automation, started)).toEqual(unretried);
+
+          refusing = refusal;
+          const steered = yield* runNow(yield* toSameAgent(automation, agentId), firedAt);
+          yield* agentOfRun(agentSessions, steered);
+          expect(yield* standingOf(automation, steered)).toEqual(unretried);
+        }
       }),
   );
 });

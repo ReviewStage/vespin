@@ -1,5 +1,3 @@
-export const SETTINGS_ROW_END_GUARD_RULE = "vespin/settings-row-end";
-
 export const END_PRESSES: ReadonlySet<string> = new Set([
   "IconButton",
   "MoreButton",

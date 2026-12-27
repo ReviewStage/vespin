@@ -5,12 +5,11 @@ import type { LinkPlatform } from "@repo/features/link-open";
 import { PAGE_IN_MAC_APP_PATH } from "@repo/features/page-frame";
 import { TERMINAL_PORT_CHANNEL } from "@repo/features/terminal-acts";
 import { BUILD_TOO_OLD_WORDS } from "@repo/features/words";
-import { DrawsGaps, FirstDrawn, ReadsThreadsApart, runModeFor } from "@repo/host";
+import { FirstDrawn, runModeFor } from "@repo/host";
 import {
   type ActPortDependencies,
   type AgentProceduresDependencies,
   actPortFor,
-  clientSettingSideEffects,
   createActPortHandler,
   type PlatformActProcedures,
   refusedPlatformProcedures,
@@ -26,7 +25,6 @@ import {
   createInProcessBridge,
   createOperatorClient,
   initialAppState,
-  linkClientNotices,
   linkNetworkWatch,
   linkSessionReload,
   type OperatorClient,
@@ -40,6 +38,7 @@ import {
   type DuplicateGatewayMethod,
   type DuplicateHostAct,
   Environment,
+  ExternalOpener,
   HOST_PLATFORM_CONCERN,
   HostAssemblyTag,
   type HostTag,
@@ -48,20 +47,28 @@ import {
   hostKernelLayer,
   hostStandingLayer,
   IdSource,
-  LocalStoreBackend,
+  PlatformEventCapture,
   RunMode,
   reporterLayer,
   ServiceOrigin,
   SettingsChangedElsewhere,
-  ShutdownSignal,
   StateRoot,
   TerminalSocket,
 } from "@repo/host/effect";
 import type { FixtureStage } from "@repo/host/fixture-stage";
 import { effectServiceLayer } from "@repo/host/service-layer";
-import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { highlightSnippet } from "@repo/host/task-code";
+import {
+  FILES_KEY,
+  localStorageFileSystem,
+  memoryStorage,
+  tabStorage,
+  webStoreLayer,
+} from "@repo/host/web-store";
 import type { AppPlatform } from "@repo/panel/app-platform";
+import { inviteFromDemo } from "@repo/panel/demo-invite";
+import { isDemoRun } from "@repo/panel/demo-run";
+import { openStagedBrowserLive } from "@repo/panel/staged-browser-live";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { RouterHistory } from "@tanstack/react-router";
 import {
@@ -78,24 +85,18 @@ import {
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { type ConnectTabs, connectTabs, tabBrowser } from "./connect-tab";
-import {
-  FILES_KEY,
-  localStorageFileSystem,
-  memoryStorage,
-  tabStorage,
-} from "./local-storage-file-system";
 import { type PageLeave, tabLeave } from "./page-leave";
 import { failedChunkAnswer, PART_DID_NOT_LOAD, PRELOAD_ERROR, staleBuildTab } from "./stale-build";
 import type { WebFixture } from "./web-fixture";
-import { usableOpfsDisk } from "./web-kept-collections";
-import { storeFreeFor, webLocalStore } from "./web-local-store";
 import {
   askTabNotifications,
+  linkTabNotices,
   onTabShownChanged,
   tabNotificationsStatus,
   webNoticeDoors,
 } from "./web-notices";
 import {
+  captureWebEvent,
   copyPng,
   copyRichText,
   copyText,
@@ -216,32 +217,6 @@ function tabOnline(): Stream.Stream<boolean> {
 
 const appVersion = webDeploymentCommit();
 
-function localStoreLayer(storage: Storage): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> {
-  if (typeof indexedDB === "undefined") return Layer.empty;
-  const locks = "locks" in navigator ? navigator.locks : undefined;
-
-  const disk = usableOpfsDisk(
-    "storage" in navigator ? navigator.storage : undefined,
-    storage,
-    (accountId) => storeFreeFor(locks, accountId),
-  );
-
-  return Layer.effect(
-    LocalStoreBackend,
-    Effect.map(
-      Effect.promise(() => disk),
-      (usable) =>
-        webLocalStore({
-          databases: indexedDB,
-          keyRange: IDBKeyRange,
-          locks,
-          kept: DEVICE_KEPT_KINDS,
-          disk: usable,
-        }),
-    ),
-  );
-}
-
 function settleAfterFrame(drawn: Deferred.Deferred<void>): () => void {
   return () => {
     requestAnimationFrame(() => {
@@ -254,12 +229,11 @@ function seamLayers(
   storage: Storage,
   fixture: RunProfile | undefined,
   drawn: Deferred.Deferred<void>,
+  tabs: ConnectTabs,
 ) {
   return Layer.mergeAll(
     Layer.succeed(StateRoot, STATE_ROOT),
     Layer.succeed(FirstDrawn, Deferred.await(drawn)),
-    Layer.succeed(DrawsGaps, true),
-    Layer.succeed(ReadsThreadsApart, true),
     Layer.succeed(RunMode, runModeFor({ capture: false, fixture: fixture !== undefined })),
     Layer.succeed(AppIdentity, {
       appVersion,
@@ -267,14 +241,15 @@ function seamLayers(
       platform: PRODUCT_PLATFORM.WEB,
       deviceZone: readerZone,
     }),
+    Layer.succeed(PlatformEventCapture, captureWebEvent),
     Layer.succeed(Environment, ConfigProvider.fromEnv({ env: {} })),
     Layer.succeed(IdSource, { create: () => crypto.randomUUID() }),
+    Layer.succeed(ExternalOpener, { open: async (url, _landing, press) => tabs.open(url, press) }),
     reporterLayer(report),
-    Layer.succeed(ShutdownSignal, { notify: undefined }),
     Layer.succeed(ServiceOrigin, location.origin),
     Layer.succeed(TerminalSocket, openTerminalSocketFromPage),
     Layer.succeed(SettingsChangedElsewhere, filesChangedElsewhere(storage)),
-    fixture === undefined ? localStoreLayer(storage) : Layer.empty,
+    fixture === undefined ? webStoreLayer(storage) : Layer.empty,
   );
 }
 
@@ -370,15 +345,15 @@ function portDependencies(
       acts: operator.acts,
       reporterOf: (actor) => (actor.sender === window ? reporter : undefined),
       lastSettings: () => operator.settings(),
-      sideEffects: clientSettingSideEffects({ applyLoginItem: () => {} }),
+      applyLoginItem: () => {},
     },
     tasks: {
       acts: operator.acts,
       colorCode: highlightSnippet,
-      openExternal: async (url) => tabs.open(url),
+      openExternal: async (url, _landing, press) => tabs.open(url, press),
       serviceBaseUrl: location.origin,
     },
-    workspaces: { openExternal: async (url) => tabs.open(url) },
+    workspaces: { openExternal: async (url, _landing, press) => tabs.open(url, press) },
   };
 }
 
@@ -411,7 +386,7 @@ const servedActPort = (
 const composedWeb = (
   fork: WebHostOptions["fork"],
   tab: PageLeave,
-  history: RouterHistory,
+  tabs: ConnectTabs,
   linkPlatform: LinkPlatform | undefined,
   fixture: RunProfile | undefined,
   stage: FixtureStage | undefined,
@@ -423,6 +398,10 @@ const composedWeb = (
       const assembly = yield* HostAssemblyTag;
       const http = yield* HttpClient.HttpClient;
       const services: Context.Context<never> = yield* Effect.context();
+
+      const publicDemo =
+        fixture !== undefined &&
+        isDemoRun({ profile: fixture, fixtureMode: true, fixtureStage: stage });
 
       const state = new AppStateStore(
         initialAppState(
@@ -444,15 +423,12 @@ const composedWeb = (
         services,
       );
 
-      const tabs = connectTabs(tabBrowser(openTab, tab.leave, history));
       yield* Effect.acquireRelease(Effect.sync(tabs.listen), (stop) => Effect.sync(stop));
 
-      const operator = yield* createOperatorClient({
+      const operator = createOperatorClient({
         report,
         gateway: assembly.gateway,
         acts: assembly.acts,
-        nodes: assembly.nodes,
-        node: { openExternal: async (url) => tabs.open(url) },
         state,
       });
 
@@ -494,9 +470,11 @@ const composedWeb = (
         );
       };
 
-      const notices = yield* linkClientNotices({
+      const notices = yield* linkTabNotices({
         state,
         host: operator.host,
+        acts: operator.acts,
+        accountInboxFollow: assembly.accountInboxFollow,
         taskList: assembly.taskListMoves,
         presenter: {
           openMachineCommandAsk: () => window.focus(),
@@ -505,9 +483,7 @@ const composedWeb = (
             made.events.onShowLink({ workspace: "", place });
           },
         },
-        onPanelFocusChanged: onTabShownChanged,
         report,
-        remindsLater: false,
       }).pipe(Effect.provideService(AgentNoticeDoors, doors));
 
       const count: AppPlatform["recordSurfaceEvent"] = (name, properties) => {
@@ -522,7 +498,7 @@ const composedWeb = (
       const made = yield* createInProcessBridge({
         state,
         windowFacts: () => ({ fullScreen: document.fullscreenElement !== null }),
-        reports: { notifyReady: settleAfterFrame(drawn), recordSurfaceEvent: count },
+        reports: { notifyReady: settleAfterFrame(drawn) },
         report,
       });
 
@@ -553,6 +529,8 @@ const composedWeb = (
                 ...platform,
                 applySessionReplay: () => undefined,
                 pageFrameUrl: () => new URL(PAGE_IN_MAC_APP_PATH, location.origin).href,
+                openBrowserLive: openStagedBrowserLive,
+                ...(publicDemo ? { openGitHub: inviteFromDemo } : undefined),
               },
         operator,
       };
@@ -564,6 +542,7 @@ export function composeWeb(
 ): Layer.Layer<WebHostTag | HostTag, DuplicateGatewayMethod | DuplicateHostAct> {
   const { httpClient, fork, linkPlatform, history } = options;
   const tab = tabLeave();
+  const tabs = connectTabs(tabBrowser(openTab, tab.leave, history));
   const fixture = options.fixture?.profile;
   const storage = fixture === undefined ? tabStorage() : memoryStorage();
   const stage = options.fixture?.stage;
@@ -572,7 +551,7 @@ export function composeWeb(
   const assembly = Layer.provide(
     hostAssemblyLayer([HOST_PLATFORM_CONCERN.TERMINALS]),
     Layer.mergeAll(
-      Layer.provideMerge(hostKernelLayer, seamLayers(storage, fixture, drawn)),
+      Layer.provideMerge(hostKernelLayer, seamLayers(storage, fixture, drawn, tabs)),
       localStorageFileSystem(storage),
       Path.layer,
       httpClient,
@@ -606,7 +585,7 @@ export function composeWeb(
   );
 
   return Layer.merge(launched, staleBuild).pipe(
-    Layer.provideMerge(composedWeb(fork, tab, history, linkPlatform, fixture, stage, drawn)),
+    Layer.provideMerge(composedWeb(fork, tab, tabs, linkPlatform, fixture, stage, drawn)),
     Layer.provideMerge(assembly),
     Layer.provide(httpClient),
   );

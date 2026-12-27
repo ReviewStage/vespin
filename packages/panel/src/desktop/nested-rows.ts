@@ -34,9 +34,27 @@ export function nestsOf(nested: readonly Depth[]): (ListRowNest | undefined)[] {
     return position;
   });
 
+  const last = parents.map((parent, at) => (positions[at] ?? 1) >= (sizes.get(parent) ?? 1));
+
+  const railsOf = (at: number): boolean[] => {
+    const depth = nested[at]?.depth ?? 0;
+    const rails: boolean[] = [];
+    let ancestor = parents[at] ?? -1;
+
+    while (ancestor >= 0) {
+      const level = nested[ancestor]?.depth ?? 0;
+
+      if (level > 0 && level < depth) rails[level - 1] = !(last[ancestor] ?? true);
+      ancestor = parents[ancestor] ?? -1;
+    }
+
+    return Array.from({ length: Math.max(depth - 1, 0) }, (_, level) => rails[level] ?? false);
+  };
+
   return parents.map((parent, at) => ({
     position: positions[at] ?? 1,
     size: sizes.get(parent) ?? 1,
+    rails: railsOf(at),
   }));
 }
 

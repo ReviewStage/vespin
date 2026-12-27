@@ -14,6 +14,7 @@ import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { screenshot } from "./fixture-pictures";
 
 const WORDS = {
   reason: "Needs you",
@@ -37,11 +38,10 @@ const SHOT = { width: 1200, height: 720 } as const;
 
 const SHOT_WORDS = "Both headers at full width";
 
-function shotOf(): PictureState {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${String(SHOT.width)}" height="${String(SHOT.height)}" viewBox="0 0 ${String(SHOT.width)} ${String(SHOT.height)}"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#7aa7f4"/><stop offset="1" stop-color="#3d5ac8"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><rect x="8%" y="10%" width="40%" height="8%" rx="4" fill="#fff9"/><rect x="8%" y="26%" width="84%" height="56%" rx="6" fill="#fff5"/></svg>`;
-
-  return { kind: PICTURE_STATE.READY, url: `data:image/svg+xml,${encodeURIComponent(svg)}` };
-}
+const SHOT_STATE: PictureState = {
+  kind: PICTURE_STATE.READY,
+  url: screenshot(SHOT.width, SHOT.height, "#7aa7f4", "#3d5ac8"),
+};
 
 const OPTIONS = [
   { value: "dense", label: "Dense header", detail: "One line, actions in ⋯" },
@@ -74,7 +74,7 @@ function Tray({ startsOpen }: { startsOpen: boolean }): React.JSX.Element {
           <>
             <PictureSet label="Pictures the agent showed" count={1}>
               <PictureSetTile
-                state={shotOf()}
+                state={SHOT_STATE}
                 width={SHOT.width}
                 height={SHOT.height}
                 words={SHOT_WORDS}

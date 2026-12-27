@@ -306,47 +306,39 @@ export function shownUnderFold(input: {
   return undefined;
 }
 
+export interface RevealsHeld {
+  readonly shown: string | undefined;
+  readonly rows: ReadonlySet<string>;
+}
+
+export function withRevealsHeld(
+  held: RevealsHeld | undefined,
+  shown: string | undefined,
+  managerIds: readonly string[],
+): RevealsHeld {
+  return {
+    shown,
+    rows: new Set([
+      ...(held !== undefined && held.shown === shown ? held.rows : NONE),
+      ...managerIds,
+    ]),
+  };
+}
+
 export function managerDrawnOpen(input: {
+  readonly managerId: string;
   readonly stored: boolean;
   readonly nested: readonly Pick<AgentSummary, "id">[];
   readonly shown: string | undefined;
-  readonly revealHeld: string | undefined;
+  readonly held: RevealsHeld | undefined;
 }): boolean {
-  const { shown } = input;
+  const { shown, held, managerId } = input;
 
   if (input.stored) return true;
 
-  if (shown === undefined || shown === input.revealHeld) return false;
+  if (shown === undefined || (held?.shown === shown && held.rows.has(managerId))) return false;
 
   return input.nested.some((agent) => agent.id === shown);
-}
-
-export function sidebarAgentListUnread(
-  list: SidebarAgentList,
-  unread: (agent: ListedAgent) => boolean,
-): SidebarAgentList {
-  const byManager = new Map<string, readonly ListedAgent[]>();
-
-  for (const [managerId, agents] of list.byManager) {
-    const shown = agents.filter(unread);
-
-    if (shown.length > 0) byManager.set(managerId, shown);
-  }
-
-  const kept = (agent: ListedAgent) => unread(agent) || byManager.has(agent.id);
-
-  return {
-    chief: list.chief,
-    pinned: list.pinned.filter(kept),
-    sections: list.sections.flatMap((drawn) => {
-      const agents = drawn.agents.filter(kept);
-
-      return agents.length === 0 ? [] : [{ section: drawn.section, agents }];
-    }),
-    managers: list.managers.filter(kept),
-    byManager,
-    other: list.other.filter(unread),
-  };
 }
 
 export function sidebarAgentsDrawn(list: SidebarAgentList): readonly ListedAgent[] {

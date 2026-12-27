@@ -78,16 +78,6 @@ function landedChanges(answer: RepositoryChangesAnswerView) {
   return answer;
 }
 
-export function agentTurnChangesQueryOptions(agentId: string, messageId: string) {
-  return queryOptions({
-    queryKey: [QUERY_ROOT.AGENT_TURN_CHANGES, agentId, messageId],
-    queryFn: () => askAct(ACT_KIND.AGENTS_TURN_CHANGES, { agentId, messageId }),
-    staleTime: (query) =>
-      query.state.data !== undefined && "files" in query.state.data ? Number.POSITIVE_INFINITY : 0,
-    retry: false,
-  });
-}
-
 function pullRequestChangesKey(pullRequest: NumberedAddress) {
   return [
     QUERY_ROOT.PULL_REQUEST_CHANGES,

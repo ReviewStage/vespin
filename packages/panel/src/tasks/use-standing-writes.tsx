@@ -24,13 +24,13 @@ import type { ConfirmAct } from "@repo/ui/confirm-state";
 
 import { useState } from "react";
 import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
+import { useInDemo, useStagedSkip } from "../demo-invite.js";
 import { TaskStatusGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure } from "../failure-report.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { heldTask, pressRows, ROW_WRITE, type TaskRows } from "../undo-stack.js";
-import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
 const PRIORITY_CHANGED_NOTE = "Priority changed";
@@ -117,7 +117,8 @@ export interface StandingWrites {
 
 export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const toast = useToast();
-  const fixture = useAppStateSlice(selectFixtureStaged) === true;
+  const staged = useStagedSkip();
+  const demo = useInDemo();
   const standingDoors = useTaskRowDoors(ROW_WRITE.TASK_STANDING.kind, typedNames);
   const sendStandingRow = standingDoors.send;
   const collections = useTaskListCollections();
@@ -180,7 +181,6 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     sendStatuses(asked, stopAgents).then(({ landed, refused, cause }) => {
       if (landed.length === 0) {
         toast({
-          replayUnmasked: true,
           words: settleFailedNote(status, refused),
           tone: STATUS_TONE.DANGER,
           failure: { surface: FAILURE_SURFACE.TASK_SETTLE, cause },
@@ -233,9 +233,9 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   };
 
   const question = useConfirmDialog(
-    { subject: held !== undefined, surfaceOpen: true },
     act,
     confirmFailure(held?.surface ?? FAILURE_SURFACE.TASK_SETTLE),
+    { subject: held !== undefined },
   );
 
   const confirm = {
@@ -276,7 +276,7 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   };
 
   const settleTasks = (taskIds: readonly string[], status: TaskStatus) => {
-    if (fixture) return;
+    if (staged()) return;
     const tasks = standingTasksOf(standingDoors.rows(), taskIds);
     const asked = settleChanges(tasks, status);
 
@@ -289,7 +289,9 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     standing: TaskStanding,
     names?: StandingNames,
   ): Promise<Kept> => {
-    if (fixture) return Promise.resolve(notKept(FAILURE_CONDITION.NOT_KEPT));
+    if (staged()) {
+      return Promise.resolve(notKept(demo ? STANDING_WITHDRAWN : FAILURE_CONDITION.NOT_KEPT));
+    }
 
     if (standing.status !== undefined) {
       const tasks = standingTasksOf(standingDoors.rows(), [taskId]);
@@ -359,7 +361,6 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
           ...(held?.words ?? NO_WORDS),
           running: held?.running ?? RUNNING.STOPPING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           bodyReplayMasked: held?.bodyMasked === true,
         }}
       />

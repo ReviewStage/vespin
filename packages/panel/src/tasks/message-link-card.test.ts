@@ -15,7 +15,6 @@ import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/mess
 import { agentGoneFacts } from "@repo/features/shown-agent-read";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { demoChatSent, demoChiefChat, demoReplyLands } from "@repo/host/fixture-inbox";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -63,6 +62,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function managerMessage(text: string): ManagerChatLiveMessage {
+  return {
+    id: "00000010",
+    seq: 10,
+    clientKey: "key-10",
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Product",
+    text,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: Date.UTC(2026, 11, 11, 19, 0),
+    editedAt: null,
+  };
+}
+
 async function settle(): Promise<void> {
   await act(async () => {
     for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
@@ -94,27 +112,10 @@ test("a Manager chat message linking to a Vespin message draws the link chip and
 
   const opened: ReadLink[] = [];
 
-  const message: ManagerChatLiveMessage = {
-    id: "00000010",
-    seq: 10,
-    clientKey: "key-10",
-    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorUserId: null,
-    authorName: "Product",
-    text: `Following up on [@Dean's note](${MESSAGE_URL}) now.`,
-    attachments: [],
-    threadRoot: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    createdAt: Date.UTC(2026, 11, 11, 19, 0),
-    editedAt: null,
-  };
-
   const container = await mount(
     createElement(ChatMessageBody, {
       agentId: MANAGER_ID,
-      message,
+      message: managerMessage(`Following up on [@Dean's note](${MESSAGE_URL}) now.`),
       children: (body) => createElement("div", null, body.words),
     }),
     (href) => opened.push(href),
@@ -151,27 +152,10 @@ test("a Manager chat message with a lone message link draws both the chip and qu
     [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
   });
 
-  const message: ManagerChatLiveMessage = {
-    id: "00000012",
-    seq: 12,
-    clientKey: "key-12",
-    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorUserId: null,
-    authorName: "Product",
-    text: MESSAGE_URL,
-    attachments: [],
-    threadRoot: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    createdAt: Date.UTC(2026, 11, 11, 19, 1),
-    editedAt: null,
-  };
-
   const container = await mount(
     createElement(ChatMessageBody, {
       agentId: MANAGER_ID,
-      message,
+      message: managerMessage(MESSAGE_URL),
       children: (body) => createElement("div", null, body.words),
     }),
   );
@@ -270,43 +254,6 @@ test("an agent Inbox thread message linking to a Vespin message draws the quote 
   expect(quote?.textContent).toContain(PREVIEW.text);
 });
 
-test("a coding agent transcript message linking to a Vespin message draws the quote card", async () => {
-  handState({});
-  fakeActPort({
-    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
-  });
-
-  const container = await mount(
-    createElement(TranscriptWords, {
-      text: `Checked [@Dean's note](${MESSAGE_URL}) before editing.`,
-    }),
-  );
-
-  const quote = container.querySelector('[data-message-quote="read"]');
-  expect(quote).not.toBeNull();
-  expect(quote?.textContent).toContain("Dean Stratakos");
-  expect(quote?.textContent).toContain(PREVIEW.text);
-});
-
-function privateNoteMessage(): ManagerChatLiveMessage {
-  return {
-    id: "00000011",
-    seq: 11,
-    clientKey: "key-11",
-    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorUserId: null,
-    authorName: "Product",
-    text: `See [@Private note](${MESSAGE_URL}) here.`,
-    attachments: [],
-    threadRoot: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    createdAt: Date.UTC(2026, 11, 11, 19, 10),
-    editedAt: null,
-  };
-}
-
 async function mountPrivateNote(onOpen: (link: ReadLink) => void = () => undefined) {
   fakeActPort({
     [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
@@ -316,7 +263,7 @@ async function mountPrivateNote(onOpen: (link: ReadLink) => void = () => undefin
   return mount(
     createElement(ChatMessageBody, {
       agentId: MANAGER_ID,
-      message: privateNoteMessage(),
+      message: managerMessage(`See [@Private note](${MESSAGE_URL}) here.`),
       children: (body) => createElement("div", null, body.words),
     }),
     onOpen,
@@ -516,41 +463,4 @@ test("no-op echo hover pills are suppressed when a chip has no extra metadata", 
   const chip = container.querySelector("[data-mention-ref]");
   expect(chip).not.toBeNull();
   expect(chip?.hasAttribute("data-carded")).toBe(false);
-});
-
-test("the demo's unscripted reply draws Continue in web and Download for Mac as links to the web app and the Mac download", async () => {
-  handState({});
-  const landed = Date.UTC(2026, 11, 18, 18, 0);
-  demoChatSent({ agentId: "agent-chief", clientKey: "visitor", text: "Write me a haiku" }, landed);
-  demoReplyLands("visitor");
-
-  const reply = demoChiefChat(
-    {
-      landed,
-      person: { userId: "user-ada", name: "Ada Lovelace" },
-      chief: { id: "agent-chief", name: "Chief of Staff" },
-      links: {
-        invitesTask: "",
-        invitesAgent: "",
-        pullRequest: "",
-        inbox: "",
-        roundingAgent: "",
-        releaseManager: "",
-      },
-    },
-    landed,
-  ).messages.find((each) => each.id === "visitor-reply");
-
-  const container = await mount(createElement(TranscriptWords, { text: reply?.text ?? "" }));
-
-  const links = [...container.querySelectorAll("a")].map((link) => [
-    link.textContent,
-    link.getAttribute("href"),
-  ]);
-
-  expect(links).toEqual([
-    ["Continue in web", "https://vespin.dev/app"],
-    ["Download for Mac", "https://vespin.dev/download"],
-  ]);
-  expect(container.querySelector("[data-mention-ref], [data-site-chip]")).toBeNull();
 });

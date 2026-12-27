@@ -29,6 +29,7 @@ export const TERM = {
   MACHINE: { one: "machine", many: "machines" },
   RUN: { one: "run", many: "runs" },
   REPLY: { one: "reply", many: "replies" },
+  MESSAGE: { one: "message", many: "messages" },
   STEP: { one: "step", many: "steps" },
   PICK: { one: "pick", many: "picks" },
   OPTION: { one: "option", many: "options" },
@@ -36,6 +37,7 @@ export const TERM = {
   THREAD: { one: "thread", many: "threads" },
   CHECK: { one: "check", many: "checks" },
   TURN: { one: "turn", many: "turns" },
+  UPDATE: { one: "update", many: "updates" },
 } as const satisfies Record<string, Noun>;
 
 export const VERB = {
@@ -59,6 +61,9 @@ export const FIELD_WORDS = {
   SAVED: "Saved",
   SHOW: "Show",
   HIDE: "Hide",
+  CLEAR: "Clear",
+  COPY: "Copy",
+  COPIED: "Copied",
 } as const;
 
 export const IRREVERSIBLE_WORDS = "This cannot be undone.";
@@ -155,10 +160,6 @@ export const SHOW_MORE_WORDS = "Show more";
 
 export const SHOW_LESS_WORDS = "Show less";
 
-export function selectedWords(count: number): string {
-  return `${formatCount(count)} selected`;
-}
-
 export const SELECTION_WORDS = {
   SELECTED: "Selected",
   CLEAR: "Clear",
@@ -167,9 +168,6 @@ export const SELECTION_WORDS = {
   SELECT_NONE: "Select none",
   DESELECT_ALL: "Deselect all",
   SELECT_ITEMS: "Select items",
-  SELECT: "Select",
-  ALL: "All",
-  NONE: "None",
 } as const;
 
 const NEW_INBOX_ITEM: Noun = {

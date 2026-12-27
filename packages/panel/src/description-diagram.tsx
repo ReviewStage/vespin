@@ -123,7 +123,7 @@ function DiagramCard({
               {shown.showingCode ? DIAGRAM_WORDS.SHOW_DIAGRAM : DIAGRAM_WORDS.SHOW_CODE}
             </Button>
             {pictureShown ? (
-              <Tooltip label={EXPAND_LABEL}>
+              <Tooltip label={EXPAND_LABEL} fixedCopy>
                 <IconButton
                   icon={<ExpandIcon />}
                   label={EXPAND_LABEL}

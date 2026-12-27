@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Cause,
   Deferred,
   type Duration,
   Effect,
+  Fiber,
   Layer,
   Option,
   Predicate,
@@ -37,7 +38,8 @@ const ONE_TIME_OPTIONS: readonly FakePermissionOption[] = [
   { optionId: "deny", name: "Deny", kind: "reject_once" },
 ];
 
-export interface FakePrompt {
+interface FakePrompt {
+  readonly replaces?: Readonly<Record<string, string>>;
   readonly updates?: readonly Schema.Json[];
   readonly signedOut?: boolean;
   readonly permissions?: readonly FakePermission[];
@@ -45,7 +47,25 @@ export interface FakePrompt {
   readonly error?: { readonly code: number; readonly message: string };
   readonly stopReason?: string;
   readonly usage?: Schema.Json;
+  readonly usageWhenSteered?: Schema.Json;
+  readonly asksAsSteered?: FakePermission;
+  readonly endsAsSteered?: boolean;
 }
+
+interface Playing {
+  readonly id: number | string;
+  readonly prompt: FakePrompt;
+  asking: boolean;
+  canceling: boolean;
+  fiber: Fiber.Fiber<void> | undefined;
+}
+
+const REFUSED_STEER = {
+  ASKING:
+    "the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again",
+  CANCELING:
+    "the running prompt is being canceled; wait for it to finish, then send this prompt again",
+} as const;
 
 export interface FakeAgyScript {
   readonly sessions?: readonly string[];
@@ -57,6 +77,7 @@ export interface FakeAgyScript {
   readonly listsOnSession?: boolean;
   readonly exitsOnSession?: boolean;
   readonly launcher?: boolean;
+  readonly recorded?: readonly RecordedLine[];
   readonly prompts: readonly FakePrompt[];
 }
 
@@ -122,6 +143,51 @@ const MessageSchema = Schema.Struct({
 export type FakeMessage = typeof MessageSchema.Type;
 
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(MessageSchema));
+
+const RecordedLineSchema = Schema.Struct({
+  phase: Schema.String,
+  direction: Schema.Literals(["client", "server", "runner"]),
+  message: Schema.Record(Schema.String, Schema.Json),
+});
+
+type RecordedLine = typeof RecordedLineSchema.Type;
+
+const decodeRecordedLine = Schema.decodeUnknownSync(Schema.fromJsonString(RecordedLineSchema));
+const decodeSent = Schema.decodeUnknownSync(MessageSchema);
+
+export function recordedGeminiSession(phase: string) {
+  const recorded = readFileSync(new URL("./gemini.jsonl", import.meta.url), "utf8")
+    .split("\n")
+    .filter((text) => text !== "")
+    .map((text) => decodeRecordedLine(text))
+    .filter((line) => line.phase === phase);
+
+  const opened = recorded.findIndex((line) => line.direction === "runner");
+
+  return {
+    script: { recorded, prompts: [] } satisfies FakeAgyScript,
+    sent: recorded.flatMap(({ direction, message }) =>
+      direction === "client" ? [decodeSent(message)] : [],
+    ),
+    posted: recorded
+      .slice(opened)
+      .flatMap(({ direction, message }) =>
+        direction === "runner" || (direction === "server" && message.method === "session/update")
+          ? [message]
+          : [],
+      ),
+  };
+}
+
+function recordedReplies(recorded: readonly RecordedLine[], answered: number) {
+  const starts = recorded.flatMap(({ direction }, index) =>
+    direction === "client" ? [index] : [],
+  );
+
+  return recorded
+    .slice(starts[answered] ?? recorded.length, starts[answered + 1])
+    .flatMap(({ direction, message }) => (direction === "server" ? [message] : []));
+}
 
 function initializeResult(images: boolean): Schema.Json {
   return {
@@ -396,6 +462,7 @@ export function fakeAgy(
       let canceled = Deferred.makeUnsafe<void>();
       let prompts = 0;
       let asked = 0;
+      let playing: Playing | undefined;
       const chosen: Chosen = { model: "gemini-3.1-pro", thoughtLevel: "low", mode: "default" };
 
       yield* Effect.addFinalizer(() =>
@@ -410,8 +477,9 @@ export function fakeAgy(
       const update = (sessionId: string, value: Schema.Json) =>
         write({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: value } });
 
-      const ask = (sessionId: string, permission: FakePermission) =>
+      const sendAsk = (sessionId: string, permission: FakePermission, turn: Playing) =>
         Effect.gen(function* () {
+          turn.asking = true;
           asked += 1;
           const id = String(asked);
           const answer = Deferred.makeUnsafe<Schema.Json>();
@@ -427,7 +495,17 @@ export function fakeAgy(
               options,
             },
           });
+
+          return { answer, options };
+        });
+
+      const awaitAsk = (
+        turn: Playing,
+        { answer, options }: Effect.Success<ReturnType<typeof sendAsk>>,
+      ) =>
+        Effect.gen(function* () {
           const outcome = JSON.stringify(yield* Deferred.await(answer));
+          turn.asking = false;
 
           return options.some(
             (option) =>
@@ -436,8 +514,13 @@ export function fakeAgy(
           );
         });
 
-      const playPrompt = (id: number | string, sessionId: string, prompt: FakePrompt) =>
+      const ask = (sessionId: string, permission: FakePermission, turn: Playing) =>
+        Effect.flatMap(sendAsk(sessionId, permission, turn), (sent) => awaitAsk(turn, sent));
+
+      const playPrompt = (sessionId: string, turn: Playing) =>
         Effect.gen(function* () {
+          const { id, prompt } = turn;
+
           for (const each of prompt.updates ?? []) yield* update(sessionId, each);
 
           if (prompt.signedOut === true) {
@@ -451,7 +534,7 @@ export function fakeAgy(
           }
 
           for (const permission of prompt.permissions ?? []) {
-            if (!(yield* ask(sessionId, permission))) {
+            if (!(yield* ask(sessionId, permission, turn))) {
               yield* write({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
 
               return;
@@ -503,6 +586,13 @@ export function fakeAgy(
       const take = (message: FakeMessage) =>
         Effect.gen(function* () {
           record.received.push(message);
+
+          if (script.recorded !== undefined) {
+            const replies = recordedReplies(script.recorded, record.received.length - 1);
+
+            return yield* Effect.forEach(replies, write, { discard: true });
+          }
+
           const { id, method } = message;
 
           if (method === undefined) {
@@ -527,6 +617,8 @@ export function fakeAgy(
               });
 
               return;
+            case "authenticate":
+              return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
             case "session/new":
             case "session/load":
               if (script.signedOut === true) {
@@ -577,10 +669,67 @@ export function fakeAgy(
             case "session/set_model":
               return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
             case "session/cancel":
+              if (playing !== undefined) playing.canceling = true;
               yield* Deferred.succeed(canceled, undefined);
 
               return;
             case "session/prompt": {
+              const running = playing;
+
+              if (running?.prompt.endsAsSteered === true) {
+                if (running.fiber !== undefined) yield* Fiber.interrupt(running.fiber);
+                playing = undefined;
+                yield* write({
+                  jsonrpc: "2.0",
+                  id: running.id,
+                  result: { stopReason: "end_turn" },
+                });
+
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: {
+                    code: -32603,
+                    message: `Can't add this prompt to session ${sessionId}: ${REFUSED_STEER.CANCELING}`,
+                  },
+                });
+              }
+
+              const crossing = running?.prompt.asksAsSteered;
+
+              if (running !== undefined && crossing !== undefined && !running.asking) {
+                const sent = yield* sendAsk(sessionId, crossing, running);
+
+                yield* awaitAsk(running, sent).pipe(
+                  Effect.andThen((allowed) =>
+                    allowed
+                      ? Effect.void
+                      : Effect.andThen(
+                          running.fiber === undefined
+                            ? Effect.void
+                            : Fiber.interrupt(running.fiber),
+                          write({
+                            jsonrpc: "2.0",
+                            id: running.id,
+                            result: { stopReason: "end_turn" },
+                          }),
+                        ),
+                  ),
+                  Effect.forkScoped,
+                );
+              }
+
+              if (running !== undefined && (running.asking || running.canceling)) {
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: {
+                    code: -32603,
+                    message: `Can't add this prompt to session ${sessionId}: ${running.asking ? REFUSED_STEER.ASKING : REFUSED_STEER.CANCELING}`,
+                  },
+                });
+              }
+
               const prompt = script.prompts[prompts];
               prompts += 1;
 
@@ -600,8 +749,46 @@ export function fakeAgy(
                 });
               }
 
+              for (const [path, text] of Object.entries(prompt.replaces ?? {})) {
+                const file = join(record.args.at(-1) ?? "", path);
+                writeFileSync(`${file}.tmp`, text);
+                renameSync(`${file}.tmp`, file);
+              }
+
+              if (running !== undefined) {
+                if (running.fiber !== undefined) yield* Fiber.interrupt(running.fiber);
+                const steeredUsage = running.prompt.usageWhenSteered;
+                yield* write({
+                  jsonrpc: "2.0",
+                  id: running.id,
+                  result: {
+                    stopReason: "end_turn",
+                    ...(steeredUsage === undefined ? undefined : { usage: steeredUsage }),
+                  },
+                });
+              }
+
               canceled = Deferred.makeUnsafe<void>();
-              yield* Effect.forkScoped(playPrompt(id ?? 0, sessionId, prompt));
+
+              const turn: Playing = {
+                id: id ?? 0,
+                prompt,
+                asking: false,
+                canceling: false,
+                fiber: undefined,
+              };
+
+              playing = turn;
+
+              turn.fiber = yield* Effect.forkScoped(
+                playPrompt(sessionId, turn).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      if (playing === turn) playing = undefined;
+                    }),
+                  ),
+                ),
+              );
 
               return;
             }

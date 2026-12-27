@@ -38,6 +38,8 @@ const PackageManifestSchema = Schema.fromJsonString(
 
 type ExportsTable = typeof ExportsTableSchema.Type;
 
+const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
+
 const CLI_MODE = {
   DECIDE: "decide",
   PRINT_FINGERPRINT: "print-fingerprint",
@@ -91,15 +93,8 @@ interface WorkspacePackage {
 }
 
 type CliArgs =
-  | {
-      readonly mode: typeof CLI_MODE.PRINT_FINGERPRINT;
-      readonly repositoryRoot: string;
-    }
-  | {
-      readonly mode: typeof CLI_MODE.DECIDE;
-      readonly fingerprintFile: string;
-      readonly repositoryRoot: string;
-    };
+  | { readonly mode: typeof CLI_MODE.PRINT_FINGERPRINT }
+  | { readonly mode: typeof CLI_MODE.DECIDE; readonly fingerprintFile: string };
 
 type ShareInputsRead =
   | { readonly ok: true; readonly files: ReadonlySet<string> }
@@ -371,7 +366,6 @@ export function decideShareBundle(
 }
 
 function parseCliArgs(argv: readonly string[]): CliArgs {
-  let repositoryRoot = join(import.meta.dirname, "..", "..", "..");
   let fingerprintFile: string | undefined;
   let printFingerprint = false;
 
@@ -383,30 +377,27 @@ function parseCliArgs(argv: readonly string[]): CliArgs {
     } else if (arg === "--fingerprint-file" && argv[index + 1] !== undefined) {
       fingerprintFile = argv[index + 1];
       index += 1;
-    } else if (arg === "--repo" && argv[index + 1] !== undefined) {
-      repositoryRoot = argv[index + 1] ?? repositoryRoot;
-      index += 1;
     } else {
       throw new Error(`unknown argument: ${arg}`);
     }
   }
 
   if (printFingerprint) {
-    return { mode: CLI_MODE.PRINT_FINGERPRINT, repositoryRoot };
+    return { mode: CLI_MODE.PRINT_FINGERPRINT };
   }
 
   if (fingerprintFile === undefined) {
     throw new Error("missing --fingerprint-file or --print-fingerprint");
   }
 
-  return { mode: CLI_MODE.DECIDE, fingerprintFile, repositoryRoot };
+  return { mode: CLI_MODE.DECIDE, fingerprintFile };
 }
 
 function main(): void {
   const args = parseCliArgs(process.argv.slice(2));
 
   if (args.mode === CLI_MODE.PRINT_FINGERPRINT) {
-    const computed = computeShareBundleFingerprint(args.repositoryRoot);
+    const computed = computeShareBundleFingerprint(REPOSITORY_ROOT);
 
     if (!computed.ok) {
       process.stderr.write(`share-bundle: fingerprint unavailable (${computed.reason})\n`);
@@ -420,7 +411,7 @@ function main(): void {
     return;
   }
 
-  const result = decideShareBundle(args.repositoryRoot, args.fingerprintFile);
+  const result = decideShareBundle(REPOSITORY_ROOT, args.fingerprintFile);
 
   process.stderr.write(`share-bundle: ${result.decision} (${result.reason})\n`);
   process.stdout.write(`${result.decision}\n`);

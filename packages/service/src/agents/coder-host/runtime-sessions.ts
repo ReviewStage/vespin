@@ -7,6 +7,7 @@ import {
 } from "@repo/database/models/recorded-session";
 import type { LineRefused } from "@repo/database/models/writer";
 import { type AgentMachineKind, LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { TURN_FAILURE, type TurnFailure } from "@repo/features/turn-run";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxProviderKey } from "@repo/wire";
@@ -14,6 +15,7 @@ import { Context, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
+  credentialMissing,
   HOSTED_REFUSAL,
   type HostedRefusal,
   localAgentRefused,
@@ -32,8 +34,6 @@ import {
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
   type SessionMessage,
-  type SessionTurn,
-  type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
 import { HANDOVER_REFUSAL } from "./bounds.js";
@@ -70,8 +70,7 @@ export type TurnHandover = (typeof TURN_HANDOVER)[keyof typeof TURN_HANDOVER];
 
 export const HALT_BEARER = { KEEP: "keep" } as const;
 
-export interface NativeSessions<Turn extends SessionTurn = SessionTurn>
-  extends AgentSessions<Turn> {
+export interface NativeSessions extends AgentSessions {
   readonly retune: (sessionId: string, conversationId: string) => Effect.Effect<RunnerChoice>;
   readonly answer: (
     sessionId: string,
@@ -90,16 +89,16 @@ export interface NativeSessions<Turn extends SessionTurn = SessionTurn>
   readonly warm: (sessionId: string, conversationId: string) => Effect.Effect<void>;
   readonly retry: (
     sessionId: string,
-    message: SessionMessage<Turn>,
+    message: SessionMessage,
     replayed?: boolean,
-  ) => ReturnType<AgentSessions<Turn>["send"]>;
+  ) => ReturnType<AgentSessions["send"]>;
 }
 
 export interface NativeAgentSessionsService {
   readonly sessions: (
     runtime: NativeRuntime,
     account: string,
-  ) => Option.Option<Effect.Effect<NativeSessions<SessionTurn>>>;
+  ) => Option.Option<Effect.Effect<NativeSessions>>;
 }
 
 export class NativeAgentSessions extends Context.Service<
@@ -132,35 +131,31 @@ const ENDED_ROUTE = { ended: true } as const;
 
 type Route = { readonly runtime: NativeRuntime; readonly starter: string } | typeof ENDED_ROUTE;
 
-export const routedSessions = <Turn extends SessionTurn>(
+export const routedSessions = (
   account: string,
-): Effect.Effect<AgentSessions<Turn>, never, DatabaseServices> =>
-  Effect.map(sessionsRouter, (route) => route<Turn>(account));
+): Effect.Effect<AgentSessions, never, DatabaseServices> =>
+  Effect.map(sessionsRouter, (route) => route(account));
 
 export type QueueSessions = (
   account: string,
-) => Effect.Effect<
-  AgentSessions<TypedTurn>,
-  HostedRefusal,
-  HttpClient.HttpClient | DatabaseServices
->;
+) => Effect.Effect<AgentSessions, HostedRefusal, HttpClient.HttpClient | DatabaseServices>;
 
-export type SessionsRouter = <Turn extends SessionTurn>(account: string) => AgentSessions<Turn>;
+export type SessionsRouter = (account: string) => AgentSessions;
 
 export const sessionsRouter: Effect.Effect<SessionsRouter, never, DatabaseServices> = Effect.gen(
   function* () {
     const store = yield* Effect.context<DatabaseServices>();
     const native = yield* Effect.serviceOption(NativeAgentSessions);
 
-    return <Turn extends SessionTurn>(account: string) => routed<Turn>(account, store, native);
+    return (account: string) => routed(account, store, native);
   },
 );
 
-function routed<Turn extends SessionTurn>(
+function routed(
   account: string,
   store: Context.Context<DatabaseServices>,
   native: Option.Option<NativeAgentSessionsService>,
-): AgentSessions<Turn> {
+): AgentSessions {
   const routeOf = (conversationId: string) =>
     Effect.gen(function* () {
       const agent = yield* readAgentHeaderOfConversation(account, conversationId);
@@ -187,6 +182,24 @@ function routed<Turn extends SessionTurn>(
       Effect.annotateLogs(agentLogIds({ conversationId })),
     );
 
+  const reaching = <A>(
+    conversationId: string,
+    call: (reached: NativeSessions) => Effect.Effect<A>,
+  ) =>
+    Effect.gen(function* () {
+      const read = yield* routeOrUnread(conversationId);
+
+      if (Option.isNone(read)) return UNREAD;
+      const route = read.value;
+
+      if ("ended" in route) return ENDED;
+      const reached = harness(route.runtime, route.starter);
+
+      if (Option.isNone(reached)) return NOT_HERE;
+
+      return yield* call(yield* reached.value);
+    });
+
   const runtimeOfSession = (sessionId: string, minted: NativeRuntime) =>
     recordedSessionRuntime(account, sessionId).pipe(
       Effect.map((runtime) => harnessOf(runtime) ?? minted),
@@ -200,51 +213,14 @@ function routed<Turn extends SessionTurn>(
       Effect.provideContext(store),
     );
 
-  const sessions: AgentSessions<Turn> = {
-    boot: (conversationId) =>
-      Effect.gen(function* () {
-        const read = yield* routeOrUnread(conversationId);
+  const sessions: AgentSessions = {
+    boot: (conversationId, attempt) =>
+      reaching(conversationId, (reached) => reached.boot(conversationId, attempt)),
 
-        if (Option.isNone(read)) return UNREAD;
-        const route = read.value;
-
-        if ("ended" in route) return ENDED;
-        const reached = harness(route.runtime, route.starter);
-
-        if (Option.isNone(reached)) return NOT_HERE;
-
-        return yield* (yield* reached.value).boot(conversationId);
-      }),
-
-    open: (message) =>
-      Effect.gen(function* () {
-        const read = yield* routeOrUnread(message.conversationId);
-
-        if (Option.isNone(read)) return UNREAD;
-        const route = read.value;
-
-        if ("ended" in route) return ENDED;
-        const reached = harness(route.runtime, route.starter);
-
-        if (Option.isNone(reached)) return NOT_HERE;
-
-        return yield* (yield* reached.value).open(message);
-      }),
+    open: (message) => reaching(message.conversationId, (reached) => reached.open(message)),
 
     send: (sessionId, message) =>
-      Effect.gen(function* () {
-        const read = yield* routeOrUnread(message.conversationId);
-
-        if (Option.isNone(read)) return UNREAD;
-        const route = read.value;
-
-        if ("ended" in route) return ENDED;
-        const reached = harness(route.runtime, route.starter);
-
-        if (Option.isNone(reached)) return NOT_HERE;
-
-        return yield* (yield* reached.value).send(sessionId, message);
-      }),
+      reaching(message.conversationId, (reached) => reached.send(sessionId, message)),
 
     cancel: (sessionId, turnId) =>
       Effect.gen(function* () {
@@ -278,31 +254,60 @@ function routed<Turn extends SessionTurn>(
   return sessions;
 }
 
+const SESSION_REACH = {
+  REACHED: "reached",
+  NOT_LIVE: "not_live",
+  NO_HARNESS: "no_harness",
+} as const;
+
+const NOT_LIVE_SESSION = { reach: SESSION_REACH.NOT_LIVE } as const;
+
+const NO_HARNESS_SESSION = { reach: SESSION_REACH.NO_HARNESS } as const;
+
+const reachedSession = /* @__PURE__ */ Effect.fnUntraced(function* (agent: {
+  readonly id: string;
+  readonly userId: string;
+  readonly conversationId: string;
+}) {
+  const routing = yield* readAgentRouting(agent.userId, agent.id);
+  const runtime = harnessOf(Option.getOrUndefined(routing)?.runtime);
+
+  if (runtime === undefined) return NOT_LIVE_SESSION;
+  const native = yield* Effect.serviceOption(NativeAgentSessions);
+
+  if (Option.isNone(native)) {
+    yield* Effect.logError("NativeAgentSessions is not provided, so no runner can be reached");
+
+    return NO_HARNESS_SESSION;
+  }
+
+  const harness = native.value.sessions(runtime, agent.userId);
+
+  if (Option.isNone(harness)) return NO_HARNESS_SESSION;
+
+  const sessionId = yield* recordedRuntimeSession({
+    userId: agent.userId,
+    conversationId: agent.conversationId,
+  });
+
+  if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) {
+    return NOT_LIVE_SESSION;
+  }
+
+  return { reach: SESSION_REACH.REACHED, sessionId, sessions: yield* harness.value } as const;
+});
+
 export const runnerChoiceApplied = (agent: {
   readonly id: string;
   readonly userId: string;
   readonly conversationId: string;
 }): Effect.Effect<RunnerChoice, never, DatabaseServices> =>
   Effect.gen(function* () {
-    const routing = yield* readAgentRouting(agent.userId, agent.id);
-    const runtime = harnessOf(Option.getOrUndefined(routing)?.runtime);
+    const reached = yield* reachedSession(agent);
 
-    if (runtime === undefined) return RUNNER_CHOICE.NOT_LIVE;
-    const native = yield* Effect.serviceOption(NativeAgentSessions);
-    const reached = Option.flatMap(native, (service) => service.sessions(runtime, agent.userId));
+    if (reached.reach !== SESSION_REACH.REACHED) return RUNNER_CHOICE.NOT_LIVE;
 
-    if (Option.isNone(reached)) return RUNNER_CHOICE.NOT_LIVE;
-
-    const sessionId = yield* recordedRuntimeSession({
-      userId: agent.userId,
-      conversationId: agent.conversationId,
-    });
-
-    if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) {
-      return RUNNER_CHOICE.NOT_LIVE;
-    }
-
-    return yield* (yield* reached.value).retune(sessionId, agent.conversationId);
+    return yield* reached.sessions.retune(reached.sessionId, agent.conversationId);
   }).pipe(
     Effect.catch((failure) =>
       Effect.as(
@@ -320,25 +325,13 @@ export const runnerApprovalAnswered = (
   line: ApprovalLine,
 ): Effect.Effect<RunnerAnswer, never, DatabaseServices> =>
   Effect.gen(function* () {
-    const routing = yield* readAgentRouting(agent.userId, agent.id);
-    const runtime = harnessOf(Option.getOrUndefined(routing)?.runtime);
+    const reached = yield* reachedSession(agent);
 
-    if (runtime === undefined) return RUNNER_ANSWER.NOT_LIVE;
-    const native = yield* Effect.serviceOption(NativeAgentSessions);
-    const reached = Option.flatMap(native, (service) => service.sessions(runtime, agent.userId));
+    if (reached.reach === SESSION_REACH.NO_HARNESS) return RUNNER_ANSWER.FAILED;
 
-    if (Option.isNone(reached)) return RUNNER_ANSWER.FAILED;
+    if (reached.reach === SESSION_REACH.NOT_LIVE) return RUNNER_ANSWER.NOT_LIVE;
 
-    const sessionId = yield* recordedRuntimeSession({
-      userId: agent.userId,
-      conversationId: agent.conversationId,
-    });
-
-    if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) {
-      return RUNNER_ANSWER.NOT_LIVE;
-    }
-
-    return yield* (yield* reached.value).answer(sessionId, agent.conversationId, line);
+    return yield* reached.sessions.answer(reached.sessionId, agent.conversationId, line);
   }).pipe(
     Effect.catch((failure) =>
       Effect.as(
@@ -357,24 +350,16 @@ export const turnHandedOver = (turn: {
     const agent = yield* readAgentHeaderOfConversation(turn.userId, turn.conversationId);
 
     if (Option.isNone(agent)) return TURN_HANDOVER.UNREACHED;
-    const routing = yield* readAgentRouting(turn.userId, agent.value.id);
-    const runtime = harnessOf(Option.getOrUndefined(routing)?.runtime);
 
-    if (runtime === undefined) return TURN_HANDOVER.UNREACHED;
-    const native = yield* Effect.serviceOption(NativeAgentSessions);
+    const reached = yield* reachedSession({
+      id: agent.value.id,
+      userId: agent.value.userId,
+      conversationId: turn.conversationId,
+    });
 
-    const reached = Option.flatMap(native, (service) =>
-      service.sessions(runtime, agent.value.userId),
-    );
+    if (reached.reach !== SESSION_REACH.REACHED) return TURN_HANDOVER.UNREACHED;
 
-    if (Option.isNone(reached)) return TURN_HANDOVER.UNREACHED;
-    const sessionId = yield* recordedRuntimeSession(turn);
-
-    if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) {
-      return TURN_HANDOVER.UNREACHED;
-    }
-
-    return yield* (yield* reached.value).deliverTurn(sessionId, turn.conversationId);
+    return yield* reached.sessions.deliverTurn(reached.sessionId, turn.conversationId);
   }).pipe(Effect.annotateLogs(agentLogIds({ conversationId: turn.conversationId })));
 
 export const runnerWarmed = (agent: {
@@ -387,22 +372,10 @@ export const runnerWarmed = (agent: {
 }): Effect.Effect<void, never, DatabaseServices> =>
   Effect.gen(function* () {
     if (!runsInSandbox(agent) || agent.archivedAt !== null) return;
-    const routing = yield* readAgentRouting(agent.userId, agent.id);
-    const runtime = harnessOf(Option.getOrUndefined(routing)?.runtime);
+    const reached = yield* reachedSession(agent);
 
-    if (runtime === undefined) return;
-    const native = yield* Effect.serviceOption(NativeAgentSessions);
-    const reached = Option.flatMap(native, (service) => service.sessions(runtime, agent.userId));
-
-    if (Option.isNone(reached)) return;
-
-    const sessionId = yield* recordedRuntimeSession({
-      userId: agent.userId,
-      conversationId: agent.conversationId,
-    });
-
-    if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) return;
-    yield* (yield* reached.value).warm(sessionId, agent.conversationId);
+    if (reached.reach !== SESSION_REACH.REACHED) return;
+    yield* reached.sessions.warm(reached.sessionId, agent.conversationId);
   }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a native agent was not kept warm: ${failureKind(failure)}`),
@@ -430,45 +403,46 @@ export function failedCallRefusal(failed: {
   readonly runtimeRefusal?: RuntimeRefusal | undefined;
   readonly planRefusal?: PlanRefusal | undefined;
   readonly planResetsAt?: number | undefined;
+  readonly planCapped?: true | undefined;
   readonly keyRefusal?: KeyRefusal | undefined;
+  readonly provider?: ModelProvider | undefined;
 }): HostedRefusal {
+  if (failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED) {
+    return planLimitReached(failed.planResetsAt, failed.planCapped === true);
+  }
+
   if (failed.keyRefusal === KEY_REFUSAL.UNREADABLE) return HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE;
 
-  if (failed.keyRefusal !== undefined) return HOSTED_REFUSAL.AGENT_CREDENTIAL_MISSING;
+  if (failed.keyRefusal !== undefined || failed.planRefusal === PLAN_REFUSAL.NONE) {
+    return failed.provider === undefined
+      ? HOSTED_REFUSAL.AGENT_CREDENTIAL_MISSING
+      : credentialMissing(failed.provider);
+  }
 
   if (failed.planRefusal === PLAN_REFUSAL.UNREACHABLE) {
     return HOSTED_REFUSAL.AGENT_PLAN_UNREACHABLE;
-  }
-
-  if (failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED) {
-    return planLimitReached(failed.planResetsAt);
   }
 
   if (failed.planRefusal === PLAN_REFUSAL.INELIGIBLE) return HOSTED_REFUSAL.AGENT_PLAN_INELIGIBLE;
 
   if (failed.planRefusal !== undefined) return HOSTED_REFUSAL.AGENT_PLAN_SIGNED_OUT;
 
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.ENDED) return HOSTED_REFUSAL.AGENT_RETIRED;
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.NOT_HERE)
-    return HOSTED_REFUSAL.NATIVE_AGENT_NOT_HERE;
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_REMOVED)
-    return HOSTED_REFUSAL.DEVICE_REMOVED;
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY) {
-    return localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY);
+  switch (failed.runtimeRefusal) {
+    case RUNTIME_REFUSAL.ENDED:
+      return HOSTED_REFUSAL.AGENT_RETIRED;
+    case RUNTIME_REFUSAL.NOT_HERE:
+      return HOSTED_REFUSAL.NATIVE_AGENT_NOT_HERE;
+    case RUNTIME_REFUSAL.DEVICE_REMOVED:
+      return HOSTED_REFUSAL.DEVICE_REMOVED;
+    case RUNTIME_REFUSAL.DEVICE_AWAY:
+      return localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY);
+    case RUNTIME_REFUSAL.MODES_UNSUPPORTED:
+      return localAgentRefused(LOCAL_AGENT_REFUSAL.PERMISSION_MODES);
+    case RUNTIME_REFUSAL.MODE_REFUSED:
+      return HOSTED_REFUSAL.PERMISSION_MODE_REFUSED;
+    case undefined:
+      return HOSTED_REFUSAL.UNAVAILABLE;
   }
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.MODES_UNSUPPORTED) {
-    return localAgentRefused(LOCAL_AGENT_REFUSAL.PERMISSION_MODES);
-  }
-
-  if (failed.runtimeRefusal === RUNTIME_REFUSAL.MODE_REFUSED) {
-    return HOSTED_REFUSAL.PERMISSION_MODE_REFUSED;
-  }
-
-  return HOSTED_REFUSAL.UNAVAILABLE;
 }
 
 function refusedWith(failure: TurnFailure, failureDetail: string): LineRefused {
@@ -476,17 +450,16 @@ function refusedWith(failure: TurnFailure, failureDetail: string): LineRefused {
 }
 
 export function refusedLineEnd(failed: {
-  readonly status: number;
   readonly runtimeRefusal?: RuntimeRefusal | undefined;
   readonly planRefusal?: PlanRefusal | undefined;
   readonly keyRefusal?: KeyRefusal | undefined;
 }): LineRefused | undefined {
-  if (failed.keyRefusal !== undefined) {
-    return refusedWith(TURN_FAILURE.MODEL, HANDOVER_REFUSAL.KEY[failed.keyRefusal]);
-  }
-
   if (failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED) {
     return refusedWith(TURN_FAILURE.PLAN_LIMIT, HANDOVER_REFUSAL.PLAN[failed.planRefusal]);
+  }
+
+  if (failed.keyRefusal !== undefined) {
+    return refusedWith(TURN_FAILURE.MODEL, HANDOVER_REFUSAL.KEY[failed.keyRefusal]);
   }
 
   if (failed.planRefusal !== undefined) {

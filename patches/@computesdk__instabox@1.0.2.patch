@@ -1,5 +1,5 @@
 diff --git a/dist/index.d.mts b/dist/index.d.mts
-index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a34852b5c01b 100644
+index 0576dd344b12898c5c859a66c0429e46a3966289..4fee07f34a47b22120473ba02935c7a806d16cce 100644
 --- a/dist/index.d.mts
 +++ b/dist/index.d.mts
 @@ -7,13 +7,17 @@ interface InstaboxConfig {
@@ -8,7 +8,7 @@ index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a348
      apiUrl?: string;
 +    /** `false`: every machine this provider creates is created without the account's Vault items (see `SandboxOpts.vault`). */
 +    vault?: boolean;
-+    /** Idle time after which the server pauses every machine this provider creates (see `SandboxOpts.autoSuspendMs`); `keepAwake` wins. */
++    /** Idle time after which the server pauses every machine this provider creates or resumes (see `SandboxOpts.autoSuspendMs`), `0` never; a create's `keepAwake` wins. */
 +    autoSuspendMs?: number;
  }
  type InstaboxSandbox = Sandbox;
@@ -22,7 +22,7 @@ index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a348
  declare function infoStatus(state: string): InstanceInfo['status'];
  declare const instabox: (config: InstaboxConfig & computesdk.ProcessRuntimeOptions) => computesdk.Provider<Sandbox, any, any, computesdk.Volume> & {
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a34852b5c01b 100644
+index 0576dd344b12898c5c859a66c0429e46a3966289..4fee07f34a47b22120473ba02935c7a806d16cce 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -7,13 +7,17 @@ interface InstaboxConfig {
@@ -31,7 +31,7 @@ index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a348
      apiUrl?: string;
 +    /** `false`: every machine this provider creates is created without the account's Vault items (see `SandboxOpts.vault`). */
 +    vault?: boolean;
-+    /** Idle time after which the server pauses every machine this provider creates (see `SandboxOpts.autoSuspendMs`); `keepAwake` wins. */
++    /** Idle time after which the server pauses every machine this provider creates or resumes (see `SandboxOpts.autoSuspendMs`), `0` never; a create's `keepAwake` wins. */
 +    autoSuspendMs?: number;
  }
  type InstaboxSandbox = Sandbox;
@@ -45,7 +45,7 @@ index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a348
  declare function infoStatus(state: string): InstanceInfo['status'];
  declare const instabox: (config: InstaboxConfig & computesdk.ProcessRuntimeOptions) => computesdk.Provider<Sandbox, any, any, computesdk.Volume> & {
 diff --git a/dist/index.js b/dist/index.js
-index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..05f47e9fbb3ab09791e61f39ea76c1a779a72256 100644
+index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..cbc76f1c1e4cafb4af0f0c5569074761eb6647f8 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -57,9 +57,16 @@ function createOptions(options = {}) {
@@ -65,7 +65,20 @@ index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..05f47e9fbb3ab09791e61f39ea76c1a7
  function infoStatus(state) {
    if (state === "running") return "running";
    if (state === "error") return "error";
-@@ -125,7 +132,7 @@ var instabox = (0, import_provider.defineProvider)({
+@@ -112,8 +119,11 @@ async function streamCommand(sandbox, command, options) {
+     throw error;
+   }
+ }
++var idleMsOf = /* @__PURE__ */ new WeakMap();
+ async function connect(config, instanceId) {
+-  return import_instabox_sdk.Sandbox.connect(instanceId, { ...connection(config), resume: false });
++  const sandbox = await import_instabox_sdk.Sandbox.connect(instanceId, { ...connection(config), resume: false });
++  if (typeof config.autoSuspendMs === "number") idleMsOf.set(sandbox, config.autoSuspendMs);
++  return sandbox;
+ }
+ var instabox = (0, import_provider.defineProvider)({
+   name: "instabox",
+@@ -125,7 +135,7 @@ var instabox = (0, import_provider.defineProvider)({
      if (!shape) {
        return { status: "unsupported", reason: `InstaBox has no ${profile.sizeClass} size; it offers 2/4, 4/8, 8/16, 16/32 and 32/64 (vCPU / GiB), by plan.` };
      }
@@ -74,7 +87,7 @@ index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..05f47e9fbb3ab09791e61f39ea76c1a7
    },
    methods: {
      instances: {
-@@ -133,7 +140,7 @@ var instabox = (0, import_provider.defineProvider)({
+@@ -133,7 +143,7 @@ var instabox = (0, import_provider.defineProvider)({
        create: async (config, options) => {
          const conn = connection(config);
          const from = options?.snapshotId ?? options?.templateId;
@@ -83,8 +96,29 @@ index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..05f47e9fbb3ab09791e61f39ea76c1a7
          const sandbox = from ? await import_instabox_sdk.Sandbox.create(from, opts) : await import_instabox_sdk.Sandbox.create(opts);
          return { instance: sandbox, instanceId: sandbox.sandboxId };
        },
+@@ -215,14 +225,18 @@ var instabox = (0, import_provider.defineProvider)({
+       },
+       resume: async (sandbox) => {
+         await sandbox.resume();
++        const idleMs = idleMsOf.get(sandbox);
++        if (idleMs !== void 0 && (sandbox.machine.autoSuspendAfterSeconds ?? 0) * 1e3 !== idleMs) {
++          await sandbox.setAutoSuspend(idleMs).catch((error) => console.warn("instabox: a resumed machine kept its old idle pause", error?.code));
++        }
+       },
+       pauseCapabilities: { memory: true },
+       getInstance: (sandbox) => sandbox,
+       // Relative paths start at HOME (/data/home).
+       filesystem: {
+         readFile: async (sandbox, path) => sandbox.files.read(path),
+-        writeFile: async (sandbox, path, content) => {
+-          await sandbox.files.write(path, content);
++        writeFile: async (sandbox, path, content, _runCommand, options) => {
++          await sandbox.files.write(path, content, { mode: options?.mode });
+         },
+         mkdir: async (sandbox, path) => {
+           const result = await sandbox.commands.exec(`mkdir -p -- "${(0, import_provider.escapeShellArg)(path)}"`);
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 9a517bfa221ec97c97f774050a46d892c7acf40e..84a57bab9bd0c7610efc881e5837a993a252f3b0 100644
+index 9a517bfa221ec97c97f774050a46d892c7acf40e..98fdf3c888ba7f3705cd399a63b0fc0d0ebb6085 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -29,9 +29,16 @@ function createOptions(options = {}) {
@@ -104,7 +138,20 @@ index 9a517bfa221ec97c97f774050a46d892c7acf40e..84a57bab9bd0c7610efc881e5837a993
  function infoStatus(state) {
    if (state === "running") return "running";
    if (state === "error") return "error";
-@@ -97,7 +104,7 @@ var instabox = defineProvider({
+@@ -84,8 +91,11 @@ async function streamCommand(sandbox, command, options) {
+     throw error;
+   }
+ }
++var idleMsOf = /* @__PURE__ */ new WeakMap();
+ async function connect(config, instanceId) {
+-  return Sandbox.connect(instanceId, { ...connection(config), resume: false });
++  const sandbox = await Sandbox.connect(instanceId, { ...connection(config), resume: false });
++  if (typeof config.autoSuspendMs === "number") idleMsOf.set(sandbox, config.autoSuspendMs);
++  return sandbox;
+ }
+ var instabox = defineProvider({
+   name: "instabox",
+@@ -97,7 +107,7 @@ var instabox = defineProvider({
      if (!shape) {
        return { status: "unsupported", reason: `InstaBox has no ${profile.sizeClass} size; it offers 2/4, 4/8, 8/16, 16/32 and 32/64 (vCPU / GiB), by plan.` };
      }
@@ -113,7 +160,7 @@ index 9a517bfa221ec97c97f774050a46d892c7acf40e..84a57bab9bd0c7610efc881e5837a993
    },
    methods: {
      instances: {
-@@ -105,7 +112,7 @@ var instabox = defineProvider({
+@@ -105,7 +115,7 @@ var instabox = defineProvider({
        create: async (config, options) => {
          const conn = connection(config);
          const from = options?.snapshotId ?? options?.templateId;
@@ -122,3 +169,24 @@ index 9a517bfa221ec97c97f774050a46d892c7acf40e..84a57bab9bd0c7610efc881e5837a993
          const sandbox = from ? await Sandbox.create(from, opts) : await Sandbox.create(opts);
          return { instance: sandbox, instanceId: sandbox.sandboxId };
        },
+@@ -187,14 +197,18 @@ var instabox = defineProvider({
+       },
+       resume: async (sandbox) => {
+         await sandbox.resume();
++        const idleMs = idleMsOf.get(sandbox);
++        if (idleMs !== void 0 && (sandbox.machine.autoSuspendAfterSeconds ?? 0) * 1e3 !== idleMs) {
++          await sandbox.setAutoSuspend(idleMs).catch((error) => console.warn("instabox: a resumed machine kept its old idle pause", error?.code));
++        }
+       },
+       pauseCapabilities: { memory: true },
+       getInstance: (sandbox) => sandbox,
+       // Relative paths start at HOME (/data/home).
+       filesystem: {
+         readFile: async (sandbox, path) => sandbox.files.read(path),
+-        writeFile: async (sandbox, path, content) => {
+-          await sandbox.files.write(path, content);
++        writeFile: async (sandbox, path, content, _runCommand, options) => {
++          await sandbox.files.write(path, content, { mode: options?.mode });
+         },
+         mkdir: async (sandbox, path) => {
+           const result = await sandbox.commands.exec(`mkdir -p -- "${escapeShellArg(path)}"`);

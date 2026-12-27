@@ -1,6 +1,6 @@
 import { useCallback, useId, useRef } from "react";
 import { ReplayWords } from "../../session-replay-marks.js";
-import { BackButton, NO_BACK_KEY } from "../back-button/back-button.js";
+import { BackButton } from "../back-button/back-button.js";
 import { DIALOG_SIZE, Dialog } from "../dialog/dialog.js";
 import { OneLine } from "../one-line/one-line.js";
 
@@ -149,7 +149,7 @@ export function MenuSheetFrame({
                 <BackButton
                   label={back.label}
                   place={back.label}
-                  command={NO_BACK_KEY}
+                  keys={undefined}
                   onBack={back.onBack}
                 />
               </span>
@@ -162,13 +162,13 @@ export function MenuSheetFrame({
             <span className="ui-menu-sheet-words">
               <span id={nameId} className="ui-menu-sheet-name">
                 <OneLine words={name}>
-                  <ReplayWords unmasked={replayUnmasked}>{name}</ReplayWords>
+                  <ReplayWords masked={!replayUnmasked}>{name}</ReplayWords>
                 </OneLine>
               </span>
               {detail === undefined ? null : (
                 <span className="ui-menu-sheet-detail">
                   <OneLine words={detail}>
-                    <ReplayWords unmasked={replayUnmasked}>{detail}</ReplayWords>
+                    <ReplayWords masked={!replayUnmasked}>{detail}</ReplayWords>
                   </OneLine>
                 </span>
               )}

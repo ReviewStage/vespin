@@ -12,7 +12,7 @@ To start one, ask your Chief of Staff or another [Manager](/managers). It create
 Click the task's name at the top to open its **Overview**: its description, status, priority, assignee, sub-tasks, agents, and pages.
 
 <Frame>
-  <img src="/images/tasks-overview.png" alt="A task's Overview: Teammate invitations with its status, priority, and assignee, five sub-tasks two of them done, two agents, the start of the description, and its sections listed beside it" />
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/tasks-overview.750c7d19f16f.png" alt="A task's Overview: Teammate invitations with its status, priority, and assignee, five sub-tasks two of them done, and two agents" />
 </Frame>
 
 ## Description
@@ -25,11 +25,13 @@ Select text and press <kbd>⇧⌘M</kbd> to **Comment** on it. A comment goes to
 
 ## Sub-tasks and relations
 
-A sub-task is a full task that works in its parent's repository. A task can be blocked by another, but agents on a blocked task can still start.
+A sub-task is a full task with a parent, and the two can change different repositories. A task can be blocked by another, but agents on a blocked task can still start.
 
 ## Agents
 
-Every agent on a task works in the task's repository. Press <kbd>⌘T</kbd> (<kbd>⌥⌘T</kbd> in a browser) outside the side panel to start another. Each cloud agent gets its own sandbox, set up in [Cloud environment](/cloud-environment), and asks before acting according to its [permissions](/permissions).
+A task has no repository of its own. Its agents work across every repository the workspace connects, and open one pull request in each repository they change. Press <kbd>⌘T</kbd> (<kbd>⌥⌘T</kbd> in a browser) outside the side panel to start another. Each cloud agent gets its own sandbox, set up in [Cloud environment](/cloud-environment), and asks before acting according to its [permissions](/permissions).
+
+A cloud agent's sandbox holds each repository at `/workspace/<owner>/<name>`, in lowercase. If the workspace connects one repository, the agent starts in that folder. If it connects more, the agent starts in `/workspace` and reads a repository's `AGENTS.md` or `CLAUDE.md` before working in it.
 
 ## Pages
 
@@ -40,7 +42,7 @@ An agent can show you an interactive page, such as a chart, a table, or a mockup
 Each cloud agent has a Chromium browser in its sandbox, to check pages it built or reach sites you sign in to. Open its tabs from **+** in the task's side panel. Tabs the agent opens stay out of your panel until you open them.
 
 <Frame>
-  <img src="/images/tasks-browser.png" alt="An agent's Browser tab beside its conversation: Relay's accept page live, the bar beneath it saying You're in control with Hand back, and the agent asking you to sign in for it" />
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/tasks-browser.e1ea45ba1f5a.png" alt="An agent's Browser tab beside its conversation: the app's sign-in page live, the bar beneath it saying You're in control with Hand back, and the agent asking you to sign in for it" />
 </Frame>
 
 Click **Take control** to drive a tab yourself. The agent waits until you click **Hand back**, or until 60 seconds after your last input.

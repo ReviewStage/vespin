@@ -1,3 +1,4 @@
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   type AppStateBridgeReads,
@@ -31,6 +32,14 @@ export const appStateQuery = queryOptions({
   retry: false,
 });
 
+function accountKeyOf({ account }: AppStateSnapshot): string | undefined {
+  return account.status === ACCOUNT_STATUS.SIGNED_IN ? (account.id ?? account.email) : undefined;
+}
+
+function forgetAccountReads(client: QueryClient): void {
+  void client.resetQueries({ predicate: ({ queryKey }) => queryKey[0] !== APP_STATE_KEY });
+}
+
 export interface FollowedAppStateInto extends FollowedAppState {
   readonly taskList: TaskListCollections;
   readonly indexTaskList: () => boolean;
@@ -45,8 +54,13 @@ export function followAppStateInto(
   const followed = followAppStateOver(
     bridge,
     (state) => {
+      const accountMoved =
+        heldAppState !== undefined && accountKeyOf(heldAppState) !== accountKeyOf(state);
+
       heldAppState = state;
       client.setQueryData(appStateQuery.queryKey, state);
+
+      if (accountMoved) forgetAccountReads(client);
       noteDelivered();
 
       return undefined;

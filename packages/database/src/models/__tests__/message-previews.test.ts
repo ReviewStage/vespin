@@ -6,11 +6,19 @@ import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { messages } from "../../schemas/storage.js";
-import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
+import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
+import {
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openManagerAgent,
+  openWorkspace,
+} from "../../testing/index.js";
 import { writeManagerChatMessage } from "../manager-chat-messages.js";
-import { type LinkedMessage, readLinkedMessage } from "../message-previews.js";
+import { type LinkedMessage, readLinkedAgentLine, readLinkedMessage } from "../message-previews.js";
 
 const SENT = new Date("2026-12-10T12:00:00Z");
 
@@ -21,7 +29,7 @@ it.layer(getTestDB())("a linked message", (it) => {
       const stranger = yield* openAccount;
       yield* openWorkspace(stranger);
       const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
-      yield* writeManagerChatMessage(owner, {
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: manager.id,
         id: "a1b2c3d4",
         clientKey: randomUUID(),
@@ -63,7 +71,7 @@ it.layer(getTestDB())("a linked message", (it) => {
     Effect.gen(function* () {
       const owner = yield* openAccount;
       const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
-      yield* writeManagerChatMessage(owner, {
+      yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: manager.id,
         id: "e5f6a7b8",
         clientKey: randomUUID(),
@@ -140,7 +148,7 @@ it.layer(getTestDB())("a linked message", (it) => {
             .returning({ id: messages.id }),
         );
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
           id: "c9d0e1f2",
           clientKey: randomUUID(),
@@ -170,6 +178,65 @@ it.layer(getTestDB())("a linked message", (it) => {
         }).toEqual({
           owner: Option.some({ userId: null, authorName: "Hunter", authorPicture: picture }),
           stranger: Option.none(),
+        });
+      }),
+  );
+
+  it.effect(
+    "reads an agent's message to a member who reaches its receiver, and to no one else",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const stranger = yield* openAccount;
+        yield* openWorkspace(stranger);
+        const workspaceId = yield* openWorkspace(owner);
+        const receiver = yield* openManagerAgent(owner, workspaceId);
+        const sender = yield* openAgentOnOwnTask(owner, workspaceId);
+
+        const lineOn = (
+          seq: number,
+          channel: typeof MESSAGE_CHANNEL.AGENT_MESSAGE | typeof MESSAGE_CHANNEL.TYPED,
+        ) =>
+          Effect.gen(function* () {
+            const clientId = randomUUID();
+
+            yield* Database.use((db) =>
+              db.insert(messages).values({
+                userId: owner,
+                conversationId: receiver.conversationId,
+                seq,
+                clientId,
+                role: MESSAGE_ROLE.USER,
+                parts: [{ type: "text", text: "Opened the pull request." }],
+                metadata: { channel },
+                placedAt: SENT,
+                sender: MESSAGE_SENDER.AGENT,
+                senderName: "Worker",
+                senderAgentId: sender,
+              }),
+            );
+
+            return { agentId: receiver.id, messageId: clientId };
+          });
+
+        const told = yield* lineOn(1, MESSAGE_CHANNEL.AGENT_MESSAGE);
+        const typed = yield* lineOn(2, MESSAGE_CHANNEL.TYPED);
+
+        expect({
+          owner: yield* readLinkedAgentLine(owner, told),
+          stranger: yield* readLinkedAgentLine(stranger, told),
+          elsewhere: yield* readLinkedAgentLine(owner, { ...told, agentId: sender }),
+          typed: yield* readLinkedAgentLine(owner, typed),
+        }).toEqual({
+          owner: Option.some({
+            senderAgentId: sender,
+            senderName: "Worker",
+            text: "Opened the pull request.",
+            placedAt: SENT,
+          }),
+          stranger: Option.none(),
+          elsewhere: Option.none(),
+          typed: Option.none(),
         });
       }),
   );

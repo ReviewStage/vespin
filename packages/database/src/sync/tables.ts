@@ -8,6 +8,7 @@ import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
+import { agentMilestone } from "../schemas/agent-milestone.js";
 import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
@@ -17,10 +18,10 @@ import { attachment, descriptionComment, descriptionCommentThread } from "../sch
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
-import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
+import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
@@ -38,9 +39,12 @@ import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
+import { managerEveryone } from "../schemas/manager-everyone.js";
+import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
+import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
-import { accountPreference } from "../schemas/preferences.js";
+import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
@@ -104,7 +108,13 @@ export const taskSync = defineSyncTable(task, {
       kind: TOPIC.REACH,
       column: task.id,
       on: TOPIC_ON.DELETE,
-      changes: [task.githubAccess, task.repository, task.userId, task.organizationId],
+      changes: [
+        task.githubAccess,
+        task.repository,
+        task.userId,
+        task.organizationId,
+        task.managerAgentId,
+      ],
     },
   ],
   ignore: TASK_UNWATCHED_COLUMNS,
@@ -149,6 +159,42 @@ export const agentFollowerSync = defineSyncTable(agentFollower, {
   log: LOG.EVERY,
 });
 
+export const managerMemberSync = defineSyncTable(managerMember, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: managerMember.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: managerMember.userId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerMember.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_AUTOMATIONS, column: agentTable.organizationId }],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
+export const managerEveryoneSync = defineSyncTable(managerEveryone, {
+  topics: [
+    { kind: TOPIC.AGENT, column: managerEveryone.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerEveryone.agentId,
+      topics: [
+        { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
+        { kind: TOPIC.WORKSPACE_AUTOMATIONS, column: agentTable.organizationId },
+      ],
+    },
+    {
+      through: task,
+      key: task.managerAgentId,
+      by: managerEveryone.agentId,
+      topics: [{ kind: TOPIC.TASK, column: task.id }],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
 export const agentSync = defineSyncTable(agentTable, {
   topics: [
     { kind: TOPIC.AGENT, column: agentTable.id },
@@ -181,6 +227,25 @@ export const agentSync = defineSyncTable(agentTable, {
     agentTable.instructions,
     agentTable.managerTemplate,
     agentTable.sandboxProvider,
+    agentTable.allowedServers,
+    agentTable.runnerLaunchedAt,
+    agentTable.cwd,
+  ],
+  log: LOG.EVERY,
+});
+
+export const agentMilestoneSync = defineSyncTable(agentMilestone, {
+  topics: [
+    { kind: TOPIC.AGENT, column: agentMilestone.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: agentMilestone.agentId,
+      topics: [
+        { kind: TOPIC.TASK, column: agentTable.taskId },
+        { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
+      ],
+    },
   ],
   log: LOG.EVERY,
 });
@@ -208,6 +273,22 @@ export const agentApprovalSync = defineSyncTable(agentApproval, {
       through: agentTable,
       key: agentTable.id,
       by: agentApproval.agentId,
+      topics: [
+        { kind: TOPIC.TASK, column: agentTable.taskId },
+        { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
+      ],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
+export const originLinkSync = defineSyncTable(originLink, {
+  topics: [
+    { kind: TOPIC.AGENT, column: originLink.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: originLink.agentId,
       topics: [
         { kind: TOPIC.TASK, column: agentTable.taskId },
         { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
@@ -252,11 +333,19 @@ export const agentBootSync = defineSyncTable(agentBootTable, {
 
 export const voiceCallSync = defineSyncTable(voiceCallTable, {
   topics: [{ kind: TOPIC.AGENT, column: voiceCallTable.agentId }],
-  ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
+  ignore: [
+    voiceCallTable.leaseEpoch,
+    voiceCallTable.leaseUntil,
+    voiceCallTable.toldSeq,
+    voiceCallTable.pausedAt,
+  ],
 });
 
 export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
-  topics: [{ kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId }],
+  topics: [
+    { kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId },
+    { kind: TOPIC.AGENT, column: agentMessageReaction.reactorAgentId },
+  ],
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
@@ -403,8 +492,13 @@ export const workspaceExperimentSync = defineSyncTable(workspaceExperiment, {
   log: LOG.EVERY,
 });
 
+export const githubApprovalRequestSync = defineSyncTable(githubApprovalRequest, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: githubApprovalRequest.organizationId }],
+});
+
 export const githubInstallationSync = defineSyncTable(githubInstallation, {
   topics: [{ kind: TOPIC.WORKSPACE, column: githubInstallation.organizationId }],
+  ignore: [githubInstallation.appChecksCarriedAt],
 });
 
 export const githubPersonalTokenSync = defineSyncTable(githubPersonalToken, {
@@ -486,7 +580,7 @@ export const laterItemSync = defineSyncTable(laterItem, {
   logKey: [laterItem.id, laterItem.messageId],
 });
 
-export const inboxRankingSync = defineSyncTable(inboxRanking, {
+const inboxRankingSync = defineSyncTable(inboxRanking, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: inboxRanking.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: inboxRanking.userId },
@@ -519,6 +613,11 @@ export const accountPreferenceSync = defineSyncTable(accountPreference, {
   ignore: [accountPreference.updatedAt],
 });
 
+export const workspaceMemberPreferenceSync = defineSyncTable(workspaceMemberPreference, {
+  topics: [{ kind: TOPIC.ACCOUNT, column: workspaceMemberPreference.userId }],
+  ignore: [workspaceMemberPreference.updatedAt],
+});
+
 export const accountSoundSync = defineSyncTable(accountSound, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountSound.userId }],
   ignore: [accountSound.bytes, accountSound.byteCount],
@@ -531,11 +630,6 @@ export const accountSoundChoiceSync = defineSyncTable(accountSoundChoice, {
 export const accountViewChoiceSync = defineSyncTable(accountViewChoice, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountViewChoice.userId }],
   ignore: [accountViewChoice.updatedAt],
-  log: LOG.EVERY,
-});
-
-export const composerDraftSync = defineSyncTable(composerDraft, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: composerDraft.userId }],
   log: LOG.EVERY,
 });
 
@@ -661,6 +755,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
             inboxMessage.answers,
             inboxMessage.editedAt,
             inboxMessage.threadSummary,
+            inboxMessage.slackUnsent,
           ],
         },
       ],
@@ -678,6 +773,8 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
     inboxMessage.editedAt,
     inboxMessage.growing,
     inboxMessage.threadSummary,
+    inboxMessage.suggestion,
+    inboxMessage.slackUnsent,
   ],
 });
 
@@ -848,6 +945,31 @@ export const conversationsSync = defineSyncTable(conversations, {
   topics: [
     { kind: TOPIC.CONVERSATION, column: conversations.id },
     { kind: TOPIC.CONVERSATION, column: conversations.parentConversationId },
+    {
+      through: agentTable,
+      key: agentTable.conversationId,
+      by: conversations.id,
+      topics: [
+        {
+          kind: TOPIC.AGENT,
+          column: agentTable.id,
+          on: TOPIC_ON.CHANGE,
+          changes: [conversations.nativeHanded],
+        },
+        {
+          kind: TOPIC.TASK,
+          column: agentTable.taskId,
+          on: TOPIC_ON.CHANGE,
+          changes: [conversations.nativeHanded],
+        },
+        {
+          kind: TOPIC.WORKSPACE,
+          column: agentTable.organizationId,
+          on: TOPIC_ON.CHANGE,
+          changes: [conversations.nativeHanded],
+        },
+      ],
+    },
   ],
   ignore: [
     conversations.nextMessageSeq,
@@ -861,7 +983,7 @@ export const conversationsSync = defineSyncTable(conversations, {
     conversations.journalRevision,
   ],
   log: LOG.ROWS,
-  logUpdatesOf: [conversations.runtimeSessionId],
+  logUpdatesOf: [conversations.runtimeSessionId, conversations.nativeHanded],
 });
 
 export const turnsSync = defineSyncTable(turns, {
@@ -920,8 +1042,10 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   taskBlockSync,
   taskFollowerSync,
   agentSync,
+  agentMilestoneSync,
   agentPullRequestSync,
   agentApprovalSync,
+  originLinkSync,
   memberSync,
   userSync,
   deviceSync,
@@ -936,6 +1060,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   workspaceInstallScriptSync,
   workspaceRepositorySetupSync,
   workspaceRepositoryRunActionSync,
+  githubApprovalRequestSync,
   githubInstallationSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
@@ -955,10 +1080,10 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,
+  workspaceMemberPreferenceSync,
   accountSoundSync,
   accountSoundChoiceSync,
   accountViewChoiceSync,
-  composerDraftSync,
   integrationConnectionSync,
   runnerLineSync,
   agentQueueSync,
@@ -969,6 +1094,8 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,
+  managerMemberSync,
+  managerEveryoneSync,
   deviceAgentLineSync,
   deviceAgentRequestSync,
   sandboxRequestSync,

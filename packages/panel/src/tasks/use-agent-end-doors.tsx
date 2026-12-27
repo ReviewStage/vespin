@@ -1,6 +1,4 @@
 import {
-  CONTINUE_AGAIN_LABEL,
-  CONTINUE_LABEL,
   continuedByIds,
   continuedByTitles,
   endLineReason,
@@ -16,21 +14,16 @@ import { type ReactNode, useMemo } from "react";
 import { useToast } from "../toast.js";
 import { TryAgainPress } from "./agent-end-row.js";
 import { tabTurnOf } from "./agent-model.js";
-import {
-  ContinueAgent,
-  ContinuedComposerNote,
-  ContinuedTrail,
-  RefusalContinue,
-} from "./continue-agent.js";
+import { ContinueAgent, ContinuedComposerNote, RefusalContinue } from "./continue-agent.js";
 import type { HeldComposer } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 
 export interface AgentEndDoors {
   readonly unarchive: (() => Promise<boolean>) | undefined;
   readonly endPress: ReactNode;
-  readonly endTrail: ReactNode;
   readonly continuedNote: ReactNode;
   readonly closedRemedy: ReactNode;
+  readonly continued: boolean;
   readonly continuable: boolean;
 }
 
@@ -109,12 +102,7 @@ export function useAgentEndDoors({
 
   const endPress =
     press === END_LINE_PRESS.CONTINUE ? (
-      <ContinueAgent
-        agentId={agent.id}
-        control={control}
-        carry={continued.length > 0 ? carry : undefined}
-        label={continued.length > 0 ? CONTINUE_AGAIN_LABEL : CONTINUE_LABEL}
-      />
+      <ContinueAgent agentId={agent.id} control={control} />
     ) : press === END_LINE_PRESS.OTHER_MODEL ? (
       <RefusalContinue agent={agent} control={control} carry={carry} />
     ) : press === END_LINE_PRESS.TRY_AGAIN ? (
@@ -124,10 +112,6 @@ export function useAgentEndDoors({
   return {
     unarchive,
     endPress,
-    endTrail:
-      continued.length === 0 || unarchive === undefined ? undefined : (
-        <ContinuedTrail {...continuedDoors} />
-      ),
     continuedNote:
       continued.length === 0 ? undefined : (
         <ContinuedComposerNote
@@ -139,6 +123,7 @@ export function useAgentEndDoors({
         />
       ),
     closedRemedy,
+    continued: continued.length > 0,
     continuable: continued.length > 0 || control.continueAgent !== undefined,
   };
 }

@@ -7,12 +7,14 @@ import {
   TEXT_VARIANT,
   TextLink,
 } from "@repo/ui";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { MouseEvent } from "react";
 import { useAdminDoorsIfAny } from "../admin-doors.js";
 
 export interface ExternalPlace {
   provider: MarkProvider;
   label: string;
+  labelReplayMasked?: boolean | undefined;
   href: string;
 }
 
@@ -42,7 +44,7 @@ export function ExternalLink({ place }: { place: ExternalPlace }): React.JSX.Ele
       newTab
       onClick={pressOf(place.href)}
     >
-      {place.label}
+      <ReplayWords masked={place.labelReplayMasked}>{place.label}</ReplayWords>
     </TextLink>
   );
 }

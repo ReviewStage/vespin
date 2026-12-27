@@ -1,12 +1,10 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { totalmem } from "node:os";
 
 import { ROOT_TASKS, TEST_TASK, turboInvocation, WORKSPACE_TASKS } from "./lib/turbo.mjs";
 
 const CHECKS = [...ROOT_TASKS, ...WORKSPACE_TASKS, "test"];
 const WITHOUT_FLAG = "--without";
-const AFFECTED_FLAG = "--affected";
-const AFFECTED_BASE = "origin/main";
 const GIBIBYTE = 1024 ** 3;
 
 const WORKSPACE_TASK_PEAK = 4 * GIBIBYTE;
@@ -21,12 +19,9 @@ const workspaceConcurrency = Math.max(
 
 function parseArguments(argv) {
   const without = [];
-  let affected = false;
 
   for (let index = 0; index < argv.length; index += 1) {
-    if (argv[index] === AFFECTED_FLAG) {
-      affected = true;
-    } else if (argv[index] === WITHOUT_FLAG && index + 1 < argv.length) {
+    if (argv[index] === WITHOUT_FLAG && index + 1 < argv.length) {
       index += 1;
       without.push(argv[index]);
     } else {
@@ -40,33 +35,7 @@ function parseArguments(argv) {
     return { error: `error: ${WITHOUT_FLAG} names no such check: ${unknown.join(", ")}` };
   }
 
-  return { without, affected };
-}
-
-function affectedBase(env) {
-  if (env.TURBO_SCM_BASE) return env.TURBO_SCM_BASE;
-  const known = spawnSync("git", ["rev-parse", "--verify", "--quiet", AFFECTED_BASE]);
-
-  return known.status === 0 ? AFFECTED_BASE : undefined;
-}
-
-function listWorkspaces(args, env) {
-  const turbo = turboInvocation(["ls", ...args, "--output=json"], env);
-  const listed = spawnSync(turbo.command, turbo.args, { env: turbo.env, encoding: "utf8" });
-
-  if (listed.status !== 0) {
-    throw new Error(`turbo ls failed:\n${listed.stderr}`);
-  }
-
-  return JSON.parse(listed.stdout).packages.items;
-}
-
-function affectedFilters() {
-  const base = affectedBase(process.env);
-  const env = base ? { ...process.env, TURBO_SCM_BASE: base } : process.env;
-  const affected = listWorkspaces([AFFECTED_FLAG], env);
-
-  return affected.map((workspace) => `--filter=...${workspace.name}`).sort();
+  return { without };
 }
 
 function runTurbo(label, args, { held }) {
@@ -102,13 +71,6 @@ if (parsed.error) {
   process.exit(2);
 }
 
-const scope = parsed.affected ? affectedFilters() : [];
-const anyWorkspace = !parsed.affected || scope.length > 0;
-
-if (!anyWorkspace) {
-  process.stdout.write(`No workspace changed since ${affectedBase(process.env) ?? "main"}.\n`);
-}
-
 const rootTasks = ROOT_TASKS.filter((task) => !parsed.without.includes(task));
 const workspaceTasks = WORKSPACE_TASKS.filter((task) => !parsed.without.includes(task));
 const runs = [];
@@ -117,15 +79,15 @@ if (rootTasks.length > 0) {
   runs.push({ label: rootTasks.join(", "), args: rootTasks });
 }
 
-if (anyWorkspace && workspaceTasks.length > 0) {
+if (workspaceTasks.length > 0) {
   runs.push({
     label: workspaceTasks.join(", "),
-    args: [...workspaceTasks, `--concurrency=${workspaceConcurrency}`, ...scope],
+    args: [...workspaceTasks, `--concurrency=${workspaceConcurrency}`],
   });
 }
 
-if (anyWorkspace && !parsed.without.includes("test")) {
-  runs.push({ label: "test", args: [TEST_TASK, "--concurrency=1", ...scope] });
+if (!parsed.without.includes("test")) {
+  runs.push({ label: "test", args: [TEST_TASK, "--concurrency=1"] });
 }
 
 const results = await Promise.all(runs.map((run) => runTurbo(run.label, run.args, { held: true })));

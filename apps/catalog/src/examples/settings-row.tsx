@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, APP_SHORTCUTS, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   AccountWords,
   AVATAR_SIZE,
@@ -24,23 +24,21 @@ import {
   SETTINGS_ROW_INDENT,
   SETTINGS_ROW_STATE,
   SettingsAttentionMark,
+  SettingsConnectedMark,
   SettingsFacts,
   SettingsFoldRow,
   SettingsInfoMark,
   SettingsLinkRow,
   SettingsRow,
   SettingsRowActSlot,
-  type SettingsRowControl,
   SettingsRowControlHold,
   SettingsRowMark,
   SettingsRowStateLine,
   SettingsRowsFold,
   SettingsRowValue,
-  SettingsSavedMark,
   SettingsSection,
   Shortcut,
   Stack,
-  Switch,
   TEXT_ELEMENT,
   TEXT_FIELD_SIZE,
   TEXT_FIELD_TYPE,
@@ -55,23 +53,10 @@ import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { HeldSwitch } from "./held-switch";
 
 const NOTE =
   "Migrations are generated with pnpm db:generate and checked in beside the change that needs them, never written by hand, so every branch's database can be rebuilt from its own history, and a reviewer reads the schema change beside the code.";
-
-function HeldSwitch({ label, control }: { label: string; control: SettingsRowControl }) {
-  const [on, setOn] = useState(true);
-
-  return (
-    <Switch
-      checked={on}
-      label={label}
-      describedBy={control["aria-describedby"]}
-      aria-invalid={control["aria-invalid"]}
-      onChange={setOn}
-    />
-  );
-}
 
 function Rows(): React.JSX.Element {
   return (
@@ -249,6 +234,16 @@ function StateRows(): React.JSX.Element {
       >
         {() => <Button variant={BUTTON_VARIANT.OUTLINE}>Reconnect</Button>}
       </SettingsRow>
+      <SettingsRow
+        label="Linear"
+        leading={
+          <SettingsRowMark>
+            <Mark provider={MARK_PROVIDER.LINEAR} />
+          </SettingsRowMark>
+        }
+        adornment={<SettingsConnectedMark note="Connected" />}
+        description="alex@example.com"
+      />
       <SettingsRow label="Voice" adornment={<SettingsAttentionMark note="Needs an API key" />}>
         {() => null}
       </SettingsRow>
@@ -284,10 +279,7 @@ function FactsLine(): React.JSX.Element {
           , added Oct 12
         </Text>
       </SettingsFacts>
-      <Button variant={BUTTON_VARIANT.OUTLINE}>
-        Connected
-        <SettingsSavedMark />
-      </Button>
+      <Button variant={BUTTON_VARIANT.OUTLINE}>Connected</Button>
     </Inline>
   );
 }
@@ -395,7 +387,7 @@ function ListRows(): React.JSX.Element {
     <SettingsSection title="General">
       {commands.map((command) => (
         <SettingsRow key={command.label} density={SETTINGS_ROW_DENSITY.LIST} label={command.label}>
-          {() => <Shortcut chord={command.chord} value spoken />}
+          {() => <Shortcut keys={shortcutKeys(command.chord)} value spoken />}
         </SettingsRow>
       ))}
     </SettingsSection>
@@ -426,7 +418,7 @@ function FoldRows(): React.JSX.Element {
                 "ada-lovelace/notes-on-the-analytical-engine-and-the-sketch-of-its-operation",
             },
           ]}
-          pictures={false}
+          pictures={undefined}
         />
       </SettingsFoldRow>
       <SettingsFoldRow
@@ -441,7 +433,7 @@ function FoldRows(): React.JSX.Element {
           repositories={Array.from({ length: 24 }, (_, at) => ({
             repository: `analytical-engine/part-${at + 1}`,
           }))}
-          pictures={false}
+          pictures={undefined}
         />
       </SettingsFoldRow>
       <SettingsFoldRow
@@ -459,7 +451,7 @@ function FoldRows(): React.JSX.Element {
             { repository: "byron/poems", token: true },
             { repository: "byron/letters", token: true },
           ]}
-          pictures={false}
+          pictures={undefined}
         />
       </SettingsFoldRow>
     </SettingsSection>
@@ -508,7 +500,7 @@ function RowsFoldRows(): React.JSX.Element {
                 { repository: "analytical-engine/store" },
                 { repository: "analytical-engine/cards" },
               ]}
-              pictures={false}
+              pictures={undefined}
             />
           </SettingsFoldRow>
         }

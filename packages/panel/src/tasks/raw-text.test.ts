@@ -32,6 +32,26 @@ test("the raw view holds the stored text, then the ask with whom it is addressed
   ]);
 });
 
+test("a chat message's raw text puts back each picture it keeps apart, where it was written", () => {
+  const before = "00000000-0000-4000-8000-000000000011";
+  const after = "00000000-0000-4000-8000-000000000012";
+
+  expect(
+    rawTextBlocks({
+      text: "The picker is ready.\n\nOne choice left.",
+      pictures: [
+        { id: before, mediaType: "image/png", caption: "Before: picker", at: 20 },
+        { id: after, mediaType: "image/png", name: "after.png", at: 20 },
+      ],
+    }),
+  ).toEqual([
+    {
+      title: "Text",
+      text: `The picker is ready.\n\n![Before: picker](<${before}> "Before: picker")\n![after.png](<${after}>)\n\nOne choice left.`,
+    },
+  ]);
+});
+
 test("a message carrying no ask shows its text alone", () => {
   expect(rawTextBlocks({ text: "Done.", ask: {} })).toEqual([{ title: "Text", text: "Done." }]);
 });

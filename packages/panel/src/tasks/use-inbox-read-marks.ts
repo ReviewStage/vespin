@@ -29,7 +29,6 @@ export interface InboxReadMarks {
   readonly onMark: (item: InboxRow, unread: boolean, saying?: MarkSaying) => Promise<Kept>;
   readonly onMarkUnreadFrom: (item: InboxFields, from: UnreadFrom) => Promise<Kept>;
   readonly onOpenRead: (item: InboxFields, unread: boolean) => Promise<Kept>;
-  readonly onMarkAll: (items: readonly InboxRow[], onRefused?: () => void) => void;
   readonly onMarkEach: (items: readonly InboxRow[], onRefused?: () => void) => void;
 }
 
@@ -48,14 +47,9 @@ export function useInboxReadMarks({
     actMutation(ACT_KIND.AGENTS_INBOX_READ_STATE),
   );
 
-  const { mutateAsync: sendReadAll } = useMutationCalls(
-    actMutation(ACT_KIND.AGENTS_INBOX_READ_ALL),
-  );
-
   const refused = useCallback(
     (words: string, cause: unknown, about: FailureAbout) =>
       toast({
-        replayUnmasked: true,
         words,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.INBOX_MARK, cause, about },
@@ -109,26 +103,6 @@ export function useInboxReadMarks({
     [sendMark],
   );
 
-  const onMarkAll = useCallback(
-    (items: readonly InboxRow[], onRefused?: () => void) => {
-      nodAll(items);
-      const itemIds = items.flatMap((item) => (isUnread(item) ? [item.id] : []));
-
-      if (itemIds.length === 0) return;
-      sendReadAll({
-        ...(workspaceId === undefined ? undefined : { workspaceId }),
-        itemIds,
-      })
-        .catch(unreached)
-        .then((answer) => {
-          if (!("failure" in answer)) return;
-          refused(markedNote(false, 0, itemIds.length), answer, { workspaceId });
-          onRefused?.();
-        });
-    },
-    [sendReadAll, nodAll, workspaceId, refused],
-  );
-
   const onMarkEach = useCallback(
     (items: readonly InboxRow[], onRefused?: () => void) => {
       nodAll(items);
@@ -151,8 +125,8 @@ export function useInboxReadMarks({
   );
 
   return useMemo(
-    () => ({ onMark, onMarkUnreadFrom, onMarkAll, onMarkEach, onOpenRead: sendMark }),
-    [onMark, onMarkUnreadFrom, onMarkAll, onMarkEach, sendMark],
+    () => ({ onMark, onMarkUnreadFrom, onMarkEach, onOpenRead: sendMark }),
+    [onMark, onMarkUnreadFrom, onMarkEach, sendMark],
   );
 }
 

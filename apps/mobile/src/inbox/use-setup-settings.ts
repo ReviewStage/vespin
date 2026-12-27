@@ -1,19 +1,11 @@
 import type { SetupDestination } from "@repo/features/inbox-wire";
-import {
-  type IntegrationProvider,
-  integrationProviderFromWire,
-} from "@repo/features/integration-wire";
+import { integrationProviderFromWire } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { setupPlaceOf } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import {
-  isRepositorySubPage,
-  SETTINGS_VIEW,
-  type SettingsView,
-  TOUCH_GIT_FIELDS,
-} from "@repo/settings/settings-views";
+import { isRepositorySubPage, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
@@ -25,10 +17,6 @@ import { phonePage } from "../settings-pages.js";
 
 const NO_WORKSPACES: readonly Workspace[] = [];
 
-const PHONE_ROWS: Partial<Record<SettingsView, ReadonlySet<string>>> = {
-  [SETTINGS_VIEW.GIT]: new Set(TOUCH_GIT_FIELDS),
-};
-
 const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
   SETTINGS_SEARCH_ROW.MACHINE_DEFAULT,
   SETTINGS_SEARCH_ROW.MACHINE_COMMANDS,
@@ -36,12 +24,8 @@ const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
   SETTINGS_SEARCH_ROW.HOSTS,
 ]);
 
-function drawnOnPhone(page: SettingsView, key: string, anchor: string | undefined): boolean {
-  if (WEB_ONLY_ROWS.has(key) || (anchor !== undefined && WEB_ONLY_ROWS.has(anchor))) return false;
-
-  const rows = PHONE_ROWS[page];
-
-  return rows === undefined || rows.has(key) || (anchor !== undefined && rows.has(anchor));
+function drawnOnPhone(key: string, anchor: string | undefined): boolean {
+  return !WEB_ONLY_ROWS.has(key) && (anchor === undefined || !WEB_ONLY_ROWS.has(anchor));
 }
 
 interface SetupDestined {
@@ -49,9 +33,7 @@ interface SetupDestined {
   readonly destination?: SetupDestination | undefined;
 }
 
-export function useSetupSettings(
-  connectionOf: (provider: IntegrationProvider) => string | undefined,
-): (asked: SetupDestined) => (() => void) | undefined {
+export function useSetupSettings(): (asked: SetupDestined) => (() => void) | undefined {
   const router = useRouter();
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
   const { chosen, choose } = useChosenWorkspace(workspaces ?? NO_WORKSPACES);
@@ -78,14 +60,10 @@ export function useSetupSettings(
           : integrationProviderFromWire(key);
 
       if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
-        const connection = connectionOf(provider);
-
-        return connection === undefined
-          ? () => router.push(SETTINGS_ROUTE.CONNECTED_ACCOUNTS)
-          : () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
+        return () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { provider } });
       }
 
-      const page = drawnOnPhone(link.page, key, place.anchor) ? phonePage(link.page) : undefined;
+      const page = drawnOnPhone(key, place.anchor) ? phonePage(link.page) : undefined;
 
       if (page !== undefined) {
         return () => {
@@ -106,6 +84,6 @@ export function useSetupSettings(
           ),
         );
     },
-    [router, chosen, choose, workspaces, connectionOf],
+    [router, chosen, choose, workspaces],
   );
 }

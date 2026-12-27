@@ -1,5 +1,4 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
-import type { InboxWaiting } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
@@ -8,11 +7,18 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { type SearchFoundTasks, searchFoundTasks } from "@repo/features/search-found-model";
 import { searchTokens } from "@repo/features/search-tokens";
+import {
+  type AskStatus,
+  confirmStatusAsk,
+  type SetStatus,
+  type StatusAsk,
+  type StatusWriter,
+  statusAskOf,
+} from "@repo/features/status-ask-model";
 import { inAgentListOrder, taskAgentsWorking } from "@repo/features/task-agents-model";
 import {
   type ChildTaskCount,
   childTaskCounts,
-  NO_REPOSITORY,
   type TaskListView,
   tasksHeadOf,
 } from "@repo/features/task-list-model";
@@ -42,15 +48,7 @@ import {
   taskRowLook,
   taskTree,
 } from "@repo/features/task-tree-model";
-import {
-  isTaskSettled,
-  type ListedPullRequest,
-  type RepositoryPin,
-  type Task,
-  type TaskPriority,
-  type TaskStatus,
-  type TaskSummary,
-} from "@repo/features/task-wire";
+import type { ListedPullRequest, Task, TaskPriority, TaskSummary } from "@repo/features/task-wire";
 import {
   type HeldTaskWrites,
   heldLetGo,
@@ -64,15 +62,11 @@ import {
   ASSIGNEE_FAILED_NOTE,
   DELETE_FAILED_NOTE,
   deleteTaskWords,
-  keptStatusWords,
   MARK_FAILED_NOTES,
   PRIORITY_FAILED_NOTE,
   RENAME_FAILED_NOTE,
-  REPOSITORY_PIN_FAILED_NOTES,
-  repositoryChangeFailureNote,
   type StopAgentsWords,
   settleFailedNote,
-  settleStopWords,
   TASK_MARK,
 } from "@repo/features/tasks-model";
 import {
@@ -96,7 +90,7 @@ import {
   heldValue as valueHeld,
 } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
-import { TASK_WINDOW } from "@repo/host/task-list-windows";
+import { newestTaskFirst, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
   type Buzz,
@@ -110,23 +104,18 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useChosenWorkspace } from "../chosen-workspace.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useWholeListRead } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
+import { logRefused } from "../log-refused.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
-import { useMenuPhotos, useMenuRepositoryPictures } from "../menu-photos.js";
+import { useMenuPhotos } from "../menu-photos.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import {
-  sendRepositoryPin,
-  sendSectionWrites,
-  useDrawnRepositoryPins,
-  useDrawnSections,
-} from "./sidebar-drawn.js";
+import { sendSectionWrites, useDrawnSections } from "./sidebar-drawn.js";
 import { useSubTaskReads } from "./sub-task-reads.js";
 import {
   useAgentPullRequestsOnTasks,
@@ -138,29 +127,13 @@ import {
   useTaskWindow,
   useTaskWindowRead,
 } from "./task-windows.js";
+import { useTasksWorkspace } from "./tasks-workspace.js";
 import { useTreeView } from "./tree-view.js";
 import { useFollowWrite } from "./use-following.js";
 import { useHeldTasksNamed } from "./use-found-task.js";
 import { type TaskRelationWrites, useTaskRelationWrites } from "./use-relations.js";
-import { useWorkspaceRepositories } from "./use-start.js";
 
 const NO_TASK_IDS: readonly string[] = [];
-
-function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} failed.`, error);
-}
-
-export function useTasksWorkspace(): Workspace | undefined {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-
-  return useChosenWorkspace(workspaces).chosen;
-}
-
-export function useWaiting(workspaceId: string | undefined): InboxWaiting {
-  return useInboxWaiting(workspaceId);
-}
-
-type SetStatus = (taskId: string, status: TaskStatus, stopAgents?: true) => void;
 
 function workingAgentsIn(
   listed: readonly ListedAgent[] | undefined,
@@ -170,27 +143,7 @@ function workingAgentsIn(
     taskAgentsWorking(listed, tasks.find((task) => task.id === taskId) ?? { id: taskId });
 }
 
-type HeldStatuses = ReadonlyMap<string, TaskStatus>;
-
-const heldStatuses = heldValue<HeldStatuses>(new Map());
-
 const heldWrites = heldValue<HeldTaskWrites>(NO_HELD_TASK_WRITES);
-
-function withHeld(
-  tasks: readonly TaskSummary[],
-  held: HeldStatuses,
-  writes: HeldTaskWrites,
-): readonly TaskSummary[] {
-  const written = tasksWithWrites(tasks, writes);
-
-  if (held.size === 0) return written;
-
-  return written.map((task) => {
-    const status = held.get(task.id);
-
-    return status === undefined ? task : { ...task, status };
-  });
-}
 
 function sentHeld<Answer>(
   taskId: string,
@@ -204,59 +157,28 @@ function sentHeld<Answer>(
   );
 }
 
-type UseStatusWritesResult = {
-  readonly held: HeldStatuses;
-  readonly setStatus: SetStatus;
-};
-
-function useStatusWrites(): UseStatusWritesResult {
+export function useStatusWrites(): SetStatus {
   const acts = useHostActs();
   const write = useWrite();
-  const held = useHeldValue(heldStatuses);
-  const heldIds = useMemo(() => [...held.keys()], [held]);
-  const drawnRows = useTaskRowsOf(heldIds);
-  useEffect(() => {
-    const drawn = [...held].filter(([id, status]) =>
-      drawnRows.some((task) => task.id === id && task.status === status),
-    );
 
-    if (drawn.length === 0) return;
-    heldStatuses.set(
-      new Map([...heldStatuses.read()].filter(([id]) => !drawn.some(([at]) => at === id))),
-    );
-  }, [drawnRows, held]);
-
-  const setStatus: SetStatus = (taskId, status, stopAgents) => {
-    const letGo = () =>
-      heldStatuses.set(new Map([...heldStatuses.read()].filter(([id]) => id !== taskId)));
-
-    const stopping = stopAgents === undefined ? undefined : { stopAgents };
-    write(
-      () => {
-        heldStatuses.set(new Map(heldStatuses.read()).set(taskId, status));
-
-        return acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, status, ...stopping }).then(
-          (landed) => {
-            if (!landed) letGo();
-
-            return landed;
-          },
-          (cause: unknown) => {
-            letGo();
-            throw cause;
-          },
-        );
-      },
-      {
-        refused: (landed) => (landed ? undefined : settleFailedNote(status, 1)),
-        retry: true,
-        subject: { kind: WRITE_SUBJECT.TASK_STATUS, id: taskId },
-        went: BUZZ.SUCCESS,
-      },
-    );
-  };
-
-  return { held, setStatus };
+  return useCallback(
+    (taskId, status, stopAgents) => {
+      const stopping = stopAgents === undefined ? undefined : { stopAgents };
+      write(
+        () =>
+          sentHeld(taskId, { kind: TASK_HELD.STATUS, status }, () =>
+            acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, status, ...stopping }),
+          ),
+        {
+          refused: (landed) => (landed ? undefined : settleFailedNote(status, 1)),
+          retry: true,
+          subject: { kind: WRITE_SUBJECT.TASK_STATUS, id: taskId },
+          went: BUZZ.SUCCESS,
+        },
+      );
+    },
+    [acts, write],
+  );
 }
 
 interface Assignee {
@@ -337,17 +259,12 @@ export interface TaskPlacing {
   readonly sectionOf: (taskId: string) => string | undefined;
   readonly moveToSection: (taskId: string, sectionId: string | null) => void;
   readonly placeStarted: (taskId: string, sectionId: string) => void;
-  readonly repositories: readonly string[];
-  readonly repositoryPictureOf: (repository: string) => MenuPhotoFile | undefined;
-  readonly setRepository: (taskId: string, repository: string | null) => void;
   readonly renameSection: (section: TaskSection, title: string) => void;
   readonly deleteSection: (section: TaskSection) => void;
   readonly setSectionIcon: (section: TaskSection, icon: TaskSectionIcon | null) => void;
   readonly newSection:
     | ((title: string, task?: { readonly id: string; readonly workspaceId: string }) => void)
     | undefined;
-  readonly pinnedRepositories: readonly string[];
-  readonly pinRepository: (repository: string, pinned: boolean) => void;
 }
 
 export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
@@ -359,14 +276,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
   });
 
-  const { data: readPins = NO_PINS } = useQuery({ ...appStateQuery, select: selectRepositoryPins });
   const state = useDrawnSections(readSections);
-  const drawnPins = useDrawnRepositoryPins(readPins);
-
-  const pinnedRepositories = useMemo(() => drawnPins.map((pin) => pin.repository), [drawnPins]);
-
-  const { listed } = useWorkspaceRepositories(workspaceId);
-  const repositoryPictureOf = useMenuRepositoryPictures(listed);
 
   const current = useRef(state);
   useEffect(() => {
@@ -398,10 +308,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       const named = title.trim() === "" ? now.title : title.trim();
 
       if (named === now.title) return;
-      void sendSections(
-        [{ kind: TASK_SECTION_WRITE.EDIT, id: now.id, title: named, icon: now.icon ?? null }],
-        now.id,
-      );
+      void sendSections([{ kind: TASK_SECTION_WRITE.EDIT, id: now.id, title: named }], now.id);
     };
 
     const setSectionIcon = (section: TaskSection, icon: TaskSectionIcon | null) => {
@@ -421,20 +328,6 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       const id = randomUUID();
 
       void sendSections(newSectionWrites(id, title, inWorkspace, task, Date.now()), id);
-    };
-
-    const pinRepository = (repository: string, pinned: boolean) => {
-      void write(() => sendRepositoryPin(acts, repository, pinned), {
-        refused: (changed) =>
-          changed
-            ? undefined
-            : pinned
-              ? REPOSITORY_PIN_FAILED_NOTES.PIN
-              : REPOSITORY_PIN_FAILED_NOTES.UNPIN,
-        retry: true,
-        subject: { kind: WRITE_SUBJECT.REPOSITORY_PIN, id: repository },
-        went: BUZZ.LIGHT,
-      });
     };
 
     const deleteSection = (section: TaskSection) => {
@@ -469,25 +362,12 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       });
     };
 
-    const setRepository = (taskId: string, repository: string | null) => {
-      void write(() => acts[ACT_KIND.TASKS_SET_REPOSITORY]({ taskId, repository }), {
-        refused: (answer) =>
-          "failure" in answer ? repositoryChangeFailureNote(answer.failure) : undefined,
-        retry: true,
-        subject: { kind: WRITE_SUBJECT.TASK_REPOSITORY, id: taskId },
-        went: BUZZ.SUCCESS,
-      });
-    };
-
     return {
       sections: workspaceId === undefined ? [] : workspaceSections(state, workspaceId),
       sectionOf: (taskId: string) => sectionOfTask(state, taskId),
       moveToSection: (taskId: string, sectionId: string | null) =>
         move(taskId, sectionId, BUZZ.SUCCESS),
       placeStarted: (taskId: string, sectionId: string) => move(taskId, sectionId, undefined),
-      repositories: listed,
-      repositoryPictureOf,
-      setRepository,
       renameSection,
       deleteSection,
       setSectionIcon,
@@ -496,10 +376,8 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
           ? undefined
           : (title: string, task?: { readonly id: string; readonly workspaceId: string }) =>
               newSection(workspaceId, title, task),
-      pinnedRepositories,
-      pinRepository,
     };
-  }, [acts, write, state, workspaceId, listed, repositoryPictureOf, pinnedRepositories]);
+  }, [acts, write, state, workspaceId]);
 }
 
 export interface TasksListing {
@@ -586,7 +464,7 @@ function useServiceTaskSearch(search: string, listRead: boolean): boolean {
     const pause = setTimeout(
       () =>
         void acts[ACT_KIND.TASKS_SEARCH]({ query: words })
-          .catch(refused("The task search"))
+          .catch(logRefused("The task search"))
           .finally(() => {
             if (standing) setAnswered(words);
           }),
@@ -620,12 +498,9 @@ function selectListingParts(state: AppStateSnapshot) {
   return {
     listStatus: state.tasks.listStatus,
     taskSections: state.tasks.taskSections,
-    repositoryPins: state.tasks.repositoryPins,
     agentsListed: selectTaskListListed(state),
   };
 }
-
-const NO_PINS: readonly RepositoryPin[] = [];
 
 const NO_TASKS: readonly TaskSummary[] = [];
 
@@ -638,10 +513,6 @@ const NO_TREE: TaskTree = {
   tasksHead: "",
   tasks: [],
 };
-
-function selectRepositoryPins(state: AppStateSnapshot): readonly RepositoryPin[] {
-  return state.tasks.repositoryPins ?? NO_PINS;
-}
 
 function useIdsOf(tasks: readonly { readonly id: string }[]): readonly string[] {
   return useSameIds(tasks.map(({ id }) => id));
@@ -707,8 +578,10 @@ function useTreeRows(reading: boolean, workspaceId: string | undefined): readonl
         byParent.set(parentTaskId, [...(byParent.get(parentTaskId) ?? []), id]);
     }
 
+    const openIdSet = new Set(openIds);
+
     const descendants = reached(openIds, (id) => byParent.get(id) ?? []).filter(
-      (id) => !openIds.includes(id),
+      (id) => !openIdSet.has(id),
     );
 
     setBelow((was) => (sameIds(was, descendants) ? was : descendants));
@@ -794,9 +667,8 @@ export function useTasksListing(
   const workspace = useTasksWorkspace();
   const { data: view } = useQuery({ ...appStateQuery, select: selectListingParts });
   const taskSections = useDrawnSections(view?.taskSections ?? NO_TASK_SECTIONS);
-  const repositoryPins = useDrawnRepositoryPins(view?.repositoryPins ?? NO_PINS);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const waiting = useWaiting(workspace?.id);
+  const waiting = useInboxWaiting(workspace?.id);
   const reading = useWholeListRead();
   const listed = useTreeRows(reading && drawsTree, workspace?.id);
   const tokens = useMemo(() => searchTokens(search), [search]);
@@ -807,7 +679,7 @@ export function useTasksListing(
       : undefined,
   );
 
-  const { held, setStatus } = useStatusWrites();
+  const setStatus = useStatusWrites();
   const { rename, setPriority, setAssignee } = useTaskWrites();
   const follow = useFollowWrite();
   const placing = useTaskPlacing(workspace?.id);
@@ -831,7 +703,7 @@ export function useTasksListing(
   const listRead = view?.listStatus === TASKS_READ.READY;
   const searching = useServiceTaskSearch(search, listRead);
   const writes = useHeldValue(heldWrites);
-  const tasks = useMemo(() => withHeld(listed, held, writes), [listed, held, writes]);
+  const tasks = useMemo(() => tasksWithWrites(listed, writes), [listed, writes]);
 
   useSubTaskReads(tasks, treeView.finishedSubTasks && listRead);
 
@@ -839,7 +711,7 @@ export function useTasksListing(
 
   const { found, drawn: foundDrawn } = useMemo((): SearchFoundTasks => {
     const input = {
-      tasks: withHeld(searched, held, writes),
+      tasks: tasksWithWrites(searched, writes),
       workspaceId: workspace?.id,
       workspaceName: workspace?.name,
     };
@@ -848,7 +720,7 @@ export function useTasksListing(
     const listed = searchedTasks({ ...input, tokens });
 
     return { found: listed, drawn: listed };
-  }, [searched, held, writes, workspace, tokens, search, ranksFound]);
+  }, [searched, writes, workspace, tokens, search, ranksFound]);
 
   const shownIds = useIdsOf(
     useMemo(() => uniqueTasks(tasks, foundDrawn, shown), [tasks, foundDrawn, shown]),
@@ -858,23 +730,30 @@ export function useTasksListing(
 
   const taskPullRequests = useTaskPullRequestsOf(shownIds);
 
+  const workspaceId = workspace?.id;
+  const shared = (workspace?.memberCount ?? 1) > 1;
+
+  const tasksHead = drawsTree
+    ? tasksHeadOf(treeView.assignedTo, shared, readerId, (userId) => nameOf(userId, members, tasks))
+    : "";
+
+  const tree = useMemo(
+    () =>
+      !drawsTree
+        ? NO_TREE
+        : keepTree(
+            taskTree({
+              view: { tasks, taskSections },
+              workspaceId,
+              readerId,
+              tasksHead,
+              treeView,
+            }),
+          ),
+    [drawsTree, keepTree, tasks, taskSections, workspaceId, readerId, tasksHead, treeView],
+  );
+
   const rest = useMemo(() => {
-    const shared = (workspace?.memberCount ?? 1) > 1;
-    const personName = (userId: string) => nameOf(userId, members, tasks);
-
-    const tree = !drawsTree
-      ? NO_TREE
-      : keepTree(
-          taskTree({
-            view: { tasks, taskSections, repositoryPins },
-            workspaceId: workspace?.id,
-            readerId,
-            noRepository: NO_REPOSITORY,
-            tasksHead: tasksHeadOf(treeView.assignedTo, shared, readerId, personName),
-            treeView,
-          }),
-        );
-
     const lookOf = (task: TaskSummary) =>
       taskRowLook(task, waiting.byTask.get(task.id) ?? 0, taskPullRequests);
 
@@ -930,8 +809,8 @@ export function useTasksListing(
       relations,
     };
   }, [
-    keepTree,
-    drawsTree,
+    tree,
+    shared,
     acts,
     write,
     tasks,
@@ -941,7 +820,6 @@ export function useTasksListing(
     taskPullRequests,
     view,
     taskSections,
-    repositoryPins,
     workspace,
     readerId,
     waiting,
@@ -954,6 +832,7 @@ export function useTasksListing(
     setPriority,
     setAssignee,
     follow,
+    setStatus,
     markRead,
     pin,
     treeView,
@@ -1002,6 +881,10 @@ export function agentLine(
     waiting: waitingByAgent.get(agent.id) ?? 0,
     pullRequest: agentPullRequest(pullRequests, agent.id),
   };
+}
+
+export interface AskingTaskOverview extends TaskOverview {
+  readonly askStatus: AskStatus;
 }
 
 export interface TaskOverview {
@@ -1053,8 +936,13 @@ function usePageRows(
   related: readonly string[],
   reading: boolean,
 ): PageRows {
-  const tasks = useTaskWindow(
-    taskId === undefined || !reading ? undefined : { kind: TASK_WINDOW.PAGE, taskId, related },
+  const pageId = reading ? taskId : undefined;
+  const named = useTaskRowsOf(pageId === undefined ? NO_TASK_IDS : [pageId, ...related]);
+  const children = useTaskChildrenOf(pageId === undefined ? NO_TASK_IDS : [pageId]);
+
+  const tasks = useMemo(
+    () => uniqueTasks(named, children).toSorted(newestTaskFirst),
+    [named, children],
   );
 
   const relatedRows = useTaskRowsOf(reading ? NO_TASK_IDS : related);
@@ -1084,12 +972,11 @@ export function useWorkspaceTasksRead(workspaceId: string | undefined): Workspac
   );
 
   const tasks = windowRows(read);
-  const held = useHeldValue(heldStatuses);
   const writes = useHeldValue(heldWrites);
 
   return useMemo(
-    () => ({ tasks: withHeld(tasks, held, writes), read: read.status === WINDOW_READ.ROWS }),
-    [tasks, held, writes, read.status],
+    () => ({ tasks: tasksWithWrites(tasks, writes), read: read.status === WINDOW_READ.ROWS }),
+    [tasks, writes, read.status],
   );
 }
 
@@ -1106,7 +993,7 @@ export function useTaskOverview(
     select: selectTaskListListed,
   });
 
-  const waiting = useWaiting(workspace?.id);
+  const waiting = useInboxWaiting(workspace?.id);
   const { rename, setPriority, setAssignee } = useTaskWrites();
 
   const taskId = listedId ?? idNamed(named);
@@ -1143,9 +1030,9 @@ export function useTaskOverview(
     taskId === undefined || !reading ? NO_TASK_IDS : [taskId],
   );
 
-  const { held: statuses, setStatus } = useStatusWrites();
+  const setStatus = useStatusWrites();
   const writes = useHeldValue(heldWrites);
-  const listed = useMemo(() => withHeld(tasks, statuses, writes), [tasks, statuses, writes]);
+  const listed = useMemo(() => tasksWithWrites(tasks, writes), [tasks, writes]);
   const listedTask = listedId === undefined ? undefined : listed.find(({ id }) => id === listedId);
 
   useEffect(() => {
@@ -1213,6 +1100,7 @@ export function useTaskOverview(
     held,
     taskWorkspace,
     listed,
+    setStatus,
     rename,
     setPriority,
     setAssignee,
@@ -1231,7 +1119,7 @@ export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | und
   const looks = useMemo(
     () =>
       readMarkStay((taskId, readMark) => {
-        acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }).catch(refused("The look"));
+        acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }).catch(logRefused("The look"));
       }),
     [acts],
   );
@@ -1256,11 +1144,7 @@ export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | und
   }, [looks, taskId, activityAt]);
 }
 
-interface HeldStatus {
-  readonly taskId: string;
-  readonly status: TaskStatus;
-  readonly words: StopAgentsWords;
-  readonly stops: boolean;
+interface HeldStatus extends StatusAsk {
   readonly presented: boolean;
   readonly asker: RowAsker | undefined;
 }
@@ -1277,17 +1161,13 @@ export interface StatusQuestion {
   readonly dismiss: () => void;
 }
 
-type AskingSetStatus = (taskId: string, status: TaskStatus) => void;
-
 type UseStatusAskResult = {
-  readonly setStatus: AskingSetStatus;
-  readonly setStatusBy: (asker: RowAsker) => AskingSetStatus;
+  readonly setStatus: AskStatus;
+  readonly setStatusBy: (asker: RowAsker) => AskStatus;
   readonly question: StatusQuestion;
 };
 
-export function useStatusAsk(
-  doors: Pick<ReadListing, "setStatus" | "workingAgents">,
-): UseStatusAskResult {
+export function useStatusAsk(doors: StatusWriter): UseStatusAskResult {
   const [held, setHeld] = useState<HeldStatus>();
 
   const { data: kept = false } = useQuery({
@@ -1296,31 +1176,12 @@ export function useStatusAsk(
   });
 
   const setStatusBy =
-    (asker: RowAsker | undefined): AskingSetStatus =>
+    (asker: RowAsker | undefined): AskStatus =>
     (taskId, status) => {
-      const working = doors.workingAgents(taskId);
+      const ask = statusAskOf(doors, kept, taskId, status);
 
-      if (isTaskSettled(status) && working > 0) {
-        const words = settleStopWords(status, working);
-        setHeld({ taskId, status, words, stops: true, presented: true, asker });
-
-        return;
-      }
-
-      if (kept) {
-        setHeld({
-          taskId,
-          status,
-          words: keptStatusWords(status),
-          stops: false,
-          presented: true,
-          asker,
-        });
-
-        return;
-      }
-
-      doors.setStatus(taskId, status);
+      if (ask === undefined) doors.setStatus(taskId, status);
+      else setHeld({ ...ask, presented: true, asker });
     };
 
   const letGo = () => setHeld((was) => (was === undefined ? was : { ...was, presented: false }));
@@ -1334,9 +1195,7 @@ export function useStatusAsk(
     confirm: () => {
       if (held === undefined || !held.presented) return;
       letGo();
-
-      if (held.stops) doors.setStatus(held.taskId, held.status, true);
-      else doors.setStatus(held.taskId, held.status);
+      confirmStatusAsk(doors, held);
     },
     dismiss: letGo,
   };
@@ -1395,7 +1254,7 @@ export function useDeleteAsk(
 }
 
 export interface RowAsks {
-  readonly setStatus: AskingSetStatus;
+  readonly setStatus: AskStatus;
   readonly askDelete: AskDelete;
   readonly question: (taskId: string) => RowQuestion;
 }
@@ -1427,7 +1286,7 @@ type UseListingAsksResult<Read> = {
   readonly deletion: StatusQuestion;
 };
 
-export function useListingAsks<Read extends Pick<ReadListing, "setStatus" | "workingAgents">>(
+export function useListingAsks<Read extends StatusWriter>(
   read: Read,
   doors: TaskRowDoors,
 ): UseListingAsksResult<Read> {

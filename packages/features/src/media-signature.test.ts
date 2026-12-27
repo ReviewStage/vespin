@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { m4aBytes, mp4Bytes, pngBytes } from "@repo/wire/testing";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { measuredMedia, mediaSampler, sniffMediaType } from "./media-signature.js";
+import { recordingHasSound } from "./video-signature.js";
 
 const FTYP_BYTES = 12;
+
+const MDAT_BYTES = 12;
 
 const PADDING_BYTES = 2_000_000;
 
@@ -17,6 +20,14 @@ function paddedPastHead(mp4: Uint8Array): Uint8Array {
   padded.set(mp4.subarray(FTYP_BYTES), FTYP_BYTES + PADDING_BYTES);
 
   return padded;
+}
+
+function m4aWithIndexToEnd(): Uint8Array {
+  const m4a = m4aBytes();
+  const index = m4a.slice(FTYP_BYTES + MDAT_BYTES);
+  new DataView(index.buffer).setUint32(0, 0);
+
+  return Uint8Array.from([...m4a.subarray(0, FTYP_BYTES), ...index]);
 }
 
 function ebmlElement(id: readonly number[], payload: Uint8Array): Uint8Array {
@@ -88,4 +99,17 @@ test("a WebM whose doc type is too long to be one is not measured, and nothing t
 
   assert.ok(sniffed !== undefined);
   assert.equal(measuredMedia(bytes, sniffed), undefined);
+});
+
+test("an MP4 whose index box runs to the end of the file has its sound heard, whole or streamed", () => {
+  const bytes = m4aWithIndexToEnd();
+
+  for (const read of [bytes, sampledInChunks(bytes)]) {
+    expect(recordingHasSound(read)).toBe(true);
+    expect(measuredMedia(read, "video/mp4")).toEqual({
+      contentType: "audio/mp4",
+      width: 0,
+      height: 0,
+    });
+  }
 });

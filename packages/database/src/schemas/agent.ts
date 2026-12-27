@@ -3,10 +3,12 @@ import {
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import {
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
   AGENT_MACHINE,
   type AgentArchiver,
   type AgentAuthor,
+  type AgentCredentialSource,
   type AgentKind,
   type AgentMachineKind,
   type AgentPayer,
@@ -16,6 +18,7 @@ import {
   type ContextWindow,
   type FromMessage,
   MANAGER_ROLE,
+  type ManagerNotice,
   type ManagerRole,
 } from "@repo/features/agent-wire";
 import type { AutomationFiring } from "@repo/features/automation-wire";
@@ -61,12 +64,18 @@ export interface StoredAutomationOrigin {
   readonly taskName?: string;
 }
 
+export interface RepositoryBranch {
+  readonly repository: string;
+  readonly branch: string;
+}
+
 export interface StoredStartedFrom {
   readonly agentId: string;
   readonly messageId?: string;
   readonly steps: number;
   readonly totalSteps: number;
   readonly branch?: string;
+  readonly copies?: readonly RepositoryBranch[];
   readonly snapshot?: string;
   readonly snapshotNamespace?: string;
   readonly snapshotProvider?: SandboxProviderKey;
@@ -132,11 +141,13 @@ export const agentTable = pgTable(
     repository: text("repository"),
     branch: text("branch"),
     startBranch: text("start_branch"),
+    cwd: text("cwd"),
     title: text("title"),
     lastStep: jsonb("last_step").$type<StoredAgentStep>(),
     compactedAt: timestamptz("compacted_at"),
     publishedRead: jsonb("published_read").$type<StoredPublishedRead>(),
     saidAt: timestamptz("said_at"),
+    notice: jsonb("notice").$type<ManagerNotice>(),
     face: jsonb("face").$type<ManagerFace>(),
     managerRole: text("manager_role").$type<ManagerRole>(),
     managerTemplate: text("manager_template").$type<ManagerTemplate>(),
@@ -147,15 +158,21 @@ export const agentTable = pgTable(
     archivedAt: timestamptz("archived_at"),
     archivedBy: jsonb("archived_by").$type<StoredArchive>(),
     disabledServers: jsonb("disabled_servers").$type<readonly string[]>(),
+    allowedServers: jsonb("allowed_servers").$type<readonly string[]>(),
     mentionedServers: jsonb("mentioned_servers").$type<readonly string[]>(),
     author: text("author").$type<AgentAuthor>(),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),
     payer: text("payer").$type<AgentPayer>(),
+    credentialSource: text("credential_source")
+      .$type<AgentCredentialSource>()
+      .notNull()
+      .default(AGENT_CREDENTIAL_SOURCE.OWNER),
     subscriptionId: text("subscription_id").references(() => accountProviderKey.id, {
       onDelete: "set null",
     }),
     runnerTokenHash: text("runner_token_hash"),
     runnerLaunch: bigint("runner_launch", { mode: "number" }).notNull().default(0),
+    runnerLaunchedAt: timestamptz("runner_launched_at"),
     kind: text("kind").$type<AgentKind>().notNull().default(AGENT_KIND.CODER),
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),
     deviceId: uuid("device_id").references(() => device.id, { onDelete: "set null" }),
@@ -175,6 +192,7 @@ export const agentTable = pgTable(
     index("agent_user_live").on(table.userId).where(sql`${table.archivedAt} is null`),
     uniqueIndex("agent_conversation").on(table.conversationId),
     index("agent_org_created").on(table.organizationId, table.createdAt),
+    index("agent_org_user_created").on(table.organizationId, table.userId, table.createdAt),
     index("agent_org_kind").on(table.organizationId, table.kind),
     index("agent_automation_run")
       .on(table.automationRunId)

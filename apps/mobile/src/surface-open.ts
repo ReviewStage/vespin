@@ -34,6 +34,12 @@ type HandedOpen = { readonly of: string | undefined; readonly at: number };
 
 const handed = new Map<ProductSurface, readonly HandedOpen[]>();
 
+const opened = new Set<ProductSurface>();
+
+export function surfaceOpenedYet(surface: ProductSurface): boolean {
+  return opened.has(surface);
+}
+
 function layoutNow(): ProductLayout {
   const { width, height } = Dimensions.get("window");
 
@@ -60,6 +66,7 @@ export function useSurfaceOpen(surface: ProductSurface | undefined, of?: string)
   }, [layout]);
   useEffect(() => {
     if (surface === undefined) return;
+    opened.add(surface);
 
     if (!takeHanded(surface, of, Date.now())) {
       count(PRODUCT_SURFACE_EVENT.SURFACE_OPEN, { surface, layout: layoutNow() });

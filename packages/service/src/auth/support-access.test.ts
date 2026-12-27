@@ -433,6 +433,33 @@ test("the member's revoke clears the grant and ends the support sign-in under wa
   });
 });
 
+test("revoking support access still ends an active support sign-in past 100 active sessions", async () => {
+  await withSupportAuth(async (auth) => {
+    vi.setSystemTime(new Date(NOW.getTime() - DAY_MS));
+    const member = await signUp(auth, "crowded-member");
+    const context = await auth.$context;
+
+    for (let session = 0; session < 120; session += 1) {
+      await context.internalAdapter.createSession(member.id);
+    }
+
+    vi.setSystemTime(NOW);
+    const maintainer = await signUpAdmin(auth, "maintainer");
+    await grant(auth, member);
+    await signedInAs(auth, maintainer, member);
+
+    const revoked = decodeGrant(
+      await auth.api.revokeSupportAccess({ headers: new Headers(cookieOf(member.browser)) }),
+    );
+
+    expect(revoked.supportAccessUntil).toBeNull();
+    expect(await sessionOf(auth, maintainer.browser, "?disableCookieCache=true")).toBeNull();
+    expect((await sessionOf(auth, member.browser, "?disableCookieCache=true"))?.user.id).toBe(
+      member.id,
+    );
+  });
+});
+
 test("a member's grant and revoke change only their own account, never another member's", async () => {
   await withSupportAuth(async (auth) => {
     const member = await signUp(auth, "member");

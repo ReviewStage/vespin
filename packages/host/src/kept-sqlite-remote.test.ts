@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -12,14 +12,12 @@ import * as FileSystem from "effect/FileSystem";
 import { keptCollectionsOver, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
   KEPT_STORE_CALL,
-  type KeptStoreAnswer,
-  type KeptStoreRequest,
   portedKeptStore,
   type SpawnKeptStoreProcess,
 } from "./kept-sqlite-remote.js";
-import { serveKeptStore } from "./kept-sqlite-worker.js";
 import { keptWordsIn } from "./kept-words.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
+import { inProcessOver } from "./testing/in-process-kept-store.js";
 
 interface Row {
   readonly id: string;
@@ -34,44 +32,12 @@ const ROWS = new Map<string, Row>(
   Array.from({ length: 300 }, (_, n) => [`row-${n}`, { id: `row-${n}`, text: `Row ${n}` }]),
 );
 
-function cloned(message: KeptStoreAnswer | KeptStoreRequest): WireBoundaryInput {
-  // SAFETY: what crosses a process's port is a structured clone of what was posted, as here.
-  return structuredClone(message) as WireBoundaryInput;
-}
-
 const decodeRowsAnswer = Schema.decodeUnknownOption(
   Schema.Struct({ value: Schema.Array(Schema.Unknown) }),
 );
 
 const rowsAnswered = (message: WireBoundaryInput) =>
   Option.match(decodeRowsAnswer(message), { onNone: () => 0, onSome: ({ value }) => value.length });
-
-const inProcessOver =
-  (open: (file: string) => SqlitePrimitives): SpawnKeptStoreProcess =>
-  (parent) => {
-    let heard: ((message: WireBoundaryInput) => void) | undefined;
-    let killed = false;
-
-    serveKeptStore(
-      {
-        onMessage: (listener) => {
-          heard = listener;
-        },
-        postMessage: (message) => queueMicrotask(() => parent.onMessage(cloned(message))),
-      },
-      open,
-    );
-
-    return {
-      send: (message) => {
-        if (!killed) queueMicrotask(() => heard?.(cloned(message)));
-      },
-      kill: () => {
-        killed = true;
-        parent.onExit();
-      },
-    };
-  };
 
 const inThisProcess = inProcessOver((file) => nodeSqlitePrimitives(file));
 
@@ -194,6 +160,28 @@ it.effect("a call after the store's process exits fails rather than waiting on i
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+it.effect("a call the store's process answers in another call's shape fails", () =>
+  Effect.gen(function* () {
+    const misanswering: SpawnKeptStoreProcess = (parent) => ({
+      send: ({ id, call }) =>
+        queueMicrotask(() =>
+          parent.onMessage(
+            call === KEPT_STORE_CALL.SIZED ? { id, value: { fileBytes: "4096" } } : { id },
+          ),
+        ),
+      kill: () => parent.onExit(),
+    });
+
+    const store = yield* Effect.promise(() => portedKeptStore(misanswering, "", UNBOUNDED));
+
+    const [sized, claimed] = yield* Effect.promise(() =>
+      Promise.allSettled([store.sized?.(), store.adapterAt(1).claimCacheGeneration?.(KIND.name)]),
+    );
+
+    expect([sized?.status, claimed?.status]).toEqual(["rejected", "rejected"]);
+  }),
+);
+
 it.effect(
   "a newest-first window on a kind brings its own rows across the port, not the kind's",
   () =>
@@ -251,13 +239,14 @@ it.effect("a close lets the calls the store took before it finish first", () =>
     const store = yield* Effect.promise(() => portedKeptStore(releasedOnClose, file, UNBOUNDED));
 
     const claim = yield* Effect.promise(async () =>
-      store.adapter.claimCacheGeneration?.(KIND.name),
+      store.adapterAt(1).claimCacheGeneration?.(KIND.name),
     );
 
     assert.ok(claim);
     held.hold();
 
-    const read = store.adapter
+    const read = store
+      .adapterAt(1)
       .loadSubset(
         managedStorageTarget(claim.storageCollectionId, claim.claimId),
         {},

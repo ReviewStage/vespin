@@ -9,7 +9,7 @@
   --ui-font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   --ui-font-display: var(--ui-font-sans);
 
-  --ui-control-height: 30px;
+  --ui-control-height: 32px;
   --ui-control-radius: var(--ui-radius-10);
   --ui-control-icon: var(--ui-icon-16);
   --ui-touch-target: 44px;
@@ -37,7 +37,7 @@
   --ui-page-inset-narrow: var(--ui-space-24);
   --ui-list-gap: var(--ui-space-2);
   --ui-sidebar-row-height: var(--ui-control-height);
-  --ui-sidebar-text-size: 14px;
+  --ui-sidebar-text-size: 15px;
   --ui-sidebar-row-gap: var(--ui-list-gap);
   --ui-sidebar-places-gap: var(--ui-list-gap);
   --ui-sidebar-group-gap: var(--ui-section-gap);
@@ -55,32 +55,33 @@
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
   --ui-chip-inset: var(--ui-space-8);
-  --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;
 
-  --ui-type-body-size: 13px;
-  --ui-type-body-leading: 20px;
-  --ui-type-label-size: 13px;
-  --ui-type-label-leading: 18px;
-  --ui-type-caption-size: 12px;
-  --ui-type-caption-leading: 16px;
-  --ui-type-section-size: 13px;
-  --ui-type-section-leading: 18px;
-  --ui-type-dialog-size: 15px;
-  --ui-type-dialog-leading: 20px;
-  --ui-type-title-size: 26px;
-  --ui-type-title-leading: 34px;
-  --ui-type-reading-size: 15px;
+  --ui-type-body-size: 15px;
+  --ui-type-body-leading: 22px;
+  --ui-type-label-size: 15px;
+  --ui-type-label-leading: 20px;
+  --ui-type-caption-size: 13px;
+  --ui-type-caption-leading: 18px;
+  --ui-type-section-size: 15px;
+  --ui-type-section-leading: 20px;
+  --ui-type-dialog-size: 18px;
+  --ui-type-dialog-leading: 24px;
+  --ui-type-title-size: 28px;
+  --ui-type-title-leading: 36px;
+  --ui-type-figure-size: 38px;
+  --ui-type-figure-leading: 1.15;
+  --ui-type-reading-size: 16px;
   --ui-type-reading-leading: 1.6;
 
   --ui-type-group-size: var(--ui-type-caption-size);
   --ui-type-group-leading: var(--ui-type-caption-leading);
   --ui-type-tag-size: var(--ui-type-caption-size);
   --ui-type-tag-leading: var(--ui-type-caption-leading);
-  --ui-type-toolbar-title-size: 15px;
-  --ui-type-toolbar-title-leading: 20px;
+  --ui-type-toolbar-title-size: 17px;
+  --ui-type-toolbar-title-leading: 22px;
 
   --ui-type-body-weight: var(--ui-weight-regular);
   --ui-type-label-weight: var(--ui-weight-medium);
@@ -94,15 +95,17 @@
   --ui-type-reading-weight: var(--ui-weight-regular);
   --ui-type-emphasis-weight: var(--ui-weight-semibold);
   --ui-type-title-tracking: -0.01em;
+  --ui-type-figure-weight: var(--ui-weight-semibold);
+  --ui-type-figure-tracking: -0.03em;
 
   --ui-settings-row-block: var(--ui-space-12);
   --ui-settings-row-inline: var(--ui-space-16);
-  --ui-settings-row-min-height: 56px;
+  --ui-settings-row-min-height: 60px;
   --ui-settings-row-compact-block: var(--ui-space-0);
   --ui-settings-row-compact-inline: var(--ui-space-0);
-  --ui-settings-row-compact-min-height: 32px;
+  --ui-settings-row-compact-min-height: 34px;
   --ui-settings-row-list-block: var(--ui-space-8);
-  --ui-settings-row-list-min-height: 40px;
+  --ui-settings-row-list-min-height: 44px;
 
   --ui-text-area-grow-max: 320px;
 
@@ -177,19 +180,20 @@
     min(var(--ui-stage-height) - var(--ui-space-8), var(--ui-command-full))
   );
 
-  --ui-tooltip-radius: 7px;
-  --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
+  --ui-tooltip-radius: var(--ui-radius-6);
+  --ui-tooltip-shadow: 0 4px 12px -4px var(--ui-color-shadow-deep);
+  --ui-separator-weight: 0.5px;
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
   --ui-tooltip-card-width: 280px;
 
-  --ui-hover-card-code-size: 11px;
+  --ui-hover-card-code-size: 12px;
   --ui-hover-card-glyph: 14px;
   --ui-hover-card-list-height: min(
     calc(7.5 * var(--ui-menu-row-height)),
     calc(var(--ui-stage-height) * 0.4)
   );
 
-  --ui-menu-row-height: 32px;
+  --ui-menu-row-height: 34px;
   --ui-menu-row-radius: var(--ui-radius-8);
   --ui-menu-inset: var(--ui-space-4);
   --ui-menu-radius: calc(var(--ui-menu-row-radius) + var(--ui-menu-inset));
@@ -272,7 +276,6 @@
   --ui-avatar-row: var(--ui-space-20);
   --ui-avatar-account: 26px;
   --ui-chip-inset: var(--ui-space-8);
-  --ui-badge-inline: var(--ui-space-8);
   --ui-page-measure: 720px;
   --ui-settings-measure: 640px;
   --ui-wide-measure: 1040px;
@@ -289,6 +292,8 @@
   --ui-type-dialog-leading: 28px;
   --ui-type-title-size: 28px;
   --ui-type-title-leading: 36px;
+  --ui-type-figure-size: 38px;
+  --ui-type-figure-leading: 1.15;
   --ui-type-reading-size: var(--ui-type-body-size);
   --ui-type-reading-leading: 1.6;
 
@@ -311,15 +316,17 @@
   --ui-type-reading-weight: var(--ui-weight-regular);
   --ui-type-emphasis-weight: var(--ui-weight-semibold);
   --ui-type-title-tracking: -0.01em;
+  --ui-type-figure-weight: var(--ui-weight-semibold);
+  --ui-type-figure-tracking: -0.03em;
 
   --ui-settings-row-block: var(--ui-space-12);
   --ui-settings-row-inline: var(--ui-space-16);
   --ui-settings-row-min-height: calc(var(--ui-control-height) + 2 * var(--ui-settings-row-block));
   --ui-settings-row-compact-block: var(--ui-space-0);
   --ui-settings-row-compact-inline: var(--ui-space-0);
-  --ui-settings-row-compact-min-height: auto;
+  --ui-settings-row-compact-min-height: 0px;
   --ui-settings-row-list-block: var(--ui-settings-row-block);
-  --ui-settings-row-list-min-height: auto;
+  --ui-settings-row-list-min-height: 0px;
 
   --ui-text-area-grow-max: 320px;
 
@@ -394,8 +401,9 @@
     min(var(--ui-stage-height) - var(--ui-space-8), var(--ui-command-full))
   );
 
-  --ui-tooltip-radius: 7px;
-  --ui-tooltip-shadow: 0 4px 14px var(--ui-color-shadow);
+  --ui-tooltip-radius: var(--ui-radius-6);
+  --ui-tooltip-shadow: 0 4px 12px -4px var(--ui-color-shadow-deep);
+  --ui-separator-weight: 0.5px;
   --ui-tooltip-max-width: calc(var(--ui-stage-width) - 12px);
   --ui-tooltip-card-width: 280px;
 
@@ -438,34 +446,64 @@
   --ui-z-tooltip: 32;
 }
 
+[data-ui-profile] {
+  --ui-kbd-height: 16px;
+  --ui-kbd-inset: 4px;
+  --ui-kbd-radius: 4px;
+  --ui-kbd-text: 10.5px;
+  --ui-kbd-md-height: 20px;
+  --ui-kbd-md-inset: 5px;
+  --ui-kbd-md-radius: 5px;
+  --ui-kbd-md-text: 12px;
+  --ui-kbd-words-gap: 3px;
+  --ui-kbd-glyph: 1.1em;
+}
+
 @media not all and (pointer: coarse) {
   [data-ui-profile="web"][data-ui-density="compact"] {
-    --ui-control-height: 30px;
+    --ui-control-height: 32px;
     --ui-control-inset: var(--ui-space-12);
     --ui-select-field-width: 200px;
     --ui-page-inset: var(--ui-space-48);
     --ui-sidebar-row-height: var(--ui-control-height);
-    --ui-sidebar-text-size: 14px;
+    --ui-sidebar-text-size: 15px;
     --ui-sidebar-row-gap: var(--ui-list-gap);
     --ui-sidebar-places-gap: var(--ui-list-gap);
 
-    --ui-type-body-size: 13px;
-    --ui-type-body-leading: 20px;
-    --ui-type-label-size: 13px;
-    --ui-type-label-leading: 18px;
-    --ui-type-section-size: 13px;
-    --ui-type-section-leading: 18px;
-    --ui-type-dialog-size: 15px;
-    --ui-type-dialog-leading: 20px;
-    --ui-type-title-size: 26px;
-    --ui-type-title-leading: 34px;
-    --ui-type-reading-size: 15px;
+    --ui-type-body-size: 15px;
+    --ui-type-body-leading: 22px;
+    --ui-type-label-size: 15px;
+    --ui-type-label-leading: 20px;
+    --ui-type-section-size: 15px;
+    --ui-type-section-leading: 20px;
+    --ui-type-dialog-size: 18px;
+    --ui-type-dialog-leading: 24px;
+    --ui-type-title-size: 28px;
+    --ui-type-title-leading: 36px;
+    --ui-type-reading-size: 16px;
+    --ui-type-caption-size: 13px;
+    --ui-type-caption-leading: 18px;
+    --ui-type-toolbar-title-size: 17px;
+    --ui-type-toolbar-title-leading: 22px;
 
-    --ui-settings-row-min-height: 56px;
-    --ui-settings-row-compact-min-height: 32px;
+    --ui-settings-row-min-height: 60px;
+    --ui-settings-row-compact-min-height: 34px;
     --ui-settings-row-list-block: var(--ui-space-8);
-    --ui-settings-row-list-min-height: 40px;
+    --ui-settings-row-list-min-height: 44px;
 
-    --ui-menu-row-height: 32px;
+    --ui-hover-card-code-size: 12px;
+
+    --ui-menu-row-height: 34px;
   }
+}
+
+[data-ui-profile] {
+  --ui-type-empty-size: 13px;
+  --ui-type-empty-leading: 20px;
+  --ui-empty-tile: 42px;
+  --ui-empty-tile-radius: 11px;
+  --ui-empty-icon: 18px;
+  --ui-empty-action-gap: 18px;
+  --ui-empty-measure: 430px;
+  --ui-empty-frame-ring: inset 0 0 0 0.5px var(--ui-color-empty-line);
 }

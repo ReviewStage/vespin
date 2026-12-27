@@ -1,87 +1,24 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
-  MENU_SCROLLS: ${MENU_SCROLLS || 'false'}
-  SHORT_MENU: ${SHORT_MENU || 'false'}
 ---
 - runFlow:
     when:
-      true: ${SIDE_RAIL == 'true' && MENU_SCROLLS != 'true' && SHORT_MENU != 'true'}
-    commands:
-      - swipe:
-          start: "60%, 75%"
-          end: "60%, 35%"
-          duration: 1000
-      - waitForAnimationToEnd:
-          timeout: 5000
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true' && MENU_SCROLLS != 'true' && SHORT_MENU == 'true'}
-      notVisible: "(?-i:Settings)"
-    commands:
-      - scrollUntilVisible:
-          element: "(?-i:Settings)"
-          direction: DOWN
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true' && MENU_SCROLLS == 'true'}
-    commands:
-      - repeat:
-          times: 5
-          commands:
-            - swipe:
-                start: "60%, 75%"
-                end: "60%, 35%"
-                duration: 1000
-      - waitForAnimationToEnd:
-          timeout: 5000
-- runFlow:
-    when:
-      true: ${SIDE_RAIL != 'true' && MENU_SCROLLS != 'true'}
-    commands:
-      - repeat:
-          times: 6
-          while:
-            notVisible: "(?-i:Settings)"
-          commands:
-            - swipe:
-                start: "20%, 45%"
-                end: "20%, 18%"
-                duration: 1000
-- runFlow:
-    when:
-      true: ${MENU_SCROLLS != 'true'}
-    commands:
-      - tapOn:
-          text: "(?-i:Settings)"
-          below: "Workspace settings"
-          index: 0
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true' && MENU_SCROLLS == 'true'}
-    commands:
-      - tapOn:
-          text: "(?-i:Settings)"
-          below: "Ada Lovelace · .*"
-          index: 0
-- runFlow:
-    when:
-      true: ${SIDE_RAIL != 'true' && MENU_SCROLLS == 'true'}
+      true: ${FLOATING_TABS != 'true'}
     commands:
       - extendedWaitUntil:
-          visible: ".*Vertical scroll bar.*"
+          visible: "(?-i:Settings)"
           timeout: 10000
-      - repeat:
-          times: 5
-          commands:
-            - swipe:
-                start: "20%, 45%"
-                end: "20%, 18%"
-                duration: 1000
-      - waitForAnimationToEnd:
-          timeout: 5000
+      - tapOn: "(?-i:Settings)"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: tree-row.yaml
+          env:
+            ROW: "Settings"
+            ROW_ID: "place-row"
       - tapOn:
-          text: "(?-i:Settings)"
-          below: "Ada Lovelace · .*"
-          index: 0
+          id: "place-row"
+          text: "Settings"

@@ -23,6 +23,10 @@
     box-shadow: inset 0 0 0 1px var(--ui-color-border-selected);
   }
 
+  .ui-choice-list[data-look="marked"] > .ui-choice[aria-checked="true"] {
+    box-shadow: none;
+  }
+
   .ui-choice[data-picked="false"] {
     background: none;
     box-shadow: inset 0 0 0 1px var(--ui-color-border);
@@ -49,6 +53,13 @@
       background: none;
       box-shadow: none;
     }
+  }
+
+  .ui-choice-list[data-look="card"]
+    .ui-choice-card
+    :is(a[href], button, input, select, textarea, [role="button"], [role="link"]):not(.ui-choice) {
+    position: relative;
+    z-index: 1;
   }
 
   .ui-choice-list[data-look="rows"] > .ui-choice-card + .ui-choice-card {

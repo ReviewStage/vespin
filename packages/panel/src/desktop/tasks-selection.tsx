@@ -8,26 +8,20 @@ import {
   nextRowOrHead,
   type SelectionAct,
   selectionMenu,
-  useConfirmDialog,
 } from "@repo/ui";
-import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { type Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
-import { useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
-import { useRefusalToast } from "../settings/instant-writes.js";
-import { useSteadyDoor } from "../steady-door.js";
+import { firstRefusal, useConfirmAtOnce } from "../confirm-act.js";
+import { useSteadyDrawRead } from "../steady-door.js";
 import { type TaskListRows, useTaskListRows } from "../task-list-collections.js";
 import { useTasksDelete } from "../tasks/task-delete.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
-import type { SidebarTasksControl } from "./sidebar-open.js";
+import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { sharedStatus, statusSubmenu } from "./standing-submenus.js";
-
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 export interface ChosenRows {
   readonly count: number;
@@ -52,7 +46,6 @@ function selectionActs(
       label: status.label,
       ...(status.icon !== undefined && { icon: status.icon }),
       menu: [status.items],
-      replayUnmasked: true,
     },
     { ...commandHead(PANEL_COMMAND.DELETE_TASK), danger: true, onAct: doors.askDelete },
   ];
@@ -68,7 +61,6 @@ function deleteChosenQuestion(count: number): DialogQuestion {
     verb: `Permanently delete ${one ? TERM.TASK.one : TERM.TASK.many}`,
     running: "Deleting",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -112,7 +104,7 @@ export function useChosenOf(
   noun: Noun,
   acts: readonly SelectionAct[],
 ): (key: string) => ChosenRows | undefined {
-  const actsNow = useSteadyDoor(() => acts);
+  const actsNow = useSteadyDrawRead(() => acts);
   const count = selected.size;
 
   const several: ChosenRows | undefined = useMemo(
@@ -144,7 +136,7 @@ export interface TasksSelection {
 export type ChosenTasksStore = Store<ReadonlySet<string>>;
 
 export function useTasksSelection(
-  tasks: SidebarTasksControl,
+  tasks: Pick<TasksControl, "typedNamesNow" | "typedNames" | "shown">,
   drawn: ReadonlySet<string>,
   held?: ChosenTasksStore,
 ): TasksSelection {
@@ -154,28 +146,16 @@ export function useTasksSelection(
   const [doomed, setDoomed] = useState<readonly string[]>([]);
 
   const deleting = useMutation(useTasksDelete());
-  const deleteRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_DELETE);
 
-  const firstRefused = (answers: readonly ActionResult[]): ActionResult =>
-    answers.find((answer) => answer.status !== ACTION_RESULT_STATUS.ACCEPTED) ?? ACCEPTED;
-
-  const deletionAct = useConfirmAct(
-    deleting,
+  const deletion = useConfirmAtOnce(
     {
       send: async () => {
         onClear();
 
-        return firstRefused(await deleting.mutateAsync(doomed));
+        return firstRefusal(await deleting.mutateAsync(doomed));
       },
-      answered: firstRefused,
     },
-    { answered: (sent) => sent ?? ACCEPTED, said: deleteRefusalToast },
-  );
-
-  const deletion = useConfirmDialog(
-    { subject: doomed.length > 0, surfaceOpen: tasks.shown },
-    deletionAct,
-    confirmFailure(FAILURE_SURFACE.TASK_DELETE),
+    { surface: FAILURE_SURFACE.TASK_DELETE, subject: doomed.length > 0, surfaceOpen: tasks.shown },
   );
 
   const acts = selectionActs(rows, [...selected], {
@@ -215,7 +195,6 @@ export function chosenRowMenu(thing: string, chosen: ChosenRows, shown: boolean)
     thing,
     groups: selectionMenu(chosen.acts()),
     heading: countWords(chosen.count, chosen.noun),
-    replayUnmasked: true,
     shown,
   };
 }

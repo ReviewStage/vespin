@@ -1,4 +1,6 @@
 import { LINK_PREVIEW_BOUNDS } from "@repo/features/link-preview-wire";
+import { decodeHTMLStrict } from "entities";
+import { type DefaultTreeAdapterTypes, defaultTreeAdapter, html as htmlNames, parse } from "parse5";
 import { webPageAddressOf } from "./link-address.js";
 
 export interface PageHead {
@@ -13,13 +15,7 @@ export const HEAD_MAX_BYTES = 512_000;
 
 const HEAD_END = /<\/head\s*>|<body[\s>]/iu;
 
-const HEAD_TAG = /<(meta|link|title)\b([^>]*)>/giu;
-
-const TITLE = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/iu;
-
-const ATTRIBUTE = /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/gu;
-
-const META_CHARSET = /<meta\b[^>]*charset\s*=\s*["']?\s*([\w-]+)/iu;
+const CONTENT_CHARSET = /charset\s*=\s*["']?\s*([\w-]+)/iu;
 
 const SAYS = {
   TITLE: ["og:title", "twitter:title"],
@@ -48,81 +44,27 @@ const VECTOR_ICON_TYPE = "image/svg+xml";
 
 const VECTOR_ICON_PATH = /\.svgz?$/iu;
 
+interface HeadTag {
+  readonly name: string;
+  readonly attributes: ReadonlyMap<string, string>;
+  readonly text: string;
+}
+
 interface IconLink {
   readonly rank: number;
   readonly href: string;
 }
 
-const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
-  ["amp", "&"],
-  ["lt", "<"],
-  ["gt", ">"],
-  ["quot", '"'],
-  ["apos", "'"],
-  ["nbsp", " "],
-  ["ndash", "–"],
-  ["mdash", "—"],
-  ["hellip", "…"],
-  ["laquo", "«"],
-  ["raquo", "»"],
-  ["lsquo", "‘"],
-  ["rsquo", "’"],
-  ["ldquo", "“"],
-  ["rdquo", "”"],
-  ["copy", "©"],
-  ["reg", "®"],
-  ["trade", "™"],
-]);
-
-const ENTITY = /&(#x[0-9a-f]+|#\d+|[a-z]+);/giu;
-
 const FOLD = "…";
-
-function unescaped(words: string): string {
-  return words.replace(ENTITY, (whole, body: string) => {
-    if (body.startsWith("#x") || body.startsWith("#X")) {
-      const point = Number.parseInt(body.slice(2), 16);
-
-      return Number.isFinite(point) && point > 0 && point <= 0x10ffff
-        ? String.fromCodePoint(point)
-        : whole;
-    }
-
-    if (body.startsWith("#")) {
-      const point = Number.parseInt(body.slice(1), 10);
-
-      return Number.isFinite(point) && point > 0 && point <= 0x10ffff
-        ? String.fromCodePoint(point)
-        : whole;
-    }
-
-    return NAMED_ENTITIES.get(body.toLowerCase()) ?? whole;
-  });
-}
 
 function spoken(words: string | undefined, max: number): string | undefined {
   if (words === undefined) return undefined;
 
-  const said = unescaped(words)
-    .replace(/[\p{Cc}\s]+/gu, " ")
-    .trim();
+  const said = words.replace(/[\p{Cc}\s]+/gu, " ").trim();
 
   if (said === "") return undefined;
 
   return said.length <= max ? said : `${said.slice(0, max - 1)}${FOLD}`;
-}
-
-function attributesOf(tag: string): ReadonlyMap<string, string> {
-  const attributes = new Map<string, string>();
-
-  for (const match of tag.matchAll(ATTRIBUTE)) {
-    const name = match[1]?.toLowerCase();
-
-    if (name === undefined || attributes.has(name)) continue;
-    attributes.set(name, unescaped(match[2] ?? match[3] ?? match[4] ?? ""));
-  }
-
-  return attributes;
 }
 
 function headOf(html: string): string {
@@ -131,10 +73,49 @@ function headOf(html: string): string {
   return end === null ? html : html.slice(0, end.index);
 }
 
+function headTagOf(element: DefaultTreeAdapterTypes.Element): HeadTag {
+  return {
+    name: element.tagName,
+    attributes: new Map(element.attrs.map(({ name, value }) => [name, value])),
+    text: element.childNodes
+      .map((child) => (defaultTreeAdapter.isTextNode(child) ? child.value : ""))
+      .join(""),
+  };
+}
+
+function headTagsOf(html: string): readonly HeadTag[] {
+  const document = parse(headOf(html), { scriptingEnabled: false });
+  const tags: HeadTag[] = [];
+  const pending: DefaultTreeAdapterTypes.Node[] = [document];
+
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (defaultTreeAdapter.isElementNode(node) && node.namespaceURI === htmlNames.NS.HTML) {
+      tags.push(headTagOf(node));
+    }
+
+    if ("childNodes" in node) {
+      for (const child of node.childNodes.toReversed()) pending.push(child);
+    }
+  }
+
+  return tags;
+}
+
 export function charsetOf(headBytes: Uint8Array): string | undefined {
   const latin = new TextDecoder("latin1").decode(headBytes);
 
-  return META_CHARSET.exec(headOf(latin))?.[1]?.toLowerCase();
+  return headTagsOf(latin)
+    .filter((tag) => tag.name === "meta")
+    .map(({ attributes }) => {
+      const charset = attributes.get("charset")?.trim();
+
+      if (charset) return charset;
+
+      return attributes.get("http-equiv")?.toLowerCase() === "content-type"
+        ? CONTENT_CHARSET.exec(attributes.get("content") ?? "")?.[1]
+        : undefined;
+    })
+    .find((charset) => charset !== undefined);
 }
 
 function absolute(address: string | undefined, page: URL): string | undefined {
@@ -188,20 +169,17 @@ function iconUrlsOf(icons: readonly IconLink[], page: URL): readonly string[] {
 }
 
 export function pageHeadOf(html: string, page: URL): PageHead {
-  const head = headOf(html);
+  const tags = headTagsOf(html);
   const meta = new Map<string, string>();
   const icons: IconLink[] = [];
 
-  for (const match of head.matchAll(HEAD_TAG)) {
-    const tag = match[1]?.toLowerCase();
-    const attributes = attributesOf(match[2] ?? "");
-
-    if (tag === "meta") {
+  for (const { name, attributes } of tags) {
+    if (name === "meta") {
       const key = (attributes.get("property") ?? attributes.get("name"))?.toLowerCase();
       const content = attributes.get("content");
 
       if (key !== undefined && content !== undefined && !meta.has(key)) meta.set(key, content);
-    } else if (tag === "link") {
+    } else if (name === "link") {
       const rank = iconRankOf(attributes);
       const href = attributes.get("href");
 
@@ -213,7 +191,7 @@ export function pageHeadOf(html: string, page: URL): PageHead {
     keys.map((key) => from.get(key)).find((value) => value !== undefined && value.trim() !== "");
 
   const title = spoken(
-    first(SAYS.TITLE, meta) ?? TITLE.exec(head)?.[1],
+    first(SAYS.TITLE, meta) ?? tags.find((tag) => tag.name === "title")?.text,
     LINK_PREVIEW_BOUNDS.MAX_TITLE_CHARS,
   );
 
@@ -236,5 +214,5 @@ export function pageHeadOf(html: string, page: URL): PageHead {
 }
 
 export function plainWords(words: string | undefined, max: number): string | undefined {
-  return spoken(words, max);
+  return spoken(words === undefined ? undefined : decodeHTMLStrict(words), max);
 }

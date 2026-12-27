@@ -4,6 +4,7 @@ import { type LineWatcher, lineWatcher } from "./line-watcher";
 const HELPER_LINE_KIND = {
   SETTINGS: "settings",
   SYMBOLS: "symbols",
+  OWNERS: "owners",
 } as const;
 
 const SCREEN_RECT = Schema.Struct({
@@ -16,13 +17,10 @@ const SCREEN_RECT = Schema.Struct({
 export type ScreenRect = typeof SCREEN_RECT.Type;
 
 const SETTINGS_WINDOW = Schema.Struct({
-  x: Schema.Finite,
-  y: Schema.Finite,
-  width: Schema.Finite,
-  height: Schema.Finite,
+  ...SCREEN_RECT.fields,
   front: Schema.Boolean,
   pressed: Schema.Boolean,
-  list: Schema.optionalKey(Schema.NullOr(SCREEN_RECT)),
+  list: Schema.NullOr(SCREEN_RECT),
 });
 
 export type SettingsWindow = typeof SETTINGS_WINDOW.Type;
@@ -42,17 +40,33 @@ const HELPER_LINE = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(HELPER_LINE_KIND.SETTINGS),
     window: Schema.NullOr(SETTINGS_WINDOW),
-    banner: Schema.optionalKey(Schema.NullOr(SCREEN_RECT)),
-    releases: Schema.optionalKey(Schema.Finite),
-    running: Schema.optionalKey(Schema.Boolean),
+    banner: Schema.NullOr(SCREEN_RECT),
+    releases: Schema.Finite,
+    running: Schema.Boolean,
   }),
   Schema.Struct({
     kind: Schema.Literal(HELPER_LINE_KIND.SYMBOLS),
     symbols: Schema.Record(Schema.String, Schema.String),
   }),
+  Schema.Struct({
+    kind: Schema.Literal(HELPER_LINE_KIND.OWNERS),
+    owners: Schema.Record(Schema.String, Schema.String),
+  }),
 ]);
 
 type HelperLine = typeof HELPER_LINE.Type;
+
+const NO_OWNERS: ReadonlyMap<number, string> = new Map();
+
+function ownersOf(owners: Readonly<Record<string, string>>): ReadonlyMap<number, string> {
+  return new Map(
+    Object.entries(owners).flatMap(([window, owner]) => {
+      const number = Number(window);
+
+      return Number.isSafeInteger(number) ? [[number, owner] as const] : [];
+    }),
+  );
+}
 
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(HELPER_LINE));
 
@@ -61,12 +75,14 @@ export interface PermissionGuideHelper {
   hint(from: { x: number; y: number }, to: { x: number; y: number }, bundle: string): void;
   unhint(): void;
   symbols(edge: number, names: readonly string[]): Promise<Readonly<Record<string, string>>>;
+  owners(windows: readonly number[]): Promise<ReadonlyMap<number, string>>;
   stop(): void;
 }
 
 export function permissionGuideHelper(): PermissionGuideHelper {
   const watching = new Set<(watched: Watched) => void>();
   const awaitingSymbols: ((symbols: Readonly<Record<string, string>>) => void)[] = [];
+  const awaitingOwners: ((owners: ReadonlyMap<number, string>) => void)[] = [];
   let running: LineWatcher | undefined;
   let stopped = false;
 
@@ -74,12 +90,18 @@ export function permissionGuideHelper(): PermissionGuideHelper {
     if (line.kind === HELPER_LINE_KIND.SETTINGS) {
       const watched = {
         settings: line.window,
-        banner: line.banner ?? null,
-        releases: line.releases ?? 0,
-        running: line.running ?? line.window !== null,
+        banner: line.banner,
+        releases: line.releases,
+        running: line.running,
       };
 
       for (const listener of watching) listener(watched);
+
+      return;
+    }
+
+    if (line.kind === HELPER_LINE_KIND.OWNERS) {
+      awaitingOwners.shift()?.(ownersOf(line.owners));
 
       return;
     }
@@ -91,6 +113,8 @@ export function permissionGuideHelper(): PermissionGuideHelper {
     running = undefined;
 
     for (const resolve of awaitingSymbols.splice(0)) resolve({});
+
+    for (const resolve of awaitingOwners.splice(0)) resolve(NO_OWNERS);
 
     for (const listener of watching) listener(NOTHING_WATCHED);
 
@@ -145,6 +169,18 @@ export function permissionGuideHelper(): PermissionGuideHelper {
         if (started()?.send(`symbols ${edge} ${names.join(" ")}`) !== true) {
           awaitingSymbols.splice(awaitingSymbols.indexOf(resolve), 1);
           resolve({});
+        }
+      });
+    },
+    owners(windows) {
+      if (windows.length === 0) return Promise.resolve(NO_OWNERS);
+
+      return new Promise((resolve) => {
+        awaitingOwners.push(resolve);
+
+        if (started()?.send(`owners ${windows.join(" ")}`) !== true) {
+          awaitingOwners.splice(awaitingOwners.indexOf(resolve), 1);
+          resolve(NO_OWNERS);
         }
       });
     },

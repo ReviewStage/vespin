@@ -27,7 +27,6 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { LinkIcon, PlusIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useId, useMemo, useRef, useState } from "react";
 import {
@@ -47,10 +46,9 @@ import {
   type TaskRelationWrites,
   useTaskRelationWrites,
 } from "../tasks/use-task-relation-writes.js";
-import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import type { MenuEntry } from "./action-menu.js";
 import type { QuickAdd } from "./quick-add.js";
-import { type RelatedTaskRow, RelatedTasks } from "./related-tasks.js";
+import { type RelatedTaskRow, RelatedTasks, type RelatedTasksControl } from "./related-tasks.js";
 import { chipSubmenu } from "./standing-submenus.js";
 
 const GROUP_WORDS = {
@@ -266,7 +264,7 @@ export function OverviewRelations({
   onOpenTask,
 }: {
   task: Task;
-  tasks: TasksControl;
+  tasks: RelatedTasksControl;
   door: TaskRelationDoor;
   quick: QuickAdd;
   room: DescriptionRoom;
@@ -319,17 +317,15 @@ export function OverviewRelations({
         task: other,
         relationWords: TASK_RELATION_WORDS[kind],
         relation: (
-          <ReplayUnmask>
-            <RelationKindPill
-              kind={kind}
-              kinds={TASK_RELATION_ORDER}
-              words={TASK_RELATION_WORDS}
-              icon={(each) => <TaskRelationIcon kind={each} />}
-              attention={blocker && !settled}
-              onChange={doors.onChange}
-              onRemove={doors.onRemove}
-            />
-          </ReplayUnmask>
+          <RelationKindPill
+            kind={kind}
+            kinds={TASK_RELATION_ORDER}
+            words={TASK_RELATION_WORDS}
+            icon={(each) => <TaskRelationIcon kind={each} />}
+            attention={blocker && !settled}
+            onChange={doors.onChange}
+            onRemove={doors.onRemove}
+          />
         ),
         menu: relationMenu(kind, doors),
         unlisted: !listed,
@@ -341,86 +337,83 @@ export function OverviewRelations({
 
   return (
     <div className="overview-relations -mx-row-inset mb-block-gap flex flex-col gap-block-gap">
-      <ReplayUnmask>
+      <GroupHeader
+        heading={GROUP_HEADING.NONE}
+        label={GROUP_WORDS.SUB_TASKS}
+        look={GROUP_LOOK.SECTION}
+        mark={
+          count.total === 0 ? undefined : (
+            <ProgressCount
+              done={count.finished}
+              total={count.total}
+              label={`${count.finished} of ${count.total} sub-tasks finished`}
+              look={PROGRESS_COUNT_LOOK.BADGE}
+            />
+          )
+        }
+        fold={
+          subTasksHeld
+            ? { open: subTasksOpen || quick.drafting, onOpenChange: setSubTasksOpen }
+            : undefined
+        }
+        actions={
+          <>
+            <RelationAdd
+              task={task}
+              door={door}
+              kind={TASK_RELATION_KIND.SUB_TASK}
+              label={ADD_WORDS.LINK_SUB_TASK}
+              icon={<LinkIcon />}
+            />
+            <GroupAction>
+              <Tooltip label={ADD_WORDS.NEW_SUB_TASK} fixedCopy>
+                <IconButton
+                  icon={<PlusIcon />}
+                  label={ADD_WORDS.NEW_SUB_TASK}
+                  size={BUTTON_SIZE.COMPACT}
+                  onClick={newSubTask}
+                />
+              </Tooltip>
+            </GroupAction>
+          </>
+        }
+        actionsShown={GROUP_ACTIONS.AT_REST}
+      >
+        {subTasksHeld ? (
+          <RelatedTasks
+            tasks={tasks}
+            label={GROUP_WORDS.SUB_TASKS}
+            rows={subTasks}
+            adding={{ quick, label: ADDING_LIST }}
+            room={room}
+            onOpenTask={onOpenTask}
+          />
+        ) : null}
+      </GroupHeader>
+
+      {relations.length === 0 ? null : (
         <GroupHeader
           heading={GROUP_HEADING.NONE}
-          label={GROUP_WORDS.SUB_TASKS}
+          label={GROUP_WORDS.RELATIONS}
           look={GROUP_LOOK.SECTION}
-          mark={
-            count.total === 0 ? undefined : (
-              <ProgressCount
-                done={count.finished}
-                total={count.total}
-                label={`${count.finished} of ${count.total} sub-tasks finished`}
-                look={PROGRESS_COUNT_LOOK.BADGE}
-              />
-            )
-          }
-          fold={
-            subTasksHeld
-              ? { open: subTasksOpen || quick.drafting, onOpenChange: setSubTasksOpen }
-              : undefined
-          }
+          count={{
+            value: relations.length,
+            noun: relations.length === 1 ? RELATIONS_NOUN.one : RELATIONS_NOUN.many,
+          }}
+          fold={{ defaultOpen: true }}
           actions={
-            <>
-              <RelationAdd
-                task={task}
-                door={door}
-                kind={TASK_RELATION_KIND.SUB_TASK}
-                label={ADD_WORDS.LINK_SUB_TASK}
-                icon={<LinkIcon />}
-              />
-              <GroupAction>
-                <Tooltip label={ADD_WORDS.NEW_SUB_TASK}>
-                  <IconButton
-                    icon={<PlusIcon />}
-                    label={ADD_WORDS.NEW_SUB_TASK}
-                    size={BUTTON_SIZE.COMPACT}
-                    onClick={newSubTask}
-                  />
-                </Tooltip>
-              </GroupAction>
-            </>
+            <RelationAdd task={task} door={door} label={ADD_WORDS.RELATION} icon={<PlusIcon />} />
           }
           actionsShown={GROUP_ACTIONS.AT_REST}
         >
-          {subTasksHeld ? (
-            <RelatedTasks
-              tasks={tasks}
-              label={GROUP_WORDS.SUB_TASKS}
-              rows={subTasks}
-              adding={{ quick, label: ADDING_LIST }}
-              room={room}
-              onOpenTask={onOpenTask}
-            />
-          ) : null}
-        </GroupHeader>
-      </ReplayUnmask>
-      {relations.length === 0 ? null : (
-        <ReplayUnmask>
-          <GroupHeader
-            heading={GROUP_HEADING.NONE}
+          <RelatedTasks
+            tasks={tasks}
             label={GROUP_WORDS.RELATIONS}
-            look={GROUP_LOOK.SECTION}
-            count={{
-              value: relations.length,
-              noun: relations.length === 1 ? RELATIONS_NOUN.one : RELATIONS_NOUN.many,
-            }}
-            fold={{ defaultOpen: true }}
-            actions={
-              <RelationAdd task={task} door={door} label={ADD_WORDS.RELATION} icon={<PlusIcon />} />
-            }
-            actionsShown={GROUP_ACTIONS.AT_REST}
-          >
-            <RelatedTasks
-              tasks={tasks}
-              label={GROUP_WORDS.RELATIONS}
-              rows={relations}
-              room={room}
-              onOpenTask={onOpenTask}
-            />
-          </GroupHeader>
-        </ReplayUnmask>
+            rows={relations}
+            room={room}
+            onOpenTask={onOpenTask}
+          />
+        </GroupHeader>
       )}
     </div>
   );

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { claimQueueHead, type QueuedMessageRow } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -11,6 +14,7 @@ import {
   madeChiefOfStaffInPlace,
   openTaskAgent,
 } from "@repo/database/testing";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import {
   AGENT_ATTACHMENT_TYPE,
   agentQueueAnswerSchema,
@@ -21,8 +25,8 @@ import {
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { mp4Bytes, noNetwork } from "@repo/wire/testing";
-import { Effect, Layer, Option } from "effect";
-import { vi } from "vitest";
+import { Clock, Effect, Layer, Option } from "effect";
+import { expect, vi } from "vitest";
 import { HOSTED_API_ERROR, RUN_EVENT, RUN_STATUS, sessionKey } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -39,6 +43,7 @@ import {
   sessionCookieOf,
 } from "../testing/agents-app-support.js";
 import { queueAtTurnEnd, sendQueued } from "./coder-host/agent-queue.js";
+import { bootBecameReady } from "./coder-host/boot.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -337,6 +342,67 @@ it.layer(SUITE)("an agent's queue", (it) => {
             ["Also the docs.", other],
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "lines sent while an agent boots reach its first turn in order once it opens, ahead of a later send, and a message queued for the turn's end still waits for it",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { agent, ask, owner, github, sent } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        const before = agentSessions.sent.length;
+        const now = yield* Clock.currentTimeMillis;
+        yield* (yield* Database)
+          .insert(agentBootTable)
+          .values({
+            agentId: agent.id,
+            phase: BOOT_PHASE.STARTING,
+            phaseAt: new Date(now),
+            deadlineAt: new Date(now + 60_000),
+          })
+          .onConflictDoUpdate({
+            target: agentBootTable.agentId,
+            set: { phase: BOOT_PHASE.STARTING },
+          });
+
+        yield* sent("Open the pull request.");
+        yield* sent("Also update the docs.");
+        yield* queueChanged(ask, owner, agent.id, {
+          change: QUEUE_CHANGE.ADD,
+          text: "Then tidy up.",
+          id: randomUUID(),
+        });
+        expect(agentSessions.sent.length).toBe(before);
+
+        const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
+
+        yield* bootBecameReady(stored, 1, (account) =>
+          Effect.succeed(agentSessions.agentSessions(`deployment:${account}`)),
+        ).pipe(Effect.provide(Layer.mergeAll(github.layer, noNetwork)));
+
+        yield* sent("And run the tests.");
+
+        const handed = agentSessions.sent
+          .slice(before)
+          .map((each) => JSON.stringify(each.message.message));
+
+        expect(
+          ["Open the pull request.", "Also update the docs.", "And run the tests."].map(
+            (text, index) => handed[index]?.includes(text),
+          ),
+        ).toEqual([true, true, true]);
+        expect(handed.length).toBe(3);
+        expect(
+          (yield* queueChanged(ask, owner, agent.id, { change: QUEUE_CHANGE.RESUME })).messages.map(
+            (message) => message.text,
+          ),
+        ).toEqual(["Then tidy up."]);
+        expect(Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase).toBe(BOOT_PHASE.READY);
       }),
   );
 });

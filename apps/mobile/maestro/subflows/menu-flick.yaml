@@ -26,3 +26,15 @@ env:
                 end: "68%, 62%"
                 duration: 150
             - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${MENU == 'top'}
+    commands:
+      - repeat:
+          times: 3
+          commands:
+            - swipe:
+                start: "30%, 40%"
+                end: "30%, 22%"
+                duration: 150
+            - waitForAnimationToEnd

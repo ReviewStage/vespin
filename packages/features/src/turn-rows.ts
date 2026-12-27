@@ -335,6 +335,9 @@ const MADE_CALL_WORDS = {
   [CALL_KIND.UPDATE_TASK]: "Updated",
   [CALL_KIND.OPEN_PULL_REQUEST]: "Opened",
   [CALL_KIND.PULL_REQUEST_EVIDENCE]: "Wrote How I checked this on",
+  [CALL_KIND.CHAT_REACT]: "Reacted to",
+  [CALL_KIND.AGENT_REACT]: "Reacted to a message from",
+  [CALL_KIND.SLACK_REACT]: "Reacted on Slack to",
 } as const satisfies Partial<Record<CallKind, string>>;
 
 export type MadeCallKind = keyof typeof MADE_CALL_WORDS;
@@ -345,6 +348,12 @@ export function isMadeCallKind(kind: CallKind): kind is MadeCallKind {
 
 export function madeCallLine(kind: MadeCallKind): CallLine {
   return { verb: MADE_CALL_WORDS[kind], subject: undefined, code: false };
+}
+
+export function reactionLine(line: CallLine, unknownName: string | undefined): CallLine {
+  return unknownName === undefined
+    ? { ...line, verb: line.verb.replace(/:$/u, ""), subject: undefined }
+    : { ...line, subject: unknownName };
 }
 
 export function searchToolsLine(query: string | undefined): CallLine {
@@ -433,19 +442,6 @@ export function commandDescription(description: string | undefined): string | un
   const words = description?.replace(/\s+/gu, " ").trim();
 
   return words === undefined || words === "" ? undefined : words;
-}
-
-const FILE_CALLS: ReadonlySet<CallKind> = new Set([
-  CALL_KIND.READ_FILE,
-  CALL_KIND.WRITE_FILE,
-  CALL_KIND.EDIT,
-]);
-
-export function calledFile(
-  kind: CallKind,
-  files: readonly string[] | undefined,
-): string | undefined {
-  return FILE_CALLS.has(kind) ? files?.[0] : undefined;
 }
 
 export function moreFiles(files: readonly string[] | undefined): string | undefined {

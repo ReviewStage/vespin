@@ -1,19 +1,10 @@
-import {
-  GITHUB_PAGE,
-  LINK_DESTINATION,
-  pullRequestAddressOf,
-  readGitHubPage,
-  readLink,
-} from "@repo/features/link-grammar";
+import { LINK_DESTINATION, pullRequestAddressOf, readLink } from "@repo/features/link-grammar";
 import { parsedUrl } from "@repo/features/parsed-url";
 
 export const LONE_LINK = {
   PULL_REQUEST: "pull-request",
   PAGE: "page",
-  CODE: "code",
 } as const;
-
-const WHOLE_COMMIT = /^[0-9a-f]{40}$/u;
 
 const MAX_LINK_CHARS = 2_000;
 
@@ -32,32 +23,7 @@ export type LoneLink =
       readonly kind: typeof LONE_LINK.PAGE;
       readonly agentId: string;
       readonly pageId: string;
-    }
-  | {
-      readonly kind: typeof LONE_LINK.CODE;
-      readonly repo: string;
-      readonly path: string;
-      readonly sha: string;
-      readonly startLine: number;
-      readonly endLine: number;
     };
-
-function codeLinesOf(target: string): LoneLink | undefined {
-  const page = readGitHubPage(target);
-
-  if (page?.kind !== GITHUB_PAGE.FILE || page.lines === undefined) return undefined;
-
-  if (!WHOLE_COMMIT.test(page.ref)) return undefined;
-
-  return {
-    kind: LONE_LINK.CODE,
-    repo: page.repository,
-    path: page.path,
-    sha: page.ref,
-    startLine: page.lines.startLine,
-    endLine: page.lines.endLine,
-  };
-}
 
 export function loneLinkOf(target: string): LoneLink | undefined {
   const url = target.length > MAX_LINK_CHARS ? undefined : parsedUrl(target);
@@ -72,5 +38,5 @@ export function loneLinkOf(target: string): LoneLink | undefined {
     return { ...place, kind: LONE_LINK.PAGE };
   }
 
-  return codeLinesOf(target);
+  return undefined;
 }

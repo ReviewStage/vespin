@@ -30,6 +30,8 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { githubImageOf, imageTypeOfPath } from "@repo/features/github-image";
+import { BOT_LOGIN_SUFFIX, isBotLogin } from "@repo/features/github-login";
+import { parsedUrl } from "@repo/features/parsed-url";
 import { REACTION, type Reaction } from "@repo/features/pull-request-write-wire";
 import type { GitHubFailure } from "@repo/github";
 import {
@@ -125,7 +127,7 @@ export function openerFieldsOf(
 
   return {
     author: user.login,
-    authorBot: user.type === GITHUB_BOT_TYPE || user.login.endsWith(BOT_LOGIN_SUFFIX),
+    authorBot: user.type === GITHUB_BOT_TYPE || isBotLogin(user.login),
     ...(avatarUrl === undefined ? undefined : { authorAvatarUrl: avatarUrl }),
   };
 }
@@ -314,18 +316,16 @@ const ReviewsSchema = Schema.Array(
   }),
 );
 
-const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
+export const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
   ["APPROVED", REVIEW_STATE.APPROVED],
   ["CHANGES_REQUESTED", REVIEW_STATE.CHANGES_REQUESTED],
   ["DISMISSED", REVIEW_STATE.DISMISSED],
   ["COMMENTED", REVIEW_STATE.COMMENTED],
 ]);
 
-const GITHUB_BOT_TYPE = "Bot";
+export const GITHUB_BOT_TYPE = "Bot";
 
 const GITHUB_USER_TYPE = "User";
-
-const BOT_LOGIN_SUFFIX = "[bot]";
 
 const PEOPLE_PER_PAGE = 100;
 
@@ -345,10 +345,7 @@ function cutAt(maxPages: number) {
 }
 
 function momentOf(spelled: string | null | undefined): number | undefined {
-  if (spelled == null) return undefined;
-  const at = Date.parse(spelled);
-
-  return Number.isNaN(at) ? undefined : at;
+  return timeOf(spelled) ?? undefined;
 }
 
 function commentCountOf(record: typeof PullRequestSchema.Type): number | undefined {
@@ -484,7 +481,7 @@ export function headCheckFailed(check: HeadCheck): boolean {
   return check.conclusion !== null && isFailingConclusion(check.conclusion);
 }
 
-function summaryOf(checks: HeadChecks): CheckSummary {
+export function checkSummaryOfHead(checks: HeadChecks): CheckSummary {
   if (checks.failing) return CHECK_SUMMARY.FAILING;
 
   if (checks.pending) return CHECK_SUMMARY.PENDING;
@@ -513,16 +510,7 @@ function readChecks<A>(
     checks: [],
   };
 
-  return githubRead(request, schema).pipe(
-    Effect.map(tally),
-    Effect.catchTag("GitHubNotFound", () => Effect.succeed(none)),
-    Effect.catchTag("GitHubForbidden", () =>
-      Effect.as(
-        Effect.logWarning(`the GitHub App may not read a head's ${what}; the checks read as none`),
-        none,
-      ),
-    ),
-  );
+  return readOr(what, Effect.map(githubRead(request, schema), tally), none);
 }
 
 export function headChecksOf(
@@ -714,7 +702,7 @@ export function checkSummaryOf(
   fullName: string,
   sha: string,
 ): Read<CheckSummary> {
-  return Effect.map(headChecksOf(bearer, fullName, sha), summaryOf);
+  return Effect.map(headChecksOf(bearer, fullName, sha), checkSummaryOfHead);
 }
 
 function changedFileOf(file: (typeof PullRequestFilesSchema.Type)[number]): AgentChangedFile {
@@ -867,7 +855,7 @@ function accountOf(record: typeof GitHubAccountSchema.Type): GitHubAccount {
   return {
     id: record.id,
     login: record.login,
-    bot: record.type === GITHUB_BOT_TYPE || record.login.endsWith(BOT_LOGIN_SUFFIX),
+    bot: record.type === GITHUB_BOT_TYPE || isBotLogin(record.login),
     avatarUrl: githubAvatarUrl(record.avatar_url),
   };
 }
@@ -914,14 +902,13 @@ function commentsOf(reviews: typeof ReviewsSchema.Type): readonly GitHubReviewCo
       const words = review.body?.trim() ?? "";
 
       if (review.user === null || state === undefined || words === "") return [];
-      const at = Date.parse(review.submitted_at ?? "");
 
       return [
         {
           account: accountOf(review.user),
           state,
           excerpt: excerptOf(words),
-          at: Number.isNaN(at) ? 0 : at,
+          at: timeOf(review.submitted_at) ?? 0,
         },
       ];
     })
@@ -1411,18 +1398,7 @@ function readListed<A>(
   schema: Schema.Decoder<A>,
   checksOf: (answer: A) => readonly PullRequestCheck[],
 ): Read<readonly PullRequestCheck[]> {
-  const none: readonly PullRequestCheck[] = [];
-
-  return githubRead(request, schema).pipe(
-    Effect.map(checksOf),
-    Effect.catchTag("GitHubNotFound", () => Effect.succeed(none)),
-    Effect.catchTag("GitHubForbidden", () =>
-      Effect.as(
-        Effect.logWarning(`the GitHub App may not read a head's ${what}; none are listed`),
-        none,
-      ),
-    ),
-  );
+  return readOr(what, Effect.map(githubRead(request, schema), checksOf), []);
 }
 
 interface EntryWords {
@@ -1539,30 +1515,16 @@ const GRAPHQL_PENDING = "PENDING";
 
 const GHOST: GitHubAccount = { id: 10_137, login: "ghost", bot: false, avatarUrl: undefined };
 
-const GRAPHQL_REACTION_CONTENT = {
-  THUMBS_UP: "THUMBS_UP",
-  THUMBS_DOWN: "THUMBS_DOWN",
-  LAUGH: "LAUGH",
-  HOORAY: "HOORAY",
-  CONFUSED: "CONFUSED",
-  HEART: "HEART",
-  ROCKET: "ROCKET",
-  EYES: "EYES",
-} as const;
-
-type GraphqlReactionContent =
-  (typeof GRAPHQL_REACTION_CONTENT)[keyof typeof GRAPHQL_REACTION_CONTENT];
-
 export const GRAPHQL_REACTION_OF = {
-  [REACTION.THUMBS_UP]: GRAPHQL_REACTION_CONTENT.THUMBS_UP,
-  [REACTION.THUMBS_DOWN]: GRAPHQL_REACTION_CONTENT.THUMBS_DOWN,
-  [REACTION.LAUGH]: GRAPHQL_REACTION_CONTENT.LAUGH,
-  [REACTION.HOORAY]: GRAPHQL_REACTION_CONTENT.HOORAY,
-  [REACTION.CONFUSED]: GRAPHQL_REACTION_CONTENT.CONFUSED,
-  [REACTION.HEART]: GRAPHQL_REACTION_CONTENT.HEART,
-  [REACTION.ROCKET]: GRAPHQL_REACTION_CONTENT.ROCKET,
-  [REACTION.EYES]: GRAPHQL_REACTION_CONTENT.EYES,
-} as const satisfies Record<Reaction, GraphqlReactionContent>;
+  [REACTION.THUMBS_UP]: "THUMBS_UP",
+  [REACTION.THUMBS_DOWN]: "THUMBS_DOWN",
+  [REACTION.LAUGH]: "LAUGH",
+  [REACTION.HOORAY]: "HOORAY",
+  [REACTION.CONFUSED]: "CONFUSED",
+  [REACTION.HEART]: "HEART",
+  [REACTION.ROCKET]: "ROCKET",
+  [REACTION.EYES]: "EYES",
+} as const satisfies Record<Reaction, string>;
 
 const GRAPHQL_REACTION = new Map<string, Reaction>(
   Object.values(REACTION).map((reaction) => [GRAPHQL_REACTION_OF[reaction], reaction]),
@@ -1723,10 +1685,7 @@ function threadAccountOf(author: typeof GraphActorSchema.Type | null): GitHubAcc
 
   return {
     id: author.databaseId ?? 0,
-    login:
-      bot && !author.login.endsWith(BOT_LOGIN_SUFFIX)
-        ? `${author.login}${BOT_LOGIN_SUFFIX}`
-        : author.login,
+    login: bot && !isBotLogin(author.login) ? `${author.login}${BOT_LOGIN_SUFFIX}` : author.login,
     bot,
     avatarUrl: githubAvatarUrl(author.avatarUrl),
   };
@@ -1915,7 +1874,7 @@ function conversationReadOf(
   fullName: string,
   number: number,
 ): Read<ConversationRead> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
   const asked = { owner, name, number };
 
   const olderComments = (before: string) =>
@@ -2143,7 +2102,7 @@ function openPullRequestsOf(
   fullName: string,
   number: number,
 ): Effect.Effect<OpenListing> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   const ask = (after: string | null, merging: boolean) => ({ owner, name, number, after, merging });
 
@@ -2488,7 +2447,7 @@ export function viewerReactionsOf(
   fullName: string,
   number: number,
 ): Effect.Effect<ViewerReads | undefined> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   return bearer.client
     .graphql(VIEWER_REACTIONS_QUERY, { owner, name, number }, ViewerAnswerSchema)
@@ -2601,11 +2560,7 @@ const GITHUB_DEPLOYMENT_STATE = new Map<string, DeploymentState>([
 function deploymentUrlOf(spelled: string | null | undefined): string | null {
   if (spelled === null || spelled === undefined) return null;
 
-  try {
-    return new URL(spelled).protocol === "https:" ? spelled : null;
-  } catch {
-    return null;
-  }
+  return parsedUrl(spelled)?.protocol === "https:" ? spelled : null;
 }
 
 function deploymentOf(node: typeof DeploymentSchema.Type): PullRequestDeployment | undefined {
@@ -2643,7 +2598,7 @@ export function pullRequestDeployments(
   fullName: string,
   number: number,
 ): Effect.Effect<readonly PullRequestDeployment[]> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   return bearer.client
     .graphql(DEPLOYMENTS_QUERY, { owner, name, number }, DeploymentsAnswerSchema)
@@ -2763,14 +2718,7 @@ const ViewerPendingAnswerSchema = Schema.Struct({
                             body: Schema.String,
                             bodyHTML: Schema.optionalKey(Schema.NullOr(Schema.String)),
                             createdAt: Schema.String,
-                            author: Schema.NullOr(
-                              Schema.Struct({
-                                __typename: Schema.String,
-                                login: Schema.String,
-                                avatarUrl: Schema.optionalKey(Schema.String),
-                                databaseId: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-                              }),
-                            ),
+                            author: Schema.NullOr(GraphActorSchema),
                             pullRequestReview: Schema.NullOr(Schema.Struct({ id: Schema.String })),
                           }),
                         ),
@@ -2791,26 +2739,20 @@ type PendingAnswerPull = NonNullable<
   NonNullable<typeof ViewerPendingAnswerSchema.Type.repository>["pullRequest"]
 >;
 
-const SIDE_OF_GRAPHQL = { LEFT: DIFF_SIDE.LEFT, RIGHT: DIFF_SIDE.RIGHT } as const satisfies Record<
-  "LEFT" | "RIGHT",
-  DiffSide
->;
-
-const PENDING_STATE = "PENDING";
-
 function pendingCommentsOf(pull: PendingAnswerPull, reviewId: string): GitHubPendingComment[] {
   const drafts = (pull.reviewThreads?.nodes ?? []).flatMap((thread) => {
     if (thread === null) return [];
-    const side = SIDE_OF_GRAPHQL[thread.diffSide];
-    const startSide = thread.startDiffSide === null ? null : SIDE_OF_GRAPHQL[thread.startDiffSide];
+    const side = sideOf(thread.diffSide);
+    const startSide = thread.startDiffSide === null ? null : sideOf(thread.startDiffSide);
     const oneLine = thread.startLine === thread.line && (startSide === null || startSide === side);
 
     const published = [...(thread.opening?.nodes ?? []), ...thread.comments.nodes].some(
-      (each) => each !== null && each.state !== PENDING_STATE,
+      (each) => each !== null && each.state !== GRAPHQL_PENDING,
     );
 
     return thread.comments.nodes.flatMap((comment) => {
-      if (comment?.state !== PENDING_STATE || comment.pullRequestReview?.id !== reviewId) return [];
+      if (comment?.state !== GRAPHQL_PENDING || comment.pullRequestReview?.id !== reviewId)
+        return [];
       const author = comment.author;
 
       const account: GitHubAccount = {
@@ -2846,7 +2788,7 @@ export function viewerPendingReviewOf(
   fullName: string,
   number: number,
 ): Effect.Effect<ViewerPendingReview | null> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   return bearer.client
     .graphql(VIEWER_PENDING_QUERY, { owner, name, number }, ViewerPendingAnswerSchema)
@@ -3019,7 +2961,7 @@ export function viewerRightsOf(
   fullName: string,
   number: number,
 ): Effect.Effect<ViewerRights> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   return bearer.client
     .graphql(VIEWER_RIGHTS_QUERY, { owner, name, number }, ViewerRightsAnswerSchema)

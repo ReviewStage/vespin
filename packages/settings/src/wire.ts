@@ -3,10 +3,6 @@ import { Predicate, Schema } from "effect";
 import type { ExperimentChoices } from "./experiments.js";
 import { APP_SETTING_DEFAULTS, type StoredAppSettings } from "./schema-access.js";
 
-export type { SettingsResetScope } from "./schema.js";
-
-export { SETTINGS_RESET_SCOPE } from "./schema.js";
-
 export type {
   AppSettingField,
   AppSettingValue,
@@ -79,7 +75,7 @@ export type SettingsUpdateResult = ActionResult & {
   reason?: string;
 };
 
-const appSettingsSchema = Schema.declare(
+export const appSettingsSchema = Schema.declare(
   (value): value is AppSettings =>
     Predicate.isObject(value) &&
     Predicate.isObject(value.stored) &&
@@ -93,12 +89,7 @@ export const settingsUpdateResultSchema = Schema.Union([
     reason: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
-    status: Schema.Literal(ACTION_RESULT_STATUS.REJECTED),
-    settings: appSettingsSchema,
-    reason: Schema.String,
-  }),
-  Schema.Struct({
-    status: Schema.Literal(ACTION_RESULT_STATUS.UNSUPPORTED),
+    status: Schema.Literals([ACTION_RESULT_STATUS.REJECTED, ACTION_RESULT_STATUS.UNSUPPORTED]),
     settings: appSettingsSchema,
     reason: Schema.String,
   }),

@@ -66,7 +66,6 @@ function MoreSegment<Item>({
           label={more.label}
           groups={[more.entries(folded)]}
           onClose={menu.close}
-          replayUnmasked
         />
       )}
     </div>

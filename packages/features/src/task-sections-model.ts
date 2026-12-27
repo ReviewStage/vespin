@@ -52,7 +52,7 @@ export const MOVE_TO_SECTION = "Move to section";
 
 export const REMOVE_FROM_SECTION = "Remove from section";
 
-export const SECTION_WRITE_FAILED_NOTE = "Your sections could not be changed. Try again.";
+export const SECTION_WRITE_FAILED_NOTE = "Couldn't change your sections.";
 
 export const NO_TASK_SECTIONS: TaskSections = { sections: [], entries: [], agentEntries: [] };
 

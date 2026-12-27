@@ -1,6 +1,6 @@
 import type { Agent } from "@repo/database/models/agent-store";
 import type { Automation } from "@repo/database/models/automation-store";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { BUILT_IN_AUTOMATION } from "@repo/features/automation-presets";
 import { APP_SETTING_SCHEMA, WORKING_STYLE, WORKING_STYLE_LABEL } from "@repo/settings";
@@ -12,7 +12,7 @@ export const CHECK_IN_IDLE_AFTER = Duration.days(7);
 
 const WORKING_STYLE_KEY = APP_SETTING_SCHEMA.workingStyle.field;
 
-export const CHECK_IN_RANK_LINE = `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`.`;
+export const CHECK_IN_RANK_LINE = `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${RETIRED_TOOL.RANK_INBOX}\`.`;
 
 export const CHECK_IN_LEARNING_LINES = [
   `Review their working style (\`${AGENT_TOOL.SETTINGS}({ action: "get", key: "${WORKING_STYLE_KEY}" })\`) against answered Approve asks and merged or reverted pull requests from the last two weeks (using your existing tools, such as \`${AGENT_TOOL.LIST_THREADS}\`, \`${AGENT_TOOL.SEARCH_CHAT}\`, and \`${AGENT_TOOL.LIST_TASKS}\`):`,

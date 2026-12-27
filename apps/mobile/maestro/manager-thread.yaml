@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [manager-chat, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -18,7 +19,7 @@ env:
       PARTIAL: "true"
       CLEAR: "true"
 - assertVisible: "On it. The invitations agent has its pull request open.*"
-- assertVisible: "3 replies.*"
+- assertVisible: "3 replies.*, Unread"
 - assertNotVisible: "Which pull request is it?"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -28,12 +29,6 @@ env:
     visible: "Which pull request is it?"
     timeout: 10000
 - assertVisible: "Thread"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertVisible: "Close"
-      - assertVisible: "Left before it ships.*"
 - assertVisible: "Merge #128 now, or wait for the audit log line\\?.*"
 - scrollUntilVisible:
     element: "On it. The invitations agent has its pull request open.*"
@@ -97,6 +92,7 @@ env:
     visible: "4 replies.*"
     timeout: 10000
 - assertNotVisible: "Thanks, reviewing it now."
+- assertNotVisible: "4 replies.*, Unread"
 - tapOn: "Left before it ships.*"
 - runFlow:
     file: subflows/thread-stands.yaml

@@ -6,12 +6,6 @@ import {
   BUTTON_VARIANT,
   ButtonLink,
   ComputerUseIcon,
-  LANDING_SCENE,
-  LandingBackedBy,
-  LandingMore,
-  type LandingMoreItem,
-  LandingPage,
-  LandingSection,
   MARK_PROVIDER,
   ProviderMark,
   TerminalIcon,
@@ -19,6 +13,14 @@ import {
 } from "@repo/ui";
 import { KanbanIcon, LightbulbIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
 import { HomeFaq } from "./HomeFaq";
+import {
+  LANDING_SCENE,
+  LandingBackedBy,
+  LandingMore,
+  type LandingMoreItem,
+  LandingPage,
+  LandingSection,
+} from "./landing/landing-page";
 import {
   SITE_PAGE,
   SiteBarDownload,
@@ -137,7 +139,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
-        lead="Run agents on your existing Claude, Codex, Gemini, or Cursor plans."
+        lead="Run agents on your existing Claude, Codex, Gemini, or Grok Build plans."
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection

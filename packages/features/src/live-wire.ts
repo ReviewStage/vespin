@@ -1,6 +1,7 @@
 import { Duration, Schema as EffectSchema } from "effect";
-import { agentMessagesAnswerSchema } from "./agent-wire.js";
 import { countedNumber } from "./service-wire.js";
+
+export { type TranscriptNowAnswer, transcriptNowAnswerSchema } from "@repo/wire/messages";
 
 export const LIVE_POLL_URL = "vespin-poll:";
 
@@ -26,7 +27,7 @@ export const LIVE_USER_QUERY = "userId";
 
 export const LIVE_SIGNED_OUT = { failure: "signed-out" } as const;
 
-export const LIVE_READ_HOLD = Duration.seconds(25);
+export const LIVE_READ_HOLD = Duration.seconds(55);
 
 const LIVE_SOCKET_PATH = "/api/live/socket";
 
@@ -108,14 +109,6 @@ export type SealedLiveQueryWire = typeof sealedLiveQuerySchema.Type;
 
 export const TRANSCRIPT_NOW_QUERY = { WAIT: "wait", NONE: "none" } as const;
 
-export const transcriptNowAnswerSchema = EffectSchema.Struct({
-  ...agentMessagesAnswerSchema.fields,
-  holds: EffectSchema.Boolean,
-  wakeIn: EffectSchema.optionalKey(countedNumber),
-});
-
-export type TranscriptNowAnswer = typeof transcriptNowAnswerSchema.Type;
-
 export const POOL_LIVE_READ = {
   POOL_ROWS: "poolRows",
   POOL_THREAD: "poolThread",
@@ -126,11 +119,10 @@ export const LIVE_READ = {
   ACCOUNT_PREFERENCES: "accountPreferences",
   VIEW_CHOICES: "viewChoices",
   LATER: "later",
-  COMPOSER_DRAFTS: "composerDrafts",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
-  AGENT_TURN_CHANGES: "agentTurnChanges",
   AGENT_FOLLOWERS: "agentFollowers",
+  AGENT_SUGGESTION: "agentSuggestion",
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",
   TASK_PAGE: "taskPage",
@@ -220,12 +212,9 @@ export const SEARCH_LIVE_BOUNDS = {
 export const ACCOUNT_INBOX_ITEMS = {
   SINCE: "since",
   HELD_ON: ["stamps"],
-  SETTLED_WINDOW_MILLIS: 30 * 24 * 60 * 60 * 1000,
 } as const;
 
 export const INBOX_RECENT = {
-  API_VERSION: 23,
-  SERVED: "1",
   SETTLED_COUNT: 25,
   SETTLED_FROM: "settledFrom",
 } as const;

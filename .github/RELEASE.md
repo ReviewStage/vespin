@@ -133,16 +133,17 @@ landed it. Entries before
 **Screenshots.** Upload finished PNGs to the public `vespin-public-assets` Vercel Blob
 store with `pnpm assets:upload --prefix changelog/<version> <files...>` (pull
 `PUBLIC_ASSETS_READ_WRITE_TOKEN` with `vercel env pull --environment=development`) and
-link their printed public CDN URLs in `CHANGELOG.md` instead of committing new PNGs to
-`apps/web/public/changelog/` (existing historical PNGs stay in place). Each is taken from
+link their printed public CDN URLs in `CHANGELOG.md`; a release email's pictures go under
+`--prefix changelog/email/<date>`. Nothing is committed to `apps/web/public/changelog/`, and
+`vespin.dev/changelog/<path>` image URLs redirect to the store. Each is taken from
 the release's own build in fixture mode, staged for the one feature it shows, and framed by
 `scripts/changelog-screenshot.sh`; the `changelog-screenshots` skill
 (`.agents/skills/changelog-screenshots`) is the method and names the signed-in account
 every picture uses. A section gets a picture only where one helps, and no two share a
 composition. Each is the whole window at 1600 by 1000 points or, with `--crop`, a
 same-height close-up cut from it. A picture shows the state the feature is for, never an
-error or empty state unless that state is the news, with synthetic data only (the `acme`
-organization), no development chrome, and times minutes or days before the capture. A UI change gets a new screenshot in the release that
+error or empty state unless that state is the news, with invented data only (the Stage
+world in `@repo/demo`), no development chrome, and times minutes or days before the capture. A UI change gets a new screenshot in the release that
 changed it, and a screenshot redone later is taken from that release's commit.
 
 ## Rehearse the release

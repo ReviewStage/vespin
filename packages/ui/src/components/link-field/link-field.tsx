@@ -52,12 +52,12 @@ export function LinkField({
         onEscape={onCancel}
       />
       {linked && onOpen !== undefined ? (
-        <Tooltip label={LINK_FIELD_WORDS.OPEN}>
+        <Tooltip label={LINK_FIELD_WORDS.OPEN} fixedCopy>
           <IconButton icon={<ExternalIcon />} label={LINK_FIELD_WORDS.OPEN} onClick={onOpen} />
         </Tooltip>
       ) : null}
       {linked && onRemove !== undefined ? (
-        <Tooltip label={LINK_FIELD_WORDS.REMOVE}>
+        <Tooltip label={LINK_FIELD_WORDS.REMOVE} fixedCopy>
           <IconButton icon={<UnlinkIcon />} label={LINK_FIELD_WORDS.REMOVE} onClick={onRemove} />
         </Tooltip>
       ) : null}

@@ -11,7 +11,7 @@ import { useToast } from "../toast.js";
 
 const TRANSCRIPT_COPIED_NOTE = "Transcript copied";
 
-const TRANSCRIPT_UNREAD_NOTE = "The transcript could not be copied. Try again.";
+const TRANSCRIPT_UNREAD_NOTE = "Couldn't copy the transcript.";
 
 export type TranscriptRead = () => Promise<CopiedTranscript | TranscriptUnread | undefined>;
 
@@ -26,7 +26,6 @@ export function useTranscriptCopier(): TranscriptCopier {
       words: TRANSCRIPT_UNREAD_NOTE,
       tone: STATUS_TONE.DANGER,
       failure: { surface: FAILURE_SURFACE.TRANSCRIPT_COPY, cause },
-      replayUnmasked: true,
     });
 
   return (read) => (copy) => {

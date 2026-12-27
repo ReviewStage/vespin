@@ -1,4 +1,3 @@
-import { atWordAround } from "@repo/features/at-word";
 import type { Editor } from "@tiptap/core";
 import type { MarkdownManager } from "@tiptap/markdown";
 import type { Node as PmNode } from "@tiptap/pm/model";
@@ -19,57 +18,15 @@ import {
   sameTrigger,
 } from "./contract.js";
 import { MENTION_NODE } from "./mention-node.js";
+import { LEAF_CHARACTER, mentionTriggerAt, type TriggerMatch } from "./mention-trigger.js";
 
 const SECTION_LEVELS = new Set([1, 2]);
 
 const RETARGETED_META = "plan-retargeted";
 
-const LEAF_CHARACTER = "￼";
-
-interface TaskTrigger {
-  readonly trigger: ComposerTrigger;
-  readonly from: number;
-  readonly to: number;
-}
-
 interface MentionsState {
-  found: TaskTrigger | undefined;
+  found: TriggerMatch | undefined;
   reported: ComposerTrigger | undefined;
-}
-
-function triggerAt(view: EditorView): TaskTrigger | undefined {
-  const { selection, doc } = view.state;
-
-  if (!selection.empty || !view.hasFocus()) return undefined;
-  const { $from } = selection;
-
-  if ($from.parent.type.spec.code === true) return undefined;
-  const { parent, parentOffset } = $from;
-  const before = parent.textBetween(0, parentOffset, undefined, LEAF_CHARACTER);
-  const after = parent.textBetween(parentOffset, parent.content.size, undefined, LEAF_CHARACTER);
-  const word = atWordAround(before, after);
-
-  if (word === undefined) return undefined;
-  const from = $from.start() + before.length - word.query.length - 1;
-
-  if (
-    doc
-      .resolve(from + 1)
-      .marks()
-      .some((mark) => mark.type.spec.code === true)
-  )
-    return undefined;
-  const box = view.coordsAtPos(from);
-
-  return {
-    trigger: {
-      start: from,
-      query: word.query,
-      rect: { left: box.left, top: box.top, bottom: box.bottom },
-    },
-    from,
-    to: selection.from + word.rest,
-  };
 }
 
 function reported(
@@ -77,7 +34,7 @@ function reported(
   state: MentionsState,
   mentions: DescriptionEditorMentions,
 ): void {
-  state.found = triggerAt(view);
+  state.found = mentionTriggerAt(view, LEAF_CHARACTER);
   const next = state.found?.trigger;
 
   if (sameTrigger(next, state.reported)) return;

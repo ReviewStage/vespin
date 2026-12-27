@@ -1,24 +1,16 @@
 import { PUSH } from "@repo/host/contract";
-import {
-  type ExperimentChoices,
-  experimentsIn,
-  type HostCapability,
-  NO_EXPERIMENTS,
-} from "@repo/settings";
+import type { HostCapability } from "@repo/settings";
 import {
   APP_COMMAND,
   APP_SHORTCUTS,
   type AppCommand,
-  experimentsOffered,
   type KeyedCommand,
   MENU_COMMAND_LABELS,
   type MenuCommand,
   SHORTCUT_KEY,
   type ShortcutChord,
   shortcutAccelerator,
-  shortcutLabel,
   shortcutShown,
-  shortcutWorkspaceExperiment,
 } from "@repo/settings/shortcuts";
 import { UPDATE_STATUS, type UpdateSnapshot } from "@repo/settings/update";
 import { Array as Arr } from "effect";
@@ -251,25 +243,6 @@ function developerItem(buildLabel: BuildLabelMenu | undefined): MenuItemConstruc
   return { label: "Developer", submenu: [tools, SEPARATOR, label] };
 }
 
-function appMenuTemplate(
-  appName: string,
-  update?: UpdateMenu,
-  shown: (command: KeyedCommand) => boolean = () => true,
-  developerTools = false,
-  panel?: PanelMenu,
-  reload?: ReloadMenu,
-  named: (command: KeyedCommand) => string = (command) => APP_SHORTCUTS[command].label,
-  buildLabel?: BuildLabelMenu,
-  offered: (command: AppCommand) => boolean = () => true,
-): MenuItemConstructorOptions[] {
-  return gated(
-    fullMenuTemplate(appName, update, developerTools, panel, reload, buildLabel),
-    shown,
-    named,
-    offered,
-  );
-}
-
 function offeredBy(commands: readonly AppCommand[] | undefined): (command: AppCommand) => boolean {
   if (commands === undefined) return () => true;
   const held = new Set(commands);
@@ -303,28 +276,17 @@ function strandedSeparator(items: readonly MenuItemConstructorOptions[], at: num
   return at === 0 || at === items.length - 1 || items[at + 1]?.type === "separator";
 }
 
-function renamedItem(
-  item: MenuItemConstructorOptions,
-  named: (command: KeyedCommand) => string,
-): MenuItemConstructorOptions {
-  if (item.id === undefined || !isKeyedCommandItem(item.id)) return item;
-  const label = named(item.id);
-
-  return label === APP_SHORTCUTS[item.id].label ? item : { ...item, label: menuTitle(label) };
-}
-
 function gated(
   items: readonly MenuItemConstructorOptions[],
   shown: (command: KeyedCommand) => boolean,
-  named: (command: KeyedCommand) => string,
   offered: (command: AppCommand) => boolean,
 ): MenuItemConstructorOptions[] {
   const kept = items.flatMap((item) => {
     if (gatedOut(item, shown)) return [];
 
     return Arr.isArray(item.submenu)
-      ? [{ ...item, submenu: gated(item.submenu, shown, named, offered) }]
-      : [dimmedItem(renamedItem(item, named), offered)];
+      ? [{ ...item, submenu: gated(item.submenu, shown, offered) }]
+      : [dimmedItem(item, offered)];
   });
 
   return kept.filter((_item, at) => !strandedSeparator(kept, at));
@@ -332,7 +294,6 @@ function gated(
 
 interface MenuBarState {
   readonly update: UpdateMenu | undefined;
-  readonly experiments: ExperimentChoices;
   readonly capabilities: readonly HostCapability[];
   readonly developerTools: boolean;
   readonly panel: PanelMenu | undefined;
@@ -343,35 +304,12 @@ interface MenuBarState {
 
 export type MenuBarChange =
   | { readonly update: UpdateMenu | undefined }
-  | {
-      readonly experiments: ExperimentChoices;
-      readonly capabilities: readonly HostCapability[];
-    }
+  | { readonly capabilities: readonly HostCapability[] }
   | { readonly developerTools: boolean }
   | { readonly panel: PanelMenu }
   | { readonly reload: ReloadMenu }
   | { readonly buildLabel: BuildLabelMenu }
   | { readonly offered: readonly AppCommand[] | undefined };
-
-type MenuGateResult = {
-  readonly shown: (command: KeyedCommand) => boolean;
-  readonly named: (command: KeyedCommand) => string;
-};
-
-function menuGate(
-  experiments: ExperimentChoices,
-  capabilities: readonly HostCapability[],
-  offered: readonly AppCommand[] | undefined,
-): MenuGateResult {
-  const choices = experimentsIn(experiments, experimentsOffered(offered ?? []));
-
-  return {
-    shown: (command) =>
-      shortcutShown(command, choices, capabilities) &&
-      (shortcutWorkspaceExperiment(command) === undefined || offered?.includes(command) === true),
-    named: (command) => shortcutLabel(command),
-  };
-}
 
 export function menuBarDrawer(
   build: { readonly appName: string; readonly packaged: boolean },
@@ -379,7 +317,6 @@ export function menuBarDrawer(
 ): (change?: MenuBarChange) => void {
   let state: MenuBarState = {
     update: undefined,
-    experiments: NO_EXPERIMENTS,
     capabilities: [],
     developerTools: false,
     panel: undefined,
@@ -400,23 +337,22 @@ export function menuBarDrawer(
       next.reload !== state.reload ||
       next.buildLabel !== state.buildLabel ||
       next.offered?.join() !== state.offered?.join() ||
-      JSON.stringify(next.experiments) !== JSON.stringify(state.experiments) ||
       JSON.stringify(next.capabilities) !== JSON.stringify(state.capabilities);
 
     if (drawn && !moved) return;
     state = next;
     drawn = true;
-    const gate = menuGate(state.experiments, state.capabilities, state.offered);
     draw(
-      appMenuTemplate(
-        build.appName,
-        state.update,
-        gate.shown,
-        !build.packaged && state.developerTools,
-        state.panel,
-        state.reload,
-        gate.named,
-        state.buildLabel,
+      gated(
+        fullMenuTemplate(
+          build.appName,
+          state.update,
+          !build.packaged && state.developerTools,
+          state.panel,
+          state.reload,
+          state.buildLabel,
+        ),
+        (command) => shortcutShown(command, next.capabilities),
         offeredBy(state.offered),
       ),
     );
@@ -427,9 +363,9 @@ function fullMenuTemplate(
   appName: string,
   update: UpdateMenu | undefined,
   developerTools: boolean,
-  panel?: PanelMenu,
-  reload?: ReloadMenu,
-  buildLabel?: BuildLabelMenu,
+  panel: PanelMenu | undefined,
+  reload: ReloadMenu | undefined,
+  buildLabel: BuildLabelMenu | undefined,
 ): MenuItemConstructorOptions[] {
   return [
     {

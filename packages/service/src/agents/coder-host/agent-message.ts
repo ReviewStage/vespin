@@ -1,5 +1,5 @@
-import type { Agent } from "@repo/database/models/agent-store";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { type Agent, listVisibleAgentsByIdPrefix } from "@repo/database/models/agent-store";
+import { isManagerMember, isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
@@ -10,6 +10,7 @@ import {
 } from "@repo/features/agent-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -36,7 +37,8 @@ import {
   onYourTaskOf,
   orStoreRefusal,
 } from "../agent-tools.js";
-import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
+import { agentViewer, PUBLIC_READ_ONLY, privateToAnother, writesAgent } from "../answer-reach.js";
+import { workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import {
   forwardedImageRefusalWords,
@@ -104,6 +106,10 @@ export const MESSAGE_AGENT_REFUSAL = {
   RETIRED:
     "Not sent: that agent's session has ended for good, so nothing reaches it; only a new agent goes on from its work, " +
     `which ${AGENT_TOOL.START_AGENT} starts with that agent's id as its from.`,
+  CREDENTIAL_MISSING:
+    "Not sent: no plan or API key is connected to pay for that agent, so it cannot run until its starter connects one in Settings.",
+  API_KEY_UNREADABLE:
+    "Not sent: the API key that pays for that agent is saved but cannot be read, so it cannot run until its starter saves it again in Settings.",
   PLAN_SIGNED_OUT:
     "Not sent: the plan that pays for that agent is signed out, so it cannot run until its starter signs in again in Settings.",
   PLAN_UNREACHABLE:
@@ -115,12 +121,18 @@ export const MESSAGE_AGENT_REFUSAL = {
   UNAVAILABLE: "Not sent: the service could not take the message just now.",
 } as const;
 
+const ONE_WAY_NOTE =
+  `That agent cannot answer you with ${AGENT_TOOL.MESSAGE_AGENT}: your id is out of its reach. ` +
+  "Expect no direct reply.";
+
 const REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
   [HOSTED_API_ERROR.NOT_PERMITTED, MESSAGE_AGENT_REFUSAL.NOT_PERMITTED],
   [HOSTED_API_ERROR.NOT_FOUND, MESSAGE_AGENT_REFUSAL.NO_AGENT],
   [HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE, MESSAGE_AGENT_REFUSAL.NOT_REACHABLE],
   [HOSTED_API_ERROR.AGENT_NOT_READY, MESSAGE_AGENT_REFUSAL.NOT_READY],
   [HOSTED_API_ERROR.AGENT_RETIRED, MESSAGE_AGENT_REFUSAL.RETIRED],
+  [HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING, MESSAGE_AGENT_REFUSAL.CREDENTIAL_MISSING],
+  [HOSTED_API_ERROR.AGENT_API_KEY_UNREADABLE, MESSAGE_AGENT_REFUSAL.API_KEY_UNREADABLE],
   [HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT, MESSAGE_AGENT_REFUSAL.PLAN_SIGNED_OUT],
   [HOSTED_API_ERROR.AGENT_PLAN_UNREACHABLE, MESSAGE_AGENT_REFUSAL.PLAN_UNREACHABLE],
   [HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED, MESSAGE_AGENT_REFUSAL.PLAN_LIMIT_REACHED],
@@ -130,13 +142,13 @@ const REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
 const MESSAGE_AGENT_INPUT = Schema.Struct({
   agentId: describeWire(
     wireUuidSchema,
-    `The agent's id, as ${AGENT_TOOL.LIST_AGENTS} answered it or a message from it named it.`,
+    `The agent's id, from ${AGENT_TOOL.LIST_AGENTS} or a message from it.`,
   ),
   text: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_MESSAGE_WORDS_CHARS)),
-    "What to tell the agent, as a message it reads in its own conversation, short and complete.",
+    "What to tell it, short and complete.",
   ),
-  images: Schema.optionalKey(forwardedImagesInput("with this message, which it sees as images")),
+  images: Schema.optionalKey(forwardedImagesInput("with this message")),
   fromMessage: FROM_MESSAGE_INPUT,
 });
 
@@ -211,15 +223,13 @@ function readMessage(input: UnparsedWireValue): Result.Result<MessageAsked, stri
 export const MESSAGE_AGENT_TOOL = {
   name: AGENT_TOOL.MESSAGE_AGENT,
   description:
-    "Send another agent of your workspace a message, by its id, on any task. It lands in that agent's " +
-    "conversation under your name, opening with your mention link and closing with how to answer you, and " +
-    "only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; " +
-    `an archived agent is refused: bring it back with ${AGENT_TOOL.UNARCHIVE_AGENT} first. An agent whose task is done or canceled is refused, since a tool never ` +
-    `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. Hand it pictures by images: a picture ` +
-    `a member put in your chat, by the attachment id its line names, or one ${AGENT_TOOL.SHOW_MEDIA} answered. ` +
-    "The call answers once its session took it, without waiting for a reply. " +
-    `Every message wakes its receiver, so never send one that only acknowledges, such as "On it", "Got it", or "Thanks": ` +
-    `react 👍 to the message with ${AGENT_TOOL.REACT_TO_AGENT} instead, which wakes no one.`,
+    "Send another agent of your workspace a message, on any task, which only the two of you see. " +
+    "A running agent reads it at its next step, an idle one starts a turn on it, and an idle " +
+    "Manager first waits 30 seconds, so what reaches it meanwhile is read in the same turn, except from " +
+    "the Chief of Staff; the call does not wait for a reply. An archived agent is refused until " +
+    `${AGENT_TOOL.UNARCHIVE_AGENT}, and one whose task is done or canceled until ${AGENT_TOOL.UPDATE_TASK} moves the task. ` +
+    'Every message wakes its receiver, so never send one that only acknowledges, such as "On it" or "Thanks": ' +
+    `react 👍 with ${AGENT_TOOL.REACT_TO_AGENT} instead.`,
   inputSchema: MESSAGE_AGENT_INPUT,
 } as const;
 
@@ -242,10 +252,11 @@ function messageLine(
   senderMention: string,
   text: string,
   chatIds: readonly string[],
+  answerable: boolean,
 ): string {
   const head = `${AGENT_MESSAGE_LEAD} · ${senderMention}${relayedWords(chatIds)} to you:`;
 
-  return [head, text, agentMessageReplyLine(sender.id)].join("\n\n");
+  return [head, text, ...(answerable ? [agentMessageReplyLine(sender.id)] : [])].join("\n\n");
 }
 
 const steerAgentMessage = (
@@ -256,6 +267,7 @@ const steerAgentMessage = (
   text: string,
   attachments: readonly AgentAttachment[],
   cause: WorkCause,
+  answerable: boolean,
 ) =>
   Effect.gen(function* () {
     const userId = callerUserId(call.caller);
@@ -273,7 +285,7 @@ const steerAgentMessage = (
       handedAs(userId, target),
       target,
       {
-        text: messageLine(sender, mention, text, carriedChatIds(cause)),
+        text: messageLine(sender, mention, text, carriedChatIds(cause), answerable),
         clientKey: call.clientKey,
         attachments,
         sender: agentLineSender(sender),
@@ -284,9 +296,30 @@ const steerAgentMessage = (
             : { origins: cause.origins.map((each) => each.originId) }),
         },
         ...(handedAs(userId, target) === userId ? undefined : { handedFor: userId }),
+        ...(isChiefOfStaff(sender) ? undefined : { gathers: true }),
       },
     ).pipe(Effect.result);
   });
+
+function hiddenFrom(sender: Agent, target: Agent): boolean {
+  return !isChiefOfStaff(target) && privateToAnother(agentViewer(sender), target);
+}
+
+const sideRefusal = Effect.fnUntraced(function* (sender: Agent, target: Agent) {
+  if (hiddenFrom(sender, target)) return MESSAGE_AGENT_REFUSAL.NO_AGENT;
+
+  const { privateManagerId } = sender;
+
+  if (privateManagerId === null) return undefined;
+
+  if (!isChiefOfStaff(target)) {
+    return writesAgent(agentViewer(sender), target) ? undefined : PUBLIC_READ_ONLY;
+  }
+
+  return (yield* isManagerMember(target.userId, privateManagerId))
+    ? undefined
+    : MESSAGE_AGENT_REFUSAL.NO_AGENT;
+});
 
 const askedAgent = Effect.fnUntraced(function* (
   userId: string,
@@ -295,17 +328,17 @@ const askedAgent = Effect.fnUntraced(function* (
   sender: Agent,
 ) {
   if (asked.kind === AGENT_ID_ASKED.WHOLE) {
-    const found = yield* workspaceMessageableAgent(userId, workspaceId, asked.id);
+    const found = yield* workspaceMessageableAgent(userId, workspaceId, asked.id, sender);
 
     if (Option.isSome(found)) return Result.succeed(found.value);
     const head = asked.id.slice(0, MIN_ID_PREFIX_CHARS);
 
-    const near = (yield* workspaceAgentsByIdPrefix(
+    const near = (yield* listVisibleAgentsByIdPrefix(
       userId,
       workspaceId,
       head,
       NEAR_MATCH_READ,
-    )).filter((agent) => agent.id !== sender.id);
+    )).filter((agent) => agent.id !== sender.id && !hiddenFrom(sender, agent));
 
     const [lone] = near;
 
@@ -318,12 +351,12 @@ const askedAgent = Effect.fnUntraced(function* (
 
   const { prefix } = asked;
 
-  const matches = yield* workspaceAgentsByIdPrefix(
+  const matches = (yield* listVisibleAgentsByIdPrefix(
     userId,
     workspaceId,
     prefix,
     MAX_NAMED_MATCHES + 1,
-  );
+  )).filter((agent) => !hiddenFrom(sender, agent));
 
   const [only] = matches;
 
@@ -371,6 +404,9 @@ export function runMessageAgent(
       const target = found.success;
 
       if (target.id === sender.id) return agentToolRejected(MESSAGE_AGENT_REFUSAL.SELF);
+      const shut = yield* sideRefusal(sender, target);
+
+      if (shut !== undefined) return agentToolRejected(shut);
 
       if (!(yield* isWorkspaceMember(target.userId, workspace.value))) {
         return agentToolRejected(MESSAGE_AGENT_REFUSAL.STARTER_LEFT);
@@ -395,6 +431,11 @@ export function runMessageAgent(
 
       if (Result.isFailure(cause)) return agentToolRejected(`Not sent: ${cause.failure}`);
 
+      const answerable =
+        Option.isSome(
+          yield* workspaceMessageableAgent(target.userId, workspace.value, sender.id, target),
+        ) && (yield* sideRefusal(target, sender)) === undefined;
+
       const sent = yield* steerAgentMessage(
         call,
         sender,
@@ -403,6 +444,7 @@ export function runMessageAgent(
         text,
         attachments.success,
         cause.success,
+        answerable,
       );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
@@ -418,6 +460,7 @@ export function runMessageAgent(
           status: AGENT_STATUS.RUNNING,
           ...onYourTaskOf(caller, target.taskId),
         },
+        ...(answerable ? undefined : { note: ONE_WAY_NOTE }),
       };
     }),
   );

@@ -4,13 +4,15 @@ import type { TaskSummary } from "./task-wire.js";
 
 export const ORIGIN_WORDS = {
   TITLE: "Origin",
+  CREATED: "Created",
+  FROM_LABEL: "From",
+  OPEN_MESSAGE: "Open the message",
   FROM: "from",
   VIA: "via",
   WROTE_TO: "wrote to",
   STARTED: "started",
   IN: "in",
   OPENED: "opened this pull request",
-  CREATED_TASK: "created this task",
   CHAT_WITH: "Chat with",
   THREAD_WITH: "Thread with",
 } as const;

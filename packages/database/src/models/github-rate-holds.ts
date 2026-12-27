@@ -2,19 +2,17 @@ import { and, eq, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRow, findRowOption, type RowOf } from "../core/rows.js";
 import { githubRateHold } from "../schemas/github-rate-hold.js";
 
 type HoldEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const HoldRowSchema = Schema.Struct({ heldUntil: Schema.Date, strikes: Schema.Number });
-
-export type GitHubRateHold = typeof HoldRowSchema.Type;
+export type GitHubRateHold = RowOf<typeof findHold>;
 
 const HOLD_COLUMNS = { heldUntil: githubRateHold.heldUntil, strikes: githubRateHold.strikes };
 
-const findHold = SqlSchema.findOneOption({
+const findHold = findRowOption({
   Request: Schema.String,
-  Result: HoldRowSchema,
   execute: (identity) =>
     Database.use((db) =>
       db
@@ -25,14 +23,13 @@ const findHold = SqlSchema.findOneOption({
     ),
 });
 
-const upsertHold = SqlSchema.findOne({
+const upsertHold = findRow({
   Request: Schema.Struct({
     identity: Schema.String,
     now: Schema.Date,
     waits: Schema.NonEmptyArray(Schema.Int),
     forgottenBefore: Schema.Date,
   }),
-  Result: HoldRowSchema,
   execute: ({ identity, now, waits, forgottenBefore }) => {
     const at = sql`${now.toISOString()}::timestamptz`;
     const forgotten = sql`${forgottenBefore.toISOString()}::timestamptz`;

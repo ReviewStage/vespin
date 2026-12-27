@@ -10,10 +10,6 @@ import { matchesTokens } from "@repo/features/search-tokens";
 import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
-  type Experiment,
-  type ExperimentChoices,
-  experimentOn,
-  isWorkspaceExperiment,
   SETTING_SECTION,
   SETTINGS_PAGE as SETTINGS_VIEW,
   type SettingSection,
@@ -31,18 +27,16 @@ export const SETTINGS_PAGE_LIST = [
   SETTINGS_VIEW.PREFERENCES,
   SETTINGS_VIEW.GIT,
   SETTINGS_VIEW.WORKSPACE,
+  SETTINGS_VIEW.AGENTS,
+  SETTINGS_VIEW.CONNECTED_ACCOUNTS,
   SETTINGS_VIEW.ENVIRONMENT,
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.USAGE,
   SETTINGS_VIEW.BILLING,
-  SETTINGS_VIEW.MACHINES,
-  SETTINGS_VIEW.AGENTS,
   SETTINGS_VIEW.HOSTS,
-  SETTINGS_VIEW.CONNECTED_ACCOUNTS,
   SETTINGS_VIEW.MCP,
   SETTINGS_VIEW.SKILLS,
   SETTINGS_VIEW.ABOUT,
-  SETTINGS_VIEW.APPEARANCE,
   SETTINGS_VIEW.THIS_MAC,
   SETTINGS_VIEW.SHORTCUTS,
   SETTINGS_VIEW.EXPERIMENTAL,
@@ -58,12 +52,10 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.ENVIRONMENT]: "Cloud environment",
   [SETTINGS_VIEW.AGENTS]: "Agents",
   [SETTINGS_VIEW.HOSTS]: "Your machines",
-  [SETTINGS_VIEW.MACHINES]: "Workspace machines",
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Integrations",
   [SETTINGS_VIEW.MCP]: "MCP and CLI",
   [SETTINGS_VIEW.SKILLS]: "Skills",
   [SETTINGS_VIEW.MEMORY]: "Memory",
-  [SETTINGS_VIEW.APPEARANCE]: "Appearance",
   [SETTINGS_VIEW.THIS_MAC]: "This Mac",
   [SETTINGS_VIEW.EXPERIMENTAL]: "Experimental",
   [SETTINGS_VIEW.ABOUT]: "About",
@@ -71,6 +63,7 @@ export const SETTINGS_PAGE_TITLE = {
 } as const satisfies Record<SettingsView, string>;
 
 const FORMER_TITLE: Partial<Record<SettingsView, string>> = {
+  [SETTINGS_VIEW.PREFERENCES]: "Appearance",
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Connected accounts",
   [SETTINGS_VIEW.MCP]: `${PRODUCT_NAME} MCP & CLI`,
 };
@@ -89,37 +82,25 @@ export const TOUCH_GIT_FIELDS = [
   APP_SETTING_SCHEMA.commitAuthor.field,
 ] as const satisfies readonly AppSettingField[];
 
-const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {};
-
-export function settingsPageExperimentStands(
-  view: SettingsView,
-  experiments: ExperimentChoices,
-): boolean {
-  const experiment = PAGE_EXPERIMENT[view];
-
-  return experiment === undefined || experimentOn(experiments, experiment);
-}
-
-export function settingsPageWaitsOnWorkspaces(view: SettingsView): boolean {
-  const experiment = PAGE_EXPERIMENT[view];
-
-  return experiment !== undefined && isWorkspaceExperiment(experiment);
-}
-
-export function experimentPages(experiment: Experiment): readonly SettingsView[] {
-  return SETTINGS_PAGE_LIST.filter((view) => PAGE_EXPERIMENT[view] === experiment);
-}
+export const TOUCH_PREFERENCE_FIELDS = [
+  APP_SETTING_SCHEMA.theme.field,
+  APP_SETTING_SCHEMA.pullRequestOpen.field,
+] as const satisfies readonly AppSettingField[];
 
 const FOLDED_PAGE = {
+  APPEARANCE: "appearance",
   CLI: "cli",
   CLOUD_SETUP: "cloud-setup",
   INTEGRATIONS: "integrations",
+  MACHINES: "machines",
 } as const;
 
 const FOLDED_INTO: ReadonlyMap<string, SettingsView> = new Map([
+  [FOLDED_PAGE.APPEARANCE, SETTINGS_VIEW.PREFERENCES],
   [FOLDED_PAGE.CLI, SETTINGS_VIEW.MCP],
   [FOLDED_PAGE.CLOUD_SETUP, SETTINGS_VIEW.ENVIRONMENT],
   [FOLDED_PAGE.INTEGRATIONS, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
+  [FOLDED_PAGE.MACHINES, SETTINGS_VIEW.HOSTS],
 ]);
 
 export function settingsPageFoldedInto(page: string): SettingsView | undefined {
@@ -184,14 +165,12 @@ const GROUP_OF_PAGE = {
   [SETTINGS_VIEW.USAGE]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.BILLING]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.ENVIRONMENT]: SETTINGS_PAGE_GROUP.WORKSPACE,
-  [SETTINGS_VIEW.AGENTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
+  [SETTINGS_VIEW.AGENTS]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.HOSTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
-  [SETTINGS_VIEW.MACHINES]: SETTINGS_PAGE_GROUP.WORKSPACE,
-  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.MCP]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.SKILLS]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.MEMORY]: SETTINGS_PAGE_GROUP.WORKSPACE,
-  [SETTINGS_VIEW.APPEARANCE]: SETTINGS_PAGE_GROUP.THIS_MAC,
   [SETTINGS_VIEW.THIS_MAC]: SETTINGS_PAGE_GROUP.THIS_MAC,
   [SETTINGS_VIEW.EXPERIMENTAL]: SETTINGS_PAGE_GROUP.UNHEADED,
   [SETTINGS_VIEW.ABOUT]: SETTINGS_PAGE_GROUP.THIS_MAC,
@@ -204,7 +183,7 @@ export function settingsPageInWorkspace(page: SettingsView): boolean {
 
 export const SETTINGS_PAGE_GROUP_HEADING = {
   [SETTINGS_PAGE_GROUP.WORKSPACE]: "Workspace",
-  [SETTINGS_PAGE_GROUP.ACCOUNT]: "Account",
+  [SETTINGS_PAGE_GROUP.ACCOUNT]: "Personal",
   [SETTINGS_PAGE_GROUP.THIS_MAC]: "App",
   [SETTINGS_PAGE_GROUP.UNHEADED]: undefined,
 } as const satisfies Record<SettingsPageGroup, string | undefined>;
@@ -219,10 +198,22 @@ export const SETTINGS_PAGE_GROUPS: readonly {
   pages: SETTINGS_PAGE_LIST.filter((page) => GROUP_OF_PAGE[page] === group),
 }));
 
+export const FEEDBACK_ROW = "feedback";
+
+export type DeviceSettingsRow = SettingsView | typeof FEEDBACK_ROW;
+
+const DEVICE_ROWS_AFTER: Partial<Record<SettingsView, readonly DeviceSettingsRow[]>> = {
+  [SETTINGS_VIEW.ABOUT]: [FEEDBACK_ROW],
+};
+
+function deviceRows(pages: readonly SettingsView[]): readonly DeviceSettingsRow[] {
+  return pages.flatMap((page) => [page, ...(DEVICE_ROWS_AFTER[page] ?? [])]);
+}
+
 export interface FoundSettingsGroup {
   readonly group: SettingsPageGroup;
   readonly heading: string | undefined;
-  readonly pages: readonly SettingsView[];
+  readonly rows: readonly DeviceSettingsRow[];
 }
 
 function deviceGroupHeading(
@@ -240,21 +231,21 @@ export function foundDeviceSettingsGroups({
   tokens,
   workspaceName,
 }: {
-  readonly stands: (view: SettingsView) => boolean;
-  readonly words: (view: SettingsView) => readonly string[];
+  readonly stands: (row: DeviceSettingsRow) => boolean;
+  readonly words: (row: DeviceSettingsRow) => readonly string[];
   readonly tokens: readonly string[];
   readonly workspaceName: string | undefined;
 }): readonly FoundSettingsGroup[] {
   return SETTINGS_PAGE_GROUPS.flatMap(({ group, pages }) => {
     const heading = deviceGroupHeading(group, workspaceName);
 
-    const found = pages.filter(
-      (view) =>
-        stands(view) &&
-        matchesTokens([...words(view), ...(heading === undefined ? [] : [heading])], tokens),
+    const found = deviceRows(pages).filter(
+      (row) =>
+        stands(row) &&
+        matchesTokens([...words(row), ...(heading === undefined ? [] : [heading])], tokens),
     );
 
-    return found.length === 0 ? [] : [{ group, heading, pages: found }];
+    return found.length === 0 ? [] : [{ group, heading, rows: found }];
   });
 }
 
@@ -282,6 +273,11 @@ export interface SettingsLink {
   readonly machineId?: string;
   readonly listed?: true;
 }
+
+export const GITHUB_TOKEN_LINK: SettingsLink = {
+  page: SETTINGS_VIEW.GIT,
+  section: SETTINGS_SECTION.GITHUB_TOKEN,
+};
 
 const HARNESS_SECTION = {
   [MODEL_PROVIDER.ANTHROPIC]: SETTINGS_SECTION.CLAUDE,

@@ -3,7 +3,6 @@ import {
   AttachmentChip,
   BUTTON_VARIANT,
   Button,
-  CallComposerControls,
   COMPOSER_ELEMENT,
   COMPOSER_LOOK,
   COMPOSER_SEND_TONE,
@@ -26,14 +25,11 @@ import type { ComponentProps, ReactNode } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { PICTURE } from "./fixture-pictures";
 
 const ignore = () => undefined;
 
 const LIMIT = 4000;
-
-const PICTURE = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#7aa7f4"/><stop offset="1" stop-color="#3d5ac8"/></linearGradient></defs><rect width="64" height="48" fill="url(#g)"/><path d="M0 40l18-14 12 10 14-12 20 16v8H0z" fill="#fff8"/></svg>',
-)}`;
 
 function Tools(): React.JSX.Element {
   return (
@@ -73,16 +69,6 @@ function Box({
         {...foot}
       />
     </ComposerFrame>
-  );
-}
-
-function InCall(): React.JSX.Element {
-  return (
-    <CallComposerControls
-      microphone={{ muted: false, onPress: ignore }}
-      speaker={{ muted: false, onPress: ignore }}
-      onEnd={ignore}
-    />
   );
 }
 
@@ -210,49 +196,6 @@ function ComposerFoots(): React.JSX.Element {
             />
           </Stack>
         </div>
-      </CatalogSection>
-      <CatalogSection id="composer-foot-talk" title="Talk in Send's place">
-        <div className="catalog-column">
-          <Stack gap={GAP.FIELD}>
-            <Box
-              words="Ask for a follow up"
-              send={{ label: "Send", empty: true }}
-              talk={{ onPress: ignore }}
-            />
-            <Box
-              words="Run the tests again"
-              send={{ label: "Send", empty: false }}
-              talk={{ onPress: ignore }}
-            />
-            <Box
-              words="Ask for a follow up"
-              files={<AttachmentChip name="plan.pdf" icon={<GLYPH.FILE />} onRemove={ignore} />}
-              send={{ label: "Send", empty: false }}
-              talk={{ onPress: ignore }}
-            />
-            <Box
-              words="Ask for a follow up"
-              send={{ label: "Send", empty: true }}
-              stop={{ label: "Stop", onStop: ignore }}
-              talk={{ onPress: ignore }}
-            />
-            <Box
-              words="Ask for a follow up"
-              send={{ label: "Send", empty: true }}
-              talk={{ keyMissing: true, onPress: ignore }}
-            />
-          </Stack>
-        </div>
-      </CatalogSection>
-      <CatalogSection id="composer-foot-call" title="In a call, at 600px and 360px">
-        <Stack gap={GAP.FIELD}>
-          <div style={{ width: 600 }}>
-            <Box words={`Ask ${PRODUCT_NAME} while you talk…`} actions={<InCall />} />
-          </div>
-          <div style={{ width: 360 }}>
-            <Box words="A narrow box" actions={<InCall />} />
-          </div>
-        </Stack>
       </CatalogSection>
       <CatalogSection id="composer-foot-looks" title="Looks">
         <div className="catalog-column">

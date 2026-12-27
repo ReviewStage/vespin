@@ -174,8 +174,6 @@ export const PULL_REQUEST_TAB: ComponentType<ComponentProps<typeof PullRequestTa
   (loaded) => loaded.PullRequestTab,
 );
 
-export const TURN_CHANGES_TAB = drawnOnDemand(pullRequestTab, (loaded) => loaded.TurnChangesTab);
-
 export const AGENT_ROUTE_PAGE = drawnOnDemand(agentPage, (loaded) => loaded.AgentRoutePage);
 
 export const AGENT_TAB: ComponentType<ComponentProps<typeof AgentTab>> = drawnOnDemand(

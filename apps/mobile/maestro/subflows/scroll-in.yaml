@@ -4,13 +4,14 @@ env:
   BESIDE: ${BESIDE || 'false'}
   PARTIAL: ${PARTIAL || 'false'}
   CLEAR: ${CLEAR || 'false'}
+  TIMES: ${TIMES || '40'}
 ---
 - runFlow:
     when:
       true: ${BESIDE != 'true' && DIRECTION == 'UP'}
     commands:
       - repeat:
-          times: 40
+          times: ${TIMES}
           while:
             notVisible: "${ELEMENT}"
           commands:
@@ -52,7 +53,7 @@ env:
       true: ${BESIDE != 'true' && DIRECTION != 'UP'}
     commands:
       - repeat:
-          times: 40
+          times: ${TIMES}
           while:
             notVisible: "${ELEMENT}"
           commands:
@@ -74,7 +75,7 @@ env:
       true: ${BESIDE == 'true' && DIRECTION == 'UP'}
     commands:
       - repeat:
-          times: 40
+          times: ${TIMES}
           while:
             notVisible: "${ELEMENT}"
           commands:
@@ -88,7 +89,7 @@ env:
       true: ${BESIDE == 'true' && DIRECTION != 'UP'}
     commands:
       - repeat:
-          times: 40
+          times: ${TIMES}
           while:
             notVisible: "${ELEMENT}"
           commands:

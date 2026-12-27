@@ -23,6 +23,7 @@
     "packages/panel/src/tasks/page-ask-dock.tsx": "The ask docked under a Page draws only its open ask's own message, files over words, above the Inbox's answer box; the docked bar names the question in place of the row's writer and time.",
     "packages/panel/src/tasks/agent-queue-dock.tsx": "The lines queued for an agent and not yet sent, drawn as they will be sent.",
     "packages/panel/src/tasks/replay-card.tsx": "A replayed turn draws its member's line as the transcript it replays drew it.",
-    "packages/panel/src/tasks/chat-message-body.tsx": "ChatMessageBody itself: a Manager chat message's files over its words, a picture a person's words name standing where its marker does, the Manager's pictures side by side over its words."
+    "packages/panel/src/tasks/chat-message-body.tsx": "ChatMessageBody itself: a Manager chat message's files over its words, a picture a person's words name standing where its marker does, the Manager's pictures side by side over its words.",
+    "packages/panel/src/tasks/raw-text-dialog.tsx": "A developer's Raw text dialog draws each picture block a turn handed the model, one at a time with its type and size, not a message's body."
   }
 }

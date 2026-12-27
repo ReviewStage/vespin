@@ -1,28 +1,28 @@
 import { chipBase64, type RecordingComparison, sizeLabel } from "@repo/features/attachment-model";
 import { DESCRIPTION_FILE_TYPE } from "@repo/features/description-attachment-wire";
+import { groupRecordingMarks } from "@repo/features/recording-marks";
 import type { RecordingMark as WireRecordingMark } from "@repo/features/recording-wire";
+import { recordingHasSound } from "@repo/features/video-signature";
 import {
   ATTACHMENT_CHIP_HOVER,
   ATTACHMENT_CHIP_STATE,
   AttachmentChip,
   type AttachmentChipState,
   AudioPlayer,
-  BeforeAfterPlayer,
   CARD_CORNER,
   CARD_ELEMENT,
   CARD_PADDING,
   Card,
   cssCustomProperties,
   dataUrlMediaType,
-  isAudioDataUrl,
-  isVideoDataUrl,
+  PICTURE_COMMENT_MARK_PLACE,
   PictureCommentCount,
+  type PictureCommentMarkPlace,
   PictureStandIn,
   PictureTile,
   RECORDING_STEP_RAIL_VIEW,
   RecordingStepRail,
   recordingChapters,
-  recordingSteps,
   VIDEO_PLAYER_SCRUBBER,
   VideoPlayer,
   type VideoPlayerHandle,
@@ -31,6 +31,8 @@ import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
 import type { ReportedFailure, Unreported } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type CSSProperties, useMemo, useRef, useState } from "react";
+import { isAudioDataUrl, isVideoDataUrl } from "./media-data-url.js";
+import { RecordingComparisonPlayer } from "./recording-comparison-player.js";
 import { toUiRecordingMarks } from "./recording-marks.js";
 import { FileTypeIcon } from "./tasks/file-type-icon.js";
 
@@ -187,56 +189,58 @@ function InlineVideo({
   dataUrl,
   label,
   marks,
+  counted,
   onExpand,
 }: {
   dataUrl: string;
   label: string;
   marks: readonly WireRecordingMark[] | undefined;
+  counted: (player: React.ReactNode) => React.JSX.Element;
   onExpand?: (() => void) | undefined;
 }): React.JSX.Element {
   const uiMarks = useMemo(() => toUiRecordingMarks(marks), [marks]);
   const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
-  const steps = useMemo(() => recordingSteps(uiMarks), [uiMarks]);
-  const player = useRef<VideoPlayerHandle>(null);
+  const groups = useMemo(() => groupRecordingMarks(uiMarks), [uiMarks]);
+  const handle = useRef<VideoPlayerHandle>(null);
   const [timeMs, setTimeMs] = useState(0);
 
   if (uiMarks.length === 0) {
-    return <VideoPlayer dataUrl={dataUrl} label={label} onExpand={onExpand} />;
+    return counted(
+      <VideoPlayer
+        hasSound={recordingHasSound}
+        dataUrl={dataUrl}
+        label={label}
+        onExpand={onExpand}
+      />,
+    );
   }
 
   const seek = (nextMs: number) => {
     setTimeMs(nextMs);
-    player.current?.seek(nextMs);
+    handle.current?.seek(nextMs);
   };
 
-  if (steps.length === 0) {
-    return (
-      <VideoPlayer
-        ref={player}
-        dataUrl={dataUrl}
-        label={label}
-        chapters={chapters.length > 0 ? chapters : undefined}
-        scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
-        onTimeChange={setTimeMs}
-        onExpand={onExpand}
-      />
-    );
-  }
+  const player = counted(
+    <VideoPlayer
+      hasSound={recordingHasSound}
+      ref={handle}
+      dataUrl={dataUrl}
+      label={label}
+      chapters={chapters.length > 0 ? chapters : undefined}
+      scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
+      onTimeChange={setTimeMs}
+      onExpand={onExpand}
+    />,
+  );
+
+  if (groups.every((group) => group.steps.length === 0)) return player;
 
   return (
     <span className="inline-flex max-w-full items-center gap-item-gap">
-      <VideoPlayer
-        ref={player}
-        dataUrl={dataUrl}
-        label={label}
-        chapters={chapters.length > 0 ? chapters : undefined}
-        scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
-        onTimeChange={setTimeMs}
-        onExpand={onExpand}
-      />
+      {player}
       <ReplayPrivate>
         <RecordingStepRail
-          marks={uiMarks}
+          groups={groups}
           currentTimeMs={timeMs}
           onSeek={seek}
           view={RECORDING_STEP_RAIL_VIEW.COLLAPSED}
@@ -280,7 +284,9 @@ export function PictureBlock({
 }): React.JSX.Element {
   const read =
     caption === undefined || caption === "" ? null : (
-      <span className={PICTURE_CAPTION_CLASS}>{caption}</span>
+      <span className={PICTURE_CAPTION_CLASS}>
+        <ReplayPrivate>{caption}</ReplayPrivate>
+      </span>
     );
 
   const said =
@@ -289,6 +295,27 @@ export function PictureBlock({
     ) : (
       <span className={PICTURE_CAPTION_FIELD_CLASS}>{captionField}</span>
     );
+
+  const counted = (
+    media: React.ReactNode,
+    place: PictureCommentMarkPlace = PICTURE_COMMENT_MARK_PLACE.CORNER,
+  ) => (
+    <PictureCommentCount
+      count={openComments}
+      unread={unreadComments}
+      place={place}
+      onPress={
+        onOpenComments === undefined
+          ? undefined
+          : (event) => {
+              event.stopPropagation();
+              onOpenComments();
+            }
+      }
+    >
+      {media}
+    </PictureCommentCount>
+  );
 
   if (state.kind === PICTURE_STATE.READY && isPdfDataUrl(state.url)) {
     return (
@@ -303,18 +330,26 @@ export function PictureBlock({
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind} data-video="">
         {comparison === undefined ? (
-          <InlineVideo dataUrl={state.url} label={alt} marks={marks} onExpand={onOpen} />
-        ) : (
-          <BeforeAfterPlayer
-            beforeDataUrl={comparison.beforeUrl}
-            afterDataUrl={state.url}
+          <InlineVideo
+            dataUrl={state.url}
             label={alt}
-            beforeLabel={comparison.beforeLabel}
-            afterLabel={comparison.afterLabel}
-            beforeMarks={comparison.beforeMarks}
-            afterMarks={marks}
+            marks={marks}
+            counted={counted}
             onExpand={onOpen}
           />
+        ) : (
+          counted(
+            <RecordingComparisonPlayer
+              beforeDataUrl={comparison.beforeUrl}
+              afterDataUrl={state.url}
+              label={alt}
+              beforeLabel={comparison.beforeLabel}
+              afterLabel={comparison.afterLabel}
+              beforeMarks={comparison.beforeMarks}
+              afterMarks={marks}
+              onExpand={onOpen}
+            />,
+          )
         )}
         {said}
       </span>
@@ -324,64 +359,45 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.READY && isAudioDataUrl(state.url)) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind} data-audio="">
-        <AudioPlayer dataUrl={state.url} label={alt} onExpand={onOpen} />
-        {said}
-      </span>
-    );
-  }
-
-  if (state.kind === PICTURE_STATE.READY && onOpen === undefined) {
-    return (
-      <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        <Card
-          as={CARD_ELEMENT.SPAN}
-          corner={CARD_CORNER.CONTROL}
-          padding={CARD_PADDING.FLUSH}
-          className={PICTURE_FRAME_FIT_CLASS[fit]}
-        >
-          <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
-        </Card>
+        {counted(
+          <AudioPlayer dataUrl={state.url} label={alt} onExpand={onOpen} />,
+          PICTURE_COMMENT_MARK_PLACE.EDGE,
+        )}
         {said}
       </span>
     );
   }
 
   if (state.kind === PICTURE_STATE.READY) {
-    const open = onOpen;
-    const openCommentsOf = onOpenComments;
+    const framed = (
+      <Card
+        as={CARD_ELEMENT.SPAN}
+        corner={CARD_CORNER.CONTROL}
+        padding={CARD_PADDING.FLUSH}
+        className={PICTURE_FRAME_FIT_CLASS[fit]}
+      >
+        <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
+      </Card>
+    );
 
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        <PictureCommentCount
-          count={openComments}
-          unread={unreadComments}
-          onPress={
-            openCommentsOf === undefined
-              ? undefined
-              : (event) => {
-                  event.stopPropagation();
-                  openCommentsOf();
-                }
-          }
-        >
-          <PictureTile
-            name={alt}
-            pointerOpens={pointerOpens}
-            onOpen={(event) => {
-              event.stopPropagation();
-              open?.();
-            }}
-          >
-            <Card
-              as={CARD_ELEMENT.SPAN}
-              corner={CARD_CORNER.CONTROL}
-              padding={CARD_PADDING.FLUSH}
-              className={PICTURE_FRAME_FIT_CLASS[fit]}
+        {counted(
+          onOpen === undefined ? (
+            framed
+          ) : (
+            <PictureTile
+              name={alt}
+              pointerOpens={pointerOpens}
+              onOpen={(event) => {
+                event.stopPropagation();
+                onOpen();
+              }}
             >
-              <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
-            </Card>
-          </PictureTile>
-        </PictureCommentCount>
+              {framed}
+            </PictureTile>
+          ),
+        )}
         {said}
       </span>
     );

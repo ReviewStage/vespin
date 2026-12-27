@@ -9,7 +9,6 @@ import {
   type TaskBlockRequest,
   type TaskRelationChangeRequest,
 } from "@repo/features/task-wire";
-import { repositoryChangeFailureNote } from "@repo/features/tasks-model";
 import {
   TASK_CALL_FAILURE,
   type TasksBlockAnswer,
@@ -18,15 +17,15 @@ import {
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
-import { STATUS_TONE, UnlinkIcon } from "@repo/ui";
+import { UnlinkIcon } from "@repo/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { type Unreached, unreachedAs } from "../act.js";
+import { toastFailure, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { useStagedSkip } from "../demo-invite.js";
 import { useTaskListCollections } from "../task-list-collections.js";
-import { useToast } from "../toast.js";
 import { drawnTask, heldTask, pressWrite, type TaskRows, type UndoWrite } from "../undo-stack.js";
-import { appStateIn, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
+import { appStateIn } from "../use-app-state.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
 const PARENT_REMOVED_NOTE = "Parent removed";
@@ -75,7 +74,6 @@ const RELATION_WRITE = {
   BLOCK_REMOVAL: {
     words: BLOCK_REMOVED_NOTE,
     glyph: UnlinkIcon,
-    unmasked: () => true,
     kind: ACT_KIND.TASKS_BLOCK,
     read: (_rows, removed) => removed,
     act: (send, { taskId, relation, otherId }) =>
@@ -101,7 +99,6 @@ const RELATION_WRITE = {
   PARENT_REMOVAL: {
     words: PARENT_REMOVED_NOTE,
     glyph: UnlinkIcon,
-    unmasked: () => true,
     kind: ACT_KIND.TASKS_SET_PARENT,
     read: (rows, { taskId }) => {
       const parentTaskId =
@@ -131,10 +128,6 @@ const RELATION_WRITE = {
 } as const;
 
 export interface TaskRelationWrites {
-  readonly onSetRepository: (
-    taskId: string,
-    repository: string | null,
-  ) => Promise<string | undefined>;
   readonly onSetTaskBlock: (taskId: string, block: TaskBlockRequest) => void;
   readonly onSetTaskParent: (taskId: string, parentTaskId: string | null) => void;
   readonly onRemoveTaskParent: (taskId: string) => void;
@@ -147,16 +140,11 @@ export interface TaskRelationWrites {
 }
 
 export function useTaskRelationWrites(): TaskRelationWrites {
-  const staged = useAppStateSlice(selectFixtureStaged) === true;
-
-  const { mutateAsync: sendTaskRepository } = useMutation(
-    actMutation(ACT_KIND.TASKS_SET_REPOSITORY),
-  );
+  const skipped = useStagedSkip();
 
   const blockDoors = useTaskRowDoors(ACT_KIND.TASKS_BLOCK);
   const parentDoors = useTaskRowDoors(ACT_KIND.TASKS_SET_PARENT);
   const { mutateAsync: sendRelation } = useMutation(actMutation(ACT_KIND.TASKS_CHANGE_RELATION));
-  const toast = useToast();
   const { send: sendBlock } = blockDoors;
   const { send: sendParent } = parentDoors;
 
@@ -165,29 +153,21 @@ export function useTaskRelationWrites(): TaskRelationWrites {
     taskId: string,
     asked: () => Promise<RelationAnswer>,
   ) => {
-    if (staged) return;
+    if (skipped()) return;
     void relationAsked(asked()).then((answer) => {
       const words = relationRefused(answer);
 
       if (words === undefined) return;
-      toast({
-        replayUnmasked: true,
+      toastFailure({
         words,
-        tone: STATUS_TONE.DANGER,
-        failure: { surface, cause: answer, about: { taskId } },
+        surface,
+        cause: answer,
+        about: { taskId },
       });
     });
   };
 
   return {
-    onSetRepository: (taskId, repository) => {
-      if (staged) return Promise.resolve(undefined);
-
-      return sendTaskRepository({ taskId, repository }).then(
-        (answer) => ("failure" in answer ? repositoryChangeFailureNote(answer.failure) : undefined),
-        (refused: Error) => refused.message,
-      );
-    },
     onSetTaskBlock: (taskId, block) =>
       askRelation(FAILURE_SURFACE.TASK_BLOCK, taskId, () => sendBlock({ taskId, block })),
     onSetTaskParent: (taskId, parentTaskId) =>
@@ -195,11 +175,11 @@ export function useTaskRelationWrites(): TaskRelationWrites {
     onChangeTaskRelation: (taskId, relation) =>
       askRelation(FAILURE_SURFACE.TASK_RELATION, taskId, () => sendRelation({ taskId, relation })),
     onRemoveTaskBlock: (taskId, relation, otherId) => {
-      if (staged) return;
+      if (skipped()) return;
       void pressWrite(RELATION_WRITE.BLOCK_REMOVAL, blockDoors, { taskId, relation, otherId });
     },
     onRemoveTaskParent: (taskId) => {
-      if (staged) return;
+      if (skipped()) return;
       void pressWrite(RELATION_WRITE.PARENT_REMOVAL, parentDoors, { taskId });
     },
   };

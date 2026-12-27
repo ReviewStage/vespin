@@ -1,8 +1,7 @@
-import type { WireRecord, WireValue } from "@repo/wire";
+import type { WireRecord } from "@repo/wire";
 import { Effect } from "effect";
 import type { GatewayMethodTable } from "./methods.js";
 import {
-  type GatewayClientIdentity,
   type GatewayError,
   type GatewayEventKind,
   type GatewayMethod,
@@ -11,11 +10,13 @@ import {
   UnknownMethodRefusal,
 } from "./protocol.js";
 
-export type GatewayCallResult =
-  | { ok: true; result: WireValue | undefined }
-  | { ok: false; error: GatewayError };
+export type GatewayCallResult = { ok: true; result: unknown } | { ok: false; error: GatewayError };
 
-export type GatewayEventListener = (payload: WireValue) => void;
+interface GatewayEvent {
+  readonly payload: unknown;
+}
+
+type GatewayEventListener = (event: GatewayEvent) => void;
 
 export interface GatewayClient {
   call(method: GatewayMethod, params?: WireRecord): Effect.Effect<GatewayCallResult>;
@@ -23,12 +24,11 @@ export interface GatewayClient {
 }
 
 export interface GatewayHost extends GatewayClient {
-  emit(kind: GatewayEventKind, payload: WireValue): void;
+  emit<Payload>(kind: GatewayEventKind, payload: Payload): void;
 }
 
 export interface GatewayHostOptions {
   methods: GatewayMethodTable;
-  client: GatewayClientIdentity;
 }
 
 function refused(refusal: GatewayRefusal): GatewayCallResult {
@@ -37,7 +37,6 @@ function refused(refusal: GatewayRefusal): GatewayCallResult {
 
 export function gatewayHost(options: GatewayHostOptions): GatewayHost {
   const listeners = new Map<GatewayEventKind, Set<GatewayEventListener>>();
-  const context = { client: options.client };
 
   return {
     call: (method, params = {}) =>
@@ -50,7 +49,7 @@ export function gatewayHost(options: GatewayHostOptions): GatewayHost {
           );
         }
 
-        return Effect.suspend(() => handler(params, context)).pipe(
+        return Effect.suspend(() => handler(params)).pipe(
           Effect.withErrorReporting({ defectsOnly: true }),
           Effect.map((result): GatewayCallResult => ({ ok: true, result })),
           Effect.catch((refusal) => Effect.succeed(refused(refusal))),
@@ -75,7 +74,7 @@ export function gatewayHost(options: GatewayHostOptions): GatewayHost {
       };
     },
     emit: (kind, payload) => {
-      for (const listener of [...(listeners.get(kind) ?? [])]) listener(payload);
+      for (const listener of [...(listeners.get(kind) ?? [])]) listener({ payload });
     },
   };
 }

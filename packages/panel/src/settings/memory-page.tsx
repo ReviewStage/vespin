@@ -7,18 +7,24 @@ import {
   MANAGER_MEMORY_WORDS,
   MEMORY_ACT,
   MEMORY_EDITOR_WORDS,
+  MEMORY_GROUP,
+  MEMORY_KEEPER_FIELD,
   MEMORY_PAGE_WORDS,
+  MEMORY_PINNED_CAPTION,
+  MEMORY_PINS_FULL,
   MEMORY_SAVED_WORDS,
   MEMORY_SCOPE,
   MEMORY_UNRECALLED_WORDS,
-  memoriesByUse,
+  memoriesByPin,
   memorySaveRefusal,
   recallsText,
 } from "@repo/features/memory-settings-words";
 import { MEMORY_BOUNDS, type MemorySummary } from "@repo/features/memory-wire";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
+import { FORMER_PEOPLE_KEY } from "@repo/features/people-filter-model";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   countWords,
   loadingWords,
@@ -28,7 +34,8 @@ import {
 } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
@@ -67,30 +74,28 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   TrashIcon,
   useConfirmDialog,
   usePageScroll,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
-import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
-import { memoriesQuery, memoriesRetryMutation } from "../live-reads.js";
+import { memoriesQuery, useLiveRead } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useHandedWords } from "../tasks/box-words.js";
@@ -99,18 +104,19 @@ import { MessageBox, useMessageBox } from "../tasks/message-box.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { useKnownNames } from "../tasks/use-known-names.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { Time } from "../time.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
   type FilterPerson,
-  FORMER_PEOPLE_KEY,
   filterPeople,
   PeopleFilter,
   PeopleFilterChips,
   toggled,
 } from "./people-filter.js";
+import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 export type MemorySectionScope =
   | { readonly kind: typeof MEMORY_SCOPE.WORKSPACE }
@@ -126,8 +132,6 @@ const PAGE_LINE = {
   NO_MATCH: MEMORY_PAGE_WORDS.NO_MATCH,
   CLEAR: "Clear search and filter",
 } as const;
-
-const KEPT_BY = "Saved by";
 
 const MEMORY_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
@@ -389,9 +393,25 @@ interface MemoryMenu {
   readonly heading: string | undefined;
 }
 
+function pinAction(memory: MemorySummary, pinsFull: boolean, onPin: () => void): MenuAction {
+  if (memory.pinned === true) {
+    return { label: MEMORY_ACT.UNPIN, icon: <GLYPH.UNPIN />, onSelect: onPin };
+  }
+
+  return {
+    label: MEMORY_ACT.PIN,
+    icon: <GLYPH.PIN />,
+    disabled: pinsFull,
+    detail: pinsFull ? MEMORY_PINS_FULL : undefined,
+    onSelect: onPin,
+  };
+}
+
 function memoryMenu(
   shown: ShownMemory,
+  pinsFull: boolean,
   doors: {
+    readonly onPin: () => void;
     readonly onEdit: () => void;
     readonly onCopy: () => void;
     readonly onForget: () => void;
@@ -401,6 +421,7 @@ function memoryMenu(
 
   return [
     [
+      pinAction(memory, pinsFull, doors.onPin),
       ...(memory.forgettable
         ? [{ label: MEMORY_ACT.EDIT, icon: <GLYPH.RENAME />, onSelect: doors.onEdit }]
         : []),
@@ -462,7 +483,6 @@ function forgetQuestion(asked: readonly MemorySummary[], left: number, scope: Me
   return {
     ...forgetWords(asked.length, left, scope.kind),
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
   };
 }
 
@@ -481,7 +501,6 @@ function NothingShown({
         icon={<SearchIcon />}
         title={PAGE_LINE.NO_MATCH}
         action={{ label: PAGE_LINE.CLEAR, onClick: onClear }}
-        replayUnmasked
       />
     );
   }
@@ -511,8 +530,8 @@ function memoriesForgetMutation(place: MemoriesFollowParams) {
   });
 }
 
-function saveAnswered(answer: MemorySaveAnswerView): ActionResult {
-  const refusal = memorySaveRefusal(answer);
+function saveAnswered(answer: MemorySaveAnswerView, pinning = false): ActionResult {
+  const refusal = memorySaveRefusal(answer, pinning);
 
   return refusal === undefined
     ? ANSWER_ACCEPTED
@@ -591,7 +610,6 @@ function MemoryCard({
       labelledBy={titleId}
       ref={dialog}
       initialFocus={field}
-      replayUnmasked
       onDismiss={onDismiss}
       onExited={onExited}
     >
@@ -599,7 +617,7 @@ function MemoryCard({
         <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
           {title}
         </Text>
-        <ReplayMask>
+        <ReplayPrivate>
           <MessageBox
             box={box}
             className="memory-field"
@@ -608,7 +626,7 @@ function MemoryCard({
               empty: editing.text.trim() === "",
             }}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       </div>
     </Dialog>
   );
@@ -672,11 +690,32 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
   };
 }
 
+function useMemoryPin(place: MemoriesFollowParams) {
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_SAVE);
+  const { mutateAsync: saveAtOnce } = useMutation(actMutation(ACT_KIND.MEMORIES_SAVE));
+
+  return (memory: MemorySummary) => {
+    void saveAtOnce({
+      ...place,
+      text: memory.text,
+      replaces: memory.id,
+      pinned: memory.pinned !== true,
+    })
+      .then(
+        (answer) => saveAnswered(answer, true),
+        (cause: unknown) => rejectedWith(actFailureWords(cause)),
+      )
+      .then(refusalToast);
+  };
+}
+
 function MemoryRows({
   listed,
+  label,
   children,
 }: {
   listed: readonly ShownMemory[];
+  label: string;
   children: (shown: ShownMemory) => React.JSX.Element;
 }): React.JSX.Element {
   const { scroller, shiftedBy } = usePageScroll();
@@ -690,7 +729,7 @@ function MemoryRows({
       estimate={MEMORY_ESTIMATE_PX}
       anchor={VIRTUAL_ROWS_ANCHOR.START}
       holdsFocus
-      aria-label="Memories"
+      aria-label={label}
     >
       {(index) => {
         const each = listed[index];
@@ -727,6 +766,10 @@ function MemoryList({
   const [asked, setAsked] = useState<readonly MemorySummary[]>([]);
   const found = searchTokens(query);
   const editor = useMemoryEditor(place, new Set(memories.map((memory) => memory.id)));
+  const pin = useMemoryPin(place);
+
+  const pinsFull =
+    memories.filter((memory) => memory.pinned === true).length >= MEMORY_BOUNDS.MAX_PINNED;
 
   const all = useMemo(
     () =>
@@ -754,15 +797,19 @@ function MemoryList({
 
   const byId = new Map(narrowed.map((each) => [each.memory.id, each]));
 
-  const listed = memoriesByUse(narrowed.map(({ memory }) => memory)).flatMap(
-    (memory) => byId.get(memory.id) ?? [],
-  );
+  const shownOf = (sorted: readonly MemorySummary[]) =>
+    sorted.flatMap((memory) => byId.get(memory.id) ?? []);
+
+  const grouped = memoriesByPin(narrowed.map(({ memory }) => memory));
+  const pinnedRows = shownOf(grouped.pinned);
+  const otherRows = shownOf(grouped.other);
+  const listed = [...pinnedRows, ...otherRows];
 
   const drawn = new Set(listed.map((each) => each.memory.id));
   const standing: ReadonlySet<string> = new Set([...selected].filter((id) => drawn.has(id)));
 
   if (standing.size !== selected.size) setSelected(standing);
-  const chosen = listed.filter((each) => standing.has(each.memory.id)).map((each) => each.memory);
+  const chosen = listed.flatMap((each) => (standing.has(each.memory.id) ? [each.memory] : []));
   const unchoose = () => setSelected(new Set());
   useAppCommand(APP_COMMAND.CLEAR_SELECTION, chosen.length > 0 ? unchoose : undefined);
   const forgettable = asked.filter((memory) => memory.forgettable);
@@ -771,15 +818,14 @@ function MemoryList({
     forgettingAll,
     {
       send: () => forgettingAll.mutateAsync(forgettable.map((memory) => memory.id)),
-      answered: sameAnswer,
     },
     { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: forgetRefusalToast },
   );
 
   const forgetConfirm = useConfirmDialog(
-    { subject: asked.length > 0, surfaceOpen: true },
     forgetConfirmAct,
     confirmFailure(FAILURE_SURFACE.MEMORY_FORGET),
+    { subject: asked.length > 0 },
   );
 
   const askForget = (memories: readonly MemorySummary[]) => {
@@ -824,7 +870,8 @@ function MemoryList({
 
     return rowMenuOf(
       several !== undefined && standing.has(memory.id) ? several : undefined,
-      memoryMenu(row, {
+      memoryMenu(row, pinsFull, {
+        onPin: () => pin(memory),
         onEdit: () => editor.edit(memory),
         onCopy: () => copyAll([memory]),
         onForget: () => askForget([memory]),
@@ -832,8 +879,26 @@ function MemoryList({
     );
   };
 
+  const rowsOf = (rows: readonly ShownMemory[], label: string) => (
+    <MemoryRows listed={rows} label={label}>
+      {(each) => (
+        <MemoryRow
+          shown={each}
+          found={found}
+          chosen={standing.has(each.memory.id)}
+          onChoose={() => setSelected(toggled(standing, each.memory.id))}
+          menu={rowMenu(each)}
+          workspaceStep={workspaceStep}
+        />
+      )}
+    </MemoryRows>
+  );
+
   return (
-    <SettingsSection anchor={SETTINGS_SEARCH_ROW.MEMORY} frame={SETTINGS_SECTION_FRAME.NONE}>
+    <SettingsSection
+      anchor={searchAnchorProps(SETTINGS_SEARCH_ROW.MEMORY)}
+      frame={SETTINGS_SECTION_FRAME.NONE}
+    >
       <Stack gap={GAP.SECTION}>
         <Stack gap={GAP.CONTROL}>
           {scope.kind === MEMORY_SCOPE.MANAGER ? (
@@ -862,9 +927,19 @@ function MemoryList({
               onEscape={() => setQuery("")}
               {...(found.length === 0 ? {} : { tally: { count: listed.length } })}
             />
-            <PeopleFilter field={KEPT_BY} people={keepers} kept={kept} onKept={setKept} />
+            <PeopleFilter
+              field={MEMORY_KEEPER_FIELD}
+              people={keepers}
+              kept={kept}
+              onKept={setKept}
+            />
           </SearchLine>
-          <PeopleFilterChips field={KEPT_BY} people={keepersOf(all)} kept={kept} onKept={setKept} />
+          <PeopleFilterChips
+            field={MEMORY_KEEPER_FIELD}
+            people={keepersOf(all)}
+            kept={kept}
+            onKept={setKept}
+          />
         </Stack>
         {listed.length === 0 ? (
           <NothingShown
@@ -878,20 +953,23 @@ function MemoryList({
           />
         ) : (
           <div id={regionId}>
-            <SettingsSection>
-              <MemoryRows listed={listed}>
-                {(each) => (
-                  <MemoryRow
-                    shown={each}
-                    found={found}
-                    chosen={standing.has(each.memory.id)}
-                    onChoose={() => setSelected(toggled(standing, each.memory.id))}
-                    menu={rowMenu(each)}
-                    workspaceStep={workspaceStep}
-                  />
+            {pinnedRows.length === 0 ? (
+              <SettingsSection>{rowsOf(otherRows, MEMORY_PAGE_WORDS.LIST)}</SettingsSection>
+            ) : (
+              <Stack gap={GAP.SECTION}>
+                <SettingsSection
+                  {...settingsSectionHead(SECTION.MEMORY_PINNED)}
+                  caption={MEMORY_PINNED_CAPTION[scope.kind]}
+                >
+                  {rowsOf(pinnedRows, MEMORY_GROUP.PINNED)}
+                </SettingsSection>
+                {otherRows.length === 0 ? null : (
+                  <SettingsSection {...settingsSectionHead(SECTION.MEMORY_OTHER)}>
+                    {rowsOf(otherRows, MEMORY_GROUP.OTHER)}
+                  </SettingsSection>
                 )}
-              </MemoryRows>
-            </SettingsSection>
+              </Stack>
+            )}
           </div>
         )}
       </Stack>
@@ -925,8 +1003,8 @@ export function MemorySection({
 }): React.JSX.Element {
   const workspaceId = workspace?.id;
   const managerId = scope.kind === MEMORY_SCOPE.MANAGER ? scope.managerId : undefined;
-  const memories = useQuery(memoriesQuery(signedIn ? workspaceId : undefined, managerId));
-  const retryMemories = useMutation(memoriesRetryMutation());
+  const { held, retry } = useLiveRead(memoriesQuery(signedIn ? workspaceId : undefined, managerId));
+  const memories = heldValue(held);
 
   if (!signedIn) return <SettingsLine>{PAGE_LINE.SIGNED_OUT}</SettingsLine>;
 
@@ -943,26 +1021,26 @@ export function MemorySection({
     );
   }
 
-  return memories.data !== undefined ? (
+  return memories !== undefined ? (
     <MemberDirectory workspace={workspace} readerId={readerId}>
-      <ReplayMask>
+      <ReplayPrivate>
         <MemoryList
           key={workspace.id}
           readerId={readerId}
-          memories={memories.data}
+          memories={memories}
           scope={scope}
           place={placeOf(workspace.id, scope)}
           workspaceStep={workspace.slug ?? workspace.id}
         />
-      </ReplayMask>
+      </ReplayPrivate>
     </MemberDirectory>
-  ) : memories.isError ? (
+  ) : held.standing === HELD_STANDING.NEVER_FAILED ? (
     <ReadFailed
       line={PAGE_LINE.FAILED}
       surface={FAILURE_SURFACE.MEMORIES_READ}
-      error={memories.error}
+      error={held}
       about={{ workspaceId: workspace.id }}
-      onRetry={() => retryMemories.mutate(placeOf(workspace.id, scope))}
+      onRetry={retry}
     />
   ) : (
     <MemoriesSkeleton label={READING_LABEL.MEMORY} />

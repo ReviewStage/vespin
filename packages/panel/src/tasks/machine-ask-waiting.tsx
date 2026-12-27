@@ -1,10 +1,10 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { isMachineShellAsk, type MachineCommandAsk } from "@repo/host/app-state";
-import { TIME_LOOK, Time } from "@repo/ui";
 import { isRecord, type UnparsedWireValue } from "@repo/wire";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
-
 import { useContext } from "react";
+import { Time } from "../time.js";
 import { selectMachineCommands, useAppStateSlice } from "../use-app-state.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import type { HeldCall } from "./transcript-blocks.js";

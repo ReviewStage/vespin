@@ -34,7 +34,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   useAgentMedia,
   useAgentTranscript,
-  useFollowedAgent,
   useHeldTranscript,
   useOlderPages,
   useShownAgent,
@@ -47,6 +46,8 @@ import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useBarRoom } from "../use-bar-room.js";
 
 const NO_PULL_REQUESTS = [] as const;
@@ -63,7 +64,7 @@ export function WorkerScreen() {
   const colors = useColors();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const agent = useFollowedAgent(id);
+  const agent = useAgentRow(id);
   const shown = useShownAgent(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const held = useAgentTranscript(id, call);
@@ -133,7 +134,7 @@ export function WorkerScreen() {
     .join(" · ");
 
   return (
-    <>
+    <LinkWorkspace id={shown?.workspaceId}>
       <Stack.Screen
         options={{ title, headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT } }}
       />
@@ -171,6 +172,6 @@ export function WorkerScreen() {
           />
         </PictureOriginProvider>
       </GlassDock>
-    </>
+    </LinkWorkspace>
   );
 }

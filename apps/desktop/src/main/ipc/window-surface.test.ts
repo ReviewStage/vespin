@@ -74,6 +74,11 @@ function fixture() {
 
         return true;
       },
+      captureScreen: async (sender, rect) => {
+        heard.push(`capture:${sender === panelContents ? "panel" : "other"}:${rect.width}`);
+
+        return { jpeg: "cGl4ZWxz", capturedAt: 1 };
+      },
       deliverFeedback: (submission) =>
         Effect.sync(() => {
           heard.push(`feedback:${submission.message}`);
@@ -88,6 +93,8 @@ function fixture() {
         heard.push(`call:${sender === panelContents ? "panel" : "other"}:${call?.stage ?? "none"}`),
       pressVoiceCall: (sender, press) =>
         sender === otherContents && heard.push(`press:${press.press}`) > 0,
+      pickShare: (sender, pick) =>
+        sender === panelContents && heard.push(`pick:${pick.sourceId ?? "none"}`) > 0,
       permissionGuide: {
         open: async (permission) => void heard.push(`guide:${permission}`),
         close: () => void heard.push("guide closed"),

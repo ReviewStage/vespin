@@ -37,17 +37,7 @@ type LinkedPreview =
 
 const REFUSED: LinkedPreview = { state: LINKED_PREVIEW.REFUSED };
 
-const QuoteHolder = createContext<LinkedMessageKey | undefined>(undefined);
-
-export function QuoteHolderOf({
-  holder,
-  children,
-}: {
-  holder: LinkedMessageKey;
-  children: ReactNode;
-}): ReactNode {
-  return <QuoteHolder value={holder}>{children}</QuoteHolder>;
-}
+export const QuoteHolder = createContext<LinkedMessageKey | undefined>(undefined);
 
 interface WithheldView {
   readonly quotable: readonly LinkedMessageKey[];
@@ -186,7 +176,10 @@ export async function splitByReach<Link extends { readonly linked: LinkedMessage
   const read = await Promise.all(
     links.map((link) =>
       client.fetchQuery({ ...messagePreviewQuery(link.linked, undefined), staleTime: 0 }).then(
-        (answer) => !("failure" in answer && answer.failure === AGENT_CALL_FAILURE.NOT_FOUND),
+        (answer) =>
+          "preview" in answer
+            ? answer.preview.authorAgentId === undefined
+            : answer.failure !== AGENT_CALL_FAILURE.NOT_FOUND,
         () => true,
       ),
     ),

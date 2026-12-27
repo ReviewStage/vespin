@@ -10,11 +10,13 @@ const UNSTOOD_PREPARE_MS = 60_000;
 
 const waiting: (() => boolean)[] = [];
 
+const waitingLast: (() => boolean)[] = [];
+
 let preparing = false;
 
 function prepareNext(): void {
   if (preparing) return;
-  const next = waiting.shift();
+  const next = waiting.shift() ?? waitingLast.shift();
 
   if (next === undefined) return;
   preparing = true;
@@ -34,14 +36,14 @@ function finishPrepare(): void {
   prepareNext();
 }
 
-function queuePrepare(prepare: () => boolean): () => void {
-  waiting.push(prepare);
+function queuePrepare(prepare: () => boolean, queue = waiting): () => void {
+  queue.push(prepare);
   prepareNext();
 
   return () => {
-    const at = waiting.indexOf(prepare);
+    const at = queue.indexOf(prepare);
 
-    if (at >= 0) waiting.splice(at, 1);
+    if (at >= 0) queue.splice(at, 1);
   };
 }
 
@@ -71,7 +73,7 @@ function useLaunchDrawn(): boolean {
   return (frontStood && (settled || waited)) || gaveUp;
 }
 
-export function useTabPrepared(shown: boolean, preparable: boolean) {
+export function useTabPrepared(shown: boolean, preparable: boolean, queue = waiting) {
   const drawn = useLaunchDrawn();
   const [prepared, prepare] = useState(false);
   const mounted = useRef(true);
@@ -101,8 +103,12 @@ export function useTabPrepared(shown: boolean, preparable: boolean) {
       prepare(true);
 
       return true;
-    });
-  }, [preparable, drawn, prepared, shown]);
+    }, queue);
+  }, [preparable, drawn, prepared, shown, queue]);
 
   return { prepared, onPrepared };
+}
+
+export function useLastPrepared(preparable: boolean) {
+  return useTabPrepared(false, preparable, waitingLast);
 }

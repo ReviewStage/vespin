@@ -1,7 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
-import path from "node:path";
 import { parseArgs } from "node:util";
+import { loadPlaywright } from "../polish/playwright.ts";
 
 interface Scene {
   readonly label: string;
@@ -19,6 +17,20 @@ interface Expectation {
   readonly drawn: boolean;
 }
 
+interface Budget {
+  readonly scene: string;
+  readonly kind: string;
+  readonly mostMs: number;
+}
+
+interface SurfaceOpen {
+  readonly kind: string;
+  readonly source: string;
+  readonly placeholder: string;
+  readonly rows: number;
+  readonly endedAt: number;
+}
+
 interface Build {
   readonly label: string;
   readonly base: string;
@@ -34,6 +46,7 @@ interface PressTiming {
 interface TakenPress {
   readonly startedAt: number | null;
   readonly timing: PressTiming | null;
+  readonly opens: readonly SurfaceOpen[];
 }
 
 interface StepCost {
@@ -46,6 +59,8 @@ interface StepCost {
   readonly namedStood: ReadonlyMap<string, number>;
   readonly press: PressTiming | undefined;
   readonly settledMs: number | undefined;
+  readonly opens: readonly SurfaceOpen[];
+  readonly startedAt: number | undefined;
 }
 
 interface Playwright {
@@ -80,6 +95,8 @@ interface CdpSession {
 const VIEWPORT = { width: 1280, height: 840 } as const;
 
 const PRESS_WAIT_MS = 5000;
+
+const PRESS_INSET_PX = 40;
 
 const WHOLE_COUNT = /^\d+$/;
 
@@ -147,18 +164,31 @@ const PRESS_SHIM = `(() => {
       });
     }
   }).observe({ type: "event", durationThreshold: 16, buffered: true });
+  const opens = [];
+  window.__benchOpens = opens;
+  new PerformanceObserver((list) => {
+    for (const { startTime, duration, detail } of list.getEntriesByName("surface.open")) opens.push({
+      kind: detail["surface.kind"],
+      source: detail["surface.source"],
+      placeholder: detail["surface.placeholder"],
+      rows: detail["surface.rows"],
+      endedAt: startTime + duration,
+    });
+  }).observe({ type: "measure" });
 })();`;
 
 const TAKE_PRESS = `(() => {
   const presses = window.__benchPresses.splice(0);
+  const opens = window.__benchOpens.splice(0);
   const startedAt = window.__benchPressAt;
   window.__benchPressAt = null;
-  if (presses.length === 0) return { startedAt, timing: null };
+  if (presses.length === 0) return { startedAt, timing: null, opens };
   const longest = presses.reduce((one, other) =>
     other.duration > one.duration ||
     (other.duration === one.duration && other.processingEnd > one.processingEnd) ? other : one);
   return {
     startedAt,
+    opens,
     timing: {
       paintMs: longest.duration,
       inputDelayMs: longest.processingStart - longest.startTime,
@@ -177,7 +207,7 @@ function pressPlace(selector: string, at: number): string {
   const element = matched[${at} % matched.length];
   element.scrollIntoView({ block: "nearest" });
   const box = element.getBoundingClientRect();
-  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  return { x: box.left + Math.min(box.width / 2, ${PRESS_INSET_PX}), y: box.top + box.height / 2 };
 })()`;
 }
 
@@ -196,26 +226,6 @@ const TAKE_RENDERS = `(() => {
 
 function say(line: string): void {
   process.stdout.write(`${line}\n`);
-}
-
-function loadPlaywright(): Playwright {
-  const require = createRequire(import.meta.url);
-
-  try {
-    // SAFETY: the playwright package's main export is the module `Playwright` names.
-    return require("playwright") as Playwright;
-  } catch {
-    const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
-
-    try {
-      // SAFETY: the global playwright package's main export is the module `Playwright` names.
-      return require(path.join(root, "playwright")) as Playwright;
-    } catch {
-      throw new Error(
-        "Playwright is not installed: run `npm install -g playwright && playwright install chromium`",
-      );
-    }
-  }
 }
 
 interface LabeledFlag {
@@ -239,6 +249,17 @@ function byLabel(flags: readonly string[] | undefined, what: string): Map<string
       return [label, value] as const;
     }),
   );
+}
+
+function budgetOf(flag: string): Budget {
+  const { label, value } = labeled(flag, "budget");
+  const [kind = "", most = ""] = value.split(":");
+
+  if (kind === "" || !WHOLE_COUNT.test(most)) {
+    throw new Error(`--budget takes label=kind:ms, not "${flag}"`);
+  }
+
+  return { scene: label, kind, mostMs: Number(most) };
 }
 
 function expectationOf(flag: string, drawn: boolean): Expectation {
@@ -291,6 +312,14 @@ async function takeStep(
     await page.waitForTimeout(settle);
   }
 
+  if (scene.press !== undefined) {
+    await page.waitForFunction(
+      `document.querySelector(${JSON.stringify(scene.press)}) !== null`,
+      undefined,
+      { timeout: PRESS_WAIT_MS },
+    );
+  }
+
   const place =
     scene.press === undefined
       ? undefined
@@ -334,6 +363,8 @@ async function takeStep(
       press?.startedAt == null || renders.lastCommitAt === null
         ? undefined
         : renders.lastCommitAt - press.startedAt,
+    opens: press?.opens ?? [],
+    startedAt: press?.startedAt ?? undefined,
   };
 }
 
@@ -502,11 +533,67 @@ function heldExpectations(
   return held;
 }
 
+interface TimedOpen {
+  readonly ms: number;
+  readonly held: boolean;
+}
+
+function timedOpens(cost: StepCost, kind: string): readonly TimedOpen[] {
+  const { press, startedAt } = cost;
+
+  if (startedAt === undefined) return [];
+
+  return cost.opens
+    .filter((open) => open.kind === kind)
+    .map((open) => ({
+      ms: Math.max(open.endedAt - startedAt, press?.paintMs ?? 0),
+      held: open.source !== "network" && open.placeholder === "none" && open.rows > 0,
+    }));
+}
+
+function heldBudgets(
+  scene: Scene,
+  builds: readonly Build[],
+  rounds: ReadonlyMap<string, StepCost[][]>,
+  budgets: readonly Budget[],
+): boolean {
+  let held = true;
+
+  for (const { scene: label, kind, mostMs } of budgets) {
+    if (label !== scene.label) continue;
+
+    for (const build of builds) {
+      const steps = (rounds.get(build.label) ?? []).flat();
+      const opens = steps.flatMap((cost) => timedOpens(cost, kind));
+
+      const silent = steps.filter((cost) => timedOpens(cost, kind).length === 0).length;
+
+      if (steps.length === 0 || silent > 0) {
+        held = false;
+        say(
+          `BROKEN: ${label} · ${build.label} ${silent} of ${steps.length} presses opened no \`${kind}\` before the step settled`,
+        );
+        continue;
+      }
+
+      const times = opens.map((open) => open.ms);
+      const unheld = opens.filter((open) => !open.held).length;
+      const middle = median(times);
+      const kept = unheld === 0 && middle < mostMs;
+      held &&= kept;
+      say(
+        `${kept ? "held" : "BROKEN"}: ${label} · ${build.label} press → \`${kind}\` content ${middle.toFixed(0)} ms at the median, ${Math.max(...times).toFixed(0)} ms at worst, over ${opens.length} opens (under ${mostMs})${unheld === 0 ? "" : `, and ${unheld} drew nothing held or a placeholder first`}`,
+      );
+    }
+  }
+
+  return held;
+}
+
 const { values } = parseArgs({
   options: {
     build: { type: "string", multiple: true },
     scene: { type: "string", multiple: true },
-    setup: { type: "string", multiple: true },
     once: { type: "string", multiple: true },
     before: { type: "string", multiple: true },
     press: { type: "string", multiple: true },
@@ -519,6 +606,7 @@ const { values } = parseArgs({
     top: { type: "string", default: "0" },
     expect: { type: "string", multiple: true },
     "expect-drawn": { type: "string", multiple: true },
+    budget: { type: "string", multiple: true },
     help: { type: "boolean", default: false },
   },
 });
@@ -539,6 +627,7 @@ if (values.help || values.build === undefined || values.scene === undefined) {
   --top      list each build's N components rendered most per step (0)
   --expect   label=Component:most fails the run when a step of that scene re-renders Component more than most times
   --expect-drawn  label=Component:most the same, counting every render, mounts included
+  --budget   label=kind:ms fails the run when the presses' median to that surface.kind's content is ms or more, or one drew nothing held, drew a placeholder first, or never opened
 
 See tools/bench/README.md.`);
   process.exit(values.help ? 0 : 1);
@@ -549,13 +638,6 @@ const builds = values.build.map((flag) => {
 
   return { label, base: value };
 });
-
-if (values.setup !== undefined) {
-  say(
-    "--setup is gone: --once runs a script once as the page stands, --before runs one before every step.",
-  );
-  process.exit(1);
-}
 
 const onces = byLabel(values.once, "once");
 const befores = byLabel(values.before, "before");
@@ -588,14 +670,22 @@ const expectations = [
   ...(values["expect-drawn"] ?? []).map((flag) => expectationOf(flag, true)),
 ];
 
-const unknownScene = expectations.find(
-  (expectation) => !scenes.some((scene) => scene.label === expectation.scene),
+const budgets = (values.budget ?? []).map(budgetOf);
+
+const unknownScene = [...expectations, ...budgets].find(
+  (bound) => !scenes.some((scene) => scene.label === bound.scene),
 );
 
-if (unknownScene !== undefined) throw new Error(`--expect names no scene: ${unknownScene.scene}`);
+if (unknownScene !== undefined) {
+  throw new Error(`--expect or --budget names no scene: ${unknownScene.scene}`);
+}
 
-let expectationsHeld = true;
-const browser = await loadPlaywright().chromium.launch();
+const unpressed = budgets.find((budget) => !presses.has(budget.scene));
+
+if (unpressed !== undefined) throw new Error(`--budget needs a --press: ${unpressed.scene}`);
+
+let boundsHeld = true;
+const browser = await loadPlaywright<Playwright>().chromium.launch();
 
 try {
   for (const scene of scenes) {
@@ -613,10 +703,12 @@ try {
 
     if (Number(values.top) > 0) printTop(scene, rounds, Number(values.top));
 
-    if (!heldExpectations(scene, builds, rounds, expectations)) expectationsHeld = false;
+    if (!heldExpectations(scene, builds, rounds, expectations)) boundsHeld = false;
+
+    if (!heldBudgets(scene, builds, rounds, budgets)) boundsHeld = false;
   }
 
-  if (!expectationsHeld) process.exitCode = 1;
+  if (!boundsHeld) process.exitCode = 1;
 } finally {
   await browser.close();
 }

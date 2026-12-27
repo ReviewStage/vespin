@@ -1,26 +1,40 @@
 appId: dev.vespin.ios
+tags: [settings]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-- extendedWaitUntil:
-    visible: "Chief of Staff|Weekly digest email"
-    timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
-- waitForAnimationToEnd
+- runFlow: subflows/open-settings.yaml
 - scrollUntilVisible:
     element: "Memory"
 - tapOn: "Memory"
 - waitForAnimationToEnd
 - assertVisible: "The web server's tests run on PGlite through `test:store`."
 - assertVisible: "Release dates are written in Eastern time, never UTC."
+- assertVisible: "Pinned"
+- assertVisible: "Other memories"
 - takeScreenshot: settings-memory
+- longPressOn: "Release dates are written in Eastern time, never UTC."
+- assertVisible: "Copy text"
+- assertVisible: "Open task"
+- waitForAnimationToEnd
+- takeScreenshot: settings-memory-menu
+- tapOn: "Pin"
+- waitForAnimationToEnd
+- longPressOn: "Release dates are written in Eastern time, never UTC."
+- tapOn: "Unpin"
+- waitForAnimationToEnd
+- tapOn: "Filter"
+- waitForAnimationToEnd
+- takeScreenshot: settings-memory-filter
+- tapOn: "Charles Pan.*"
+- waitForAnimationToEnd
+- assertVisible: "Release dates are written in Eastern time, never UTC."
+- assertVisible: "The staging database is reset every Sunday night."
+- assertNotVisible: "The web server's tests run on PGlite through `test:store`."
+- tapOn: "Filter"
+- tapOn: "Clear filter"
+- waitForAnimationToEnd
+- assertVisible: "The web server's tests run on PGlite through `test:store`."
 - runFlow:
     when:
       notVisible: "Search memories"
@@ -59,9 +73,10 @@ env:
                 duration: 800
       - waitForAnimationToEnd
 - tapOn: "Search memories"
-- inputText: "Grace"
+- inputText: "Charles"
 - assertVisible: "Release dates are written in Eastern time, never UTC."
-- assertNotVisible: "The staging database is reset every Sunday night."
+- assertVisible: "The staging database is reset every Sunday night."
+- assertNotVisible: "The web server's tests run on PGlite through `test:store`."
 - waitForAnimationToEnd
 - takeScreenshot: settings-memory-search
 - runFlow:

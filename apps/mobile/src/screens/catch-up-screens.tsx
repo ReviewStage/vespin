@@ -9,9 +9,10 @@ import {
   catchUpDeck,
   catchUpDelivery,
   catchUpDraft,
+  catchUpFold,
+  catchUpLaid,
   catchUpLeave,
   catchUpLeftWords,
-  catchUpNewFrom,
   catchUpOpenAsks,
   catchUpPressGate,
   catchUpRun,
@@ -23,10 +24,10 @@ import {
 import { DRAFTS_AND_SENT_WORDS } from "@repo/features/drafts-sent-model";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxDraft } from "@repo/features/inbox-draft";
-import { inboxLineMessage } from "@repo/features/inbox-feed-model";
+import { agentFeedEntries, earlierMessagesWords } from "@repo/features/inbox-feed-model";
 import {
-  holderName,
   holderRepository,
+  INBOX_EARLIER_WORDS,
   INBOX_READ_MARK,
   isUnread,
   knownAsk,
@@ -36,8 +37,6 @@ import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-route";
 import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
-import { cardNewLineOf, splittingReadThrough } from "@repo/features/new-line-model";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -54,11 +53,8 @@ import {
   EmptyState,
   FacesAtRest,
   type FeedCardEarlier,
-  feedCardSlice,
   GLYPH,
   glyphSymbol,
-  type LongPressGroup,
-  ROW_ACTION_TONE,
   Screen,
   SWIPE_SIDE,
   SwipeCard,
@@ -85,6 +81,7 @@ import {
 } from "react";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useChatEarlier } from "../inbox/use-chat-earlier.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
@@ -95,8 +92,9 @@ import { useLater } from "../later/use-later.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { usePushStood } from "../push-stood.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { appSidebarNow } from "../sidebar-shown.js";
 import { SPLIT_TAB } from "../split-route.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { type AskSeen, ThreadComposer } from "./inbox-ask.js";
@@ -122,6 +120,8 @@ type PlannedLeave =
       readonly resolve?: ((sent: boolean) => void) | undefined;
     };
 
+const MORE = { label: "More", symbol: GLYPH.MORE } as const;
+
 const CARD_STYLE = { flex: 1 } as const;
 
 const BEHIND_FALLBACK_MS = 450;
@@ -137,6 +137,24 @@ const RIGHT_FACE_GLYPH = GLYPH.CHECK;
 const DeckFront = createContext<string | undefined>(undefined);
 
 const DeckFlying = createContext(false);
+
+interface CardMenu {
+  readonly id: string;
+  readonly menu: BarMenu;
+}
+
+const DeckMenu = createContext<(shown: CardMenu) => void>(() => undefined);
+
+function DeckBarMenu({ id, menu }: CardMenu) {
+  const front = useContext(DeckFront) === id;
+  const show = useContext(DeckMenu);
+
+  useEffect(() => {
+    if (front) show({ id, menu });
+  }, [front, show, id, menu]);
+
+  return null;
+}
 
 const LEFT_FACE = {
   title: CATCH_UP_WORDS.SKIP,
@@ -202,6 +220,7 @@ function DeckThreadCard({
   const [own, setOwn] = useState(false);
   const [told, setTold] = useState(false);
   const [earlierOpen, setEarlierOpen] = useState(false);
+  const [shownFrom, setShownFrom] = useState<string | undefined>(undefined);
   const [composerFocused, setComposerFocused] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
@@ -226,17 +245,6 @@ function DeckThreadCard({
     void card.current?.commit(SWIPE_SIDE.LEFT);
   }, []);
 
-  const messageMenu: readonly LongPressGroup[] = [
-    [
-      {
-        label: CHAT_THREAD_WORDS.REPLY,
-        symbol: GLYPH.REPLY_IN_THREAD,
-        tone: ROW_ACTION_TONE.NEUTRAL,
-        onPress: openThread,
-      },
-    ],
-  ];
-
   const answer: ThreadAnswer = {
     ...stored,
     onDraft: (next) => {
@@ -247,7 +255,9 @@ function DeckThreadCard({
   };
 
   const thread = useThreadDrawn(listed, readerId, answer, seen, {
-    messageMenu,
+    reply: openThread,
+    markUnread: (messageId, sentAt) =>
+      inboxActs.mark(inboxRowOf(listed.item), true, { messageId, sentAt }),
     onLater: leaveForLater,
   });
 
@@ -268,69 +278,39 @@ function DeckThreadCard({
   const sending = catchUpSend(messages, sentDraft ?? draft);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
-  const [rootMessage, ...replyMessages] = messages;
-  const lineRoot = rootMessage === undefined ? undefined : inboxLineMessage(rootMessage, readerId);
-  const lineReplies = replyMessages.map((each) => inboxLineMessage(each, readerId));
+  const chat = useChatEarlier(item, readerId, thread.agentWriter);
+  const fold = catchUpFold(item, readerId, shownFrom, chat?.thread);
 
-  const freshLine = cardNewLineOf({
-    root: lineRoot,
-    replies: lineReplies,
-    unread: isUnread(item),
-    readThrough:
-      item.readThrough === undefined
-        ? null
-        : splittingReadThrough(
-            lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
-            item.readThrough,
-          ),
-  });
+  if (listed.reading !== true && fold.from !== shownFrom) setShownFrom(fold.from);
 
-  const slice = feedCardSlice({
-    key: id,
-    ready: true,
-    root: lineRoot,
-    replies: replyMessages,
-    lineOf: (each) => inboxLineMessage(each, readerId),
-    lineNow: freshLine,
-    openAskId: openAskOf(messages)?.message.id,
-    earlierOpen,
-  });
+  const laid = catchUpLaid(chat?.messages ?? [], thread.messages);
 
-  const hiddenIds = new Set(replyMessages.slice(0, slice.skipped).map((each) => each.id));
+  const hidden = earlierOpen
+    ? 0
+    : Math.max(
+        0,
+        laid.findIndex((each) => each.id === fold.from),
+      );
 
-  const shownMessages =
-    hiddenIds.size === 0
-      ? thread.messages
-      : thread.messages.filter((message) => !hiddenIds.has(message.id));
+  const shownMessages = laid.slice(hidden);
+  const folded = hidden > 0;
+  const missing = chat === undefined ? 0 : chat.thread.missing;
 
-  const { older } = thread;
+  const earlier: FeedCardEarlier | undefined = folded
+    ? {
+        count: hidden + (missing ?? 0),
+        words:
+          missing === undefined
+            ? INBOX_EARLIER_WORDS.EARLIER_MESSAGES
+            : earlierMessagesWords(hidden + missing),
+        onOpen: () => setEarlierOpen(true),
+      }
+    : undefined;
 
-  const earlier: FeedCardEarlier | undefined =
-    slice.skipped > 0
-      ? { count: slice.skipped, onOpen: () => setEarlierOpen(true) }
-      : older.load !== undefined || older.loading || older.failed
-        ? {
-            count: 1,
-            busy: older.loading,
-            failed: older.failed,
-            onOpen: () => {
-              setEarlierOpen(true);
+  const chatRoot = chat === undefined ? undefined : laid[0]?.id;
+  const older = chat?.older ?? olderLine(thread.older, thread.carried);
 
-              if (older.failed) older.retry();
-              else older.load?.();
-            },
-          }
-        : undefined;
-
-  const freshNewFrom = catchUpNewFrom(item, readerId);
-
-  const newFrom =
-    freshNewFrom !== undefined && !hiddenIds.has(freshNewFrom) ? freshNewFrom : undefined;
-
-  const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
-    ?.writer;
-
-  if (writer === undefined) return null;
+  if (thread.messages.length === 0) return null;
 
   const committed = (side: SwipeSide) => {
     const planned = leavingAs.current;
@@ -411,14 +391,11 @@ function DeckThreadCard({
     });
   };
 
-  const names = [task === undefined ? holderName(thread.holder) : thread.agentName];
-
   const unread = isUnread(item);
   const { laterMenu } = thread;
 
-  const pillMenu: BarMenu = {
-    label: names.join(" · "),
-    symbol: GLYPH.MORE,
+  const cardMenu: BarMenu = {
+    ...MORE,
     choices: [],
     actions: [],
     groups: [
@@ -454,6 +431,7 @@ function DeckThreadCard({
   return thread.withPictures(
     <>
       <DeckChatPlace item={listed.item} place={chatPlace} />
+      <DeckBarMenu id={id} menu={cardMenu} />
       <DeckSwipeCard
         ref={card}
         label={thread.title}
@@ -475,20 +453,18 @@ function DeckThreadCard({
       >
         <CatchUpFace>
           <CatchUpCard
-            pill={{ writer, names, menu: pillMenu }}
             title={thread.title}
-            opening={thread.opening}
+            opening={folded ? undefined : thread.opening}
             messages={shownMessages}
-            replies={thread.replies}
+            replies={chatRoot === undefined ? thread.replies : { root: chatRoot }}
             earlier={earlier}
-            newFrom={newFrom}
-            older={olderLine(thread.older, thread.carried)}
+            newFrom={fold.newFrom}
+            older={folded ? undefined : older}
             foot={
               <DeckComposer
                 id={id}
                 item={item}
                 answer={answer}
-                agentName={thread.agentName}
                 place={{
                   workspaceId: thread.workspaceId,
                   taskId: task?.id,
@@ -496,8 +472,7 @@ function DeckThreadCard({
                 }}
                 doors={thread.askDoors}
                 askInThread
-                inColumn
-                allowNewThread={false}
+                inDeck
                 sendable={sending.kind === CATCH_UP_SEND.SENDS}
                 onSend={sendFromComposer}
                 onFocusChange={setComposerFocused}
@@ -549,8 +524,15 @@ function FocusedCatchUpDeck(props: Omit<ComponentProps<typeof CatchUpDeck>, "act
   return <CatchUpDeck {...props} active={useIsFocused()} />;
 }
 
-function useCatchUpRun(startId: string | undefined) {
-  const { entries, landed, read } = useInboxNeedsYou();
+function useCatchUpRun(startId: string | undefined, agentId: string | undefined) {
+  const needsYou = useInboxNeedsYou();
+  const { landed, read } = needsYou;
+
+  const entries = useMemo(
+    () => (agentId === undefined ? needsYou.entries : agentFeedEntries(needsYou.entries, agentId)),
+    [needsYou.entries, agentId],
+  );
+
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
 
@@ -626,8 +608,14 @@ export function CatchUpScreen() {
   const onOwnTab = useOnOwnTab();
   const later = useLater();
   const unsent = useUnsentSends();
-  const { item: startId } = useLocalSearchParams<{ item?: string }>();
-  const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId);
+
+  const { item: startId, agent: agentId } = useLocalSearchParams<{
+    item?: string;
+    agent?: string;
+  }>();
+
+  const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId, agentId);
+
   const behindReady = useBehindReady();
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [flying, setFlying] = useState<string | undefined>(undefined);
@@ -635,6 +623,7 @@ export function CatchUpScreen() {
   const [undoLater, setUndoLater] = useState<ReadonlyMap<string, LaterSubject>>(() => new Map());
 
   const [keyboardUp, setKeyboardUp] = useState(false);
+  const [cardMenu, setCardMenu] = useState<CardMenu | undefined>(undefined);
   const cards = useRef(new Map<string, CardDoor>());
   const redirected = useRef(false);
   const heldRoute = useHeldRoute();
@@ -720,14 +709,7 @@ export function CatchUpScreen() {
     });
   }, [stillAsks]);
 
-  const kept = useMemo(() => {
-    if (restoring.size === 0 || stillAsks === undefined) return undefined;
-    const missing = new Set([...restoring].filter((id) => !stillAsks.has(id)));
-
-    return missing.size === 0 ? undefined : missing;
-  }, [restoring, stillAsks]);
-
-  const deck = run === undefined ? undefined : catchUpDeck(run, stillAsks, kept);
+  const deck = run === undefined ? undefined : catchUpDeck(run, stillAsks, restoring, stillOpen);
   const front = deck?.front;
 
   useLayoutEffect(() => {
@@ -763,7 +745,9 @@ export function CatchUpScreen() {
               label: CATCH_UP_WORDS.DONE,
               onPress: () => {
                 if (router.canGoBack()) router.back();
-                router.navigate(APP_SIDEBAR ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
+
+                if (agentId === undefined)
+                  router.navigate(appSidebarNow() ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
               },
               primary: true,
             },
@@ -776,7 +760,7 @@ export function CatchUpScreen() {
               primary: true,
             },
           ],
-    [caughtUp, press, router],
+    [caughtUp, press, router, agentId],
   );
 
   const delivery = useMemo(
@@ -799,6 +783,9 @@ export function CatchUpScreen() {
   if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
 
   const backShown = nextBack !== undefined && flying === undefined;
+
+  const frontMenu =
+    cardMenu !== undefined && cardMenu.id === deck.front ? cardMenu.menu : undefined;
 
   const slots = catchUpSlots(run.order, {
     front: deck.front,
@@ -856,11 +843,18 @@ export function CatchUpScreen() {
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}
-      {backShown ? (
+      {backShown || frontMenu !== undefined ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button accessibilityLabel={nextBack.label} onPress={stepBack}>
-            {nextBack.label}
-          </Stack.Toolbar.Button>
+          {backShown ? (
+            <Stack.Toolbar.Button
+              icon={glyphSymbol(GLYPH.UNDO)}
+              accessibilityLabel={nextBack.label}
+              onPress={stepBack}
+            >
+              {nextBack.label}
+            </Stack.Toolbar.Button>
+          ) : null}
+          {frontMenu === undefined ? null : stackBarMenu(frontMenu)}
         </Stack.Toolbar>
       ) : null}
       <FocusedCatchUpDeck
@@ -878,15 +872,17 @@ export function CatchUpScreen() {
         acts={acts}
         testID="catch-up-deck"
       >
-        <DeckFront value={deck.front}>
-          <DeckFlying value={flying !== undefined}>
-            {slots.map((id) => (
-              <CatchUpSlot key={id} front={id === deck.front}>
-                <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
-              </CatchUpSlot>
-            ))}
-          </DeckFlying>
-        </DeckFront>
+        <DeckMenu value={setCardMenu}>
+          <DeckFront value={deck.front}>
+            <DeckFlying value={flying !== undefined}>
+              {slots.map((id) => (
+                <CatchUpSlot key={id} front={id === deck.front}>
+                  <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
+                </CatchUpSlot>
+              ))}
+            </DeckFlying>
+          </DeckFront>
+        </DeckMenu>
       </FocusedCatchUpDeck>
     </FacesAtRest>
   );

@@ -1,8 +1,7 @@
 import type { Agent } from "@repo/database/models/agent-store";
-import { listPinnedMemories, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { listPinnedMemories } from "@repo/database/models/memory-store";
 import { Effect, Schema } from "effect";
-import { managerMemories } from "../../accounts/workspace-memories.js";
+import { memoriesRecalledBy } from "../../accounts/workspace-memories.js";
 
 export const HandedRuleSchema = Schema.Struct({ id: Schema.String, text: Schema.String });
 
@@ -16,10 +15,7 @@ const PINNED_CHANGED_LEAD = "Pinned memories changed:";
 
 export const pinnedMemoriesOf = (agent: Agent) =>
   Effect.map(
-    listPinnedMemories(
-      agent.organizationId,
-      agent.kind === AGENT_KIND.MANAGER ? managerMemories(agent.id) : WORKSPACE_MEMORIES,
-    ),
+    listPinnedMemories(agent.organizationId, memoriesRecalledBy(agent)),
     (pinned): readonly HandedRule[] => pinned.map(({ id, text }) => ({ id, text })),
   );
 

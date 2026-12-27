@@ -1,5 +1,6 @@
 import type { AgentStatus, AgentSummary } from "@repo/features/agent-wire";
-import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
+import { ROW_SEARCH } from "@repo/features/search-score";
+import { APP_COMMAND, commandKeys, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   IconButton,
   type MenuRow,
@@ -15,6 +16,7 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { useDisclosure } from "@repo/ui/use-disclosure";
+import { Store } from "@tanstack/react-store";
 import {
   createContext,
   useCallback,
@@ -29,6 +31,7 @@ import {
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import type { ShortcutSubject } from "../shortcut-target.js";
 import type { HeldTranscript } from "../tasks/agent-tab-card.js";
+import type { NewAgentTalk } from "../tasks/agent-talk.js";
 import {
   actingCommand,
   barMenu,
@@ -325,8 +328,7 @@ export interface TabLook {
   icon: React.JSX.Element;
   glyphless?: boolean | undefined;
   label: string;
-  labelReplayUnmasked?: boolean | undefined;
-  labelReplayPrivate?: boolean | undefined;
+  labelReplayMasked?: boolean | undefined;
   detail?: string | undefined;
   detailTone?: StatusTone | undefined;
   endMark?: React.JSX.Element | undefined;
@@ -407,7 +409,7 @@ export function DoorsHead({
       size={PANE_BAR_SIZE.HEAD}
       mark={look.glyphless === true ? undefined : look.icon}
       title={look.label}
-      titleReplayUnmasked={look.labelReplayUnmasked}
+      titleReplayMasked={look.labelReplayMasked}
       actions={
         actions === undefined && content.length === 0 ? undefined : (
           <>
@@ -484,7 +486,7 @@ export function AddTabButton({
 
   return (
     <div ref={root} className="tab-add-anchor relative flex flex-none">
-      <Tooltip label={label} command={APP_COMMAND.NEW_TAB}>
+      <Tooltip label={label} keys={commandKeys(APP_COMMAND.NEW_TAB)}>
         <IconButton
           ref={opener}
           icon={<PlusIcon />}
@@ -506,6 +508,7 @@ export function AddTabButton({
       </Tooltip>
       {drawn.mounted ? (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}
@@ -541,6 +544,7 @@ export interface TabViews {
   onAgentHeld: (agentId: string, held: HeldTranscript) => void;
   onWorkerHeld: (callId: string, held: HeldTranscript) => void;
   onWorkerStatus: (callId: string, status: AgentStatus) => void;
+  draftTalk: Store<NewAgentTalk | undefined>;
 }
 
 function sameTitles(
@@ -558,6 +562,7 @@ function sameTitles(
 
 export function useTabViews(): TabViews {
   const [standings, setStandings] = useState<WorkerStandings>(() => new Map());
+  const [draftTalk] = useState(() => new Store<NewAgentTalk | undefined>(undefined));
 
   const [kept] = useState(() => ({
     agents: new Map<string, HeldTranscript>(),
@@ -599,7 +604,7 @@ export function useTabViews(): TabViews {
   );
 
   return useMemo(
-    () => ({ held, standings, onAgentHeld, onWorkerHeld, onWorkerStatus }),
-    [held, standings, onAgentHeld, onWorkerHeld, onWorkerStatus],
+    () => ({ held, standings, onAgentHeld, onWorkerHeld, onWorkerStatus, draftTalk }),
+    [held, standings, onAgentHeld, onWorkerHeld, onWorkerStatus, draftTalk],
   );
 }

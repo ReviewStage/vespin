@@ -6,12 +6,6 @@ import { afterEach, expect, test } from "vitest";
 import "../../testing/resize-observer.js";
 import { DOCKED_TRAY_HEIGHT, DockedTray } from "./docked-tray.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const WORDS = {
   reason: "Needs you",
   open: "Decide",

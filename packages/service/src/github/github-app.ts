@@ -1,18 +1,29 @@
-import { createPrivateKey, createSign, type KeyObject } from "node:crypto";
-import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
+import { createPrivateKey } from "node:crypto";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
   type GitHubAccountType,
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
-import { InstantColumnSchema } from "@repo/database/models/columns";
 import {
+  noteGitHubRepositories,
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
-import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
-import { account } from "@repo/database/schemas/auth";
+import {
+  type AccountTokenRow,
+  clearGithubTokensOf,
+  insertGithubAccount,
+  lockGithubAccount,
+  lockGithubHolders,
+  writeSealedTokens,
+} from "@repo/database/models/github-token-store";
+import {
+  carryOverUnchecked,
+  checkedAppRepositoryIds,
+} from "@repo/database/models/workspace-repositories";
+import { BOT_LOGIN_SUFFIX } from "@repo/features/github-login";
 import {
   byLastPushed,
   GITHUB_ACCESS,
@@ -25,7 +36,7 @@ import {
   REPOSITORY_UNREACHED,
   type RepositoryUnreached,
 } from "@repo/features/repository-reach-wire";
-import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
+import { TOKEN_REPOSITORIES_MAX } from "@repo/features/workspace-wire";
 import {
   AUTHORIZATION_PART,
   type AuthorizationPart,
@@ -55,7 +66,6 @@ import {
 import { repositoryParts } from "@repo/wire";
 import { generateRandomString, symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { generateCodeChallenge } from "better-auth/oauth2";
-import { and, desc, eq } from "drizzle-orm";
 import {
   Cache,
   Clock,
@@ -63,6 +73,7 @@ import {
   ConfigProvider,
   Context,
   Data,
+  DateTime,
   Duration,
   Effect,
   Exit,
@@ -75,7 +86,7 @@ import {
   type Scope,
 } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlClient } from "effect/sql";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { type GitHubRepository, text } from "../core.js";
 import { HostedEnvironment, present, presentSecret } from "../environment.js";
@@ -92,18 +103,9 @@ const GITHUB_WEB = "https://github.com";
 
 export const GITHUB_USER_AGENT = `${PRODUCT_NAME.toLowerCase()}-github-app`;
 
-const APP_JWT = {
-  ISSUED_BACK_SECONDS: 60,
-  LIFETIME_SECONDS: 8 * 60,
-  ALGORITHM: "RS256",
-  SIGNATURE: "RSA-SHA256",
-} as const;
-
-export const USER_TOKEN_REFRESH_MARGIN_MS = 60_000;
+const USER_TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 const ACCOUNT_ID_LENGTH = 32;
-
-const GITHUB_APP_SCOPE = "";
 
 const PKCE_METHOD = "S256";
 
@@ -121,8 +123,13 @@ const INSTALLATION_TOKEN_PERMISSIONS = {
   ISSUES: { issues: "read" },
   PULL_REQUESTS: { contents: "read", pull_requests: "read" },
   PULL_REQUESTS_READING_CI: { contents: "read", pull_requests: "read", ...CI_READ_PERMISSIONS },
-  WRITE: { contents: "write", pull_requests: "write" },
-  WRITE_READING_CI: { contents: "write", pull_requests: "write", ...CI_READ_PERMISSIONS },
+  WRITE: { contents: "write", issues: "write", pull_requests: "write" },
+  WRITE_READING_CI: {
+    contents: "write",
+    issues: "write",
+    pull_requests: "write",
+    ...CI_READ_PERMISSIONS,
+  },
   COMMENT: { issues: "write", pull_requests: "write" },
   COMMENT_ON_PULL_REQUESTS: { pull_requests: "write" },
 } as const;
@@ -132,6 +139,7 @@ type InstallationTokenPermissions = Readonly<Record<string, "read" | "write">>;
 const KEPT = {
   CAPACITY: 1_024,
   REACH_TTL: Duration.minutes(5),
+  GRANT_TTL: Duration.minutes(1),
 } as const;
 
 const TOKEN_LIFE = {
@@ -140,8 +148,6 @@ const TOKEN_LIFE = {
 } as const;
 
 const MINT_UNREACHED_STATUS = 422;
-
-const TOKEN_REPOSITORIES_MAX = 500;
 
 interface InstallationTokenRequest {
   readonly repositories?: readonly string[];
@@ -159,8 +165,6 @@ export interface GitHubBearer {
 }
 
 const GITHUB_NOREPLY_DOMAIN = "users.noreply.github.com";
-
-const BOT_LOGIN_SUFFIX = "[bot]";
 
 export const PAGING = { PER_PAGE: 100, MAX_PAGES: 50 } as const;
 
@@ -287,6 +291,11 @@ class ReachKey extends Data.Class<{
   readonly member: string | undefined;
 }> {}
 
+class GrantKey extends Data.Class<{
+  readonly installationId: number;
+  readonly checked: readonly number[];
+}> {}
+
 export type GitHubTokenAccess =
   | { readonly kind: typeof GITHUB_ACCESS.APP }
   | {
@@ -300,30 +309,6 @@ export interface GitHubRepositoryToken {
   readonly repository: GitHubRepository;
   readonly bearer: GitHubBearer;
   readonly access: GitHubTokenAccess;
-}
-
-export const REPOSITORY_SET_UNREACHED = {
-  UNREACHED: "unreached",
-  TOKEN: "token",
-  OTHER_INSTALLATION: "other-installation",
-} as const;
-
-type RepositorySetUnreached =
-  | {
-      readonly why: typeof REPOSITORY_SET_UNREACHED.UNREACHED;
-      readonly unreached: GitHubRepositoryUnreached;
-    }
-  | {
-      readonly why:
-        | typeof REPOSITORY_SET_UNREACHED.TOKEN
-        | typeof REPOSITORY_SET_UNREACHED.OTHER_INSTALLATION;
-      readonly repository: string;
-    };
-
-interface GitHubRepositoriesToken {
-  readonly repositories: readonly GitHubRepository[];
-  readonly bearer: GitHubBearer;
-  readonly access: { readonly kind: typeof GITHUB_ACCESS.APP };
 }
 
 type HeldToken = Omit<GitHubRepositoryToken, "repository">;
@@ -343,7 +328,6 @@ export interface GitHubAuthorizeReturn {
 export interface GitHubAppService {
   readonly installUrl: Effect.Effect<string, GitHubAppNotConfigured>;
   readonly botLogin: Effect.Effect<string, GitHubAppNotConfigured>;
-  readonly appJwt: Effect.Effect<Redacted.Redacted, GitHubAppNotConfigured>;
   readonly installation: (
     installationId: number,
   ) => Effect.Effect<Option.Option<GitHubInstallation>, GitHubReadFailure>;
@@ -440,41 +424,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  readonly repositorySetReach: (
-    organizationId: string,
-    fullNames: readonly string[],
-    member: string | undefined,
-  ) => Effect.Effect<
-    Result.Result<readonly GitHubRepository[], RepositorySetUnreached>,
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
-  readonly repositoriesWriteToken: (
-    organizationId: string,
-    fullNames: readonly string[],
-    member: string | undefined,
-  ) => Effect.Effect<
-    Result.Result<GitHubRepositoriesToken, RepositorySetUnreached>,
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
-  readonly repositoriesReadToken: (
-    organizationId: string,
-    fullNames: readonly string[],
-    member: string | undefined,
-  ) => Effect.Effect<
-    Result.Result<GitHubRepositoriesToken, RepositorySetUnreached>,
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
-  readonly repositoriesPullRequestTokens: (
-    organizationId: string,
-    fullNames: readonly string[],
-  ) => Effect.Effect<
-    readonly GitHubRepositoriesToken[],
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
   readonly workspaceWriteToken: (
     organizationId: string,
     owner?: string,
@@ -536,10 +485,6 @@ export class GitHubApp extends Context.Service<GitHubApp, GitHubAppService>()("G
   }
 }
 
-interface ReadySettings extends GitHubAppSettings {
-  readonly signingKey: KeyObject;
-}
-
 const InstallationSchema = Schema.Struct({
   id: Schema.Number,
   account: Schema.NullOr(
@@ -556,8 +501,6 @@ const InstallationSchema = Schema.Struct({
 
 type InstallationRecord = typeof InstallationSchema.Type;
 
-const _UserInstallationsSchema = Schema.Struct({ installations: Schema.Array(InstallationSchema) });
-
 const RepositorySchema = Schema.Struct({
   id: Schema.Number,
   name: Schema.String,
@@ -570,10 +513,6 @@ const RepositorySchema = Schema.Struct({
 });
 
 type RepositoryRecord = typeof RepositorySchema.Type;
-
-const _InstallationRepositoriesSchema = Schema.Struct({
-  repositories: Schema.Array(RepositorySchema),
-});
 
 const RefreshedTokensSchema = Schema.Struct({
   access_token: Schema.String,
@@ -605,154 +544,13 @@ const RepositoryPermissionsSchema = Schema.Struct({
   permissions: Schema.optional(Schema.Struct({ push: Schema.Boolean })),
 });
 
-const AccountTokenRowSchema = Schema.Struct({
-  id: Schema.String,
-  accessToken: Schema.NullOr(Schema.String),
-  refreshToken: Schema.NullOr(Schema.String),
-  accessTokenExpiresAt: Schema.NullOr(InstantColumnSchema),
-  refreshTokenExpiresAt: Schema.NullOr(InstantColumnSchema),
-});
-
-type AccountTokenRow = typeof AccountTokenRowSchema.Type;
-
-const lockGithubAccount = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: AccountTokenRowSchema,
-  execute: (userId) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: account.id,
-          accessToken: account.accessToken,
-          refreshToken: account.refreshToken,
-          accessTokenExpiresAt: account.accessTokenExpiresAt,
-          refreshTokenExpiresAt: account.refreshTokenExpiresAt,
-        })
-        .from(account)
-        .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)))
-        .orderBy(desc(account.updatedAt))
-        .limit(1)
-        .for("update"),
-    ),
-});
-
-const SealedTokensSchema = Schema.Struct({
-  id: Schema.String,
-  accessToken: Schema.String,
-  refreshToken: Schema.String,
-  accessTokenExpiresAt: Schema.Date,
-  refreshTokenExpiresAt: Schema.Date,
-  updatedAt: Schema.Date,
-});
-
-const writeSealedTokens = SqlSchema.void({
-  Request: SealedTokensSchema,
-  execute: (sealed) =>
-    Database.use((db) =>
-      db
-        .update(account)
-        .set({
-          accessToken: sealed.accessToken,
-          refreshToken: sealed.refreshToken,
-          accessTokenExpiresAt: sealed.accessTokenExpiresAt,
-          refreshTokenExpiresAt: sealed.refreshTokenExpiresAt,
-          updatedAt: sealed.updatedAt,
-        })
-        .where(eq(account.id, sealed.id)),
-    ),
-});
-
-const GithubHolderSchema = Schema.Struct({ id: Schema.String, userId: Schema.String });
-
-const lockGithubHolders = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: GithubHolderSchema,
-  execute: (githubUserId) =>
-    Database.use((db) =>
-      db
-        .select({ id: account.id, userId: account.userId })
-        .from(account)
-        .where(
-          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
-        )
-        .orderBy(desc(account.updatedAt))
-        .for("update"),
-    ),
-});
-
-const insertGithubAccount = SqlSchema.void({
-  Request: Schema.Struct({
-    ...SealedTokensSchema.fields,
-    userId: Schema.String,
-    githubUserId: Schema.String,
-  }),
-  execute: (row) =>
-    Database.use((db) =>
-      db.insert(account).values({
-        id: row.id,
-        accountId: row.githubUserId,
-        providerId: SOCIAL_PROVIDER.GITHUB,
-        userId: row.userId,
-        accessToken: row.accessToken,
-        refreshToken: row.refreshToken,
-        accessTokenExpiresAt: row.accessTokenExpiresAt,
-        refreshTokenExpiresAt: row.refreshTokenExpiresAt,
-        scope: GITHUB_APP_SCOPE,
-        createdAt: row.updatedAt,
-        updatedAt: row.updatedAt,
-      }),
-    ),
-});
-
-const clearGithubTokensOf = SqlSchema.void({
-  Request: Schema.Struct({ githubUserId: Schema.String, updatedAt: Schema.Date }),
-  execute: ({ githubUserId, updatedAt }) =>
-    Database.use((db) =>
-      db
-        .update(account)
-        .set({
-          accessToken: null,
-          refreshToken: null,
-          idToken: null,
-          accessTokenExpiresAt: null,
-          refreshTokenExpiresAt: null,
-          updatedAt,
-        })
-        .where(
-          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
-        ),
-    ),
-});
-
-function base64url(value: string): string {
-  return Buffer.from(value, "utf8").toString("base64url");
-}
-
-function signAppJwt(settings: ReadySettings, nowMs: number): string {
-  const issuedAt = Math.floor(nowMs / 1000) - APP_JWT.ISSUED_BACK_SECONDS;
-  const header = base64url(JSON.stringify({ alg: APP_JWT.ALGORITHM, typ: "JWT" }));
-
-  const payload = base64url(
-    JSON.stringify({
-      iat: issuedAt,
-      exp: issuedAt + APP_JWT.ISSUED_BACK_SECONDS + APP_JWT.LIFETIME_SECONDS,
-      iss: settings.appId,
-    }),
-  );
-
-  const signature = createSign(APP_JWT.SIGNATURE)
-    .update(`${header}.${payload}`)
-    .end()
-    .sign(settings.signingKey, "base64url");
-
-  return `${header}.${payload}.${signature}`;
-}
-
-function privateKeyOf(pem: Redacted.Redacted): KeyObject | undefined {
+function isPrivateKey(pem: Redacted.Redacted): boolean {
   try {
-    return createPrivateKey(Redacted.value(pem).replaceAll("\\n", "\n"));
+    createPrivateKey(Redacted.value(pem).replaceAll("\\n", "\n"));
+
+    return true;
   } catch {
-    return undefined;
+    return false;
   }
 }
 
@@ -835,6 +633,14 @@ function sightingOf(record: RepositoryRecord): RepositorySighting {
   return { id: record.id, fullName: record.full_name, updatedAt: record.updated_at ?? new Date(0) };
 }
 
+export function listedSighting({
+  id,
+  fullName,
+  updatedAt,
+}: GitHubRepository): readonly RepositorySighting[] {
+  return id === undefined ? [] : [{ id, fullName, updatedAt: new Date(updatedAt) }];
+}
+
 function combinedRepositories(repositories: readonly GitHubRepository[]): GitHubRepository[] {
   const seen = new Set<string>();
 
@@ -846,6 +652,10 @@ function combinedRepositories(repositories: readonly GitHubRepository[]): GitHub
 
     return true;
   });
+}
+
+export function isChecked(checked: ReadonlySet<number>, repository: GitHubRepository): boolean {
+  return repository.id !== undefined && checked.has(repository.id);
 }
 
 function sameName(left: string, right: string): boolean {
@@ -867,7 +677,7 @@ function oauthAnswer<A>(
   );
 }
 
-function oauthOf(settings: ReadySettings, module: GitHub["Service"]) {
+function oauthOf(settings: GitHubAppSettings, module: GitHub["Service"]) {
   return module.oauth({ clientId: settings.clientId, clientSecret: settings.clientSecret });
 }
 
@@ -967,7 +777,7 @@ function seal(token: string, secret: Redacted.Redacted): Effect.Effect<string> {
 }
 
 const refreshTokens = /* @__PURE__ */ Effect.fn("web/githubRefreshTokens")(function* (
-  settings: ReadySettings,
+  settings: GitHubAppSettings,
   module: GitHub["Service"],
   refreshToken: Redacted.Redacted<string>,
 ): Effect.fn.Return<typeof RefreshedTokensSchema.Type, GitHubUnavailable | GitHubSignInRequired> {
@@ -984,7 +794,7 @@ const refreshTokens = /* @__PURE__ */ Effect.fn("web/githubRefreshTokens")(funct
 });
 
 const tokenOfRow = /* @__PURE__ */ Effect.fn("web/githubTokenOfRow")(function* (
-  settings: ReadySettings,
+  settings: GitHubAppSettings,
   module: GitHub["Service"],
   row: AccountTokenRow,
 ): Effect.fn.Return<
@@ -1026,7 +836,7 @@ const tokenOfRow = /* @__PURE__ */ Effect.fn("web/githubTokenOfRow")(function* (
 });
 
 const keepInstallerTokens = /* @__PURE__ */ Effect.fn("web/githubKeepInstallerTokens")(function* (
-  settings: ReadySettings,
+  settings: GitHubAppSettings,
   installer: GitHubClient,
   userId: string,
   tokens: typeof RefreshedTokensSchema.Type,
@@ -1100,32 +910,20 @@ function githubAppServiceOver(
   tokenKeys: Redacted.Redacted | undefined,
   module: GitHub["Service"] | undefined,
 ): Effect.Effect<GitHubAppService> {
-  const signingKey = settings === undefined ? undefined : privateKeyOf(settings.privateKey);
-
-  const ready: Effect.Effect<ReadySettings, GitHubAppNotConfigured> =
-    settings === undefined || signingKey === undefined
-      ? Effect.fail(
-          new GitHubAppNotConfigured({
-            missing:
-              signingKey === undefined && settings !== undefined
-                ? [GITHUB_APP_ENVIRONMENT.PRIVATE_KEY]
-                : missing,
-          }),
-        )
-      : Effect.succeed({ ...settings, signingKey });
+  const ready: Effect.Effect<GitHubAppSettings, GitHubAppNotConfigured> =
+    settings === undefined
+      ? Effect.fail(new GitHubAppNotConfigured({ missing }))
+      : isPrivateKey(settings.privateKey)
+        ? Effect.succeed(settings)
+        : Effect.fail(
+            new GitHubAppNotConfigured({ missing: [GITHUB_APP_ENVIRONMENT.PRIVATE_KEY] }),
+          );
 
   const githubModule = Effect.flatMap(ready, () =>
     module === undefined
       ? Effect.die("a configured App holds no GitHub client")
       : Effect.succeed(module),
   );
-
-  const appJwt = Effect.gen(function* () {
-    const app = yield* ready;
-    const now = yield* Clock.currentTimeMillis;
-
-    return Redacted.make(signAppJwt(app, now));
-  });
 
   const onMemberTokens = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
@@ -1214,9 +1012,8 @@ function githubAppServiceOver(
       return reached;
     });
 
-  const liveWorkspaceInstallations = (organizationId: string) =>
+  const liveInstallationsOf = (connected: readonly WorkspaceInstallation[]) =>
     Effect.gen(function* () {
-      const connected = yield* installationsOfWorkspace(organizationId);
       const read = yield* Effect.forEach(connected, connectedInstallation);
 
       return read.flatMap((one) => (Option.isSome(one) && !one.value.suspended ? [one.value] : []));
@@ -1249,11 +1046,37 @@ function githubAppServiceOver(
       return { onOwner: Option.none<GitHubInstallation>(), running, lapsedOnOwner };
     });
 
-  const repositoriesOf = (reached: GitHubInstallation) =>
+  const repositoriesOf = (installationId: number) =>
     Effect.flatMap(
-      mint(reached.id, { permissions: INSTALLATION_TOKEN_PERMISSIONS.LIST }, TOKEN_LIFE.READ),
+      mint(installationId, { permissions: INSTALLATION_TOKEN_PERMISSIONS.LIST }, TOKEN_LIFE.READ),
       (minted) => repositoriesOnInstallationToken(minted.client),
     );
+
+  const carriesUnchecked = (
+    connected: readonly WorkspaceInstallation[],
+    reached: GitHubInstallation,
+  ) =>
+    connected.some((one) => one.installationId === reached.id && one.appChecksCarriedAt === null);
+
+  const grantedRepositoriesOf = (
+    organizationId: string,
+    connected: readonly WorkspaceInstallation[],
+    reached: GitHubInstallation,
+  ) =>
+    Effect.gen(function* () {
+      const granted = yield* repositoriesOf(reached.id);
+
+      if (carriesUnchecked(connected, reached)) {
+        yield* carryOverUnchecked(
+          organizationId,
+          reached.id,
+          granted.flatMap(listedSighting),
+          yield* DateTime.nowAsDate,
+        );
+      }
+
+      return granted;
+    });
 
   const givenRepositoryOf = (reached: GitHubInstallation, fullName: string) =>
     Effect.gen(function* () {
@@ -1288,10 +1111,14 @@ function githubAppServiceOver(
 
   const workspaceListing = (organizationId: string) =>
     Effect.gen(function* () {
-      const live = yield* liveWorkspaceInstallations(organizationId);
+      const connected = yield* installationsOfWorkspace(organizationId);
+      const live = yield* liveInstallationsOf(connected);
 
       if (live.length === 0) return Option.none<WorkspaceListing>();
-      const listed = yield* Effect.forEach(live, (one) => repositoriesOf(one));
+
+      const listed = yield* Effect.forEach(live, (one) =>
+        grantedRepositoriesOf(organizationId, connected, one),
+      );
 
       return Option.some<WorkspaceListing>({
         repositories: combinedRepositories(listed.flat()),
@@ -1347,11 +1174,10 @@ function githubAppServiceOver(
       return Option.none<ReachResult>();
     });
 
-  const installationReach = (organizationId: string, fullName: string) =>
+  const installationReach = (connected: readonly WorkspaceInstallation[], fullName: string) =>
     Effect.gen(function* () {
-      const [owner = ""] = fullName.split("/");
+      const { owner } = repositoryParts(fullName);
       const unreached = (failure: GitHubRepositoryUnreached): ReachResult => Result.fail(failure);
-      const connected = yield* installationsOfWorkspace(organizationId);
 
       if (connected.length === 0) {
         return unreached({ reason: REPOSITORY_UNREACHED.NOT_CONNECTED, repository: fullName });
@@ -1386,13 +1212,7 @@ function githubAppServiceOver(
       if (Option.isSome(given)) {
         const repository = given.value;
 
-        if (repository.id !== undefined) {
-          yield* noteGitHubRepository({
-            id: repository.id,
-            fullName: repository.fullName,
-            updatedAt: new Date(repository.updatedAt),
-          });
-        }
+        yield* noteGitHubRepositories(listedSighting(repository));
 
         const reachedThrough: ReachResult = Result.succeed({
           access: GITHUB_ACCESS.APP,
@@ -1407,9 +1227,7 @@ function githubAppServiceOver(
 
       if (Option.isSome(renamed)) return renamed.value;
 
-      const others = (yield* liveWorkspaceInstallations(organizationId)).filter(
-        (one) => one.id !== onOwner.id,
-      );
+      const others = (yield* liveInstallationsOf(connected)).filter((one) => one.id !== onOwner.id);
 
       const transferred = yield* reachMoved(others, fullName);
 
@@ -1426,23 +1244,22 @@ function githubAppServiceOver(
       );
     });
 
-  const uncheckedIn = (organizationId: string) =>
-    Effect.map(
-      uncheckedAppRepositoryNames(organizationId),
-      (names) => new Set(names.map((name) => name.toLowerCase())),
-    );
-
   const checkedInstallationReach = (organizationId: string, fullName: string) =>
     Effect.gen(function* () {
-      const reached = yield* installationReach(organizationId, fullName);
+      const connected = yield* installationsOfWorkspace(organizationId);
+      const reached = yield* installationReach(connected, fullName);
 
-      if (Result.isFailure(reached)) return reached;
-      const unchecked = yield* uncheckedIn(organizationId);
-      const named = reached.success.repository.fullName;
-
-      if (!unchecked.has(fullName.toLowerCase()) && !unchecked.has(named.toLowerCase())) {
+      if (Result.isFailure(reached) || reached.success.access === GITHUB_ACCESS.TOKEN) {
         return reached;
       }
+
+      const { installation, repository } = reached.success;
+
+      if (carriesUnchecked(connected, installation)) {
+        yield* grantedRepositoriesOf(organizationId, connected, installation);
+      }
+
+      if (isChecked(yield* checkedAppRepositoryIds(organizationId), repository)) return reached;
 
       const refused: ReachResult = Result.fail({
         reason: REPOSITORY_UNREACHED.UNCHECKED,
@@ -1493,7 +1310,7 @@ function githubAppServiceOver(
       return reachedOn;
     });
 
-  const exchangeCode = (app: ReadySettings, returned: GitHubAuthorizeReturn) =>
+  const exchangeCode = (app: GitHubAppSettings, returned: GitHubAuthorizeReturn) =>
     Effect.gen(function* () {
       const module = yield* githubModule;
 
@@ -1510,7 +1327,7 @@ function githubAppServiceOver(
     });
 
   const revokeAuthorization = (
-    app: ReadySettings,
+    app: GitHubAppSettings,
     token: Redacted.Redacted<string>,
     revoked: AuthorizationPart,
   ) =>
@@ -1538,6 +1355,12 @@ function githubAppServiceOver(
         Exit.isSuccess(exit) && Option.isSome(exit.value) ? KEPT.REACH_TTL : Duration.zero,
     });
 
+    const grants = yield* Cache.makeWith((key: GrantKey) => repositoriesOf(key.installationId), {
+      capacity: KEPT.CAPACITY,
+      requireServicesAt: "lookup",
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? KEPT.GRANT_TTL : Duration.zero),
+    });
+
     const standingReach = (key: ReachKey) =>
       Effect.gen(function* () {
         const kept = yield* Cache.get(reaches, key);
@@ -1545,19 +1368,18 @@ function githubAppServiceOver(
         if (Result.isFailure(kept)) return kept;
         const linked = yield* installationsOfWorkspace(key.organizationId);
         const running = linked.filter((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
-        const [owner = ""] = key.fullName.split("/");
+        const { owner } = repositoryParts(key.fullName);
         const reached = kept.success;
-        const unchecked = yield* uncheckedIn(key.organizationId);
 
-        const uncheckedHere =
-          unchecked.has(key.fullName.toLowerCase()) ||
-          unchecked.has(reached.repository.fullName.toLowerCase());
+        const checked = isChecked(
+          yield* checkedAppRepositoryIds(key.organizationId),
+          reached.repository,
+        );
 
         const stands =
           reached.access === GITHUB_ACCESS.TOKEN
-            ? uncheckedHere || !running.some((one) => sameName(one.accountLogin, owner))
-            : !uncheckedHere &&
-              running.some((one) => one.installationId === reached.installation.id);
+            ? !checked || !running.some((one) => sameName(one.accountLogin, owner))
+            : checked && running.some((one) => one.installationId === reached.installation.id);
 
         if (stands) return kept;
         yield* Cache.invalidate(reaches, key);
@@ -1621,91 +1443,6 @@ function githubAppServiceOver(
         });
       });
 
-    const setReach = <R>(
-      fullNames: readonly string[],
-      reachOf: (fullName: string) => Effect.Effect<ReachResult, GitHubWorkspaceReadFailure, R>,
-    ) =>
-      Effect.gen(function* () {
-        type SetReach = Result.Result<readonly ReachedThroughApp[], RepositorySetUnreached>;
-
-        const reached: ReachedThroughApp[] = [];
-
-        for (const fullName of fullNames) {
-          const one = yield* reachOf(fullName);
-
-          if (Result.isFailure(one)) {
-            const unreached: SetReach = Result.fail({
-              why: REPOSITORY_SET_UNREACHED.UNREACHED,
-              unreached: one.failure,
-            });
-
-            return unreached;
-          }
-
-          const onApp = one.success;
-          const [first] = reached;
-
-          if (onApp.access === GITHUB_ACCESS.TOKEN) {
-            const onToken: SetReach = Result.fail({
-              why: REPOSITORY_SET_UNREACHED.TOKEN,
-              repository: fullName,
-            });
-
-            return onToken;
-          }
-
-          if (first !== undefined && first.installation.id !== onApp.installation.id) {
-            const elsewhere: SetReach = Result.fail({
-              why: REPOSITORY_SET_UNREACHED.OTHER_INSTALLATION,
-              repository: fullName,
-            });
-
-            return elsewhere;
-          }
-
-          reached.push(onApp);
-        }
-
-        const together: SetReach = Result.succeed(reached);
-
-        return together;
-      });
-
-    const repositoriesToken = (
-      organizationId: string,
-      fullNames: readonly string[],
-      member: string | undefined,
-      grant: TokenGrant,
-    ) =>
-      Effect.gen(function* () {
-        const reached = yield* setReach(fullNames, (fullName) =>
-          standingReach(new ReachKey({ organizationId, fullName, member })),
-        );
-
-        if (Result.isFailure(reached)) return Result.fail(reached.failure);
-        const [first] = reached.success;
-
-        if (first === undefined) return yield* Effect.die("a set of repositories names none");
-        const on = first.installation;
-
-        const minted = yield* mint(
-          on.id,
-          {
-            repositories: reached.success.map((one) => one.repository.name),
-            permissions: grant.permissionsOn(on),
-          },
-          grant.lifetime,
-        );
-
-        const token: GitHubRepositoriesToken = {
-          repositories: reached.success.map((one) => one.repository),
-          bearer: minted,
-          access: { kind: GITHUB_ACCESS.APP },
-        };
-
-        return Result.succeed(token);
-      });
-
     const workspaceToken = (organizationId: string, grant: TokenGrant, owner?: string) =>
       Effect.gen(function* () {
         const linked = yield* installationsOfWorkspace(organizationId);
@@ -1721,37 +1458,40 @@ function githubAppServiceOver(
 
         if (Option.isNone(kept) || kept.value.suspended) return Option.none();
         const on = kept.value;
-        const unchecked = yield* uncheckedIn(organizationId);
 
-        const narrowed = [...unchecked].some(
-          (name) =>
-            on.accountLogin === undefined || sameName(name.split("/")[0] ?? "", on.accountLogin),
-        );
+        if (carriesUnchecked(linked, on)) {
+          yield* grantedRepositoriesOf(organizationId, linked, on);
+        }
 
-        const checked = narrowed
-          ? (yield* repositoriesOf(on))
-              .filter((one) => !unchecked.has(one.fullName.toLowerCase()))
-              .toSorted((left, right) => right.updatedAt - left.updatedAt)
-          : undefined;
+        const checkedIds = yield* checkedAppRepositoryIds(organizationId);
 
-        if (checked !== undefined && checked.length === 0) return Option.none();
+        const grantKey = new GrantKey({
+          installationId: on.id,
+          checked: [...checkedIds].toSorted((left, right) => left - right),
+        });
 
-        if (checked !== undefined && checked.length > TOKEN_REPOSITORIES_MAX) {
+        const granted = yield* Cache.get(grants, grantKey);
+
+        const checked = granted
+          .filter((one) => isChecked(checkedIds, one))
+          .toSorted((left, right) => right.updatedAt - left.updatedAt);
+
+        if (checked.length === 0) return Option.none();
+
+        if (checked.length > TOKEN_REPOSITORIES_MAX) {
           yield* Effect.logWarning(
             `a workspace token names ${TOKEN_REPOSITORIES_MAX} of ${checked.length} checked repositories`,
           );
         }
 
-        const repositories = checked?.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
-
         const bearer = yield* mint(
           on.id,
           {
-            ...(repositories === undefined ? undefined : { repositories }),
+            repositories: checked.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name),
             permissions: grant.permissionsOn(on),
           },
           grant.lifetime,
-        );
+        ).pipe(Effect.tapError(() => Cache.invalidate(grants, grantKey)));
 
         return Option.some({ bearer, account: on.accountLogin });
       });
@@ -1759,7 +1499,6 @@ function githubAppServiceOver(
     const service: GitHubAppService = {
       installUrl: Effect.map(ready, (app) => `${GITHUB_APPS}/${app.slug}/installations/new`),
       botLogin: Effect.map(ready, (app) => `${app.slug}${BOT_LOGIN_SUFFIX}`),
-      appJwt,
       installation,
       authorizeUrl: (request) =>
         Effect.gen(function* () {
@@ -1803,11 +1542,9 @@ function githubAppServiceOver(
           const listed = yield* workspaceListing(organizationId);
 
           if (Option.isNone(listed)) return Option.none<readonly GitHubRepository[]>();
-          const unchecked = yield* uncheckedIn(organizationId);
+          const checked = yield* checkedAppRepositoryIds(organizationId);
 
-          return Option.some(
-            listed.value.repositories.filter((one) => !unchecked.has(one.fullName.toLowerCase())),
-          );
+          return Option.some(listed.value.repositories.filter((one) => isChecked(checked, one)));
         }),
       workspaceListing,
       memberRepositories: (member) =>
@@ -1847,48 +1584,10 @@ function githubAppServiceOver(
             ? INSTALLATION_TOKEN_PERMISSIONS.COMMENT
             : INSTALLATION_TOKEN_PERMISSIONS.COMMENT_ON_PULL_REQUESTS,
         ),
-      repositorySetReach: (organizationId, fullNames, member) =>
-        Effect.map(
-          setReach(fullNames, (fullName) => reach(organizationId, fullName, member)),
-          Result.map((reached) => reached.map((one) => one.repository)),
-        ),
-      repositoriesWriteToken: (organizationId, fullNames, member) =>
-        repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.WRITE),
-      repositoriesReadToken: (organizationId, fullNames, member) =>
-        repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.READ),
       workspaceWriteToken: (organizationId, owner) =>
         workspaceToken(organizationId, TOKEN_GRANT.WRITE, owner),
       workspaceReadToken: (organizationId, owner) =>
         workspaceToken(organizationId, TOKEN_GRANT.READ, owner),
-      repositoriesPullRequestTokens: (organizationId, fullNames) =>
-        Effect.gen(function* () {
-          const byInstallation = new Map<number, ReachedThroughApp[]>();
-
-          for (const fullName of fullNames) {
-            const reached = yield* standingReach(
-              new ReachKey({ organizationId, fullName, member: undefined }),
-            );
-
-            if (Result.isFailure(reached) || reached.success.access !== GITHUB_ACCESS.APP) continue;
-            const on = reached.success.installation.id;
-            byInstallation.set(on, [...(byInstallation.get(on) ?? []), reached.success]);
-          }
-
-          return yield* Effect.forEach([...byInstallation], ([installationId, reached]) =>
-            Effect.map(
-              mint(
-                installationId,
-                { permissions: INSTALLATION_TOKEN_PERMISSIONS.PULL_REQUESTS },
-                TOKEN_LIFE.READ,
-              ),
-              (bearer): GitHubRepositoriesToken => ({
-                repositories: reached.map((one) => one.repository),
-                bearer,
-                access: { kind: GITHUB_ACCESS.APP },
-              }),
-            ),
-          );
-        }),
       userPusher: (userId, fullName) =>
         Effect.gen(function* () {
           const bearer = yield* userToken(userId);

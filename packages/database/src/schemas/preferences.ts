@@ -12,9 +12,18 @@ import type {
   WorkingStyle,
 } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
-import { boolean, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  foreignKey,
+  index,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { createdAt, timestamptz } from "./_helpers.js";
-import { user } from "./auth.js";
+import { member, user } from "./auth.js";
 
 export const accountPreference = pgTable("account_preference", {
   userId: text("user_id")
@@ -64,3 +73,28 @@ export const accountPreference = pgTable("account_preference", {
   createdAt: createdAt(),
   updatedAt: timestamptz("updated_at"),
 });
+
+export const workspaceMemberPreference = pgTable(
+  "workspace_member_preference",
+  {
+    organizationId: text("organization_id").notNull(),
+    userId: text("user_id").notNull(),
+    agentModel: text("agent_model"),
+    agentEffort: text("agent_effort"),
+    agentContextWindow: text("agent_context_window").$type<ContextWindow>(),
+    agentPermissionMode: text("agent_permission_mode").$type<AgentPermissionMode>(),
+    workingStyle: text("working_style").$type<WorkingStyle>(),
+    voice: text("voice").$type<LiveVoice>(),
+    createdAt: createdAt(),
+    updatedAt: timestamptz("updated_at"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.userId] }),
+    foreignKey({
+      name: "workspace_member_preference_member_fkey",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+    index("workspace_member_preference_user_id_idx").on(table.userId),
+  ],
+);

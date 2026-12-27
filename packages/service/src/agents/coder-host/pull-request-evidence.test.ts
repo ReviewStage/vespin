@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
 import {
+  type Agent,
   createAgent,
   hasRepository,
   readAgent,
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import type { StoredStartedFrom } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { asMember, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
@@ -175,10 +179,32 @@ const openAgent = (installationId: number) =>
       installation,
       task,
       agent,
+      other,
       target: { userId, conversationId: agent.conversationId },
       otherTarget: { userId, conversationId: other.conversationId },
     };
   });
+
+const linkPullRequest = (opened: Effect.Success<ReturnType<typeof openAgent>>) =>
+  asMember(opened.target.userId, (db) =>
+    recordAgentPullRequests(db, opened.agent.id, [
+      {
+        repository: RELAY_FULL_NAME,
+        headBranch: HEAD_BRANCH,
+        pullRequest: {
+          number: NUMBER,
+          title: "Expire invitations",
+          url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
+          state: PULL_REQUEST_STATE.OPEN,
+          checks: CHECK_SUMMARY.PASSING,
+          additions: 12,
+          deletions: 3,
+          changedFiles: 2,
+        },
+        failedChecks: [],
+      },
+    ]),
+  );
 
 const messageIdOf = (pictureId: string) => `${pictureId.slice(0, -12)}000000000000`;
 
@@ -306,12 +332,13 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
   );
 
   it.effect(
-    "a picture this transcript did not show with show_media, another transcript's, a sound clip, or a teammate's pull request writes nothing",
+    "a picture no agent showed with show_media, another workspace's, a sound clip, or a teammate's pull request writes nothing",
     () =>
       Effect.gen(function* () {
         const opened = yield* openAgent(43);
         const unshown = yield* keptBeside(opened.target, 1, false);
-        const elsewhere = yield* keptBeside(opened.otherTarget, 2, true);
+        const foreign = yield* openAgent(143);
+        const elsewhere = yield* keptBeside(foreign.target, 2, true);
 
         const clip = yield* keptBeside(opened.target, 3, true, {
           bytes: m4aBytes(),
@@ -362,6 +389,81 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
   );
 
   it.effect(
+    "writes on a pull request another agent on its task opened, and refuses one of another task or of no task",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(53);
+        const { userId } = opened.target;
+        yield* linkPullRequest(opened);
+
+        const elsewhere = yield* startTask(userId, {
+          name: "Reminders",
+          repository: RELAY_FULL_NAME,
+        });
+
+        const startOn = (
+          place:
+            | { readonly taskId: string }
+            | { readonly taskId: null; readonly workspaceId: string },
+          startedFrom?: StoredStartedFrom,
+        ) =>
+          Effect.map(
+            createAgent(userId, {
+              ...place,
+              idempotencyKey: randomUUID(),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: null,
+              prompt: "Check the invitations",
+              repository: RELAY_FULL_NAME,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              startedFrom,
+            }),
+            (started) => Option.getOrThrow(started).agent,
+          );
+
+        const continuation = yield* startOn(
+          { taskId: opened.task.id },
+          { agentId: opened.agent.id, steps: 1, totalSteps: 1 },
+        );
+
+        const otherTask = yield* startOn({ taskId: elsewhere.id });
+        const taskless = yield* startOn({ taskId: null, workspaceId: opened.task.workspaceId });
+
+        const postAs = (agent: Agent, number: number) => {
+          assert.ok(hasRepository(agent));
+
+          return post(
+            { ...opened, agent, target: { userId, conversationId: agent.conversationId } },
+            repository(ASSETS.STANDS),
+            { repository: RELAY_FULL_NAME, number, lines: LINES },
+          );
+        };
+
+        for (const agent of [opened.other, continuation]) {
+          expect(yield* postAs(agent, NUMBER)).toMatchObject({
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+          });
+        }
+
+        const refused = {
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: EVIDENCE_WORDS.NOT_YOURS,
+        };
+
+        expect(yield* postAs(continuation, TEAMMATE_NUMBER)).toEqual(refused);
+        expect(yield* postAs(otherTask, NUMBER)).toEqual(refused);
+        expect(yield* postAs(taskless, NUMBER)).toEqual(refused);
+
+        yield* updateAgentBranch(userId, taskless.id, HEAD_BRANCH);
+        const branched = Option.getOrThrow(yield* readAgent(userId, taskless.id));
+        expect(yield* postAs(branched, NUMBER)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
+      }),
+  );
+
+  it.effect(
     "a picture given a before_id is refused, and the two posted as two items are drawn side by side",
     () =>
       Effect.gen(function* () {
@@ -402,7 +504,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
       }),
   );
 
-  it.effect("uploads an animated GIF and collapsed steps details for a marked recording", () =>
+  it.effect("uploads a GIF and steps for another agent's recording, linked to its message", () =>
     Effect.gen(function* () {
       const opened = yield* openAgent(46);
       const github = repository(ASSETS.STANDS);
@@ -413,7 +515,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         { kind: RECORDING_MARK_KIND.STEP, timeMs: 2_000, text: "See expiry notice" },
       ];
 
-      const videoId = yield* keptBeside(opened.target, 1, true, {
+      const videoId = yield* keptBeside(opened.otherTarget, 1, true, {
         bytes: mp4Bytes(16, 12),
         contentType: CONVERSATION_MEDIA_TYPE.MP4,
         width: 16,
@@ -460,7 +562,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         github
           .body()
           .includes(
-            `(https://vespin.dev/workspace-${opened.task.workspaceId}/task/${opened.task.id}/agent/${opened.agent.id}/message/${messageIdOf(videoId)})`,
+            `(https://vespin.dev/workspace-${opened.task.workspaceId}/task/${opened.task.id}/agent/${opened.other.id}/message/${messageIdOf(videoId)})`,
           ),
       );
       assert.ok(github.body().includes("<summary>2 steps · open in Vespin</summary>"));

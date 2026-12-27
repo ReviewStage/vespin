@@ -1,4 +1,4 @@
-import { TURN_OPEN, TURN_STATUS, type TurnStatus } from "@repo/wire";
+import { TURN_STATUS, TURN_UNFINISHED, type TurnStatus } from "@repo/wire";
 import { BOOT_PHASE, type BootPhase, bootHolds } from "./agent-boot.js";
 import { AGENT_STATUS, type AgentStatus, type AgentTurn, turnStatusOfWord } from "./agent-wire.js";
 
@@ -7,6 +7,7 @@ export const STARTING_GRACE_MILLIS = 5 * 60 * 1000;
 const STATUS_OF_TURN = {
   [TURN_STATUS.QUEUED]: AGENT_STATUS.RUNNING,
   [TURN_STATUS.RUNNING]: AGENT_STATUS.RUNNING,
+  [TURN_STATUS.PAUSED]: AGENT_STATUS.RUNNING,
   [TURN_STATUS.SETTLED]: AGENT_STATUS.COMPLETED,
   [TURN_STATUS.CANCELED]: AGENT_STATUS.CANCELED,
   [TURN_STATUS.FAILED]: AGENT_STATUS.FAILED,
@@ -75,7 +76,10 @@ export function queuedMayGoNow(agent: BootStanding): boolean {
 }
 
 export function turnStoppable(turn: StatusTurn | undefined): boolean {
-  return turn?.status === TURN_STATUS.RUNNING && !turn.cancelRequested;
+  return (
+    (turn?.status === TURN_STATUS.RUNNING || turn?.status === TURN_STATUS.PAUSED) &&
+    !turn.cancelRequested
+  );
 }
 
 export function agentStatusOf(
@@ -129,10 +133,38 @@ export function statusClockEdge(
   return end !== undefined && standing.now < end ? end : undefined;
 }
 
-const OPEN_TURN_STATUSES: ReadonlySet<TurnStatus> = new Set(TURN_OPEN);
+const UNFINISHED_TURN_STATUSES: ReadonlySet<TurnStatus> = new Set(TURN_UNFINISHED);
 
 export function turnOpen(turn: Pick<AgentTurn, "status">): boolean {
-  return OPEN_TURN_STATUSES.has(turn.status);
+  return UNFINISHED_TURN_STATUSES.has(turn.status);
+}
+
+export function heldForDevice(
+  turn: Pick<AgentTurn, "waitsOnDevice" | "stopAsked"> | undefined,
+): boolean {
+  return turn?.waitsOnDevice === true && turn.stopAsked !== true;
+}
+
+export interface UsageHold {
+  readonly resetsAt: number;
+  readonly onCap: boolean;
+}
+
+export function usageHoldOf(turn: AgentTurn | undefined): UsageHold | undefined {
+  if (
+    turn?.waitsUntil === undefined ||
+    turn.stopAsked === true ||
+    !turnOpen(turn) ||
+    heldForDevice(turn)
+  ) {
+    return undefined;
+  }
+
+  return { resetsAt: turn.waitsUntil, onCap: turn.waitsOnCap === true };
+}
+
+export function turnHeld(turn: AgentTurn | undefined): boolean {
+  return heldForDevice(turn) || usageHoldOf(turn) !== undefined;
 }
 
 export function newerTurn(

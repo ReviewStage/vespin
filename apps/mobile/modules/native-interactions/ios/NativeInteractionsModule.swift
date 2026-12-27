@@ -29,11 +29,13 @@ private enum ModifierName {
   static let workingBreath = WorkingBreathModifier.name
   static let dictationWave = DictationWaveModifier.name
   static let sparedMarks = SparedMarksModifier.name
+  static let cornerDot = CornerDotModifier.name
   static let replayPrivate = ReplayPrivateModifier.name
+  static let replayShownGlyph = ReplayShownGlyphModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, dropOnRow, rowMenu, rowSwipes, rowHeard, headerMenu,
-    rowTime, workingBreath, dictationWave, sparedMarks, replayPrivate,
+    rowTime, workingBreath, dictationWave, sparedMarks, cornerDot, replayPrivate, replayShownGlyph,
   ]
 }
 
@@ -52,7 +54,9 @@ public final class NativeInteractionsModule: Module {
       InputWatch.start()
       SettledKeyboard.start()
       EditingField.start()
+      VespinFocusRemoval.start()
       ReplayChrome.start()
+      ReplayPrivateFields.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
       }
@@ -125,8 +129,14 @@ public final class NativeInteractionsModule: Module {
       ViewModifierRegistry.register(ModifierName.sparedMarks) { params, appContext, _ in
         return try SparedMarksModifier(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register(ModifierName.cornerDot) { params, appContext, _ in
+        return try CornerDotModifier(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register(ModifierName.replayPrivate) { params, appContext, _ in
         return try ReplayPrivateModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.replayShownGlyph) { params, appContext, _ in
+        return try ReplayShownGlyphModifier(from: params, appContext: appContext)
       }
     }
 
@@ -141,14 +151,56 @@ public final class NativeInteractionsModule: Module {
     }
 
     View(ContextMenuView.self) {
-      Events("onPressPlace", "onPressPreview")
+      Events("onPressPlace", "onPressPreview", "onTap")
 
       Prop("menu") { (view: ContextMenuView, menu: String) in
         view.menu = menu
       }
 
+      Prop("taps") { (view: ContextMenuView, taps: Bool) in
+        view.taps = taps
+      }
+
       Prop("corner") { (view: ContextMenuView, corner: Double) in
         view.corner = CGFloat(corner)
+      }
+    }
+
+    View(MenuButtonView.self) {
+      Events("onPressPlace")
+
+      Prop("menu") { (view: MenuButtonView, menu: String) in
+        view.menu = menu
+      }
+
+      Prop("heard") { (view: MenuButtonView, heard: String) in
+        view.button.accessibilityLabel = heard
+      }
+
+      Prop("buttonId") { (view: MenuButtonView, id: String?) in
+        view.button.accessibilityIdentifier = id
+      }
+    }
+
+    View(DottedGlyphView.self) {
+      Prop("glyph") { (view: DottedGlyphView, glyph: String) in
+        view.glyph = glyph
+      }
+
+      Prop("ink") { (view: DottedGlyphView, ink: UIColor) in
+        view.ink = ink
+      }
+
+      Prop("dotInk") { (view: DottedGlyphView, ink: UIColor) in
+        view.dotInk = ink
+      }
+
+      Prop("dotSize") { (view: DottedGlyphView, size: Double) in
+        view.dotSize = CGFloat(size)
+      }
+
+      Prop("gap") { (view: DottedGlyphView, gap: Double) in
+        view.gap = CGFloat(gap)
       }
     }
 
@@ -159,6 +211,10 @@ public final class NativeInteractionsModule: Module {
       let lowered = windows.reduce(false) { ended, window in window.endEditing(true) || ended }
       NSLog("[Vespin] lowerKeyboard ended editing: %@", lowered ? "yes" : "no")
       return lowered
+    }.runOnQueue(.main)
+
+    AsyncFunction("cameraAvailable") { () -> Bool in
+      UIImagePickerController.isSourceTypeAvailable(.camera)
     }.runOnQueue(.main)
 
     AsyncFunction("pickFiles") { (allowMultiple: Bool, promise: Promise) in
@@ -889,7 +945,6 @@ enum EditingField {
     let center = NotificationCenter.default
     center.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { notice in
       field = notice.object as? UITextField
-      if field?.accessibilityIdentifier?.isEmpty ?? true { field?.accessibilityIdentifier = ReplayPrivateModifier.noCapture }
     }
     center.addObserver(forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main) { notice in
       if notice.object as? UITextField === field { field = nil }

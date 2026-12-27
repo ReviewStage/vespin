@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { createLiveQueryCollection, type LoadSubsetOptions } from "@tanstack/db";
-import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import {
   type CollectionsStore,
   type EntityPool,
@@ -14,8 +14,10 @@ import {
   type HeldRows,
   type KeptAnswer,
   type PoolRead,
+  type PoolStore,
   type RestoredBehind,
   ROW_GONE,
+  ROWS_IN_COLLECTION,
   type RowKind,
   type RowsStore,
   readByField,
@@ -27,10 +29,9 @@ import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 import type { KeepCollection, RowCollection } from "./synced-collection.js";
 import { nodeKeptCollections } from "./testing/index.js";
 
-interface Row {
-  readonly id: string;
-  readonly name: string;
-}
+const rowSchema = Schema.Struct({ id: Schema.String, name: Schema.String });
+
+type Row = typeof rowSchema.Type;
 
 const STORED: RowKind<Row, FieldChange<Row>> = {
   ...fieldKind((row: Row) => row.id),
@@ -38,7 +39,9 @@ const STORED: RowKind<Row, FieldChange<Row>> = {
   byKeys: readByField("id"),
 };
 
-const KEPT = { name: "rows", kind: "row" } as const;
+const KEPT = { name: "rows", kind: "row", row: ROWS_IN_COLLECTION } as const;
+
+const KEPT_AS_ROWS = { ...KEPT, row: rowSchema } as const;
 
 type PersistedRead = (
   options: LoadSubsetOptions,
@@ -77,12 +80,12 @@ function opened(file: string, reads?: ReadsThrough) {
   });
 }
 
-function poolOver(open: () => CollectionsStore | undefined) {
+function poolOver(store: PoolStore) {
   return entityPool({
     mintKey: () => "key",
     replayedForMs: Number.POSITIVE_INFINITY,
     replayRefused: Effect.void,
-    store: { collections: open },
+    store,
   });
 }
 
@@ -107,23 +110,7 @@ function standing(
   });
 }
 
-function keptIds(pool: EntityPool) {
-  return Effect.flatMap(pool.collection(STORED), (collection) =>
-    Effect.promise(async () => {
-      const query = createLiveQueryCollection({
-        query: (q) => q.from({ row: collection }),
-        startSync: true,
-        gcTime: 0,
-      });
-
-      await query.preload();
-      const ids = query.toArray.map((row) => row.id).sort();
-      await query.cleanup();
-
-      return ids;
-    }),
-  );
-}
+const keptIds = (pool: EntityPool) => Effect.map(keptRows(pool), (rows) => rows.map(([id]) => id));
 
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "stored-kind-"))),
@@ -139,10 +126,7 @@ function launch<A>(
     const database = yield* opened(file, reads);
 
     return yield* Effect.scoped(
-      Effect.flatMap(
-        poolOver(() => database.collections),
-        step,
-      ),
+      Effect.flatMap(poolOver({ collections: () => database.collections }), step),
     ).pipe(Effect.ensuring(database.close));
   });
 }
@@ -165,6 +149,15 @@ const FIRST_TWO: RowKind<Row, FieldChange<Row>, ReturnType<typeof firstTwoOf>> =
 const ADA = { id: "a", name: "Ada" };
 const BO = { id: "b", name: "Bo" };
 const CY = { id: "c", name: "Cy" };
+
+function seeded(file: string) {
+  return launch(file, (pool) =>
+    Effect.gen(function* () {
+      const owner = yield* standing(pool, { owns: true, kept: KEPT });
+      yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+    }),
+  );
+}
 
 it.effect(
   "a stored kind's rows and its kept read's cursor outlast the launch, and a read letting go of a row, by its answer or its scope, leaves it kept",
@@ -212,12 +205,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-        }),
-      );
+      yield* seeded(file);
 
       const ids = yield* launch(file, (pool) =>
         Effect.gen(function* () {
@@ -252,7 +240,7 @@ it.effect(
 
       const seen = yield* Effect.scoped(
         Effect.gen(function* () {
-          const pool = yield* poolOver(() => open);
+          const pool = yield* poolOver({ collections: () => open });
           const owner = yield* standing(pool, { owns: true, kept: KEPT });
           yield* owner.rows.answer([ADA], { cursor: { at: "9" } });
           yield* owner.letGo;
@@ -312,12 +300,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-        }),
-      );
+      yield* seeded(file);
 
       yield* launch(file, (pool) =>
         Effect.gen(function* () {
@@ -340,12 +323,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-        }),
-      );
+      yield* seeded(file);
 
       const refused: ReadsThrough = () => () => Promise.reject(new Error("refused"));
 
@@ -381,12 +359,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-        }),
-      );
+      yield* seeded(file);
 
       let releaseFirst = (): void => undefined;
 
@@ -439,12 +412,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-        }),
-      );
+      yield* seeded(file);
 
       yield* launch(file, (pool) =>
         Effect.gen(function* () {
@@ -477,12 +445,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-        }),
-      );
+      yield* seeded(file);
 
       const saved = { ...BO, name: "Saved" };
 
@@ -514,12 +477,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-        }),
-      );
+      yield* seeded(file);
 
       const during = yield* launch(file, (pool) =>
         Effect.gen(function* () {
@@ -606,19 +564,14 @@ it.effect(
 
       const reading = yield* Effect.scoped(
         Effect.gen(function* () {
-          const pool = yield* entityPool({
-            mintKey: () => "key",
-            replayedForMs: Number.POSITIVE_INFINITY,
-            replayRefused: Effect.void,
-            store: {
-              collections: () => undefined,
-              rows: {
-                answered: (answer) =>
-                  Effect.sync(() => {
-                    kept.push(answer.read);
-                  }),
-                loaded: () => Effect.succeed({ rows: [ADA], cursor: { at: "9" } }),
-              },
+          const pool = yield* poolOver({
+            collections: () => undefined,
+            rows: {
+              answered: (answer) =>
+                Effect.sync(() => {
+                  kept.push(answer.read);
+                }),
+              loaded: () => Effect.succeed({ rows: [ADA], cursor: { at: "9" } }),
             },
           });
 
@@ -702,19 +655,14 @@ it.effect(
 
       const reading = yield* Effect.scoped(
         Effect.gen(function* () {
-          const pool = yield* entityPool({
-            mintKey: () => "key",
-            replayedForMs: Number.POSITIVE_INFINITY,
-            replayRefused: Effect.void,
-            store: {
-              collections: () => undefined,
-              rows: {
-                answered: (answer) =>
-                  Effect.sync(() => {
-                    kept.push(answer.read);
-                  }),
-                loaded: () => Effect.succeed({ rows: [ADA], cursor: { at: "9" } }),
-              },
+          const pool = yield* poolOver({
+            collections: () => undefined,
+            rows: {
+              answered: (answer) =>
+                Effect.sync(() => {
+                  kept.push(answer.read);
+                }),
+              loaded: () => Effect.succeed({ rows: [ADA], cursor: { at: "9" } }),
             },
           });
 
@@ -723,7 +671,7 @@ it.effect(
             {
               redraw: () => Effect.void,
               confirmation: () => undefined,
-              kept: KEPT,
+              kept: KEPT_AS_ROWS,
               owns: true,
             },
           );
@@ -747,7 +695,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
-      const cold = { name: "cold", kind: "row", keeps: (row: Row) => row.id !== CY.id } as const;
+
+      const cold = {
+        name: "cold",
+        kind: "row",
+        row: ROWS_IN_COLLECTION,
+        keeps: (row: Row) => row.id !== CY.id,
+      } as const;
 
       yield* launch(file, (pool) =>
         Effect.gen(function* () {
@@ -798,11 +752,9 @@ it.effect(
 
       const onDisk = yield* Effect.scoped(
         Effect.gen(function* () {
-          const pool = yield* entityPool({
-            mintKey: () => "key",
-            replayedForMs: Number.POSITIVE_INFINITY,
-            replayRefused: Effect.void,
-            store: { collections: () => open, settled: Deferred.await(settled) },
+          const pool = yield* poolOver({
+            collections: () => open,
+            settled: Deferred.await(settled),
           });
 
           const stood = yield* Effect.forkChild(standing(pool));
@@ -826,12 +778,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-        }),
-      );
+      yield* seeded(file);
 
       const built: ReturnType<typeof firstTwoOf>[] = [];
       let preloads = 0;
@@ -909,12 +856,7 @@ it.effect(
         },
       };
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-        }),
-      );
+      yield* seeded(file);
 
       const held = yield* launch(file, (pool) =>
         Effect.gen(function* () {
@@ -1171,7 +1113,7 @@ it.effect(
 
             const owner = yield* standing(pool, {
               owns: true,
-              kept: { name: "owner", kind: "row" },
+              kept: { name: "owner", kind: "row", row: ROWS_IN_COLLECTION },
             });
 
             yield* owner.rows.answer([ADA, BO], { cursor: { at: "8" } });
@@ -1229,7 +1171,7 @@ it.effect(
       const seen = yield* Effect.scoped(
         Effect.gen(function* () {
           const budgeted = { ...database.collections, heldRows: 2 };
-          const pool = yield* poolOver(() => budgeted);
+          const pool = yield* poolOver({ collections: () => budgeted });
           const plan = yield* standing(pool);
           yield* plan.rows.answer([ADA, BO]);
           yield* plan.letGo;
@@ -1265,7 +1207,7 @@ it.effect(
 
       const seen = yield* Effect.scoped(
         Effect.gen(function* () {
-          const pool = yield* poolOver(() => database.collections);
+          const pool = yield* poolOver({ collections: () => database.collections });
           const plan = yield* standing(pool);
           yield* plan.letGo;
           const other = yield* standing(pool, {}, OTHER);
@@ -1292,30 +1234,25 @@ it.effect(
       Effect.gen(function* () {
         const released = yield* Deferred.make<void>();
 
-        const pool = yield* entityPool({
-          mintKey: () => "key",
-          replayedForMs: Number.POSITIVE_INFINITY,
-          replayRefused: Effect.void,
-          store: {
-            collections: () => undefined,
-            rows: {
-              answered: () => Effect.void,
-              loaded: () => Effect.succeed({ rows: [ADA, BO], cursor: { at: "1" } }),
-              held: () => Effect.succeed({ keys: [ADA.id, BO.id], cursor: { at: "1" } }),
-              keyed: (_read, keys) => {
-                const found = [ADA, BO].filter((row) => keys.includes(row.id));
+        const pool = yield* poolOver({
+          collections: () => undefined,
+          rows: {
+            answered: () => Effect.void,
+            loaded: () => Effect.succeed({ rows: [ADA, BO], cursor: { at: "1" } }),
+            held: () => Effect.succeed({ keys: [ADA.id, BO.id], cursor: { at: "1" } }),
+            keyed: (_read, keys) => {
+              const found = [ADA, BO].filter((row) => keys.includes(row.id));
 
-                return keys.includes(BO.id)
-                  ? Effect.as(Deferred.await(released), found)
-                  : Effect.succeed(found);
-              },
+              return keys.includes(BO.id)
+                ? Effect.as(Deferred.await(released), found)
+                : Effect.succeed(found);
             },
           },
         });
 
         const owner = yield* standing(
           pool,
-          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT_AS_ROWS },
           UNSTORED,
         );
 
@@ -1366,16 +1303,11 @@ it.effect(
           Effect.as(Deferred.await(released), [ADA, BO, CY]),
         );
 
-        const pool = yield* entityPool({
-          mintKey: () => "key",
-          replayedForMs: Number.POSITIVE_INFINITY,
-          replayRefused: Effect.void,
-          store: { collections: () => undefined, rows: store.rows },
-        });
+        const pool = yield* poolOver({ collections: () => undefined, rows: store.rows });
 
         const owner = yield* standing(
           pool,
-          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT_AS_ROWS },
           UNSTORED,
         );
 
@@ -1402,16 +1334,11 @@ it.effect(
           Effect.undefined,
         );
 
-        const pool = yield* entityPool({
-          mintKey: () => "key",
-          replayedForMs: Number.POSITIVE_INFINITY,
-          replayRefused: Effect.void,
-          store: { collections: () => undefined, rows: store.rows },
-        });
+        const pool = yield* poolOver({ collections: () => undefined, rows: store.rows });
 
         const owner = yield* standing(
           pool,
-          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT_AS_ROWS },
           UNSTORED,
         );
 

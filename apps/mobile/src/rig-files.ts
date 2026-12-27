@@ -1,6 +1,3 @@
-import { Directory, File, Paths } from "expo-file-system";
-import { hostStateRootIn } from "./host/expo-file-system.js";
-
 export const RIG_FILE = {
   APP_READY: "app-ready.json",
   LAUNCH_LOAD: "launch-load.json",
@@ -10,14 +7,10 @@ export const RIG_FILE = {
 
 type RigFile = (typeof RIG_FILE)[keyof typeof RIG_FILE];
 
-const RIG_FOLDER_URI = `file://${hostStateRootIn(Paths.document.uri)}/busy-account`;
-
 export function writeRigFile(name: RigFile, text: string): void {
-  try {
-    const folder = new Directory(RIG_FOLDER_URI);
-    folder.create({ intermediates: true, idempotent: true });
-    new File(folder, name).writeSync(text);
-  } catch (cause) {
-    console.warn(`The rig's ${name} was not written.`, cause);
-  }
+  const {
+    writeBusyAccountFile,
+  }: typeof import("./dev/busy-account-files.js") = require("./dev/busy-account-files.js");
+
+  writeBusyAccountFile(name, text);
 }

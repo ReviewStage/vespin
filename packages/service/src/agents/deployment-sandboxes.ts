@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { baseSnapshotBorrowable } from "@repo/database/models/base-snapshots";
 import {
   forgetSandboxInNamespace,
   recordSandboxInNamespace,
   sandboxRecordedInNamespace,
 } from "@repo/database/models/sandbox-namespace-records";
+import { parsedUrl } from "@repo/features/parsed-url";
 import {
   guardedSandboxRegistry,
   namespacedSandbox,
@@ -34,11 +36,7 @@ const PREVIEW_NAMESPACE = {
 function hostOf(url: string | undefined): string | undefined {
   if (url === undefined || url.trim() === "") return undefined;
 
-  try {
-    return new URL(url.trim()).host || undefined;
-  } catch {
-    return undefined;
-  }
+  return parsedUrl(url.trim())?.host || undefined;
 }
 
 function onPreview(environment: Readonly<Record<string, string | undefined>>): boolean {
@@ -52,8 +50,13 @@ export function deploymentSandboxNamespace(
 
   const owner =
     hostOf(environment[DATABASE_ENVIRONMENT.URL]) ??
-    environment[NAMESPACE_ENVIRONMENT.DEPLOYMENT_HOST]?.trim() ??
-    "";
+    environment[NAMESPACE_ENVIRONMENT.DEPLOYMENT_HOST]?.trim();
+
+  if (!owner) {
+    throw new Error(
+      `A preview needs a readable ${DATABASE_ENVIRONMENT.URL} or a ${NAMESPACE_ENVIRONMENT.DEPLOYMENT_HOST} to name its sandboxes`,
+    );
+  }
 
   const digest = createHash("sha256").update(owner).digest("hex");
 
@@ -99,6 +102,7 @@ function namespaceRecords(services: Context.Context<DatabaseServices>): SandboxR
 
   return {
     holds: (record) => stored(sandboxRecordedInNamespace(record)),
+    borrows: ({ provider, id }) => stored(baseSnapshotBorrowable(provider, id)),
     record: (record, retention) =>
       stored(
         Effect.flatMap(DateTime.nowAsDate, (at) =>

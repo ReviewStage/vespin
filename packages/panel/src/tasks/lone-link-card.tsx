@@ -1,4 +1,3 @@
-import { CHECK_SUMMARY } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, readLink, taskNumberOf } from "@repo/features/link-grammar";
@@ -14,13 +13,13 @@ import { LIST_VARIANT, List, ListRow, ProviderMark, RowHint, RowHintOptions } fr
 import type { ReactNode } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { pullRequestStateWord } from "./agent-model.js";
-import { LinesChanged, PUBLISHED_META_CLASS } from "./agent-published.js";
+import { LinesChanged, PUBLISHED_META_CLASS } from "./lines-changed.js";
 import { LONE_LINK, type LoneLink, loneLinkOf } from "./lone-link.js";
 import { githubName, MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useKnownNames } from "./use-known-names.js";
-import { useLinkStanding, useNumberedTaskId } from "./use-link-standing.js";
+import { chipWhere, useLinkStanding, useNumberedTaskId } from "./use-link-standing.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const CARD_LABEL = {
@@ -64,10 +63,7 @@ function PullRequestRowCard({
   const doors = useMentionDoors();
   const openLink = useOpenLink();
 
-  const standing = useLinkStanding(mention, {
-    taskId: doors.holder?.taskId,
-    workspace: doors.place.workspace,
-  });
+  const standing = useLinkStanding(mention, chipWhere(doors));
 
   const known = standing?.pullRequest;
 
@@ -94,10 +90,11 @@ function PullRequestRowCard({
             known === undefined ? (
               <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />
             ) : (
-              <PullRequestMark pullRequest={{ ...known, checks: CHECK_SUMMARY.NONE }} />
+              <PullRequestMark pullRequest={known} />
             )
           }
           title={named}
+          titleReplayMasked
           meta={
             state === undefined && known?.lines === undefined ? undefined : (
               <span className={PUBLISHED_META_CLASS}>
@@ -157,6 +154,7 @@ function PageRowCard({
         <ListRow
           leading={glyph}
           title={name}
+          titleReplayMasked
           hint={{ Hint: RowHint, label: name }}
           onPress={(event) => {
             event.stopPropagation();
@@ -214,7 +212,6 @@ export function LoneLinkCard({
 
     case LONE_LINK.PAGE:
       return <PageCards page={lone} target={target} words={words} />;
-    case LONE_LINK.CODE:
     case undefined:
       return fallback;
   }

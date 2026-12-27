@@ -11,10 +11,9 @@ export const SWITCHED_STORED = {
   COMMENT_THREAD: { name: "commentThread", version: 2 },
   REVISION: { name: "revision", version: 1 },
   PLAN: { name: "plan", version: 1 },
-  AGENT: { name: "agent", version: 1 },
+  AGENT: { name: "agent", version: 2 },
   TURN: { name: "turn", version: 1 },
-  MANAGER_THREAD: { name: "managerThread", version: 3 },
-  MANAGER_PIN: { name: "managerPin", version: 1 },
+  MANAGER_THREAD: { name: "managerThread", version: 4 },
   TRANSCRIPT_HEAD: { name: "transcriptHead", version: 1 },
 } as const satisfies Record<string, StoredKind>;
 
@@ -27,11 +26,7 @@ const FAMILY_STORED = {
     SWITCHED_STORED.PLAN,
     SWITCHED_STORED.AGENT,
   ],
-  [SYNC_FAMILY.MESSAGES.switch]: [
-    SWITCHED_STORED.MESSAGE,
-    SWITCHED_STORED.MANAGER_THREAD,
-    SWITCHED_STORED.MANAGER_PIN,
-  ],
+  [SYNC_FAMILY.MESSAGES.switch]: [SWITCHED_STORED.MESSAGE, SWITCHED_STORED.MANAGER_THREAD],
   [SYNC_FAMILY.TRANSCRIPTS.switch]: [SWITCHED_STORED.TURN, SWITCHED_STORED.TRANSCRIPT_HEAD],
 } as const satisfies Record<SyncSwitch, readonly StoredKind[]>;
 
@@ -86,6 +81,7 @@ export function syncSwitches(
     const kept: CollectionsStore = {
       keep: (stored) => (keeps(stored.name) ? collections.keep(stored) : undefined),
       scope: collections.scope,
+      rowsNow: collections.rowsNow,
       heldRows: collections.heldRows,
     };
 

@@ -1,6 +1,6 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "../../cn.js";
-import { REPLAY_MASKED } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { DROPDOWN_MENU_SURFACE } from "../../shadcn/dropdown-menu.js";
 import { CARD_ELEMENT, MenuCardFrame } from "../card/card.js";
 
@@ -79,10 +79,10 @@ export function MenuGlyph({
 }): React.JSX.Element {
   return (
     <span
-      {...(masked ? REPLAY_MASKED : undefined)}
       className={cn(
         "ui-menu-item-glyph size-menu-glyph flex-none items-center justify-center text-muted-foreground group-data-[variant=destructive]/menu-item:text-inherit [&_svg]:size-menu-glyph [&_svg]:flex-none [&>img]:size-menu-glyph [&>img]:flex-none",
         onFirstLine && "h-lh self-start",
+        masked && REPLAY_PRIVATE,
       )}
     >
       {children}

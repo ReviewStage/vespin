@@ -1,12 +1,21 @@
 import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
-import { and, desc, eq, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { desc, eq, type SQL, sql } from "drizzle-orm";
+import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
+import { findRows } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable, type StoredPullRequest } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
+import { recordPullRequestMilestones } from "./agent-milestones.js";
 import { type AgentStoreEffect, newlyMerged, PublishedColumnSchema } from "./agent-store.js";
-import { agentReachableBy } from "./workspace-store.js";
+
+export const PULL_REQUEST_MERGED_AT_MS = sql<number>`(${agentPullRequest.pullRequest} ->> 'mergedAt')::bigint`;
+
+export const PULL_REQUEST_MERGED = sql<boolean>`(${PULL_REQUEST_MERGED_AT_MS} is not null or ${agentPullRequest.state} = ${PULL_REQUEST_STATE.MERGED})`;
+
+export const PULL_REQUEST_IDENTITY = sql`(lower(${agentPullRequest.repository}), ${agentPullRequest.number})`;
 
 export interface AgentPullRequestRead {
   readonly repository: string;
@@ -14,50 +23,54 @@ export interface AgentPullRequestRead {
   readonly pullRequest: StoredPullRequest;
 }
 
+export interface AgentPullRequestPublished extends AgentPullRequestRead {
+  readonly failedChecks: readonly string[];
+}
+
 export interface AgentPullRequestRow extends AgentPullRequestRead {
   readonly createdAt: Date;
 }
 
-const AgentPullRequestRowSchema = Schema.Struct({
-  repository: Schema.String,
-  headBranch: Schema.String,
+const AGENT_PULL_REQUEST_ROW_DECODERS = {
   pullRequest: PublishedColumnSchema,
-  createdAt: Schema.Date,
-});
+};
 
-const AgentKeySchema = Schema.Struct({ userId: Schema.String, agentId: Schema.String });
+const AgentKeySchema = Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String });
+
+const AGENT_PULL_REQUEST_COLUMNS = {
+  repository: agentPullRequest.repository,
+  headBranch: agentPullRequest.headBranch,
+  pullRequest: agentPullRequest.pullRequest,
+  createdAt: agentPullRequest.createdAt,
+} as const;
+
+function selectReached(db: MemberDatabase, where: SQL) {
+  return db
+    .selectAgents(AGENT_PULL_REQUEST_COLUMNS, where)
+    .innerJoin(agentPullRequest, eq(agentPullRequest.agentId, agentTable.id))
+    .orderBy(desc(agentPullRequest.createdAt), desc(agentPullRequest.number));
+}
 
 const lockAgent = SqlSchema.findOneOption({
   Request: AgentKeySchema,
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
-        .limit(1)
-        .for("update", { of: agentTable }),
-    ),
+  execute: ({ db, agentId }) =>
+    db
+      .selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId))
+      .limit(1)
+      .for("update", { of: agentTable }),
 });
 
-const findAgentPullRequests = SqlSchema.findAll({
+const findAgentPullRequests = findRows({
   Request: AgentKeySchema,
-  Result: AgentPullRequestRowSchema,
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          repository: agentPullRequest.repository,
-          headBranch: agentPullRequest.headBranch,
-          pullRequest: agentPullRequest.pullRequest,
-          createdAt: agentPullRequest.createdAt,
-        })
-        .from(agentPullRequest)
-        .innerJoin(agentTable, eq(agentTable.id, agentPullRequest.agentId))
-        .where(and(eq(agentPullRequest.agentId, agentId), agentReachableBy(userId)))
-        .orderBy(desc(agentPullRequest.createdAt), desc(agentPullRequest.number)),
-    ),
+  decode: AGENT_PULL_REQUEST_ROW_DECODERS,
+  execute: ({ db, agentId }) => selectReached(db, eq(agentTable.id, agentId)),
+});
+
+const findTaskPullRequests = findRows({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.String }),
+  decode: AGENT_PULL_REQUEST_ROW_DECODERS,
+  execute: ({ db, taskId }) => selectReached(db, eq(agentTable.taskId, taskId)),
 });
 
 const upsertAgentPullRequest = SqlSchema.void({
@@ -90,24 +103,32 @@ function sameAs(row: AgentPullRequestRead, read: AgentPullRequestRead): boolean 
 }
 
 export function readAgentPullRequests(
-  userId: string,
-  agentId: string,
+  db: MemberDatabase,
+  keyedAgentId: string,
 ): AgentStoreEffect<readonly AgentPullRequestRow[]> {
-  return findAgentPullRequests({ userId, agentId });
+  return findAgentPullRequests({ db, agentId: keyedAgentId });
+}
+
+export function readTaskPullRequests(
+  db: MemberDatabase,
+  taskId: string,
+): AgentStoreEffect<readonly AgentPullRequestRow[]> {
+  return findTaskPullRequests({ db, taskId });
 }
 
 export function recordAgentPullRequests(
-  userId: string,
-  agentId: string,
-  reads: readonly AgentPullRequestRead[],
+  db: MemberDatabase,
+  keyedAgentId: string,
+  reads: readonly AgentPullRequestPublished[],
 ): AgentStoreEffect<number> {
   if (reads.length === 0) return Effect.succeed(0);
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        if (Option.isNone(yield* lockAgent({ userId, agentId }))) return 0;
-        const kept = yield* findAgentPullRequests({ userId, agentId });
+        if (Option.isNone(yield* lockAgent({ db, agentId: keyedAgentId }))) return 0;
+        const kept = yield* findAgentPullRequests({ db, agentId: keyedAgentId });
+        const at = new Date(yield* Clock.currentTimeMillis);
         let firstMerged = 0;
 
         for (const read of reads) {
@@ -117,11 +138,12 @@ export function recordAgentPullRequests(
 
           if (newlyMerged(before?.pullRequest ?? null, read.pullRequest)) firstMerged += 1;
           yield* upsertAgentPullRequest({
-            agentId,
+            agentId: keyedAgentId,
             repository: before?.repository ?? read.repository,
             headBranch: read.headBranch,
             pullRequest: read.pullRequest,
           });
+          yield* recordPullRequestMilestones(keyedAgentId, before?.pullRequest, read, at);
         }
 
         return firstMerged;

@@ -1,6 +1,6 @@
 import { FEED_BADGE } from "@repo/features/inbox-feed-model";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { type AgentNoticeDoorsSurface, NOTICE_KIND } from "@repo/host/agent-notices";
+import type { AgentNoticeDoorsSurface } from "@repo/host/agent-notices";
 import { PUSH } from "@repo/host/contract";
 import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/settings-controls";
 import { app, type Event as ElectronEvent, Notification } from "electron";
@@ -36,8 +36,8 @@ export function electronNoticeDoors(dependencies: {
 
   const post: AgentNoticeDoorsSurface["post"] = (notice) => {
     if (!system.Notification.isSupported()) return;
-    const silent = notice.subject.kind !== NOTICE_KIND.MACHINE_COMMAND_ASK;
-    const posted = new system.Notification({ title: notice.title, body: notice.body, silent });
+    const { title, body } = notice;
+    const posted = new system.Notification({ title, body, silent: true });
     const release = () => standing.delete(posted);
     standing.add(posted);
     posted.on("click", () => {
@@ -72,6 +72,7 @@ export function electronNoticeDoors(dependencies: {
           system.app.dock?.setBadge("");
       }
     },
+    waitingCount: () => undefined,
     chime: (sound) => panels.pushToOne(PUSH.CHIME, sound),
   };
 }

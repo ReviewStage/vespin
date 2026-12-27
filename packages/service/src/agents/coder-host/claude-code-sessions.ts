@@ -15,53 +15,32 @@ import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted, Result } from "effect";
-import { type AgentApiKey, agentApiKeyOf, keyEnvironmentOn } from "../../accounts/own-api-key.js";
-import { HostedEnvironment } from "../../environment.js";
+import type { AgentApiKey } from "../../accounts/own-api-key.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
-import type { SandboxedAgent } from "../machine/in-sandbox.js";
-import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
+import { PLAN_REFUSAL } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
-  keyReachOf,
   launchPayerOf,
   planStandsAhead,
   recordedPayer,
   subscriptionStanding,
 } from "./agent-runtime-choice.js";
-import { usableApiKey } from "./api-key-launch.js";
+import { usableAgentKey } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
-import { claudeCodeCommandRoute, claudeCodeHeldAsWords } from "./harness-commands.js";
+import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
-import {
-  type HarnessLaunch,
-  type LaunchConfig,
-  type RunnerServices,
-  type RunnerSessionsOptions,
-  runnerSessions,
-} from "./runner-sessions.js";
-import type { NativeSessions } from "./runtime-sessions.js";
+import type { HarnessLaunch, LaunchConfig, RunnerSessionsOptions } from "./runner-sessions.js";
 
-const CLI_CREDENTIAL = {
-  PLAN: { variable: RUNNER_ENV.CLAUDE_TOKEN },
-  API_KEY: { variable: RUNNER_ENV.API_KEY },
-  GATEWAY: { variable: GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN },
-} as const;
-
-type CliCredential = (typeof CLI_CREDENTIAL)[keyof typeof CLI_CREDENTIAL];
-
-function launchCredential(
-  sent: CliCredential,
-  credential: Redacted.Redacted<string>,
-): HarnessLaunch {
+function launchCredential(variable: string, credential: Redacted.Redacted<string>): HarnessLaunch {
   return {
     env: {},
-    credentials: [{ variable: sent.variable, value: credential }],
+    credentials: [{ variable, value: credential }],
   };
 }
 
 function gatewayLaunch(baseUrl: string, token: Redacted.Redacted<string>): HarnessLaunch {
-  const launch = launchCredential(CLI_CREDENTIAL.GATEWAY, token);
+  const launch = launchCredential(GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN, token);
 
   return {
     ...launch,
@@ -71,7 +50,7 @@ function gatewayLaunch(baseUrl: string, token: Redacted.Redacted<string>): Harne
 
 function apiKeyLaunch({ key, baseUrl }: AgentApiKey): HarnessLaunch {
   return baseUrl === undefined
-    ? launchCredential(CLI_CREDENTIAL.API_KEY, key)
+    ? launchCredential(RUNNER_ENV.API_KEY, key)
     : gatewayLaunch(baseUrl, key);
 }
 
@@ -84,28 +63,18 @@ function effortOf(effort: string): Effort | undefined {
 export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
 
-  const apiKeyCredential = Effect.fnUntraced(function* (
-    keyId: string | undefined,
-    agent: Pick<Agent, "deviceId"> & SandboxedAgent,
+  const planCredential = Effect.fnUntraced(function* (
+    workspaceId: string,
+    subscriptionId: string | undefined,
   ) {
-    const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
-
-    const key = yield* usableApiKey(
-      yield* agentApiKeyOf(
-        userId,
-        PROVIDER_KEY_PROVIDER.ANTHROPIC,
-        environment,
-        yield* keyReachOf(userId, agent),
-        keyId,
-      ),
-    );
-
-    return apiKeyLaunch(key);
-  });
-
-  const planCredential = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
     const ring = yield* deploymentKeyRing;
-    const row = yield* subscriptionStanding(userId, RUNNER_HARNESS.CLAUDE_CODE, subscriptionId);
+
+    const row = yield* subscriptionStanding(
+      userId,
+      workspaceId,
+      RUNNER_HARNESS.CLAUDE_CODE,
+      subscriptionId,
+    );
 
     const opened = openProviderKey(
       ring,
@@ -124,7 +93,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
       });
     }
 
-    return launchCredential(CLI_CREDENTIAL.PLAN, opened.success);
+    return launchCredential(RUNNER_ENV.CLAUDE_TOKEN, opened.success);
   });
 
   const config = (
@@ -149,7 +118,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
       const written: ClaudeCodeConfig = {
         harness: RUNNER_HARNESS.CLAUDE_CODE,
-        cwd: layout.checkoutPath,
+        cwd: layout.cwd,
         agentId: agent.id,
         executable: layout.claudeExecutable ?? CLAUDE_EXECUTABLE,
         model: model.modelId,
@@ -181,7 +150,12 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
     const model = providerModelOf(agent.model);
 
     const asked = planStandsAhead(userId, agent, MODEL_PROVIDER.ANTHROPIC, (subscriptionId) =>
-      subscriptionStanding(userId, RUNNER_HARNESS.CLAUDE_CODE, subscriptionId),
+      subscriptionStanding(
+        userId,
+        agent.organizationId,
+        RUNNER_HARNESS.CLAUDE_CODE,
+        subscriptionId,
+      ),
     );
 
     return Effect.as(asked, {
@@ -199,25 +173,23 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
   return {
     harness: RUNNER_HARNESS.CLAUDE_CODE,
-    sessionsOnDisk: true,
     launch: (agent) =>
       Effect.gen(function* () {
         const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.ANTHROPIC);
 
-        if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return ON_MACHINE_LOGIN;
+        if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return { ...ON_MACHINE_LOGIN, paidBy: turn };
 
-        return yield* turn.payer === AGENT_PAYER.API_KEY
-          ? apiKeyCredential(turn.subscriptionId, agent)
-          : planCredential(turn.subscriptionId);
+        const credential = yield* turn.payer === AGENT_PAYER.API_KEY
+          ? Effect.map(
+              usableAgentKey(userId, agent, PROVIDER_KEY_PROVIDER.ANTHROPIC, turn.subscriptionId),
+              apiKeyLaunch,
+            )
+          : planCredential(agent.organizationId, turn.subscriptionId);
+
+        return { ...credential, paidBy: turn };
       }),
     config,
-    commandRoute: claudeCodeCommandRoute,
-    heldAsWords: claudeCodeHeldAsWords,
+    ...HARNESS_COMMANDS[RUNNER_HARNESS.CLAUDE_CODE],
     ahead,
   };
 }
-
-export const claudeCodeSessions = <Turn extends SessionTurn = SessionTurn>(
-  options: RunnerSessionsOptions,
-): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
-  runnerSessions<Turn>(claudeCodeAdapter(options), options);

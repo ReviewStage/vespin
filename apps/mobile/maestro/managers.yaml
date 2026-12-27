@@ -1,7 +1,7 @@
 appId: dev.vespin.ios
+tags: [managers, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -21,16 +21,19 @@ env:
       - assertVisible:
           text: "Docs manager"
           below:
-            text: "Chief of Staff"
+            text: "Pinned(, 2)?"
       - assertVisible:
           text: "Alerts manager"
           below:
             text: "Docs manager"
       - assertVisible:
-          text: "Triage manager"
+          text: "Chief of Staff"
           below:
             text: "Alerts manager"
-      - assertVisible: "Pinned(, 2)?"
+      - assertVisible:
+          text: "Triage manager"
+          below:
+            text: "Chief of Staff"
       - assertVisible: "Experiments(, 1)?"
       - assertVisible: "Ideas"
       - waitForAnimationToEnd
@@ -39,16 +42,11 @@ env:
           file: subflows/tree-row.yaml
           env:
             ROW: "Release manager"
-      - assertVisible: "Managers(, 1)?"
+      - assertNotVisible: "Managers(, 1)?"
       - assertNotVisible: "Send the weekly digest"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers-collapsed
-      - runFlow:
-          file: subflows/row-menu.yaml
-          env:
-            ROW: "Release manager"
-            ITEM: "Show agents"
-      - tapOn: "Show agents"
+      - tapOn: "Agents of Release manager"
       - runFlow:
           file: subflows/tree-row.yaml
           env:
@@ -104,36 +102,24 @@ env:
 - waitForAnimationToEnd
 - longPressOn: "Release manager"
 - extendedWaitUntil:
-    visible: "Change face…"
+    visible: "Settings…"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "Pin"
+- assertVisible: "Copy link"
+- assertVisible: "Archive"
+- assertVisible: "Permanently delete"
+- assertNotVisible: "Open"
+- assertNotVisible: "(Show|Hide) agents"
+- assertNotVisible: "Open in browser"
+- assertNotVisible: "Rename"
+- assertNotVisible: "Change face…"
 - takeScreenshot: managers-preview
-- tapOn: "Change face…"
-- extendedWaitUntil:
-    visible: "Speech bubble"
-    timeout: 10000
-- assertVisible: "Edit Manager"
-- assertVisible:
-    id: "manager-face-name"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-change-face
-- tapOn:
-    id: "manager-face-name"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-change-face-name-focused
-- pressKey: Enter
-- waitForAnimationToEnd:
-    timeout: 5000
-- tapOn: "Pink"
-- tapOn: "Cat"
-- assertVisible: "Pink cat"
-- tapOn:
-    id: "manager-face-save"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-list-face
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "97%, 50%"
+- assertNotVisible: "Settings…"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -143,30 +129,15 @@ env:
           env:
             TAB: Agents
 - runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "More"
-      - extendedWaitUntil:
-          visible: "New Manager"
-          timeout: 10000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - runFlow:
-          file: subflows/tree-row.yaml
-          env:
-            ROW: "Managers"
-            ROW_ID: "none"
-      - longPressOn: "Managers(, [0-9]+)?"
-      - extendedWaitUntil:
-          visible: "View options"
-          timeout: 10000
-- takeScreenshot: agents-menu
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "New Manager"
+      ROW_ID: "none"
+- waitForAnimationToEnd
+- takeScreenshot: managers-new-row
 - tapOn: "New Manager"
 - extendedWaitUntil:
-    visible: "Repositories"
+    visible: "Access"
     timeout: 10000
 - inputText: "Launch captain"
 - tapOn:
@@ -174,8 +145,6 @@ env:
 - extendedWaitUntil:
     visible: "Speech bubble"
     timeout: 10000
-- assertNotVisible:
-    id: "manager-face-name"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-new-face
@@ -203,9 +172,9 @@ env:
     timeout: 5000
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertNotVisible: "Reading the invitations task before I answer."
-- assertVisible: "You, Grace Hopper, and Release manager reacted with thumbs up"
+- assertVisible: "You, Charles Pan, and Release manager reacted with thumbs up"
 - assertVisible: "Release manager reacted with :tada:"
-- assertVisible: "Grace Hopper reacted with :eyes:"
+- assertVisible: "Charles Pan reacted with :eyes:"
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -222,7 +191,7 @@ env:
 - takeScreenshot: managers-chat-add-reaction
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
-    visible: "Grace Hopper and Release manager reacted with thumbs up"
+    visible: "Charles Pan and Release manager reacted with thumbs up"
     timeout: 10000
 - runFlow:
     file: subflows/hold-line.yaml
@@ -233,7 +202,7 @@ env:
 - takeScreenshot: managers-chat-quick-row-unreacted
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
-    visible: "You, Grace Hopper, and Release manager reacted with thumbs up"
+    visible: "You, Charles Pan, and Release manager reacted with thumbs up"
     timeout: 10000
 - runFlow:
     file: subflows/hold-line.yaml
@@ -269,32 +238,41 @@ env:
 - tapOn:
     id: "agent-title-menu"
 - extendedWaitUntil:
-    visible: "Model.*"
+    visible: "Settings…"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "Pin"
+- assertVisible: "Copy link"
+- assertVisible: "Archive"
+- assertVisible: "Permanently delete"
+- assertNotVisible: "Machine"
+- assertNotVisible: "MCP servers"
+- assertNotVisible: "Copy transcript"
+- assertNotVisible: "Change face…"
+- assertVisible: "Usage, 86% of 5-hour limit"
 - takeScreenshot: managers-title-menu
-- tapOn: "Change face…"
+- tapOn: "Usage, 86% of 5-hour limit"
 - extendedWaitUntil:
-    visible: "Speech bubble"
+    visible: "Your Claude plan \\(Team\\)"
     timeout: 10000
-- assertVisible: "Recent"
+- assertVisible: "5-hour"
+- assertVisible: "Weekly"
+- assertVisible: "This Manager's cost.*"
+- assertVisible: "Context 42% full.*"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: managers-page-face
-- tapOn: "Pink cat"
-- tapOn:
-    id: "manager-face-save"
+- takeScreenshot: managers-usage
+- tapOn: "Cancel"
 - extendedWaitUntil:
-    notVisible: "Speech bubble"
-    timeout: 5000
+    visible:
+      id: "agent-title-menu"
+    timeout: 10000
 - tapOn:
     id: "agent-title-menu"
 - extendedWaitUntil:
     visible: "Settings…"
     timeout: 10000
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-title-menu
+- waitForAnimationToEnd
 - tapOn: "Settings…"
 - extendedWaitUntil:
     visible:
@@ -303,6 +281,15 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings
+- assertVisible: "Counts against your plans and keys\\."
+- tapOn: "(Usage, )?You"
+- tapOn: "Workspace"
+- extendedWaitUntil:
+    visible: "Uses workspace API keys in Settings › Agents\\."
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-settings-usage-workspace
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:
@@ -311,6 +298,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-picker
+- tapOn: "Cat"
 - tapOn: "Teal"
 - assertVisible: "Teal cat"
 - tapOn: "Done"
@@ -326,9 +314,9 @@ env:
 - tapOn:
     id: "manager-repositories"
 - extendedWaitUntil:
-    visible: "ada/ledger"
+    visible: "ReviewStage/ledger"
     timeout: 10000
-- assertVisible: "ada/relay"
+- assertVisible: "ReviewStage/vespin"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-repositories
@@ -345,8 +333,54 @@ env:
       - tapOn:
           id: "BackButton"
           index: -1
+- scrollUntilVisible:
+    element: "Rename"
+    direction: DOWN
+    timeout: 15000
+- assertVisible: "Installed as.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-slack-app
+- tapOn: "Rename"
+- assertVisible: "Rename Slack app"
+- eraseText: 40
+- inputText: "releases"
+- tapOn:
+    text: "Rename"
+    below: "Rename Slack app"
+    above: "Installed as.*"
+- extendedWaitUntil:
+    visible: "#releases already has this name.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-slack-app-refused
+- tapOn: "Rename"
+- assertVisible: "Rename Slack app"
+- eraseText: 40
+- inputText: "Ship captain"
+- tapOn:
+    text: "Rename"
+    below: "Rename Slack app"
+    above: "Installed as.*"
+- extendedWaitUntil:
+    visible: ".*Ship captain.*"
+    timeout: 10000
+- assertNotVisible: "#releases already has this name.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-slack-app-renamed
+- scrollUntilVisible:
+    element: "Name"
+    direction: UP
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn:
     id: "manager-face"
+- extendedWaitUntil:
+    visible: "Recent"
+    timeout: 10000
 - tapOn: "Emoji"
 - extendedWaitUntil:
     visible: "Smileys & People"
@@ -411,9 +445,18 @@ env:
 - takeScreenshot: managers-settings-icon
 - tapOn: "Cancel"
 - tapOn: "Details"
+- extendedWaitUntil:
+    visible: "Overview"
+    timeout: 10000
+- assertVisible: "Run"
+- assertVisible: "Machine"
+- assertVisible: "MCP servers"
+- assertVisible: "Copy transcript"
+- waitForAnimationToEnd
+- takeScreenshot: managers-details-menu
 - tapOn: "Overview"
 - extendedWaitUntil:
-    visible: "Agents, 5"
+    visible: "Agents, 10"
     timeout: 10000
 - scrollUntilVisible:
     element: "Build teammate invitations"

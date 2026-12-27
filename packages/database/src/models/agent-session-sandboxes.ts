@@ -20,7 +20,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { BASE_SNAPSHOT_STATE } from "../base-snapshot-vocabulary.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentSandboxTable } from "../schemas/agent-sandbox.js";
+import { AGENT_SANDBOX_STATE, agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { baseSnapshotTable } from "../schemas/base-snapshot.js";
 import { sandboxReleaseTombstoneTable } from "../schemas/sandbox-release-tombstone.js";
@@ -346,7 +346,32 @@ const findReferencedDriveSandboxNames = SqlSchema.findAll({
           .select({ name: agentSandboxTable.sandboxName })
           .from(agentSandboxTable)
           .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
-          .where(and(isNull(agentSandboxTable.deletePendingSince), isNull(agentTable.archivedAt))),
+          .where(
+            and(
+              isNull(agentSandboxTable.deletePendingSince),
+              isNull(agentTable.archivedAt),
+              ne(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASED),
+              eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+              or(
+                isNull(agentTable.sandboxProvider),
+                eq(sql`${agentTable.sandboxProvider}`, provider),
+              ),
+              notExists(
+                db
+                  .select({ sessionId: agentSessionSandboxTable.sessionId })
+                  .from(agentSessionSandboxTable)
+                  .where(
+                    and(
+                      eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+                      or(
+                        ne(agentSessionSandboxTable.provider, provider),
+                        ne(agentSessionSandboxTable.namespace, namespace),
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+          ),
       ),
     ),
 });
@@ -618,13 +643,14 @@ const promoteTaking = SqlSchema.findAll({
     reserved: Schema.String,
     source: Schema.String,
     since: Schema.Date,
+    snapshotId: Schema.NullOr(Schema.String),
   }),
   Result: Schema.Struct({ sessionId: Schema.String }),
-  execute: ({ sessionId, reserved, source, since }) =>
+  execute: ({ sessionId, reserved, source, since, snapshotId }) =>
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ takingSince: since, takingSource: source, takingSnapshotId: null })
+        .set({ takingSince: since, takingSource: source, takingSnapshotId: snapshotId })
         .where(
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
@@ -1292,9 +1318,10 @@ export function reserveSessionSnapshotTakingClaimed(
   taking: SessionSnapshotTaking,
   instanceId: string,
   since: Date,
+  keepsSource: boolean,
 ): SessionSandboxEffect<boolean> {
   return Effect.map(
-    markTaking({ ...taking, instanceId, since, keepsSource: true }),
+    markTaking({ ...taking, instanceId, since, keepsSource }),
     (marked) => marked.length > 0,
   );
 }
@@ -1304,9 +1331,10 @@ export function promoteSessionSnapshotTaking(
   reserved: string,
   source: string,
   since: Date,
+  snapshotId: string | null,
 ): SessionSandboxEffect<boolean> {
   return Effect.map(
-    promoteTaking({ sessionId, reserved, source, since }),
+    promoteTaking({ sessionId, reserved, source, since, snapshotId }),
     (promoted) => promoted.length > 0,
   );
 }

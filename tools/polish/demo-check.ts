@@ -5,12 +5,13 @@ import {
 } from "../../packages/panel/src/tasks/lived-in-variant.ts";
 import {
   FIRST_LOAD_TIMEOUT_MS,
-  loadPlaywright,
+  type Playwright,
   type PlaywrightBrowser,
   READY_TIMEOUT_MS,
   serveWeb,
   waitForAppReady,
 } from "./driver.ts";
+import { loadPlaywright } from "./playwright.ts";
 import { WEB_ROOT, webFixtureUrl } from "./see-fixture.ts";
 import { WIDE_FRAME } from "./viewport.ts";
 
@@ -49,7 +50,7 @@ async function scenarioProblems(
   return problems;
 }
 
-const playwright = loadPlaywright(WEB_ROOT);
+const playwright = loadPlaywright<Playwright>();
 const web = await serveWeb(WEB_ROOT);
 const browser = await playwright.chromium.launch();
 

@@ -1,4 +1,4 @@
-import { CommandPrefixSchema, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
+import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -15,6 +15,7 @@ import {
   agentCallIdSchema,
   agentChatHoldSchema,
   agentChatSendRequestSchema,
+  agentCredentialSourceRequestSchema,
   agentFaceRequestSchema,
   agentInstructionsRequestSchema,
   agentMessageRequestSchema,
@@ -30,23 +31,8 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
-import type { ComposerDraftClear } from "./composer-draft-clear.js";
-import { accountContract } from "./contract/account.js";
-import { agentPullRequestsContract } from "./contract/agent-pull-requests.js";
-import { agentsContract } from "./contract/agents.js";
-import { dictationContract } from "./contract/dictation.js";
-import { githubTokenContract } from "./contract/github-token.js";
 import { hostsContract } from "./contract/hosts.js";
-import { inboxContract } from "./contract/inbox.js";
-import { liveActivitiesContract } from "./contract/live-activities.js";
-import { messagesContract } from "./contract/messages.js";
-import { modelsContract } from "./contract/models.js";
-import { pushDevicesContract } from "./contract/push-devices.js";
-import { sentContract } from "./contract/sent.js";
-import { slackConfigTokenContract } from "./contract/slack-config-token.js";
-import { slackManagerAppContract } from "./contract/slack-manager-app.js";
-import { slackMemberTokenContract } from "./contract/slack-member-token.js";
-import { voiceContract } from "./contract/voice.js";
+import { operationsContract } from "./contract/operations.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE } from "./github-image.js";
@@ -55,13 +41,10 @@ import { hostIdRequestSchema, machineChangeRequestSchema } from "./host-wire.js"
 import { answerView, failureSetOf, HOSTED_CALL_FAILURE } from "./hosted-failure.js";
 import {
   inboxAcknowledgeRequestSchema,
-  inboxAnswerSchema,
   inboxCloseRequestSchema,
   inboxHandOffRequestSchema,
-  inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
-  inboxRankNowRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -87,6 +70,7 @@ import { modelChoiceSchema, modelProviderSchema } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
   chatGptDeviceStartRequestSchema,
+  claudeLoginFinishRequestSchema,
   GEMINI_PLAN_LOGIN,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
@@ -94,13 +78,15 @@ import {
   modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
-  providerKeySaveRequestSchema,
+  providerKeySaveInWorkspaceSchema,
+  providerKeyScopeSchema,
+  providerKeysCopyRequestSchema,
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
+  subscriptionStopAtRequestSchema,
 } from "./provider-key-wire.js";
 import {
   pushDeviceNotifyRequestSchema,
@@ -127,9 +113,22 @@ import {
   soundIdSchema,
   soundRenameRequestSchema,
 } from "./sound-clip-wire.js";
+import { workspaceIdSchema } from "./task-wire.js";
 import { playableVideoTypeSchema } from "./video-signature.js";
 import { viewChoiceWriteSchema } from "./view-choice-wire.js";
 import { voiceSessionRequestSchema } from "./voice-wire.js";
+
+const {
+  account: accountContract,
+  dictation: dictationContract,
+  inbox: inboxContract,
+  liveActivities: liveActivitiesContract,
+  messages: messagesContract,
+  models: modelsContract,
+  pushDevices: pushDevicesContract,
+  sent: sentContract,
+  voice: voiceContract,
+} = operationsContract;
 
 export const AGENT_RENAMES = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "invalid-choice",
@@ -141,10 +140,10 @@ const AGENT_ACCOUNT_CALLS = {
   voice: voiceContract,
   pushDevices: pushDevicesContract,
   liveActivities: liveActivitiesContract,
-  githubToken: githubTokenContract,
-  slackConfigToken: slackConfigTokenContract,
-  slackManagerApp: slackManagerAppContract,
-  slackMemberToken: slackMemberTokenContract,
+  githubToken: operationsContract.githubToken,
+  slackConfigToken: operationsContract.slackConfigToken,
+  slackManagerApp: operationsContract.slackManagerApp,
+  slackMemberToken: operationsContract.slackMemberToken,
   sent: sentContract,
   account: {
     writePreferences: accountContract.writePreferences,
@@ -154,6 +153,7 @@ const AGENT_ACCOUNT_CALLS = {
     useResetCredit: accountContract.useResetCredit,
     refreshPlanUsage: accountContract.refreshPlanUsage,
     renameSubscription: accountContract.renameSubscription,
+    setSubscriptionStopAt: accountContract.setSubscriptionStopAt,
     reorderSubscriptions: accountContract.reorderSubscriptions,
     removeProviderKey: accountContract.removeProviderKey,
     memories: accountContract.memories,
@@ -161,6 +161,8 @@ const AGENT_ACCOUNT_CALLS = {
     startChatGptDeviceLogin: accountContract.startChatGptDeviceLogin,
     pollChatGptDeviceLogin: accountContract.pollChatGptDeviceLogin,
     cancelChatGptDeviceLogin: accountContract.cancelChatGptDeviceLogin,
+    startClaudeLogin: accountContract.startClaudeLogin,
+    finishClaudeLogin: accountContract.finishClaudeLogin,
     startGeminiPlanLogin: accountContract.startGeminiPlanLogin,
     pollGeminiPlanLogin: accountContract.pollGeminiPlanLogin,
     sendGeminiPlanLoginCode: accountContract.sendGeminiPlanLoginCode,
@@ -218,13 +220,13 @@ const AGENT_ROW_RENAMES = {
 
 const AGENT_ROW_CALLS = {
   agents: {
-    listOfTask: agentsContract.listOfTask,
-    listOfWorkspace: agentsContract.listOfWorkspace,
-    start: agentsContract.start,
-    startFrom: agentsContract.startFrom,
-    change: agentsContract.change,
-    delete: agentsContract.delete,
-    setDefaultMachine: agentsContract.setDefaultMachine,
+    listOfTask: operationsContract.agents.listOfTask,
+    listOfWorkspace: operationsContract.agents.listOfWorkspace,
+    start: operationsContract.agents.start,
+    startFrom: operationsContract.agents.startFrom,
+    change: operationsContract.agents.change,
+    delete: operationsContract.agents.delete,
+    setDefaultMachine: operationsContract.agents.setDefaultMachine,
   },
 };
 
@@ -255,14 +257,14 @@ export const AGENT_REWIND_RENAMES = REWIND_RENAMES;
 
 const AGENT_PAGE_CALLS = {
   agents: {
-    read: agentsContract.read,
-    stop: agentsContract.stop,
-    rewind: agentsContract.rewind,
-    changes: agentsContract.changes,
-    reviewOptions: agentsContract.reviewOptions,
-    workspaceTools: agentsContract.workspaceTools,
+    read: operationsContract.agents.read,
+    stop: operationsContract.agents.stop,
+    rewind: operationsContract.agents.rewind,
+    changes: operationsContract.agents.changes,
+    reviewOptions: operationsContract.agents.reviewOptions,
+    workspaceTools: operationsContract.agents.workspaceTools,
   },
-  agentPullRequests: agentPullRequestsContract,
+  agentPullRequests: operationsContract.agentPullRequests,
 };
 
 export const AGENT_INBOX_WRITE_RENAMES = {
@@ -294,8 +296,8 @@ const AGENT_MESSAGE_CALLS = {
     markAllRead: inboxContract.markAllRead,
   },
   agents: {
-    remindThread: agentsContract.remindThread,
-    doneThread: agentsContract.doneThread,
+    remindThread: operationsContract.agents.remindThread,
+    doneThread: operationsContract.agents.doneThread,
   },
 };
 
@@ -320,6 +322,7 @@ const failedReaching = EffectSchema.Struct({
   ...failed.fields,
   unreached: EffectSchema.optionalKey(repositoryUnreachedSchema),
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
+  capped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   provider: EffectSchema.optionalKey(modelProviderSchema),
   localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   refusedDevice: EffectSchema.optionalKey(refusedDeviceSchema),
@@ -421,7 +424,7 @@ export const thisMacHostSetParamsSchema = EffectSchema.Struct({
   deleteFolders: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
-export const providerKeysAnswerViewSchema = answerView(accountContract.providerKeys);
+export const providerKeysAnswerViewSchema = answerView(accountContract.saveProviderKey);
 
 export type ProviderKeysAnswerView = typeof providerKeysAnswerViewSchema.Type;
 
@@ -453,9 +456,17 @@ export const geminiPlanStartAnswerViewSchema = answerView(accountContract.startG
 
 export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.Type;
 
-export const geminiPlanStartParamsSchema = EffectSchema.UndefinedOr(
-  geminiPlanLoginStartRequestSchema,
-);
+const inWorkspace = EffectSchema.fieldsAssign({ workspaceId: workspaceIdSchema });
+
+export const claudeLoginStartAnswerViewSchema = answerView(accountContract.startClaudeLogin);
+
+export type ClaudeLoginStartAnswerView = typeof claudeLoginStartAnswerViewSchema.Type;
+
+export const claudeLoginFinishParamsSchema = inWorkspace(claudeLoginFinishRequestSchema);
+
+export type ClaudeLoginFinishParams = typeof claudeLoginFinishParamsSchema.Type;
+
+export const geminiPlanStartParamsSchema = inWorkspace(geminiPlanLoginStartRequestSchema);
 
 export type GeminiPlanStartParams = typeof geminiPlanStartParamsSchema.Type;
 
@@ -484,45 +495,49 @@ export const geminiPlanPollAnswerViewSchema = answerView(accountContract.pollGem
 
 export type GeminiPlanPollAnswerView = typeof geminiPlanPollAnswerViewSchema.Type;
 
-export const providerKeySaveParamsSchema = providerKeySaveRequestSchema;
+export const providerKeySaveParamsSchema = providerKeySaveInWorkspaceSchema;
 
 export type ProviderKeySaveParams = typeof providerKeySaveParamsSchema.Type;
+
+export const providerKeysCopyParamsSchema = providerKeysCopyRequestSchema;
+
+export type ProviderKeysCopyParams = typeof providerKeysCopyParamsSchema.Type;
 
 export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
   provider: EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER)),
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
+  scope: EffectSchema.optionalKey(providerKeyScopeSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
+  workspaceId: workspaceIdSchema,
 });
 
 export type ProviderKeyRemoveParams = typeof providerKeyRemoveParamsSchema.Type;
 
-export const providerKeyForAgentsParamsSchema = providerKeyForAgentsRequestSchema;
-
-export type ProviderKeyForAgentsParams = typeof providerKeyForAgentsParamsSchema.Type;
-
-export const providerKeyResetCreditParamsSchema = providerKeyResetCreditRequestSchema;
+export const providerKeyResetCreditParamsSchema = inWorkspace(providerKeyResetCreditRequestSchema);
 
 export type ProviderKeyResetCreditParams = typeof providerKeyResetCreditParamsSchema.Type;
 
-export const planUsageRefreshParamsSchema = planUsageRefreshRequestSchema;
+export const planUsageRefreshParamsSchema = inWorkspace(planUsageRefreshRequestSchema);
 
 export type PlanUsageRefreshParams = typeof planUsageRefreshParamsSchema.Type;
 
-export const subscriptionLabelParamsSchema = subscriptionLabelRequestSchema;
+export const subscriptionLabelParamsSchema = inWorkspace(subscriptionLabelRequestSchema);
 
 export type SubscriptionLabelParams = typeof subscriptionLabelParamsSchema.Type;
 
-export const subscriptionOrderParamsSchema = subscriptionOrderRequestSchema;
+export const subscriptionStopAtParamsSchema = inWorkspace(subscriptionStopAtRequestSchema);
+
+export type SubscriptionStopAtParams = typeof subscriptionStopAtParamsSchema.Type;
+
+export const subscriptionOrderParamsSchema = inWorkspace(subscriptionOrderRequestSchema);
 
 export type SubscriptionOrderParams = typeof subscriptionOrderParamsSchema.Type;
 
-export const chatGptDeviceStartParamsSchema = EffectSchema.UndefinedOr(
-  chatGptDeviceStartRequestSchema,
-);
+export const chatGptDeviceStartParamsSchema = inWorkspace(chatGptDeviceStartRequestSchema);
 
 export type ChatGptDeviceStartParams = typeof chatGptDeviceStartParamsSchema.Type;
 
-export const githubTokenAnswerViewSchema = answerView(githubTokenContract.read);
+export const githubTokenAnswerViewSchema = answerView(operationsContract.githubToken.read);
 
 export type GitHubTokenAnswerView = typeof githubTokenAnswerViewSchema.Type;
 
@@ -530,7 +545,9 @@ export const githubTokenSaveParamsSchema = githubTokenSaveRequestSchema;
 
 export type GitHubTokenSaveParams = typeof githubTokenSaveParamsSchema.Type;
 
-export const slackConfigTokenAnswerViewSchema = answerView(slackConfigTokenContract.read);
+export const slackConfigTokenAnswerViewSchema = answerView(
+  operationsContract.slackConfigToken.read,
+);
 
 export type SlackConfigTokenAnswerView = typeof slackConfigTokenAnswerViewSchema.Type;
 
@@ -542,11 +559,15 @@ export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchem
 
 export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
 
-export const slackMemberTokenAnswerViewSchema = answerView(slackMemberTokenContract.read);
+export const slackMemberTokenAnswerViewSchema = answerView(
+  operationsContract.slackMemberToken.read,
+);
 
 export type SlackMemberTokenAnswerView = typeof slackMemberTokenAnswerViewSchema.Type;
 
-export const slackMemberTokenConnectAnswerViewSchema = answerView(slackMemberTokenContract.connect);
+export const slackMemberTokenConnectAnswerViewSchema = answerView(
+  operationsContract.slackMemberToken.connect,
+);
 
 export type SlackMemberTokenConnectAnswerView = typeof slackMemberTokenConnectAnswerViewSchema.Type;
 
@@ -562,7 +583,9 @@ export const sentListParamsSchema = sentRequestSchema;
 
 export type SentListParams = typeof sentListParamsSchema.Type;
 
-export const slackManagerAppListAnswerViewSchema = answerView(slackManagerAppContract.list);
+export const slackManagerAppListAnswerViewSchema = answerView(
+  operationsContract.slackManagerApp.list,
+);
 
 export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerViewSchema.Type;
 
@@ -570,12 +593,8 @@ export const slackManagerAppListParamsSchema = slackManagerAppListRequestSchema;
 
 export type SlackManagerAppListParams = typeof slackManagerAppListParamsSchema.Type;
 
-export const slackManagerAppCreateAnswerViewSchema = answerView(slackManagerAppContract.create);
-
-export type SlackManagerAppCreateAnswerView = typeof slackManagerAppCreateAnswerViewSchema.Type;
-
 export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
-  slackManagerAppContract.installUrl,
+  operationsContract.slackManagerApp.installUrl,
 );
 
 export type SlackManagerAppInstallUrlAnswerView =
@@ -585,7 +604,9 @@ export const slackManagerAppCreateParamsSchema = slackManagerAppCreateRequestSch
 
 export type SlackManagerAppCreateParams = typeof slackManagerAppCreateParamsSchema.Type;
 
-export const slackManagerAppRenameAnswerViewSchema = answerView(slackManagerAppContract.rename);
+export const slackManagerAppRenameAnswerViewSchema = answerView(
+  operationsContract.slackManagerApp.rename,
+);
 
 export type SlackManagerAppRenameAnswerView = typeof slackManagerAppRenameAnswerViewSchema.Type;
 
@@ -666,22 +687,6 @@ const allowedCommandsAnswerViewSchema = answerView(accountContract.allowedComman
 
 export type AllowedCommandsAnswerView = typeof allowedCommandsAnswerViewSchema.Type;
 
-export const allowedCommandWriteParamsSchema = EffectSchema.Union([
-  EffectSchema.Struct({ add: CommandPrefixSchema }),
-  EffectSchema.Struct({ edit: CommandPrefixSchema, to: CommandPrefixSchema }),
-  EffectSchema.Struct({ remove: CommandPrefixSchema }),
-]);
-
-export type AllowedCommandWriteParams = typeof allowedCommandWriteParamsSchema.Type;
-
-export const ALLOWED_COMMANDS_WRITE_FAILURE = failureSetOf({
-  addAllowedCommand: accountContract.addAllowedCommand,
-});
-
-export const allowedCommandsWriteAnswerViewSchema = answerView(accountContract.addAllowedCommand);
-
-export type AllowedCommandsWriteAnswerView = typeof allowedCommandsWriteAnswerViewSchema.Type;
-
 export const agentDefaultWriteParamsSchema = modelChoiceSchema;
 
 export const chaptersProviderWriteParamsSchema = EffectSchema.Struct({
@@ -706,7 +711,7 @@ export const agentWorkspaceListParamsSchema = EffectSchema.Struct({
 
 export type AgentWorkspaceListParams = typeof agentWorkspaceListParamsSchema.Type;
 
-export const agentListAnswerViewSchema = answerView(agentsContract.listOfTask);
+export const agentListAnswerViewSchema = answerView(operationsContract.agents.listOfTask);
 
 export type AgentListAnswer = typeof agentListAnswerViewSchema.Type;
 
@@ -741,11 +746,9 @@ export interface SendingMessage {
   readonly sentAt: number;
   readonly steers: boolean;
   readonly rewinds?: string;
-  readonly restoresFiles?: boolean;
   readonly taskId?: string;
   readonly sentBy?: string;
   readonly comment?: MessageComment;
-  readonly clearsDraft?: ComposerDraftClear;
   readonly refused?: AgentMessageRefusal;
 }
 
@@ -777,7 +780,6 @@ export interface ManagerChatSending {
   readonly sentAt: number;
   readonly threadRoot?: string;
   readonly sentBy?: string;
-  readonly clearsDraft?: ComposerDraftClear;
   readonly refused?: ManagerChatRefusal;
 }
 
@@ -827,6 +829,17 @@ export const managerChatVersionsParamsSchema = EffectSchema.Struct({
 
 export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
 
+export const chatSentParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
+
+export const managerChatSuggestAnswerViewSchema = answerView(messagesContract.chatSuggest);
+
+export type ManagerChatSuggestAnswerView = typeof managerChatSuggestAnswerViewSchema.Type;
+
 export const messagePreviewParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
@@ -839,6 +852,8 @@ export const messagePreviewAnswerViewSchema = answerView(messagesContract.previe
 export type MessagePreviewAnswerView = typeof messagePreviewAnswerViewSchema.Type;
 
 export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
+
+export type ChatSentAnswerView = typeof chatSentAnswerViewSchema.Type;
 
 export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;
 
@@ -884,17 +899,17 @@ export const agentQueueAnswerViewSchema = answerView(messagesContract.queue);
 
 export type AgentQueueAnswerView = typeof agentQueueAnswerViewSchema.Type;
 
-export const agentDeleteAnswerViewSchema = answerView(agentsContract.delete, {
+export const agentDeleteAnswerViewSchema = answerView(operationsContract.agents.delete, {
   as: AGENT_DELETE_RENAMES,
 });
 
 export type AgentDeleteAnswerView = typeof agentDeleteAnswerViewSchema.Type;
 
-export const agentApprovalAnswerViewSchema = answerView(agentsContract.answerApproval);
+export const agentApprovalAnswerViewSchema = answerView(operationsContract.agents.answerApproval);
 
 export type AgentApprovalAnswerView = typeof agentApprovalAnswerViewSchema.Type;
 
-export const agentWarmAnswerViewSchema = answerView(agentsContract.warm);
+export const agentWarmAnswerViewSchema = answerView(operationsContract.agents.warm);
 
 export type AgentWarmAnswerView = typeof agentWarmAnswerViewSchema.Type;
 
@@ -903,11 +918,13 @@ export const agentRunActionParamsSchema = EffectSchema.Struct({
   actionId: EffectSchema.NonEmptyString,
 });
 
-export const agentRunActionAnswerViewSchema = answerView(agentsContract.runAction);
+export const agentRunActionAnswerViewSchema = answerView(operationsContract.agents.runAction);
 
 export type AgentRunActionAnswerView = typeof agentRunActionAnswerViewSchema.Type;
 
-export const agentRunActionStopAnswerViewSchema = answerView(agentsContract.stopRunAction);
+export const agentRunActionStopAnswerViewSchema = answerView(
+  operationsContract.agents.stopRunAction,
+);
 
 export type AgentRunActionStopAnswerView = typeof agentRunActionStopAnswerViewSchema.Type;
 
@@ -1034,12 +1051,14 @@ export const agentFaceParamsSchema = EffectSchema.Struct({
 
 export type AgentFaceParams = typeof agentFaceParamsSchema.Type;
 
-export const agentInstructionsParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  ...agentInstructionsRequestSchema.fields,
-});
+const managerNamed = { agentId: EffectSchema.NonEmptyString };
 
-export type AgentInstructionsParams = typeof agentInstructionsParamsSchema.Type;
+export const managerChangeParamsSchema = EffectSchema.Union([
+  EffectSchema.Struct({ ...managerNamed, ...agentInstructionsRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, ...agentCredentialSourceRequestSchema.fields }),
+]);
+
+export type ManagerChangeParams = typeof managerChangeParamsSchema.Type;
 
 export const agentApprovalAnswerParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
@@ -1084,7 +1103,7 @@ export const agentRemindThreadParamsSchema = EffectSchema.Struct({
 
 export type AgentRemindThreadParams = typeof agentRemindThreadParamsSchema.Type;
 
-export const agentRemindThreadViewSchema = answerView(agentsContract.remindThread, {
+export const agentRemindThreadViewSchema = answerView(operationsContract.agents.remindThread, {
   as: AGENT_INBOX_WRITE_RENAMES,
 });
 
@@ -1098,7 +1117,7 @@ export const agentDoneThreadParamsSchema = EffectSchema.Struct({
 
 export type AgentDoneThreadParams = typeof agentDoneThreadParamsSchema.Type;
 
-export const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
+export const agentDoneThreadViewSchema = answerView(operationsContract.agents.doneThread, {
   as: AGENT_INBOX_WRITE_RENAMES,
 });
 
@@ -1138,17 +1157,14 @@ export const managerChatThreadParamsSchema = EffectSchema.Struct({
   root: EffectSchema.NonEmptyString,
 });
 
-export const agentPageAnswerViewSchema = answerView(agentsContract.read);
+export const agentPageAnswerViewSchema = EffectSchema.toType(
+  answerView(operationsContract.agents.read),
+);
 
 export type AgentPageAnswerView = typeof agentPageAnswerViewSchema.Type;
 
 export const agentPullRequestParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
-});
-
-export const agentTurnChangesParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  messageId: EffectSchema.NonEmptyString,
 });
 
 export const PULL_REQUEST_PART = {
@@ -1163,21 +1179,22 @@ export const PULL_REQUEST_PART = {
 
 export type PullRequestPart = (typeof PULL_REQUEST_PART)[keyof typeof PULL_REQUEST_PART];
 
-const agentPullRequestAnswerViewSchema = answerView(agentPullRequestsContract.pullRequest, {
-  as: AGENT_NOT_FOUND_RENAMES,
-});
+const agentPullRequestAnswerViewSchema = answerView(
+  operationsContract.agentPullRequests.pullRequest,
+  {
+    as: AGENT_NOT_FOUND_RENAMES,
+  },
+);
 
 export type AgentPullRequestAnswerView = typeof agentPullRequestAnswerViewSchema.Type;
 
-export const agentTurnChangesAnswerViewSchema = answerView(agentsContract.turnChanges);
-
-export type AgentTurnChangesAnswerView = typeof agentTurnChangesAnswerViewSchema.Type;
-
-const agentWorkspaceToolsAnswerViewSchema = answerView(agentsContract.workspaceTools);
+const agentWorkspaceToolsAnswerViewSchema = answerView(operationsContract.agents.workspaceTools);
 
 export type AgentWorkspaceToolsAnswerView = typeof agentWorkspaceToolsAnswerViewSchema.Type;
 
-export const agentDefaultMachineAnswerViewSchema = answerView(agentsContract.setDefaultMachine);
+export const agentDefaultMachineAnswerViewSchema = answerView(
+  operationsContract.agents.setDefaultMachine,
+);
 
 export type AgentDefaultMachineAnswerView = typeof agentDefaultMachineAnswerViewSchema.Type;
 
@@ -1186,15 +1203,21 @@ export const agentDefaultMachineParamsSchema = EffectSchema.Struct({
   machineId: EffectSchema.NonEmptyString,
 });
 
-const agentPullRequestWriteAnswerViewSchema = answerView(agentPullRequestsContract.action, {
-  as: PULL_REQUEST_WRITE_VIEW_RENAMES,
-});
+const agentPullRequestWriteAnswerViewSchema = answerView(
+  operationsContract.agentPullRequests.action,
+  {
+    as: PULL_REQUEST_WRITE_VIEW_RENAMES,
+  },
+);
 
 export type AgentPullRequestWriteAnswerView = typeof agentPullRequestWriteAnswerViewSchema.Type;
 
-const agentPullRequestViewedAnswerViewSchema = answerView(agentPullRequestsContract.viewed, {
-  as: PULL_REQUEST_WRITE_VIEW_RENAMES,
-});
+const agentPullRequestViewedAnswerViewSchema = answerView(
+  operationsContract.agentPullRequests.viewed,
+  {
+    as: PULL_REQUEST_WRITE_VIEW_RENAMES,
+  },
+);
 
 export type AgentPullRequestViewedAnswerView = typeof agentPullRequestViewedAnswerViewSchema.Type;
 
@@ -1267,10 +1290,6 @@ export const agentInboxScopeSchema = EffectSchema.Struct({
 
 export type AgentInboxScope = typeof agentInboxScopeSchema.Type;
 
-const agentInboxAnswerViewSchema = EffectSchema.Union([inboxAnswerSchema, failed]);
-
-export type AgentInboxAnswerView = typeof agentInboxAnswerViewSchema.Type;
-
 export const agentInboxAnswerParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   ...inboxAcknowledgeRequestSchema.fields,
@@ -1338,12 +1357,6 @@ export const agentInboxStartParamsSchema = EffectSchema.Struct({
 
 export type AgentInboxStartParams = typeof agentInboxStartParamsSchema.Type;
 
-export const agentInboxRankNowParamsSchema = inboxRankNowRequestSchema;
-
-export const agentInboxRankNowViewSchema = answerView(inboxContract.rankNow);
-
-export type AgentInboxRankNowView = typeof agentInboxRankNowViewSchema.Type;
-
 export const agentInboxItemHomeParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
 });
@@ -1351,15 +1364,6 @@ export const agentInboxItemHomeParamsSchema = EffectSchema.Struct({
 export const agentInboxItemHomeViewSchema = answerView(inboxContract.home);
 
 export type AgentInboxItemHomeView = typeof agentInboxItemHomeViewSchema.Type;
-
-export const agentInboxKeptThreadParamsSchema = EffectSchema.Struct({
-  itemId: EffectSchema.NonEmptyString,
-});
-
-export const agentInboxKeptThreadAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
-  EffectSchema.Struct({ item: EffectSchema.optionalKey(inboxItemSchema) }),
-]);
 
 export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,

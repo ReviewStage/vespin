@@ -10,7 +10,7 @@ import {
   type AgentTranscriptMessage,
   agentAttachmentTypeOf,
 } from "@repo/features/agent-wire";
-import type { FileChip, RecordingComparison } from "@repo/features/attachment-model";
+import type { FileChip } from "@repo/features/attachment-model";
 import { isPlayedType, type KeptPicture } from "@repo/features/conversation-picture-wire";
 import type { CommentHolder } from "@repo/features/link-grammar";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
@@ -21,8 +21,6 @@ import {
   AppIcon,
   type AppIconSize,
   type AppIconStandIn,
-  isAudioDataUrl,
-  isVideoDataUrl,
   PICTURE_SET_SHOWN,
   PictureSet,
   PictureSetTile,
@@ -37,20 +35,23 @@ import { useQueries } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { askAct } from "../act.js";
 import { pictureUnread } from "../failure-report.js";
+import { isAudioDataUrl, isVideoDataUrl } from "../media-data-url.js";
 import { knownPictureSize, PICTURE_FIT, PictureBlock } from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
+import { recordingComparisonOf } from "../recording-comparison.js";
 import { useAddToDescription } from "./add-to-description.js";
 import { AttachedFileChips, mediaIdsOf } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
-import { PictureCommentHolderProvider } from "./media-comments-context.js";
+import { PictureCommentHolderProvider, PictureShownByProvider } from "./media-comments-context.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 export interface AgentPictureDoor {
   readonly owner: string;
   readonly read: PictureReader;
   readonly holder?: CommentHolder;
+  readonly shownBy: string;
 }
 
 const AgentPicturesContext = createContext<AgentPictureDoor | undefined>(undefined);
@@ -64,7 +65,9 @@ export function AgentPicturesProvider({
 }): ReactNode {
   return (
     <AgentPicturesContext value={value}>
-      <PictureCommentHolderProvider value={value.holder}>{children}</PictureCommentHolderProvider>
+      <PictureShownByProvider value={value.shownBy}>
+        <PictureCommentHolderProvider value={value.holder}>{children}</PictureCommentHolderProvider>
+      </PictureShownByProvider>
     </AgentPicturesContext>
   );
 }
@@ -103,8 +106,8 @@ export function useAgentPictureDoor(agentId: string, callId?: string): AgentPict
   return useMemo(
     () =>
       callId === undefined
-        ? { owner: agentId, read, holder: { agentId } }
-        : { owner: callId, read },
+        ? { owner: agentId, read, holder: { agentId }, shownBy: agentId }
+        : { owner: callId, read, shownBy: agentId },
     [agentId, callId, read],
   );
 }
@@ -122,8 +125,9 @@ export function useMessagePictureDoor(
   );
 
   return useMemo(
-    () => (itemId === undefined ? agentDoor : { owner: itemId, read: readThread }),
-    [agentDoor, itemId, readThread],
+    () =>
+      itemId === undefined ? agentDoor : { owner: itemId, read: readThread, shownBy: agentId },
+    [agentDoor, agentId, itemId, readThread],
   );
 }
 
@@ -165,15 +169,10 @@ function heldFiles(
     if (state?.kind !== PICTURE_STATE.READY) return [];
     const beforeState = beforeStates[index];
 
-    const comparison: RecordingComparison | undefined =
-      picture.comparison !== undefined && beforeState?.kind === PICTURE_STATE.READY
-        ? {
-            beforeUrl: beforeState.url,
-            beforeLabel: picture.comparison.beforeLabel,
-            afterLabel: picture.comparison.afterLabel,
-            beforeMarks: picture.comparison.beforeMarks,
-          }
-        : undefined;
+    const comparison = recordingComparisonOf(
+      picture.comparison,
+      beforeState?.kind === PICTURE_STATE.READY ? beforeState.url : undefined,
+    );
 
     const file: FileChip = {
       name: viewerName(words, picture),
@@ -303,15 +302,10 @@ function ShownOne({
   const video =
     state.kind === PICTURE_STATE.READY && (isVideoDataUrl(state.url) || isAudioDataUrl(state.url));
 
-  const comparison: RecordingComparison | undefined =
-    wireComparison !== undefined && beforeState.kind === PICTURE_STATE.READY
-      ? {
-          beforeUrl: beforeState.url,
-          beforeLabel: wireComparison.beforeLabel,
-          afterLabel: wireComparison.afterLabel,
-          beforeMarks: wireComparison.beforeMarks,
-        }
-      : undefined;
+  const comparison = recordingComparisonOf(
+    wireComparison,
+    beforeState.kind === PICTURE_STATE.READY ? beforeState.url : undefined,
+  );
 
   return (
     <PictureBlock
@@ -341,7 +335,7 @@ function ShownTile({
 }: {
   door: AgentPictureDoor;
   shown: ShownPicture;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, withComments?: boolean) => void;
 }): ReactNode {
   const words = shown.caption === "" ? shown.name : shown.caption;
 
@@ -377,7 +371,7 @@ function KeptTile({
   picture: KeptPicture;
   words: string;
   caption: string;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, withComments?: boolean) => void;
 }): ReactNode {
   const [comments] = useMediaCommentCounts([picture.id]);
 
@@ -390,7 +384,8 @@ function KeptTile({
       height={picture.height}
       words={words}
       caption={caption}
-      onOpen={() => onOpen(picture.id)}
+      onOpen={() => onOpen(picture.id, false)}
+      onOpenComments={() => onOpen(picture.id, true)}
     />
   );
 }
@@ -769,11 +764,11 @@ export function CallPictures({
 }
 
 function attachmentOfData(name: string, url: string): AgentAttachment | undefined {
-  const read = /^data:([^;,]+);base64,(.+)$/u.exec(url);
-  const mediaType = read?.[1];
-  const data = read?.[2];
+  const comma = url.indexOf(",");
+  const mediaType = /^data:([^;,]+);base64,$/u.exec(url.slice(0, comma + 1))?.[1];
+  const data = url.slice(comma + 1);
 
-  if (mediaType === undefined || data === undefined) return undefined;
+  if (mediaType === undefined || data === "") return undefined;
 
   return { name, mediaType: agentAttachmentTypeOf(mediaType), data };
 }
@@ -842,15 +837,11 @@ function useKeptChips(files: readonly MessageFileChip[]): FileChip[] {
     const state = states[index];
     const beforeState = beforeStates[index];
 
-    const comparison: RecordingComparison | undefined =
-      wireComparison !== undefined && beforeState?.kind === PICTURE_STATE.READY
-        ? {
-            beforeUrl: beforeState.url,
-            beforeLabel: wireComparison.beforeLabel,
-            afterLabel: wireComparison.afterLabel,
-            beforeMarks: wireComparison.beforeMarks,
-          }
-        : chip.comparison;
+    const comparison =
+      recordingComparisonOf(
+        wireComparison,
+        beforeState?.kind === PICTURE_STATE.READY ? beforeState.url : undefined,
+      ) ?? chip.comparison;
 
     const url =
       pictureId !== undefined && state?.kind === PICTURE_STATE.READY ? state.url : chip.url;
@@ -922,6 +913,10 @@ export function KeptFileChips({
           comparison={chip.comparison}
           onOpen={() => {
             setCommentsAsked(false);
+            setViewing(index);
+          }}
+          onOpenComments={() => {
+            setCommentsAsked(true);
             setViewing(index);
           }}
           openComments={playedComments[index]?.open}

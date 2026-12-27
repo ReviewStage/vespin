@@ -1,8 +1,8 @@
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { ConnectionLostProvider, UsageLimitAgent } from "@repo/wire/ui-messages";
 import { AGENT_PERMISSION_MODE, type AgentPermissionMode } from "./agent-approval-wire.js";
-import { AGENT_PAYER, AGENT_RUNTIME, type AgentPayer, type AgentRuntime } from "./agent-wire.js";
-import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
+import { AGENT_RUNTIME, type AgentPayer, type AgentRuntime } from "./agent-wire.js";
+import { HARNESS_SPEC, type HarnessSpec, harnessOfProvider } from "./harness-spec.js";
 import { providerOf } from "./model-label.js";
 import { MODEL_PROVIDER, MODEL_SPEED, type ModelProvider, modelSpeedOf } from "./models-wire.js";
 
@@ -24,39 +24,14 @@ const ANY_MODEL: RuntimeModelRule = {
   name: "any runtime",
 };
 
-const CODEX_ULTRAFAST_REFUSAL = "which runs an Ultrafast version on an OpenAI API key alone";
+function nativeModelRule(harness: Harness, payer: AgentPayer | null | undefined): RuntimeModelRule {
+  const { provider, runs, runsPaidBy, shortName, speedRefusals }: HarnessSpec =
+    HARNESS_SPEC[harness];
 
-const PAYER_REFUSALS: Partial<
-  Record<Harness, Pick<RuntimeModelRule, "fastRefusal" | "ultrafastRefusal">>
-> = {
-  [RUNNER_HARNESS.CODEX]: {
-    fastRefusal: "which runs a fast version on the Codex plan or an OpenAI API key alone",
-    ultrafastRefusal: CODEX_ULTRAFAST_REFUSAL,
-  },
-};
+  const paid = payer === undefined || payer === null ? undefined : runsPaidBy[payer];
 
-function nativeModelRule(harness: Harness): RuntimeModelRule {
-  const { provider, runs, shortName } = HARNESS_SPEC[harness];
-
-  return { provider, ...runs, name: shortName, ...PAYER_REFUSALS[harness] };
+  return { provider, ...runs, ...paid, name: shortName, ...speedRefusals };
 }
-
-const CODEX_FAST: RuntimeModelRule = {
-  provider: HARNESS_SPEC[RUNNER_HARNESS.CODEX].provider,
-  fast: true,
-  ultrafast: false,
-  contextWindow: false,
-  name: HARNESS_SPEC[RUNNER_HARNESS.CODEX].shortName,
-  ultrafastRefusal: CODEX_ULTRAFAST_REFUSAL,
-};
-
-const CODEX_ON_API_KEY: RuntimeModelRule = {
-  provider: HARNESS_SPEC[RUNNER_HARNESS.CODEX].provider,
-  fast: true,
-  ultrafast: true,
-  contextWindow: false,
-  name: HARNESS_SPEC[RUNNER_HARNESS.CODEX].shortName,
-};
 
 export function noticeHarnessOf(
   runtime: AgentRuntime | undefined,
@@ -96,15 +71,9 @@ export function runtimeModelRule(
   runtime: AgentRuntime | undefined,
   payer?: AgentPayer | null | undefined,
 ): RuntimeModelRule {
-  if (runtime === AGENT_RUNTIME.CODEX && payer === AGENT_PAYER.API_KEY) return CODEX_ON_API_KEY;
-
-  if (runtime === AGENT_RUNTIME.CODEX && payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION) {
-    return CODEX_FAST;
-  }
-
   return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
     ? ANY_MODEL
-    : nativeModelRule(runtime);
+    : nativeModelRule(runtime, payer);
 }
 
 function providerWord(modelId: string): string {
@@ -262,7 +231,7 @@ function providerName(provider: ModelProvider | undefined): string {
 
   if (provider === MODEL_PROVIDER.OPENAI) return "GPT";
 
-  if (provider === MODEL_PROVIDER.CURSOR) return "Cursor";
+  if (provider === MODEL_PROVIDER.CURSOR) return "Grok Build";
 
   return "its provider's";
 }

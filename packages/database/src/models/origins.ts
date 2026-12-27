@@ -15,12 +15,8 @@ import { alias } from "drizzle-orm/pg-core";
 import { Data, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
-import {
-  ORIGIN_KIND,
-  ORIGIN_LINK_HOW,
-  ORIGIN_SUBJECT,
-  type OriginLinkHow,
-} from "../origin-vocabulary.js";
+import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import { ORIGIN_KIND, ORIGIN_SUBJECT, type OriginLinkHow } from "../origin-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { origin, originLink } from "../schemas/origin.js";
@@ -108,13 +104,9 @@ const SourceColumnsSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(ORIGIN_KIND.INITIATIVE), agentId: Schema.String }),
 ]);
 
-const SubjectOriginRowSchema = Schema.Struct({
-  id: Schema.String,
-  workspaceId: Schema.String,
-  requesterUserId: Schema.NullOr(Schema.String),
-  how: Schema.Literals(Object.values(ORIGIN_LINK_HOW)),
+const SUBJECT_ORIGIN_ROW_DECODERS = {
   source: SourceColumnsSchema,
-});
+};
 
 const NO_SOURCE_COLUMNS = {
   agentId: null,
@@ -337,11 +329,8 @@ function agentAskedBy(userId: string, readerId: string): SQL {
   );
 }
 
-const RequesterRowSchema = Schema.Struct({ userId: Schema.String });
-
-const findAgentRequesters = SqlSchema.findAll({
+const findAgentRequesters = findRows({
   Request: Schema.String,
-  Result: RequesterRowSchema,
   execute: (conversationId) =>
     Database.use((db) =>
       db
@@ -355,11 +344,8 @@ const findAgentRequesters = SqlSchema.findAll({
     ),
 });
 
-const WorkspaceRowSchema = Schema.Struct({ workspaceId: Schema.String });
-
-const findAgentWorkspace = SqlSchema.findOneOption({
+const findAgentWorkspace = findRowOption({
   Request: Schema.String,
-  Result: WorkspaceRowSchema,
   execute: (agentId) =>
     Database.use((db) =>
       db
@@ -369,9 +355,8 @@ const findAgentWorkspace = SqlSchema.findOneOption({
     ),
 });
 
-const findRunWorkspace = SqlSchema.findOneOption({
+const findRunWorkspace = findRowOption({
   Request: Schema.String,
-  Result: WorkspaceRowSchema,
   execute: (runId) =>
     Database.use((db) =>
       db
@@ -398,7 +383,7 @@ const findRunAutomation = SqlSchema.findOneOption({
 });
 
 function workspaceOf(source: OriginSource): OriginsEffect<Option.Option<string>> {
-  const found = (row: Option.Option<typeof WorkspaceRowSchema.Type>) =>
+  const found = (row: Option.Option<RowOf<typeof findAgentWorkspace>>) =>
     Option.map(row, ({ workspaceId }) => workspaceId);
 
   switch (source.kind) {
@@ -453,9 +438,9 @@ const insertLinks = (subject: OriginSubject, named: readonly OriginNamed[]) =>
   );
 
 const findSubjectOrigins = (subject: OriginSubject, seen: SQL | undefined) =>
-  SqlSchema.findAll({
+  findRows({
     Request: Schema.Void,
-    Result: SubjectOriginRowSchema,
+    decode: SUBJECT_ORIGIN_ROW_DECODERS,
     execute: () =>
       Database.use((db) =>
         db

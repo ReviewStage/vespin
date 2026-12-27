@@ -1,15 +1,10 @@
 import { MOTION_DELAY_MS } from "@repo/brand";
-import {
-  APP_SHORTCUTS,
-  type KeyedCommand,
-  type ShortcutChord,
-  shortcutAria,
-} from "@repo/settings/shortcuts";
 import { Duration, Effect, Predicate } from "effect";
 import {
   cloneElement,
   createContext,
   type FocusEventHandler,
+  type HTMLAttributes,
   type MouseEventHandler,
   type PointerEventHandler,
   type ReactElement,
@@ -28,6 +23,8 @@ import {
   useState,
 } from "react";
 import { isComposingKey } from "../../composing-key.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import { useStateWithRef } from "../../use-state-with-ref.js";
 import { createRest, useWait, type Wait } from "../../wait.js";
@@ -42,7 +39,7 @@ const WARM_MS = MOTION_DELAY_MS.HINT;
 
 const HINT_REST = Duration.millis(MOTION_DELAY_MS.HINT);
 
-const CARD_LINGER = Duration.millis(MOTION_DELAY_MS.SETTLE);
+const HINT_LINGER = Duration.millis(MOTION_DELAY_MS.SETTLE);
 
 const MODIFIER_KEYS: ReadonlySet<string> = new Set([
   "Alt",
@@ -165,14 +162,24 @@ interface Linger {
   readonly stop: () => void;
 }
 
-function cardLinger(wait: Wait): Linger {
+function hintLinger(wait: Wait): Linger {
   return {
-    leave: (hide) => wait.start(Effect.andThen(Effect.sleep(CARD_LINGER), Effect.sync(hide))),
+    leave: (hide) => wait.start(Effect.andThen(Effect.sleep(HINT_LINGER), Effect.sync(hide))),
     stop: wait.stop,
   };
 }
 
-const NO_LINGER: Linger = { leave: () => undefined, stop: () => undefined };
+export type HintProps<Attributes extends HTMLAttributes<HTMLElement>> = Pick<
+  Attributes,
+  | "onPointerEnter"
+  | "onPointerLeave"
+  | "onPointerDown"
+  | "onTouchEnd"
+  | "onFocus"
+  | "onBlur"
+  | "aria-describedby"
+  | "aria-keyshortcuts"
+>;
 
 interface AnchorProps {
   "aria-label"?: string | undefined;
@@ -195,6 +202,7 @@ interface Shown {
   anchor: HTMLElement;
   region: HTMLElement | undefined;
   touched: boolean;
+  instant: boolean;
 }
 
 interface Drawn {
@@ -238,10 +246,6 @@ export function pointCard(control: HTMLElement, over: boolean): void {
 
   if (over) door?.rest(false);
   else door?.leave();
-}
-
-export function commandKeyshortcuts(command: KeyedCommand): string {
-  return shortcutAria(APP_SHORTCUTS[command].chord);
 }
 
 function cardDoorFrom(from: HTMLElement | null): CardDoor | undefined {
@@ -303,19 +307,26 @@ function wordsHomeNow(): HTMLElement {
   return wordsHome;
 }
 
-function useHintWords(id: string, words: string | undefined, spoken: boolean): void {
+function useHintWords(
+  id: string,
+  words: string | undefined,
+  spoken: boolean,
+  fixedCopy: boolean,
+): void {
   useInsertionEffect(() => {
     if (words === undefined) return undefined;
     const element = document.createElement("span");
     element.id = id;
     element.textContent = words;
 
-    if (spoken) element.className = VISUALLY_HIDDEN_CLASS;
+    if (!fixedCopy) element.classList.add(REPLAY_PRIVATE);
+
+    if (spoken) element.classList.add(VISUALLY_HIDDEN_CLASS);
     else element.hidden = true;
     wordsHomeNow().append(element);
 
     return () => element.remove();
-  }, [id, words, spoken]);
+  }, [id, words, spoken, fixedCopy]);
 }
 
 function handRef<T>(ref: Ref<T> | undefined, node: T | null): void {
@@ -326,7 +337,8 @@ function handRef<T>(ref: Ref<T> | undefined, node: T | null): void {
 function Hint({
   id,
   drawn,
-  chord,
+  keys,
+  fixedCopy,
   card,
   cardBeside,
   cardAt,
@@ -338,7 +350,8 @@ function Hint({
 }: {
   id: string;
   drawn: Drawn;
-  chord: ShortcutChord | undefined;
+  keys: ShortcutKeys | undefined;
+  fixedCopy: boolean;
   card: ReactNode;
   cardBeside: boolean;
   cardAt: (() => CardBox | undefined) | undefined;
@@ -348,7 +361,7 @@ function Hint({
   onCardPress: () => void;
   onCardChoice: () => void;
 }): React.JSX.Element {
-  const { anchor, region } = drawn.shown;
+  const { anchor, region, instant } = drawn.shown;
   const placed = { id, anchor, leaving, ref: hold };
 
   if (card !== undefined) {
@@ -371,17 +384,18 @@ function Hint({
     <TooltipPill
       {...placed}
       label={drawn.label}
-      shortcut={
-        chord === undefined ? undefined : <Shortcut chord={chord} className={TOOLTIP_CHORD} />
-      }
+      fixedCopy={fixedCopy}
+      instant={instant}
+      onHover={onCard}
+      shortcut={keys === undefined ? undefined : <Shortcut keys={keys} className={TOOLTIP_CHORD} />}
     />
   );
 }
 
 export function Tooltip({
   label,
-  command,
-  chord: ownChord,
+  keys,
+  fixedCopy = false,
   card,
   cardBeside = false,
   cardRegion,
@@ -389,8 +403,8 @@ export function Tooltip({
   children,
 }: {
   label: string | undefined;
-  command?: KeyedCommand | undefined;
-  chord?: ShortcutChord | undefined;
+  keys?: ShortcutKeys | undefined;
+  fixedCopy?: boolean | undefined;
   card?: ReactNode;
   cardBeside?: boolean | undefined;
   cardRegion?: RefObject<HTMLElement | null> | undefined;
@@ -398,7 +412,6 @@ export function Tooltip({
   children: ReactElement<AnchorProps>;
 }): React.JSX.Element {
   const id = useId();
-  const chord = command === undefined ? ownChord : APP_SHORTCUTS[command].chord;
   const [shown, setShown, latest] = useStateWithRef<Shown | undefined>(undefined);
   const carded = card !== undefined;
 
@@ -408,7 +421,7 @@ export function Tooltip({
   );
 
   const lingerWait = useWait();
-  const linger = useMemo(() => (carded ? cardLinger(lingerWait) : NO_LINGER), [carded, lingerWait]);
+  const linger = useMemo(() => hintLinger(lingerWait), [lingerWait]);
   const { rest, stop: stopRest } = useHintRest();
   const overCard = useRef(false);
   const pressingCard = useRef(false);
@@ -448,13 +461,13 @@ export function Tooltip({
     setShown(undefined);
   }, [latest, stopRest, carded, id, setShown, linger]);
 
-  const stand = (anchor: HTMLElement, touched: boolean) => {
+  const stand = (anchor: HTMLElement, touched: boolean, instant: boolean) => {
     if (label === undefined) return;
     const beneath = standing.findLastIndex((each) => each.id !== id && each.holds(anchor));
     takeDownOver(beneath + 1, id);
     unstack(id);
     const row = region();
-    setShown({ anchor, region: row, touched });
+    setShown({ anchor, region: row, touched, instant });
     standing.push({
       id,
       anchor,
@@ -465,7 +478,7 @@ export function Tooltip({
     });
   };
 
-  const show = (anchor: HTMLElement, touched = false) => {
+  const show = (anchor: HTMLElement, touched = false, focused = false) => {
     if (label === undefined) return;
 
     if (latest()?.anchor === anchor) {
@@ -485,14 +498,18 @@ export function Tooltip({
       return;
     }
 
-    if (touched || performance.now() < warmUntil) {
+    const warm =
+      performance.now() < warmUntil ||
+      (!carded && standing.some((each) => !each.carded && each.id !== id));
+
+    if (touched || warm || (focused && !carded)) {
       stopRest();
-      stand(anchor, touched);
+      stand(anchor, touched, warm);
 
       return;
     }
 
-    rest(() => stand(anchor, false), anchor);
+    rest(() => stand(anchor, false, false), anchor);
   };
 
   const showRef = useRef(show);
@@ -501,9 +518,9 @@ export function Tooltip({
   });
 
   const leave = useCallback(() => {
-    if (carded && latest() !== undefined) linger.leave(hide);
+    if (latest() !== undefined) linger.leave(hide);
     else hide();
-  }, [carded, latest, linger, hide]);
+  }, [latest, linger, hide]);
 
   const leaveRef = useRef(leave);
   useLayoutEffect(() => {
@@ -622,9 +639,12 @@ export function Tooltip({
     const key = (event: KeyboardEvent) => {
       if (MODIFIER_KEYS.has(event.key)) return;
 
-      if (event.key === "Escape" && !isComposingKey(event)) event.preventDefault();
+      if (event.key === "Escape" && !isComposingKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
 
-      if (event.key === "Escape" || !overCard.current) hide();
+      if (event.key === "Escape" || !carded || !overCard.current) hide();
     };
 
     const scrolled = (event: Event) => {
@@ -703,12 +723,12 @@ export function Tooltip({
     .filter((each) => each !== undefined && each !== "")
     .join(" ");
 
-  useHintWords(wordsId, described || spoken ? label : undefined, spoken);
+  useHintWords(wordsId, described || spoken ? label : undefined, spoken, fixedCopy);
 
   const anchor = cloneElement(children, {
     ...(describedBy === "" ? undefined : { "aria-describedby": describedBy }),
     ...(owns === "" ? undefined : { "aria-owns": owns }),
-    ...(chord === undefined ? undefined : { "aria-keyshortcuts": shortcutAria(chord) }),
+    ...(keys === undefined ? undefined : { "aria-keyshortcuts": keys.aria }),
     ...(Predicate.isString(children.type) ? { ref: anchorRef } : undefined),
     onPointerEnter: (event) => {
       own.onPointerEnter?.(event);
@@ -762,7 +782,9 @@ export function Tooltip({
       if (event.target !== event.currentTarget) return;
       learn(event.currentTarget);
 
-      if (document.documentElement.dataset.keyboard === "true") show(event.currentTarget);
+      if (document.documentElement.dataset.keyboard === "true") {
+        show(event.currentTarget, false, true);
+      }
     },
     onBlur: (event) => {
       own.onBlur?.(event);
@@ -778,7 +800,8 @@ export function Tooltip({
         <Hint
           id={id}
           drawn={drawn}
-          chord={chord}
+          keys={keys}
+          fixedCopy={fixedCopy}
           card={card}
           cardBeside={cardBeside}
           cardAt={cardAt}
@@ -795,7 +818,7 @@ export function Tooltip({
 
 interface RowHintOptions {
   shown?: boolean | undefined;
-  command?: KeyedCommand | undefined;
+  keys?: ShortcutKeys | undefined;
   card?: ReactNode;
 }
 
@@ -803,11 +826,11 @@ const RowHintContext = createContext<RowHintOptions>({});
 
 export function RowHintOptions({
   shown,
-  command,
+  keys,
   card,
   children,
 }: RowHintOptions & { children: ReactNode }): React.JSX.Element {
-  const options = useMemo((): RowHintOptions => ({ shown, command, card }), [shown, command, card]);
+  const options = useMemo((): RowHintOptions => ({ shown, keys, card }), [shown, keys, card]);
 
   return <RowHintContext value={options}>{children}</RowHintContext>;
 }

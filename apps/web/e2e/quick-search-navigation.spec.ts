@@ -20,10 +20,16 @@ test("quick search opens the command palette, finds a seeded task, and switches 
 
   await expect(page.getByRole("main")).toContainText("Teammate invitations");
 
-  const workspaceSwitcher = page.getByRole("button", { name: "Relay", exact: true });
+  const workspaceSwitcher = page.getByRole("button", {
+    name: "Dean Stratakos, 1 member",
+    exact: true,
+  });
+
   await expect(workspaceSwitcher).toBeVisible();
   await workspaceSwitcher.click();
 
-  await expect(page.getByRole("button", { name: "Workspace: Relay" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Workspace: Dean Stratakos, 1 member" }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });

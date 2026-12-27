@@ -1,12 +1,18 @@
 import { INSTALLED_SKILLS } from "@repo/agent-runner/protocol";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { frontmatterLinesWithout, SKILL_FRONTMATTER, SKILL_KEY } from "@repo/features/skill-file";
-import { skillFormOf } from "@repo/features/skill-form";
+import {
+  frontmatterLinesWithout,
+  SKILL_FRONTMATTER,
+  SKILL_KEY,
+  skillModelInvocable,
+} from "@repo/features/skill-file";
 import type { SandboxFile } from "@repo/sandbox";
+import { SANDBOX_TEMP } from "@repo/sandbox";
 import type { AgentSkill } from "../agent-runtime/skills.js";
+import { SERVICE_TEMP } from "../sandbox-temp-names.js";
 
 export const NATIVE_SKILLS_PATH = {
-  UPLOAD: "/tmp/agent-installed-skills",
+  UPLOAD: `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.SKILLS_UPLOAD}`,
   INSTALLED: "/opt/agent/installed-skills",
 } as const;
 
@@ -56,7 +62,7 @@ function siblingFiles(skill: AgentSkill): Readonly<Record<string, Uint8Array>> {
 
   if (skill.skillFile === undefined || CODEX_SKILL_SETTINGS in files) return files;
 
-  return skillFormOf(decoder.decode(skill.skillFile)).modelInvocable
+  return skillModelInvocable(decoder.decode(skill.skillFile))
     ? files
     : { ...files, [CODEX_SKILL_SETTINGS]: CODEX_EXPLICIT_ONLY };
 }

@@ -1,21 +1,27 @@
+import { LIVED_IN_PEOPLE } from "@repo/demo/people";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_CALL_FAILURE, type AgentInboxAttachmentView } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_MESSAGE_LEAD,
+  AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
-  type AgentChangedFile,
+  type AgentMessageReaction,
   type AgentTranscriptMessage,
-  type AgentTurnChangesAnswer,
   agentMessageReplyLine,
-  CHANGED_FILE_STATUS,
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
-import { INBOX_APPROVAL_OPTION, INBOX_ASK } from "@repo/features/inbox-wire";
+import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+  type SubscriptionKeySummary,
+} from "@repo/features/provider-key-wire";
 import { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
-import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
@@ -29,7 +35,7 @@ import { FIXTURE_PAGE } from "./fixture-stage.js";
 
 const MINUTE = 60_000;
 
-const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
+const TEAMMATE = { userId: "user-charles", name: "Charles Pan" } as const;
 
 const PREVIEW_MIGRATION = {
   key: "preview-migration",
@@ -37,101 +43,27 @@ const PREVIEW_MIGRATION = {
   title: "Run the memberships migration on preview?",
 } as const;
 
-const MESSAGING_AGENT = { id: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f", name: "Triage manager" };
-const DAY = 24 * 60 * MINUTE;
-
-function turnFile(
-  path: string,
-  status: AgentChangedFile["status"],
-  lines: readonly string[],
-): AgentChangedFile {
-  const added = lines.filter((line) => line.startsWith("+")).length;
-  const removed = lines.filter((line) => line.startsWith("-")).length;
-  const before = lines.length - added;
-  const after = lines.length - removed;
-
-  return {
-    path,
-    previousPath: null,
-    status,
-    additions: added,
-    deletions: removed,
-    patch: [`@@ -1,${before} +1,${after} @@`, ...lines].join("\n"),
-    omitted: null,
-  };
-}
-
-const INVITES_TURN = {
-  BUILT: "fixture-invites-ask",
-  REVIEWED: "fixture-invites-review",
+export const MESSAGING_AGENT = {
+  id: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
+  name: "Triage manager",
+  face: {
+    character: MANAGER_FACE_CHARACTER.GHOST,
+    color: MANAGER_FACE_COLOR.PURPLE,
+    glyph: "bug",
+  },
 } as const;
 
-export const FIXTURE_TURN_CHANGES: ReadonlyMap<string, AgentTurnChangesAnswer> = new Map([
-  [
-    INVITES_TURN.BUILT,
-    {
-      truncated: false,
-      files: [
-        turnFile("src/members/invite.ts", CHANGED_FILE_STATUS.ADDED, [
-          '+const ALREADY_A_MEMBER = "Already a member";',
-          "+",
-          "+export async function invite(workspaceId: string, email: string) {",
-          "+  const pending = await memberships.pending(workspaceId, email);",
-          "+",
-          "+  return pending ?? memberships.invite(workspaceId, email);",
-          "+}",
-        ]),
-        turnFile("src/members/memberships.ts", CHANGED_FILE_STATUS.MODIFIED, [
-          " export const memberships = {",
-          "-  remove: removeMember,",
-          "+  remove: removeMembership,",
-          "+  pending: pendingMembership,",
-          "+  invite: inviteMembership,",
-          " };",
-        ]),
-        turnFile("src/pages/invite.tsx", CHANGED_FILE_STATUS.ADDED, [
-          "+export function InvitePage() {",
-          '+  return <InviteForm onSent={() => notice("Invite sent")} />;',
-          "+}",
-        ]),
-      ],
-    },
-  ],
-  [
-    INVITES_TURN.REVIEWED,
-    {
-      truncated: false,
-      files: [
-        turnFile("src/members/invite.ts", CHANGED_FILE_STATUS.MODIFIED, [
-          " export async function invite(workspaceId: string, email: string) {",
-          "+  if (await members.byEmail(workspaceId, email)) return ALREADY_A_MEMBER;",
-          "   const pending = await memberships.pending(workspaceId, email);",
-        ]),
-      ],
-    },
-  ],
-]);
+const MESSAGE_LINE = {
+  RECEIVED: "2b7d4c1e-95a3-4f68-8c0d-6e1f2a3b4c5d",
+  SENT: "3c8e5d2f-a6b4-4079-9d1e-7f2a3b4c5d6e",
+} as const;
 
-function turnSummary(line: string): TurnFilesSummaryView | undefined {
-  const files = FIXTURE_TURN_CHANGES.get(line)?.files;
+const HOUR = 60 * MINUTE;
 
-  if (files === undefined) return undefined;
-
-  return {
-    total: files.length,
-    additions: files.reduce((sum, file) => sum + file.additions, 0),
-    deletions: files.reduce((sum, file) => sum + file.deletions, 0),
-  };
-}
-
-function withChangedFiles(message: AgentTranscriptMessage, line: string): AgentTranscriptMessage {
-  const changedFiles = turnSummary(line);
-
-  return changedFiles === undefined ? message : { ...message, changedFiles };
-}
+const DAY = 24 * HOUR;
 
 const KEPT = {
-  DIALOG: "fixture-picture-invite-dialog",
+  DIALOG: "6b1f0d3a-5c2e-4f7b-9a84-1d0e2c3b4a59",
   EMAIL: "fixture-picture-invite-email",
   RECORDING: "fixture-recording-accept",
   MAIL_WINDOW: "fixture-picture-mail-window",
@@ -202,6 +134,7 @@ function asked(
 function agentMessage(id: string, at: number, words: string): AgentTranscriptMessage {
   return {
     id,
+    clientId: MESSAGE_LINE.RECEIVED,
     role: MESSAGE_ROLE.USER,
     parts: [
       {
@@ -220,21 +153,21 @@ function agentMessage(id: string, at: number, words: string): AgentTranscriptMes
 }
 
 const REVIEW = {
-  login: "gracehopper",
-  url: "https://github.com/ada/relay/pull/128#pullrequestreview-2041",
+  login: LIVED_IN_PEOPLE.CHARLES.githubLogin,
+  url: "https://github.com/ReviewStage/vespin/pull/128#pullrequestreview-2041",
   words:
     "Close, but an invite to an address that's already a member should say so rather than mint a second link.",
   comments: [
     {
       path: "src/members/invite.ts",
       line: 18,
-      url: "https://github.com/ada/relay/pull/128#discussion_r3101",
+      url: "https://github.com/ReviewStage/vespin/pull/128#discussion_r3101",
       body: "Check `members.byEmail` before `pending(…)`, and answer *Already a member*.",
     },
     {
       path: "src/pages/invite.tsx",
       line: 42,
-      url: "https://github.com/ada/relay/pull/128#discussion_r3102",
+      url: "https://github.com/ReviewStage/vespin/pull/128#discussion_r3102",
       body: "This copy should read **Invite sent** once it lands.",
     },
   ],
@@ -257,7 +190,7 @@ function reviewed(at: number): AgentTranscriptMessage {
     metadata: {
       channel: MESSAGE_CHANNEL.GITHUB,
       event: "review",
-      repository: "ada/relay",
+      repository: "ReviewStage/vespin",
       number: 128,
       url: REVIEW.url,
       by: REVIEW.login,
@@ -281,115 +214,109 @@ function transcriptMessages(
       "Build teammate invitations from the description: a member invites by email, and the link joins the workspace.",
       reader,
     ),
-    withChangedFiles(
-      {
-        id: "fixture-invites-work",
-        role: MESSAGE_ROLE.ASSISTANT,
-        parts: [
-          { type: "step-start" },
+    {
+      id: "fixture-invites-work",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        {
+          type: "reasoning",
+          text: "The description settles an invite as a pending membership, so removing a member already covers withdrawing one.",
+        },
+        {
+          type: "text",
+          text: "I'll model an invite as a **pending membership**, as the description settled, so removal covers both.",
+        },
+        toolPart(
+          AGENT_TOOL.GREP,
+          "fixture-invites-grep",
+          { pattern: "memberships", path: "src" },
+          { output: "src/db/schema/memberships.ts\nsrc/members/remove.ts\nsrc/members/list.ts" },
+        ),
+        toolPart(
+          AGENT_TOOL.READ_FILE,
+          "fixture-invites-read",
+          { filePath: "src/db/schema/memberships.ts" },
+          { content: 'export const memberships = pgTable("memberships", {…})' },
+        ),
+        toolPart(
+          AGENT_TOOL.APPLY_PATCH,
+          "fixture-invites-patch",
           {
-            type: "reasoning",
-            text: "The description settles an invite as a pending membership, so removing a member already covers withdrawing one.",
+            patchText:
+              "*** Begin Patch\n*** Add File: src/members/invite.ts\n*** Add File: src/members/invite.test.ts\n*** End Patch",
           },
+          { output: "Done." },
+        ),
+        toolPart(
+          AGENT_TOOL.BASH,
+          "fixture-invites-test",
+          { command: "pnpm test src/members", description: "Run the members tests" },
           {
-            type: "text",
-            text: "I'll model an invite as a **pending membership**, as the description settled, so removal covers both.",
+            stdout: " ✓ src/members/invite.test.ts (4 tests)\n\n Tests  4 passed",
+            stderr: "",
+            exitCode: 0,
           },
-          toolPart(
-            AGENT_TOOL.GREP,
-            "fixture-invites-grep",
-            { pattern: "memberships", path: "src" },
-            { output: "src/db/schema/memberships.ts\nsrc/members/remove.ts\nsrc/members/list.ts" },
-          ),
-          toolPart(
-            AGENT_TOOL.READ_FILE,
-            "fixture-invites-read",
-            { filePath: "src/db/schema/memberships.ts" },
-            { content: 'export const memberships = pgTable("memberships", {…})' },
-          ),
-          toolPart(
-            AGENT_TOOL.APPLY_PATCH,
-            "fixture-invites-patch",
-            {
-              patchText:
-                "*** Begin Patch\n*** Add File: src/members/invite.ts\n*** Add File: src/members/invite.test.ts\n*** End Patch",
-            },
-            { output: "Done." },
-          ),
-          toolPart(
-            AGENT_TOOL.BASH,
-            "fixture-invites-test",
-            { command: "pnpm test src/members", description: "Run the members tests" },
-            {
-              stdout: " ✓ src/members/invite.test.ts (4 tests)\n\n Tests  4 passed",
-              stderr: "",
-              exitCode: 0,
-            },
-          ),
-          { type: "step-start" },
-          toolPart(
-            AGENT_TOOL.SHOW_MEDIA,
-            "fixture-invites-shots",
-            {
-              images: [
-                {
-                  path: "/vercel/sandbox/relay/shots/invite-dialog.png",
-                  caption: "The invite dialog",
-                },
-                {
-                  path: "/vercel/sandbox/relay/shots/invite-email.png",
-                  caption: "The email it sends",
-                },
-              ],
-            },
-            { status: "accepted", pictures: [keptPicture(KEPT.DIALOG), keptPicture(KEPT.EMAIL)] },
-          ),
+        ),
+        { type: "step-start" },
+        toolPart(
+          AGENT_TOOL.SHOW_MEDIA,
+          "fixture-invites-shots",
           {
-            type: "text",
-            text: "The dialog takes an address and a role, and the email links back to the workspace.\n\n- An invite expires after **seven days**.\n- A used or withdrawn link reads *This invite is no longer valid*.",
+            images: [
+              {
+                path: "/vercel/sandbox/relay/shots/invite-dialog.png",
+                caption: "The invite dialog",
+              },
+              {
+                path: "/vercel/sandbox/relay/shots/invite-email.png",
+                caption: "The email it sends",
+              },
+            ],
           },
-          toolPart(
-            AGENT_TOOL.OPEN_PULL_REQUEST,
-            "fixture-invites-pull-request",
-            {
-              head: "agent/invites",
-              title: "Invite a teammate by email",
-              body: "Invites by email.",
-            },
-            { url: "https://github.com/ada/relay/pull/128", number: 128 },
-          ),
-        ],
-        startedAt,
-        finishedAt: startedAt + 9 * MINUTE,
-      },
-      INVITES_TURN.BUILT,
-    ),
+          { status: "accepted", pictures: [keptPicture(KEPT.DIALOG), keptPicture(KEPT.EMAIL)] },
+        ),
+        {
+          type: "text",
+          text: "The dialog takes an address and a role, and the email links back to the workspace.\n\n- An invite expires after **seven days**.\n- A used or withdrawn link reads *This invite is no longer valid*.",
+        },
+        toolPart(
+          AGENT_TOOL.OPEN_PULL_REQUEST,
+          "fixture-invites-pull-request",
+          {
+            head: "agent/invites",
+            title: "Invite a teammate by email",
+            body: "Invites by email.",
+          },
+          { url: "https://github.com/ReviewStage/vespin/pull/128", number: 128 },
+        ),
+      ],
+      startedAt,
+      finishedAt: startedAt + 9 * MINUTE,
+    },
     reviewed(startedAt + 20 * MINUTE),
-    withChangedFiles(
-      {
-        id: "fixture-invites-review-answer",
-        role: MESSAGE_ROLE.ASSISTANT,
-        parts: [
-          { type: "step-start" },
-          toolPart(
-            AGENT_TOOL.APPLY_PATCH,
-            "fixture-invites-review-patch",
-            {
-              patchText:
-                "*** Begin Patch\n*** Update File: src/members/invite.ts\n*** Update File: src/pages/invite.tsx\n*** End Patch",
-            },
-            { output: "Done." },
-          ),
+    {
+      id: "fixture-invites-review-answer",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        toolPart(
+          AGENT_TOOL.APPLY_PATCH,
+          "fixture-invites-review-patch",
           {
-            type: "text",
-            text: "An invite to someone already in the workspace now answers *Already a member* and mints no link, and the dialog reads **Invite sent** once it lands.",
+            patchText:
+              "*** Begin Patch\n*** Update File: src/members/invite.ts\n*** Update File: src/pages/invite.tsx\n*** End Patch",
           },
-        ],
-        startedAt: startedAt + 20 * MINUTE,
-        finishedAt: startedAt + 24 * MINUTE,
-      },
-      INVITES_TURN.REVIEWED,
-    ),
+          { output: "Done." },
+        ),
+        {
+          type: "text",
+          text: "An invite to someone already in the workspace now answers *Already a member* and mints no link, and the dialog reads **Invite sent** once it lands.",
+        },
+      ],
+      startedAt: startedAt + 20 * MINUTE,
+      finishedAt: startedAt + 24 * MINUTE,
+    },
     asked(
       "fixture-invites-funnel-ask",
       startedAt + 40 * MINUTE,
@@ -489,11 +416,8 @@ function transcriptMessages(
             body: "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
             ask: {
               type: INBOX_ASK.DECIDE,
-              options: [
-                { label: INBOX_APPROVAL_OPTION.APPROVE },
-                { label: INBOX_APPROVAL_OPTION.DECLINE },
-              ],
-              recommended: INBOX_APPROVAL_OPTION.APPROVE,
+              options: [{ label: "Approve" }, { label: "Decline" }],
+              recommended: "Approve",
             },
           },
           {
@@ -515,8 +439,34 @@ function transcriptMessages(
     agentMessage(
       "fixture-invites-triage-message",
       startedAt + 62 * MINUTE,
-      "Grace's report says an expired invite fails with no way out. Can you take that next, and tell me once it's in review?",
+      "Charles's report says an expired invite fails with no way out. Can you take that next, and tell me once it's in review?",
     ),
+    {
+      id: "fixture-invites-triage-answer",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        toolPart(
+          AGENT_TOOL.REACT_TO_AGENT,
+          "fixture-invites-triage-react",
+          { agentId: MESSAGING_AGENT.id, name: "thumbsup" },
+          { status: "accepted", messageId: MESSAGE_LINE.RECEIVED },
+        ),
+        toolPart(
+          AGENT_TOOL.MESSAGE_AGENT,
+          "fixture-invites-triage-reply",
+          { agentId: MESSAGING_AGENT.id, text: "The expired invite is next. I'll offer a resend." },
+          {
+            status: "accepted",
+            messageId: MESSAGE_LINE.SENT,
+            agent: { id: MESSAGING_AGENT.id, title: MESSAGING_AGENT.name },
+          },
+        ),
+        { type: "text", text: "Taking the expired invite next." },
+      ],
+      startedAt: startedAt + 62 * MINUTE,
+      finishedAt: startedAt + 63 * MINUTE,
+    },
     asked(
       "fixture-invites-resend-ask",
       startedAt + 70 * MINUTE,
@@ -537,7 +487,7 @@ function transcriptMessages(
         { type: "step-start" },
         {
           type: "text",
-          text: "A resend mints a fresh link and keeps the pending membership, so the member list doesn't change.\n\n[@Grace Hopper](https://vespin.dev/personal/person/user-grace) asked for it.",
+          text: "A resend mints a fresh link and keeps the pending membership, so the member list doesn't change.\n\n[@Charles Pan](https://vespin.dev/stage/person/user-charles) asked for it.",
         },
         toolPart(
           AGENT_TOOL.READ_FILE,
@@ -601,12 +551,37 @@ export function fixtureAgentOlderMessages(
 export function fixtureAgentTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
-  title: string,
+  agent: { readonly id: string; readonly title: string; readonly model: string },
 ): AppTranscript {
+  const reactions: readonly AgentMessageReaction[] = [
+    {
+      messageId: MESSAGE_LINE.RECEIVED,
+      kind: "thumbsup",
+      emoji: "👍",
+      agentId: agent.id,
+      name: agent.title,
+      model: agent.model,
+    },
+    {
+      messageId: MESSAGE_LINE.SENT,
+      kind: "eyes",
+      emoji: "👀",
+      agentId: MESSAGING_AGENT.id,
+      name: MESSAGING_AGENT.name,
+      face: MESSAGING_AGENT.face,
+    },
+  ];
+
   return {
     messages: transcriptMessages(startedAt, reader),
     cursor: "3:0",
-    word: { status: AGENT_STATUS.RUNNING, runStartedAt: startedAt, title, caughtUp: true },
+    word: {
+      status: AGENT_STATUS.RUNNING,
+      runStartedAt: startedAt,
+      title: agent.title,
+      caughtUp: true,
+      reactions,
+    },
     pages: 1,
   };
 }
@@ -678,6 +653,29 @@ export function fixtureDigestTranscript(
   };
 }
 
+const MANAGER_PLAN_ID = "subscription-claude-team";
+
+export function fixtureManagerPlan(now: number): SubscriptionKeySummary {
+  return {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    id: MANAGER_PLAN_ID,
+    position: 0,
+    label: "Team",
+    hint: "…8a52",
+    addedAt: now - 9 * DAY,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: now - HOUR,
+    forAgents: true,
+    stopAtPercent: 80,
+    usageWindows: [
+      { usedPercent: 86, windowMins: 5 * 60, resetsAt: now + HOUR + 20 * MINUTE },
+      { usedPercent: 52, windowMins: 7 * 24 * 60, resetsAt: now + 4 * DAY + 2 * HOUR },
+    ],
+    usageHeardAt: now - 4 * MINUTE,
+  };
+}
+
 export function fixtureManagerTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -697,7 +695,7 @@ export function fixtureManagerTranscript(
         { type: "step-start" },
         {
           type: "reasoning",
-          text: "Ada wants to know what stands between the invitations work and a release this week. The invitations agent opened its pull request an hour ago, so I'll check its checks and what the task still lists before I answer.",
+          text: "Dean wants to know what stands between the invitations work and a release this week. The invitations agent opened its pull request an hour ago, so I'll check its checks and what the task still lists before I answer.",
         },
         { type: "text", text: "Reading the invitations task before I answer." },
         toolPart(
@@ -733,7 +731,24 @@ export function fixtureManagerTranscript(
   return {
     messages,
     cursor: "1:0",
-    word: { status: AGENT_STATUS.COMPLETED, runStartedAt: startedAt, title, caughtUp: true },
+    word: {
+      status: AGENT_STATUS.COMPLETED,
+      runStartedAt: startedAt,
+      title,
+      caughtUp: true,
+      payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+      payerSubscriptionId: MANAGER_PLAN_ID,
+      usage: { inputTokens: 5_310_000, outputTokens: 62_400, costUsd: 12.4 },
+      context: {
+        windowTokens: 200_000,
+        compactionThresholdTokens: 160_000,
+        inputTokens: 84_000,
+        outputTokens: 1_240,
+        cachedInputTokens: 79_500,
+        estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
+        measuredAt: startedAt + 4 * MINUTE,
+      },
+    },
     pages: 1,
   };
 }
@@ -956,7 +971,7 @@ const LONG_ANSWERS = [
   "The monthly statement, the revenue report, and the customer export. All three read `total.ts`, so they move together.",
   "Yes. Totals are computed on read from the stored millicents, so nothing stored changes; only what a report shows does.",
   "A customer may see a total one cent lower where a half cent used to round up. No balance changes, since balances are kept unrounded.",
-  "All 412 ledger tests pass, with six new cases for half-cents at each boundary.",
+  "All 412 ledger tests pass, with six new cases for half-cents at each boundary. Run `pnpm test` for all of them, or `pnpm test --filter ledger -- --reporter verbose` to read each case. The new cases call `roundHalfEvenToCents`, which stands in `packages/ledger/src/rounding/round-half-even.ts`.",
 ] as const;
 
 export function fixtureLongTranscript(

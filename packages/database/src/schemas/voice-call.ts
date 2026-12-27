@@ -17,4 +17,5 @@ export const voiceCallTable = pgTable("voice_call", {
   leaseEpoch: integer("lease_epoch").notNull().default(1),
   leaseUntil: timestamptz("lease_until").notNull(),
   toldSeq: bigint("told_seq", { mode: "number" }),
+  pausedAt: timestamptz("paused_at"),
 });

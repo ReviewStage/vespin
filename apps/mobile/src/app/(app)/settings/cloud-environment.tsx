@@ -3,148 +3,54 @@ import {
   CLOUD_ENVIRONMENT_HEAD,
   CLOUD_SCRIPT_WORDS,
   SANDBOX_SIZE_WORDS,
-  scriptLastRunWords,
-  setByVespinNote,
-  VARIABLE_WORDS,
-  variableAddProblem,
-  variableChanger,
-  variableChangeWord,
-  variableDeleteTitle,
 } from "@repo/features/cloud-environment-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { SANDBOX_SIZE, sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
-import { agoText } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
-import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import { sandboxSizable } from "@repo/features/workspace-sandbox-size-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot, AppWorkspaceVariable } from "@repo/host/app-state";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
-  askForWords,
   BUZZ,
-  ConfirmAsk,
-  GLYPH,
   ListSection,
-  LoadingRow,
   MenuPickRow,
-  NoteRow,
-  ReadFailedSection,
+  PUSH_ROW_GOES,
+  PushRow,
   SCREEN_GROUND,
   Screen,
-  ScriptRow,
   SettingsForm,
   ValueRow,
-  WORDS_KIND,
 } from "@repo/ui-native";
 import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { type ReactNode, useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
 import { useHeld } from "../../../host/use-held.js";
+import { useSandboxSetup } from "../../../sandbox-setup.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite, WRITE_SUBJECT } from "../../../use-write.js";
+import { ReadSection, useVariablesSection } from "../../../variables-section.js";
+import {
+  heldSectionRead,
+  useWorkspaceVariables,
+  useWorkspaceVariableWrites,
+} from "../../../workspace-variables.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
+
+const NO_SCRIPT = "None";
 
 const SIZE_OPTIONS = SANDBOX_VCPU_SIZES.map((vcpus) => ({
   id: String(vcpus),
   label: sandboxSizeWords(vcpus),
 }));
-
-function changerWords(
-  variable: WorkspaceVariable,
-  readerId: string | undefined,
-): string | undefined {
-  const changer = variableChanger(variable);
-
-  if (changer === undefined) return undefined;
-
-  return changer.userId === readerId ? "you" : changer.name;
-}
-
-function variableLine(variable: AppWorkspaceVariable, readerId: string | undefined, now: number) {
-  if (variable.sending === true) return VARIABLE_WORDS.SAVING;
-
-  const said = `${variableChangeWord(variable)} ${agoText(variable.updatedAt, now)}`;
-  const who = changerWords(variable, readerId);
-
-  return who === undefined ? said : `${said} ${VARIABLE_WORDS.BY} ${who}`;
-}
-
-function scriptLine(
-  saved: {
-    readonly updatedAt: number;
-    readonly lastRun?: WorkspaceSandboxSetupAnswer["setups"][number]["lastRun"];
-  },
-  now: number,
-): string | undefined {
-  const run = saved.lastRun;
-
-  return run === undefined
-    ? undefined
-    : scriptLastRunWords(run, saved.updatedAt, agoText(run.ranAt, now));
-}
-
-interface SectionRead<Answer> {
-  readonly data: Answer | undefined;
-  readonly failed: boolean;
-  readonly retry: () => void;
-}
-
-function heldSectionRead<Answer>(read: HeldRead<Answer>, retry: () => void): SectionRead<Answer> {
-  return { data: heldValue(read), failed: read.standing === HELD_STANDING.NEVER_FAILED, retry };
-}
-
-function heldVariablesRead(
-  read: SectionRead<readonly AppWorkspaceVariable[]>,
-): SectionRead<{ readonly variables: readonly AppWorkspaceVariable[] }> {
-  return { ...read, data: read.data === undefined ? undefined : { variables: read.data } };
-}
-
-function ReadSection<Answer>({
-  title,
-  footer,
-  read,
-  reading,
-  failed,
-  add,
-  rows,
-}: {
-  readonly title: string;
-  readonly footer: (answer: Answer) => string | undefined;
-  readonly read: SectionRead<Answer>;
-  readonly reading: string;
-  readonly failed: string;
-  readonly add?: Parameters<typeof ListSection>[0]["add"];
-  readonly rows: (answer: Answer) => ReactNode;
-}) {
-  if (read.failed) {
-    return <ReadFailedSection title={title} words={failed} onRetry={read.retry} />;
-  }
-
-  if (read.data === undefined) {
-    return (
-      <ListSection title={title}>
-        <LoadingRow words={reading} />
-      </ListSection>
-    );
-  }
-
-  return (
-    <ListSection title={title} footer={footer(read.data)} add={add}>
-      {rows(read.data)}
-    </ListSection>
-  );
-}
 
 export default function CloudEnvironmentScreen() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
@@ -168,20 +74,11 @@ function CloudEnvironmentPage({
   const write = useWrite();
   const workspaceId = workspace.id;
   const manages = managesWorkspace(workspace);
-  const now = Date.now();
   const [asked, setAsked] = useState<SandboxVcpus | undefined>(undefined);
-  const [deleting, setDeleting] = useState<WorkspaceVariable | undefined>(undefined);
-  const [addRefusal, setAddRefusal] = useState<string | undefined>(undefined);
   const router = useRouter();
 
   useLiveFollow(workspaceId, (id) =>
     acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW]({ workspaceId: id }),
-  );
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW]({ workspaceId: id }),
-  );
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.WORKSPACE_ENVIRONMENT_FOLLOW]({ workspaceId: id }),
   );
 
   const heldSize = useHeld(
@@ -191,19 +88,8 @@ function CloudEnvironmentPage({
     ),
   );
 
-  const heldSetup = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_SANDBOX_SETUP][workspaceId],
-      [workspaceId],
-    ),
-  );
-
-  const heldVariables = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_ENVIRONMENT][workspaceId],
-      [workspaceId],
-    ),
-  );
+  const environment = useWorkspaceVariables(workspaceId);
+  const { remove } = useWorkspaceVariableWrites(workspaceId);
 
   const retried = (retry: Promise<void>) =>
     void retry.catch((cause: unknown) =>
@@ -214,18 +100,13 @@ function CloudEnvironmentPage({
     retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY]({ workspaceId })),
   );
 
-  const environment: SectionRead<{ readonly variables: readonly AppWorkspaceVariable[] }> =
-    heldVariablesRead(
-      heldSectionRead(heldVariables, () =>
-        retried(acts[ACT_KIND.WORKSPACE_ENVIRONMENT_RETRY]({ workspaceId })),
-      ),
-    );
+  const setup = useSandboxSetup(workspaceId);
 
-  const adds = manages && heldVariables.standing === HELD_STANDING.LIVE;
-
-  const setup = heldSectionRead(heldSetup, () =>
-    retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_RETRY]({ workspaceId })),
-  );
+  const openScript = (repository?: string) =>
+    router.push({
+      pathname: SETTINGS_ROUTE.SCRIPT,
+      params: repository === undefined ? {} : { repository },
+    });
 
   const chooseSize = (id: string) => {
     const vcpus = sandboxVcpusOf(id);
@@ -239,40 +120,28 @@ function CloudEnvironmentPage({
     }).then(() => setAsked(undefined));
   };
 
-  const addVariable = (saved: readonly WorkspaceVariable[]) =>
-    askForWords({
-      title: VARIABLE_WORDS.ADD,
-      kind: WORDS_KIND.NAME,
-      acts: [
-        {
-          label: VARIABLE_WORDS.NEXT,
-          onWords: (name) => {
-            const problem = variableAddProblem(name, saved);
-            setAddRefusal(problem);
-
-            if (problem !== undefined) return;
-            router.push({ pathname: SETTINGS_ROUTE.VARIABLE_VALUE, params: { workspaceId, name } });
-          },
-        },
-      ],
-    });
-
-  const deleteVariable = (name: string) =>
-    void write(() => acts[ACT_KIND.WORKSPACE_ENVIRONMENT_DELETE]({ workspaceId, name }), {
-      retry: true,
-      went: BUZZ.SUCCESS,
-    });
-
-  const saved = environment.data?.variables;
+  const variables = useVariablesSection({
+    read: environment.read,
+    readerId: accountId,
+    adds: manages && environment.live,
+    manages,
+    onOpen: (name) =>
+      router.push({
+        pathname: SETTINGS_ROUTE.VARIABLE,
+        params: { workspace: workspaceId, ...(name !== undefined && { name }) },
+      }),
+    onDelete: remove,
+  });
 
   const shownSize =
     asked ?? (size.data === undefined ? undefined : sandboxVcpusOf(String(size.data.vcpus)));
 
   return (
     <>
+      {variables.search}
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm>
-          {size.data !== undefined && !sandboxSizable(size.data) ? null : (
+        <SettingsForm privateContent>
+          {variables.searching || (size.data !== undefined && !sandboxSizable(size.data)) ? null : (
             <ReadSection
               title={CLOUD_ENVIRONMENT_HEAD.SANDBOX}
               read={size}
@@ -296,99 +165,46 @@ function CloudEnvironmentPage({
               }
             />
           )}
-          <ReadSection
-            title={CLOUD_ENVIRONMENT_HEAD.VARIABLES}
-            read={environment}
-            reading={loadingWords("the variables")}
-            failed={VARIABLE_WORDS.READ_FAILED}
-            footer={({ variables }) => {
-              const lines = [
-                addRefusal,
-                variables.length === 0 ? VARIABLE_WORDS.NONE : undefined,
-              ].filter((words) => words !== undefined);
-
-              return lines.length === 0 ? undefined : lines.join("\n");
-            }}
-            add={
-              adds && saved !== undefined
-                ? {
-                    label: VARIABLE_WORDS.ADD,
-                    acts: [
-                      {
-                        label: VARIABLE_WORDS.ADD,
-                        symbol: GLYPH.ADD,
-                        onPress: () => addVariable(saved),
-                      },
-                    ],
-                  }
-                : undefined
-            }
-            rows={({ variables }) =>
-              variables.map((variable) => (
-                <NoteRow
-                  key={variable.name}
-                  words={variable.name}
-                  detail={setByVespinNote(variable.name)}
-                  line={variableLine(variable, accountId, now)}
-                  remove={
-                    manages
-                      ? { label: VARIABLE_WORDS.DELETE, onPress: () => setDeleting(variable) }
-                      : undefined
-                  }
-                />
-              ))
-            }
-          />
-          <ReadSection
-            title={CLOUD_ENVIRONMENT_HEAD.INSTALL}
-            read={setup}
-            reading={loadingWords("the scripts")}
-            failed={CLOUD_SCRIPT_WORDS.READ_FAILED}
-            footer={({ install }) =>
-              install == null
-                ? `${CLOUD_SCRIPT_WORDS.INSTALL_NONE} ${CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}`
-                : CLOUD_SCRIPT_WORDS.INSTALL_CAPTION
-            }
-            rows={({ install }) =>
-              install == null ? null : (
-                <ScriptRow script={install.script} line={scriptLine(install, now)} />
-              )
-            }
-          />
-          <ReadSection
-            title={CLOUD_ENVIRONMENT_HEAD.SETUP}
-            read={setup}
-            reading={loadingWords("the scripts")}
-            failed={CLOUD_SCRIPT_WORDS.READ_FAILED}
-            footer={({ setups }) =>
-              setups.length === 0 ? CLOUD_SCRIPT_WORDS.SETUP_NONE : undefined
-            }
-            rows={({ setups }) =>
-              setups.map((each) => (
-                <ScriptRow
-                  key={each.repository}
-                  name={each.repository}
-                  script={each.script}
-                  line={scriptLine(each, now)}
-                />
-              ))
-            }
-          />
+          {variables.section}
+          {variables.searching ? null : (
+            <>
+              {setup.data === undefined ? null : (
+                <ListSection footer={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}>
+                  {setup.data.install == null ? (
+                    <ValueRow label={CLOUD_ENVIRONMENT_HEAD.INSTALL} value={NO_SCRIPT} />
+                  ) : (
+                    <PushRow
+                      label={CLOUD_ENVIRONMENT_HEAD.INSTALL}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() => openScript()}
+                    />
+                  )}
+                </ListSection>
+              )}
+              <ReadSection
+                title={CLOUD_ENVIRONMENT_HEAD.SETUP}
+                read={setup}
+                reading={loadingWords("the scripts")}
+                failed={CLOUD_SCRIPT_WORDS.READ_FAILED}
+                footer={({ setups }) =>
+                  setups.length === 0 ? CLOUD_SCRIPT_WORDS.SETUP_NONE : undefined
+                }
+                rows={({ setups }) =>
+                  setups.map((each) => (
+                    <PushRow
+                      key={each.repository}
+                      label={each.repository}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() => openScript(each.repository)}
+                    />
+                  ))
+                }
+              />
+            </>
+          )}
         </SettingsForm>
       </Screen>
-      <ConfirmAsk
-        title={deleting === undefined ? "" : variableDeleteTitle(deleting.name)}
-        act={VARIABLE_WORDS.DELETE}
-        destructive
-        presented={deleting !== undefined}
-        onDismiss={() => setDeleting(undefined)}
-        onAct={() => {
-          if (deleting === undefined) return;
-          const { name } = deleting;
-          setDeleting(undefined);
-          deleteVariable(name);
-        }}
-      />
+      {variables.ask}
     </>
   );
 }

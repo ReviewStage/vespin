@@ -1,11 +1,11 @@
 import { CODE_ROW } from "@repo/features/code-fence";
 import {
+  BlockCardHeader,
   CODE_CARD_TITLE,
   CodeCard,
   CodeCardHeader,
   CodeEditor,
   CodePreview,
-  FileCodeCard,
   SetupChangeCard,
   SetupChangeChip,
   SetupRepositoryChip,
@@ -175,18 +175,19 @@ function CodeCards(): React.JSX.Element {
           copy={copyToClipboard}
         />
       </CatalogSection>
-      <CatalogSection id="code-card-file-open" title="A file's lines, with the file's opening">
-        <FileCodeCard
-          title="packages/ui/src/cut.ts"
-          label="packages/ui/src/cut.ts, Line 3"
-          body="The lines, as the caller draws them."
-          copied="export const cut = 40;"
-          copy={copyToClipboard}
-          onOpen={() => {}}
-        />
-      </CatalogSection>
       <CatalogSection id="code-card-header-picker" title="The header alone, its language a press">
         <PickedLanguage />
+      </CatalogSection>
+      <CatalogSection
+        id="code-card-header-actions"
+        title="The header alone, with the caller's actions"
+      >
+        <BlockCardHeader
+          glyph={<ScrollTextIcon />}
+          title="Draft"
+          titleIs={CODE_CARD_TITLE.WORDS}
+          actions={<TextButton onClick={() => {}}>Copy</TextButton>}
+        />
       </CatalogSection>
       <CatalogSection
         id="setup-change-card"
@@ -195,7 +196,7 @@ function CodeCards(): React.JSX.Element {
         <SetupChangeCard
           glyph={<ScrollTextIcon />}
           title="Setup script"
-          chip={<SetupRepositoryChip repository="acme/relay" pictures={false} />}
+          chip={<SetupRepositoryChip repository="acme/relay" pictures={undefined} />}
           body={<SetupChangeBody>{SHORT}</SetupChangeBody>}
           copied={SHORT}
           onSettings={() => {}}

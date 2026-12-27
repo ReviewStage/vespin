@@ -13,6 +13,7 @@ import {
   FacesAtRest,
   FILL_ELEMENT,
   Fill,
+  KeptShownWithin,
   MailIcon,
   Menu,
   useMenu,
@@ -29,7 +30,6 @@ import {
 } from "../tasks/inbox-feed.js";
 import { InboxFocus } from "../tasks/inbox-focus.js";
 import { InboxMail } from "../tasks/inbox-mail.js";
-import { InboxPriority } from "../tasks/inbox-priority.js";
 import { useLaterOverdue } from "../tasks/later-list.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { InboxReadMarks } from "../tasks/use-inbox-read-marks.js";
@@ -58,7 +58,6 @@ export const INBOX_VIEW_WORDS = {
   LABEL: "Inbox views",
   INBOX: "Inbox",
   [INBOX_HEAD_VIEW.FEED]: "Feed",
-  [INBOX_HEAD_VIEW.PRIORITY]: "Priority",
   [INBOX_HEAD_VIEW.FOCUS]: "Focus",
   [INBOX_HEAD_VIEW.MAIL]: "Mail",
   [INBOX_HEAD_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
@@ -69,7 +68,6 @@ export const INBOX_VIEW_WORDS = {
 
 const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
-  [INBOX_HEAD_VIEW.PRIORITY]: <GLYPH.GOAL />,
   [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
   [INBOX_HEAD_VIEW.MAIL]: <MailIcon />,
 } as const satisfies Record<InboxView, React.ReactNode>;
@@ -188,7 +186,6 @@ function ViewMenu({
         <Menu
           label={INBOX_VIEW_WORDS.LABEL}
           menu={menu.drawn}
-          replayUnmasked
           groups={[
             shown.map((each) => ({
               label: INBOX_VIEW_WORDS[each],
@@ -315,26 +312,18 @@ export function InboxViewPanes({
         aria-label={INBOX_VIEW_WORDS.INBOX}
         hidden={view !== INBOX_HEAD_VIEW.FEED}
       >
-        <InboxFeed
-          {...listing}
-          {...feed}
-          shown={shown}
-          onViewThread={onViewThread}
-          keysAside={keysAside}
-          findable={view === INBOX_HEAD_VIEW.FEED}
-          pagesOlder={view === INBOX_HEAD_VIEW.FEED && feed.pagesOlder === true}
-        />
-      </Fill>
-      {view === INBOX_HEAD_VIEW.PRIORITY ? (
-        <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.PRIORITY]}>
-          <InboxPriority
+        <KeptShownWithin shown={view === INBOX_HEAD_VIEW.FEED}>
+          <InboxFeed
             {...listing}
-            managerId={managerId}
-            shown={tasks.shown}
+            {...feed}
+            shown={shown}
             onViewThread={onViewThread}
+            keysAside={keysAside}
+            findable={view === INBOX_HEAD_VIEW.FEED}
+            pagesOlder={view === INBOX_HEAD_VIEW.FEED && feed.pagesOlder === true}
           />
-        </Fill>
-      ) : null}
+        </KeptShownWithin>
+      </Fill>
       {view === INBOX_HEAD_VIEW.FOCUS ? (
         <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.FOCUS]}>
           <InboxFocus

@@ -1,5 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  CLAUDE_LOGIN_WORDS,
   CREDENTIAL_WORDS,
   type CredentialProvider,
   HARNESS_INFO,
@@ -16,7 +17,6 @@ import {
 } from "@repo/features/agent-credentials-model";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import {
   apiKeyName,
   type PROVIDER_KEY_KIND,
@@ -25,8 +25,8 @@ import {
   planNamesOf,
 } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppProviderKeyList, AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount } from "@repo/host/app-state-reads";
+import type { AppProviderKeyList } from "@repo/host/app-state";
+import { selectAccount, selectProviderKeys } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   ConfirmAsk,
@@ -35,18 +35,20 @@ import {
   ListSection,
   LoadingRow,
   NoteRow,
+  useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { type ReactElement, useCallback, useState } from "react";
+import { type ReactElement, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWrite } from "../use-write.js";
 
 const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
-  ADD_CLAUDE_PLAN: "Paste a Claude token",
+  ADD_CLAUDE_PLAN: CLAUDE_LOGIN_WORDS.SIGN_IN,
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
   ADD_KEY: (provider: CredentialProvider) => `Add an ${HARNESS_INFO[provider].keyName} API key`,
   READING: "Loading your keys",
@@ -55,6 +57,7 @@ const WORDS = {
 const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
+  CLAUDE: "/claude-sign-in",
 } as const;
 
 export const PASTE_KIND = {
@@ -91,16 +94,17 @@ interface AgentKeyRemoval {
   readonly remove: (removal: Removal) => void;
 }
 
-function heldKeys(accountId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.PROVIDER_KEYS][accountId];
-}
-
-export function useAgentKeys(followed = true): AgentKeysRead {
+export function useAgentKeys(followed = true, workspace?: string | undefined): AgentKeysRead {
   const acts = useHostActs();
   const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
-  const key = accountId ?? "";
+  const chosen = useTasksWorkspace()?.id;
+  const workspaceId = workspace ?? chosen;
   useLiveFollow(followed ? accountId : undefined, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
-  const held = useQuery({ ...appStateQuery, select: useCallback(heldKeys(key), [key]) }).data;
+
+  const held = useQuery({
+    ...appStateQuery,
+    select: useMemo(() => selectProviderKeys(workspaceId), [workspaceId]),
+  }).data;
 
   return {
     answer: held?.rows,
@@ -128,11 +132,9 @@ function HarnessSection({
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
-  const now = Date.now();
+  const now = useMinute();
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
-
-  const paste = (kind: PasteKind) => router.push(agentKeyPasteRoute(provider, kind));
 
   const planRows = keepsPlan(provider)
     ? plans.map((plan) => (
@@ -189,7 +191,7 @@ function HarnessSection({
         <ActionRow
           label={WORDS.ADD_CLAUDE_PLAN}
           symbol={GLYPH.ADD}
-          onPress={() => paste(PASTE_KIND.TOKEN)}
+          onPress={() => router.push(AGENT_KEY_ROUTE.CLAUDE)}
         />
       ) : null}
       {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
@@ -202,7 +204,7 @@ function HarnessSection({
       <ActionRow
         label={WORDS.ADD_KEY(provider)}
         symbol={GLYPH.ADD}
-        onPress={() => paste(PASTE_KIND.KEY)}
+        onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
       />
     </ListSection>
   );
@@ -211,6 +213,7 @@ function HarnessSection({
 export function useAgentKeyRemoval(): AgentKeyRemoval {
   const acts = useHostActs();
   const write = useWrite();
+  const workspaceId = useTasksWorkspace()?.id;
   const [asked, setAsked] = useState<Removal | undefined>(undefined);
 
   const ask = (
@@ -222,13 +225,14 @@ export function useAgentKeyRemoval(): AgentKeyRemoval {
       presented={asked !== undefined}
       onDismiss={() => setAsked(undefined)}
       onAct={() => {
-        if (asked === undefined) return;
+        if (asked === undefined || workspaceId === undefined) return;
         const { provider, kind, subscriptionId } = asked;
         setAsked(undefined);
         void write(
           () =>
             acts[ACT_KIND.PROVIDER_KEYS_REMOVE]({
               provider,
+              workspaceId,
               ...(kind === undefined ? undefined : { kind }),
               ...(subscriptionId === undefined ? undefined : { subscriptionId }),
             }),

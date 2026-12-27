@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [agents]
 ---
 - launchApp:
     clearState: true
@@ -12,7 +13,7 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - scrollUntilVisible:
     element: "New agent"
     direction: DOWN
@@ -20,7 +21,7 @@ appId: dev.vespin.ios
 - assertVisible: "Teammate invitations › New agent"
 - assertNotVisible: "Start"
 - assertVisible: "Ask to make changes"
-- assertVisible: "Opus 5.5.*"
+- assertVisible: "Opus 5\\.6.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-sheet
 - inputText: "Add a Resend button beside each pending invite."
@@ -31,7 +32,7 @@ appId: dev.vespin.ios
     end: "50%, 15%"
     duration: 400
 - waitForAnimationToEnd
-- tapOn: "Opus 5.5.*"
+- tapOn: "Opus 5\\.6.*"
 - assertVisible: "Effort"
 - assertVisible: ".*Sonnet 5.5"
 - waitForAnimationToEnd
@@ -59,7 +60,8 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-speed
 - tapOn: ".*Sonnet 5.5"
-- assertVisible: "No fast version of Sonnet 5.5"
+- assertNotVisible: "Speed"
+- assertNotVisible: "Fast"
 - waitForAnimationToEnd
 - runFlow:
     when:
@@ -76,17 +78,6 @@ appId: dev.vespin.ios
 - assertVisible: "Sonnet 5.5.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-picked
-- tapOn:
-    id: "new-agent-attach"
-- assertVisible: "Photos"
-- assertVisible: "Machine"
-- waitForAnimationToEnd
-- takeScreenshot: new-agent-add
-- runFlow:
-    file: subflows/dismiss.yaml
-    env:
-      POINT: "50%, 40%"
-- assertNotVisible: "Photos"
 - tapOn: "Send"
 - extendedWaitUntil:
     notVisible: "Ask to make changes"

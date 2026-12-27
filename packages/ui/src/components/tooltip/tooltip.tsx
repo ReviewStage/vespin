@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { ReplayWords } from "../../session-replay-marks.js";
 import { HoverCard, HoverCardContent } from "../../shadcn/hover-card.js";
 import { Tooltip, TooltipContent } from "../../shadcn/tooltip.js";
 import { INLINE_REF_FIT, InlineRefFitScope } from "../inline-ref/inline-ref-fit.js";
@@ -23,7 +24,8 @@ const HINT_COLLISION = { side: "flip", align: "shift", fallbackAxisSide: "none" 
 
 const BESIDE_COLLISION = { ...HINT_COLLISION, fallbackAxisSide: "end" } as const;
 
-export const TOOLTIP_CHORD = "ui-tooltip-chord [--ui-shortcut-ink:var(--ui-color-tooltip-chord)]";
+export const TOOLTIP_CHORD =
+  "ui-tooltip-chord -my-1 -me-1 h-4 min-w-4 rounded-(--ui-space-4) bg-tooltip-edge shadow-none [--ui-kbd-ink:var(--ui-color-tooltip-chord)]";
 
 interface TooltipBase {
   id: string;
@@ -44,20 +46,39 @@ function hintMarks(base: TooltipBase) {
 export function TooltipPill({
   label,
   shortcut,
+  fixedCopy = false,
+  instant = false,
+  onHover,
   ...base
 }: TooltipBase & {
   label: string;
   shortcut?: ReactNode;
+  fixedCopy?: boolean | undefined;
+  instant?: boolean | undefined;
+  onHover?: ((over: boolean) => void) | undefined;
 }): React.JSX.Element {
+  const told = useRef<Event | undefined>(undefined);
+
+  const hover = (over: boolean, event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType === "touch" || event.nativeEvent === told.current) return;
+    told.current = event.nativeEvent;
+    onHover?.(over);
+  };
+
   return (
     <Tooltip open>
       <TooltipContent
         anchor={base.anchor}
         collisionAvoidance={HINT_COLLISION}
         role="tooltip"
+        data-instant={instant ? "" : undefined}
         {...hintMarks(base)}
+        onPointerEnter={(event) => hover(true, event)}
+        onPointerLeave={(event) => hover(false, event)}
       >
-        {label}
+        <span className="[text-box:trim-both_cap_alphabetic]" dir="auto">
+          <ReplayWords masked={!fixedCopy}>{label}</ReplayWords>
+        </span>
         {shortcut}
       </TooltipContent>
     </Tooltip>

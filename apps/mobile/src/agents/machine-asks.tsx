@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
-import { useMenuPictureFiles } from "../menu-photos.js";
+import { useMenuPictures } from "../menu-photos.js";
 import { useWrite } from "../use-write.js";
 
 const MACHINE_ASK_WORDS = {
@@ -34,7 +34,13 @@ function heldMachineNames(accountId: string) {
     );
 }
 
-export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
+export function MachineAsks({
+  signedIn,
+  onShown,
+}: {
+  readonly signedIn: boolean;
+  readonly onShown: (shown: boolean) => void;
+}) {
   const acts = useHostActs();
   const write = useWrite();
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
@@ -60,12 +66,16 @@ export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
 
   useEffect(() => setOpened(shown?.id), [shown?.id]);
 
+  const asking = shown !== undefined;
+
+  useEffect(() => onShown(asking), [asking, onShown]);
+
   const app = shown !== undefined && "app" in shown.subject ? shown.subject.app : undefined;
 
   const iconAddress =
     app?.iconPng === undefined ? undefined : `data:image/png;base64,${app.iconPng}`;
 
-  const iconFileOf = useMenuPictureFiles(
+  const { fileOf: iconFileOf } = useMenuPictures(
     useMemo(() => (iconAddress === undefined ? NO_ADDRESSES : [iconAddress]), [iconAddress]),
   );
 

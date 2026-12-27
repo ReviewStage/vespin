@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { RUNNER_TOKEN_QUERY } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
-import { user } from "@repo/database/schemas/auth";
+import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, openAccount, startTask } from "@repo/database/testing";
 import {
   AGENT_MACHINE,
   AGENT_PAYER,
@@ -19,6 +20,7 @@ import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { Clock, DateTime, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -29,6 +31,7 @@ import {
 } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../../http/http.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { RUNNER_TOKEN_PATH, runnerTokenApp } from "./runner-token-app.js";
 
@@ -46,18 +49,8 @@ function ring(): KeyRing {
 }
 
 const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(KEK),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 function openAi() {
@@ -102,18 +95,16 @@ const standing = Effect.gen(function* () {
 
   yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
 
-  const ask = (bearer: string | undefined, method = "POST") =>
+  const ask = (bearer: string | undefined, method = "POST", renew = false) =>
     Effect.promise(async () => {
       const headers = new Headers();
 
       if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
+      const url = new URL(launchUrl(`${ORIGIN}${RUNNER_TOKEN_PATH}`, RECORDED_LAUNCH));
 
-      const response = await web.handler(
-        new Request(launchUrl(`${ORIGIN}${RUNNER_TOKEN_PATH}`, RECORDED_LAUNCH), {
-          method,
-          headers,
-        }),
-      );
+      if (renew) url.searchParams.set(RUNNER_TOKEN_QUERY.RENEW, "");
+
+      const response = await web.handler(new Request(url, { method, headers }));
 
       return {
         status: response.status,
@@ -133,9 +124,7 @@ const agentOn = (
   sandboxProvider?: SandboxProviderKey,
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    const userId = `user-${randomUUID()}`;
-    yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+    const userId = yield* openAccount;
     const task = yield* startTask(userId, { name: "Teammate invitations" });
     const deviceId = randomUUID();
 
@@ -168,14 +157,14 @@ const agentOn = (
     const bearer = randomBytes(32).toString("base64url");
     yield* recordAgentRunnerToken(userId, agent.id, runnerTokenDigest(bearer));
 
-    return { userId, agentId: agent.id, bearer };
+    return { userId, workspaceId: task.workspaceId, agentId: agent.id, bearer };
   });
 
 const codexOnPlan = agentOn(CONVERSATION_RUNTIME.CODEX, AGENT_PAYER.CHATGPT_SUBSCRIPTION);
 
 const WORKSPACE = "chatgpt-workspace-fixture";
 
-const signIn = (userId: string, minutesLeft: number) =>
+const signIn = (userId: string, workspaceId: string, minutesLeft: number) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const accessExpiresAt = new Date(now.getTime() + minutesLeft * 60_000);
@@ -189,16 +178,17 @@ const signIn = (userId: string, minutesLeft: number) =>
       accessExpiresAt,
     });
 
-    yield* saveProviderKey(
+    yield* saveProviderKey({
       userId,
-      PROVIDER_KEY_PROVIDER.OPENAI,
-      PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      workspaceId,
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
       sealed,
       hint,
-      null,
+      fastAccess: null,
       now,
       accessExpiresAt,
-    );
+    });
   });
 
 it.layer(getTestDB())("the runner's token route", (it) => {
@@ -208,7 +198,7 @@ it.layer(getTestDB())("the runner's token route", (it) => {
       Effect.gen(function* () {
         const { ask, openai, logged } = yield* standing;
         const agent = yield* codexOnPlan;
-        yield* signIn(agent.userId, 60);
+        yield* signIn(agent.userId, agent.workspaceId, 60);
 
         const fresh = yield* ask(agent.bearer);
         assert.deepEqual(fresh, {
@@ -222,7 +212,13 @@ it.layer(getTestDB())("the runner's token route", (it) => {
         const renewed = yield* ask(agent.bearer);
         assert.deepEqual(renewed.body, { accessToken: "access-1", chatgptAccountId: WORKSPACE });
         assert.equal(openai.state.renewals, 1);
-        const [row] = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+
+        const [row] = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        );
+
         const now = (yield* DateTime.nowAsDate).getTime();
         assert.equal(row?.accessExpiresAt?.getTime(), now + 60 * MINUTE);
 
@@ -241,7 +237,7 @@ it.layer(getTestDB())("the runner's token route", (it) => {
           SANDBOX_PROVIDER.HOST,
         );
 
-        yield* signIn(inHostVm.userId, 60);
+        yield* signIn(inHostVm.userId, inHostVm.workspaceId, 60);
         assert.equal((yield* ask(inHostVm.bearer)).status, HOSTED_HTTP_STATUS.OK);
 
         const log = logged.join("\n");
@@ -252,13 +248,47 @@ it.layer(getTestDB())("the runner's token route", (it) => {
       }),
   );
 
+  it.effect("renews a token Codex was refused, though it had most of its hour left", () =>
+    Effect.gen(function* () {
+      const { ask, openai } = yield* standing;
+      const agent = yield* codexOnPlan;
+      yield* signIn(agent.userId, agent.workspaceId, 60);
+
+      const renewed = yield* ask(agent.bearer, "POST", true);
+      assert.deepEqual(renewed.body, { accessToken: "access-1", chatgptAccountId: WORKSPACE });
+      assert.equal(openai.state.renewals, 1);
+    }),
+  );
+
+  it.effect("advances the agent's runnerLaunchedAt when handing a token to a warm runner", () =>
+    Effect.gen(function* () {
+      const { ask } = yield* standing;
+      yield* TestClock.setTime(1_000);
+      const agent = yield* codexOnPlan;
+      yield* signIn(agent.userId, agent.workspaceId, 60);
+
+      yield* TestClock.setTime(5_000);
+      const answer = yield* ask(agent.bearer);
+      assert.equal(answer.status, HOSTED_HTTP_STATUS.OK);
+
+      const db = yield* Database;
+
+      const [row] = yield* db
+        .select({ runnerLaunchedAt: agentTable.runnerLaunchedAt })
+        .from(agentTable)
+        .where(eq(agentTable.id, agent.agentId));
+
+      assert.equal(row?.runnerLaunchedAt?.getTime(), 5_000);
+    }),
+  );
+
   it.effect(
     "hands nothing to a missing, unknown or retired bearer, nor to an agent not on Codex on the plan in the cloud",
     () =>
       Effect.gen(function* () {
         const { ask, openai } = yield* standing;
         const agent = yield* codexOnPlan;
-        yield* signIn(agent.userId, 60);
+        yield* signIn(agent.userId, agent.workspaceId, 60);
         const invalid = { error: HOSTED_API_ERROR.INVALID_TOKEN };
 
         assert.deepEqual((yield* ask(undefined)).body, invalid);
@@ -286,8 +316,8 @@ it.layer(getTestDB())("the runner's token route", (it) => {
         ];
 
         for (const other of others) {
-          const { userId, bearer } = yield* other;
-          yield* signIn(userId, 60);
+          const { userId, workspaceId, bearer } = yield* other;
+          yield* signIn(userId, workspaceId, 60);
           const refused = yield* ask(bearer);
           assert.equal(refused.status, HOSTED_HTTP_STATUS.FORBIDDEN);
           assert.deepEqual(refused.body, { error: HOSTED_API_ERROR.NOT_PERMITTED });

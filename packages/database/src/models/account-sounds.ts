@@ -8,8 +8,15 @@ import {
 import { sha256Hex } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
+import { findRow, findRowOption } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 
@@ -35,15 +42,9 @@ function owned({ userId, id }: typeof SoundKeySchema.Type) {
   return and(eq(accountSound.userId, userId), eq(accountSound.id, id));
 }
 
-const SoundRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  sha256: Schema.String,
-});
-
 const SOUND_COLUMNS = { id: accountSound.id, name: accountSound.name, sha256: accountSound.sha256 };
 
-const insertSound = SqlSchema.findOne({
+const insertSound = findRow({
   Request: Schema.Struct({
     userId: Schema.String,
     name: Schema.String,
@@ -52,7 +53,6 @@ const insertSound = SqlSchema.findOne({
     bytes: Schema.Uint8Array,
     now: Schema.Date,
   }),
-  Result: SoundRowSchema,
   execute: ({ userId, name, contentType, sha256, bytes, now }) =>
     Database.use((db) =>
       db
@@ -114,9 +114,8 @@ const findChoice = SqlSchema.findOneOption({
     ),
 });
 
-const renameRow = SqlSchema.findOneOption({
+const renameRow = findRowOption({
   Request: Schema.Struct({ ...SoundKeySchema.fields, name: Schema.String }),
-  Result: Schema.Struct({ ...SoundRowSchema.fields, txid: Schema.String }),
   execute: ({ name, ...key }) =>
     Database.use((db) =>
       db
@@ -132,9 +131,8 @@ const deleteSound = SqlSchema.void({
   execute: (key) => Database.use((db) => db.delete(accountSound).where(owned(key))),
 });
 
-const findSound = SqlSchema.findOneOption({
+const findSound = findRowOption({
   Request: SoundKeySchema,
-  Result: SoundRowSchema,
   execute: (key) =>
     Database.use((db) => db.select(SOUND_COLUMNS).from(accountSound).where(owned(key))),
 });
@@ -160,93 +158,93 @@ const findClip = SqlSchema.findOneOption({
 });
 
 export function addSound(
-  userId: string,
+  db: MemberDatabase,
   name: string,
   clip: SoundClip,
   slot?: SoundClipSlot,
 ): SoundEffect<Sound> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* DateTime.nowAsDate;
-        const sha256 = sha256Hex(clip.bytes);
+  const { userId } = db;
 
-        const sound = yield* insertSound({
-          userId,
-          name,
-          contentType: clip.contentType,
-          sha256,
-          bytes: clip.bytes,
-          now,
-        }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
+  return inTransaction(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      const sha256 = sha256Hex(clip.bytes);
 
-        if (slot !== undefined) {
-          yield* upsertChoice({ userId, slot, soundId: sound.id }).pipe(
-            Effect.catchTag("NoSuchElementError", Effect.die),
-          );
-        }
+      const sound = yield* insertSound({
+        userId,
+        name,
+        contentType: clip.contentType,
+        sha256,
+        bytes: clip.bytes,
+        now,
+      }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 
-        return sound;
-      }),
-    ),
+      if (slot !== undefined) {
+        yield* upsertChoice({ userId, slot, soundId: sound.id }).pipe(
+          Effect.catchTag("NoSuchElementError", Effect.die),
+        );
+      }
+
+      return sound;
+    }),
   );
 }
 
 export function renameSound(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   name: string,
 ): SoundEffect<Option.Option<RenamedSound>> {
   return Effect.map(
-    renameRow({ userId, id, name }),
+    renameRow({ userId: db.userId, id, name }),
     Option.map(({ txid, ...sound }) => ({ sound, txid })),
   );
 }
 
-export function removeSound(userId: string, id: string): SoundEffect<void> {
-  return deleteSound({ userId, id });
+export function removeSound(db: MemberDatabase, id: string): SoundEffect<void> {
+  return deleteSound({ userId: db.userId, id });
 }
 
 export function readSoundClip(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): SoundEffect<Option.Option<KeptSoundClip>> {
-  return findClip({ userId, id });
+  return findClip({ userId: db.userId, id });
 }
 
 export function chooseSound(
-  userId: string,
+  db: MemberDatabase,
   slot: SoundClipSlot,
   id: string | null,
 ): SoundEffect<ChosenSound> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        if (id === null) {
-          const deleted = yield* deleteChoice({ userId, slot });
+  const { userId } = db;
 
-          return Option.match(deleted, {
-            onNone: () => ({ id: null }),
-            onSome: ({ txid }) => ({ id: null, txid }),
-          });
-        }
+  return inTransaction(
+    Effect.gen(function* () {
+      if (id === null) {
+        const deleted = yield* deleteChoice({ userId, slot });
 
-        const sound = yield* findSound({ userId, id });
+        return Option.match(deleted, {
+          onNone: () => ({ id: null }),
+          onSome: ({ txid }) => ({ id: null, txid }),
+        });
+      }
 
-        if (Option.isNone(sound)) {
-          const standing = yield* findChoice({ userId, slot });
+      const sound = yield* findSound({ userId, id });
 
-          return {
-            id: Option.match(standing, { onNone: () => null, onSome: (choice) => choice.soundId }),
-          };
-        }
+      if (Option.isNone(sound)) {
+        const standing = yield* findChoice({ userId, slot });
 
-        const { txid } = yield* upsertChoice({ userId, slot, soundId: id }).pipe(
-          Effect.catchTag("NoSuchElementError", Effect.die),
-        );
+        return {
+          id: Option.match(standing, { onNone: () => null, onSome: (choice) => choice.soundId }),
+        };
+      }
 
-        return { id, txid };
-      }),
-    ),
+      const { txid } = yield* upsertChoice({ userId, slot, soundId: id }).pipe(
+        Effect.catchTag("NoSuchElementError", Effect.die),
+      );
+
+      return { id, txid };
+    }),
   );
 }

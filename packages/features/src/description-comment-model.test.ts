@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { threadLookSends, threadUnread, unreadOpenThreads } from "./description-comment-model.js";
+import {
+  commentRecipients,
+  commentThreadPlace,
+  threadLookSends,
+  threadUnread,
+  unreadOpenThreads,
+} from "./description-comment-model.js";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -152,5 +158,72 @@ describe("threadLookSends", () => {
     const { readThrough: _readThrough, markedUnread: _markedUnread, ...older } = threadWith(reply);
 
     expect(threadLookSends(older, READER, READ_MARK.SEEN)).toBe(false);
+  });
+});
+
+describe("commentRecipients", () => {
+  it("names the shower first, then agents in the thread, then agents mentioned, each once", () => {
+    const [shower, asked, mentioned] = [
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222",
+      "33333333-3333-4333-8333-333333333333",
+    ] as const;
+
+    const thread = {
+      entries: [
+        entry(DESCRIPTION_COMMENT_ENTRY.COMMENT, BY_READER, 1),
+        {
+          ...entry(DESCRIPTION_COMMENT_ENTRY.ASKED, BY_READER, 2),
+          asked: { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: asked },
+        },
+        entry(
+          DESCRIPTION_COMMENT_ENTRY.COMMENT,
+          { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: shower },
+          3,
+        ),
+      ],
+    };
+
+    const words = [mentioned, asked]
+      .map((id) => `[@Agent](https://vespin.dev/acme/agent/${id})`)
+      .join(" ");
+
+    expect(commentRecipients(shower, [{ thread, words }])).toEqual([shower, asked, mentioned]);
+    expect(commentRecipients(undefined, [{ words: "No one in particular." }])).toEqual([]);
+  });
+});
+
+describe("commentThreadPlace", () => {
+  const nowhere = {
+    anchorFrom: null,
+    anchorTo: null,
+    pageId: null,
+    pageVersion: null,
+    pageElement: null,
+  };
+
+  it("places a thread on nothing when every place column is empty", () => {
+    expect(commentThreadPlace({ ...nowhere, mediaId: null })).toEqual({});
+  });
+
+  it("places a thread on its span, its page's element, and its media's region and time", () => {
+    const region = { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+
+    expect(
+      commentThreadPlace({
+        anchorFrom: 3,
+        anchorTo: 9,
+        pageId: "page",
+        pageVersion: 2,
+        pageElement: "h1",
+        mediaId: "shot",
+        mediaRegion: region,
+        mediaTimestampMs: 1_500,
+      }),
+    ).toEqual({
+      anchor: { from: 3, to: 9 },
+      page: { id: "page", version: 2, element: "h1" },
+      media: { id: "shot", region, timestampMs: 1_500 },
+    });
   });
 });

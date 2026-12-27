@@ -205,6 +205,21 @@ private func symbolsLine(_ words: [Substring]) -> [String: Any] {
     return ["kind": "symbols", "symbols": symbols]
 }
 
+private func ownersLine(_ words: [Substring]) -> [String: Any] {
+    let asked = Set(words.compactMap { Int($0) })
+    var owners: [String: String] = [:]
+    for window in onScreenWindows() {
+        guard
+            let number = window[kCGWindowNumber as String] as? Int, asked.contains(number),
+            let pid = window[kCGWindowOwnerPID as String] as? pid_t
+        else { continue }
+        let owner = NSRunningApplication(processIdentifier: pid)?.localizedName
+            ?? window[kCGWindowOwnerName as String] as? String
+        if let owner, !owner.isEmpty { owners[String(number)] = owner }
+    }
+    return ["kind": "owners", "owners": owners]
+}
+
 @MainActor
 private final class Watch {
     private var timer: Timer?
@@ -371,6 +386,7 @@ private func answer(_ line: String, watch: Watch, ghost: Ghost) {
     case "watch": watch.start()
     case "unwatch": watch.stop()
     case "symbols": write(symbolsLine(Array(words.dropFirst())))
+    case "owners": write(ownersLine(Array(words.dropFirst())))
     case "hint": hinted(line, ghost: ghost)
     case "unhint": ghost.hide()
     default: break

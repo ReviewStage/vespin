@@ -1,8 +1,14 @@
 import {
+  APP_COMMAND,
+  commandKeys,
+  linkChoice,
+  markChoices,
+  turnIntoChoices,
   WRITING_BLOCK,
   WRITING_MARK,
   type WritingBlock,
   type WritingMark,
+  writingChoice,
 } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
@@ -29,37 +35,64 @@ function useMarks(initial: readonly WritingMark[]) {
   return [marks, toggle] as const;
 }
 
+function useQuote() {
+  const [pressed, setPressed] = useState(false);
+
+  return {
+    choice: writingChoice(WRITING_BLOCK.QUOTE),
+    pressed,
+    onToggle: () => setPressed((was) => !was),
+  };
+}
+
 function DescriptionToolbar(): React.JSX.Element {
   const [marks, toggle] = useMarks([WRITING_MARK.BOLD, WRITING_MARK.LINK]);
   const [block, setBlock] = useState<WritingBlock>(WRITING_BLOCK.HEADING_2);
+  const quote = useQuote();
 
   return (
     <FormatToolbar
+      choices={markChoices()}
+      link={linkChoice()}
       marks={marks}
       onMark={toggle}
-      turnInto={{ current: block, onTurn: setBlock }}
-      onComment={ignore}
+      quote={quote}
+      turnInto={{ groups: turnIntoChoices(), current: block, onTurn: setBlock }}
+      comment={{ keys: commandKeys(APP_COMMAND.COMMENT_ON_SELECTION), onComment: ignore }}
     />
   );
 }
 
 function SpanningToolbar(): React.JSX.Element {
   const [marks, toggle] = useMarks([WRITING_MARK.ITALIC]);
+  const quote = useQuote();
 
   return (
     <FormatToolbar
+      choices={markChoices()}
+      link={linkChoice()}
       marks={marks}
       onMark={toggle}
-      turnInto={{ current: undefined, onTurn: ignore }}
-      onComment={ignore}
+      quote={quote}
+      turnInto={{ groups: turnIntoChoices(), current: undefined, onTurn: ignore }}
+      comment={{ keys: commandKeys(APP_COMMAND.COMMENT_ON_SELECTION), onComment: ignore }}
     />
   );
 }
 
 function ComposerToolbar(): React.JSX.Element {
   const [marks, toggle] = useMarks([WRITING_MARK.CODE]);
+  const quote = useQuote();
 
-  return <FormatToolbar marks={marks} onMark={toggle} />;
+  return (
+    <FormatToolbar
+      choices={markChoices()}
+      link={linkChoice()}
+      marks={marks}
+      onMark={toggle}
+      quote={quote}
+    />
+  );
 }
 
 function TurnInto(): React.JSX.Element {
@@ -72,7 +105,13 @@ function TurnInto(): React.JSX.Element {
         Turn into
       </Button>
       {menu.drawn === undefined ? null : (
-        <TurnIntoMenu menu={menu.drawn} current={block} onTurn={setBlock} onClose={menu.close} />
+        <TurnIntoMenu
+          menu={menu.drawn}
+          groups={turnIntoChoices()}
+          current={block}
+          onTurn={setBlock}
+          onClose={menu.close}
+        />
       )}
     </>
   );

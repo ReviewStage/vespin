@@ -6,16 +6,18 @@ import {
   ChipNamesProvider,
   KeepingProvider,
   KeyHeardContext,
+  LinkStandingsProvider,
   RowPickContext,
   useColors,
 } from "@repo/ui-native";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
-import { useColorScheme } from "react-native";
-import { FaceAsking } from "../agents/face-ask.js";
+import { StyleSheet, useColorScheme, View } from "react-native";
+import { AppTheme } from "../app-theme.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
+import { FocusRemoval } from "../focus-removal.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { InboxFeedProvider } from "../inbox/use-inbox-feed.js";
@@ -28,9 +30,10 @@ import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
 import { AgentListProvider } from "../screens/dms-screens.js";
-import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
+import { PlaceListColumn } from "../screens/place-columns.js";
+import { SearchWordsProvider } from "../screens/search-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
 import {
   keepSplitHost,
@@ -38,13 +41,16 @@ import {
   showPickedPage,
   useColumnWidths,
   usePlacesStanding,
+  useSheetCovers,
   useShowPushedPage,
   useSplitSidebar,
 } from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
 import { useChipNames } from "../tasks/chip-names.js";
+import { useAppLinkStandings } from "../tasks/link-standings.js";
 import { SectionIconAsking } from "../tasks/section-icon-ask.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
+import { UnderOfflineStrip } from "../under-offline-strip.js";
 import { VoiceCallProvider } from "../voice-call.js";
 
 export { RootBoundary as ErrorBoundary } from "../screen-boundary.js";
@@ -70,18 +76,38 @@ function navigationTheme(colors: BrandColors, dark: boolean) {
   };
 }
 
+const styles = StyleSheet.create({
+  column: { flex: 1 },
+});
+
+function CoveredBySheets({ children }: { readonly children: ReactNode }) {
+  const covered = useSheetCovers();
+
+  return (
+    <View style={styles.column} collapsable={false} accessibilityElementsHidden={covered}>
+      {children}
+    </View>
+  );
+}
+
 function AppFrame() {
+  return (
+    <ThreadPanelProvider>
+      <AppLayout />
+    </ThreadPanelProvider>
+  );
+}
+
+function AppLayout() {
   const placesStand = usePlacesStanding();
 
-  if (!APP_SIDEBAR) return <Slot />;
+  if (!useAppSidebar()) return <Slot />;
 
   return (
     <SectionIconAsking>
-      <PlacesHeldProvider>
-        <ThreadPanelProvider>
-          <AppSplitView placesStand={placesStand} />
-        </ThreadPanelProvider>
-      </PlacesHeldProvider>
+      <SearchWordsProvider>
+        <AppSplitView placesStand={placesStand} />
+      </SearchWordsProvider>
     </SectionIconAsking>
   );
 }
@@ -126,13 +152,25 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
       >
         <SplitView.Column>
           {placesStand ? (
-            <FaceAsking>
+            <CoveredBySheets>
               <AppSidebarPane />
-            </FaceAsking>
+            </CoveredBySheets>
           ) : null}
         </SplitView.Column>
-        <SplitView.Column>{placesStand ? <PlaceListColumn /> : null}</SplitView.Column>
-        <SplitView.Inspector>{placesStand ? <ThreadPanel /> : null}</SplitView.Inspector>
+        <SplitView.Column>
+          {placesStand ? (
+            <CoveredBySheets>
+              <PlaceListColumn />
+            </CoveredBySheets>
+          ) : null}
+        </SplitView.Column>
+        <SplitView.Inspector>
+          {placesStand ? (
+            <CoveredBySheets>
+              <ThreadPanel />
+            </CoveredBySheets>
+          ) : null}
+        </SplitView.Inspector>
       </SplitView>
     </SplitSidebarProvider>
   );
@@ -177,14 +215,20 @@ function RootLayout() {
 
   return (
     <ThemeProvider value={theme}>
+      <FocusRemoval />
       <HostProvider>
-        <InboxGroupsProvider>
-          <ServiceReachedByPhone>
-            <VoiceCallProvider>
-              <KeptScreens />
-            </VoiceCallProvider>
-          </ServiceReachedByPhone>
-        </InboxGroupsProvider>
+        <AppTheme />
+        <LinkStandingsProvider useStandings={useAppLinkStandings}>
+          <InboxGroupsProvider>
+            <ServiceReachedByPhone>
+              <VoiceCallProvider>
+                <UnderOfflineStrip>
+                  <KeptScreens />
+                </UnderOfflineStrip>
+              </VoiceCallProvider>
+            </ServiceReachedByPhone>
+          </InboxGroupsProvider>
+        </LinkStandingsProvider>
       </HostProvider>
     </ThemeProvider>
   );

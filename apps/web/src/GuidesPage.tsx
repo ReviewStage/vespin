@@ -2,9 +2,6 @@ import guides from "virtual:site/guides";
 import { formatDayHeading } from "@repo/features/time-format";
 import {
   Prose,
-  PUBLIC_SECTIONS,
-  PublicPage,
-  PublicSection,
   TEXT_ELEMENT,
   TEXT_LINK_LOOK,
   TEXT_TONE,
@@ -21,6 +18,7 @@ import {
   guidePath,
   INDEX_DESCRIPTION,
 } from "./guides";
+import { PUBLIC_SECTIONS, PublicPage, PublicSection } from "./landing/public-page";
 import { SiteBarDownload, SiteDownload, SiteFooterLinks, SiteNavigation } from "./SiteChrome";
 
 export const GUIDES: readonly Guide[] = guides;

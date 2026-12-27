@@ -1,38 +1,20 @@
 // @vitest-environment jsdom
 
-import type { DayRange } from "@repo/features/day-range";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DateRangeChip, DateRangePicker } from "./date-range-picker.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+import { afterEach, expect, test } from "vitest";
+import { type DateRange, DateRangeChip, DateRangePicker } from "./date-range-picker.js";
 
 const TODAY = "2026-12-06";
 
 const roots: Root[] = [];
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe(): void {}
-      disconnect(): void {}
-    },
-  );
-});
-
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
-  vi.unstubAllGlobals();
 });
 
-function draw(value: DayRange, onChange: (range: DayRange) => void): HTMLElement {
+function draw(value: DateRange, onChange: (range: DateRange) => void): HTMLElement {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -42,6 +24,9 @@ function draw(value: DayRange, onChange: (range: DayRange) => void): HTMLElement
       createElement(DateRangePicker, {
         label: "Dates",
         value,
+        dates: `${value.from} to ${value.to}`,
+        earlier: { from: "2026-11-23", to: "2026-11-29" },
+        later: { from: TODAY, to: TODAY },
         today: TODAY,
         presets: [
           { value: "week", label: "Last 7 days", range: { from: "2026-11-30", to: TODAY } },
@@ -64,8 +49,8 @@ function day(container: HTMLElement, wanted: string): HTMLButtonElement | null {
   return container.querySelector<HTMLButtonElement>(`[data-day="${wanted}"]`);
 }
 
-test("two days picked commit the range between them, held to its most days, and no day after today is offered", () => {
-  const changed: DayRange[] = [];
+test("two days picked commit the range between them, and no day after today is offered", () => {
+  const changed: DateRange[] = [];
   const container = draw({ from: "2026-11-30", to: TODAY }, (range) => changed.push(range));
 
   press(container.querySelector('[aria-haspopup="dialog"]'));
@@ -74,17 +59,17 @@ test("two days picked commit the range between them, held to its most days, and 
   press(container.querySelector('[aria-label="Previous month"]'));
   press(day(container, "2026-11-12"));
 
-  expect([tomorrow, changed]).toEqual([true, [{ from: "2026-11-26", to: "2026-12-05" }]]);
+  expect([tomorrow, changed]).toEqual([true, [{ from: "2026-11-12", to: "2026-12-05" }]]);
 });
 
 test("a date chip with no range reads Any time, picks a range with no cap, and Any time clears it", () => {
-  const changed: (DayRange | undefined)[] = [];
+  const changed: (DateRange | undefined)[] = [];
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
 
-  const drawChip = (value: DayRange | undefined) =>
+  const drawChip = (value: DateRange | undefined) =>
     act(() =>
       root.render(
         createElement(DateRangeChip, {

@@ -39,18 +39,8 @@ export function trayBodyMaxHeight({
   return Math.max(Math.min(BODY_MIN, maxByPane), Math.min(preferred, maxByPane));
 }
 
-export function trayColumnWidth({
-  windowWidth,
-  safeLeft,
-  safeRight,
-}: {
-  readonly windowWidth: number;
-  readonly safeLeft: number;
-  readonly safeRight: number;
-}): number {
-  const available = Math.max(0, windowWidth - safeLeft - safeRight);
-
-  return Math.min(available, LAYOUT_SIZE.DOCKED_TRAY.COLUMN_MAX);
+export function trayColumnWidth(paneWidth: number): number {
+  return Math.min(Math.max(0, paneWidth), LAYOUT_SIZE.DOCKED_TRAY.COLUMN_MAX);
 }
 
 export function trayBodyContentWidth(columnWidth: number): number {

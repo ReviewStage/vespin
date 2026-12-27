@@ -7,10 +7,12 @@ import {
 } from "@repo/features/machine-ask-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { AppAsk, CommandAsk, STATUS_TONE, useSecond } from "@repo/ui";
+import { STATUS_TONE, useSecond } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { pressMutation } from "./act-mutations.js";
+import { AppAsk } from "./app-ask.js";
+import { CommandAsk } from "./command-ask.js";
 import { copyThroughShell } from "./copy-feedback.js";
 import { machinesQuery } from "./live-reads.js";
 import { useOtherMachinesAsks } from "./machine-asks.js";
@@ -21,7 +23,7 @@ import { useHeldThroughExit } from "./use-held-through-exit.js";
 
 const SOME_MACHINE = "your machine";
 
-const ANSWER_REFUSED = "Couldn't send your answer. Try again.";
+const ANSWER_REFUSED = "Couldn't send your answer.";
 
 function useMachineNames(): ReadonlyMap<string, string> {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
@@ -65,7 +67,6 @@ export function MachineAskCard(): React.JSX.Element | null {
       if (!("failure" in answered)) return;
       setAnswered((was) => without(was, variables.id));
       showToast({
-        replayUnmasked: true,
         words: ANSWER_REFUSED,
         tone: STATUS_TONE.DANGER,
         failure: {
@@ -83,7 +84,7 @@ export function MachineAskCard(): React.JSX.Element | null {
 
   if (ask === undefined) return null;
 
-  const machineName = names.get(ask.deviceId) ?? SOME_MACHINE;
+  const machine = { id: ask.deviceId, name: names.get(ask.deviceId) ?? SOME_MACHINE };
   const open = shown?.id === ask.id;
 
   const answer = (decision: MachineAskDecision, note?: string) => {
@@ -103,7 +104,7 @@ export function MachineAskCard(): React.JSX.Element | null {
         open={open}
         onExited={onExited}
         command={subject.command}
-        machineName={machineName}
+        machine={machine}
         onAllowOnce={() => answer(MACHINE_ASK_DECISION.ALLOW_ONCE)}
         onAllowAlways={() => answer(MACHINE_ASK_DECISION.ALLOW_ALWAYS)}
         onDeny={deny}
@@ -120,7 +121,7 @@ export function MachineAskCard(): React.JSX.Element | null {
       open={open}
       onExited={onExited}
       app={{ ...subject.app, iconSrc: macAppIconAddress(subject.app.iconPng) }}
-      machineName={machineName}
+      machine={machine}
       onAllowOnce={() => answer(MACHINE_ASK_DECISION.ALLOW_ONCE)}
       onAllowAlways={() => answer(MACHINE_ASK_DECISION.ALLOW_ALWAYS)}
       onDeny={deny}

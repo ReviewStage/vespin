@@ -9,6 +9,9 @@
       "path": "../../packages/agent-runner"
     },
     {
+      "path": "../../packages/device"
+    },
+    {
       "path": "../../packages/features"
     },
     {

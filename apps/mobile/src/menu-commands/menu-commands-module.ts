@@ -12,6 +12,8 @@ declare class MenuCommandsModule extends NativeModule<MenuCommandsEvents> {
     toggled: readonly MenuCommand[],
     workspaces: readonly string[],
     chosenWorkspace: number,
+    laterTitle: string,
+    titles: Readonly<Record<string, string>>,
   ): void;
 }
 

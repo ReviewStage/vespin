@@ -12,15 +12,13 @@ import {
   type MessageHitOpening,
   messageHitAuthor,
   messageHitIcon,
-  messageHitMarks,
-  messageHitPlaceHeading,
-  messageHitPlaces,
+  messageHitSnippet,
+  messageHitWhere,
   messageHitWho,
   type OpenedMessageHit,
 } from "@repo/features/message-search-model";
 import { MESSAGE_SEARCH_SORT, type MessageSearchSort } from "@repo/features/message-search-query";
 import { agentName, providerOf } from "@repo/features/model-label";
-import { agoText } from "@repo/features/time-format";
 import {
   type FieldMenu,
   GLYPH,
@@ -104,12 +102,6 @@ function authorLead(opened: OpenedMessageHit, pictureOf: PictureOf): MessageHitL
   }
 }
 
-function hitHeading(opened: OpenedMessageHit, workspaceName: string | undefined): string {
-  const [place] = messageHitPlaces([opened]);
-
-  return place === undefined ? opened.hit.placeName : messageHitPlaceHeading(place, workspaceName);
-}
-
 function FoundMessageRow({
   opened,
   wraps,
@@ -127,9 +119,8 @@ function FoundMessageRow({
     <MessageHitRow
       id={hit.id}
       who={messageHitWho(hit)}
-      place={`${hitHeading(opened, workspaceName)} · ${agoText(hit.at, Date.now())}`}
-      snippet={hit.snippet}
-      marks={messageHitMarks(hit)}
+      place={messageHitWhere(hit, workspaceName)}
+      {...messageHitSnippet(hit)}
       wraps={wraps}
       lead={authorLead(opened, pictureOf)}
       at={hit.at}
@@ -159,12 +150,7 @@ export function MessageHitSections({
   if (hits.length === 0) return null;
 
   return (
-    <ListSection
-      look={SECTION_LOOK.GROUP}
-      title={titled ? title : undefined}
-      count={total}
-      {...cut}
-    >
+    <ListSection look={SECTION_LOOK.HOME} title={titled ? title : undefined} count={total} {...cut}>
       {hits.map((opened) => (
         <FoundMessageRow
           key={opened.hit.id}

@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [descriptions, media]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
@@ -19,7 +20,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}

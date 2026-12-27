@@ -1,11 +1,10 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { cn } from "../cn.js";
-import { REPLAY_PRIVATE } from "../session-replay-marks.js";
 
 export const TOOLTIP_GAP = 6;
 export const TOOLTIP_MARGIN = 6;
 
-export const TOOLTIP_SURFACE = `${REPLAY_PRIVATE} ui-tooltip font-sans text-tag font-tag origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none data-leaving:animate-tooltip-leave in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]`;
+export const TOOLTIP_SURFACE = `ui-tooltip font-sans text-tag font-tag origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]`;
 
 function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
@@ -43,7 +42,7 @@ function TooltipContent({
           data-slot="tooltip-content"
           className={cn(
             TOOLTIP_SURFACE,
-            "pointer-events-none flex w-fit max-w-tooltip items-center gap-icon-gap rounded-tooltip border border-tooltip-edge bg-tooltip px-2 py-1 text-tooltip-foreground shadow-tooltip wrap-anywhere",
+            "data-instant:animate-none data-leaving:animate-none flex w-fit max-w-tooltip items-baseline gap-icon-gap-regular rounded-tooltip border-0 bg-tooltip px-ui-8 py-ui-4 text-tooltip-foreground shadow-tooltip backdrop-blur-sm wrap-anywhere",
             className,
           )}
           {...props}

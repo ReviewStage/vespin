@@ -1,16 +1,23 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import {
-  actOnCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  type DescriptionCommentWriterRef,
+} from "@repo/database/models/comment-thread-writes";
+import {
+  actOnCommentThread,
+  type CommentThreadHolder,
   readCommentThread,
+  readCommentThreadHolder,
+} from "@repo/database/models/comment-threads";
+import {
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
-  readMediaCopiesCommentThreads,
-  readPageCommentThreads,
 } from "@repo/database/models/description-comments";
+import { readMediaCopiesCommentThreads } from "@repo/database/models/media-comments";
+import { readPageCommentThreads } from "@repo/database/models/page-comments";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -27,6 +34,7 @@ import {
 import { isUuid } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
+import { type AgentViewer, holderRefusal, SIDE_USE } from "../agents/answer-reach.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS } from "../agents/task-ref.js";
 import {
   ACTION_RESULT_STATUS,
@@ -42,6 +50,7 @@ export interface CommentToolBinding {
   readonly taskId?: string | undefined;
   readonly workspaceId?: string | undefined;
   readonly writer: DescriptionCommentWriterRef;
+  readonly viewer?: AgentViewer;
 }
 
 export const COMMENT_TOOL_REFUSAL = {
@@ -268,7 +277,7 @@ export function runCommentTool(
   binding: CommentToolBinding,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  const { taskId, workspaceId, writer } = binding;
+  const { taskId, workspaceId, writer, viewer } = binding;
   const onTask = taskId !== undefined;
 
   const act = (thread: string, action: CommentToolAction) =>
@@ -282,10 +291,42 @@ export function runCommentTool(
   const threadOf = (thread: string) =>
     Effect.map(
       taskId === undefined
-        ? readCommentThread(writer.userId, thread, workspaceId)
-        : readDescriptionCommentThread(writer.userId, taskId, thread),
+        ? Effect.flatMap(memberDb(writer.userId), (db) =>
+            readCommentThread(db, thread, workspaceId),
+          )
+        : Effect.flatMap(memberDb(writer.userId), (db) =>
+            readDescriptionCommentThread(db, taskId, thread),
+          ),
       Option.getOrUndefined,
     );
+
+  const heldAway = (
+    held: Option.Option<CommentThreadHolder>,
+    use: (typeof SIDE_USE)[keyof typeof SIDE_USE],
+    hidden: string,
+  ) =>
+    Option.isNone(held) ? Effect.succeed(hidden) : holderRefusal(viewer, held.value, use, hidden);
+
+  const threadShut = (thread: string) =>
+    viewer === undefined || taskId !== undefined
+      ? Effect.succeed(undefined)
+      : Effect.flatMap(
+          Effect.flatMap(memberDb(writer.userId), (db) => readCommentThreadHolder(db, thread)),
+          (held) => heldAway(held, SIDE_USE.WRITE, COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN),
+        );
+
+  const threadsSeen = (threads: readonly DescriptionCommentThread[]) =>
+    viewer === undefined
+      ? Effect.succeed(threads)
+      : Effect.filter(threads, ({ id }) =>
+          Effect.map(
+            Effect.flatMap(
+              Effect.flatMap(memberDb(writer.userId), (db) => readCommentThreadHolder(db, id)),
+              (held) => heldAway(held, SIDE_USE.READ, COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN),
+            ),
+            (hidden) => hidden === undefined,
+          ),
+        );
 
   const run = Effect.gen(function* () {
     switch (name) {
@@ -303,21 +344,30 @@ export function runCommentTool(
 
         if (taskId === undefined) {
           if (page !== undefined) {
-            const threads = yield* readPageCommentThreads(writer.userId, page, workspaceId);
+            const threads = yield* readPageCommentThreads(
+              yield* memberDb(writer.userId),
+              page,
+              workspaceId,
+            );
 
             if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_PAGE);
 
-            return threadsRead(threads.value, status);
+            return threadsRead(yield* threadsSeen(threads.value), status);
           }
 
           if (media === undefined) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_SUBJECT);
 
           if (!isUuid(media)) return commentToolRejected(COMMENT_TOOL_REFUSAL.SHORT_MEDIA);
-          const threads = yield* readMediaCopiesCommentThreads(writer.userId, media, workspaceId);
+
+          const threads = yield* readMediaCopiesCommentThreads(
+            yield* memberDb(writer.userId),
+            media,
+            workspaceId,
+          );
 
           if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_MEDIA);
 
-          return threadsRead(threads.value, status);
+          return threadsRead(yield* threadsSeen(threads.value), status);
         }
 
         const subject =
@@ -327,7 +377,11 @@ export function runCommentTool(
               ? { mediaId: media }
               : undefined;
 
-        const threads = yield* readDescriptionCommentThreads(writer.userId, taskId, subject);
+        const threads = yield* readDescriptionCommentThreads(
+          yield* memberDb(writer.userId),
+          taskId,
+          subject,
+        );
 
         if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_TASK);
 
@@ -338,6 +392,9 @@ export function runCommentTool(
         const read = readEither(REPLY_INPUT)(input);
 
         if (Result.isFailure(read)) return commentToolRejected(COMMENT_TOOL_REFUSAL.UNREADABLE);
+        const shut = yield* threadShut(read.success.thread);
+
+        if (shut !== undefined) return commentToolRejected(shut);
         const thread = yield* threadOf(read.success.thread);
 
         if (thread?.status === DESCRIPTION_COMMENT_STATUS.RESOLVED)
@@ -354,6 +411,9 @@ export function runCommentTool(
         const read = readEither(UPDATE_INPUT)(input);
 
         if (Result.isFailure(read)) return commentToolRejected(COMMENT_TOOL_REFUSAL.UNREADABLE);
+        const shut = yield* threadShut(read.success.thread);
+
+        if (shut !== undefined) return commentToolRejected(shut);
 
         const action = read.success.resolved
           ? DESCRIPTION_COMMENT_ACTION.RESOLVE

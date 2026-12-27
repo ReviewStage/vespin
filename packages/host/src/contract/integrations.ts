@@ -2,10 +2,13 @@ import {
   CUSTOM_MCP_CALL_FAILURE,
   customMcpAddParamsSchema,
   customMcpAddViewSchema,
+  customMcpListParamsSchema,
   customMcpRemoveParamsSchema,
   customMcpServersViewSchema,
   customMcpSignInParamsSchema,
   customMcpSignInViewSchema,
+  customMcpUpdateParamsSchema,
+  customMcpUpdateViewSchema,
 } from "@repo/features/custom-mcp-view";
 import {
   INTEGRATION_CALL_FAILURE,
@@ -21,8 +24,8 @@ import {
   mcpClientRevokeParamsSchema,
   mcpClientsViewSchema,
 } from "@repo/features/mcp-client-view";
+import { tasksWorkspaceParamsSchema } from "@repo/features/tasks-view";
 import { ACT } from "@repo/sync";
-import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
@@ -64,7 +67,7 @@ export const INTEGRATION_ACTS = declaredActs({
     unanswered: UNANSWERED,
   }),
   CUSTOM_MCP_SERVERS_READ: hostAct({
-    input: EffectSchema.Undefined,
+    input: customMcpListParamsSchema,
     output: customMcpServersViewSchema,
     refusal: "Could not read your MCP servers on this system.",
     panelOnly: true,
@@ -75,6 +78,14 @@ export const INTEGRATION_ACTS = declaredActs({
     input: customMcpAddParamsSchema,
     output: customMcpAddViewSchema,
     refusal: "Could not add that MCP server on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: CUSTOM_MCP_UNANSWERED,
+  }),
+  CUSTOM_MCP_SERVERS_UPDATE: hostAct({
+    input: customMcpUpdateParamsSchema,
+    output: customMcpUpdateViewSchema,
+    refusal: "Could not change that MCP server on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: CUSTOM_MCP_UNANSWERED,
@@ -108,7 +119,8 @@ export const INTEGRATION_ACTS = declaredActs({
 export const INTEGRATION_FOLLOWS = liveFollows({
   INTEGRATIONS_FOLLOW: liveFollow({
     slice: LIVE_READ.INTEGRATIONS,
-    hold: HOLD.ACCOUNT,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
     refusal: "Could not follow your integrations on this system.",
     panelOnly: true,
     retry: {

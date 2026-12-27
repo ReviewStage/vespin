@@ -2,6 +2,7 @@ import {
   APP_SHORTCUTS,
   type KeyedCommand,
   type ShortcutChord,
+  shortcutKeys,
   shortcutMatches,
 } from "@repo/settings/shortcuts";
 import {
@@ -53,7 +54,10 @@ export interface MenuEnds {
 type KeyedByResult = { hint: React.ReactNode; pressedBy: MenuKeyMatch };
 
 function keyedBy(chord: ShortcutChord): KeyedByResult {
-  return { hint: <Shortcut chord={chord} />, pressedBy: (event) => shortcutMatches(chord, event) };
+  return {
+    hint: <Shortcut keys={shortcutKeys(chord)} />,
+    pressedBy: (event) => shortcutMatches(chord, event),
+  };
 }
 
 export function actingCommand(entry: {
@@ -99,9 +103,8 @@ export function rowMenu(
   thing: string,
   groups: readonly (readonly MenuEntry[])[],
   shown?: boolean,
-  replayUnmasked?: boolean,
 ): ListRowMenu {
-  return { thing, groups: groups.map((group) => group.map(sharedEntry)), shown, replayUnmasked };
+  return { thing, groups: groups.map((group) => group.map(sharedEntry)), shown };
 }
 
 export function barMenu(thing: string, groups: readonly (readonly MenuEntry[])[]): PaneBarMenu {
@@ -135,7 +138,6 @@ export function ActionMenu({
   heading?: React.ReactNode;
   groups: readonly (readonly MenuEntry[])[];
   onClose: (returnFocus: boolean) => void;
-  replayUnmasked?: boolean | undefined;
 }): React.JSX.Element {
   useShortcutTargets();
 

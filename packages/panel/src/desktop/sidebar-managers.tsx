@@ -29,7 +29,6 @@ import {
   GLYPH,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
 
 import { m } from "motion/react";
 import { type RefObject, useContext, useMemo, useRef } from "react";
@@ -119,7 +118,7 @@ function ManagerViewOptions({
 
   return (
     <GroupAction state={GROUP_ACTION_STATE.IDLE}>
-      <Tooltip label={VIEW_OPTIONS}>
+      <Tooltip label={VIEW_OPTIONS} fixedCopy>
         <IconButton
           icon={<SlidersHorizontalIcon />}
           label={VIEW_OPTIONS}
@@ -131,7 +130,6 @@ function ManagerViewOptions({
         <ActionMenu
           label={VIEW_OPTIONS}
           menu={menu.drawn}
-          replayUnmasked
           groups={[[sortBy], foldAll]}
           onClose={menu.close}
         />
@@ -242,19 +240,17 @@ export function SidebarManagers({
   const standing = sorted.filter((agent) => standsUnderFold(agent, groups));
 
   const rows = (tops: readonly ListedAgent[], drawnFolded: boolean) => (
-    <ReplayMask>
-      <AgentRun
-        tops={tops}
-        tasks={tasks}
-        shown={shown}
-        runs={runs}
-        drops={false}
-        onMove={undefined}
-        onDropOut={drawnFolded ? undefined : drops?.onDropOut}
-        onCarried={drops?.onCarried}
-        folded={drawnFolded}
-      />
-    </ReplayMask>
+    <AgentRun
+      tops={tops}
+      tasks={tasks}
+      shown={shown}
+      runs={runs}
+      drops={false}
+      onMove={undefined}
+      onDropOut={drawnFolded ? undefined : drops?.onDropOut}
+      onCarried={drops?.onCarried}
+      folded={drawnFolded}
+    />
   );
 
   return (
@@ -279,7 +275,7 @@ export function SidebarManagers({
         standing={standing.length === 0 ? undefined : rows(standing, true)}
         actions={
           <>
-            <Tooltip label={NEW_MANAGER}>
+            <Tooltip label={NEW_MANAGER} fixedCopy>
               <IconButton
                 icon={<PlusIcon />}
                 label={NEW_MANAGER}
@@ -288,7 +284,7 @@ export function SidebarManagers({
               />
             </Tooltip>
             {newSection === undefined ? null : (
-              <Tooltip label={NEW_SECTION}>
+              <Tooltip label={NEW_SECTION} fixedCopy>
                 <IconButton
                   ref={newSection.ref}
                   icon={<FolderPlusIcon />}
@@ -329,24 +325,22 @@ export function ChiefOfStaffGroup({
 
   return (
     <nav className="sidebar-group" aria-label={SIDEBAR_AGENT_HEAD.CHIEF_OF_STAFF}>
-      <ReplayMask>
-        <AgentRun
-          tops={tops}
-          tasks={tasks}
-          shown={tasks.shown && inSight}
-          runs={runs}
-          drops={false}
-          onMove={undefined}
-          onDropOut={
-            dropOut === undefined
-              ? undefined
-              : (agent, zone, at) => {
-                  if (agent.id !== chief.id) dropOut(agent, zone, at);
-                }
-          }
-          onCarried={drops?.onCarried}
-        />
-      </ReplayMask>
+      <AgentRun
+        tops={tops}
+        tasks={tasks}
+        shown={tasks.shown && inSight}
+        runs={runs}
+        drops={false}
+        onMove={undefined}
+        onDropOut={
+          dropOut === undefined
+            ? undefined
+            : (agent, zone, at) => {
+                if (agent.id !== chief.id) dropOut(agent, zone, at);
+              }
+        }
+        onCarried={drops?.onCarried}
+      />
     </nav>
   );
 }
@@ -375,19 +369,17 @@ export function OtherAgents({
   const standing = agents.filter((agent) => standsUnderFold(agent, groups));
 
   const rows = (tops: readonly ListedAgent[], drawnFolded: boolean) => (
-    <ReplayMask>
-      <AgentRun
-        tops={tops}
-        tasks={tasks}
-        shown={shown}
-        runs={runs}
-        drops={false}
-        onMove={undefined}
-        onDropOut={drawnFolded ? undefined : drops?.onDropOut}
-        onCarried={drops?.onCarried}
-        folded={drawnFolded}
-      />
-    </ReplayMask>
+    <AgentRun
+      tops={tops}
+      tasks={tasks}
+      shown={shown}
+      runs={runs}
+      drops={false}
+      onMove={undefined}
+      onDropOut={drawnFolded ? undefined : drops?.onDropOut}
+      onCarried={drops?.onCarried}
+      folded={drawnFolded}
+    />
   );
 
   return (

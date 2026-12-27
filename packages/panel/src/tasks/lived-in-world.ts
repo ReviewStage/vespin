@@ -1,3 +1,24 @@
+import {
+  type ChiefExchange,
+  LIVED_IN_CHIEF_EXCHANGES,
+  LIVED_IN_CHIEF_ROLLUP,
+  LIVED_IN_CHIEF_THREADS,
+} from "@repo/demo/chief";
+import { livedInAgentId, livedInId, livedInTaskId } from "@repo/demo/ids";
+import { LIVED_IN_ME, type LivedInPersonKey, refOf } from "@repo/demo/people";
+import { LIVED_IN_MEDIA } from "@repo/demo/pictures";
+import {
+  type InboxSpec,
+  LIVED_IN_MANAGER_KEY,
+  LIVED_IN_MANAGERS,
+  LIVED_IN_QUIET_TASKS,
+  LIVED_IN_SOLO_STORIES,
+  livedInManagerId,
+  type ManagerSpec,
+  type StorySpec,
+  type TranscriptSpec,
+} from "@repo/demo/stories";
+import { LIVED_IN_REPOSITORY, LIVED_IN_WORKSPACE_ID } from "@repo/demo/workspace";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_KIND,
@@ -45,33 +66,7 @@ import type {
   AppTranscript,
 } from "@repo/host/app-state";
 import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
-import {
-  type ChiefExchange,
-  LIVED_IN_CHIEF_EXCHANGES,
-  LIVED_IN_CHIEF_ROLLUP,
-  LIVED_IN_CHIEF_THREADS,
-} from "./lived-in-chief.js";
-import {
-  LIVED_IN_ME,
-  LIVED_IN_REPOSITORY,
-  LIVED_IN_WORKSPACE_ID,
-  type LivedInPersonKey,
-  refOf,
-} from "./lived-in-people.js";
-import { LIVED_IN_MEDIA } from "./lived-in-pictures.js";
 import { LIVED_IN_PLAYING, SCRIPTED_AGENT } from "./lived-in-script.js";
-import {
-  type InboxSpec,
-  LIVED_IN_MANAGER_KEY,
-  LIVED_IN_MANAGERS,
-  LIVED_IN_QUIET_TASKS,
-  LIVED_IN_SOLO_STORIES,
-  livedInId,
-  livedInManagerId,
-  type ManagerSpec,
-  type StorySpec,
-  type TranscriptSpec,
-} from "./lived-in-stories.js";
 import { LIVED_IN_VARIANT, seededShuffle } from "./lived-in-variant.js";
 
 const LANDED = Date.now();
@@ -89,7 +84,7 @@ function landedAgo(ago: number): number {
   return LANDED - Math.min(SQUEEZED_SPAN, SQUEEZED_SPAN * squeezed);
 }
 
-const MODEL = "anthropic/claude-opus-5.5";
+const MODEL = "anthropic/claude-opus-5.6";
 
 const CAST_SIZE = 6;
 
@@ -100,11 +95,11 @@ const ME = refOf("DEAN");
 const CHIEF_OF_STAFF_ID = livedInId(1, 1);
 
 function agentIdOf(story: StorySpec): string {
-  return livedInId(1, 0x100 + story.n);
+  return livedInAgentId(story.n);
 }
 
 function taskIdOf(story: StorySpec): string {
-  return livedInId(2, story.n);
+  return livedInTaskId(story.n);
 }
 
 interface CastStory {
@@ -198,6 +193,9 @@ function inboxMessage(id: string, line: InboxSpec["thread"][number]): InboxMessa
     id,
     author: INBOX_MESSAGE_AUTHOR.AGENT,
     text: line.text,
+    ...(line.steps === undefined
+      ? undefined
+      : { ask: { type: INBOX_ASK.DO, steps: line.steps, status: INBOX_ASK_STATUS.OPEN } }),
     ...(line.options === undefined
       ? undefined
       : {
@@ -436,6 +434,14 @@ function listedAgent({ story, manager }: CastStory): readonly ListedAgent[] {
           }
         : { turnId: null }),
       runStartedAt: createdAt,
+      ...(agent.milestones === undefined
+        ? undefined
+        : {
+            milestones: agent.milestones.map(({ ago, ...step }) => ({
+              ...step,
+              at: landedAgo(ago),
+            })),
+          }),
       startedBy: refOf(agent.startedBy),
       runtime: AGENT_RUNTIME.CLAUDE_CODE,
       repository: story.task.repository ?? LIVED_IN_REPOSITORY.VESPIN,
@@ -484,10 +490,11 @@ const CHIEF_OF_STAFF: ListedAgent = {
   workspaceId: LIVED_IN_WORKSPACE_ID,
   kind: AGENT_KIND.MANAGER,
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  isPrivate: true,
   face: {
     character: MANAGER_FACE_CHARACTER.GHOST,
     color: MANAGER_FACE_COLOR.ORANGE,
-    glyph: "citrus",
+    glyph: "crown",
   },
   model: MODEL,
   effort: "high",

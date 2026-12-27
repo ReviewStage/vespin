@@ -1,14 +1,23 @@
 import type { ReactNode } from "react";
 
+export const FACTS_LOOK = {
+  SPREAD: "spread",
+  LEADING: "leading",
+} as const;
+
+export type FactsLook = (typeof FACTS_LOOK)[keyof typeof FACTS_LOOK];
+
 export function Facts({
   ruled = false,
+  look = FACTS_LOOK.SPREAD,
   children,
 }: {
   ruled?: boolean | undefined;
+  look?: FactsLook | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <dl className="ui-facts" data-ruled={ruled ? "true" : undefined}>
+    <dl className="ui-facts" data-ruled={ruled ? "true" : undefined} data-look={look}>
       {children}
     </dl>
   );

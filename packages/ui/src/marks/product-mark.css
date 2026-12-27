@@ -4,6 +4,7 @@
     width: 1em;
     height: 1em;
     flex: 0 0 auto;
+    overflow: visible;
     color: var(--ui-color-text);
   }
 

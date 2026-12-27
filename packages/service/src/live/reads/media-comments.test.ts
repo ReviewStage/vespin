@@ -1,17 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import type { LiveStatement } from "@repo/database/core/live-statement";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { COMMENT_READS_SINCE } from "@repo/database/models/comment-thread-reads";
+import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
+import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
+import { actOnCommentThread, markCommentThread } from "@repo/database/models/comment-threads";
 import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import {
-  actOnCommentThread,
-  DESCRIPTION_COMMENT_OUTCOME,
-  type DescriptionCommentWriterRef,
-  markCommentThread,
   readMediaCommentCounts,
   readMediaCommentThreads,
   startMediaCommentThread,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/media-comments";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   expectTopicsFire,
@@ -31,8 +30,8 @@ import {
 } from "@repo/features/description-comment-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { runLive } from "../../testing/live-statement.js";
 import { mediaCommentsRead } from "./media-comments.js";
 
 const member = (userId: string): DescriptionCommentWriterRef => ({
@@ -70,9 +69,6 @@ const startedOn = (userId: string, mediaId: string, words: string) =>
       return outcome.answer.thread.id;
     },
   );
-
-const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
 const liveThreadsOf = (userId: string, id: string) =>
   Effect.gen(function* () {
@@ -122,7 +118,7 @@ it.layer(getTestDB())("a picture's comments followed live", (it) => {
           expect.arrayContaining([onPicture, [TOPIC.AGENT, manager.id]]),
         );
         expect(yield* liveThreadsOf(teammate, picture)).toEqual(
-          Option.getOrThrow(yield* readMediaCommentThreads(teammate, picture)),
+          Option.getOrThrow(yield* readMediaCommentThreads(yield* memberDb(teammate), picture)),
         );
         expect(
           (yield* liveThreadsOf(teammate, picture)).flatMap((thread) =>
@@ -154,7 +150,10 @@ it.layer(getTestDB())("a picture's comments followed live", (it) => {
           );
 
         const countOf = (userId: string) =>
-          Effect.map(readMediaCommentCounts(userId, [picture]), (counts) => counts[picture]);
+          Effect.map(
+            Effect.flatMap(memberDb(userId), (db) => readMediaCommentCounts(db, [picture])),
+            (counts) => counts[picture],
+          );
 
         expect(yield* marksOf(teammate)).toEqual([{ readThrough: startedAt, markedUnread: false }]);
         expect(yield* marksOf(owner)).toEqual([
@@ -164,19 +163,19 @@ it.layer(getTestDB())("a picture's comments followed live", (it) => {
         expect(yield* countOf(teammate)).toEqual({ open: 1, total: 1, unread: 0 });
 
         yield* TestClock.adjust(60_000);
-        yield* markCommentThread(owner, threadId, READ_MARK.READ);
+        yield* markCommentThread(yield* memberDb(owner), threadId, READ_MARK.READ);
         expect(yield* countOf(owner)).toEqual({ open: 1, total: 1, unread: 0 });
 
-        yield* markCommentThread(teammate, threadId, READ_MARK.UNREAD);
+        yield* markCommentThread(yield* memberDb(teammate), threadId, READ_MARK.UNREAD);
         expect(yield* marksOf(teammate)).toEqual([{ readThrough: startedAt, markedUnread: true }]);
         expect(yield* marksOf(owner)).toEqual([
           { readThrough: startedAt + 60_000, markedUnread: false },
         ]);
         expect(yield* liveThreadsOf(teammate, picture)).toEqual(
-          Option.getOrThrow(yield* readMediaCommentThreads(teammate, picture)),
+          Option.getOrThrow(yield* readMediaCommentThreads(yield* memberDb(teammate), picture)),
         );
 
-        yield* markCommentThread(teammate, threadId, READ_MARK.READ);
+        yield* markCommentThread(yield* memberDb(teammate), threadId, READ_MARK.READ);
         yield* TestClock.adjust(60_000);
         yield* actOnCommentThread(member(owner), threadId, {
           action: DESCRIPTION_COMMENT_ACTION.REPLY,

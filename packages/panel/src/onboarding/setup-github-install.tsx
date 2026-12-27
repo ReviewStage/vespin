@@ -1,17 +1,11 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
-import { GAP, Stack, TextButton } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { AppInstall, type GitHubReached, GitHubSetup } from "./setup-github.js";
-
-const WORDS = {
-  TOKEN_INSTEAD: "Use a personal access token instead",
-  APP_INSTEAD: "Install the GitHub App instead",
-} as const;
 
 function useInstalled(workspaceId: string): boolean | undefined {
   const listing = useQuery(repositoryListsQuery(workspaceId));
@@ -35,36 +29,38 @@ function useVerifiedToken(): boolean {
 function InstallChoice({
   workspaceId,
   known,
+  tokenOpen,
+  onTokenOpen,
   onReached,
 }: {
   workspaceId: string;
   known: boolean;
+  tokenOpen: boolean;
+  onTokenOpen: (open: boolean) => void;
   onReached: (reached: GitHubReached) => void;
 }): React.JSX.Element {
   const save = useGitHubTokenSave();
-  const [token, setToken] = useState(false);
 
   useEffect(() => {
     onReached({ access: undefined, known });
   }, [known, onReached]);
 
-  return (
-    <Stack gap={GAP.FIELD}>
-      {token ? <GitHubTokenPaste onSave={save} /> : <AppInstall workspaceId={workspaceId} />}
-      <span className="flex justify-center">
-        <TextButton onClick={() => setToken((was) => !was)}>
-          {token ? WORDS.APP_INSTEAD : WORDS.TOKEN_INSTEAD}
-        </TextButton>
-      </span>
-    </Stack>
-  );
+  useEffect(() => () => onTokenOpen(false), [onTokenOpen]);
+
+  if (tokenOpen) return <GitHubTokenPaste onSave={save} />;
+
+  return <AppInstall workspaceId={workspaceId} onTokenInstead={() => onTokenOpen(true)} />;
 }
 
 export function GitHubInstallStep({
   workspaceId,
+  tokenOpen,
+  onTokenOpen,
   onReached,
 }: {
   workspaceId: string;
+  tokenOpen: boolean;
+  onTokenOpen: (open: boolean) => void;
   onReached: (reached: GitHubReached) => void;
 }): React.JSX.Element {
   const installed = useInstalled(workspaceId);
@@ -78,6 +74,8 @@ export function GitHubInstallStep({
     <InstallChoice
       workspaceId={workspaceId}
       known={installed !== undefined}
+      tokenOpen={tokenOpen}
+      onTokenOpen={onTokenOpen}
       onReached={onReached}
     />
   );

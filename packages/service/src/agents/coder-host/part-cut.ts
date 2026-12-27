@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readMessageById } from "@repo/database/models/message-reads";
+import { readMessageById, readRecords } from "@repo/database/models/message-reads";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   AGENT_TOOL,
@@ -19,7 +19,7 @@ import {
   type PartCutField,
 } from "@repo/features/agent-wire";
 import { INTEGRATION_REMOTE_TOOL } from "@repo/features/integration-wire";
-import { isRecord, isWireString, type WireValue } from "@repo/wire";
+import { isRecord, isWireString, type WireRecord, type WireValue } from "@repo/wire";
 import { toolPartName } from "@repo/wire/ui-messages";
 import type { ToolSet } from "ai";
 import { Effect, Option } from "effect";
@@ -82,6 +82,13 @@ function heavyFieldOf(part: WireValue): HeavyField | undefined {
   };
 }
 
+function withoutCanonicalOutput(part: WireRecord): WireRecord {
+  if (!isRecord(part.canonical)) return part;
+  const { output: _whole, ...canonical } = part.canonical;
+
+  return { ...part, canonical };
+}
+
 function cutPart(
   part: WireValue,
   index: number,
@@ -96,7 +103,7 @@ function cutPart(
   const { [heavy.field]: _whole, ...rest } = part;
 
   return {
-    part: rest,
+    part: withoutCanonicalOutput(rest),
     cut: {
       index,
       field: heavy.field,
@@ -129,10 +136,13 @@ export function wholePartOf(
   index: number,
 ): Effect.Effect<Option.Option<WireValue>, StoreFailure, DatabaseServices> {
   return Effect.map(
-    readMessageById(target.userId, target.conversationId, tools, messageId),
-    (read) => {
+    Effect.flatMap(
+      readMessageById(target.userId, target.conversationId, tools, messageId),
+      readRecords,
+    ),
+    ([record]) => {
       // SAFETY: every part is the JSON its row stored, which the SDK's part types only name more narrowly.
-      const parts = (read.ok ? (read.value[0]?.message.parts ?? []) : []) as readonly WireValue[];
+      const parts = (record?.message.parts ?? []) as readonly WireValue[];
 
       return Option.fromNullishOr(parts[index]);
     },

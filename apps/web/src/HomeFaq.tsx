@@ -1,6 +1,7 @@
-import { InlineCode, LandingFaq, TEXT_LINK_LOOK, TextLink } from "@repo/ui";
+import { InlineCode, TEXT_LINK_LOOK, TextLink } from "@repo/ui";
 import { FAQ_BLOCK, FAQ_SPAN, type FaqBlock, type FaqEntry, type FaqSpan } from "./faq";
 import { HOME_FAQ } from "./home-faq";
+import { LandingFaq } from "./landing/landing-faq";
 
 function Span({ span }: { span: FaqSpan }): React.JSX.Element {
   switch (span.kind) {

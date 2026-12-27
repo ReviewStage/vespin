@@ -1,5 +1,4 @@
 import {
-  hasPageOutline,
   PAGE_OUTLINE_ACT,
   PAGE_OUTLINE_EVENT,
   PAGE_OUTLINE_TYPE,
@@ -118,7 +117,7 @@ export function usePageOutline(
   return {
     headings: state.headings,
     current: state.current,
-    hasOutline: hasPageOutline(state.headings),
+    hasOutline: state.headings.length > 0,
     loaded,
     jump,
   };

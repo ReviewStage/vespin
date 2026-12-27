@@ -1,3 +1,4 @@
+import { parsedUrl } from "@repo/features/parsed-url";
 import { SIGN_IN_FAILURE, type SignInFailure } from "@repo/features/words";
 import { Effect, Result } from "effect";
 import { Base64Url } from "effect/encoding";
@@ -36,10 +37,7 @@ function stateOf(prefix: string | undefined): string {
   return prefix ? `${prefix}.${random}` : random;
 }
 
-function portOf(ports: readonly number[] | undefined): number {
-  const [named] = ports ?? [];
-
-  if (named !== undefined) return named;
+function dynamicPort(): number {
   const [random = 0] = crypto.getRandomValues(new Uint16Array(1));
 
   return DYNAMIC_PORTS.FIRST + (random & DYNAMIC_PORTS.MASK);
@@ -50,15 +48,9 @@ function readPasted(
   trip: { readonly state: string; readonly callbackPath: string },
   refused: string,
 ): PastedRead {
-  let url: URL;
+  const url = parsedUrl(pasted.trim());
 
-  try {
-    url = new URL(pasted.trim());
-  } catch {
-    return { reason: PASTE_BACK_REASON.NOT_AN_ADDRESS };
-  }
-
-  if (url.pathname !== trip.callbackPath) return { reason: PASTE_BACK_REASON.NOT_AN_ADDRESS };
+  if (url?.pathname !== trip.callbackPath) return { reason: PASTE_BACK_REASON.NOT_AN_ADDRESS };
 
   if (url.searchParams.get("state") !== trip.state) return { reason: PASTE_BACK_REASON.OTHER_TRIP };
   const code = url.searchParams.get("code");
@@ -72,12 +64,10 @@ function readPasted(
 
 export function pasteBackConsent(paste: Effect.Effect<string | undefined>): OpenConsent {
   return <Grant extends object>(options: LoopbackConsentOptions<Grant>): LoopbackConsent<Grant> => {
-    let shown: string | undefined;
-
     const trip = Effect.fnUntraced(function* (): Effect.fn.Return<LoopbackConsentOutcome<Grant>> {
       const codeVerifier = createCodeVerifier();
       const state = stateOf(options.statePrefix);
-      const redirectUri = `http://${LOOPBACK_HOST}:${portOf(options.ports)}${options.callbackPath}`;
+      const redirectUri = `http://${LOOPBACK_HOST}:${dynamicPort()}${options.callbackPath}`;
       const challenge = yield* Effect.result(codeChallenge(codeVerifier));
 
       if (Result.isFailure(challenge)) return { reason: PASTE_BACK_REASON.CHALLENGE };
@@ -87,8 +77,6 @@ export function pasteBackConsent(paste: Effect.Effect<string | undefined>): Open
         redirectUri,
         codeChallenge: challenge.success,
       });
-
-      shown = page;
 
       const opened = yield* Effect.result(
         Effect.tryPromise(() => Promise.resolve(options.openExternal(page))),
@@ -118,10 +106,6 @@ export function pasteBackConsent(paste: Effect.Effect<string | undefined>): Open
     return {
       signInEffect: () => trip(),
       cancel(): void {},
-      reopen(): void {
-        if (shown !== undefined)
-          void Promise.resolve(options.openExternal(shown)).catch(() => undefined);
-      },
     };
   };
 }

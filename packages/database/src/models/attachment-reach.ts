@@ -37,7 +37,7 @@ function ofItemVisibleTo(userId: string): SQL {
 }
 
 export function attachmentReadableBy(userId: string): SQL {
-  return sql`(${attachment.descriptionCommentId} is null and ${attachment.composerDraftId} is null and (${onTaskReachableBy(userId)} or ${ofAgentVisibleTo(userId)} or ${ofItemVisibleTo(userId)}))`;
+  return sql`(${attachment.descriptionCommentId} is null and (${onTaskReachableBy(userId)} or ${ofAgentVisibleTo(userId)} or ${ofItemVisibleTo(userId)}))`;
 }
 
 function ofOwner(columns: {

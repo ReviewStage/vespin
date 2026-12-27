@@ -1,5 +1,4 @@
 import {
-  Circle,
   Host,
   HStack,
   Image,
@@ -12,30 +11,28 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
-  accessibilityAddTraits,
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
   buttonStyle,
   foregroundStyle,
   frame,
-  labelStyle,
   lineLimit,
   listRowBackground,
   listRowSeparator,
   menuIndicator,
   menuStyle,
-  offset,
-  tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { identityLetter, WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
+import { identityLetter } from "@repo/brand/identity";
+import { WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
 import { memo } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, letterTileGlyph } from "./glyph.js";
 import { actContent, menuActContent } from "./glyph-label.js";
-import type { MenuPhotoFile } from "./row-menu-model.js";
+import { cornerDot } from "./interactions.js";
+import { TILE_DOT_SCALE } from "./mark-look.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LAYOUT_SIZE, LEAD_COLUMN, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -58,21 +55,7 @@ export const SWITCHER_LOOK = {
 
 export type SwitcherLook = (typeof SWITCHER_LOOK)[keyof typeof SWITCHER_LOOK];
 
-const WAITING_RING = 1.5;
-
-const WAITING_OUT = MARK_SIZE.WAITING_OUT;
-
 const SWITCHER_ID = "workspace-switcher";
-
-export type SwitcherAccount = {
-  readonly name: string;
-  readonly signedInAs?: string | undefined;
-  readonly picture?: string | undefined;
-  readonly menuPhoto?: MenuPhotoFile | undefined;
-  readonly onPress: () => void;
-};
-
-export const SWITCHER_SETTINGS = "Settings";
 
 export type SwitcherAction = {
   readonly label: string;
@@ -84,7 +67,6 @@ type WorkspaceSwitcherProps = {
   readonly workspaces: readonly SwitcherWorkspace[];
   readonly chosen: SwitcherWorkspace;
   readonly onChoose: (id: string) => void;
-  readonly account?: SwitcherAccount | undefined;
   readonly actions: readonly SwitcherAction[];
   readonly look?: SwitcherLook | undefined;
   readonly tileSize?: number | undefined;
@@ -111,29 +93,23 @@ function MarkedTile({
   readonly marked: boolean;
 }) {
   const colors = useColors();
-  const dot = useScaledSize(MARK_SIZE.DOT);
+  const tile = <WorkspaceTile workspace={workspace} size={size} />;
 
-  if (!marked) return <WorkspaceTile workspace={workspace} size={size} />;
-
-  const disc = dot + WAITING_RING * 2;
+  if (!marked) return tile;
 
   return (
     <ZStack
-      alignment="topTrailing"
-      modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
+      modifiers={[
+        frame({ width: size, height: size }),
+        cornerDot({
+          color: colors.ATTENTION,
+          size: size * TILE_DOT_SCALE,
+          gap: MARK_SIZE.CORNER_DOT_GAP,
+        }),
+        accessibilityHidden(),
+      ]}
     >
-      <WorkspaceTile workspace={workspace} size={size} />
-      <ZStack
-        modifiers={[
-          frame({ width: disc, height: disc }),
-          offset({ x: WAITING_OUT, y: -WAITING_OUT }),
-        ]}
-      >
-        <Circle modifiers={[foregroundStyle(colors.GROUND)]} />
-        <Circle
-          modifiers={[frame({ width: dot, height: dot }), foregroundStyle(colors.ATTENTION)]}
-        />
-      </ZStack>
+      {tile}
     </ZStack>
   );
 }
@@ -142,13 +118,14 @@ export function switcherLetterGlyph(workspace: SwitcherWorkspace): Glyph {
   return letterTileGlyph(identityLetter(workspace.name));
 }
 
-function workspaceChoice(workspace: SwitcherWorkspace, dark: boolean) {
+function workspaceChoice(workspace: SwitcherWorkspace, dark: boolean, attention: string) {
   return menuActContent(
     workspace.name,
     workspace.menuPhotoComing === true ? undefined : switcherLetterGlyph(workspace),
     workspace.line,
     tileHue(workspace.id, dark),
     workspace.menuPhoto,
+    { color: workspace.waiting === true ? attention : undefined },
   );
 }
 
@@ -211,7 +188,6 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
     workspaces,
     chosen,
     onChoose,
-    account,
     actions,
     look = SWITCHER_LOOK.NAMED,
     tileSize = MARK_SIZE.BAR_FACE,
@@ -219,6 +195,7 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
   } = props;
 
   const dark = useColorScheme() === "dark";
+  const colors = useColors();
 
   return (
     <Menu
@@ -237,7 +214,7 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
         {workspaces.map((workspace) => (
           <Toggle
             key={workspace.id}
-            {...workspaceChoice(workspace, dark)}
+            {...workspaceChoice(workspace, dark, colors.ATTENTION)}
             isOn={workspace.id === chosen.id}
             onIsOnChange={() => onChoose(workspace.id)}
           />
@@ -254,20 +231,6 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
           ))}
         </Section>
       )}
-      {account === undefined ? null : (
-        <Section {...(account.signedInAs === undefined ? {} : { title: account.signedInAs })}>
-          <SwiftUIButton
-            {...menuActContent(
-              SWITCHER_SETTINGS,
-              GLYPH.SETTINGS,
-              undefined,
-              undefined,
-              account.menuPhoto,
-            )}
-            onPress={account.onPress}
-          />
-        </Section>
-      )}
     </Menu>
   );
 });
@@ -280,54 +243,19 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher(props: Workspac
   );
 });
 
-export const BarLeadTitle = memo(function BarLeadTitle({ title }: { readonly title: string }) {
-  const colors = useColors();
-
-  return (
-    <Host matchContents>
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.BAR_TITLE, weight: "bold" }),
-          foregroundStyle(colors.TEXT),
-          lineLimit(1),
-          accessibilityAddTraits(["isHeader"]),
-        ]}
-      >
-        {title}
-      </Text>
-    </Host>
-  );
-});
-
-export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
-  compose,
-  ...props
-}: WorkspaceSwitcherProps & {
-  readonly compose?: SwitcherAction | undefined;
-}) {
-  const colors = useColors();
-
+export const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow(
+  props: WorkspaceSwitcherProps,
+) {
   return (
     <HStack modifiers={[listRowBackground("clear"), listRowSeparator("hidden")]}>
       <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.NAMED} />
       <Spacer />
-      {compose === undefined ? null : (
-        <SwiftUIButton
-          {...actContent(compose.label, compose.symbol)}
-          onPress={compose.onPress}
-          modifiers={[labelStyle("iconOnly"), buttonStyle("borderless"), tint(colors.ACCENT)]}
-        />
-      )}
     </HStack>
   );
 });
 
 export function newWorkspaceAction(onPress: () => void): SwitcherAction {
   return { label: WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE, symbol: GLYPH.ADD, onPress };
-}
-
-export function workspaceSettingsAction(onPress: () => void): SwitcherAction {
-  return { label: WORKSPACE_SWITCHER_WORDS.WORKSPACE_SETTINGS, symbol: GLYPH.SETTINGS, onPress };
 }
 
 export function adminAction(onPress: () => void): SwitcherAction {

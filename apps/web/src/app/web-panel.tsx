@@ -73,7 +73,7 @@ function timeTabFromNavigation(hiddenBeforePanel: boolean): () => void {
 
 export interface WebPanel {
   readonly followed: (web: WebHost) => Promise<TaskListCollections>;
-  readonly drawn: (rootElement: HTMLElement, taskList: TaskListCollections) => () => void;
+  readonly drawn: (rootElement: HTMLElement, taskList: TaskListCollections) => void;
   readonly uninstall: () => void;
 }
 
@@ -107,15 +107,13 @@ export function startWebPanel(
     return following.taskList;
   };
 
-  const drawn = (rootElement: HTMLElement, taskList: TaskListCollections): (() => void) => {
-    const leaveBootFrame = liftBootFrameOnFirstDraw(rootElement);
+  const drawn = (rootElement: HTMLElement, taskList: TaskListCollections): void => {
+    liftBootFrameOnFirstDraw(rootElement);
     endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
     const root = createRoot(rootElement, { onCaughtError: reportCaught });
     const landing = chunksIn ? landRoute(router) : undefined;
-    let unmounted = false;
 
     const render = (landed: LandingRoute | undefined) => {
-      if (unmounted) return;
       startTransition(() =>
         root.render(
           <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>
@@ -128,13 +126,6 @@ export function startWebPanel(
 
     if (landing === undefined) render(undefined);
     else landing.loaded.finally(() => render(landing));
-
-    return () => {
-      unmounted = true;
-      landing?.release();
-      leaveBootFrame();
-      root.unmount();
-    };
   };
 
   const uninstall = (): void => {

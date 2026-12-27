@@ -21,6 +21,7 @@ import {
 } from "@tiptap/pm/state";
 import { insertPoint } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
+import { COPIED_CHIP } from "../clipboard-flavor.js";
 import { descriptionFiles, isPdfUpload, isPictureFile } from "../picture-files.js";
 import {
   type DescriptionEditorPictures,
@@ -261,10 +262,6 @@ function pictureOf(node: PmNode): PictureNode {
   };
 }
 
-function uploadName(): string {
-  return crypto.randomUUID();
-}
-
 function altOf(file: File): string {
   if (isPdfUpload(file) && file.name.trim() !== "") return file.name.trim();
   const stem = file.name.replace(/\.[^.]*$/u, "").trim();
@@ -275,8 +272,6 @@ function altOf(file: File): string {
 function onControl(event: Event): boolean {
   return event.target instanceof Element && event.target.closest(PICTURE_CONTROLS) !== null;
 }
-
-const COMPOSER_CHIP = "fileChip";
 
 function chipFile(element: HTMLElement) {
   const picture = element.tagName === "IMG";
@@ -298,8 +293,8 @@ function composerChipRules() {
   };
 
   return [
-    { tag: `img[data-chip="${COMPOSER_CHIP}"]`, getAttrs: taken },
-    { tag: `span[data-chip="${COMPOSER_CHIP}"][data-file]`, getAttrs: taken },
+    { tag: `img[data-chip="${COPIED_CHIP.FILE}"]`, getAttrs: taken },
+    { tag: `span[data-chip="${COPIED_CHIP.FILE}"][data-file]`, getAttrs: taken },
   ];
 }
 
@@ -307,7 +302,7 @@ function chipAttribute(name: "src" | "alt") {
   return {
     default: null,
     parseHTML: (element: HTMLElement) => {
-      const file = element.dataset.chip === COMPOSER_CHIP ? chipFile(element) : undefined;
+      const file = element.dataset.chip === COPIED_CHIP.FILE ? chipFile(element) : undefined;
 
       if (file === undefined) return element.getAttribute(name);
 
@@ -525,7 +520,7 @@ export function laidInPictures(
   const taken: PictureTaken[] = [];
 
   const paragraphs = files.map((file) => {
-    const upload = uploadName();
+    const upload = crypto.randomUUID();
     taken.push({ upload, file });
     const picture = state.schema.node(PICTURE_NODE, { src: "", alt: altOf(file), upload });
 
@@ -612,7 +607,7 @@ export function copiedPictures(slice: Slice, pictures: DescriptionEditorPictures
     const carried = copiedFileOf(src);
 
     if (carried === undefined && !pictures.copies(src)) return picture;
-    const upload = uploadName();
+    const upload = crypto.randomUUID();
 
     taken.push(
       carried === undefined

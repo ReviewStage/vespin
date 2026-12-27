@@ -167,6 +167,7 @@ export interface OrganizationDeletionApi {
 export interface AccountDeletionSteps<Pending> {
   readonly before: (userId: string) => Promise<Pending>;
   readonly claim: (userId: string, organizationId: string) => Promise<void>;
+  readonly handOnManagers: (userId: string, organizationId: string) => Promise<void>;
   readonly after: (userId: string, pending: Pending) => Promise<void>;
 }
 
@@ -245,7 +246,10 @@ export function accountDeletion<Pending>(
         const { total } = await leaving.api.listMembers({ headers, query: { organizationId } });
 
         if (total === 1) await deleteAlone(leaving, steps);
-        else await handOver(leaving);
+        else {
+          await handOver(leaving);
+          await steps.handOnManagers(user.id, organizationId);
+        }
       }
     },
     afterDelete: async (user: { id: string }, request?: Request) => {

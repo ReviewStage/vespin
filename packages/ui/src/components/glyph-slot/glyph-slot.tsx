@@ -7,6 +7,7 @@ export const GLYPH_INK = {
   INHERIT: "inherit",
   VOICE: "voice",
   COMPLETE: "complete",
+  ATTENTION: "attention",
 } as const;
 
 export type GlyphInk = (typeof GLYPH_INK)[keyof typeof GLYPH_INK];
@@ -38,6 +39,7 @@ const INK_CLASS = {
   [GLYPH_INK.INHERIT]: "",
   [GLYPH_INK.VOICE]: "text-working",
   [GLYPH_INK.COMPLETE]: "text-complete",
+  [GLYPH_INK.ATTENTION]: "text-attention",
 } as const satisfies Record<GlyphInk, string>;
 
 export const GLYPH_PLACE_CONTROL =
@@ -77,21 +79,6 @@ export function GlyphSlot({
   arrival?: GlyphArrival | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  if (label === undefined) {
-    return (
-      <span
-        className={slotClass(ink, size, line, inset)}
-        data-ink={ink}
-        data-size={size}
-        data-line={line ? "true" : undefined}
-        data-arrival={arrival}
-        aria-hidden="true"
-      >
-        {children}
-      </span>
-    );
-  }
-
   return (
     <span
       className={slotClass(ink, size, line, inset)}
@@ -99,8 +86,7 @@ export function GlyphSlot({
       data-size={size}
       data-line={line ? "true" : undefined}
       data-arrival={arrival}
-      role="img"
-      aria-label={label}
+      {...(label === undefined ? { "aria-hidden": "true" } : { role: "img", "aria-label": label })}
     >
       {children}
     </span>

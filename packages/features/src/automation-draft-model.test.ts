@@ -1,23 +1,29 @@
+import { Schema } from "effect";
 import { expect, test } from "vitest";
 import {
   automationDraft,
   createRequestOf,
   DRAFT_FIELD,
   defaultTargetForTrigger,
+  draftDailyRuns,
+  draftNextRuns,
   draftProblems,
   proposedCreateRequestOf,
   proposedDraft,
+  SCHEDULE_KIND,
   sameDraft,
   TRIGGER_CHOICE,
   withIntegrationFilters,
   withTriggerChoice,
 } from "./automation-draft-model.js";
-import { automationPromptPlaceholder } from "./automation-editor-words.js";
+import { automationPromptPlaceholder, nextRunWords } from "./automation-editor-words.js";
 import {
   AUTOMATION_ACTION,
+  AUTOMATION_ACTION_UNREAD,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  automationActionReadSchema,
 } from "./automation-wire.js";
 
 const DEFAULTS = {
@@ -81,6 +87,53 @@ test("a Linear draft counts its team, label, and status filters as changes and s
   }
 });
 
+test("a custom cron may fire every minute", () => {
+  const blank = automationDraft(undefined, DEFAULTS);
+  const now = new Date("2026-12-15T12:00:30Z");
+
+  const everyMinute = {
+    ...blank,
+    schedule: { ...blank.schedule, kind: SCHEDULE_KIND.CUSTOM, cron: "* * * * *" },
+  };
+
+  expect(draftProblems(everyMinute, false, now)[DRAFT_FIELD.SCHEDULE]).toBeUndefined();
+  expect(draftNextRuns(everyMinute, now, 3)).toEqual([
+    Date.parse("2026-12-15T12:01:00Z"),
+    Date.parse("2026-12-15T12:02:00Z"),
+    Date.parse("2026-12-15T12:03:00Z"),
+  ]);
+});
+
+test("a schedule that runs more than once a day says about how many times", () => {
+  const blank = automationDraft(undefined, DEFAULTS);
+  const now = new Date("2026-12-15T12:00:30Z");
+
+  const cron = (spelled: string) =>
+    draftDailyRuns(
+      { ...blank, schedule: { ...blank.schedule, kind: SCHEDULE_KIND.CUSTOM, cron: spelled } },
+      now,
+    );
+
+  expect(cron("* * * * *")).toBe(1440);
+  expect(cron("*/10 * * * *")).toBe(144);
+  expect(cron("*/5 9-16 * * 1-5")).toBe(69);
+  expect(cron("0 9 * * *")).toBeUndefined();
+  expect(cron("0 9 * * 1")).toBeUndefined();
+  expect(
+    draftDailyRuns(
+      {
+        ...blank,
+        timezone: "UTC",
+        schedule: { ...blank.schedule, kind: SCHEDULE_KIND.CUSTOM, cron: "*/15 * 1,15 * *" },
+      },
+      new Date("2027-01-15T23:30:00Z"),
+    ),
+  ).toBe(3);
+  expect(nextRunWords("Dec 15, 12:01 PM", 1440)).toBe(
+    "Next: Dec 15, 12:01 PM · Runs about 1,440 times a day",
+  );
+});
+
 test("a proposed automation opens as a draft that creates what was proposed", () => {
   const request = {
     repositories: ["acme/storefront"],
@@ -135,4 +188,33 @@ test("an edited proposal keeps the guards and Slack delivery the editor does not
     slackDelivery: false,
     proposal: subject,
   });
+});
+
+test("an action with a word a newer service added reads whole as unread, and cannot be saved over", () => {
+  const read = Schema.decodeUnknownSync(automationActionReadSchema);
+  const choice = { model: "anthropic/claude-opus-5.6", effort: "high", contextWindow: "long" };
+  const known = { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage new issues.", choice };
+
+  expect(read(known)).toEqual(known);
+
+  for (const action of [
+    { ...known, choice: { ...choice, contextWindow: "endless" } },
+    { kind: "workflow", steps: [] },
+  ]) {
+    const unread = read(action);
+    expect(unread.kind).toBe(AUTOMATION_ACTION_UNREAD);
+
+    const saved = automationDraft(
+      { name: "Triage", trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK }, action: unread },
+      DEFAULTS,
+    );
+
+    const typed = { ...saved, prompt: "Triage new issues.", unread: false };
+
+    for (const draft of [saved, typed]) {
+      expect(draftProblems(draft, true, new Date("2027-01-15T12:00:00Z"), saved)).toHaveProperty(
+        DRAFT_FIELD.PROMPT,
+      );
+    }
+  }
 });

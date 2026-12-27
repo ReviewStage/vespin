@@ -18,7 +18,7 @@ import {
   type TasksEditAnswer,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { isAudioDataUrl, isVideoDataUrl, STATUS_TONE } from "@repo/ui";
+import { STATUS_TONE } from "@repo/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { ImagePlusIcon } from "lucide-react";
@@ -27,6 +27,7 @@ import { type ActResult, type ActVariables, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { countAttachmentTooLarge } from "../attachment-too-large.js";
 import { encodeImage } from "../feedback-images.js";
+import { isAudioDataUrl, isVideoDataUrl } from "../media-data-url.js";
 import { keepPictureRead } from "../picture-query.js";
 import { useWorkingToast } from "../toast.js";
 import { pressWrite, type UndoWrite } from "../undo-stack.js";
@@ -44,7 +45,7 @@ const ADD_WORDS = {
   VIDEO_TOO_LARGE: `This video is over ${String(PICTURE_BOUNDS.MAX_SENT_VIDEO_BYTES / 1_000_000)} MB, too large to add to the description from here.`,
   CLIP_TOO_LARGE: `This sound clip is over ${String(PICTURE_BOUNDS.MAX_SENT_VIDEO_BYTES / 1_000_000)} MB, too large to add to the description from here.`,
   TOO_MANY: "This description already holds as many pictures as it can.",
-  NOT_SAVED: "The description could not be saved.",
+  NOT_SAVED: "Couldn't save the description.",
   NOT_UNDONE: "The description changed since, so the picture stays in it.",
 } as const;
 
@@ -186,7 +187,6 @@ function lineStands(text: string, { known }: PictureLine): boolean {
 
 const PICTURE_ADD = {
   words: ADD_WORDS.ADDED,
-  unmasked: () => true,
   kind: ACT_KIND.TASKS_EDIT,
   read: (_text, asked) => asked,
   act: (send, change) =>

@@ -98,8 +98,8 @@ describe("a comment chip's long press", () => {
         href: PULL,
       },
     ]);
-    expect(chipStanding(comment, () => STANDING)?.name).toBe("Comment on #131");
-    expect(chipStanding(chipOf(`${PULL}#pullrequestreview-7781`), () => STANDING)?.name).toBe(
+    expect(chipStanding(comment, STANDING)?.name).toBe("Comment on #131");
+    expect(chipStanding(chipOf(`${PULL}#pullrequestreview-7781`), STANDING)?.name).toBe(
       "Review on #131",
     );
   });
@@ -108,6 +108,6 @@ describe("a comment chip's long press", () => {
     expect(rowsOf(TASK_LINK)).toEqual([]);
     expect(rowsOf(`${TASK_LINK}/page/${PAGE}`)).toEqual([]);
     expect(rowsOf(PULL, STANDING)).toEqual([]);
-    expect(chipStanding(chipOf(PULL), () => STANDING)?.name).toBe("#131");
+    expect(chipStanding(chipOf(PULL), STANDING)?.name).toBe("#131");
   });
 });

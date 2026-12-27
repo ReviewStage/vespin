@@ -203,6 +203,16 @@ export function clockText(hour: number, minute: number): string {
   return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")} ${half}`;
 }
 
+export function clockTime({
+  hour,
+  minute,
+}: {
+  readonly hour: number;
+  readonly minute: number;
+}): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 export function dateOfText(at: number, now: number): string {
   return dateText(at, now, true);
 }
@@ -248,15 +258,6 @@ export function clockOfDayText(at: number): string {
 
 export function callHeading(startedAt: number, now: number): string {
   return `${dayWord(startedAt, now)}, ${TIME_OF_DAY.format(startedAt)}`;
-}
-
-export function repliedText(at: number, now: number): string {
-  const daysAgo = Math.round((midnightOf(now) - midnightOf(at)) / DAY_MS);
-
-  if (daysAgo >= 7 || daysAgo < 0) return dateText(at, now, true);
-  const day = daysAgo <= 1 ? dayWord(at, now).toLowerCase() : dayWord(at, now);
-
-  return `${day} at ${TIME_OF_DAY.format(at)}`;
 }
 
 export const WORKED_SEPARATOR = " · ";
@@ -323,6 +324,10 @@ export function formatInstant(epochMs: number): string {
 
 export function formatDayTick(day: string): string {
   return UTC_DAY_TICK.format(new Date(`${day}T00:00:00.000Z`));
+}
+
+export function formatTooltipDay(day: string, partialDay: string | undefined): string {
+  return day === partialDay ? `${formatDayTick(day)} (so far today)` : formatDayTick(day);
 }
 
 export function formatDayHeading(day: string): string {

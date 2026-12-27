@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
+import {
+  agentQueueNow,
+  claimQueueHead,
+  queueSentLine,
+} from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   createAgent,
+  latestTurnsOfReached,
   readAgent,
   readAgentRouting,
 } from "@repo/database/models/agent-store";
@@ -14,51 +22,73 @@ import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { user } from "@repo/database/schemas/auth";
-import { turns } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { MESSAGE_ROLE, SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import {
+  MESSAGE_ROLE,
+  SANDBOX_PROVIDER,
+  TURN_ORIGIN,
+  TURN_STATUS,
+  type WireRecord,
+} from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
+import { noNetwork } from "@repo/wire/testing";
 import { GOAL_PART } from "@repo/wire/ui-messages";
-import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { Clock, Duration, Effect, Layer, Option, Redacted, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
+import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { keptAfterResponse } from "../../http/after-response.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
+  eventsRoute,
   instructionsHolding,
+  numbered,
   RIG_ENVIRONMENT,
   RIG_ORIGIN,
   rigKeyRing,
   sandboxLaunch,
+  writtenLine,
 } from "../../testing/runner-rig.js";
 import { runnerSandboxApi } from "../../testing/runner-sandbox-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
-import { claudeCodeSessions } from "./claude-code-sessions.js";
-import { codexSessions } from "./codex-sessions.js";
-import { geminiSessions } from "./gemini-sessions.js";
-import type { RunnerSessionsOptions } from "./runner-sessions.js";
-import { NativeAgentSessions } from "./runtime-sessions.js";
+import { sendClaimed } from "./agent-queue.js";
+import { claudeCodeAdapter } from "./claude-code-sessions.js";
+import { codexAdapter } from "./codex-sessions.js";
+import { geminiAdapter } from "./gemini-sessions.js";
+import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
+import { NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
+import { STEER_OUTCOME, steerAgentWritten } from "./steer.js";
 import { switchedAgent } from "./switch.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import { TURN_SENT, TurnQueue } from "./turn-delivery.js";
+import { WAITED_TURN_DUE_CHECK } from "./waited-turn-due-check.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -67,7 +97,17 @@ const GPT = "openai/gpt-6.1-sol";
 const CURSOR = "cursor/composer-2.5";
 const GEMINI = "google/gemini-4-neon";
 
+const PROMPT = "Fix the invitations.";
+const NEXT = "Start with the emails.";
+
+const clockMoving = TestClock.adjust(Duration.seconds(1)).pipe(
+  Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(10)))),
+  Effect.forever,
+);
+
 const PG_MESSAGE_LIMIT_BYTES = 16 * 1024 * 1024;
+
+const AGY_USER_STEP_BYTES = 192_000;
 
 function runtimeOfModel(model: string) {
   if (model === GPT) return CONVERSATION_RUNTIME.CODEX;
@@ -89,18 +129,19 @@ const GOAL_SET = {
   },
 };
 
-const savedKey = (userId: string, provider: ProviderKeyProvider) => {
+const savedKey = (userId: string, workspaceId: string, provider: ProviderKeyProvider) => {
   const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
 
-  return saveProviderKey(
+  return saveProviderKey({
     userId,
+    workspaceId,
     provider,
-    owner.kind,
-    sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-fixture-${randomUUID()}`)),
-    "sk-…",
-    null,
-    new Date(0),
-  );
+    kind: owner.kind,
+    sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-fixture-${randomUUID()}`)),
+    hint: "sk-…",
+    fastAccess: null,
+    now: new Date(0),
+  });
 };
 
 interface AccountAsked {
@@ -125,7 +166,9 @@ const accountWith = (asked: AccountAsked) =>
       }),
     );
 
-    for (const provider of asked.keys) yield* savedKey(userId, provider);
+    const workspaceId = yield* openWorkspace(userId);
+
+    for (const provider of asked.keys) yield* savedKey(userId, workspaceId, provider);
     const deviceId = randomUUID();
 
     if (asked.onMac === true) {
@@ -200,11 +243,17 @@ const harnessesOf = (userId: string) =>
       }),
     );
 
-    const claude = yield* claudeCodeSessions(options).pipe(Effect.provide(built));
-    const codex = yield* codexSessions(options).pipe(Effect.provide(built));
-    const gemini = yield* geminiSessions(options).pipe(Effect.provide(built));
+    const claude = yield* runnerSessions(claudeCodeAdapter(options), options).pipe(
+      Effect.provide(built),
+    );
 
-    const reached = Layer.succeed(NativeAgentSessions, {
+    const codex = yield* runnerSessions(codexAdapter(options), options).pipe(Effect.provide(built));
+
+    const gemini = yield* runnerSessions(geminiAdapter(options), options).pipe(
+      Effect.provide(built),
+    );
+
+    const sessions = Layer.succeed(NativeAgentSessions, {
       sessions: (runtime, account) =>
         account !== userId
           ? Option.none()
@@ -217,10 +266,72 @@ const harnessesOf = (userId: string) =>
                 : Option.none(),
     });
 
+    const reached = Layer.merge(sessions, noNetwork);
+
     const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(userId, command));
 
-    return { api, sequence, claude, codex, gemini, reached, launches };
+    return { api, sequence, claude, codex, gemini, sessions, reached, launches };
   });
+
+const claudePlan = (userId: string, workspaceId: string) => {
+  const owner = {
+    userId,
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+  };
+
+  return saveProviderKey({
+    userId,
+    workspaceId,
+    provider: owner.provider,
+    kind: owner.kind,
+    sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-ant-oat01-${randomUUID()}`)),
+    hint: "sk-ant-oat…",
+    fastAccess: null,
+    now: new Date(0),
+  });
+};
+
+const CLAUDE_TOP = { parent_tool_use_id: null, session_id: "00000000-0000-4000-8000-000000000001" };
+
+const claudeLimited = (lineId: string, resetsAt: number): readonly unknown[] => [
+  { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
+  { type: "system", subtype: "init", ...CLAUDE_TOP },
+  {
+    type: "rate_limit_event",
+    rate_limit_info: {
+      status: "rejected",
+      rateLimitType: "five_hour",
+      resetsAt: resetsAt / 1000,
+    },
+    uuid: randomUUID(),
+    ...CLAUDE_TOP,
+  },
+  {
+    type: "assistant",
+    message: {
+      id: "msg_limit",
+      content: [{ type: "text", text: "You've hit your session limit" }],
+    },
+    error: "rate_limit",
+    uuid: randomUUID(),
+    ...CLAUDE_TOP,
+  },
+  { type: "result", subtype: "success", is_error: true, ...CLAUDE_TOP },
+  { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+];
+
+const codexTurn = (method: string, turn: WireRecord) => ({
+  method,
+  params: { threadId: "00000000-0000-4000-8000-000000000002", turnId: "turn-1", turn },
+});
+
+const codexFinished = (lineIds: readonly string[]): readonly unknown[] => [
+  ...lineIds.map((uuid) => ({ type: RUNNER_EVENT.ACCEPTED, uuid })),
+  codexTurn("turn/started", { id: "turn-1" }),
+  codexTurn("turn/completed", { id: "turn-1", status: "completed" }),
+  { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+];
 
 const agentNow = (agent: Agent) =>
   Effect.map(readAgent(agent.userId, agent.id), (read) => Option.getOrThrow(read));
@@ -291,6 +402,21 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       standing: (agent) => transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [GOAL_SET]),
       error: HOSTED_API_ERROR.AGENT_NOT_READY,
     },
+    {
+      name: "a transcript that does not read",
+      asked: { keys: KEYS, model: GPT },
+      to: CLAUDE,
+      standing: (agent) =>
+        Effect.gen(function* () {
+          yield* transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [text("Done.")]);
+          const db = yield* Database;
+          yield* db
+            .update(messages)
+            .set({ parts: sql`'[{"type":"text"}]'::jsonb` })
+            .where(eq(messages.conversationId, agent.conversationId));
+        }),
+      error: HOSTED_API_ERROR.UNAVAILABLE,
+    },
   ];
 
   it.effect.each(REFUSED)("is refused, changing nothing, for $name", (refusedCase) =>
@@ -300,7 +426,12 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       yield* refusedCase.standing?.(agent) ?? Effect.void;
 
       const switched = yield* Effect.result(
-        switchedAgent(userId, agent, { model: refusedCase.to, effort: "high" }).pipe(
+        switchedAgent(
+          userId,
+          agent,
+          { model: refusedCase.to, effort: "high" },
+          () => Effect.void,
+        ).pipe(
           Effect.provide(reached),
           refusedCase.deployment === undefined
             ? (effect) => effect
@@ -381,9 +512,10 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         );
       }
 
-      yield* agentChoiceWritten(userId, agent, { model: row.to, effort: "high" }).pipe(
-        Effect.provide(reached),
-      );
+      yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+        model: row.to,
+        effort: "high",
+      }).pipe(Effect.provide(reached));
 
       const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
@@ -398,8 +530,437 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     }),
   );
 
+  it.effect.each([
+    { name: "resumes its prompt", queued: false, followUp: false, texts: [PROMPT] },
+    {
+      name: "resumes its prompt and hands over the queued message",
+      queued: true,
+      followUp: false,
+      texts: [PROMPT, NEXT],
+    },
+    {
+      name: "resumes its prompt and takes a message sent before the switch lands",
+      queued: false,
+      followUp: true,
+      texts: [PROMPT, NEXT],
+    },
+  ])("a switch while a turn waits out a usage limit applies at once and $name", (row) =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* accountWith({
+        keys: [PROVIDER_KEY_PROVIDER.OPENAI],
+        model: CLAUDE,
+      });
+
+      yield* claudePlan(userId, agent.organizationId);
+      const harnesses = yield* harnessesOf(userId);
+      const post = yield* eventsRoute(harnesses.sessions);
+      const sent = yield* writtenLine(agent, PROMPT);
+      const opened = yield* harnesses.claude.open(sent);
+      assert.ok("sessionId" in opened, JSON.stringify(opened));
+      yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+      const [limitedOn] = harnesses.api.commands;
+      assert.ok(limitedOn !== undefined);
+      const first = yield* sandboxLaunch(userId, limitedOn);
+      const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+      const limited = numbered(first.firstSequence, claudeLimited(sent.lineId, resetsAt));
+      harnesses.sequence.next = first.firstSequence + limited.length;
+      assert.equal(yield* post(first, limited), 200);
+
+      const latest = Effect.map(latestTurnsOfReached([agent.conversationId]), (read) =>
+        read.get(agent.conversationId),
+      );
+
+      const paused = yield* latest;
+      assert.deepEqual(
+        [paused?.status, paused?.waitsUntil?.getTime()],
+        [TURN_STATUS.PAUSED, resetsAt],
+      );
+
+      const next = {
+        text: NEXT,
+        clientKey: randomUUID(),
+        sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+      } as const;
+
+      if (row.queued) {
+        yield* queueSentLine(agent.id, userId, {
+          id: randomUUID(),
+          sendKey: next.clientKey,
+          text: next.text,
+          line: { sender: next.sender },
+        });
+      }
+
+      const kept = keptAfterResponse();
+
+      yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+        model: GPT,
+        effort: "high",
+      }).pipe(Effect.provide(Layer.merge(harnesses.reached, kept.layer)));
+
+      if (row.followUp) {
+        const written = yield* Effect.flatMap(routedSessions(userId), (sessions) =>
+          steerAgentWritten(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, next),
+        ).pipe(Effect.provide(harnesses.reached));
+
+        assert.equal(written.outcome, STEER_OUTCOME.SENT);
+      }
+
+      yield* Effect.repeat(kept.run, { times: 3 });
+
+      const [, resumedOn, ...further] = harnesses.api.commands;
+      assert.ok(resumedOn !== undefined);
+      assert.equal(further.length, 0);
+      const second = yield* sandboxLaunch(userId, resumedOn);
+
+      const handed = (yield* runnerLinesPast(userId, agent.id, {
+        launch: second.firstSequence,
+        after: 0,
+        limit: 50,
+      })).map((line) => line.text);
+
+      const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+      const finished = numbered(
+        second.firstSequence,
+        codexFinished(
+          row.texts.length === 1 ? [sent.lineId] : [sent.lineId, sentLineId(next.clientKey)],
+        ),
+      );
+
+      assert.equal(yield* post(second, finished), 200);
+      const ended = yield* latest;
+
+      assert.deepEqual(
+        {
+          texts: second.texts,
+          replays: handed.filter((line) => line.includes("The developer switched you from")).length,
+          runtime: routing.runtime,
+          pending: routing.pendingSwitch,
+          queued: (yield* agentQueueNow(agent.id)).messages.length,
+          sameTurn: ended?.id === paused?.id,
+          status: ended?.status,
+        },
+        {
+          texts: row.texts,
+          replays: 1,
+          runtime: CONVERSATION_RUNTIME.CODEX,
+          pending: null,
+          queued: 0,
+          sameTurn: true,
+          status: TURN_STATUS.SETTLED,
+        },
+      );
+    }),
+  );
+
+  it.effect.each([
+    { name: "whose turn waits out the limit", idle: false },
+    { name: "idle between turns", idle: true },
+  ])(
+    "a capped agent $name refuses an agent's message but keeps starter notices in one waiting turn until a switch",
+    (row) =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* accountWith({
+          keys: [PROVIDER_KEY_PROVIDER.OPENAI],
+          model: CLAUDE,
+        });
+
+        yield* claudePlan(userId, agent.organizationId);
+        const harnesses = yield* harnessesOf(userId);
+        const post = yield* eventsRoute(harnesses.sessions);
+        const sent = yield* writtenLine(agent, PROMPT);
+        const opened = yield* harnesses.claude.open(sent);
+        assert.ok("sessionId" in opened, JSON.stringify(opened));
+        yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+        const [limitedOn] = harnesses.api.commands;
+        assert.ok(limitedOn !== undefined);
+        const first = yield* sandboxLaunch(userId, limitedOn);
+        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+        const limited = numbered(first.firstSequence, claudeLimited(sent.lineId, resetsAt));
+        harnesses.sequence.next = first.firstSequence + limited.length;
+        assert.equal(yield* post(first, limited), 200);
+
+        if (row.idle) {
+          yield* Effect.flatMap(Database, (db) =>
+            db
+              .update(turns)
+              .set({ status: TURN_STATUS.SETTLED, waitsUntil: null, settledAt: new Date(0) })
+              .where(eq(turns.conversationId, agent.conversationId)),
+          );
+        }
+
+        const messaged = (text: string, waitsOutLimit?: true) =>
+          Effect.flatMap(routedSessions(userId), (sessions) =>
+            steerAgentWritten(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
+              text,
+              clientKey: randomUUID(),
+              sender: {
+                kind: MESSAGE_SENDER.AGENT,
+                agentId: agent.id,
+                name: "Worker",
+                model: CLAUDE,
+              },
+              waitsOutLimit,
+            }),
+          ).pipe(Effect.provide(harnesses.reached));
+
+        const refused = yield* Effect.flip(messaged("Which model are you on?"));
+        assert.equal(refused.error, HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED);
+
+        const deliver = harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+        const heldInQueue = "The first worker is paused.";
+        const sentStraight = "The second worker is paused.";
+        const notices = [heldInQueue, sentStraight];
+
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(agentBootTable).values({
+            agentId: agent.id,
+            phase: BOOT_PHASE.HANDING_OFF,
+            phaseAt: new Date(0),
+            deadlineAt: new Date(resetsAt),
+          }),
+        );
+
+        assert.equal((yield* messaged(heldInQueue, true)).outcome, STEER_OUTCOME.QUEUED);
+        const queued = Option.getOrThrow(yield* claimQueueHead(agent.id));
+
+        assert.equal(
+          yield* sendClaimed(routedSessions, agent, queued).pipe(Effect.provide(harnesses.reached)),
+          true,
+        );
+        yield* deliver;
+
+        assert.equal((yield* messaged(sentStraight, true)).outcome, STEER_OUTCOME.SENT);
+        yield* deliver;
+
+        const unfinished = yield* Effect.flatMap(Database, (db) =>
+          db
+            .select({ status: turns.status, waitsUntil: turns.waitsUntil })
+            .from(turns)
+            .where(and(eq(turns.conversationId, agent.conversationId), isNull(turns.settledAt))),
+        );
+
+        assert.deepEqual(unfinished, [
+          { status: TURN_STATUS.PAUSED, waitsUntil: new Date(resetsAt) },
+        ]);
+        assert.equal(harnesses.api.commands.length, 1, "a capped agent is not launched again");
+
+        const kept = keptAfterResponse();
+
+        yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+          model: GPT,
+          effort: "high",
+        }).pipe(Effect.provide(Layer.merge(harnesses.reached, kept.layer)));
+        yield* Effect.repeat(kept.run, { times: 3 });
+        yield* harnesses.codex.deliverTurn(opened.sessionId, agent.conversationId);
+
+        const resumedOn = harnesses.api.commands.at(-1);
+        assert.ok(resumedOn !== undefined && resumedOn !== limitedOn);
+        const second = yield* sandboxLaunch(userId, resumedOn);
+
+        const handed = (yield* runnerLinesPast(userId, agent.id, {
+          launch: second.firstSequence,
+          after: 0,
+          limit: 50,
+        }))
+          .map((line) => line.text)
+          .join("\n");
+
+        for (const text of notices) {
+          assert.ok(second.texts.join("\n").includes(text) || handed.includes(text), text);
+        }
+      }),
+  );
+
   it.effect(
-    "switches a very long conversation to Gemini and back, each launch carrying the newest steps that fit as plain text, the oldest cut, no reasoning, and no file",
+    "a switch, while a turn waits out a usage limit, to a ChatGPT plan at its own limit waits for that plan's reset with the next message, no payer left from the old harness, and goes on in Codex then",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* accountWith({ keys: [], model: CLAUDE });
+        yield* claudePlan(userId, agent.organizationId);
+        const now = yield* Clock.currentTimeMillis;
+        const resetsAt = now + Duration.toMillis(Duration.hours(3));
+        const spentUntil = now + Duration.toMillis(Duration.hours(2));
+
+        const { sealed, hint } = sealCodexDeviceCredentials(rigKeyRing(), userId, {
+          accessToken: "access-fixture",
+          refreshToken: "refresh-fixture",
+          idToken: "id-token-fixture",
+          accountId: "chatgpt-subject",
+          chatgptAccountId: "chatgpt-workspace",
+          accessExpiresAt: new Date(resetsAt),
+        });
+
+        const spent = yield* saveProviderKey({
+          userId,
+          workspaceId: agent.organizationId,
+          provider: PROVIDER_KEY_PROVIDER.OPENAI,
+          kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+          sealed,
+          hint,
+          fastAccess: null,
+          now: new Date(now),
+          accessExpiresAt: new Date(resetsAt),
+        });
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              limitResetsAt: new Date(spentUntil),
+            })
+            .where(eq(accountProviderKey.id, spent)),
+        );
+
+        const harnesses = yield* harnessesOf(userId);
+        const post = yield* eventsRoute(harnesses.sessions);
+        const sent = yield* writtenLine(agent, PROMPT);
+        const opened = yield* harnesses.claude.open(sent);
+        assert.ok("sessionId" in opened, JSON.stringify(opened));
+        yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+        const [first] = yield* harnesses.launches;
+        assert.ok(first !== undefined);
+        const limited = numbered(first.firstSequence, claudeLimited(sent.lineId, resetsAt));
+        harnesses.sequence.next = first.firstSequence + limited.length;
+        assert.equal(yield* post(first, limited), 200);
+
+        const latest = Effect.map(latestTurnsOfReached([agent.conversationId]), (read) =>
+          read.get(agent.conversationId),
+        );
+
+        assert.equal((yield* latest)?.status, TURN_STATUS.PAUSED);
+
+        const kept = keptAfterResponse();
+        yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+          model: GPT,
+          effort: "high",
+        }).pipe(
+          Effect.provide(Layer.merge(harnesses.reached, kept.layer)),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+        );
+        yield* Effect.repeat(kept.run, { times: 3 });
+
+        const moved = yield* latest;
+
+        assert.deepEqual(
+          [moved?.status, moved?.waitsUntil?.getTime(), harnesses.api.commands.length],
+          [TURN_STATUS.PAUSED, spentUntil, 1],
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        yield* Effect.flatMap(routedSessions(userId), (sessions) =>
+          Effect.flatMap(agentNow(agent), (switched) =>
+            steerAgentWritten(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, switched, {
+              text: NEXT,
+              clientKey: randomUUID(),
+              sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+            }),
+          ),
+        ).pipe(Effect.provide(harnesses.reached));
+
+        const held = yield* latest;
+        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+        assert.deepEqual(
+          [
+            held?.status,
+            held?.waitsUntil?.getTime(),
+            routing.runtime,
+            routing.payer,
+            routing.subscriptionId,
+          ],
+          [TURN_STATUS.PAUSED, spentUntil, CONVERSATION_RUNTIME.CODEX, null, null],
+        );
+        assert.equal(held?.id, moved?.id);
+
+        yield* TestClock.adjust(Duration.hours(2));
+        const due = keptAfterResponse();
+        yield* WAITED_TURN_DUE_CHECK.handle(held?.id ?? "", spentUntil).pipe(
+          Effect.provide(Layer.merge(harnesses.reached, due.layer)),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+        );
+        yield* Effect.raceFirst(due.run, clockMoving);
+        const [, resumedOn, ...later] = harnesses.api.commands;
+        assert.ok(resumedOn !== undefined);
+        assert.deepEqual(later, []);
+        const second = yield* sandboxLaunch(userId, resumedOn);
+
+        const handed = (yield* runnerLinesPast(userId, agent.id, {
+          launch: second.firstSequence,
+          after: 0,
+          limit: 50,
+        }))
+          .map((line) => line.text)
+          .join("\n");
+
+        assert.deepEqual([handed.includes(PROMPT), handed.includes(NEXT)], [true, true]);
+        assert.equal((yield* latest)?.status, TURN_STATUS.RUNNING);
+      }),
+  );
+
+  it.effect(
+    "a switch while a turn waits for its limit's reset before it ever started hands its message to the new harness",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* accountWith({ keys: EVERY_KEY, model: CLAUDE });
+        const harnesses = yield* harnessesOf(userId);
+        const target = { userId, conversationId: agent.conversationId };
+        const sent = yield* writtenLine(agent, PROMPT);
+        const opened = yield* harnesses.claude.open(sent);
+        assert.ok("sessionId" in opened, JSON.stringify(opened));
+        yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+        const [refused] = harnesses.api.commands;
+        assert.ok(refused !== undefined);
+        harnesses.api.exit(refused, 1);
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const now = yield* Clock.currentTimeMillis;
+        yield* writer.holdQueuedTurns(
+          target,
+          new Date(now + Duration.toMillis(Duration.hours(1))),
+          Duration.toMillis(Duration.hours(1)),
+        );
+
+        const published: string[] = [];
+
+        yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+          model: GPT,
+          effort: "high",
+        }).pipe(
+          Effect.provide(harnesses.reached),
+          Effect.provideService(TurnQueue, {
+            publish: (turn) =>
+              Effect.sync(() => {
+                published.push(turn.turnId);
+
+                return TURN_SENT.SENT;
+              }),
+          }),
+        );
+
+        const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(
+          agent.conversationId,
+        );
+
+        assert.deepEqual(published, [turn?.id]);
+        yield* harnesses.codex.deliverTurn(opened.sessionId, agent.conversationId);
+        const resumedOn = harnesses.api.commands.at(-1);
+        assert.ok(resumedOn !== undefined && resumedOn !== refused);
+        const launched = yield* sandboxLaunch(userId, resumedOn);
+        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+        assert.deepEqual(
+          [routing.runtime, launched.texts, turn?.status, turn?.waitsUntil],
+          [CONVERSATION_RUNTIME.CODEX, [PROMPT], TURN_STATUS.QUEUED, null],
+        );
+      }),
+  );
+
+  it.effect(
+    "switches a very long conversation to Gemini and back, each launch carrying the newest steps that fit as plain text, the oldest cut, no reasoning, and no file, and Gemini's within agy's user step with the message last",
     () =>
       Effect.gen(function* () {
         const { userId, agent } = yield* accountWith({ keys: EVERY_KEY, model: CLAUDE });
@@ -418,7 +979,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
         const turnOn = (sessions: typeof harnesses.claude, model: string, words: string) =>
           Effect.gen(function* () {
-            yield* agentChoiceWritten(userId, yield* agentNow(agent), {
+            yield* agentChoiceWritten(yield* memberDb(userId), yield* agentNow(agent), {
               model,
               effort: "high",
             }).pipe(Effect.provide(harnesses.reached));
@@ -435,7 +996,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
             const opened = yield* sessions.open({
               conversationId: agent.conversationId,
-              turn: "typed",
               message: words,
               lineId: sentLineId(clientKey),
             });
@@ -461,9 +1021,11 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             return lines.map((line) => line.text).join("\n");
           });
 
+        const asked = ["Carry on with the invitations.", "Now the emails."];
+
         const told = [
-          yield* turnOn(harnesses.gemini, GEMINI, "Carry on with the invitations."),
-          yield* turnOn(harnesses.claude, CLAUDE, "Now the emails."),
+          yield* turnOn(harnesses.gemini, GEMINI, asked[0] ?? ""),
+          yield* turnOn(harnesses.claude, CLAUDE, asked[1] ?? ""),
         ];
 
         const filed = harnesses.api.uploads.flatMap((files) =>
@@ -471,16 +1033,34 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         );
 
         assert.deepEqual(
-          told.map((each) => ({
+          told.map((each, at) => ({
+            asked: each.lastIndexOf(asked[at] ?? "-") > each.lastIndexOf(`step ${steps}:`),
             newest: each.includes(`step ${steps}:`),
             oldest: each.includes("step 1:"),
             cut: /The oldest \d+ steps are left out/u.test(each),
             reasoning: each.includes("hidden thought"),
             readable: Buffer.byteLength(each) < PG_MESSAGE_LIMIT_BYTES,
+            withinAgyStep: Buffer.byteLength(each) <= AGY_USER_STEP_BYTES,
           })),
           [
-            { newest: true, oldest: false, cut: true, reasoning: false, readable: true },
-            { newest: true, oldest: false, cut: true, reasoning: false, readable: true },
+            {
+              asked: true,
+              newest: true,
+              oldest: false,
+              cut: true,
+              reasoning: false,
+              readable: true,
+              withinAgyStep: true,
+            },
+            {
+              asked: true,
+              newest: true,
+              oldest: false,
+              cut: true,
+              reasoning: false,
+              readable: true,
+              withinAgyStep: false,
+            },
           ],
         );
         assert.deepEqual(filed, []);

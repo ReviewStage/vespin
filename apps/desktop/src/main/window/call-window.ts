@@ -9,7 +9,7 @@ import {
   type CallWindowSurface,
   callWindowPosition,
 } from "./call-window-presence";
-import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-window";
+import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
 
 export interface CallWindowOptions {
   runMode: RunMode;
@@ -41,6 +41,7 @@ export class CallWindow implements CallWindowSurface {
   #ready = false;
   #wanted = false;
   #closedForGood = false;
+  #protected = false;
 
   constructor(options: CallWindowOptions) {
     this.#options = options;
@@ -59,6 +60,12 @@ export class CallWindow implements CallWindowSurface {
     this.current()?.hide();
   }
 
+  protect(sharing: boolean): void {
+    if (sharing === this.#protected) return;
+    this.#protected = sharing;
+    this.current()?.setContentProtection(sharing);
+  }
+
   #open(): BrowserWindow {
     const { x, y } = callWindowPosition({
       saved: readPlacement(this.#options.placementPath),
@@ -67,34 +74,23 @@ export class CallWindow implements CallWindowSurface {
     });
 
     const window = new BrowserWindow({
+      ...sidePanelOptions({
+        preloadPath: this.#options.preloadPath,
+        runMode: this.#options.runMode,
+      }),
       title: `${PRODUCT_NAME} call`,
-      show: false,
       x,
       y,
       width: CALL_WINDOW_BOUNDS.WIDTH,
       height: CALL_WINDOW_BOUNDS.HEIGHT,
-      type: "panel",
-      frame: false,
-      transparent: true,
       backgroundColor: "#00000000",
-      hasShadow: false,
-      resizable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
       focusable: true,
       acceptFirstMouse: true,
-      skipTaskbar: true,
-      hiddenInMissionControl: true,
-      alwaysOnTop: true,
-      webPreferences: hardenedWebPreferences({
-        preloadPath: this.#options.preloadPath,
-        runMode: this.#options.runMode,
-      }),
     });
 
     this.#window = window;
     this.#ready = false;
+    window.setContentProtection(this.#protected);
     window.setAlwaysOnTop(true, "floating");
     window.excludedFromShownWindowsMenu = true;
     window.setVisibleOnAllWorkspaces(true, {

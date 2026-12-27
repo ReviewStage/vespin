@@ -10,11 +10,11 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import type { ReadPicture } from "../use-attached-pictures.js";
 import { useChiefOfStaff } from "./use-managers.js";
 
@@ -137,12 +137,13 @@ export function useChiefAsks(): void {
   const shownAgent = useShownAgent();
   const pickAgent = usePickInPlace(SPLIT_TAB.AGENTS);
   const { chief, none } = useWorkspaceChief();
+  const appSidebar = useAppSidebar();
   const asked = owed;
 
   const open = useEffectEvent((chiefId: string, ask: ChiefAsk) => {
     layOnAgent(chiefId, ask);
 
-    if (APP_SIDEBAR) {
+    if (appSidebar) {
       if (shownAgent !== chiefId) pickAgent(chiefId);
 
       return showPickedPage();

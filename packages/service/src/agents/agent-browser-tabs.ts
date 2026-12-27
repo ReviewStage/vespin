@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   handBackBrowserTab,
-  listBrowserTabs,
   type ReachedBrowserTab,
   readBrowserTab,
   recordMemberOpenedBrowserTab,
@@ -15,6 +15,7 @@ import {
   type BrowserTabsPlace,
 } from "@repo/features/agent-browser-tab-wire";
 import { isBrowserAddress } from "@repo/features/browser-acts";
+import { Viewer } from "@repo/wire";
 import { Data, DateTime, Effect, Option } from "effect";
 import {
   recordServerEventIn,
@@ -27,6 +28,8 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { admitted, LIVE_SCOPE } from "../live/live-scope.js";
+import { agentBrowserTabsServed, taskBrowserTabsServed } from "../live/reads/browser-tabs.js";
 import { reachedAgentById } from "./agent-reach.js";
 import { BROWSER_UNREACHABLE, hostsNoBrowser } from "./browser/agent-browser.js";
 import { connectRestoring } from "./browser/restore-tabs.js";
@@ -60,11 +63,11 @@ function browserTabOf({ tab, agent }: ReachedBrowserTab, now: Date): AgentBrowse
 }
 
 const reachedTab = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   place: BrowserTabsPlace,
   tabId: string,
 ): Effect.fn.Return<ReachedBrowserTab, HostedRefusal, DatabaseServices> {
-  const reached = yield* hostedStoreOrUnavailable(readBrowserTab(userId, place, tabId));
+  const reached = yield* hostedStoreOrUnavailable(readBrowserTab(db, place, tabId));
 
   if (Option.isNone(reached)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -72,17 +75,17 @@ const reachedTab = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const tabAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   place: BrowserTabsPlace,
   tabId: string,
 ) {
-  const reached = yield* reachedTab(userId, place, tabId);
+  const reached = yield* reachedTab(db, place, tabId);
 
   return { tab: browserTabOf(reached, yield* DateTime.nowAsDate) };
 });
 
 const openedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   taskId: string | undefined,
 ): Effect.fn.Return<
@@ -90,15 +93,11 @@ const openedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal | BrowserUnsupported,
   DatabaseServices
 > {
-  const { agent } = yield* reachedAgentById(userId, agentId);
+  const { agent } = yield* reachedAgentById(db, agentId);
 
   if (taskId !== undefined && agent.taskId !== taskId) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
-
-  const visible = yield* hostedStoreOrUnavailable(readVisibleAgentWorkspace(userId, agent.id));
-
-  if (Option.isNone(visible)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
 
@@ -135,33 +134,43 @@ function openedPage(sessionId: string, conversationId: string, address: string) 
   );
 }
 
-function browserActed(userId: string, agentId: string, tool: ServerAgentTool) {
+function browserActed(db: MemberDatabase, agentId: string, tool: ServerAgentTool) {
   return recordServerEventIn(
     SERVER_EVENT.AGENT_TOOL_OPEN,
-    userId,
-    readVisibleAgentWorkspace(userId, agentId),
+    db.userId,
+    readVisibleAgentWorkspace(db.userId, agentId),
     { tool },
   );
 }
 
 export const listAgentBrowserTabs = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   place: BrowserTabsPlace,
 ) {
-  const listed = yield* hostedStoreOrUnavailable(listBrowserTabs(userId, place));
+  const viewer = Viewer.cases.Member.make({ userId: db.userId });
 
-  if (Option.isNone(listed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const now = yield* DateTime.nowAsDate;
+  const [reached, read] =
+    "taskId" in place
+      ? [
+          LIVE_SCOPE.TASK.reached(viewer, place.taskId),
+          taskBrowserTabsServed.read({ userId: db.userId, input: place.taskId }),
+        ]
+      : [
+          LIVE_SCOPE.AGENT.reached(viewer, place.agentId),
+          agentBrowserTabsServed.read({ userId: db.userId, input: place.agentId }),
+        ];
 
-  return { tabs: listed.value.map((reached) => browserTabOf(reached, now)) };
+  yield* admitted(reached);
+
+  return { tabs: yield* hostedStoreOrUnavailable(read) };
 });
 
 export const openAgentBrowserTab = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   open: { readonly agentId: string; readonly taskId?: string; readonly address: string },
 ) {
   if (!isBrowserAddress(open.address)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  const { conversationId, sessionId } = yield* openedAgent(userId, open.agentId, open.taskId);
+  const { conversationId, sessionId } = yield* openedAgent(db, open.agentId, open.taskId);
   const targetId = yield* openedPage(sessionId, conversationId, open.address);
 
   const tab = yield* hostedStoreOrUnavailable(
@@ -170,43 +179,43 @@ export const openAgentBrowserTab = /* @__PURE__ */ Effect.fnUntraced(function* (
       targetId,
       address: open.address,
       title: open.address,
-      userId,
+      userId: db.userId,
     }),
   );
 
   const now = yield* DateTime.nowAsDate;
   const heldUntil = new Date(now.getTime() + BROWSER_TAKEOVER_HOLD_MS);
-  yield* hostedStoreOrUnavailable(takeOverBrowserTab(tab.id, userId, heldUntil, now));
-  yield* browserActed(userId, open.agentId, SERVER_AGENT_TOOL.BROWSER);
+  yield* hostedStoreOrUnavailable(takeOverBrowserTab(db, tab.id, heldUntil, now));
+  yield* browserActed(db, open.agentId, SERVER_AGENT_TOOL.BROWSER);
 
-  return yield* tabAnswer(userId, { agentId: open.agentId }, tab.id);
+  return yield* tabAnswer(db, { agentId: open.agentId }, tab.id);
 });
 
 export const takeOverAgentBrowserTab = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   place: BrowserTabsPlace,
   tabId: string,
 ) {
-  const { tab, agent } = yield* reachedTab(userId, place, tabId);
+  const { tab, agent } = yield* reachedTab(db, place, tabId);
 
   const now = yield* DateTime.nowAsDate;
   const heldUntil = new Date(now.getTime() + BROWSER_TAKEOVER_HOLD_MS);
-  const taken = yield* hostedStoreOrUnavailable(takeOverBrowserTab(tab.id, userId, heldUntil, now));
+  const taken = yield* hostedStoreOrUnavailable(takeOverBrowserTab(db, tab.id, heldUntil, now));
 
-  if (taken) yield* browserActed(userId, agent.id, SERVER_AGENT_TOOL.BROWSER_TAKEOVER);
+  if (taken) yield* browserActed(db, agent.id, SERVER_AGENT_TOOL.BROWSER_TAKEOVER);
 
-  return yield* tabAnswer(userId, place, tabId);
+  return yield* tabAnswer(db, place, tabId);
 });
 
 export const handBackAgentBrowserTab = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   place: BrowserTabsPlace,
   tabId: string,
 ) {
-  const { tab, agent } = yield* reachedTab(userId, place, tabId);
-  const released = yield* hostedStoreOrUnavailable(handBackBrowserTab(tab.id, userId));
+  const { tab, agent } = yield* reachedTab(db, place, tabId);
+  const released = yield* hostedStoreOrUnavailable(handBackBrowserTab(db, tab.id));
 
-  if (released) yield* browserActed(userId, agent.id, SERVER_AGENT_TOOL.BROWSER_HANDBACK);
+  if (released) yield* browserActed(db, agent.id, SERVER_AGENT_TOOL.BROWSER_HANDBACK);
 
-  return yield* tabAnswer(userId, place, tabId);
+  return yield* tabAnswer(db, place, tabId);
 });

@@ -4,19 +4,22 @@ import { useSegments } from "expo-router";
 import { useAccountFiles } from "../../../account-files.js";
 import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
 import { useAppReadyFallback } from "../../../app-ready.js";
+import { ChatWarmup } from "../../../chat-warmup.js";
 import { KeptPlaces } from "../../../kept-places.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
 import { useOpenKeptShare } from "../../../share-sheet.js";
 import { useSidebarChoiceLapse } from "../../../sidebar-shown.js";
 import { useTabSurfaceOpen } from "../../../surface-open.js";
 import { tabGroupOf, useKeepStandingTab } from "../../../tab-route.js";
+import { TouchWatch } from "../../../touch-quiet.js";
 
 export default function TabsLayout() {
   return (
-    <>
+    <TouchWatch>
       <KeptPlaces backBehavior="history" />
       <TabsKept />
-    </>
+      <ChatWarmup />
+    </TouchWatch>
   );
 }
 

@@ -1,7 +1,12 @@
 import type { Harness } from "@repo/agent-runner/protocol";
 import { waitingOnYouWords } from "@repo/features/agent-approval-model";
 import { endLineReason } from "@repo/features/agent-continue-model";
-import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
+import {
+  continuedEndLine,
+  type EndLineParts,
+  endLineParts,
+  RETRY_LINE,
+} from "@repo/features/agent-end-line";
 import {
   goalConditions,
   goalControlLines,
@@ -21,6 +26,7 @@ import {
   callUsageLimit,
   computerAppsOf,
   delegates,
+  holdsOnlyNotices,
   isTodos,
   messageWords,
   nativeSubagent,
@@ -75,7 +81,7 @@ import {
 } from "@repo/features/agent-wire";
 import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { DEVICE_LAUNCH_UNSTARTED } from "@repo/features/device-agent-wire";
-import { ENTITY_KIND, type KnownNames } from "@repo/features/entity-kind";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type FailureReason } from "@repo/features/failure-remedy";
 import { GOAL_REACH, planPayerOf } from "@repo/features/harness-spec";
 import { threadLineWords } from "@repo/features/inbox-wire";
@@ -83,6 +89,7 @@ import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { messageFileChips } from "@repo/features/message-files";
+import type { MessageReactions } from "@repo/features/message-reactions";
 import {
   type CatalogModel,
   type ModelChoice,
@@ -101,6 +108,7 @@ import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskStatus } from "@repo/features/task-wire";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_BLOCK } from "@repo/features/tool-call-block";
 import {
   calledAgent,
@@ -143,7 +151,6 @@ import {
   wakeupLineSubject,
   workerLines,
 } from "@repo/features/transcript-lines";
-import { turnLinesOf } from "@repo/features/turn-lines";
 import {
   CALL_KIND,
   CALL_WORDS,
@@ -160,43 +167,31 @@ import {
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
-import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
-  CarryOnLine,
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChatBubble,
   CodeCard,
-  CompactedLine,
-  ConnectionLostNotice,
   DisclosureChevron,
   DocumentIcon,
-  FolderFallbackLine,
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineRef,
   LineSummary,
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
+  MessageActions,
   MessageHead,
   MessageLine,
-  MovedLine,
-  NewSessionLine,
   OneLine,
-  PlaceholderScope,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
-  USAGE_LIMIT_NOTICE_LOOK,
-  UsageLimitNotice,
   useKeptAnnounce,
+  withContextMenu,
+  yieldingToInner,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -206,6 +201,7 @@ import {
   ConversationScrollButton,
 } from "@repo/ui/conversation";
 import { AlarmClockCheckIcon, GLYPH, ICON_SIZE } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { VIRTUAL_ROW_CONTAIN, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
@@ -232,6 +228,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import {
   ActorLine,
   ActorRef,
@@ -242,8 +239,8 @@ import {
 import { Fold, FoldBody } from "../ai-elements/fold.js";
 import {
   Message,
-  MessageBeside,
   MessageContent,
+  MessageToolbar,
   RECEIVED_MESSAGE_CLASS,
 } from "../ai-elements/message.js";
 import { Plan, PlanContent, PlanHeader, PlanIcon, PlanTitle } from "../ai-elements/plan.js";
@@ -253,20 +250,21 @@ import { AutomationsWanted, useAutomation } from "../automation-directory.js";
 import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { TaskStatusMark } from "../entities/task-marks.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
-import { TranscriptAgentOn, TranscriptUsageLimitNotice } from "../reset-credit.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { STEADY_DOORS, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
-import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { useVoiceCall } from "../voice-call.js";
 import {
@@ -323,14 +321,18 @@ import {
 import { PublishedBar, type PublishedDoors } from "./agent-published.js";
 import { AgentQueueDock } from "./agent-queue-dock.js";
 import { AgentRail, type RailLine } from "./agent-rail.js";
-import { SendingAgent } from "./agent-ref.js";
+import { AgentHoverCard, listedActor, SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./chat-bubble.js";
+import { useMessageActions } from "./chat-message-actions.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
-import { ConnectionNames, useServerName } from "./connection-names.js";
+import { ConnectionLostNotice } from "./connection-lost-notice.js";
+import { ConnectionNames, useNamedServer } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { DescriptionPictures } from "./description-pictures.js";
+import { DeviceHoldDock } from "./device-hold-dock.js";
 import { EditComposer } from "./edit-composer.js";
 import { newestOwnWords } from "./follow-offer.js";
 import { FollowOfferDock } from "./follow-offer-dock.js";
@@ -359,11 +361,13 @@ import { MachineCallCard } from "./machine-refusal-card.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, linkChip } from "./mention-chip.js";
 import {
   agentMessagePlace,
+  asksTranscriptLine,
   MESSAGE_GONE,
   MessagePlaceProvider,
+  useMessageAsked,
   useMessageReveal,
 } from "./message-links.js";
-import { type MessageReactions, MessageReactionsOn } from "./message-reactions.js";
+import { MessageReactionsOn } from "./message-reactions.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
 import {
@@ -375,6 +379,13 @@ import {
 import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
+import {
+  CarryOnLine,
+  CompactedLine,
+  FolderFallbackLine,
+  MovedLine,
+  NewSessionLine,
+} from "./session-line.js";
 import { SetupCallCard } from "./setup-call-card.js";
 import { ShownPage } from "./shown-page.js";
 import { SentMessage, type SentMessageBody, useSkill } from "./skill-chip.js";
@@ -386,8 +397,10 @@ import { useMentionDoors } from "./task-mentions.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import {
+  AgentReactions,
   CallPlaceProvider,
   CallReactions,
+  SlackMessageChip,
   TranscriptNote,
   TranscriptOpeningCall,
   TranscriptReasoning,
@@ -400,26 +413,28 @@ import {
   TranscriptWords,
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
-import { TurnFilesOn, TurnFilesRow } from "./turn-files.js";
 import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
 import {
+  NotSentLine,
   UndeliveredLines,
-  UndeliveredMark,
   useLineMarked,
+  useLineRemedies,
   useLineSending,
-  useLineStatus,
   useSentLineMarks,
   useUndeliveredLines,
   useUnsentLines,
 } from "./undelivered-mark.js";
+import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
+import { UsageLimitNotice, WorkerUsageLimit } from "./usage-limit-notice.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentPullRequest } from "./use-agent-pull-request.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
-import { useKnownNames, useTaskStatus } from "./use-known-names.js";
+import { useTaskStatus } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
+import { opensAsLink } from "./use-open-link.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { PersistentLine, WorkedFor, WorkingLine } from "./working-time.js";
@@ -517,6 +532,7 @@ function useLiveDoors(
 
 function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): ReactNode {
   const sent = agentMessageOf(message);
+  const reactions = useContext(MessageReactionsOn).get(message.clientId ?? message.id);
 
   if (sent === undefined) return null;
   const text = messageWords(message);
@@ -546,9 +562,14 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
           <TranscriptWords text={words} />
         </ChatBubble>
       )}
+      {reactions === undefined ? null : <AgentReactions reactions={reactions} />}
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
@@ -575,34 +596,52 @@ function GitHubLineRow({
       <GitHubLineCard line={line} words={messageWords(message)} sender={sender} />
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
+        time={
+          message.sentAt === undefined ? undefined : (
+            <Time at={message.sentAt} look={TIME_LOOK.DAY} />
+          )
+        }
         actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
       />
     </Message>
   );
 }
 
-function calledAgentActor(
+interface CalledAgentChip {
+  readonly agent: Actor;
+  readonly card: ReactNode;
+}
+
+function useCalledAgentChip(
   part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>,
   cards: TranscriptCards | undefined,
-  known: KnownNames,
-): Actor | undefined {
+): CalledAgentChip | undefined {
   const called = calledAgent(part);
+  const id = called?.id;
+  const listed = useTaskListRow(useTaskListCollections().agents, id);
+  const onTask = id === undefined ? undefined : cards?.agent?.(id);
 
-  if (called === undefined) return undefined;
-  const listed = called.id === undefined ? undefined : cards?.agent?.(called.id);
+  if (id !== undefined && onTask !== undefined) {
+    return { agent: onTask, card: cards?.target({ kind: TOOL_TARGET.AGENT, agent: id }) };
+  }
 
-  if (listed !== undefined || called.title === undefined) return listed;
+  if (called?.title === undefined) return undefined;
+  const model = called.model ?? listed?.model;
 
-  const model =
-    called.model ?? (called.id === undefined ? undefined : known.agentModels.get(called.id));
+  const agent = listedActor(
+    {
+      kind: ACTOR_KIND.AGENT,
+      agentId: id,
+      name: called.title,
+      provider: model === undefined ? undefined : providerOf(model),
+      state: ACTOR_STATE.REST,
+    },
+    listed,
+  );
 
   return {
-    kind: ACTOR_KIND.AGENT,
-    agentId: called.id,
-    name: called.title,
-    provider: model === undefined ? undefined : providerOf(model),
-    state: ACTOR_STATE.REST,
+    agent,
+    card: id === undefined ? undefined : <AgentHoverCard actor={agent} agentId={id} />,
   };
 }
 
@@ -631,48 +670,33 @@ export function ToolCallView({
   made?: TranscriptToolProps["made"];
   cut?: CutBody | undefined;
 }): ReactNode {
-  const view = toolCallView({ ...part, jobs });
-  const appIcon = useComputerIcon(part.callId, view.appIcon);
+  const call = useNamedServer(toolCallView({ ...part, jobs }));
+
+  const appIcon = useComputerIcon(
+    part.callId,
+    call.kind === CALL_KIND.COMPUTER ? call.appIcon : undefined,
+  );
+
   const inBody = part.tool === AGENT_TOOL.COMPUTER;
   const askHeld = useMachineAskHeld(part);
   const held = useCallHeld(part.callId) ?? askHeld;
   const limit = callUsageLimit(part);
-  const server = useServerName(view);
-  const known = useKnownNames();
-  const called = calledAgent(part);
-
-  const agentCard =
-    called?.id === undefined
-      ? undefined
-      : cards?.target({ kind: TOOL_TARGET.AGENT, agent: called.id }, called.title);
+  const iconed = call.kind === CALL_KIND.COMPUTER ? { ...call, appIcon } : call;
+  const view = limit === undefined ? iconed : { ...iconed, output: undefined };
+  const called = useCalledAgentChip(part, cards);
 
   return (
     <>
       <TranscriptTool
         data-call-id={part.callId}
         state={part.state}
-        kind={view.kind}
-        provider={view.provider}
-        appIcon={appIcon}
-        server={server}
-        connection={view.connection}
-        account={view.account}
-        machine={view.machine}
-        namedMachine={view.namedMachine}
-        subject={view.subject}
-        description={view.description}
-        files={view.files}
-        page={view.page}
-        agent={calledAgentActor(part, cards, known)}
-        agentCard={agentCard}
+        view={view}
+        agent={called?.agent}
+        agentCard={called?.card}
         made={made}
-        input={view.input}
-        output={limit === undefined ? view.output : undefined}
         errorText={part.errorText}
         cut={cut}
         held={held}
-        notRun={view.notRun}
-        refused={view.refused}
         answered={
           inBody ? (
             <CallPictures
@@ -697,9 +721,7 @@ export function ToolCallView({
       <SetupCallCard tool={part.tool} input={part.input} output={part.output} />
       <SentReactions part={part} />
       {part.outOfMemory === undefined ? null : <OutOfMemoryOffer outOfMemory={part.outOfMemory} />}
-      {limit === undefined ? null : (
-        <UsageLimitNotice notice={limit} look={USAGE_LIMIT_NOTICE_LOOK.TITLE} />
-      )}
+      {limit === undefined ? null : <WorkerUsageLimit notice={limit} />}
     </>
   );
 }
@@ -771,7 +793,7 @@ function DelegationRow({
         };
 
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-tight-gap">
       <TranscriptSubagent
         callId={part.callId}
         job={view.title ?? (cardTitle(view.task, links) || CALL_WORDS[CALL_KIND.WORKER].verb)}
@@ -785,10 +807,8 @@ function DelegationRow({
         }
         body={body}
       />
-      {limit === undefined ? null : (
-        <UsageLimitNotice notice={limit} look={USAGE_LIMIT_NOTICE_LOOK.TITLE} />
-      )}
-    </>
+      {limit === undefined ? null : <WorkerUsageLimit notice={limit} />}
+    </div>
   );
 }
 
@@ -919,17 +939,17 @@ function OpeningCallView({
   onOpen: () => void;
 }): ReactNode {
   const view = toolCallView(part);
-  const known = useKnownNames();
+  const called = useCalledAgentChip(part, cards);
 
   const opening = (
     <TranscriptOpeningCall
       callId={part.callId}
       kind={view.kind}
       subject={view.subject}
-      agent={calledAgentActor(part, cards, known)}
+      agent={called?.agent}
       state={part.state}
       hint={hint}
-      card={card}
+      card={card ?? called?.card}
       sent={sentWords(part.tool, part.input)}
       onOpen={onOpen}
     />
@@ -959,13 +979,7 @@ function TargetCallView({
   const cards = useLiveDoors(doors)?.cards;
 
   return (
-    <OpeningCallView
-      part={part}
-      hint={TARGET_HINT[target.kind]}
-      card={cards?.target(target, toolCallView(part).subject)}
-      cards={cards}
-      onOpen={onOpen}
-    />
+    <OpeningCallView part={part} hint={TARGET_HINT[target.kind]} cards={cards} onOpen={onOpen} />
   );
 }
 
@@ -975,7 +989,9 @@ function madeLabel(target: ToolTarget, subject: string | undefined, href: string
   const bare =
     target.kind === TOOL_TARGET.DESCRIPTION ||
     target.kind === TOOL_TARGET.COMMENT ||
-    target.kind === TOOL_TARGET.PULL_REQUEST;
+    target.kind === TOOL_TARGET.PULL_REQUEST ||
+    target.kind === TOOL_TARGET.MESSAGE ||
+    target.kind === TOOL_TARGET.AGENT;
 
   return bare || subject === undefined || subject === "" ? href : subject;
 }
@@ -1001,9 +1017,17 @@ function MadeCallView({
       : targetLink(target, { workspace: mentions.place.workspace, holder, agentId });
 
   const chip =
-    target === undefined || href === undefined
-      ? undefined
-      : linkChip(href, madeLabel(target, subject, href), mentions);
+    target === undefined || href === undefined ? undefined : target.kind ===
+      TOOL_TARGET.SLACK_MESSAGE ? (
+      <SlackMessageChip href={href} author={target.author} />
+    ) : (
+      linkChip(href, madeLabel(target, subject, href), mentions)
+    );
+
+  const lineKind =
+    kind === CALL_KIND.AGENT_REACT && target?.kind === TOOL_TARGET.MESSAGE
+      ? CALL_KIND.CHAT_REACT
+      : kind;
 
   const shown = target?.kind === TOOL_TARGET.PAGE ? shownPageVersion(part) : undefined;
 
@@ -1012,7 +1036,9 @@ function MadeCallView({
       <ToolCallView
         part={part}
         jobs={doors?.jobs}
-        made={chip === undefined || !isMadeCallKind(kind) ? undefined : { kind, chip }}
+        made={
+          chip === undefined || !isMadeCallKind(lineKind) ? undefined : { kind: lineKind, chip }
+        }
       />
       {shown === undefined || holder === undefined ? null : (
         <ShownPage
@@ -1081,8 +1107,9 @@ function ToolPartView({
 
   if (delegates(part)) return <DelegationRow part={part} doors={delegation} />;
   const target = part.state === TOOL_PART_STATE.OUTPUT_ERROR ? undefined : toolTarget(part);
+  const { kind } = toolCallView(part);
 
-  if (target !== undefined && target.kind !== TOOL_TARGET.AGENT) {
+  if (target !== undefined && (target.kind !== TOOL_TARGET.AGENT || isMadeCallKind(kind))) {
     return <MadeCallView part={part} target={target} doors={delegation} />;
   }
 
@@ -1109,7 +1136,7 @@ function ToolPartView({
     );
   }
 
-  return toolCallView(part).kind === CALL_KIND.LOAD_SKILL ? (
+  return kind === CALL_KIND.LOAD_SKILL ? (
     <LoadedSkillView part={part} />
   ) : calledAgent(part) === undefined ? (
     <MadeCallView part={part} target={undefined} doors={delegation} />
@@ -1137,9 +1164,13 @@ function AgentPartView({
 }): ReactNode {
   switch (part.kind) {
     case AGENT_PART.USAGE_LIMIT:
-      return <TranscriptUsageLimitNotice notice={part.notice} />;
+      return <UsageLimitNotice notice={part.notice} />;
     case AGENT_PART.CONNECTION_LOST:
-      return <ConnectionLostNotice notice={part.notice} />;
+      return (
+        <div className="agent-log-box">
+          <ConnectionLostNotice notice={part.notice} />
+        </div>
+      );
     case AGENT_PART.COMPACTED:
       return <CompactedLine notice={part.notice} />;
     case AGENT_PART.SESSION_CLEARED:
@@ -1248,7 +1279,7 @@ function PlanCard({
         </Plan>
         <MessageLine
           sender={named ? sender : undefined}
-          at={sentAt}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
           wrap
           actions={<CopyMessageAction words={text} messageId={messageId} />}
         />
@@ -1368,7 +1399,7 @@ function OriginSubject({
   if (url === undefined)
     return (
       <OneLine className="agent-origin-subject" words={words}>
-        {words}
+        <ReplayPrivate>{words}</ReplayPrivate>
       </OneLine>
     );
 
@@ -1393,7 +1424,7 @@ function OriginIssue({ issue }: { issue: NonNullable<AgentOrigin["issue"]> }): R
   if (issue.url === undefined)
     return (
       <OneLine className="agent-origin-subject" words={words}>
-        {words}
+        <ReplayPrivate>{words}</ReplayPrivate>
       </OneLine>
     );
 
@@ -1578,31 +1609,18 @@ const NO_STANDING_CALLS: readonly AgentStandingCall[] = [];
 
 const NO_CALL_IDS: ReadonlySet<string> = new Set();
 
-function TurnFoot({
-  workedFor,
-  copy,
-  files,
-}: {
-  workedFor: ReactNode;
-  copy: ReactNode;
-  files: ReactNode;
-}): ReactNode {
+function TurnFoot({ workedFor, copy }: { workedFor: ReactNode; copy: ReactNode }): ReactNode {
   if (workedFor === null && copy === null) return null;
 
   return (
-    <div className="agent-turn-foot mt-tight-gap" data-turn-foot="">
+    <MessageToolbar className="agent-turn-foot" data-turn-foot="">
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
         inset={MESSAGE_LINE_INSET.FLUSH}
-        sender={
-          <span className="flex min-w-0 flex-wrap items-center">
-            {workedFor}
-            {files}
-          </span>
-        }
+        sender={<span className="flex min-w-0 flex-wrap items-center">{workedFor}</span>}
         actions={copy}
       />
-    </div>
+    </MessageToolbar>
   );
 }
 
@@ -1628,7 +1646,52 @@ function turnStretchesOf(
       workers,
       arrived: arrived.map((line) => line.message),
       delegated,
+      holdDocked: true,
     }),
+  );
+}
+
+function NotSentMessage({
+  message,
+  words,
+  body,
+  head,
+}: {
+  message: AgentTranscriptMessage;
+  words: string;
+  body: SentMessageBody;
+  head: ReactNode;
+}): React.JSX.Element {
+  const { sentAt } = message;
+  const actions = useMessageActions({ words, ...useLineRemedies(message.id) });
+
+  return (
+    <>
+      <Message
+        from={message.role}
+        data-message-id={message.id}
+        data-undelivered=""
+        {...withContextMenu<HTMLDivElement>(yieldingToInner(actions.contextMenu, opensAsLink), {})}
+      >
+        {head}
+        {body.files}
+        {body.words === null ? null : (
+          <ChatBubble side={CHAT_SIDE.SENT} run={CHAT_RUN.ALONE}>
+            <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
+              {body.words}
+            </SentToAgent>
+          </ChatBubble>
+        )}
+        <NotSentLine messageId={message.id} />
+        <MessageLine
+          align={MESSAGE_LINE_ALIGN.END}
+          sender={viaMarkOf(message.sentBy?.via)}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
+          actions={<MessageActions held={actions.held}>{actions.bar}</MessageActions>}
+        />
+      </Message>
+      {actions.menu}
+    </>
   );
 }
 
@@ -1671,7 +1734,6 @@ function AgentMessage({
   const forkOffered = useForkOffered();
   const sending = useLineSending(message.id);
   const marked = useLineMarked(message.id);
-  const status = useLineStatus(message.id);
   const editor = useMessageEdit(message.id);
   const editing = useDisclosure(editor !== undefined);
   const lastEditor = useRef(editor);
@@ -1791,7 +1853,13 @@ function AgentMessage({
       />
     );
 
-    const mark = marked ? <UndeliveredMark messageId={message.id} /> : null;
+    if (marked) {
+      return (
+        <SentMessage files={messageFileChips(message)} words={shown}>
+          {(body) => <NotSentMessage message={message} words={shown} body={body} head={subject} />}
+        </SentMessage>
+      );
+    }
 
     return (
       <SentMessage files={messageFileChips(message)} words={shown} sending={sending}>
@@ -1800,7 +1868,6 @@ function AgentMessage({
             from={received ? MESSAGE_ROLE.ASSISTANT : message.role}
             className={received ? RECEIVED_MESSAGE_CLASS : undefined}
             data-message-id={message.id}
-            data-undelivered={marked ? "" : undefined}
           >
             {received ? <MessageHead sender={named}>{subject}</MessageHead> : subject}
             {body.files}
@@ -1808,20 +1875,16 @@ function AgentMessage({
               <ChatBubble
                 side={received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
                 run={CHAT_RUN.ALONE}
-                beside={mark}
               >
                 <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
                   {body.words}
                 </SentToAgent>
               </ChatBubble>
-            ) : mark === null ? null : (
-              <MessageBeside mark={mark}>{null}</MessageBeside>
-            )}
+            ) : null}
             <MessageLine
               align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
               sender={received ? undefined : viaMarkOf(via)}
-              status={status}
-              at={sentAt}
+              time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
               actions={copy}
             />
           </Message>
@@ -1853,25 +1916,28 @@ function AgentMessage({
 
   const copyable = words !== "";
 
-  const foot = moving ? null : (
-    <TurnFoot
-      workedFor={workedFor}
-      files={<TurnFilesRow message={message} />}
-      copy={
-        copyable || (forkable && forkOffered) ? (
-          <CopyMessageAction
-            words={words}
-            copyable={copyable}
-            messageId={message.id}
-            forkable={forkable}
-            rewind={REWIND_ACTION.REVERT}
-          />
-        ) : null
-      }
-    />
-  );
+  const onlyNotices = holdsOnlyNotices(message);
 
-  if (moving && stretches.every((stretch) => stretch.rows?.length === 0)) return null;
+  const foot =
+    moving || onlyNotices ? null : (
+      <TurnFoot
+        workedFor={workedFor}
+        copy={
+          copyable || (forkable && forkOffered) ? (
+            <CopyMessageAction
+              words={words}
+              copyable={copyable}
+              messageId={message.id}
+              forkable={forkable}
+              rewind={REWIND_ACTION.REVERT}
+            />
+          ) : null
+        }
+      />
+    );
+
+  if ((moving || onlyNotices) && stretches.every((stretch) => stretch.rows?.length === 0))
+    return null;
 
   return stretches.map((stretch, index) => {
     if (stretch.line !== undefined) {
@@ -2401,7 +2467,6 @@ function AgentTranscriptView({
   failedWith,
   working,
   phase = WORKING_PHASE.WORKING,
-  waitsUntil,
   approvals,
   turnId,
   startedAt,
@@ -2429,19 +2494,16 @@ function AgentTranscriptView({
   failureAbout,
   replay,
   endPress,
-  endTrail,
   signIn,
   bringIn,
   boot,
   starting,
-  payerSubscriptionId,
 }: {
   messages: readonly AgentTranscriptMessage[];
   standingCalls?: readonly AgentStandingCall[];
   persistent?: boolean;
   boot?: ReactNode;
   starting?: ReactNode;
-  payerSubscriptionId?: string | undefined;
   bringIn?: RefObject<MessageBringer | undefined> | undefined;
   brief?: AgentBrief | undefined;
   lead?: TranscriptLead;
@@ -2451,7 +2513,6 @@ function AgentTranscriptView({
   failedWith?: unknown;
   working: boolean;
   phase?: WorkingPhase;
-  waitsUntil?: number | undefined;
   approvals?: AgentApprovalsControl | undefined;
   turnId?: string | null | undefined;
   startedAt?: number | undefined;
@@ -2479,7 +2540,6 @@ function AgentTranscriptView({
   failureAbout?: FailureAbout | undefined;
   replay?: ReplayPlace | undefined;
   endPress?: ReactNode;
-  endTrail?: ReactNode;
   signIn?: GitHubSignInDoors | undefined;
 }): React.JSX.Element | null {
   const connected = useConnected();
@@ -2493,12 +2553,10 @@ function AgentTranscriptView({
 
   const lastPart = currentParts.at(-1);
 
-  const waitingNotice = currentParts.some(
-    (part) => part.kind === AGENT_PART.USAGE_LIMIT && part.notice.resetsAt === waitsUntil,
-  );
-
   const endsOnNotice =
-    lastPart?.kind === AGENT_PART.USAGE_LIMIT && lastPart.notice.resetsAt === null;
+    lastPart?.kind === AGENT_PART.USAGE_LIMIT &&
+    lastPart.notice.moved === undefined &&
+    lastPart.notice.resetsAt === null;
 
   const limitEnded = turnEnded?.failure === AGENT_FAILURE.PLAN_LIMIT;
 
@@ -2665,7 +2723,7 @@ function AgentTranscriptView({
 
     const workingWords = waitsOnYou
       ? waitingOnYouWords(approvals.waiting)
-      : workingLineWords(phase, waitsUntil);
+      : workingLineWords(phase);
 
     const persists = persistent && !waitsOnYou && phase === WORKING_PHASE.WORKING;
 
@@ -2674,7 +2732,6 @@ function AgentTranscriptView({
       loose.length === 0 &&
       ended === undefined &&
       limitNotice === undefined &&
-      endTrail === undefined &&
       !(failed && connected) ? null : (
         <>
           {loose.length === 0 ? null : (
@@ -2684,15 +2741,15 @@ function AgentTranscriptView({
               ))}
             </div>
           )}
-          {!working || waitingNotice ? null : persists ? (
+          {!working ? null : persists ? (
             <PersistentLine startedAt={startedAt} sleeping={sleepsNow(messages)} />
           ) : (
             <WorkingLine startedAt={startedAt} words={workingWords} />
           )}
           {limitNotice}
-          {ended === undefined && endTrail === undefined ? null : (
+          {ended === undefined ? null : (
             <div
-              className="agent-end flex flex-col items-start gap-control-gap"
+              className={`agent-end flex flex-col items-start gap-control-gap ${signInCard === undefined ? "" : "agent-log-box"}`}
               data-ended={ended === undefined ? undefined : ""}
             >
               {ended === undefined
@@ -2707,7 +2764,6 @@ function AgentTranscriptView({
                       press={endPress}
                     />
                   ))}
-              {endTrail}
             </div>
           )}
           {failed && connected ? (
@@ -2726,7 +2782,7 @@ function AgentTranscriptView({
     });
 
     return (
-      <TranscriptAgentOn agentId={agentId} planId={payerSubscriptionId}>
+      <TranscriptAgent value={agentId}>
         <LiveDoors value={live}>
           <ConnectionNames needed={callsServer}>
             <Conversation
@@ -2838,12 +2894,14 @@ function AgentTranscriptView({
             </Conversation>
           </ConnectionNames>
         </LiveDoors>
-      </TranscriptAgentOn>
+      </TranscriptAgent>
     );
   }
 
   if (failed) {
-    return <TranscriptReadFailed failedWith={failedWith} agentId={agentId} onRetry={onRetry} />;
+    return (
+      <TranscriptReadFailed failedWith={failedWith} agentId={agentId} onRetry={onRetry} centered />
+    );
   }
 
   if (reading && ended === undefined) return null;
@@ -2860,13 +2918,12 @@ function AgentTranscriptView({
     return (
       <ConversationLead>
         {starting ?? <WorkingLine startedAt={undefined} words={leadLine} />}
-        {endTrail}
       </ConversationLead>
     );
   }
 
   return (
-    <ConversationEmptyState wide>
+    <ConversationEmptyState>
       {
         <>
           {ended === undefined ? (
@@ -2884,7 +2941,6 @@ function AgentTranscriptView({
               centered
             />
           )}
-          {endTrail}
         </>
       }
     </ConversationEmptyState>
@@ -2918,9 +2974,9 @@ function AgentTabView({
   run,
   replay,
   endPress,
-  endTrail,
   closedRemedy,
   continuedNote,
+  continued = false,
   continuable = false,
   bringIn,
   readOnly = false,
@@ -2952,9 +3008,9 @@ function AgentTabView({
   starter?: string | undefined;
   readerId?: string | undefined;
   endPress?: ReactNode;
-  endTrail?: ReactNode;
   closedRemedy?: ReactNode;
   continuedNote?: ReactNode;
+  continued?: boolean;
   continuable?: boolean;
   readOnly?: boolean;
 }): React.JSX.Element {
@@ -3043,32 +3099,20 @@ function AgentTabView({
 
   const going = useKept(composer.going, sameSet);
 
-  const restores = useAppStateSlice(selectExperiment(EXPERIMENT.REWIND_FILES)) === true;
-
-  const turnChanges = useAppStateSlice(selectExperiment(EXPERIMENT.TURN_CHANGES)) === true;
-
-  const turnLines = useMemo(
-    () => (turnChanges ? turnLinesOf(kept) : undefined),
-    [turnChanges, kept],
-  );
-
   const points = useKept(
-    useMemo(
-      () => rewindPoints(kept, pending, readerId, going, restores),
-      [kept, pending, readerId, going, restores],
-    ),
+    useMemo(() => rewindPoints(kept, pending, readerId, going), [kept, pending, readerId, going]),
     (a, b) =>
       sameSet(a.editable, b.editable) &&
       sameEntries(a.revertsAt, b.revertsAt) &&
       sameSet(a.followed, b.followed) &&
       sameEntries(a.revertTakes, b.revertTakes) &&
-      sameEntries(a.editTakes, b.editTakes) &&
-      sameSet(a.restorable, b.restorable),
+      sameEntries(a.editTakes, b.editTakes),
   );
 
   const editorNow = { agentId: agent.id, keywords, skills };
   const editorProps = useRef(editorNow);
   const [appsRoom, setAppsRoom] = useState(0);
+  const [modelAsked, setModelAsked] = useState(0);
   editorProps.current = editorNow;
   const editor = useCallback(() => editorProps.current, []);
 
@@ -3281,56 +3325,54 @@ function AgentTabView({
               <MentionedServers value={mentioned}>
                 <UndeliveredLines value={marks}>
                   <RewindProvider value={rewind}>
-                    <TurnFilesOn value={turnLines}>
-                      <ReplyDoorProvider value={replies ? replyThroughBox : undefined}>
-                        <AutomationsWanted wanted={automationLines}>
-                          <ApprovalsProvider asks={approvals.asks}>
-                            <GoalConditions value={conditions}>
-                              <MessageReactionsOn value={transcript.reactions}>
-                                <AgentTranscriptView
-                                  messages={lines}
-                                  standingCalls={transcript.calls}
-                                  persistent={agent.effort === PERSISTENT_EFFORT.EFFORT}
-                                  brief={agent.brief}
-                                  briefSender={briefSender}
-                                  briefFor={forWhom}
-                                  origin={origin}
-                                  readerId={readerId}
-                                  agentId={agent.id}
-                                  payerSubscriptionId={transcript.payerSubscriptionId}
-                                  taskId={agent.taskId ?? undefined}
-                                  replay={replay}
-                                  delegation={{
-                                    models,
-                                    own: { model: agent.model, effort: agent.effort },
-                                    starts:
-                                      delegationStarts &&
-                                      workerStarts(delegationStarts, transcript.subagents),
-                                    onOpen: openSubagent,
-                                    onOpenTarget: openTarget,
-                                    cards,
-                                    standings: transcript.subagents,
-                                  }}
-                                  reading={transcript.reading && !firstBoot}
-                                  failed={transcript.failed}
-                                  failedWith={transcript.failedWith}
-                                  working={standing.drawsLine && !booting}
-                                  boot={bootFailed ? bootDrawn : undefined}
-                                  starting={bootFailed ? undefined : bootDrawn}
-                                  phase={standing.phase}
-                                  waitsUntil={standing.waitsUntil}
-                                  turnId={standing.turnId ?? agent.turnId}
-                                  startedAt={
-                                    !counts
-                                      ? undefined
-                                      : composer.rewinding
-                                        ? composer.rewoundAt
-                                        : (agentWorkingSince(lines) ?? startedAt)
-                                  }
-                                  ended={
-                                    transcript.pages === 0 || standing.working || booting
-                                      ? undefined
-                                      : endLineParts(
+                    <ReplyDoorProvider value={replies ? replyThroughBox : undefined}>
+                      <AutomationsWanted wanted={automationLines}>
+                        <ApprovalsProvider asks={approvals.asks}>
+                          <GoalConditions value={conditions}>
+                            <MessageReactionsOn value={transcript.reactions}>
+                              <AgentTranscriptView
+                                messages={lines}
+                                standingCalls={transcript.calls}
+                                persistent={agent.effort === PERSISTENT_EFFORT.EFFORT}
+                                brief={agent.brief}
+                                briefSender={briefSender}
+                                briefFor={forWhom}
+                                origin={origin}
+                                readerId={readerId}
+                                agentId={agent.id}
+                                taskId={agent.taskId ?? undefined}
+                                replay={replay}
+                                delegation={{
+                                  models,
+                                  own: { model: agent.model, effort: agent.effort },
+                                  starts:
+                                    delegationStarts &&
+                                    workerStarts(delegationStarts, transcript.subagents),
+                                  onOpen: openSubagent,
+                                  onOpenTarget: openTarget,
+                                  cards,
+                                  standings: transcript.subagents,
+                                }}
+                                reading={transcript.reading && !firstBoot}
+                                failed={transcript.failed}
+                                failedWith={transcript.failedWith}
+                                working={standing.drawsLine && !booting}
+                                boot={bootFailed ? bootDrawn : undefined}
+                                starting={bootFailed ? undefined : bootDrawn}
+                                phase={standing.phase}
+                                turnId={standing.turnId ?? agent.turnId}
+                                startedAt={
+                                  !counts
+                                    ? undefined
+                                    : composer.rewinding
+                                      ? composer.rewoundAt
+                                      : (agentWorkingSince(lines) ?? startedAt)
+                                }
+                                ended={
+                                  transcript.pages === 0 || standing.working || booting
+                                    ? undefined
+                                    : continuedEndLine(
+                                        endLineParts(
                                           standing.status,
                                           standing.failure,
                                           starter,
@@ -3345,36 +3387,36 @@ function AgentTabView({
                                               },
                                           transcript.hostAsleep,
                                           agent.runtime,
-                                        )
-                                  }
-                                  endReason={endLineReason(standing.failure, starter)}
-                                  keyProvider={keyProvider}
-                                  noticeHarness={noticeHarness}
-                                  onOpenApiKeys={
-                                    onOpenApiKeys === undefined
-                                      ? undefined
-                                      : () => onOpenApiKeys(keyProvider)
-                                  }
-                                  endPress={endPress}
-                                  endTrail={endTrail}
-                                  signIn={signIn}
-                                  onRetry={transcript.onRetry}
-                                  onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
-                                  loadingOlder={transcript.loadingOlder}
-                                  olderFailed={transcript.olderFailed}
-                                  gaps={transcript.gaps}
-                                  onGap={transcript.readGap}
-                                  fromStart={transcript.pages > 0 && !transcript.hasOlder}
-                                  overEnd={appsRoom}
-                                  bringIn={bringIn}
-                                  approvals={mode === undefined || readOnly ? undefined : approvals}
-                                />
-                              </MessageReactionsOn>
-                            </GoalConditions>
-                          </ApprovalsProvider>
-                        </AutomationsWanted>
-                      </ReplyDoorProvider>
-                    </TurnFilesOn>
+                                        ),
+                                        continued,
+                                      )
+                                }
+                                endReason={endLineReason(standing.failure, starter)}
+                                keyProvider={keyProvider}
+                                noticeHarness={noticeHarness}
+                                onOpenApiKeys={
+                                  onOpenApiKeys === undefined
+                                    ? undefined
+                                    : () => onOpenApiKeys(keyProvider)
+                                }
+                                endPress={endPress}
+                                signIn={signIn}
+                                onRetry={transcript.onRetry}
+                                onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
+                                loadingOlder={transcript.loadingOlder}
+                                olderFailed={transcript.olderFailed}
+                                gaps={transcript.gaps}
+                                onGap={transcript.readGap}
+                                fromStart={transcript.pages > 0 && !transcript.hasOlder}
+                                overEnd={appsRoom}
+                                bringIn={bringIn}
+                                approvals={mode === undefined || readOnly ? undefined : approvals}
+                              />
+                            </MessageReactionsOn>
+                          </GoalConditions>
+                        </ApprovalsProvider>
+                      </AutomationsWanted>
+                    </ReplyDoorProvider>
                   </RewindProvider>
                 </UndeliveredLines>
               </MentionedServers>
@@ -3423,6 +3465,21 @@ function AgentTabView({
             />
           )}
         </AgentPicturesProvider>
+        {standing.heldForDevice ? (
+          <DeviceHoldDock mac={agent.mac} onCancel={readOnly ? undefined : stop} />
+        ) : null}
+        {standing.usageHold === undefined ? null : (
+          <UsageHoldDock
+            hold={standing.usageHold}
+            harness={usagePayingHarness(transcript.payer, agent)}
+            subscriptionId={transcript.payerSubscriptionId}
+            own={starter === undefined}
+            onSwitchModel={
+              boxOpen && box.model !== undefined ? () => setModelAsked((was) => was + 1) : undefined
+            }
+            onOpenPlans={readOnly ? undefined : onOpenApiKeys}
+          />
+        )}
         {readOnly ? null : (
           <AgentComposerDock
             agent={agent}
@@ -3439,6 +3496,7 @@ function AgentTabView({
             closedRemedy={closedRemedy}
             queue={dockQueue}
             place={dockPlace}
+            modelAsked={modelAsked}
             takesDrops
           />
         )}
@@ -3572,9 +3630,10 @@ function AgentTabBody({
   const openGitHub = (url: string) => appPlatform().openGitHub(url);
   const toast = useToast();
   const bringIn = useRef<MessageBringer | undefined>(undefined);
+  const transcriptLineAsked = asksTranscriptLine(useMessageAsked(agent.id), messages);
   useMessageReveal({
     agentId: agent.id,
-    shown,
+    shown: shown && (!readOnly || transcriptLineAsked),
     caughtUp: transcript.caughtUp,
     whole: !transcript.hasOlder,
     olderFailed: transcript.olderFailed,
@@ -3585,7 +3644,6 @@ function AgentTabBody({
     bringIn: (messageId, then) => bringIn.current?.(messageId, then) === true,
     gone: () =>
       toast({
-        replayUnmasked: true,
         words: MESSAGE_GONE,
         tone: STATUS_TONE.DANGER,
         failure: {
@@ -3597,7 +3655,7 @@ function AgentTabBody({
       }),
   });
 
-  const { unarchive, endPress, endTrail, continuedNote, closedRemedy, continuable } =
+  const { unarchive, endPress, continuedNote, closedRemedy, continued, continuable } =
     useAgentEndDoors({
       agent,
       control,
@@ -3664,8 +3722,8 @@ function AgentTabBody({
           message: (message) => <SourceMessage message={message} readerId={control.me} />,
         })}
         endPress={endPress}
+        continued={continued}
         continuable={continuable}
-        endTrail={endTrail}
         continuedNote={continuedNote}
         closedRemedy={closedRemedy}
         readOnly={readOnly}

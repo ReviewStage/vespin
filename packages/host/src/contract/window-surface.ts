@@ -1,7 +1,11 @@
 import { DESCRIPTION_MARKDOWN_MAX_CHARS } from "@repo/features/description-markdown";
 import { type FeedbackSubmission, feedbackSubmission } from "@repo/features/feedback";
 import { handoffActivitySchema } from "@repo/features/ios-system-activity";
-import { standingCallSchema, voiceCallPressSchema } from "@repo/features/voice-wire";
+import {
+  sharePickSchema,
+  standingCallSchema,
+  voiceCallPressSchema,
+} from "@repo/features/voice-wire";
 import { GUIDED_PERMISSIONS, MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import {
   LID_STATE,
@@ -12,20 +16,30 @@ import {
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { actProcedure, exactInput } from "./base.js";
+import { actProcedure, exactInput, pictureBase64 } from "./base.js";
 import { WINDOW_SURFACE_ACT_KIND } from "./kinds.js";
 
 export const CONTACT_MAILTO = "mailto:founders@vespin.dev";
 
 const FILE_TEXT_MAX_CHARS = 1024 * 1024;
 
-const COPIED_PNG_MAX_CHARS = 64 * 1024 * 1024;
+const SCREEN_JPEG_MAX_CHARS = 1024 * 1024;
 
-const pngBase64 = EffectSchema.String.check(
-  EffectSchema.makeFilter((value) => value.length > 0),
-  EffectSchema.isMaxLength(COPIED_PNG_MAX_CHARS),
-  EffectSchema.isPattern(/^[A-Za-z0-9+/]+={0,2}$/u),
-);
+const screenRectSchema = EffectSchema.Struct({
+  x: EffectSchema.Finite,
+  y: EffectSchema.Finite,
+  width: EffectSchema.Finite.check(EffectSchema.isGreaterThan(0)),
+  height: EffectSchema.Finite.check(EffectSchema.isGreaterThan(0)),
+});
+
+const capturedScreenSchema = EffectSchema.Struct({
+  jpeg: EffectSchema.String.check(EffectSchema.isMaxLength(SCREEN_JPEG_MAX_CHARS)),
+  capturedAt: EffectSchema.Finite,
+});
+
+export type ScreenRect = typeof screenRectSchema.Type;
+
+export type CapturedScreen = typeof capturedScreenSchema.Type;
 
 const textUpTo = (max: number) => EffectSchema.String.check(EffectSchema.isMaxLength(max));
 
@@ -141,7 +155,7 @@ export const windowSurfaceActsContract = {
   [WINDOW_SURFACE_ACT_KIND.WINDOW_COPY_IMAGE]: actProcedure(
     "Could not copy that picture to the clipboard on this system.",
   )
-    .input(exactInput(EffectSchema.Struct({ png: pngBase64 })))
+    .input(exactInput(EffectSchema.Struct({ png: pictureBase64 })))
     .output(EffectSchema.Void),
   [WINDOW_SURFACE_ACT_KIND.WINDOW_COPY_RICH]: actProcedure(
     "Could not copy that to the clipboard on this system.",
@@ -151,7 +165,7 @@ export const windowSurfaceActsContract = {
         EffectSchema.Struct({
           html: textUpTo(FILE_TEXT_MAX_CHARS),
           text: textUpTo(FILE_TEXT_MAX_CHARS),
-          png: EffectSchema.optionalKey(pngBase64),
+          png: EffectSchema.optionalKey(pictureBase64),
         }),
       ),
     )
@@ -163,6 +177,11 @@ export const windowSurfaceActsContract = {
       exactInput(EffectSchema.Struct({ name: savedFileName, text: textUpTo(FILE_TEXT_MAX_CHARS) })),
     )
     .output(EffectSchema.Boolean),
+  [WINDOW_SURFACE_ACT_KIND.WINDOW_CAPTURE_SCREEN]: actProcedure(
+    "Could not capture the screen on this system.",
+  )
+    .input(exactInput(EffectSchema.Struct({ rect: screenRectSchema })))
+    .output(capturedScreenSchema),
   [WINDOW_SURFACE_ACT_KIND.WINDOW_UNSAVED_WORK]: actProcedure(
     "Could not tell this system about unsaved work.",
   )
@@ -197,6 +216,9 @@ export const windowSurfaceActsContract = {
     .output(EffectSchema.Void),
   [WINDOW_SURFACE_ACT_KIND.VOICE_CALL_PRESS]: actProcedure("Could not reach the call.")
     .input(exactInput(EffectSchema.Struct({ press: voiceCallPressSchema })))
+    .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.WINDOW_SHARE_PICK]: actProcedure("Could not share that window.")
+    .input(exactInput(sharePickSchema))
     .output(EffectSchema.Void),
   [WINDOW_SURFACE_ACT_KIND.FEEDBACK_SEND]: actProcedure("Could not send that on this system.")
     .input(exactInput(EffectSchema.Struct({ submission: feedbackSubmissionSchema })))

@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [settings, integrations]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -10,8 +11,13 @@ env:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- tapOn: "Workspace settings"
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-workspace"
+- tapOn:
+    id: "settings-workspace"
 - waitForAnimationToEnd
 - runFlow:
     when:
@@ -34,11 +40,70 @@ env:
 - takeScreenshot: settings-workspace-github
 - tapOn: "GitHub"
 - waitForAnimationToEnd
-- assertVisible: "Connected"
-- assertVisible: "ada/relay"
-- assertVisible: "ada/ledger"
-- assertVisible: "Add repositories…"
+- assertVisible: "Manage on GitHub"
+- assertVisible: "ReviewStage(, .*)?"
+- assertVisible: "charleslpan(, .*)?"
 - takeScreenshot: settings-workspace-github-page
+- tapOn: "ReviewStage(, .*)?"
+- waitForAnimationToEnd
+- assertVisible: "vespin(, .*)?"
+- assertVisible: "ledger(, .*)?"
+- takeScreenshot: settings-workspace-github-account
 - runFlow:
     file: subflows/back.yaml
 - waitForAnimationToEnd
+- tapOn: "charleslpan(, .*)?"
+- waitForAnimationToEnd
+- tapOn: "stage-scripts"
+- waitForAnimationToEnd
+- tapOn: "Remove"
+- waitForAnimationToEnd
+- assertVisible: "Remove charleslpan/stage-scripts?"
+- takeScreenshot: settings-workspace-github-remove
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "Edit repositories"
+- waitForAnimationToEnd
+- assertVisible: "GitHub App"
+- assertVisible: "Personal access token"
+- tapOn: "ledger(, .*)?"
+- assertVisible: "Select all"
+- waitForAnimationToEnd
+- takeScreenshot: settings-workspace-github-repositories
+- runFlow:
+    file: subflows/back.yaml
+- waitForAnimationToEnd
+- assertVisible: "Discard changes?"
+- tapOn: "Discard changes"
+- waitForAnimationToEnd
+- assertVisible: "Manage on GitHub"
+- launchApp:
+    stopApp: true
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Atlas, 3 members.*"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-workspace"
+- tapOn:
+    id: "settings-workspace"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "GitHub(, .*)?"
+- tapOn: "GitHub(, .*)?"
+- waitForAnimationToEnd
+- assertVisible: ".*GitHub approval requested.*"
+- assertVisible: "No repositories yet"
+- takeScreenshot: settings-workspace-github-approval

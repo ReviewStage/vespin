@@ -2,9 +2,9 @@ import type { Task } from "@repo/features/task-wire";
 import type { ReactNode } from "react";
 import type { DescriptionRoom } from "../tasks/description-body.js";
 import type { TaskRelationDoor } from "../tasks/task-relation-menu.js";
-import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { OverviewRelations } from "./overview-relations.js";
 import { useQuickAdd } from "./quick-add.js";
+import type { RelatedTasksControl } from "./related-tasks.js";
 
 export function OverviewHead({
   task,
@@ -15,7 +15,7 @@ export function OverviewHead({
   onOpenTask,
 }: {
   task: Task;
-  tasks: TasksControl;
+  tasks: RelatedTasksControl;
   door: TaskRelationDoor;
   room: DescriptionRoom;
   agents: ReactNode;

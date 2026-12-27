@@ -1,5 +1,5 @@
 import type { AgentPageAnswerView } from "@repo/features/agent-view";
-import type { ListedAgent } from "@repo/features/agent-wire";
+import { type ListedAgent, listedAgentOfPage } from "@repo/features/agent-wire";
 import { inboxRowsOf } from "@repo/features/inbox-digest";
 import {
   agentHolder,
@@ -25,7 +25,7 @@ const NO_GROUPS: readonly InboxGroup<InboxAgentHolder>[] = [];
 
 const NO_AGENTS: Readonly<Record<string, readonly InboxItem[]>> = {};
 
-type NamedSource = Pick<ListedAgent, "id" | "workspaceId" | "repository" | "face"> &
+type NamedSource = Pick<ListedAgent, "id" | "workspaceId" | "repository" | "face" | "isPrivate"> &
   Parameters<typeof agentName>[0];
 
 const NO_LISTED: readonly NamedSource[] = [];
@@ -39,6 +39,7 @@ function sameSource(a: NamedSource, b: NamedSource | undefined): boolean {
     a.title === b.title &&
     a.model === b.model &&
     a.automationName === b.automationName &&
+    a.isPrivate === b.isPrivate &&
     sameManagerFace(a.face, b.face)
   );
 }
@@ -66,7 +67,7 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
           const agent = agents.get(id);
 
           if (agent === undefined) return [];
-          const { workspaceId, repository, title, model, face, automationName } = agent;
+          const { workspaceId, repository, title, model, face, isPrivate, automationName } = agent;
 
           const source: NamedSource = {
             id,
@@ -75,6 +76,7 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
             title,
             model,
             ...(face === undefined ? undefined : { face }),
+            ...(isPrivate === true ? { isPrivate } : undefined),
             ...(automationName === undefined ? undefined : { automationName }),
           };
 
@@ -93,7 +95,9 @@ function useListedAgents(ids: readonly string[], carried: boolean): readonly Nam
 function answeredAgents(
   reads: readonly { readonly data?: AgentPageAnswerView | undefined }[],
 ): readonly NamedSource[] {
-  return reads.flatMap(({ data }) => (data === undefined || "failure" in data ? [] : [data.agent]));
+  return reads.flatMap(({ data }) =>
+    data === undefined || "failure" in data ? [] : [listedAgentOfPage(data.agent)],
+  );
 }
 
 function anyPending(reads: readonly { readonly isPending: boolean }[]): boolean {
@@ -107,6 +111,7 @@ function sameAgent(a: InboxHolderAgent, b: InboxHolderAgent): boolean {
     a.model === b.model &&
     a.workspaceId === b.workspaceId &&
     a.repository === b.repository &&
+    a.isPrivate === b.isPrivate &&
     sameManagerFace(a.face, b.face)
   );
 }
@@ -186,6 +191,7 @@ export function useTasklessInboxGroups(
           workspaceId: source.workspaceId,
           repository: source.repository,
           ...(source.face === undefined ? undefined : { face: source.face }),
+          ...(source.isPrivate === true ? { isPrivate: true } : undefined),
         };
 
         const was = kept.current.get(agentId);

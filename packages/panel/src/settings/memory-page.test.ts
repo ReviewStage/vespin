@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 
+import { LIVE_READ } from "@repo/features/live-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { WORKSPACE_OWN_MEMORIES } from "@repo/host/app-state";
 import { PageScrollContext } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { memoriesQuery } from "../live-reads.js";
-import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { signedInAs } from "../testing/app-state.js";
+import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { MemorySection, WORKSPACE_MEMORY_SCOPE } from "./memory-page.js";
 
 const WORKSPACE: Workspace = {
@@ -48,11 +50,14 @@ function laidOutScroller(): HTMLElement {
   return box;
 }
 
-function mountMemories(): HTMLElement {
+function mountMemories(memories: readonly MemorySummary[] = MEMORIES): HTMLElement {
   const scroller = laidOutScroller();
   const container = document.createElement("div");
   scroller.append(container);
-  testQueryClientNow().setQueryData(memoriesQuery(WORKSPACE.id, undefined).queryKey, MEMORIES);
+  writeAppState({
+    ...signedInAs({ id: "user-ada", email: "ada@example.com", name: "Ada" }),
+    [LIVE_READ.MEMORIES]: { [WORKSPACE.id]: { [WORKSPACE_OWN_MEMORIES]: { rows: memories } } },
+  });
   const root = createRoot(container);
   roots.push(root);
   act(() =>
@@ -101,4 +106,28 @@ test("a long memory list mounts only the rows in view, and search still finds on
 
   expect(rowBoxes(page).length).toBe(1);
   expect(page.textContent).toContain("499");
+});
+
+function sectionTitled(page: HTMLElement, title: string): HTMLElement | undefined {
+  return (
+    [...page.querySelectorAll("h2")]
+      .find((heading) => heading.textContent === title)
+      ?.closest("section") ?? undefined
+  );
+}
+
+test("pinned memories stand in their own section above the others, which search can empty", () => {
+  const page = mountMemories(
+    MEMORIES.map((memory, index) => (index === 3 ? { ...memory, pinned: true } : memory)),
+  );
+
+  expect(rowBoxes(sectionTitled(page, "Pinned") ?? page).length).toBe(1);
+  expect(sectionTitled(page, "Pinned")?.textContent).toContain("Fact 3 ");
+  expect(sectionTitled(page, "Other memories")?.textContent).not.toContain("Fact 3 ");
+
+  search(page, "499");
+
+  expect(sectionTitled(page, "Pinned")).toBeUndefined();
+  expect(sectionTitled(page, "Other memories")).toBeUndefined();
+  expect(rowBoxes(page).length).toBe(1);
 });

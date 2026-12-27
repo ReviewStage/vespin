@@ -9,7 +9,7 @@ import { useFocusEffect, useNavigation } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useSettingsAccount } from "../settings-button.js";
-import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
+import { useAppSidebar, useSidebarShown } from "../sidebar-shown.js";
 import { useListStands, useShowSidebarAct } from "../split-columns.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 
@@ -32,8 +32,9 @@ type FirstColumn = SidebarVisibility & {
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
   const listStands = useListStands();
   const showSidebar = useShowSidebarAct();
+  const appSidebar = useAppSidebar();
 
-  if (APP_SIDEBAR && listStands) return { ...bar, lead: [] };
+  if (appSidebar && listStands) return { ...bar, lead: [] };
 
   return { ...bar, lead: showSidebar === undefined ? [] : [showSidebar] };
 }
@@ -81,6 +82,7 @@ export function useListColumn(list: ListColumn): FirstColumn {
   const { shown, setShown } = useSidebarShown();
   const navigation = useNavigation();
   const [kept, keep] = useState(shown);
+  const appSidebar = useAppSidebar();
 
   useFocusEffect(
     useCallback(() => {
@@ -103,7 +105,7 @@ export function useListColumn(list: ListColumn): FirstColumn {
     sidebar: list.view,
     sidebarBar: {
       ...list.bar,
-      leading: APP_SIDEBAR || (list.bar.lead ?? []).length > 0 ? undefined : leading,
+      leading: appSidebar || (list.bar.lead ?? []).length > 0 ? undefined : leading,
     },
     sidebarShown: !list.chosen || (navigation.isFocused() ? shown : kept),
     onSidebarShownChange: (next) => {

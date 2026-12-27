@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type RepositoryRead,
   recordRepositoryReads,
@@ -30,12 +31,13 @@ const askedRead = (userId: string, repository: string) =>
 
 export const refreshRepositoryReads = /* @__PURE__ */ Effect.fn("web/refreshRepositoryReads")(
   function* (userId: string) {
-    const token = yield* readGitHubTokenRow(userId);
+    const db = yield* memberDb(userId);
+    const token = yield* readGitHubTokenRow(db);
 
     if (token?.status !== GITHUB_TOKEN_STATUS.VERIFIED) return;
     const now = yield* DateTime.nowAsDate;
     const since = new Date(now.getTime() - Duration.toMillis(READ_AGAIN_AFTER));
-    const unasked = yield* unaskedTokenRepositories(userId, since);
+    const unasked = yield* unaskedTokenRepositories(db, since);
 
     if (unasked.length === 0) return;
 
@@ -43,7 +45,7 @@ export const refreshRepositoryReads = /* @__PURE__ */ Effect.fn("web/refreshRepo
       concurrency: ASKED_AT_ONCE,
     });
 
-    yield* recordRepositoryReads(userId, token.sealedToken, read.flatMap(Option.toArray), now);
+    yield* recordRepositoryReads(db, token.sealedToken, read.flatMap(Option.toArray), now);
   },
   Effect.catchCause((cause) =>
     Effect.logWarning(`a member's repository reads were not refreshed: ${causeKind(cause)}`),

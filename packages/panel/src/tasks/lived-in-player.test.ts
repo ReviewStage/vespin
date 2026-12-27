@@ -1,4 +1,5 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { type InboxSpec, LIVED_IN_MANAGER_KEY } from "@repo/demo/stories";
 import { AGENT_STATUS, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_MESSAGE_AUTHOR, knownAsk } from "@repo/features/inbox-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
@@ -23,7 +24,6 @@ import {
   SCRIPTED_AGENT,
   SHIP_ASK_TITLE,
 } from "./lived-in-script.js";
-import { type InboxSpec, LIVED_IN_MANAGER_KEY } from "./lived-in-stories.js";
 import { LIVED_IN_SCENARIO, type LivedInScenarioName } from "./lived-in-variant.js";
 import {
   LIVED_IN_AGENTS,
@@ -301,7 +301,7 @@ function matchedIn(text: string, pattern: RegExp): readonly string[] {
 interface Scenario {
   readonly script: typeof import("./lived-in-script.js");
   readonly world: typeof import("./lived-in-world.js");
-  readonly pictures: typeof import("./lived-in-pictures.js");
+  readonly pictures: typeof import("@repo/demo/pictures");
   readonly loader: typeof import("./tasks-fixture-loader.js");
 }
 
@@ -312,7 +312,7 @@ async function loadScenario(search: string): Promise<Scenario> {
   return {
     script: await import("./lived-in-script.js"),
     world: await import("./lived-in-world.js"),
-    pictures: await import("./lived-in-pictures.js"),
+    pictures: await import("@repo/demo/pictures"),
     loader: await import("./tasks-fixture-loader.js"),
   };
 }

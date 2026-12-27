@@ -1,48 +1,19 @@
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccountId } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { handedValue } from "../handed-value.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskRow } from "./task-windows.js";
 import { taskListedOnce } from "./use-tasks.js";
 
-const HAND_LIFE_MILLIS = 3000;
+const handedTask = handedValue<TaskSummary>();
 
-interface Handed {
-  readonly accountId: string;
-  readonly task: TaskSummary;
-  readonly at: number;
-}
-
-let handed: Handed | undefined;
-
-function handedLately(at: number): boolean {
-  const age = Date.now() - at;
-
-  return age >= 0 && age <= HAND_LIFE_MILLIS;
-}
-
-export function useHandedTaskSignOut(signedIn: boolean): void {
-  useEffect(() => {
-    if (!signedIn) handed = undefined;
-  }, [signedIn]);
-}
-
-export function useHandTask(): (task: TaskSummary) => void {
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-
-  return useCallback(
-    (task) => {
-      handed = accountId === undefined ? undefined : { accountId, task, at: Date.now() };
-    },
-    [accountId],
-  );
-}
+export const useHandedTaskSignOut = handedTask.useSignOut;
+export const useHandTask = handedTask.useHand;
 
 export function useHandedTask(taskId: string | undefined): TaskSummary | undefined {
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const row = useTaskRow(taskId);
 
   const { data: ownRead } = useQuery({
@@ -58,20 +29,7 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
   if (!listed && row !== undefined) setListed(true);
 
   const ownTask = !listed && ownRead !== undefined && "task" in ownRead ? ownRead.task : undefined;
-
-  const [taken] = useState(() =>
-    taskId !== undefined &&
-    handed !== undefined &&
-    handed.accountId === accountId &&
-    handed.task.id === taskId &&
-    handedLately(handed.at)
-      ? handed
-      : undefined,
-  );
-
-  useEffect(() => {
-    if (taken !== undefined && handed === taken) handed = undefined;
-  }, [taken]);
+  const taken = handedTask.useTake(taskId);
 
   const [retired, setRetired] = useState(() => row !== undefined || ownTask !== undefined);
 
@@ -79,5 +37,5 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
 
   const gone = ownRead !== undefined && "gone" in ownRead;
 
-  return row ?? ownTask ?? (retired || gone ? undefined : taken?.task);
+  return row ?? ownTask ?? (retired || gone ? undefined : taken);
 }

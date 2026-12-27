@@ -95,6 +95,8 @@ export function applySectionWrite(
         ...state,
         sections: state.sections.map((section) => {
           if (section.id !== write.id) return section;
+
+          if (write.icon === undefined) return { ...section, title: write.title };
           const { icon: _, ...rest } = section;
 
           return {

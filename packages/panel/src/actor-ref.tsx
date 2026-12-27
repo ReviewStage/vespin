@@ -12,6 +12,7 @@ import { automationNextText, automationOwnerFor } from "@repo/features/automatio
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { BOT_TAG_WORDS } from "@repo/features/github-login";
 import { GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
@@ -19,7 +20,6 @@ import {
   type AvatarSize,
   type CommentAuthor,
   cn,
-  FiringGlyph,
   HOVER_CARD_ROW_LOOK,
   HoverCard,
   HoverCardHead,
@@ -33,39 +33,42 @@ import {
   ProductMark,
   TEXT_BUTTON_LINES,
   TextButton,
-  TIME_LOOK,
-  Time,
   Tooltip,
   UNASSIGNED_WORDS,
   UnassignedAvatar,
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { HistoryIcon, type LucideIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { ActorAgentCard } from "./actor-agent-card.js";
 import {
   ACTOR_KIND,
   ACTOR_STATE,
   type Actor,
   type ActorState,
-  APP_ACTOR,
   type AssigneeFace,
   actorName,
   type GitHubActor,
   type PersonActor,
   ROLE_WORDS,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/ui/manager-face";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { HistoryIcon, type LucideIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
-import type { ReactNode } from "react";
+} from "./actor-model.js";
 import { useAutomation } from "./automation-directory.js";
 import { EntityGlyph } from "./entities/entity-glyph.js";
+import { FiringGlyph } from "./firing-glyph.js";
+import {
+  MANAGER_FACE_SIZE,
+  ManagerFace,
+  type ManagerFaceSize,
+} from "./manager-face/manager-face.js";
 import { useCreator } from "./member-directory.js";
 import { useActorDoor, usePreloadedPerson } from "./person-door.js";
 import { StateGlyph } from "./state-glyph.js";
-import { AgentHoverCard } from "./tasks/agent-ref.js";
 import { AgentMark } from "./tasks/tab-look.js";
+import { Time } from "./time.js";
 
 export const ACTOR_SIZE = {
   MARK: "mark",
@@ -259,7 +262,7 @@ function Face({
       return (
         <GlyphSquare
           name={actorName(actor)}
-          glyph={<ProductMark small />}
+          glyph={<ProductMark fill inherit small />}
           size={size}
           tiled={tiled}
           branded={actor.onGitHub === true}
@@ -329,7 +332,7 @@ export function commentAuthor(actor: Actor): CommentAuthor {
       return {
         name: actorName(actor),
         outline: AVATAR_OUTLINE.SQUARE,
-        glyph: <ProductMark small />,
+        glyph: <ProductMark fill inherit small />,
       };
     case ACTOR_KIND.AGENT:
       return {
@@ -418,7 +421,8 @@ export function ActorMark({
         "[--state-glyph-size:var(--spacing-avatar-glyph-share)] [&_.state-glyph>:is(svg,img)]:size-full",
         squared(actor) ? "rounded-avatar-square" : "rounded-disc",
         actor.kind === ACTOR_KIND.APP &&
-          "text-working [&_.ui-product-mark]:size-actor-mark-share! [&_.ui-product-mark]:text-inherit",
+          actor.onGitHub === true &&
+          "[&_.ui-product-mark]:size-actor-mark-share!",
         actor.kind === ACTOR_KIND.SOMEONE && "text-muted-foreground",
         grayed(actor) && "bg-actor-tile [&>*]:opacity-80 [&>*]:grayscale",
         ringOf(actor, pile, tiled),
@@ -485,7 +489,13 @@ export function UnassignedMark({
     </span>
   );
 
-  return hint ? <Tooltip label={UNASSIGNED_WORDS}>{mark}</Tooltip> : mark;
+  return hint ? (
+    <Tooltip label={UNASSIGNED_WORDS} fixedCopy>
+      {mark}
+    </Tooltip>
+  ) : (
+    mark
+  );
 }
 
 function UnassignedHeard(): React.JSX.Element {
@@ -498,13 +508,7 @@ function AssigneeHeard({ actor }: { actor: Actor }): React.JSX.Element {
   return <VisuallyHidden>{`(assigned to ${actorName(actor)}${left})`}</VisuallyHidden>;
 }
 
-export function AssigneeFaceMark({
-  face,
-  heard = true,
-}: {
-  face: AssigneeFace;
-  heard?: boolean;
-}): React.JSX.Element {
+export function AssigneeFaceMark({ face }: { face: AssigneeFace }): React.JSX.Element {
   return (
     <>
       {face.assignee === undefined ? (
@@ -512,7 +516,7 @@ export function AssigneeFaceMark({
       ) : (
         <ActorMark actor={face.assignee} size={ACTOR_SIZE.MARK} />
       )}
-      {heard ? <AssigneeFaceHeard face={face} /> : null}
+      <AssigneeFaceHeard face={face} />
     </>
   );
 }
@@ -535,7 +539,7 @@ export function YouBadge(): React.JSX.Element {
 export function PersonName({ name, you }: { name: string; you: boolean }): React.JSX.Element {
   return (
     <span className="actor-card-name inline-flex items-center gap-item-gap">
-      <ReplayMask>{name}</ReplayMask>
+      <ReplayPrivate>{name}</ReplayPrivate>
       {you ? <YouBadge /> : null}
     </span>
   );
@@ -620,14 +624,6 @@ export function PersonCard({
         sub={subLine(actor.email, actor.role === undefined ? undefined : ROLE_WORDS[actor.role])}
       />
       {latest === undefined ? null : <LatestRow latest={latest} />}
-    </HoverCard>
-  );
-}
-
-export function AppCard(): React.JSX.Element {
-  return (
-    <HoverCard data-actor-card={ACTOR_KIND.APP}>
-      <ActorHead actor={APP_ACTOR} />
     </HoverCard>
   );
 }
@@ -729,11 +725,9 @@ export function automationRunActor(run: AutomationRunSummary, name: string): Act
 export function AutomationCard({
   automation,
   workspaceName,
-  onOpen,
 }: {
   automation: AutomationSummary;
   workspaceName: string | undefined;
-  onOpen?: (() => void) | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const actor = automationActor(automation);
@@ -744,8 +738,7 @@ export function AutomationCard({
     <HoverCard data-actor-card={actor.kind}>
       <ActorHead
         actor={actor}
-        sub={`${automationTriggerText(automation.trigger, automation.repositories ?? [])}, ${automationOwnerFor(automationOwner(automation), workspaceName, automation.mine === true)}`}
-        onOpen={onOpen}
+        sub={`${automationTriggerText(automation.trigger, automation.repositories ?? [], now)}, ${automationOwnerFor(automationOwner(automation), workspaceName, automation.mine === true)}`}
       />
       {nextWords === undefined ? null : <HoverCardNote>{nextWords}</HoverCardNote>}
       {lastRun === null ? null : (
@@ -806,10 +799,10 @@ const ACTOR_CARD: ActorCards = {
   [ACTOR_KIND.PERSON]: (actor) => <PersonCard actor={actor} />,
   [ACTOR_KIND.SOMEONE]: (actor) => <SomeoneCard actor={actor} />,
   [ACTOR_KIND.GITHUB]: (actor) => <GitHubCard actor={actor} />,
-  [ACTOR_KIND.APP]: () => <AppCard />,
+  [ACTOR_KIND.APP]: () => undefined,
   [ACTOR_KIND.AGENT]: (actor) =>
     actor.agentId === undefined ? undefined : (
-      <AgentHoverCard actor={actor} agentId={actor.agentId} />
+      <ActorAgentCard actor={actor} agentId={actor.agentId} />
     ),
   [ACTOR_KIND.AUTOMATION]: (actor) =>
     actor.automationId === undefined ? undefined : (
@@ -867,7 +860,7 @@ export function ActorRef({
       state={githubBot(actor) ? <BotBadge actor={actor} /> : undefined}
       heard={leftWithFace(actor) ? LEFT_WORDS : undefined}
       onPress={open === undefined ? undefined : () => open()}
-      hint={carded ? undefined : false}
+      hint={carded && (faceOnly || actor.kind !== ACTOR_KIND.APP) ? undefined : false}
       hintLabel={actorName(actor)}
       card={card ?? actorCard(actor)}
       data-actor-ref=""

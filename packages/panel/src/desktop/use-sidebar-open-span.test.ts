@@ -1,26 +1,16 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import {
-  SURFACE_KIND,
-  SURFACE_OPEN_ATTRIBUTE,
-  SURFACE_PLATFORM,
-  SURFACE_SOURCE,
-} from "@repo/features/surface-open";
+import { SURFACE_KIND, SURFACE_PLATFORM, SURFACE_SOURCE } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
-import type { PanelSpan } from "../panel-spans.js";
-import { installSurfaceOpenRecorder } from "../surface-open-span.js";
+import { afterEach, test, vi } from "vitest";
 import { signedInAs } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient, writeAppState } from "../testing/copy-feedback.js";
+import { openedSpans, recordedSpans } from "../testing/recorded-spans.js";
 import { type SidebarDrawn, useSidebarOpenSpan } from "./use-sidebar-open-span.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 
@@ -28,17 +18,9 @@ const WORKSPACE = "workspace-personal";
 
 let root: Root | undefined;
 
-let uninstall: (() => void) | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
-
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
-  uninstall?.();
-  uninstall = undefined;
   testQueryClientNow().clear();
   vi.restoreAllMocks();
 });
@@ -49,35 +31,10 @@ function Opening(drawn: SidebarDrawn): null {
   return null;
 }
 
-function recording(): PanelSpan[] {
-  const recorded: PanelSpan[] = [];
-  uninstall = installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.DESKTOP);
-  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-    frame(performance.now());
-
-    return 0;
-  });
-
-  return recorded;
-}
-
 async function draw(drawn: SidebarDrawn): Promise<void> {
   root ??= createRoot(globalThis.document.createElement("div"));
   await act(async () => {
     root?.render(withQueryClient(createElement(Opening, drawn)));
-  });
-}
-
-function opened(recorded: readonly PanelSpan[]) {
-  return recorded.map((span) => {
-    const each = span.attributes();
-
-    return {
-      kind: each?.[SURFACE_OPEN_ATTRIBUTE.KIND],
-      source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
-      switched: each?.[SURFACE_OPEN_ATTRIBUTE.SWITCH],
-      rows: each?.[SURFACE_OPEN_ATTRIBUTE.ROWS],
-    };
   });
 }
 
@@ -103,7 +60,7 @@ test.each([
 ])(
   "a sidebar first drawn from $first times its open once, saying where its rows came from",
   async ({ drawnBy, applied, attributes }) => {
-    const recorded = recording();
+    const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
     writeAppState({
       ...signedInAs(ACCOUNT),
       syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
@@ -113,7 +70,9 @@ test.each([
     await draw({ subject: WORKSPACE, shown: true, standing: drawnBy, rows: 4 });
     await draw({ subject: WORKSPACE, shown: true, standing: HELD_STANDING.LIVE, rows: 5 });
 
-    assert.deepEqual(opened(recorded), [{ kind: SURFACE_KIND.SIDEBAR, ...attributes, rows: 4 }]);
+    assert.deepEqual(openedSpans(recorded), [
+      { kind: SURFACE_KIND.SIDEBAR, ...attributes, rows: 4 },
+    ]);
   },
 );
 
@@ -160,7 +119,7 @@ test.each([
     ],
   },
 ] as const)("a sidebar times no open when $when", async ({ steps }) => {
-  const recorded = recording();
+  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
   writeAppState(signedInAs(ACCOUNT));
 
   for (const [shown, standing, rows] of steps) {
@@ -171,7 +130,7 @@ test.each([
 });
 
 test("a sidebar opened while its list still reads is timed from then, and again after a sign-out", async () => {
-  const recorded = recording();
+  const recorded = recordedSpans(SURFACE_PLATFORM.DESKTOP);
   writeAppState(signedInAs(ACCOUNT));
   const reading = HELD_STANDING.NEVER;
   const live = HELD_STANDING.LIVE;
@@ -183,7 +142,7 @@ test("a sidebar opened while its list still reads is timed from then, and again 
   await draw({ subject: WORKSPACE, shown: true, standing: live, rows: 2 });
 
   assert.deepEqual(
-    opened(recorded).map(({ source, rows }) => ({ source, rows })),
+    openedSpans(recorded).map(({ source, rows }) => ({ source, rows })),
     [
       { source: SURFACE_SOURCE.NETWORK, rows: 3 },
       { source: SURFACE_SOURCE.NETWORK, rows: 2 },

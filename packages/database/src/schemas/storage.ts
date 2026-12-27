@@ -5,7 +5,7 @@ import {
   MESSAGE_ROLE,
   type MessageRole,
   type StoredMessageMetadata,
-  TURN_OPEN,
+  TURN_UNFINISHED,
   type TurnOrigin,
   type TurnStatus,
 } from "@repo/wire";
@@ -52,7 +52,6 @@ export const conversations = pgTable(
     nextMessageSeq: bigint("next_message_seq", { mode: "number" }).notNull().default(1),
     journalRevision: bigint("journal_revision", { mode: "number" }).notNull().default(0),
     label: text("label"),
-    expectsCompletion: boolean("expects_completion").notNull().default(true),
     runtime: text("runtime").$type<ConversationRuntime>(),
     nativeSession: text("native_session"),
     nativeSequence: bigint("native_sequence", { mode: "number" }),
@@ -175,6 +174,8 @@ export const turns = pgTable(
     cancelRequestedAt: timestamptz("cancel_requested_at"),
     leaseUntil: timestamptz("lease_until"),
     waitsUntil: timestamptz("waits_until"),
+    waitsOnCap: boolean("waits_on_cap").notNull().default(false),
+    waitsOnDevice: boolean("waits_on_device").notNull().default(false),
     capFrom: timestamptz("cap_from"),
     endsBy: timestamptz("ends_by"),
     attempt: bigint("attempt", { mode: "number" }).notNull().default(0),
@@ -182,9 +183,6 @@ export const turns = pgTable(
     cancelRequestedBy: uuid("cancel_requested_by"),
     fastRefused: boolean("fast_refused").notNull().default(false),
     descriptionNotesTaken: integer("description_notes_taken").notNull().default(0),
-    snapshotCommit: text("snapshot_commit"),
-    snapshotHead: text("snapshot_head"),
-    snapshotBranch: text("snapshot_branch"),
     files: jsonb("files").$type<TurnFilesSummaryView>(),
     payer: text("payer").$type<AgentPayer>(),
   },
@@ -198,7 +196,7 @@ export const turns = pgTable(
     index("turns_open_deadline")
       .on(table.leaseUntil)
       .where(
-        sql`${table.status} in (${sql.raw(TURN_OPEN.map((status) => `'${status}'`).join(", "))})`,
+        sql`${table.status} in (${sql.raw(TURN_UNFINISHED.map((status) => `'${status}'`).join(", "))})`,
       ),
   ],
 );

@@ -1,9 +1,6 @@
 export const COMBOBOX_LIST =
   "relative flex max-h-combobox-list flex-col overflow-x-hidden overflow-y-auto overscroll-contain p-menu-inset data-[height=fill]:max-h-none data-[height=fill]:min-h-0 data-[height=fill]:flex-auto";
 
-export const COMBOBOX_WELL =
-  "flex min-w-0 flex-col *:data-[slot=combobox-list]:rounded-b-control *:data-[slot=combobox-list]:border *:data-[slot=combobox-list]:border-t-0 *:data-[slot=combobox-list]:border-border-strong *:data-[slot=combobox-list]:bg-input";
-
 export const COMBOBOX_ITEM =
   "group/option flex h-menu-row flex-none cursor-default items-center gap-icon-gap rounded-menu-row px-row-inset font-sans text-body whitespace-nowrap text-foreground select-none aria-selected:not-aria-disabled:bg-secondary";
 

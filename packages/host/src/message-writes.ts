@@ -69,7 +69,6 @@ export interface MessageSender {
 export interface MessageWritesDependencies {
   readonly pool: EntityPool;
   readonly on: () => boolean;
-  readonly send: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
   readonly sendOnce: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
   readonly edit: Pressed<ManagerChatEditParams, ManagerChatEditAnswerView>;
   readonly react: Pressed<ManagerChatReactParams, ManagerChatReactAnswerView>;
@@ -206,6 +205,9 @@ function queuedInboxSendOf(
     itemId: params.itemId,
     taskId,
     text: params.text,
+    ...(params.attachments === undefined || params.attachments.length === 0
+      ? undefined
+      : { attachments: params.attachments }),
     ...(params.answers === undefined ? undefined : { answers: params.answers }),
     ...(params.revision === undefined ? undefined : { revision: params.revision }),
     at,
@@ -213,11 +215,7 @@ function queuedInboxSendOf(
 }
 
 function refusedSendOf(send: AppQueuedMessageSend, refusal: MessageRefusal): AppRefusedMessageSend {
-  return {
-    ...send,
-    failure: refusal.failure,
-    ...(refusal.cause === undefined ? undefined : { cause: refusal.cause }),
-  };
+  return { ...send, ...refusal };
 }
 
 export const isChosenId = Schema.is(wireUuidSchema);
@@ -405,9 +403,9 @@ function unanswered(refused: MessageRefusal): boolean {
 function sendDeclaration<Params extends { readonly clientKey: string }, Answer extends object>(
   plan: SendPlan<Params, Answer>,
   refusalOf: (answer: Answer) => MessageRefusal | undefined,
-  queue?: SendQueue<Params, Answer>,
-  beside?: (params: Params) => readonly AnyBeside<Params, Answer>[],
-  onSettled?: (input: SendInput<Params>, refused?: MessageRefusal) => void,
+  queue: SendQueue<Params, Answer>,
+  beside: ((params: Params) => readonly AnyBeside<Params, Answer>[]) | undefined,
+  onSettled: (input: SendInput<Params>, refused?: MessageRefusal) => void,
 ): WriteDeclaration<PooledMessage, MessageChange, SendInput<Params>, Answer> {
   return {
     kind: MESSAGE,
@@ -421,7 +419,7 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
         const refused = refusalOf(answer);
 
         if (refused === undefined) {
-          onSettled?.(input);
+          onSettled(input);
 
           return {
             answer,
@@ -432,24 +430,20 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
 
         const taken = standsAs(plan, input, refused);
 
-        if (queue !== undefined && unanswered(refused)) {
+        if (unanswered(refused)) {
           return { refused: answer, unanswered: true as const, taken };
         }
 
-        onSettled?.(input, refused);
+        onSettled(input, refused);
 
         return { refused: answer, taken };
       }),
-    ...(queue === undefined
-      ? undefined
-      : {
-          queue: {
-            name: queue.name,
-            input: Schema.Struct({ params: queue.params, at: Schema.Number, sender: senderSchema }),
-            queued: () => queue.queued,
-            holds: () => true,
-          },
-        }),
+    queue: {
+      name: queue.name,
+      input: Schema.Struct({ params: queue.params, at: Schema.Number, sender: senderSchema }),
+      queued: () => queue.queued,
+      holds: () => true,
+    },
   };
 }
 
@@ -473,41 +467,37 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const stood = dependencies.stood ?? Effect.void;
   const taskIdOf = dependencies.taskIdOf ?? (() => null);
   const refused = new Map<string, AppRefusedMessageSend>();
-  let told = "";
+  let told: string | undefined;
+
+  const queuedSendOf = (
+    entry: ReturnType<EntityPool["queued"]>[number],
+  ): Option.Option<AppQueuedMessageSend> => {
+    switch (entry.name) {
+      case MESSAGE_QUEUED_WRITE.CHAT_SEND:
+        return Option.map(decodeQueuedChatInput(entry.input), ({ params, at }) =>
+          queuedChatSendOf(params, at),
+        );
+      case MESSAGE_QUEUED_WRITE.INBOX_MESSAGE:
+        return Option.map(decodeQueuedInboxInput(entry.input), ({ params, at }) =>
+          queuedInboxSendOf(params, at, taskIdOf(params.itemId)),
+        );
+      case MESSAGE_QUEUED_WRITE.INBOX_MESSAGE_OUT:
+        return Option.map(decodeQueuedInboxParams(entry.input), (params) =>
+          queuedInboxSendOf(params, entry.laidAt, taskIdOf(params.itemId)),
+        );
+      default:
+        return Option.none();
+    }
+  };
 
   const tellNow = () => {
     if (dependencies.tell === undefined) return;
     const queuedByKey = new Map<string, AppQueuedMessageSend>();
 
     for (const entry of pool.queued()) {
-      if (entry.name === MESSAGE_QUEUED_WRITE.CHAT_SEND) {
-        const kept = decodeQueuedChatInput(entry.input);
+      const send = Option.getOrUndefined(queuedSendOf(entry));
 
-        if (Option.isSome(kept) && !queuedByKey.has(kept.value.params.clientKey)) {
-          queuedByKey.set(
-            kept.value.params.clientKey,
-            queuedChatSendOf(kept.value.params, kept.value.at),
-          );
-        }
-      } else if (entry.name === MESSAGE_QUEUED_WRITE.INBOX_MESSAGE) {
-        const kept = decodeQueuedInboxInput(entry.input);
-
-        if (Option.isSome(kept) && !queuedByKey.has(kept.value.params.clientKey)) {
-          queuedByKey.set(
-            kept.value.params.clientKey,
-            queuedInboxSendOf(kept.value.params, kept.value.at, taskIdOf(kept.value.params.itemId)),
-          );
-        }
-      } else if (entry.name === MESSAGE_QUEUED_WRITE.INBOX_MESSAGE_OUT) {
-        const kept = decodeQueuedInboxParams(entry.input);
-
-        if (Option.isSome(kept) && !queuedByKey.has(kept.value.clientKey)) {
-          queuedByKey.set(
-            kept.value.clientKey,
-            queuedInboxSendOf(kept.value, entry.laidAt, taskIdOf(kept.value.itemId)),
-          );
-        }
-      }
+      if (send !== undefined && !queuedByKey.has(send.key)) queuedByKey.set(send.key, send);
     }
 
     const queued = [...queuedByKey.values()].toSorted((one, other) => one.at - other.at);
@@ -529,6 +519,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
 
   const recordRefused = (send: AppQueuedMessageSend, refusal: MessageRefusal) => {
     refused.set(send.key, refusedSendOf(send, refusal));
+    told = undefined;
     tellNow();
   };
 
@@ -556,11 +547,6 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
       if (refusal === undefined) clearRefused(input.params.clientKey);
       else recordRefused(queuedChatSendOf(input.params, input.at), refusal);
     },
-  );
-
-  const sending = sendDeclaration(
-    { sent: chatSent, send: (params) => dependencies.send(withId(params)) },
-    refusalOf<AgentChatSendAnswerView>,
   );
 
   const inboxSent = (params: AgentInboxMessageParams): SentMessage => ({
@@ -644,15 +630,15 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   );
 
   const pinning = pressDeclaration<ManagerChatPinParams, ManagerChatPinAnswerView>(
-    ({ pinned, pinnedByName }) => {
+    ({ pinned, pinnedByName, pinnedById }) => {
       const pinnedAt = now();
 
       return (row) =>
         (row.pinnedAt !== null) === pinned
           ? {}
           : pinned
-            ? { pinnedAt, pinnedByName: pinnedByName ?? null }
-            : { pinnedAt: null, pinnedByName: null };
+            ? { pinnedAt, pinnedByName: pinnedByName ?? null, pinnedById: pinnedById ?? null }
+            : { pinnedAt: null, pinnedByName: null, pinnedById: null };
     },
     {
       name: MESSAGE_QUEUED_WRITE.CHAT_PIN,
@@ -682,72 +668,47 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     return clientMinted(params) && (held === undefined || held.itemId === params.itemId);
   };
 
-  const queuedSent = declaredWrite(pool, queuedSending, {
+  const sent = declaredWrite(pool, queuedSending, {
     read: sentInput<AgentChatSendParams>,
   });
-
-  const sentNow = declaredWrite(pool, sending, { read: sentInput<AgentChatSendParams> });
-
-  const sent = (params: AgentChatSendParams) =>
-    (params.attachments ?? []).length === 0 ? queuedSent(params) : sentNow(params);
 
   const inboxInput = (params: AgentInboxMessageParams) => Effect.andThen(stood, sentInput(params));
 
   const queuedMessaged = declaredWrite(pool, queuedMessaging, { read: inboxInput });
 
   const messaged: MessageWrites["messaged"] = (send) =>
-    declaredEither(
-      (params) => messages(params) && (params.attachments ?? []).length === 0,
-      queuedMessaged,
-      declaredEither(
-        messages,
-        declaredWrite(
-          pool,
-          sendDeclaration(
-            { sent: inboxSent, send: (params) => send(inboxWithId(params)), takenAt: itemTouched },
-            refusalOf<AgentInboxMessagedView>,
-          ),
-          { read: inboxInput },
-        ),
-        send,
-      ),
-    );
+    declaredEither(messages, queuedMessaged, send);
+
+  const letGo = (
+    clientKey: string,
+    refusedOwned: (kept: AppRefusedMessageSend) => boolean,
+    rowOwned: (row: PooledMessage) => boolean,
+  ) =>
+    Effect.suspend(() => {
+      const kept = refused.get(clientKey);
+      const cleared = kept !== undefined && refusedOwned(kept) && refused.delete(clientKey);
+
+      if (cleared) tellNow();
+      const held = pool.row(MESSAGE, clientKey);
+
+      return held?.refused === undefined || !rowOwned(held)
+        ? Effect.succeed(cleared)
+        : pool.write(deleteDeclaration, { id: clientKey });
+    });
 
   const unsent = ({ agentId, clientKey }: ManagerChatUnsendParams) =>
-    Effect.suspend(() => {
-      const kept = refused.get(clientKey);
-
-      const cleared =
-        kept !== undefined &&
-        kept.kind === QUEUED_MESSAGE_SEND_KIND.CHAT_SEND &&
-        kept.agentId === agentId &&
-        refused.delete(clientKey);
-
-      if (cleared) tellNow();
-      const held = pool.row(MESSAGE, clientKey);
-
-      return held?.refused === undefined || held.agentId !== agentId
-        ? Effect.succeed(cleared)
-        : pool.write(deleteDeclaration, { id: clientKey });
-    });
+    letGo(
+      clientKey,
+      (kept) => kept.kind === QUEUED_MESSAGE_SEND_KIND.CHAT_SEND && kept.agentId === agentId,
+      (row) => row.agentId === agentId,
+    );
 
   const inboxUnsent = ({ itemId, clientKey }: AgentInboxUnsendParams) =>
-    Effect.suspend(() => {
-      const kept = refused.get(clientKey);
-
-      const cleared =
-        kept !== undefined &&
-        kept.kind === QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE &&
-        kept.itemId === itemId &&
-        refused.delete(clientKey);
-
-      if (cleared) tellNow();
-      const held = pool.row(MESSAGE, clientKey);
-
-      return held?.refused === undefined || held.itemId !== itemId
-        ? Effect.succeed(cleared)
-        : pool.write(deleteDeclaration, { id: clientKey });
-    });
+    letGo(
+      clientKey,
+      (kept) => kept.kind === QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE && kept.itemId === itemId,
+      (row) => row.itemId === itemId,
+    );
 
   const watch = Effect.andThen(
     Effect.sync(tellNow),

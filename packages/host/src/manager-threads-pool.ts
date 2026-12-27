@@ -4,6 +4,7 @@ import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import {
   type EntityPool,
   type HeldRows,
+  ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
   readByField,
@@ -47,7 +48,11 @@ const decodeMarks = Schema.decodeUnknownOption(threadMarksSchema);
 
 const decodePage = Schema.decodeUnknownOption(MANAGER_THREAD_ROWS_READ.rows);
 
-const KEPT_THREADS = { name: "managerThreads", kind: SWITCHED_STORED.MANAGER_THREAD.name } as const;
+const KEPT_THREADS = {
+  name: "managerThreads",
+  kind: SWITCHED_STORED.MANAGER_THREAD.name,
+  row: ROWS_IN_COLLECTION,
+} as const;
 
 type ThreadRows = typeof MANAGER_THREAD_ROWS_READ.rows.Type;
 

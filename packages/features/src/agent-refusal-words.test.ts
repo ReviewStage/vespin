@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  callRefusalWords,
   keptRefusedAgent,
   messageRefusalWords,
   startFailureWords,
   startRefusalWords,
 } from "./agent-refusal-words.js";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
+import { AGENT_RUNTIME } from "./agent-wire.js";
+import { MODEL_PROVIDER } from "./models-wire.js";
 
 describe("refusal words drawn with no Settings button beside them", () => {
   it.each([
@@ -22,7 +25,7 @@ describe("refusal words drawn with no Settings button beside them", () => {
     [
       "a start refused for a credential of no named provider",
       startFailureWords(AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING),
-      "Connect Claude, Codex, Gemini, or Cursor in Settings to start an agent.",
+      "Connect Claude, Codex, Gemini, or Grok Build in Settings to start an agent.",
     ],
     [
       "a message refused for the reader's own unreadable key",
@@ -32,6 +35,37 @@ describe("refusal words drawn with no Settings button beside them", () => {
         "reader",
       ),
       "Your saved API key can't be read. Save it again in Settings to message this agent.",
+    ],
+    [
+      "a message to a Claude agent refused for a credential of no named provider",
+      messageRefusalWords(
+        { failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING },
+        { taskId: null, runtime: AGENT_RUNTIME.CLAUDE_CODE },
+        "reader",
+      ),
+      "Connect Claude in Settings to message this agent.",
+    ],
+    [
+      "a message refused for a named provider's credential, whatever the agent runs on",
+      messageRefusalWords(
+        {
+          failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING,
+          provider: MODEL_PROVIDER.OPENAI,
+        },
+        { taskId: null, runtime: AGENT_RUNTIME.CLAUDE_CODE },
+        "reader",
+      ),
+      "Connect Codex in Settings to message this agent.",
+    ],
+    [
+      "a call to a teammate's agent refused for its starter's missing credential",
+      callRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING }, "Ada"),
+      "Ada has no plan or API key connected for this agent. They connect one in Settings to unblock it.",
+    ],
+    [
+      "a call to the reader's own agent refused for a missing credential",
+      callRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING }, undefined),
+      "Connect Claude, Codex, Gemini, or Grok Build in Settings to call this agent.",
     ],
   ])("%s says where to fix it", (_, words, expected) => {
     expect(words).toBe(expected);

@@ -22,13 +22,13 @@ export {
   ASK_GLYPH,
   type AskAct,
   AskActs,
-  type AskStep,
   HeadedAsk,
   OpenAskCard,
-  StepList,
 } from "./ask-card.js";
 
 export { AskNote } from "./ask-note.js";
+
+export { StepList } from "./ask-rows.js";
 
 export {
   ConfirmAsk,
@@ -98,6 +98,14 @@ export {
 export { ChangedFileRow } from "./changed-file-row.js";
 
 export {
+  type ChatMessageMenu,
+  type ChatMessageMenuDoors,
+  type ChatMessageOwnDoors,
+  chatMessageActs,
+  chatMessageMenu,
+} from "./chat-message-menu-model.js";
+
+export {
   type ChatReact,
   type ChatReactionPicking,
   ChatReactionPickSheet,
@@ -146,13 +154,13 @@ export {
   type ComposerDictation,
   ComposerFoot,
   ComposerInCard,
+  ComposerInDeck,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
   type ComposerSendAs,
   DICTATION_PHASE,
   type DictationPhase,
-  wordsHandedBack,
 } from "./composer.js";
 
 export { useComposerField } from "./composer-field.js";
@@ -172,6 +180,8 @@ export {
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
+
+export { stashHandBack, wordsHandedBack } from "./composer-model.js";
 
 export type { ComposerSend, ComposerSendLater } from "./composer-press.js";
 
@@ -235,10 +245,12 @@ export {
 } from "./failure-alert-model.js";
 
 export {
+  FEED_CARD_LOOK,
   FEED_NOTICE_TONE,
   FeedAskFoot,
   FeedCard,
   type FeedCardEarlier,
+  type FeedCardLook,
   type FeedCardMessage,
   type FeedCatchUp,
   FeedList,
@@ -258,7 +270,7 @@ export {
   feedFootOf,
 } from "./feed-card-model.js";
 
-export { releaseFields } from "./field-focus.js";
+export { emptySecretsAndRelease, releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
 
@@ -267,6 +279,7 @@ export {
   DATE_PICK_PART,
   DatePickRow,
   MenuPickRow,
+  SegmentedRow,
   WORDS_LOOK,
   WordsField,
 } from "./form-rows.js";
@@ -309,6 +322,7 @@ export {
   type PictureOrigin,
   PictureOriginProvider,
   usePicturesView,
+  VIEWED_KIND,
   type ViewedPicture,
 } from "./held-menu.js";
 
@@ -316,13 +330,15 @@ export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-va
 
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
 
+export { HostedCard } from "./hosted-views.js";
+
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
 export { InlineHost } from "./inline-host.js";
 
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
 
-export type { DroppedFile, RowDrop } from "./interactions.js";
+export type { DroppedFile, DroppedPictures, RowDrop, TakeDroppedPictures } from "./interactions.js";
 
 export {
   type HeldPicture,
@@ -354,17 +370,16 @@ export {
 
 export { changesSubtitle } from "./line-counts.js";
 
+export { type LinkStandingOf, LinkStandingsProvider } from "./link-standings.js";
+
 export {
   ListRow,
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
-  ROW_AT_LOOK,
   type RowAction,
   type RowActionTone,
-  RowDisclosure,
   type RowFold,
-  type RowMenuGroup,
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
@@ -394,7 +409,6 @@ export {
 
 export {
   type MarkedWords,
-  markdownGithubPages,
   markdownShows,
 } from "./markdown-model.js";
 
@@ -408,7 +422,6 @@ export {
   type FaceKind,
   FacesAtRest,
   FailedMark,
-  NeedsYouDot,
   TaskStatusMark,
   ToneGlyph,
   UnreadDot,
@@ -448,6 +461,8 @@ export {
   type SpeedRowChoice,
 } from "./model-choice-sheet.js";
 
+export { MarksInFront } from "./native-marks.js";
+
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
@@ -464,13 +479,18 @@ export {
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
+export { OfflineStrip } from "./offline-strip.js";
+
 export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 
-export { type OriginMessageRead, OriginSection, OriginTrailStrip } from "./origin-section.js";
+export {
+  type OriginMessageRead,
+  OriginSection,
+  OriginTrailStrip,
+  TaskOriginSection,
+} from "./origin-section.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
-
-export { PermissionAsk, type PermissionAskProps } from "./permission-ask.js";
 
 export { PersonHead } from "./person-head.js";
 
@@ -511,7 +531,6 @@ export {
 export { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 
 export {
-  type PullRequestChipFacts,
   type PullRequestChipLook,
   pullRequestChipLook,
 } from "./pull-request-chip-model.js";
@@ -546,6 +565,13 @@ export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
 
+export {
+  type ReadingColumn,
+  readingSides,
+  useReadingColumn,
+  useReadingSides,
+} from "./reading-width.js";
+
 export { RemindPickSheet } from "./remind-sheet.js";
 
 export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";
@@ -556,6 +582,7 @@ export {
   FOOTER_TONE,
   type FooterTone,
   footerToneOf,
+  HomeSections,
   LIST_LOOK,
   type ListFilter,
   type ListFilters,
@@ -589,7 +616,6 @@ export {
   runActionLead,
   sectionChoice,
   statusChoice,
-  taskChoice,
   taskLead,
   unassignedChoice,
 } from "./row-menu-model.js";
@@ -599,6 +625,7 @@ export { RowPickContext } from "./row-open.js";
 export {
   agentPreview,
   latestStep,
+  machinePreview,
   managerPreview,
   type PreviewAgent,
   type PreviewMessage,
@@ -643,12 +670,11 @@ export {
   type FormSpacing,
   LOADING_ROW_LOOK,
   LoadingRow,
-  MEMBER_ROW_LOOK,
   MemberRow,
   type MemberRowAct,
-  type MemberRowLook,
   MenuRow,
   type MenuRowAct,
+  MeterRow,
   NoteRow,
   type PersonPickOption,
   PersonPickRows,
@@ -671,10 +697,9 @@ export {
   cardChoice,
   cardFields,
   chatAnswerParts,
-  decideActs,
+  doSteps,
   type OptionMediaDoors,
   SettledAskCard,
-  stepOf,
 } from "./settled-ask.js";
 
 export {
@@ -690,6 +715,8 @@ export {
   type ShakeUndoBridge,
   type ShakeUndoRegistry,
 } from "./shake-undo-model.js";
+
+export { SheetFitContext, type SheetFitGeometry } from "./sheet-fit.js";
 
 export {
   BAR_MENU_GROUP_LAYOUT,
@@ -717,11 +744,10 @@ export {
   StackTitleMenu,
 } from "./split-view.js";
 
+export { StackSideInset, useStackSideInset } from "./stack-side-inset.js";
+
 export {
-  type ChipMenu,
-  type ChipMenuGroup,
   ConversationStartPage,
-  MENU_CHIP_LOOK,
   MenuChip,
 } from "./start-page.js";
 
@@ -745,10 +771,7 @@ export {
 } from "./swipe-card.js";
 
 export {
-  decideSwipeAxis,
-  SWIPE_AXIS_DECISION,
   SWIPE_AXIS_LOCK,
-  type SwipeAxisDecision,
   type SwipeAxisLock,
   type SwipeCardGestureState,
   swipeCardDragEnabled,
@@ -769,6 +792,8 @@ export {
   type WordsKind,
 } from "./system-asks.js";
 
+export { takeDropped } from "./take-dropped.js";
+
 export {
   AddRow,
   AGENT_ROW_STATE,
@@ -785,6 +810,7 @@ export {
   RelationRow,
   SectionMoreRow,
   TaskHead,
+  ThreadLinkRow,
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,
@@ -796,7 +822,6 @@ export {
 
 export {
   CatchUpCard,
-  type CatchUpPill,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,
@@ -882,9 +907,7 @@ export {
   type TranscriptEnd,
   type TranscriptItem,
   type TranscriptToggles,
-  type TurnFiles,
   toggledAt,
-  transcriptGithubWords,
   transcriptItems,
   transcriptOriginOf,
   withEndLine,
@@ -895,7 +918,11 @@ export {
 
 export type { UsageLimitReset } from "./transcript-notice.js";
 
-export { type UndeliveredLine, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+export { TranscriptWarmup } from "./transcript-warmup.js";
+
+export { UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+
+export type { UndeliveredLine } from "./undelivered-menu-model.js";
 
 export {
   ASYNC_ACTION_STAGE,
@@ -909,7 +936,7 @@ export {
 
 export { useSideRail } from "./use-side-rail.js";
 
-export { useWindowSizeClass } from "./use-window-size-class.js";
+export { useWindowSizeClass, windowSizeClassNow } from "./use-window-size-class.js";
 
 export { Video } from "./video.js";
 
@@ -920,12 +947,16 @@ export {
 } from "./window-size-class.js";
 
 export {
+  type MentionMember,
+  type WorkspaceMentionReads,
+  type WorkspaceMentionsRead,
+  workspaceMentionsBuilder,
+} from "./workspace-mentions-model.js";
+
+export {
   adminAction,
-  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
-  SWITCHER_SETTINGS,
-  type SwitcherAccount,
   type SwitcherAction,
   type SwitcherLook,
   switcherHeard,
@@ -933,7 +964,6 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
-  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

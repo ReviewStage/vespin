@@ -9,6 +9,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet } from "react-native";
+import { HostedRoomInset } from "./hosted-views.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { CARD_SIZE } from "./tokens/space.js";
 
@@ -55,7 +56,7 @@ export function cardLook(colors: BrandColors, surface?: CardSurface): readonly M
   ];
 }
 
-export function useCardLook(): readonly ModifierConfig[] {
+function useCardLook(): readonly ModifierConfig[] {
   const colors = useColors();
   const surface = useContext(CardSurfaceContext);
 
@@ -84,7 +85,7 @@ export function Card({
         ...modifiers,
       ]}
     >
-      {children}
+      {padded ? <HostedRoomInset inset={CARD_SIZE.SIDES}>{children}</HostedRoomInset> : children}
     </VStack>
   );
 }

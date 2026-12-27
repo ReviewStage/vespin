@@ -4,6 +4,7 @@ import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { appSettingsView } from "@repo/settings/wire";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { actMutation } from "../act-mutations.js";
+import { appPlatform } from "../app-platform.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
 import { openPreferredMicrophone } from "./microphone-choice.js";
 
@@ -16,9 +17,33 @@ type MicrophoneRefusal = (typeof MICROPHONE_REFUSAL)[keyof typeof MICROPHONE_REF
 
 export type OpenedMicrophone =
   | { readonly stream: MediaStream }
-  | { readonly refused: MicrophoneRefusal };
+  | { readonly refused: MicrophoneRefusal; readonly cause: unknown };
 
-export function useOpenMicrophone(): () => Promise<OpenedMicrophone> {
+const BROWSER_DENIED_NOTE = "Allow the microphone in your browser and system settings.";
+
+export function microphoneDeniedNote(inApp: string): string {
+  return appPlatform().browserTab === true ? BROWSER_DENIED_NOTE : inApp;
+}
+
+const REFUSAL_BY_ERROR_NAME: ReadonlyMap<string, MicrophoneRefusal> = new Map([
+  ["NotAllowedError", MICROPHONE_REFUSAL.DENIED],
+  ["SecurityError", MICROPHONE_REFUSAL.DENIED],
+  ["NotFoundError", MICROPHONE_REFUSAL.FAILED],
+  ["NotReadableError", MICROPHONE_REFUSAL.FAILED],
+]);
+
+function refusedOpening(cause: unknown): Extract<OpenedMicrophone, { refused: unknown }> {
+  const name = cause instanceof DOMException ? cause.name : "";
+  const refused = REFUSAL_BY_ERROR_NAME.get(name);
+
+  return refused === undefined
+    ? { refused: MICROPHONE_REFUSAL.FAILED, cause }
+    : { refused, cause: { failure: name } };
+}
+
+export function useOpenMicrophone(
+  audioOf?: (chosen: MediaTrackConstraints) => true | MediaTrackConstraints,
+): () => Promise<OpenedMicrophone> {
   const { mutateAsync: askMicrophone } = useMutation(actMutation(ACT_KIND.MICROPHONE_REQUEST));
   const { mutateAsync: routeMicrophone } = useMutation(actMutation(ACT_KIND.MICROPHONE_ROUTE));
   const queryClient = useQueryClient();
@@ -34,10 +59,10 @@ export function useOpenMicrophone(): () => Promise<OpenedMicrophone> {
         : known;
 
     if (status === MICROPHONE_STATUS.DENIED || status === MICROPHONE_STATUS.RESTRICTED) {
-      return { refused: MICROPHONE_REFUSAL.DENIED };
+      return { refused: MICROPHONE_REFUSAL.DENIED, cause: { failure: status } };
     }
 
-    const stream = await openPreferredMicrophone({
+    return openPreferredMicrophone({
       route: () => {
         const stored = queryClient.getQueryData(appStateQuery.queryKey)?.settings;
 
@@ -46,9 +71,8 @@ export function useOpenMicrophone(): () => Promise<OpenedMicrophone> {
           : Promise.resolve(undefined);
       },
       enumerate: () => navigator.mediaDevices.enumerateDevices(),
-      open: (audio) => navigator.mediaDevices.getUserMedia({ audio, video: false }),
-    }).catch(() => undefined);
-
-    return stream === undefined ? { refused: MICROPHONE_REFUSAL.FAILED } : { stream };
+      open: (audio) =>
+        navigator.mediaDevices.getUserMedia({ audio: audioOf?.(audio) ?? audio, video: false }),
+    }).then((stream) => ({ stream }), refusedOpening);
   };
 }

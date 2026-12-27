@@ -1,4 +1,4 @@
-import { isRecord, isWireString, type WireValue } from "@repo/wire";
+import { isMiddleCut, isRecord, isWireString, type WireValue } from "@repo/wire";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { AGENT_PART, type AgentPart, agentParts, isTaskCall, isTodos } from "./agent-parts.js";
 import { AGENT_TOOL, CLAUDE_CODE_TOOL } from "./agent-tools.js";
@@ -133,6 +133,12 @@ function updated(
   });
 }
 
+function withTask(fold: TaskFold, task: FoldedTask): TaskFold {
+  const at = fold.findIndex((each) => each.id === task.id);
+
+  return at < 0 ? inserted(fold, task) : replaced(fold, at, task);
+}
+
 function listed(fold: TaskFold, words: string | undefined): TaskFold {
   if (words === undefined) return fold;
 
@@ -143,7 +149,7 @@ function listed(fold: TaskFold, words: string | undefined): TaskFold {
       const read = LISTED_LINE.exec(line);
       const status = taskStatus(read?.[2]);
 
-      if (read === null || status === undefined) return [];
+      if (read === null || status === undefined || isMiddleCut(line)) return [];
       const id = read[1] ?? "";
 
       return [[id, { id, content: (read[3] ?? "").replace(BLOCKED_BY, "").trim(), status }]];
@@ -151,6 +157,8 @@ function listed(fold: TaskFold, words: string | undefined): TaskFold {
   );
 
   if (tasks.size === 0) return fold;
+
+  if (isMiddleCut(words)) return [...tasks.values()].reduce(withTask, fold);
 
   const known = fold.flatMap((task) => {
     const answered = task.id === undefined ? undefined : tasks.get(task.id);

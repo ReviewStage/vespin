@@ -35,6 +35,7 @@ import { useOpenLink } from "../open-link.js";
 import { type PullRequestKey, usePullRequestParts } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 
 const PULL_REQUEST_ONLY = [PULL_REQUEST_PART.PULL_REQUEST] as const;
 
@@ -139,7 +140,7 @@ export function PullRequestChaptersScreen() {
   const filesRows = new Set((ready?.chapters ?? []).map((_, at) => filesRowOf(at)));
 
   return (
-    <>
+    <LinkWorkspace id={key.workspaceId}>
       <Stack.Screen
         options={{
           title: CHAPTERS_WORDS.CHAPTERS,
@@ -149,6 +150,7 @@ export function PullRequestChaptersScreen() {
       <Screen>
         <RowList
           look={LIST_LOOK.PLAIN}
+          headersPin
           empty={emptyOf(shown, () => void chapters.retry(), chapters.generate)}
           onRefresh={chapters.retry}
           onSelect={(row) => {
@@ -216,6 +218,6 @@ export function PullRequestChaptersScreen() {
           ))}
         </RowList>
       </Screen>
-    </>
+    </LinkWorkspace>
   );
 }

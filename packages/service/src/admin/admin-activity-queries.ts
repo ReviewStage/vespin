@@ -17,6 +17,11 @@ import {
 } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
+export const DEVELOPER_REVISION = and(
+  eq(descriptionRevision.actor, DESCRIPTION_ACTOR.DEVELOPER),
+  isNotNull(descriptionRevision.userId),
+);
+
 export function utcDay(instant: SQLWrapper): SQL<string> {
   return sql<string>`to_char(${instant} at time zone 'UTC', 'YYYY-MM-DD')`;
 }
@@ -54,13 +59,7 @@ export function meaningfulActions(since: Date, until?: Date) {
         kind: kindOf(MEANINGFUL_ACTION.DESCRIPTION_REVISIONS),
       })
       .from(descriptionRevision)
-      .where(
-        and(
-          eq(descriptionRevision.actor, DESCRIPTION_ACTOR.DEVELOPER),
-          isNotNull(descriptionRevision.userId),
-          within(descriptionRevision.at, since, until),
-        ),
-      ),
+      .where(and(DEVELOPER_REVISION, within(descriptionRevision.at, since, until))),
     queryBuilder
       .select({
         userId: userIdOf(agentTable.userId),

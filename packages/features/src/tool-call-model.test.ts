@@ -89,11 +89,11 @@ describe("a comment call's link", () => {
       link: `${LINK_ORIGIN}/stage/task/task-2/page/page-1?comment=thread-1`,
     },
     {
-      name: "a picture's thread as its task",
+      name: "a picture's thread directly on the media attachment",
       tool: AGENT_TOOL.REPLY_TO_COMMENT,
       input: { taskId: "task-2", thread: "thread-1", words: "Done" },
       output: { ...thread, mediaId: "media-1" },
-      link: `${LINK_ORIGIN}/stage/task/task-2`,
+      link: `${LINK_ORIGIN}/stage/task/task-2/files/media-1?comment=thread-1`,
     },
     {
       name: "a page thread named without its task as the agent's own task",
@@ -129,5 +129,27 @@ describe("a comment call's link", () => {
     expect(
       target && targetLink(target, { workspace: "stage", holder, agentId: "agent-1" }),
     ).toEqual(link);
+  });
+});
+
+describe("a chat reaction's link", () => {
+  const call = {
+    tool: AGENT_TOOL.REACT_CHAT,
+    callId: "call-1",
+    input: { message_id: "00000007", name: "eyes" },
+  };
+
+  it("opens the message in the reacting Manager's own chat", () => {
+    const target = toolTarget({ ...call, output: { status: "accepted" } });
+
+    expect(
+      target && targetLink(target, { workspace: "stage", holder: undefined, agentId: "manager-1" }),
+    ).toEqual(`${LINK_ORIGIN}/stage/agent/manager-1/message/00000007`);
+  });
+
+  it("names no message where the reaction was refused", () => {
+    expect(
+      toolTarget({ ...call, output: { status: "rejected", reason: "No such message." } }),
+    ).toBeUndefined();
   });
 });

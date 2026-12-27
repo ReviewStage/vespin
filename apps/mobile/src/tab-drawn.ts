@@ -7,10 +7,8 @@ import { useFocusEffect, useNavigation } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useHostCount } from "./host/host-provider.js";
-import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
+import { APP_BUILD } from "./installed-build.js";
 import { lastTapAt } from "./taps.js";
-
-const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 const TAP_WITHIN_MS = 3000;
 
@@ -43,7 +41,7 @@ export function useTabDrawnCount(surface: ProductSurface, rowsShown: boolean): v
         busy_ms: productOpenMilliseconds(timing.heardAt - timing.tapAt),
         start_ms: productOpenMilliseconds((timing.startAt ?? standAt) - timing.tapAt),
         stand_ms: productOpenMilliseconds(standAt - timing.tapAt),
-        ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
+        ...APP_BUILD,
       });
     });
   }, [count, surface]);

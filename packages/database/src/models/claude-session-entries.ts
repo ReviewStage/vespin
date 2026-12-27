@@ -4,6 +4,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -16,7 +17,8 @@ import {
 } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema, type Statement } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import type { ScopedDatabase } from "../core/scoped-db.js";
 import {
   claudeBrokenSessions,
   claudeSessionBlob,
@@ -262,6 +264,28 @@ const findEntries = SqlSchema.findAll({
           ),
         )
         .orderBy(asc(claudeSessionEntries.id)),
+    ),
+});
+
+const findEntryOfUuid = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...OwnerFields, uuid: Schema.String }),
+  Result: Schema.Struct({ entry: EntrySchema, blobKeys: BlobKeysSchema }),
+  execute: ({ userId, conversationId, uuid }) =>
+    Database.use((db) =>
+      db
+        .select({ entry: claudeSessionEntries.entry, blobKeys: claudeSessionEntries.blobKeys })
+        .from(claudeSessionEntries)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .where(
+          and(
+            ownConversation(userId, conversationId),
+            eq(claudeSessionEntries.conversationId, conversationId),
+            isNull(claudeSessionEntries.subpath),
+            eq(claudeSessionEntries.entryUuid, uuid),
+          ),
+        )
+        .orderBy(desc(claudeSessionEntries.id))
+        .limit(1),
     ),
 });
 
@@ -681,6 +705,14 @@ export function loadSessionEntries(
   );
 }
 
+export function readSessionEntryOfUuid(
+  userId: string,
+  conversationId: string,
+  uuid: string,
+): EntryEffect<Option.Option<StoredSessionEntry>> {
+  return Effect.map(findEntryOfUuid({ userId, conversationId, uuid }), Option.map(storedEntry));
+}
+
 export function loadSessionEntryPage(
   userId: string,
   conversationId: string,
@@ -763,6 +795,33 @@ export function markSessionBroken(
   });
 }
 
+export function sessionBroken(
+  db: ScopedDatabase,
+  conversationId: string,
+  sessionId: string,
+): EntryEffect<boolean> {
+  return Effect.map(
+    db.selectConversations(
+      { id: conversations.id },
+      and(
+        eq(conversations.id, conversationId),
+        exists(
+          queryBuilder
+            .select({ sessionId: claudeBrokenSessions.sessionId })
+            .from(claudeBrokenSessions)
+            .where(
+              and(
+                eq(claudeBrokenSessions.conversationId, conversations.id),
+                eq(claudeBrokenSessions.sessionId, sessionId),
+              ),
+            ),
+        ),
+      ),
+    ),
+    (rows) => rows.length > 0,
+  );
+}
+
 export function holdsSession(
   userId: string,
   conversationId: string,
@@ -776,14 +835,11 @@ interface SessionRekey {
   readonly keptProjects: readonly string[];
 }
 
-export interface SessionCopyBounds {
-  readonly rowsPerBatch: number;
-}
+const SESSION_COPY_ROWS = 1_000;
 
-const SESSION_COPY_BOUNDS: SessionCopyBounds = { rowsPerBatch: 1_000 };
-
-function clearedCopy(conversationId: string, rows: number): EntryEffect<void> {
+function clearedCopy(conversationId: string): EntryEffect<void> {
   return Effect.gen(function* () {
+    const rows = SESSION_COPY_ROWS;
     let deleted = rows;
 
     while (deleted >= rows) {
@@ -810,7 +866,6 @@ export function copySessionEntries(
   source: { readonly userId: string; readonly conversationId: string },
   conversationId: string,
   rekey?: SessionRekey,
-  bounds: SessionCopyBounds = SESSION_COPY_BOUNDS,
 ): EntryEffect<void> {
   const request = {
     sourceUserId: source.userId,
@@ -818,15 +873,13 @@ export function copySessionEntries(
     conversationId,
   };
 
-  const rows = bounds.rowsPerBatch;
-
   return Effect.gen(function* () {
-    yield* clearedCopy(conversationId, rows);
+    yield* clearedCopy(conversationId);
     yield* guardCopy(request);
     let after = 0;
 
     while (true) {
-      const { upTo } = yield* findCopyEnd({ ...request, after, rows });
+      const { upTo } = yield* findCopyEnd({ ...request, after, rows: SESSION_COPY_ROWS });
 
       if (upTo === null) break;
 

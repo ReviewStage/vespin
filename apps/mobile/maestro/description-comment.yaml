@@ -1,6 +1,8 @@
 appId: dev.vespin.ios
+tags: [descriptions]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -14,7 +16,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - repeat:
     while:
       notVisible: "Goal"
@@ -96,12 +98,7 @@ env:
 - assertVisible:
     text: "Should an owner be able to resend an expired invite from this page?"
     below: "Resolve"
-- longPressOn:
-    text: "Should an owner be able to resend an expired invite from this page?"
-    rightOf:
-      text: "Should an owner be able to resend an expired invite from this page?"
-      id: "inbox-row"
-    above: "Reply"
+- longPressOn: "Should an owner be able to resend an expired invite from this page?"
 - assertVisible: "Copy link"
 - assertVisible: "Edit"
 - assertVisible: "Delete thread"
@@ -113,12 +110,13 @@ env:
 - takeScreenshot: comment-editing
 - tapOn: "Cancel"
 - assertNotVisible: "Editing message"
-- longPressOn:
-    text: "Should an owner be able to resend an expired invite from this page?"
-    rightOf:
-      text: "Should an owner be able to resend an expired invite from this page?"
-      id: "inbox-row"
-    above: "Reply"
+- longPressOn: "Should an owner be able to resend an expired invite from this page?"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    file: subflows/menu-flick.yaml
+    env:
+      MENU: top
 - tapOn: "Delete thread"
 - assertVisible: "Delete this thread?"
 - waitForAnimationToEnd
@@ -161,13 +159,28 @@ env:
     visible: "Done editing description"
     timeout: 10000
 - waitForAnimationToEnd
-- tapOn:
-    id: "description-words"
-    point: "8%,2%"
-- waitForAnimationToEnd
-- tapOn:
-    id: "description-words"
-    point: "8%,2%"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - tapOn:
+          id: "description-words"
+          point: "8%,2%"
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "description-words"
+          point: "8%,2%"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - tapOn:
+          id: "description-words"
+          point: "8%,11%"
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "description-words"
+          point: "8%,11%"
 - tapOn: "Select"
 - waitForAnimationToEnd
 - takeScreenshot: description-words-menu

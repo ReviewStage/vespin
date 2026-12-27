@@ -1,17 +1,19 @@
 import {
   PRODUCT_EVENT,
   PRODUCT_PERMISSION_RESULT,
-  type ProductEventPropertiesFor,
   type ProductPermissionResult,
-  type ProductSurfaceEventName,
-  productEventFromWire,
   type RecordProductEvent,
 } from "@repo/features/analytics";
 import type { FeedbackResult, FeedbackSubmission } from "@repo/features/feedback";
 import type { HandoffActivity } from "@repo/features/ios-system-activity";
-import type { StandingCall, VoiceCallPress } from "@repo/features/voice-wire";
+import type { SharePick, StandingCall, VoiceCallPress } from "@repo/features/voice-wire";
 import { actPortFor, type PlatformActProcedures } from "@repo/host/act-port";
-import { CONTACT_MAILTO, WINDOW_SURFACE_ACT_KIND } from "@repo/host/contract";
+import {
+  type CapturedScreen,
+  CONTACT_MAILTO,
+  type ScreenRect,
+  WINDOW_SURFACE_ACT_KIND,
+} from "@repo/host/contract";
 import { GUIDED_PERMISSION_PANE, type GuidedPermission } from "@repo/settings/mac-permissions";
 import {
   MICROPHONE_STATUS,
@@ -21,7 +23,6 @@ import {
 import type { AppCommand } from "@repo/settings/shortcuts";
 import { Effect } from "effect";
 import type { WebContents } from "electron";
-import type { ReportHandlers } from "../bridge-host";
 import type { MicrophoneRouteWatch } from "../native/microphone-route";
 import type { NotificationPrompt } from "../window/notification-prompt";
 import type { PanelManager } from "../window/panel-manager";
@@ -48,12 +49,14 @@ interface WindowSurfaceDependencies {
   copyImage: (png: string) => boolean;
   copyRich: (rich: { readonly html: string; readonly text: string; readonly png?: string }) => void;
   saveFile: (sender: WebContents, name: string, text: string) => Promise<boolean>;
+  captureScreen: (sender: WebContents, rect: ScreenRect) => Promise<CapturedScreen | undefined>;
   deliverFeedback: (submission: FeedbackSubmission) => Effect.Effect<FeedbackResult>;
   tellUnsavedWork: (sender: WebContents, holding: boolean) => void;
   tellMenuOffers: (sender: WebContents, commands: readonly AppCommand[]) => void;
   tellHandoff: (sender: WebContents, activity: HandoffActivity | null) => void;
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
+  pickShare: (sender: WebContents, pick: SharePick) => boolean;
   permissionGuide: Pick<
     PermissionGuideWindow,
     "open" | "close" | "drag" | "fit" | "art" | "paneOpened" | "paneLeft"
@@ -182,6 +185,16 @@ export function windowSurfaceProcedures(
 
       return dependencies.saveFile(context.actor.sender, input.name, input.text);
     }),
+    [WINDOW_SURFACE_ACT_KIND.WINDOW_CAPTURE_SCREEN]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.WINDOW_CAPTURE_SCREEN
+    ].handler(async ({ input, context, errors }) => {
+      if (!context.actor.panel) throw errors.REFUSED();
+      const captured = await dependencies.captureScreen(context.actor.sender, input.rect);
+
+      if (captured === undefined) throw errors.REFUSED();
+
+      return captured;
+    }),
     [WINDOW_SURFACE_ACT_KIND.WINDOW_UNSAVED_WORK]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.WINDOW_UNSAVED_WORK
     ].handler(({ input, context, errors }) => {
@@ -211,28 +224,17 @@ export function windowSurfaceProcedures(
     ].handler(({ input, context, errors }) => {
       if (!dependencies.pressVoiceCall(context.actor.sender, input.press)) throw errors.REFUSED();
     }),
+    [WINDOW_SURFACE_ACT_KIND.WINDOW_SHARE_PICK]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.WINDOW_SHARE_PICK
+    ].handler(({ input, context, errors }) => {
+      if (!context.actor.panel || !dependencies.pickShare(context.actor.sender, input)) {
+        throw errors.REFUSED();
+      }
+    }),
     [WINDOW_SURFACE_ACT_KIND.FEEDBACK_SEND]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.FEEDBACK_SEND
     ].effect(function* ({ input }) {
       return yield* dependencies.deliverFeedback(input.submission);
     }),
-  };
-}
-
-export function windowSurfaceReports(
-  dependencies: Pick<WindowSurfaceDependencies, "recordProductEvent">,
-): Pick<ReportHandlers, "recordSurfaceEvent"> {
-  return {
-    recordSurfaceEvent(_context, name, properties) {
-      const read = productEventFromWire({ name, at: Date.now(), properties: properties ?? {} });
-
-      if (!read) return;
-      dependencies.recordProductEvent(
-        name,
-        // SAFETY: the reader above rebuilt these from this event's own
-        // allowlist, which is exactly the shape the name declares.
-        read.properties as ProductEventPropertiesFor<ProductSurfaceEventName>,
-      );
-    },
   };
 }

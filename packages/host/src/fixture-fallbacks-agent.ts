@@ -1,7 +1,6 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_MESSAGE_LEAD,
-  AGENT_SENDER,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
@@ -10,6 +9,7 @@ import {
 import { PAGE_SHOWER, type PageVersion } from "@repo/features/page-wire";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
+import { said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
 
@@ -17,7 +17,11 @@ export const FIXTURE_FALLBACKS_AGENT_ID = "3b9e6f12-7c4d-4a85-b1e0-9d2c8f4a6e17"
 
 const TITLE = "Tidy the ledger's labels";
 
-const MESSAGING_AGENT = { id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6", name: "Weekly digest email" };
+const MESSAGING_AGENT = {
+  id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6",
+  name: "Weekly digest email",
+  model: "anthropic/claude-opus-5.5",
+};
 
 const WORDS = {
   ASKED: "Tidy the ledger's labels, and show me the settings page once it reads right.",
@@ -53,13 +57,7 @@ export function fixtureFallbacksTranscript(
   starter: { readonly userId: string; readonly name: string },
 ): AppTranscript {
   const messages: readonly AgentTranscriptMessage[] = [
-    {
-      id: "fixture-fallbacks-asked",
-      role: MESSAGE_ROLE.USER,
-      parts: [{ type: "text", text: WORDS.ASKED }],
-      sentAt: startedAt,
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: starter.userId, name: starter.name },
-    },
+    said("fixture-fallbacks-asked", startedAt, WORDS.ASKED, starter),
     {
       id: "fixture-fallbacks-turn",
       role: MESSAGE_ROLE.ASSISTANT,
@@ -121,7 +119,12 @@ export function fixtureFallbacksTranscript(
       ],
       metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
       sentAt: startedAt + 5 * MINUTE,
-      sentBy: { name: MESSAGING_AGENT.name, agent: true, agentId: MESSAGING_AGENT.id },
+      sentBy: {
+        name: MESSAGING_AGENT.name,
+        agent: true,
+        agentId: MESSAGING_AGENT.id,
+        model: MESSAGING_AGENT.model,
+      },
     },
   ];
 

@@ -1,4 +1,4 @@
-import { CARD_FLING, CardStack, FeedCard, QuietWords, Text } from "@repo/ui";
+import { CARD_FLING, Card, CardStack, QuietWords, Text } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
@@ -35,9 +35,11 @@ function Stack(): React.JSX.Element {
       holdsKeys={() => false}
       lead={<QuietWords>Ranked by Chief of Staff</QuietWords>}
     >
-      <FeedCard place={card.place} title={card.title} unread>
+      <Card>
+        <Text>{card.place}</Text>
+        <Text>{card.title}</Text>
         <Text>{card.body}</Text>
-      </FeedCard>
+      </Card>
     </CardStack>
   );
 }

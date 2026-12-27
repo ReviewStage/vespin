@@ -36,7 +36,7 @@ export function useSaveText(): (name: string, text: string) => Promise<void> {
         () => undefined,
         (cause: unknown) =>
           show({
-            words: "The file could not be saved. Try again.",
+            words: "Couldn't save the file.",
             tone: STATUS_TONE.DANGER,
             failure: { surface: FAILURE_SURFACE.FILE_SAVE, cause },
           }),

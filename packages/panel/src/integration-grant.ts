@@ -9,7 +9,7 @@ import {
 } from "@repo/features/integration-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { useMutation } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { actMutation } from "./act-mutations.js";
 import { useGitHubConnection } from "./github-connect.js";
 import type { IntegrationStatuses } from "./integration-statuses.js";
@@ -37,7 +37,12 @@ export function useIntegrationGrant(statuses: IntegrationStatuses): IntegrationG
   );
 
   const { connect } = useGitHubConnection();
-  const { signInBegun } = statuses;
+  const { signInBegun, workspaceId } = statuses;
+
+  const inWorkspace = useMemo(
+    () => (workspaceId === undefined ? undefined : { workspaceId }),
+    [workspaceId],
+  );
 
   const outcomeOf = useCallback(
     (answer: IntegrationConnectView | undefined, server: string): GrantOutcome => {
@@ -58,11 +63,13 @@ export function useIntegrationGrant(statuses: IntegrationStatuses): IntegrationG
 
   const add = useCallback(
     async (provider: IntegrationProvider): Promise<GrantOutcome> => {
-      const answer = await connectIntegration({ provider, add: true }).catch(() => undefined);
+      const answer = await connectIntegration({ provider, add: true, ...inWorkspace }).catch(
+        () => undefined,
+      );
 
       return outcomeOf(answer, provider);
     },
-    [connectIntegration, outcomeOf],
+    [connectIntegration, outcomeOf, inWorkspace],
   );
 
   const begin = useCallback(
@@ -85,11 +92,12 @@ export function useIntegrationGrant(statuses: IntegrationStatuses): IntegrationG
       const answer = await connectIntegration({
         provider,
         ...(server === provider ? undefined : { connection: server }),
+        ...inWorkspace,
       }).catch(() => undefined);
 
       return outcomeOf(answer, server);
     },
-    [connectIntegration, connect, signInBegun, outcomeOf, add, statuses],
+    [connectIntegration, connect, signInBegun, outcomeOf, add, statuses, inWorkspace],
   );
 
   return { begin, add };

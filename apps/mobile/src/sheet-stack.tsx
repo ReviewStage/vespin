@@ -1,6 +1,8 @@
 import {
+  BAR_TITLE,
   NO_GROUND,
   useBarScheme,
+  useColors,
   useReduceTransparency,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -26,6 +28,20 @@ export function SheetStack() {
       }}
     />
   );
+}
+
+export function useGroupedPageOptions() {
+  const colors = useColors();
+
+  return {
+    title: "",
+    headerUserInterfaceStyle: useBarScheme(),
+    headerTintColor: colors.TEXT,
+    headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+    headerBackButtonDisplayMode: "minimal",
+    headerShadowVisible: false,
+    contentStyle: { backgroundColor: colors.GROUPED },
+  } as const;
 }
 
 export function useSheetAtHalf(): boolean {

@@ -6,5 +6,11 @@ export const CLIPBOARD_FLAVOR = {
 
 export const COPIED_CHIP = {
   ATTRIBUTE: "data-chip",
+  TARGET: "data-target",
   MENTION: "mention",
+  FILE: "fileChip",
 } as const;
+
+export const COPIED_MESSAGE = "data-vespin-markdown";
+
+export const SAFE_LINK = /^(?:https?:\/\/|mailto:)/iu;

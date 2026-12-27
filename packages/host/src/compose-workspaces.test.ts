@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import {
   LIVE_POLL_URL,
   LIVE_READ,
@@ -94,6 +95,22 @@ it.effect(
       assert.deepEqual(last()?.workspaces, []);
       assert.equal(service.live.workspaces.held(), 0, "a sign-out lets their poll go");
     }),
+);
+
+it.effect("a refused workspace create carries its trace", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.editCause = {
+      _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+      status: 503,
+      traceId: "0af7651916cd43dd8448eb211c80319c",
+    };
+
+    const { workspaces } = yield* subject(service);
+    const refused = yield* Effect.flip(workspaces.acts.WORKSPACE_CREATE({ name: "Refused" }));
+
+    expect(refused).toMatchObject({ cause: service.editCause });
+  }),
 );
 
 it.effect(
@@ -451,32 +468,24 @@ function variablesShown(
   return (isRecord(read) ? read.rows : undefined) as readonly AppWorkspaceVariable[] | undefined;
 }
 
+const environmentKept = (variables: readonly unknown[]) =>
+  memoryKept([{ read: "workspaceEnvironment", key: ACME.id, json: JSON.stringify(variables) }]);
+
 it.effect("two holders opening one workspace's variables cold read its kept copy once", () =>
   Effect.gen(function* () {
     const service = fakeService([]);
     service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
-    const disk = new Map([["workspaceEnvironment", new Map([[ACME.id, JSON.stringify([])]])]]);
+    const kept = environmentKept([]);
     const reading = yield* Deferred.make<void>();
     let loads = 0;
 
-    const keysOf = (read: string) => {
-      const keys = disk.get(read) ?? new Map<string, string>();
-      disk.set(read, keys);
-
-      return keys;
-    };
-
     const held: HeldKeptStore = {
-      loaded: ({ read, key }) =>
+      ...kept,
+      loaded: (name) =>
         Effect.andThen(
           Effect.sync(() => loads++),
-          Effect.andThen(
-            Deferred.await(reading),
-            Effect.sync(() => disk.get(read)?.get(key)),
-          ),
+          Effect.andThen(Deferred.await(reading), kept.loaded(name)),
         ),
-      kept: ({ read, key }, json) => Effect.sync(() => void keysOf(read).set(key, json)),
-      forgotten: ({ read, key }) => Effect.sync(() => void disk.get(read)?.delete(key)),
     };
 
     yield* Effect.scoped(
@@ -506,14 +515,8 @@ it.effect(
       const service = fakeService([]);
       service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
       service.environmentConfigs = [{ name: "REGION", value: "us-east-1" }];
-      const disk = new Map<string, string>();
+      const held = memoryKept();
       const typed = "typed-secret-value";
-
-      const held: HeldKeptStore = {
-        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
-        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
-        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
-      };
 
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -566,7 +569,12 @@ it.effect(
         }),
       );
 
-      const kept = disk.get(`workspaceEnvironment/${ACME.id}`);
+      const kept = yield* held.loaded({
+        read: "workspaceEnvironment",
+        version: 1,
+        key: ACME.id,
+      });
+
       assert.deepEqual(JSON.parse(kept ?? "null"), [
         {
           name: "REGION",
@@ -588,13 +596,7 @@ it.effect(
       service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
       service.environmentGate = Effect.never;
       const kept = { name: "REGION", secret: false, createdAt: 1, updatedAt: 1 };
-      const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([kept])]]);
-
-      const held: HeldKeptStore = {
-        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
-        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
-        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
-      };
+      const held = environmentKept([kept]);
 
       const { workspaces, act, pushed, settled } = yield* subject(service, {
         held,
@@ -628,13 +630,7 @@ it.effect(
       const gate = yield* Deferred.make<void>();
       service.environmentGate = Deferred.await(gate);
       const kept = { name: "REGION", secret: false, createdAt: 1, updatedAt: 1 };
-      const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([kept])]]);
-
-      const held: HeldKeptStore = {
-        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
-        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
-        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
-      };
+      const held = environmentKept([kept]);
 
       const { workspaces, act, pushed, settled } = yield* subject(service, {
         held,
@@ -736,4 +732,23 @@ it.effect(
         { ...again, createdBy: { userId: DANA.userId, name: DANA.name } },
       ]);
     }),
+);
+
+it.effect("a workspace integrations read ends when the service refuses with not permitted", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
+    service.notPermitted = true;
+    const { workspaces, pushed, settled } = yield* subject(service);
+
+    yield* workspaces.acts.WORKSPACE_INTEGRATIONS_FOLLOW.hold({ workspaceId: ACME.id });
+    yield* settled;
+    yield* TestClock.adjust(Duration.minutes(1));
+    yield* settled;
+
+    expect(service.reads.filter((each) => each === `integrations-live:${ACME.id}`)).toHaveLength(1);
+    expect(
+      pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_INTEGRATIONS).at(-1)?.[1],
+    ).toEqual({ [ACME.id]: { failed: true } });
+  }),
 );

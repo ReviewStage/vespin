@@ -16,7 +16,7 @@ import {
   Skeleton,
   Toolbar,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { sidebarHead } from "./sidebar-fold.js";
 
@@ -51,7 +51,7 @@ const SKELETON_ACTS = { AGENT: "150px", NEW: "140px" } as const;
 export function AutomationsToolbar({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <div className="automations-toolbar flex-none">
-      <Toolbar title="Automations" titleReplayUnmasked actions={children} />
+      <Toolbar title="Automations" actions={children} />
     </div>
   );
 }
@@ -112,7 +112,7 @@ export function AutomationGroupList({
         head={GROUP_HEAD.STICKS}
         rowLead={phone ? GROUP_ROW_LEAD.GLYPH : GROUP_ROW_LEAD.AVATAR}
         glyph={glyph}
-        label={nameMasked ? <ReplayMask>{name}</ReplayMask> : name}
+        label={nameMasked ? <ReplayPrivate>{name}</ReplayPrivate> : name}
       >
         {rows}
       </GroupHeader>

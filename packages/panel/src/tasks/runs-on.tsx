@@ -8,6 +8,7 @@ import {
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
 import { devicePlatformOf } from "@repo/features/device-platform";
 import { machineName, type ThisMac } from "@repo/features/machine-name";
+import { DEVICE_STANDING_TONE } from "@repo/features/machines-settings-words";
 import type { MacOffer } from "@repo/features/models-wire";
 import { agentRunsOnWords, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
@@ -23,29 +24,21 @@ import {
   type MenuRow,
   POPOVER_ALIGN,
   POPOVER_WIDTH,
-  STATUS_TONE,
   StatusGlyph,
-  type StatusTone,
   useSecond,
 } from "@repo/ui";
 import { GLYPH, ICON_SIZE } from "@repo/ui/icons";
-import { ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   hashKey,
   type QueryClient,
   queryOptions,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { useAccountKey } from "../account-choices.js";
+import { useAccountPreferencesQuery } from "../account-choices.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
-import {
-  accountPreferencesQuery,
-  accountPreferencesRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { type accountPreferencesQuery, useLiveRead } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { Picker } from "../settings/picker-row.js";
@@ -86,16 +79,6 @@ export const STANDING_WORDS = {
   [DEVICE_STANDING.FAILED]: RUNS_ON_WORDS.FAILED,
 } as const satisfies Record<DeviceStanding, string>;
 
-const STANDING_TONE = {
-  [DEVICE_STANDING.ONLINE]: STATUS_TONE.COMPLETE,
-  [DEVICE_STANDING.OFFLINE]: STATUS_TONE.NEUTRAL,
-  [DEVICE_STANDING.UNKNOWN]: STATUS_TONE.ATTENTION,
-  [DEVICE_STANDING.CHECKING]: STATUS_TONE.NEUTRAL,
-  [DEVICE_STANDING.SETTING_UP]: STATUS_TONE.WORKING,
-  [DEVICE_STANDING.SETUP_INTERRUPTED]: STATUS_TONE.ATTENTION,
-  [DEVICE_STANDING.FAILED]: STATUS_TONE.DANGER,
-} as const satisfies Record<DeviceStanding, StatusTone>;
-
 const TAKES_NO_AGENT: ReadonlySet<DeviceStanding> = new Set([
   DEVICE_STANDING.OFFLINE,
   DEVICE_STANDING.SETTING_UP,
@@ -119,7 +102,11 @@ export function DeviceStandingGlyph({
   hinted?: boolean;
 }): React.JSX.Element {
   return (
-    <StatusGlyph tone={STANDING_TONE[standing]} label={STANDING_WORDS[standing]} hinted={hinted}>
+    <StatusGlyph
+      tone={DEVICE_STANDING_TONE[standing]}
+      label={STANDING_WORDS[standing]}
+      hinted={hinted}
+    >
       <DeviceGlyph device={device} />
     </StatusGlyph>
   );
@@ -212,12 +199,11 @@ interface LastPick {
 }
 
 function useLastPick(): LastPick {
-  const preferencesRead = accountPreferencesQuery(useAccountKey());
-  const preferences = useHeld(preferencesRead);
+  const preferencesRead = useAccountPreferencesQuery();
+  const { held: preferences, retry } = useLiveRead(preferencesRead);
   const account = accountRow(heldValue(preferences)?.runsOn);
   const queries = useQueryClient();
   const mine = useQuery(windowPickQuery).data;
-  const { mutate: retry } = useMutation(accountPreferencesRetryMutation());
 
   const choose = useCallback(
     (row: string) => {
@@ -235,7 +221,7 @@ function useLastPick(): LastPick {
     choose,
     unread: preferences.standing === HELD_STANDING.NEVER || failed,
     failed,
-    retry: () => retry(),
+    retry,
   };
 }
 
@@ -391,6 +377,7 @@ export function NewTaskRunsOnChip({
           ? RUNS_ON_WORDS.CLOUD
           : offerStateWords(device, book, machineName(device, devices, thisMac))
       }
+      valueReplayMasked={device !== undefined}
       valueIcon={device === undefined ? <GLYPH.CLOUD /> : <DeviceGlyph device={device} />}
       iconOnly={narrow}
       rows={runsOnRows(devices, book, thisMac)}
@@ -430,9 +417,7 @@ export function RunsOnPlace({
       <GlyphSlot size={ICON_SIZE.SMALL}>
         {cloud ? <GLYPH.CLOUD /> : <DeviceGlyph device={device} />}
       </GlyphSlot>
-      <span>
-        <ReplayWords unmasked={cloud || mac === undefined}>{words}</ReplayWords>
-      </span>
+      <span>{words}</span>
     </Inline>
   );
 }

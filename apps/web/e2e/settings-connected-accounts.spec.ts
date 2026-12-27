@@ -9,7 +9,7 @@ test("settings navigates across account, preferences, and connected accounts", a
 
   const accountRegion = page.getByRole("region", { name: "Account" });
   await expect(accountRegion).toBeVisible();
-  await expect(accountRegion).toContainText("ada@example.com");
+  await expect(accountRegion).toContainText("dean@example.com");
 
   const privacySwitch = accountRegion.getByRole("switch", { name: "Share usage data" });
   const wasChecked = await privacySwitch.isChecked();

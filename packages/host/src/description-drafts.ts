@@ -106,34 +106,26 @@ export function descriptionDrafts(
         laid = [...ids];
       });
 
+    const laidOne = (draft: DescriptionDraft) =>
+      Effect.gen(function* () {
+        if (!(yield* store.kept(draft))) return false;
+        const rows = yield* standing;
+        yield* rows.answer([draft], { gone: [] });
+        laid = [...new Set([...laid, draft.id])];
+
+        return true;
+      });
+
     return {
       kept: (draft) =>
         turns.withPermits(1)(
           Effect.gen(function* () {
             const earlier = pool.row(DESCRIPTION_DRAFT, draft.id);
-            const merged = laterOver(isDraft(earlier) ? earlier : undefined, draft);
 
-            if (!(yield* store.kept(merged))) return false;
-            const rows = yield* standing;
-            yield* rows.answer([merged], { gone: [] });
-            laid = [...new Set([...laid, merged.id])];
-
-            return true;
+            return yield* laidOne(laterOver(isDraft(earlier) ? earlier : undefined, draft));
           }),
         ),
-      waiting: (draft) =>
-        turns.withPermits(1)(
-          Effect.gen(function* () {
-            const waits = { ...draft, current: draft.base };
-
-            if (!(yield* store.kept(waits))) return false;
-            const rows = yield* standing;
-            yield* rows.answer([waits], { gone: [] });
-            laid = [...new Set([...laid, waits.id])];
-
-            return true;
-          }),
-        ),
+      waiting: (draft) => turns.withPermits(1)(laidOne({ ...draft, current: draft.base })),
       waited: Effect.sync(() =>
         laid.flatMap((id) => {
           const row = pool.row(DESCRIPTION_DRAFT, id);

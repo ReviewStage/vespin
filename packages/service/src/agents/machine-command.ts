@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
@@ -35,7 +36,7 @@ import {
 } from "@repo/features/machine-command-wire";
 import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { UnparsedWireValue } from "@repo/wire";
+import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Clock, Duration, Effect, Option, Result, Schema } from "effect";
 import { heldUntil } from "../http/held-read.js";
@@ -43,10 +44,8 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { COMMAND_DESCRIPTION } from "./command-description.js";
 import {
   MACHINE_ROUTE,
-  type MacConnectNeed,
   type MachinePerson,
   type MachineRoute,
-  macConnectNeedOf,
   type RoutedMachine,
   routeOf,
 } from "./machine-routing.js";
@@ -76,7 +75,8 @@ const MACHINE_COMMAND_REFUSAL = {
     MACHINE_REFUSAL_NEXT.SHELL_UNHEARD,
   UNAVAILABLE: "Not run: the command could not be queued. The call may be made again.",
   UNREADABLE:
-    "Not run: `command` must be one non-empty shell command, and `timeout_seconds` a whole " +
+    "Not run: `command` must be one non-empty shell command of at most " +
+    `${MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS} characters, and \`timeout_seconds\` a whole ` +
     `number from 1 to ${MACHINE_COMMAND_BOUNDS.MAX_TIMEOUT_SECONDS}.`,
   NO_COMPUTER:
     `Not run: ${PRODUCT_NAME} is not running on the developer's Mac, or that Mac cannot use ` +
@@ -90,6 +90,13 @@ const MACHINE_COMMAND_REFUSAL = {
     "Not run: someone with no account in this workspace wrote on this turn from Slack, and " +
     "their words never reach a member's Mac. Ask the Manager's owner to run it on a turn of their own.",
 } as const;
+
+function commandTooLong(length: number): string {
+  return (
+    `Not run: \`command\` is ${length} characters, and one call takes at most ` +
+    `${MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS}. Split it over several calls.`
+  );
+}
 
 export const SLACK_TEAMMATE_MACHINE_REFUSAL = MACHINE_COMMAND_REFUSAL.SLACK_TEAMMATE;
 
@@ -155,9 +162,13 @@ export const MACHINE_INPUT = describeWire(
 
 const RUN_ON_MAC_INPUT = Schema.Struct({
   command: describeWire(
-    Schema.String.check(Schema.isMinLength(1)),
+    Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS),
+    ),
     "One shell command, run in the developer's login shell from their home folder on their Mac, " +
-      'such as "git -C ~/code/app status", "ls ~/code", or "node --version".',
+      'such as "git -C ~/code/app status", "ls ~/code", or "node --version". At most ' +
+      `${MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS} characters.`,
   ),
   description: COMMAND_DESCRIPTION,
   machine: Schema.optionalKey(MACHINE_INPUT),
@@ -174,6 +185,20 @@ const RUN_ON_MAC_INPUT = Schema.Struct({
 });
 
 const readInput = readEither(RUN_ON_MAC_INPUT);
+
+const readLongCommand = readEither(
+  Schema.Struct({
+    command: Schema.String.check(Schema.isMinLength(MACHINE_COMMAND_BOUNDS.MAX_COMMAND_CHARS + 1)),
+  }),
+  { excess: EXCESS_KEYS.DROP },
+);
+
+function unreadableInput(input: UnparsedWireValue): string {
+  return Result.match(readLongCommand(input), {
+    onFailure: () => MACHINE_COMMAND_REFUSAL.UNREADABLE,
+    onSuccess: ({ command }) => commandTooLong(command.length),
+  });
+}
 
 export const RUN_ON_MAC_TOOL = {
   name: AGENT_TOOL.RUN_ON_MAC,
@@ -367,12 +392,6 @@ export function routedCall(
   });
 }
 
-export function macConnectNeed(
-  target: ConversationTarget,
-): TaskStoreEffect<Option.Option<MacConnectNeed>> {
-  return macConnectNeedOf(target);
-}
-
 export function askMachine(
   route: MachineRoute,
   ask: MachineCommandAsk,
@@ -407,8 +426,7 @@ export function runOnMacTool(
 ): Effect.Effect<MachineCommandAnswer, never, DatabaseServices> {
   const read = readInput(input);
 
-  if (Result.isFailure(read))
-    return Effect.succeed(machineCommandNotRun(MACHINE_COMMAND_REFUSAL.UNREADABLE));
+  if (Result.isFailure(read)) return Effect.succeed(machineCommandNotRun(unreadableInput(input)));
   const { command, timeout_seconds, machine } = read.success;
   const kind = MACHINE_COMMAND_KIND.SHELL;
 
@@ -442,13 +460,13 @@ export function runOnMacTool(
 }
 
 export function claimedMachineCommand(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   deviceId?: string,
 ): TaskStoreEffect<Option.Option<MachineCommand>> {
   return Effect.flatMap(Clock.currentTimeMillis, (now) =>
     claimMachineCommand(
-      userId,
+      db,
       id,
       new Date(now - Duration.toMillis(MACHINE_COMMAND_SERVICE.CLAIM_WINDOW)),
       Object.values(MACHINE_COMMAND_KIND),
@@ -458,7 +476,7 @@ export function claimedMachineCommand(
 }
 
 export function machineCommandsFor(
-  userId: string,
+  db: MemberDatabase,
   kinds: readonly MachineCommandKind[],
 ): TaskStoreEffect<readonly MachineCommand[]> {
   const queuedSince = Effect.map(
@@ -466,18 +484,16 @@ export function machineCommandsFor(
     (now) => new Date(now - Duration.toMillis(MACHINE_COMMAND_SERVICE.CLAIM_WINDOW)),
   );
 
-  return markMachineListening(userId).pipe(
+  return markMachineListening(db).pipe(
     Effect.andThen(
       heldUntil(
-        Effect.flatMap(queuedSince, (since) => machineCommandsWaiting(userId, since, kinds)),
+        Effect.flatMap(queuedSince, (since) => machineCommandsWaiting(db, since, kinds)),
         (any) => any,
-        commandTopics(userId),
+        commandTopics(db.userId),
         MACHINE_COMMAND_SERVICE.POLL,
         MACHINE_COMMAND_SERVICE.HOLD,
       ),
     ),
-    Effect.andThen(
-      Effect.flatMap(queuedSince, (since) => claimMachineCommands(userId, since, kinds)),
-    ),
+    Effect.andThen(Effect.flatMap(queuedSince, (since) => claimMachineCommands(db, since, kinds))),
   );
 }

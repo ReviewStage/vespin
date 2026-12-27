@@ -7,8 +7,15 @@ import {
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  queryBuilder,
+  type StoreFailure,
+} from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { device } from "../schemas/device.js";
 import { HOST_PAIRING_STATUS, hostPairing, hostPairingGuess } from "../schemas/host-pairing.js";
 
@@ -354,10 +361,6 @@ const deleteEndedWindows = SqlSchema.void({
     ),
 });
 
-function transacted<A>(work: PairingEffect<A>): PairingEffect<A> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(work));
-}
-
 function clearLapsed(now: Date): PairingEffect<void> {
   return Effect.gen(function* () {
     const lapsed = yield* deleteLapsed({ now });
@@ -377,7 +380,7 @@ function guessed<A>(
   userId: string,
   attempt: (now: Date) => PairingEffect<Option.Option<A>>,
 ): PairingEffect<HostPairingGuessed<A>> {
-  return transacted(
+  return inTransaction(
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
       const endsAt = new Date(now.getTime() + Duration.toMillis(HOST_PAIRING.MISS_WINDOW));
@@ -401,7 +404,7 @@ function guessed<A>(
 }
 
 export function openHostPairing(opening: HostPairingOpening): PairingEffect<Option.Option<Date>> {
-  return transacted(
+  return inTransaction(
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
       yield* clearLapsed(now);
@@ -417,7 +420,7 @@ export function pollHostPairing(
   pollSecretHash: string,
   secretHash: string,
 ): PairingEffect<HostPairingPolled> {
-  return transacted(
+  return inTransaction(
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
       const floor = new Date(now.getTime() - Duration.toMillis(HOST_PAIRING.POLL_FLOOR));
@@ -459,17 +462,19 @@ export function pollHostPairing(
 }
 
 export function readHostPairing(
-  userId: string,
+  db: MemberDatabase,
   userCode: string,
 ): PairingEffect<HostPairingGuessed<HostPairingPending>> {
-  return guessed(userId, (now) => findPending({ userCode, now }));
+  return guessed(db.userId, (now) => findPending({ userCode, now }));
 }
 
 export function approveHostPairing(
-  userId: string,
+  db: MemberDatabase,
   userCode: string,
   deviceId: string,
 ): PairingEffect<HostPairingGuessed<string>> {
+  const { userId } = db;
+
   return guessed(userId, (now) =>
     Effect.gen(function* () {
       const collectBy = new Date(now.getTime() + Duration.toMillis(HOST_PAIRING.COLLECT_GRACE));
@@ -486,9 +491,11 @@ export function approveHostPairing(
 }
 
 export function denyHostPairing(
-  userId: string,
+  db: MemberDatabase,
   userCode: string,
 ): PairingEffect<HostPairingGuessed<true>> {
+  const { userId } = db;
+
   return guessed(userId, (now) =>
     Effect.map(
       settleDenied({ userCode, userId, now }),

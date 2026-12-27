@@ -3,6 +3,10 @@ import {
   GITHUB_INSTALLATION_STATUS,
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
+import {
+  PULL_REQUEST_IDENTITY,
+  PULL_REQUEST_MERGED_AT_MS,
+} from "@repo/database/models/agent-pull-requests";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
 import { agentPullRequest } from "@repo/database/schemas";
@@ -37,9 +41,10 @@ import {
 } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { isAdminRole, USER_ROLE } from "./admin-access.js";
+import { USER_ROLE } from "./admin-access.js";
+import { DEVELOPER_REVISION } from "./admin-activity-queries.js";
 import { lastNDayKeys } from "./admin-metrics.js";
-import { ACCOUNT_FACE_COLUMNS, ACCOUNT_FACE_FIELDS } from "./admin-queries.js";
+import { ACCOUNT_FACE_COLUMNS, ACCOUNT_FACE_FIELDS, accountFace } from "./admin-queries.js";
 import { searchLikePatterns } from "./admin-users.js";
 import type { AdminWorkspaceDetailSource } from "./admin-workspace.js";
 import {
@@ -89,11 +94,11 @@ function agentsSince(since: Date): SQL<number> {
 }
 
 function revisionsSince(since: Date): SQL<number> {
-  return sql<number>`(select count(*)::int from ${descriptionRevision} inner join ${task} on ${task.id} = ${descriptionRevision.taskId} where ${and(eq(task.organizationId, organization.id), gte(descriptionRevision.at, since))})`;
+  return sql<number>`(select count(*)::int from ${descriptionRevision} inner join ${task} on ${task.id} = ${descriptionRevision.taskId} where ${and(eq(task.organizationId, organization.id), DEVELOPER_REVISION, gte(descriptionRevision.at, since))})`;
 }
 
 function prsMergedSince(sinceMs: number): SQL<number> {
-  return sql<number>`(select count(distinct ${agentPullRequest.pullRequest} ->> 'url')::int from ${agentPullRequest} inner join ${agentTable} on ${agentTable.id} = ${agentPullRequest.agentId} where ${eq(agentTable.organizationId, organization.id)} and (${agentPullRequest.pullRequest} ->> 'mergedAt')::numeric >= ${sinceMs})`;
+  return sql<number>`(select count(distinct ${PULL_REQUEST_IDENTITY})::int from ${agentPullRequest} inner join ${agentTable} on ${agentTable.id} = ${agentPullRequest.agentId} where ${and(eq(agentTable.organizationId, organization.id), gte(PULL_REQUEST_MERGED_AT_MS, sinceMs))})`;
 }
 
 function activeSince(since: Date): SQL<boolean> {
@@ -356,10 +361,10 @@ export function readAdminWorkspaceSource(input: {
     if (Option.isNone(found)) return undefined;
     const { createdAt, ...row } = found.value;
 
-    const read = members.map(({ memberRole, joinedAt, role, ...account }) => ({
-      account: { ...account, admin: isAdminRole(role) },
-      role: roleOf(memberRole),
-      joinedAt: joinedAt.getTime(),
+    const read = members.map((member) => ({
+      account: accountFace(member),
+      role: roleOf(member.memberRole),
+      joinedAt: member.joinedAt.getTime(),
     }));
 
     const owning = (each: (typeof read)[number]) => each.role === WORKSPACE_ROLE.OWNER;
@@ -409,9 +414,9 @@ export function readAdminWorkspacesSource(input: {
         ...row,
         createdAt: createdAt.getTime(),
       })),
-      owners: owners.map(({ organizationId, role, ...owner }) => ({
-        organizationId,
-        owner: { ...owner, admin: isAdminRole(role) },
+      owners: owners.map((owner) => ({
+        organizationId: owner.organizationId,
+        owner: accountFace(owner),
       })),
       installations: installations.map(({ organizationId, ...installation }) => ({
         organizationId,

@@ -11,7 +11,7 @@ Open **Automations** (<kbd>⇧⌘U</kbd>) and click **New automation**. To descr
 
 ### Schedule
 
-Hourly, daily, weekdays, weekly, once at a date and time, or a custom five-field cron, in a time zone you pick. A schedule runs at most every 15 minutes.
+Hourly, daily, weekdays, weekly, once at a date and time, or a custom five-field cron, in a time zone you pick. A schedule can run as often as every minute.
 
 ### GitHub event
 
@@ -62,6 +62,12 @@ Under **Runner**, choose **New agent** for a fresh agent each run, or **Manager*
 With **New agent**, **Auto-archive quiet runs** archives a run's agents and moves its task to Done once every agent finished well, with nothing open in your Inbox and no open pull request. It's on for a new automation. A run whose agent failed or was stopped stays as it is.
 
 **Run now** starts a run at any time, even when the automation is off.
+
+## Failed runs
+
+Vespin retries a failed run once, 5 minutes later. It doesn't retry one that failed because the automation's creator left the workspace, or isn't a member of the private Manager it runs for.
+
+After three failed runs in a row, the automation turns off and shows **Paused after failed runs**. A run and its retry count as one. Fix the cause, then turn the automation back on.
 
 ## Sharing
 

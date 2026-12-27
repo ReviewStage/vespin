@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { linkIntegrationInstallation } from "@repo/database/models/integration-installation-store";
 import { getTestDB, startTask } from "@repo/database/testing";
@@ -13,13 +14,19 @@ import {
   AUTOMATION_TRIGGER,
   type IntegrationTrigger,
 } from "@repo/features/automation-wire";
-import { SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import {
+  SENTRY_LEVEL,
+  SENTRY_TRIGGER_EVENT,
+  TRIGGER_PROVIDER,
+} from "@repo/features/trigger-catalog";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
+import type { Answer } from "../testing/hosted-route.js";
 import { LinearApp, linearAppService } from "./linear/linear-app-config.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry/sentry-app-config.js";
 import { triggerIngressApp } from "./trigger-ingress-app.js";
@@ -34,11 +41,6 @@ const SETTINGS: SentryAppSettings = {
   clientId: "client",
   clientSecret: Redacted.make(SECRET),
 };
-
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
 
 const standing = (settings: SentryAppSettings | undefined) =>
   Effect.gen(function* () {
@@ -121,21 +123,23 @@ const sentryAutomation = (
   filters?: SentryTrigger["filters"],
 ) =>
   Effect.map(
-    createAutomation(owner, {
-      organizationId: workspaceId,
-      repositories: ["Acme/Storefront"],
-      name: "Fix Sentry errors",
-      trigger: {
-        kind: AUTOMATION_TRIGGER.INTEGRATION,
-        provider: TRIGGER_PROVIDER.SENTRY,
-        event,
-        ...(filters === undefined ? undefined : { filters }),
-      },
-      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the error the event names." },
-      guards: AUTOMATION_DEFAULT_GUARDS,
-      nextRunAt: null,
-      webhookSecretHash: null,
-    }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      createAutomation(db, {
+        organizationId: workspaceId,
+        repositories: ["Acme/Storefront"],
+        name: "Fix Sentry errors",
+        trigger: {
+          kind: AUTOMATION_TRIGGER.INTEGRATION,
+          provider: TRIGGER_PROVIDER.SENTRY,
+          event,
+          ...(filters === undefined ? undefined : { filters }),
+        },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the error the event names." },
+        guards: AUTOMATION_DEFAULT_GUARDS,
+        nextRunAt: null,
+        webhookSecretHash: null,
+      }),
+    ),
     Option.getOrThrow,
   );
 
@@ -161,9 +165,45 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
       const answer = yield* ask(delivery("issue", fixture("issue-created", ours.installation)));
 
       assert.deepEqual(answer, { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } });
-      assert.equal((yield* listAutomationRuns(ours.owner, mine.id)).length, 1);
-      assert.equal((yield* listAutomationRuns(theirs.owner, other.id)).length, 0);
+      assert.equal((yield* listAutomationRuns(yield* memberDb(ours.owner), mine.id)).length, 1);
+      assert.equal((yield* listAutomationRuns(yield* memberDb(theirs.owner), other.id)).length, 0);
     }),
+  );
+
+  it.effect(
+    "a delivery sent again starts one run, and one whose signature does not hold is refused before its body is parsed",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId, installation } = yield* openWorkspace;
+        const { ask } = yield* standing(SETTINGS);
+
+        const automation = yield* sentryAutomation(
+          owner,
+          workspaceId,
+          SENTRY_TRIGGER_EVENT.ISSUE_CREATED,
+        );
+
+        const requestId = randomUUID();
+        const body = fixture("issue-created", installation);
+        const first = yield* ask(delivery("issue", body, { requestId }));
+        const again = yield* ask(delivery("issue", body, { requestId }));
+
+        assert.deepEqual(
+          [first.status, again.status],
+          [HOSTED_HTTP_STATUS.ACCEPTED, HOSTED_HTTP_STATUS.ACCEPTED],
+        );
+        assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
+
+        const unparsable = [
+          yield* ask(delivery("issue", "{", { secret: "another-secret" })),
+          yield* ask(delivery("issue", "{")),
+        ];
+
+        assert.deepEqual(
+          unparsable.map(({ status }) => status),
+          [HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_HTTP_STATUS.BAD_REQUEST],
+        );
+      }),
   );
 
   it.effect("a new issue queues an automation saved with an Environments filter", () =>
@@ -181,12 +221,39 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
       const answer = yield* ask(delivery("issue", fixture("issue-created", installation)));
 
       assert.deepEqual(answer, { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } });
-      assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+      assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
+    }),
+  );
+
+  it.effect("a match is queued behind 100 older automations whose filters do not match", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, installation } = yield* openWorkspace;
+      const { ask } = yield* standing(SETTINGS);
+
+      yield* Effect.replicateEffect(
+        sentryAutomation(owner, workspaceId, SENTRY_TRIGGER_EVENT.ISSUE_CREATED, {
+          level: [SENTRY_LEVEL.DEBUG],
+        }),
+        100,
+      );
+      yield* TestClock.adjust("1 second");
+
+      const newest = yield* sentryAutomation(
+        owner,
+        workspaceId,
+        SENTRY_TRIGGER_EVENT.ISSUE_CREATED,
+        { level: [SENTRY_LEVEL.FATAL] },
+      );
+
+      const answer = yield* ask(delivery("issue", fixture("issue-created", installation)));
+
+      assert.deepEqual(answer, { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } });
+      assert.equal((yield* listAutomationRuns(yield* memberDb(owner), newest.id)).length, 1);
     }),
   );
 
   it.effect(
-    "a delivery signed under another secret, unsigned, or not a POST is refused, and an unconfigured deployment refuses them all",
+    "a delivery signed under another secret, unsigned, changed after signing, or not a POST is refused, and an unconfigured deployment refuses them all",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId, installation } = yield* openWorkspace;
@@ -206,10 +273,18 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
           [
             yield* ask(delivery("issue", body, { secret: "another-secret" })),
             yield* ask({ method: "POST", headers: { "sentry-hook-resource": "issue" }, body }),
+            yield* ask({
+              ...signed,
+              body: body.replace("connection pool exhausted", "all is well"),
+            }),
             yield* ask({ method: "GET" }),
             yield* unconfigured.ask(signed),
           ],
           [
+            {
+              status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+              body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
+            },
             {
               status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
               body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
@@ -228,7 +303,7 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
             },
           ],
         );
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 0);
+        assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 0);
       }),
   );
 });

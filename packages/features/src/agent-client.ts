@@ -1,5 +1,4 @@
 import {
-  type CommandPrefix,
   HTTP_METHOD,
   literalsReadingUnknown,
   type UnparsedWireValue,
@@ -22,6 +21,8 @@ import {
   agentPermissionModeRequestSchema,
   approvalAnswerRequestSchema,
 } from "./agent-approval-wire.js";
+import type { AgentEnvironmentAnswerView } from "./agent-environment-view.js";
+import type { AgentVariablesSaveRequest } from "./agent-environment-wire.js";
 import type { AgentFollowersAnswerView } from "./agent-followers-view.js";
 import {
   AGENT_ARCHIVE_RENAMES,
@@ -46,7 +47,6 @@ import {
   type AgentInboxAttachmentView,
   type AgentInboxItemHomeView,
   type AgentInboxMessagedView,
-  type AgentInboxRankNowView,
   type AgentInboxReadAllView,
   type AgentInboxReadStateView,
   type AgentInboxTakenBackView,
@@ -61,18 +61,19 @@ import {
   type AgentRemindThreadView,
   type AgentRunActionAnswerView,
   type AgentRunActionStopAnswerView,
-  type AgentTurnChangesAnswerView,
   type AgentWarmAnswerView,
   type AgentWorkspaceListParams,
   type AgentWorkspaceToolsAnswerView,
   type AllowedCommandsAnswerView,
-  type AllowedCommandsWriteAnswerView,
   type AttachmentUploadAnswerView,
   type ChaptersProviderAnswer,
   type ChatGptDeviceLoginParams,
   type ChatGptDevicePollAnswerView,
   type ChatGptDeviceStartAnswerView,
   type ChatGptDeviceStartParams,
+  type ChatSentAnswerView,
+  type ClaudeLoginFinishParams,
+  type ClaudeLoginStartAnswerView,
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
@@ -96,6 +97,7 @@ import {
   type ManagerChatEditAnswerView,
   type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
+  type ManagerChatSuggestAnswerView,
   type ManagerChatThreadDeleteAnswerView,
   type ManagerChatVersionsAnswerView,
   type MemoriesAnswerView,
@@ -104,11 +106,11 @@ import {
   type MemorySaveParams,
   type MessagePreviewAnswerView,
   type PlanUsageRefreshParams,
-  type ProviderKeyForAgentsParams,
   type ProviderKeyRemoveParams,
   type ProviderKeyResetCreditParams,
   type ProviderKeySaveParams,
   type ProviderKeysAnswerView,
+  type ProviderKeysCopyParams,
   type PushDeviceDoneAnswerView,
   type PushDeviceKeyParams,
   type PushDeviceNotifyAnswerView,
@@ -120,7 +122,6 @@ import {
   type SlackConfigTokenAnswerView,
   type SlackConfigTokenParams,
   type SlackConfigTokenSaveParams,
-  type SlackManagerAppCreateAnswerView,
   type SlackManagerAppCreateParams,
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
@@ -140,6 +141,7 @@ import {
   type SoundStateView,
   type SubscriptionLabelParams,
   type SubscriptionOrderParams,
+  type SubscriptionStopAtParams,
   type ViewChoiceWriteParams,
   type ViewChoiceWrittenView,
   type VoiceSessionAnswerView,
@@ -154,7 +156,7 @@ import {
   type AgentChatHold,
   type AgentChatSendRequest,
   type AgentFaceRequest,
-  type AgentInstructionsRequest,
+  type AgentListKind,
   type AgentMessageRequest,
   type AgentNewestAnswer,
   type AgentOlderAnswer,
@@ -166,7 +168,6 @@ import {
   type AttachmentUploadRequest,
   agentChatSendRequestSchema,
   agentFaceRequestSchema,
-  agentInstructionsRequestSchema,
   agentMessageRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -174,14 +175,11 @@ import {
   agentStartRequestOnWire,
   attachmentUploadRequestSchema,
   type LocalAgentRefusal,
+  type ManagerChangeRequest,
+  managerChangeRequestSchema,
   type RefusedDevice,
   TRANSCRIPT_PARTS_QUERY,
 } from "./agent-wire.js";
-import {
-  ALLOWED_COMMAND_QUERY,
-  allowedCommandAddRequestSchema,
-  allowedCommandEditRequestSchema,
-} from "./allowed-command-wire.js";
 import type { BillingRefusal } from "./billing-refusal-wire.js";
 import {
   CHAPTERS_MODEL,
@@ -189,17 +187,8 @@ import {
   chaptersModelOn,
   chaptersProviderOf,
 } from "./chapters-model-choice.js";
-import type {
-  ComposerDraftFileParams,
-  ComposerDraftFileView,
-  ComposerDraftPutParams,
-  ComposerDraftRemovedView,
-  ComposerDraftRemoveParams,
-  ComposerDraftWrittenView,
-} from "./composer-draft-view.js";
-import { COMPOSER_DRAFT_QUERY } from "./composer-draft-wire.js";
-import { agentsContract } from "./contract/agents.js";
 import { HOSTED_REFUSAL_DATA, refusalCarriesData } from "./contract/errors.js";
+import { operationsContract } from "./contract/operations.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import { githubTokenSaveRequestSchema } from "./github-token-wire.js";
@@ -209,7 +198,13 @@ import {
   type HostPairingDenyView,
   type HostPairingView,
 } from "./host-pairing-view.js";
-import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
+import {
+  admittedCall,
+  askLiveRead,
+  type HostedPoll,
+  hostedCall,
+  INPUT_REFUSED,
+} from "./hosted-call.js";
 import { spelledFailure } from "./hosted-failure.js";
 import {
   HOSTED_DEADLINE,
@@ -234,7 +229,6 @@ import {
   inboxCloseRequestSchema,
   inboxHandOffRequestSchema,
   inboxMessageRequestSchema,
-  inboxRankNowRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -246,6 +240,8 @@ import type {
   LaterRemovedView,
   LaterWrittenView,
 } from "./later-view.js";
+import { pullRequestAddressOf } from "./link-grammar.js";
+import { githubPageAsked, type LinkStanding, linkStandingOf } from "./link-standing-model.js";
 import {
   liveActivityEndedRequestSchema,
   liveActivityTokenRequestSchema,
@@ -263,6 +259,7 @@ import {
   managerChatReactRequestSchema,
   managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
+import type { ManagerMembersAnswerView, ManagerServersAnswerView } from "./manager-members-view.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
 import type { LinkedMessageKey } from "./message-preview-wire.js";
@@ -274,17 +271,19 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
+  claudeLoginFinishRequestSchema,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
   type ModelApiProvider,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
+  providerKeysCopyRequestSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
+  subscriptionStopAtRequestSchema,
 } from "./provider-key-wire.js";
 import {
   pushDeviceNotifyRequestSchema,
@@ -334,6 +333,7 @@ type Failed = {
   readonly cause?: FailureFacts;
   readonly unreached?: RepositoryUnreached;
   readonly resetsAt?: number;
+  readonly capped?: true;
   readonly provider?: ModelProvider;
   readonly localAgentRefusal?: LocalAgentRefusal;
   readonly refusedDevice?: RefusedDevice;
@@ -342,7 +342,7 @@ type Failed = {
 };
 
 const START_DECLARED: ReadonlySet<string> = new Set(
-  Object.keys(agentsContract.start["~orpc"].errorMap),
+  Object.keys(operationsContract.agents.start["~orpc"].errorMap),
 );
 
 const LEADING_FIELD: Readonly<Partial<Record<HostedApiError, string>>> = {
@@ -486,8 +486,11 @@ export class HostedAgentClient {
     });
   }
 
-  models(): Effect.Effect<AgentModelsAnswer, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.models.list, undefined);
+  models(workspaceId?: string): Effect.Effect<AgentModelsAnswer, never, HttpClient.HttpClient> {
+    return hostedCall(
+      this.#hosted.models.list,
+      workspaceId === undefined ? undefined : { workspaceId },
+    );
   }
 
   hosts(): Effect.Effect<HostsAnswerView, never, HttpClient.HttpClient> {
@@ -506,6 +509,29 @@ export class HostedAgentClient {
 
   macAppIcon(app: string): Effect.Effect<MacAppIconAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.hosts.appIcon, { app });
+  }
+
+  readLinkStanding(
+    workspaceId: string,
+    address: string,
+  ): Effect.Effect<LinkStanding | undefined, never, HttpClient.HttpClient> {
+    const asked = githubPageAsked(address);
+
+    if (asked === undefined) return Effect.succeed(undefined);
+    const { repository, number } = asked;
+    const place = { workspaceId, repository, number: String(number) };
+
+    const { repositoryIssue, repositoryPullRequest } = this.#hosted.github;
+
+    if (pullRequestAddressOf(address) === undefined) {
+      return Effect.map(hostedCall(repositoryIssue, place), (answer) =>
+        "failure" in answer ? undefined : linkStandingOf(asked, answer),
+      );
+    }
+
+    return Effect.map(hostedCall(repositoryPullRequest, place), (answer) =>
+      "failure" in answer ? undefined : linkStandingOf(asked, answer),
+    );
   }
 
   liveRead<Read extends AnyLiveRead>(read: Read, params: LiveReadAsked<Read>, poll?: HostedPoll) {
@@ -548,14 +574,17 @@ export class HostedAgentClient {
 
   writeDefault(
     choice: ModelChoice,
+    workspaceId: string | undefined,
   ): Effect.Effect<AgentDefaultAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(agentDefaultWriteSchema)({ agent: choice }));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.account.writePreferences, admitted, { as: AGENT_RENAMES }),
-      defaultOf,
+    return admittedCall(agentDefaultWriteSchema, { agent: choice }, (admitted) =>
+      Effect.map(
+        hostedCall(
+          this.#hosted.account.writePreferences,
+          { ...(workspaceId === undefined ? undefined : { workspaceId }), ...admitted },
+          { as: AGENT_RENAMES },
+        ),
+        defaultOf,
+      ),
     );
   }
 
@@ -594,37 +623,6 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.account.allowedCommands, undefined);
   }
 
-  addAllowedCommand(
-    prefix: CommandPrefix,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(allowedCommandAddRequestSchema)({ prefix }));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.addAllowedCommand, admitted);
-  }
-
-  editAllowedCommand(
-    id: string,
-    prefix: CommandPrefix,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(allowedCommandEditRequestSchema)({ id, prefix }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.editAllowedCommand, admitted);
-  }
-
-  removeAllowedCommand(
-    id: string,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.account.removeAllowedCommand, {
-      query: { [ALLOWED_COMMAND_QUERY.ID]: id },
-    });
-  }
-
   readSound(
     params: SoundIdParams,
   ): Effect.Effect<SoundClipAnswerView, never, HttpClient.HttpClient> {
@@ -634,21 +632,17 @@ export class HostedAgentClient {
   addSound(
     params: SoundAddParams,
   ): Effect.Effect<SoundAddAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(soundAddRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.addSound, admitted);
+    return admittedCall(soundAddRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.addSound, admitted),
+    );
   }
 
   renameSound(
     params: SoundRenameParams,
   ): Effect.Effect<SoundStateView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(soundRenameRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.renameSound, admitted);
+    return admittedCall(soundRenameRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.renameSound, admitted),
+    );
   }
 
   removeSound(params: SoundIdParams): Effect.Effect<SoundStateView, never, HttpClient.HttpClient> {
@@ -690,179 +684,146 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.later.remove, { id }, keyed(key));
   }
 
-  putComposerDraft(
-    params: ComposerDraftPutParams,
-    key?: string,
-  ): Effect.Effect<ComposerDraftWrittenView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.composerDrafts.put, params, keyed(key));
-  }
-
-  readComposerDraftFile({
-    workspaceId,
-    fileId,
-  }: ComposerDraftFileParams): Effect.Effect<ComposerDraftFileView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.composerDrafts.file, {
-      query: {
-        [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
-        [COMPOSER_DRAFT_QUERY.FILE_ID]: fileId,
-      },
-    });
-  }
-
-  removeComposerDraft(
-    { workspaceId, placeKey, updatedAt }: ComposerDraftRemoveParams,
-    key?: string,
-  ): Effect.Effect<ComposerDraftRemovedView, never, HttpClient.HttpClient> {
+  readProviderKeys(
+    workspaceId: string | undefined,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(
-      this.#hosted.composerDrafts.remove,
-      {
-        query: {
-          [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
-          [COMPOSER_DRAFT_QUERY.PLACE_KEY]: placeKey,
-          ...(updatedAt === undefined
-            ? undefined
-            : { [COMPOSER_DRAFT_QUERY.UPDATED_AT]: String(updatedAt) }),
-        },
-      },
-      keyed(key),
+      this.#hosted.account.providerKeys,
+      workspaceId === undefined ? undefined : { workspaceId },
     );
-  }
-
-  readProviderKeys(): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.account.providerKeys, undefined);
   }
 
   saveProviderKey(
     params: ProviderKeySaveParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(providerKeySaveRequestSchema)(params));
+    return admittedCall(providerKeySaveRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.saveProviderKey, admitted),
+    );
+  }
 
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.saveProviderKey, admitted);
+  copyProviderKeys(
+    params: ProviderKeysCopyParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(providerKeysCopyRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.copyProviderKeys, admitted),
+    );
   }
 
   startChatGptDeviceLogin(
     params: ChatGptDeviceStartParams,
   ): Effect.Effect<ChatGptDeviceStartAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(
-      this.#hosted.account.startChatGptDeviceLogin,
-      params?.add === true ? { add: true } : undefined,
-    );
+    return hostedCall(this.#hosted.account.startChatGptDeviceLogin, {
+      workspaceId: params.workspaceId,
+      ...(params.add === true ? { add: true } : undefined),
+    });
   }
 
   pollChatGptDeviceLogin(
     params: ChatGptDeviceLoginParams,
   ): Effect.Effect<ChatGptDevicePollAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(chatGptDeviceLoginRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.pollChatGptDeviceLogin, admitted);
+    return admittedCall(chatGptDeviceLoginRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.pollChatGptDeviceLogin, admitted),
+    );
   }
 
   cancelChatGptDeviceLogin(
     params: ChatGptDeviceLoginParams,
   ): Effect.Effect<ChatGptDevicePollAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(chatGptDeviceLoginRequestSchema)(params));
+    return admittedCall(chatGptDeviceLoginRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.cancelChatGptDeviceLogin, admitted),
+    );
+  }
 
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+  startClaudeLogin(): Effect.Effect<ClaudeLoginStartAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.account.startClaudeLogin, undefined);
+  }
 
-    return hostedCall(this.#hosted.account.cancelChatGptDeviceLogin, admitted);
+  finishClaudeLogin(
+    params: ClaudeLoginFinishParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(claudeLoginFinishRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.finishClaudeLogin, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
   }
 
   startGeminiPlanLogin(
     params: GeminiPlanStartParams,
   ): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
-    if (params === undefined || Object.keys(params).length === 0) {
-      return hostedCall(this.#hosted.account.startGeminiPlanLogin, undefined);
-    }
-
-    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginStartRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.startGeminiPlanLogin, admitted);
+    return admittedCall(geminiPlanLoginStartRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.startGeminiPlanLogin, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
   }
 
   pollGeminiPlanLogin(
     params: GeminiPlanLoginParams,
   ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.pollGeminiPlanLogin, admitted);
+    return admittedCall(geminiPlanLoginRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.pollGeminiPlanLogin, admitted),
+    );
   }
 
   sendGeminiPlanLoginCode(
     params: GeminiPlanCodeParams,
   ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginCodeRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.sendGeminiPlanLoginCode, admitted);
+    return admittedCall(geminiPlanLoginCodeRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.sendGeminiPlanLoginCode, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
   }
 
   cancelGeminiPlanLogin(
     params: GeminiPlanLoginParams,
   ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.cancelGeminiPlanLogin, admitted);
-  }
-
-  setProviderKeyForAgents(
-    params: ProviderKeyForAgentsParams,
-  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(providerKeyForAgentsRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.setProviderKeyForAgents, admitted);
+    return admittedCall(geminiPlanLoginRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.cancelGeminiPlanLogin, admitted),
+    );
   }
 
   useResetCredit(
     params: ProviderKeyResetCreditParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(providerKeyResetCreditRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.useResetCredit, admitted);
+    return admittedCall(providerKeyResetCreditRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.useResetCredit, admitted),
+    );
   }
 
   refreshPlanUsage(
     params: PlanUsageRefreshParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(planUsageRefreshRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.refreshPlanUsage, admitted);
+    return admittedCall(planUsageRefreshRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.refreshPlanUsage, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
   }
 
   renameSubscription(
     params: SubscriptionLabelParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(subscriptionLabelRequestSchema)(params));
+    return admittedCall(subscriptionLabelRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.renameSubscription, admitted),
+    );
+  }
 
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.renameSubscription, admitted);
+  setSubscriptionStopAt(
+    params: SubscriptionStopAtParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(subscriptionStopAtRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.setSubscriptionStopAt, admitted),
+    );
   }
 
   reorderSubscriptions(
     params: SubscriptionOrderParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(subscriptionOrderRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.account.reorderSubscriptions, admitted);
+    return admittedCall(subscriptionOrderRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.reorderSubscriptions, admitted),
+    );
   }
 
   removeProviderKey(
@@ -872,9 +833,11 @@ export class HostedAgentClient {
       query: {
         [PROVIDER_KEY_QUERY.PROVIDER]: params.provider,
         ...(params.kind === undefined ? undefined : { [PROVIDER_KEY_QUERY.KIND]: params.kind }),
+        ...(params.scope === undefined ? undefined : { [PROVIDER_KEY_QUERY.SCOPE]: params.scope }),
         ...(params.subscriptionId === undefined
           ? undefined
           : { [PROVIDER_KEY_QUERY.SUBSCRIPTION_ID]: params.subscriptionId }),
+        [PROVIDER_KEY_QUERY.WORKSPACE_ID]: params.workspaceId,
       },
     });
   }
@@ -882,71 +845,57 @@ export class HostedAgentClient {
   registerPushDevice(
     params: PushDeviceRegisterParams,
   ): Effect.Effect<PushDeviceDoneAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(pushDeviceRegisterRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.pushDevices.register, admitted);
+    return admittedCall(pushDeviceRegisterRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.pushDevices.register, admitted),
+    );
   }
 
   unregisterPushDevice(
     params: PushDeviceKeyParams,
   ): Effect.Effect<PushDeviceDoneAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(pushDeviceUnregisterRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.pushDevices.unregister, admitted);
+    return admittedCall(pushDeviceUnregisterRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.pushDevices.unregister, admitted),
+    );
   }
 
   pushDeviceStatus(
     params: PushDeviceKeyParams,
   ): Effect.Effect<PushDeviceStatusAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(pushDeviceStatusRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.pushDevices.status, admitted);
+    return admittedCall(pushDeviceStatusRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.pushDevices.status, admitted),
+    );
   }
 
   setPushDeviceNotify(
     params: PushDeviceNotifyParams,
   ): Effect.Effect<PushDeviceNotifyAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(pushDeviceNotifyRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.pushDevices.notify, admitted);
+    return admittedCall(pushDeviceNotifyRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.pushDevices.notify, admitted),
+    );
   }
 
   registerLiveActivityStartToken(
     params: LiveActivityTokenParams,
   ): Effect.Effect<LiveActivityTokenAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(liveActivityTokenRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.liveActivities.startToken, admitted);
+    return admittedCall(liveActivityTokenRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.liveActivities.startToken, admitted),
+    );
   }
 
   registerLiveActivityToken(
     params: LiveActivityTokenParams,
   ): Effect.Effect<LiveActivityTokenAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(liveActivityTokenRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.liveActivities.activityToken, admitted);
+    return admittedCall(liveActivityTokenRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.liveActivities.activityToken, admitted),
+    );
   }
 
   endLiveActivity(
     params: LiveActivityEndedParams,
   ): Effect.Effect<LiveActivityEndedAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(liveActivityEndedRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.liveActivities.ended, admitted);
+    return admittedCall(liveActivityEndedRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.liveActivities.ended, admitted),
+    );
   }
 
   markActive(): Effect.Effect<void, never, HttpClient.HttpClient> {
@@ -963,23 +912,19 @@ export class HostedAgentClient {
   transcribeDictation(
     params: DictationTranscribeParams,
   ): Effect.Effect<DictationTranscribeAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(dictationRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.dictation.transcribe, admitted, {
-      deadline: HOSTED_DEADLINE.HELD,
-    });
+    return admittedCall(dictationRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.dictation.transcribe, admitted, {
+        deadline: HOSTED_DEADLINE.HELD,
+      }),
+    );
   }
 
   openVoiceSession(
     params: VoiceSessionParams,
   ): Effect.Effect<VoiceSessionAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(voiceSessionRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.voice.open, admitted, { deadline: HOSTED_DEADLINE.HELD });
+    return admittedCall(voiceSessionRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.voice.open, admitted, { deadline: HOSTED_DEADLINE.HELD }),
+    );
   }
 
   readGitHubToken(): Effect.Effect<GitHubTokenAnswerView, never, HttpClient.HttpClient> {
@@ -989,11 +934,9 @@ export class HostedAgentClient {
   saveGitHubToken(
     params: GitHubTokenSaveParams,
   ): Effect.Effect<GitHubTokenAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(githubTokenSaveRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.githubToken.save, admitted);
+    return admittedCall(githubTokenSaveRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.githubToken.save, admitted),
+    );
   }
 
   removeGitHubToken(): Effect.Effect<GitHubTokenAnswerView, never, HttpClient.HttpClient> {
@@ -1003,127 +946,97 @@ export class HostedAgentClient {
   readSlackConfigToken(
     params: SlackConfigTokenParams,
   ): Effect.Effect<SlackConfigTokenAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackConfigTokenRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackConfigToken.read, {
-      [SLACK_CONFIG_TOKEN_QUERY.WORKSPACE_ID]: admitted.workspaceId,
-    });
+    return admittedCall(slackConfigTokenRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.slackConfigToken.read, {
+        [SLACK_CONFIG_TOKEN_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+      }),
+    );
   }
 
   saveSlackConfigToken(
     params: SlackConfigTokenSaveParams,
   ): Effect.Effect<SlackConfigTokenAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackConfigTokenSaveRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackConfigToken.save, admitted);
+    return admittedCall(slackConfigTokenSaveRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.slackConfigToken.save, admitted),
+    );
   }
 
   removeSlackConfigToken(
     params: SlackConfigTokenParams,
   ): Effect.Effect<SlackConfigTokenAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackConfigTokenRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackConfigToken.remove, admitted);
+    return admittedCall(slackConfigTokenRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.slackConfigToken.remove, admitted),
+    );
   }
 
   readSlackMemberToken(
     params: SlackMemberTokenParams,
   ): Effect.Effect<SlackMemberTokenAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackMemberTokenRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackMemberToken.read, {
-      [SLACK_MEMBER_TOKEN_QUERY.WORKSPACE_ID]: admitted.workspaceId,
-    });
+    return admittedCall(slackMemberTokenRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.slackMemberToken.read, {
+        [SLACK_MEMBER_TOKEN_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+      }),
+    );
   }
 
   connectSlackMemberToken(
     params: SlackMemberTokenParams,
   ): Effect.Effect<SlackMemberTokenConnectAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackMemberTokenRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackMemberToken.connect, admitted, {
-      deadline: HOSTED_DEADLINE.WHOLE,
-    });
+    return admittedCall(slackMemberTokenRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.slackMemberToken.connect, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
   }
 
   disconnectSlackMemberToken(
     params: SlackMemberTokenParams,
   ): Effect.Effect<SlackMemberTokenAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackMemberTokenRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackMemberToken.disconnect, admitted, {
-      deadline: HOSTED_DEADLINE.WHOLE,
-    });
+    return admittedCall(slackMemberTokenRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.slackMemberToken.disconnect, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
   }
 
   listSlackManagerApps(
     params: SlackManagerAppListParams,
   ): Effect.Effect<SlackManagerAppListAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackManagerAppListRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackManagerApp.list, {
-      [SLACK_MANAGER_APP_QUERY.WORKSPACE_ID]: admitted.workspaceId,
-    });
+    return admittedCall(slackManagerAppListRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.slackManagerApp.list, {
+        [SLACK_MANAGER_APP_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+      }),
+    );
   }
 
   listSent(
     params: SentListParams,
   ): Effect.Effect<SentListAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(sentRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.sent.list, {
-      [SENT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
-    });
-  }
-
-  createSlackManagerApp(
-    params: SlackManagerAppCreateParams,
-  ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackManagerApp.create, admitted);
+    return admittedCall(sentRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.sent.list, {
+        [SENT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+      }),
+    );
   }
 
   slackManagerAppInstallUrl(
     params: SlackManagerAppCreateParams,
   ): Effect.Effect<SlackManagerAppInstallUrlAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted, {
-      deadline: HOSTED_DEADLINE.WHOLE,
-    });
+    return admittedCall(slackManagerAppCreateRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.slackManagerApp.installUrl, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
   }
 
   renameSlackManagerApp(
     params: SlackManagerAppRenameParams,
   ): Effect.Effect<SlackManagerAppRenameAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackManagerAppRenameRequestSchema)(params));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.slackManagerApp.rename, admitted, {
-      deadline: HOSTED_DEADLINE.WHOLE,
-    });
+    return admittedCall(slackManagerAppRenameRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.slackManagerApp.rename, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
   }
 
   list(
@@ -1139,7 +1052,7 @@ export class HostedAgentClient {
   }
 
   listWorkspace(
-    params: AgentWorkspaceListParams,
+    params: AgentWorkspaceListParams & { readonly kind?: AgentListKind },
   ): Effect.Effect<AgentListAnswer, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agents.listOfWorkspace, {
       [AGENT_WORKSPACE_QUERY.WORKSPACE_ID]: params.workspaceId,
@@ -1147,6 +1060,7 @@ export class HostedAgentClient {
         ? undefined
         : { [AGENT_WORKSPACE_QUERY.REPOSITORY]: params.repository }),
       ...(params.words === undefined ? undefined : { [AGENT_WORKSPACE_QUERY.WORDS]: params.words }),
+      ...(params.kind === undefined ? undefined : { [AGENT_WORKSPACE_QUERY.KIND]: params.kind }),
       ...(params.includeArchived === true
         ? { [AGENT_WORKSPACE_QUERY.ARCHIVED]: AGENT_LIST_ARCHIVED.INCLUDE }
         : undefined),
@@ -1159,7 +1073,7 @@ export class HostedAgentClient {
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
     const admitted = Result.getOrUndefined(agentStartRequestOnWire(request));
 
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+    if (admitted === undefined) return Effect.succeed(INPUT_REFUSED);
 
     return Effect.map(
       hostedCall(
@@ -1174,16 +1088,14 @@ export class HostedAgentClient {
   createManager(
     request: ManagerCreateRequest,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(managerCreateRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.agents.createManager, admitted, {
-        as: AGENT_START_RENAMES,
-        deadline: HOSTED_DEADLINE.START,
-      }),
-      (started) => ("failure" in started ? started : started.body),
+    return admittedCall(managerCreateRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(this.#hosted.agents.createManager, admitted, {
+          as: AGENT_START_RENAMES,
+          deadline: HOSTED_DEADLINE.START,
+        }),
+        (started) => ("failure" in started ? started : started.body),
+      ),
     );
   }
 
@@ -1193,7 +1105,7 @@ export class HostedAgentClient {
     const sourceId = request.from?.agentId;
     const admitted = Result.getOrUndefined(agentStartRequestOnWire(request));
 
-    if (sourceId === undefined || admitted === undefined) return Effect.succeed(UNANSWERED);
+    if (sourceId === undefined || admitted === undefined) return Effect.succeed(INPUT_REFUSED);
 
     return Effect.map(
       hostedCall(
@@ -1281,39 +1193,33 @@ export class HostedAgentClient {
     agentId: string,
     request: AgentMessageRequest,
   ): Effect.Effect<AgentMessageAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(agentMessageRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(
-      this.#hosted.messages.send,
-      { params: { id: agentId }, body: admitted },
-      { deadline: HOSTED_DEADLINE.STEER },
+    return admittedCall(agentMessageRequestSchema, request, (admitted) =>
+      hostedCall(
+        this.#hosted.messages.send,
+        { params: { id: agentId }, body: admitted },
+        { deadline: HOSTED_DEADLINE.STEER },
+      ),
     );
   }
 
   attachmentUpload(
     request: AttachmentUploadRequest,
   ): Effect.Effect<AttachmentUploadAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(attachmentUploadRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.messages.attachmentUpload, admitted);
+    return admittedCall(attachmentUploadRequestSchema, request, (admitted) =>
+      hostedCall(this.#hosted.messages.attachmentUpload, admitted),
+    );
   }
 
   chatSend(
     agentId: string,
     request: AgentChatSendRequest,
   ): Effect.Effect<AgentChatSendAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(agentChatSendRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(
-      this.#hosted.messages.chatSend,
-      { params: { id: agentId }, body: admitted },
-      { deadline: HOSTED_DEADLINE.STEER },
+    return admittedCall(agentChatSendRequestSchema, request, (admitted) =>
+      hostedCall(
+        this.#hosted.messages.chatSend,
+        { params: { id: agentId }, body: admitted },
+        { deadline: HOSTED_DEADLINE.STEER },
+      ),
     );
   }
 
@@ -1322,14 +1228,12 @@ export class HostedAgentClient {
     messageId: string,
     request: ManagerChatReactRequest,
   ): Effect.Effect<ManagerChatReactAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(managerChatReactRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(
-      this.#hosted.messages.chatReact,
-      { params: { id: agentId, message: messageId }, body: admitted },
-      { deadline: HOSTED_DEADLINE.STEER },
+    return admittedCall(managerChatReactRequestSchema, request, (admitted) =>
+      hostedCall(
+        this.#hosted.messages.chatReact,
+        { params: { id: agentId, message: messageId }, body: admitted },
+        { deadline: HOSTED_DEADLINE.STEER },
+      ),
     );
   }
 
@@ -1338,14 +1242,12 @@ export class HostedAgentClient {
     messageId: string,
     request: ManagerChatPinRequest,
   ): Effect.Effect<ManagerChatPinAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(managerChatPinRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(
-      this.#hosted.messages.chatPin,
-      { params: { id: agentId, message: messageId }, body: admitted },
-      { deadline: HOSTED_DEADLINE.STEER },
+    return admittedCall(managerChatPinRequestSchema, request, (admitted) =>
+      hostedCall(
+        this.#hosted.messages.chatPin,
+        { params: { id: agentId, message: messageId }, body: admitted },
+        { deadline: HOSTED_DEADLINE.STEER },
+      ),
     );
   }
 
@@ -1354,6 +1256,24 @@ export class HostedAgentClient {
     messageId: string,
   ): Effect.Effect<ManagerChatVersionsAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.messages.chatVersions, { id: agentId, message: messageId });
+  }
+
+  chatSent(
+    agentId: string,
+    messageId: string,
+  ): Effect.Effect<ChatSentAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.messages.chatSent, { id: agentId, message: messageId });
+  }
+
+  chatSuggest(
+    agentId: string,
+    threadRoot: string,
+  ): Effect.Effect<ManagerChatSuggestAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(
+      this.#hosted.messages.chatSuggest,
+      { params: { id: agentId, message: threadRoot }, body: {} },
+      { deadline: HOSTED_DEADLINE.STEER },
+    );
   }
 
   messagePreview(
@@ -1375,14 +1295,12 @@ export class HostedAgentClient {
     messageId: string,
     request: ManagerChatEditRequest,
   ): Effect.Effect<ManagerChatEditAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(managerChatEditRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(
-      this.#hosted.messages.chatEdit,
-      { params: { id: agentId, message: messageId }, body: admitted },
-      { deadline: HOSTED_DEADLINE.STEER },
+    return admittedCall(managerChatEditRequestSchema, request, (admitted) =>
+      hostedCall(
+        this.#hosted.messages.chatEdit,
+        { params: { id: agentId, message: messageId }, body: admitted },
+        { deadline: HOSTED_DEADLINE.STEER },
+      ),
     );
   }
 
@@ -1391,16 +1309,12 @@ export class HostedAgentClient {
     messageId: string,
     request: ManagerChatThreadDeleteRequest,
   ): Effect.Effect<ManagerChatThreadDeleteAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(managerChatThreadDeleteRequestSchema)(request),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(
-      this.#hosted.messages.chatThreadDelete,
-      { params: { id: agentId, message: messageId }, body: admitted },
-      { deadline: HOSTED_DEADLINE.STEER },
+    return admittedCall(managerChatThreadDeleteRequestSchema, request, (admitted) =>
+      hostedCall(
+        this.#hosted.messages.chatThreadDelete,
+        { params: { id: agentId, message: messageId }, body: admitted },
+        { deadline: HOSTED_DEADLINE.STEER },
+      ),
     );
   }
 
@@ -1408,14 +1322,12 @@ export class HostedAgentClient {
     agentId: string,
     change: AgentQueueChange,
   ): Effect.Effect<AgentQueueAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(agentQueueChangeSchema)(change));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(
-      this.#hosted.messages.queue,
-      { params: { id: agentId }, body: admitted },
-      { deadline: HOSTED_DEADLINE.STEER },
+    return admittedCall(agentQueueChangeSchema, change, (admitted) =>
+      hostedCall(
+        this.#hosted.messages.queue,
+        { params: { id: agentId }, body: admitted },
+        { deadline: HOSTED_DEADLINE.STEER },
+      ),
     );
   }
 
@@ -1423,17 +1335,15 @@ export class HostedAgentClient {
     agentId: string,
     choice: ModelChoice,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(modelChoiceSchema)(choice));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.change,
-        { params: { id: agentId }, body: admitted },
-        { as: AGENT_CHOOSE_RENAMES },
+    return admittedCall(modelChoiceSchema, choice, (admitted) =>
+      Effect.map(
+        hostedCall(
+          this.#hosted.agents.change,
+          { params: { id: agentId }, body: admitted },
+          { as: AGENT_CHOOSE_RENAMES },
+        ),
+        unansweredBare,
       ),
-      unansweredBare,
     );
   }
 
@@ -1442,17 +1352,15 @@ export class HostedAgentClient {
     request: AgentRenameRequest,
     key?: string,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(agentRenameRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.change,
-        { params: { id: agentId }, body: admitted },
-        { as: AGENT_NOT_FOUND_RENAMES, ...keyed(key) },
+    return admittedCall(agentRenameRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(
+          this.#hosted.agents.change,
+          { params: { id: agentId }, body: admitted },
+          { as: AGENT_NOT_FOUND_RENAMES, ...keyed(key) },
+        ),
+        rowWritten,
       ),
-      rowWritten,
     );
   }
 
@@ -1460,17 +1368,15 @@ export class HostedAgentClient {
     agentId: string,
     request: AgentServersRequest,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(agentServersRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.change,
-        { params: { id: agentId }, body: admitted },
-        { as: AGENT_NOT_FOUND_RENAMES },
+    return admittedCall(agentServersRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(
+          this.#hosted.agents.change,
+          { params: { id: agentId }, body: admitted },
+          { as: AGENT_NOT_FOUND_RENAMES },
+        ),
+        rowWritten,
       ),
-      rowWritten,
     );
   }
 
@@ -1478,17 +1384,15 @@ export class HostedAgentClient {
     agentId: string,
     request: AgentPermissionModeRequest,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(agentPermissionModeRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.change,
-        { params: { id: agentId }, body: admitted },
-        { as: AGENT_NOT_FOUND_RENAMES },
+    return admittedCall(agentPermissionModeRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(
+          this.#hosted.agents.change,
+          { params: { id: agentId }, body: admitted },
+          { as: AGENT_NOT_FOUND_RENAMES },
+        ),
+        rowWritten,
       ),
-      rowWritten,
     );
   }
 
@@ -1496,35 +1400,31 @@ export class HostedAgentClient {
     agentId: string,
     request: AgentFaceRequest,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(agentFaceRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.change,
-        { params: { id: agentId }, body: admitted },
-        { as: AGENT_NOT_FOUND_RENAMES },
+    return admittedCall(agentFaceRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(
+          this.#hosted.agents.change,
+          { params: { id: agentId }, body: admitted },
+          { as: AGENT_NOT_FOUND_RENAMES },
+        ),
+        rowWritten,
       ),
-      rowWritten,
     );
   }
 
-  changeInstructions(
+  changeManager(
     agentId: string,
-    request: AgentInstructionsRequest,
+    request: ManagerChangeRequest,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(agentInstructionsRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.change,
-        { params: { id: agentId }, body: admitted },
-        { as: AGENT_NOT_FOUND_RENAMES },
+    return admittedCall(managerChangeRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(
+          this.#hosted.agents.change,
+          { params: { id: agentId }, body: admitted },
+          { as: AGENT_NOT_FOUND_RENAMES },
+        ),
+        rowWritten,
       ),
-      rowWritten,
     );
   }
 
@@ -1533,16 +1433,14 @@ export class HostedAgentClient {
     approvalId: string,
     request: ApprovalAnswerRequest,
   ): Effect.Effect<AgentApprovalAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(approvalAnswerRequestSchema)(request));
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return Effect.map(
-      hostedCall(this.#hosted.agents.answerApproval, {
-        params: { id: agentId, approval: approvalId },
-        body: admitted,
-      }),
-      unansweredBare,
+    return admittedCall(approvalAnswerRequestSchema, request, (admitted) =>
+      Effect.map(
+        hostedCall(this.#hosted.agents.answerApproval, {
+          params: { id: agentId, approval: approvalId },
+          body: admitted,
+        }),
+        unansweredBare,
+      ),
     );
   }
 
@@ -1643,6 +1541,85 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.agentFollowers.list, { id: agentId });
   }
 
+  environment(
+    agentId: string,
+  ): Effect.Effect<AgentEnvironmentAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.agentEnvironment.list, { id: agentId });
+  }
+
+  members(agentId: string): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.list, { id: agentId });
+  }
+
+  allowedServers(
+    agentId: string,
+  ): Effect.Effect<ManagerServersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.servers, { id: agentId });
+  }
+
+  allowServers(
+    agentId: string,
+    allowedServers: readonly string[],
+  ): Effect.Effect<ManagerServersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.allowServers, {
+      params: { id: agentId },
+      body: { allowedServers },
+    });
+  }
+
+  addMember(
+    agentId: string,
+    userId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.add, {
+      params: { id: agentId },
+      body: { userId },
+    });
+  }
+
+  removeMember(
+    agentId: string,
+    userId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.remove, { id: agentId, userId });
+  }
+
+  makePrivate(
+    agentId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.makePrivate, { id: agentId });
+  }
+
+  makePublic(
+    agentId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.makePublic, { id: agentId });
+  }
+
+  handOver(
+    agentId: string,
+    userId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.handOver, {
+      params: { id: agentId },
+      body: { userId },
+    });
+  }
+
+  saveVariables(
+    agentId: string,
+    body: AgentVariablesSaveRequest,
+  ): Effect.Effect<AgentEnvironmentAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.agentEnvironment.save, { params: { id: agentId }, body });
+  }
+
+  deleteVariable(
+    agentId: string,
+    name: string,
+  ): Effect.Effect<AgentEnvironmentAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.agentEnvironment.delete, { id: agentId, name });
+  }
+
   viewers(agentId: string): Effect.Effect<AgentViewersAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agentViewers.view, { id: agentId });
   }
@@ -1715,6 +1692,17 @@ export class HostedAgentClient {
     );
   }
 
+  resetSandbox(agentId: string): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.agents.sandboxReset,
+        { id: agentId },
+        { as: AGENT_NOT_FOUND_RENAMES, deadline: HOSTED_DEADLINE.START },
+      ),
+      unansweredBare,
+    );
+  }
+
   boot(agentId: string): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
     return Effect.map(
       hostedCall(this.#hosted.agents.boot, { id: agentId }, { as: AGENT_NOT_FOUND_RENAMES }),
@@ -1732,18 +1720,11 @@ export class HostedAgentClient {
   rewind(
     agentId: string,
     messageId: string,
-    restoreFiles = false,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
     return hostedCall(
       this.#hosted.agents.rewind,
-      {
-        params: { id: agentId },
-        body: { messageId, ...(restoreFiles ? { restoreFiles: true } : undefined) },
-      },
-      {
-        as: AGENT_REWIND_RENAMES,
-        deadline: restoreFiles ? HOSTED_DEADLINE.REWIND_FILES : HOSTED_DEADLINE.STEER,
-      },
+      { params: { id: agentId }, body: { messageId } },
+      { as: AGENT_REWIND_RENAMES, deadline: HOSTED_DEADLINE.STEER },
     );
   }
 
@@ -1760,17 +1741,6 @@ export class HostedAgentClient {
         as: AGENT_NOT_FOUND_RENAMES,
       }),
       unansweredBare,
-    );
-  }
-
-  turnChanges(
-    agentId: string,
-    messageId: string,
-  ): Effect.Effect<AgentTurnChangesAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(
-      this.#hosted.agents.turnChanges,
-      { id: agentId, messageId },
-      { deadline: HOSTED_DEADLINE.TURN_CHANGES },
     );
   }
 
@@ -1851,7 +1821,7 @@ export class HostedAgentClient {
   ): Effect.Effect<AgentInboxAnsweredView, never, HttpClient.HttpClient> {
     const body = wireRequestOf(inboxAcknowledgeRequestSchema, request);
 
-    if (body === undefined) return Effect.succeed(UNANSWERED);
+    if (body === undefined) return Effect.succeed(INPUT_REFUSED);
 
     return Effect.map(
       hostedCall(
@@ -1870,7 +1840,7 @@ export class HostedAgentClient {
   ): Effect.Effect<AgentInboxAnsweredView, never, HttpClient.HttpClient> {
     const body = wireRequestOf(inboxCloseRequestSchema, request);
 
-    if (body === undefined) return Effect.succeed(UNANSWERED);
+    if (body === undefined) return Effect.succeed(INPUT_REFUSED);
 
     return Effect.map(
       hostedCall(
@@ -1889,7 +1859,7 @@ export class HostedAgentClient {
   ): Effect.Effect<AgentInboxAnsweredView, never, HttpClient.HttpClient> {
     const body = wireRequestOf(inboxHandOffRequestSchema, request);
 
-    if (body === undefined) return Effect.succeed(UNANSWERED);
+    if (body === undefined) return Effect.succeed(INPUT_REFUSED);
 
     return Effect.map(
       hostedCall(
@@ -1908,7 +1878,7 @@ export class HostedAgentClient {
   ): Effect.Effect<AgentInboxTakenBackView, never, HttpClient.HttpClient> {
     const body = wireRequestOf(inboxTakeBackRequestSchema, request);
 
-    if (body === undefined) return Effect.succeed(UNANSWERED);
+    if (body === undefined) return Effect.succeed(INPUT_REFUSED);
 
     return Effect.map(
       hostedCall(
@@ -1926,7 +1896,7 @@ export class HostedAgentClient {
   ): Effect.Effect<AgentInboxMessagedView, never, HttpClient.HttpClient> {
     const body = wireRequestOf(inboxMessageRequestSchema, request);
 
-    if (body === undefined) return Effect.succeed(UNANSWERED);
+    if (body === undefined) return Effect.succeed(INPUT_REFUSED);
 
     return hostedCall(
       this.#hosted.inbox.message,
@@ -1940,19 +1910,9 @@ export class HostedAgentClient {
   ): Effect.Effect<AgentInboxMessagedView, never, HttpClient.HttpClient> {
     const body = wireRequestOf(inboxStartRequestSchema, request);
 
-    if (body === undefined) return Effect.succeed(UNANSWERED);
+    if (body === undefined) return Effect.succeed(INPUT_REFUSED);
 
     return hostedCall(this.#hosted.inbox.start, body, { deadline: HOSTED_DEADLINE.STEER });
-  }
-
-  rankInboxNow(
-    request: typeof inboxRankNowRequestSchema.Type,
-  ): Effect.Effect<AgentInboxRankNowView, never, HttpClient.HttpClient> {
-    const body = wireRequestOf(inboxRankNowRequestSchema, request);
-
-    if (body === undefined) return Effect.succeed(UNANSWERED);
-
-    return hostedCall(this.#hosted.inbox.rankNow, body);
   }
 
   inboxItemHome(
@@ -2025,7 +1985,7 @@ export class HostedAgentClient {
   ): Effect.Effect<AgentInboxReadAllView, never, HttpClient.HttpClient> {
     const body = wireRequestOf(inboxReadAllRequestSchema, request);
 
-    if (body === undefined) return Effect.succeed(UNANSWERED);
+    if (body === undefined) return Effect.succeed(INPUT_REFUSED);
 
     return Effect.map(
       hostedCall(this.#hosted.inbox.markAllRead, body, inboxWrite(HOSTED_DEADLINE.USUAL, key)),

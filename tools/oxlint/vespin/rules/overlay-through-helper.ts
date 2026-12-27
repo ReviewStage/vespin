@@ -1,7 +1,7 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
-
 import { baselineProblems } from "../shared/baseline.ts";
+import { moduleName } from "../shared/jsx.ts";
 import {
   COLLECTION_WRITERS,
   isOverlayWatched,
@@ -22,7 +22,7 @@ function nameOf(node: ESTree.Node): string | undefined {
 }
 
 function importedName(node: ESTree.ImportSpecifier): string {
-  return node.imported.type === "Identifier" ? node.imported.name : String(node.imported.value);
+  return moduleName(node.imported);
 }
 
 function overlayPrimitive(

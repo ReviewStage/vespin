@@ -2,21 +2,24 @@
 
 import assert from "node:assert/strict";
 import { ACT_KIND } from "@repo/host/acts";
+import { COMMAND_KEY, installCommandKey } from "@repo/settings/shortcuts";
 import { KeptPane } from "@repo/ui";
+import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import type { ComposerEditorHandle } from "../description-editor/contract.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
+import {
+  composerEditor,
+  editorBundleLanded,
+  installEditorLayout,
+  pressInComposer,
+} from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
-import { type DictationControl, useDictation } from "./use-dictation.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+import { MessageBox, useMessageBox } from "./message-box.js";
+import { type DictationControl, useDictating, useDictation } from "./use-dictation.js";
 
 const NO_KEYWORDS: readonly string[] = [];
 
@@ -34,7 +37,7 @@ class FakeAudioContext {
   }
 
   createAnalyser() {
-    return { fftSize: 0 };
+    return { fftSize: 0, getByteTimeDomainData: () => undefined };
   }
 
   createMediaStreamSource() {
@@ -72,6 +75,8 @@ let root: Root | undefined;
 
 let dictation: DictationControl | undefined;
 
+let callHeld = false;
+
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
@@ -92,22 +97,20 @@ function Composer(): null {
   return null;
 }
 
-test("leaving a kept page while dictating stops the microphone and sends nothing to transcribe", async () => {
-  const transcribed: unknown[] = [];
+function CallHold(): null {
+  callHeld = useDictating();
 
-  fakeActs({
-    act: (request) => {
-      if (request.kind === ACT_KIND.DICTATION_TRANSCRIBE) transcribed.push(request.payload);
+  return null;
+}
 
-      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
-    },
-  });
-
+function standMicrophone(): void {
   handState({});
   vi.stubGlobal("AudioContext", FakeAudioContext);
   vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
   vi.stubGlobal("navigator", {
     ...navigator,
+    platform: navigator.platform,
+    userAgent: navigator.userAgent,
     mediaDevices: {
       enumerateDevices: () => Promise.resolve([]),
       getUserMedia: () => {
@@ -125,13 +128,34 @@ test("leaving a kept page while dictating stops the microphone and sends nothing
       },
     },
   });
+}
+
+test("leaving a kept page while dictating stops the microphone, sends nothing to transcribe, and lets a call start", async () => {
+  const transcribed: unknown[] = [];
+
+  fakeActs({
+    act: (request) => {
+      if (request.kind === ACT_KIND.DICTATION_TRANSCRIBE) transcribed.push(request.payload);
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  });
+
+  standMicrophone();
 
   root = createRoot(document.body.appendChild(document.createElement("div")));
 
   const draw = (shown: boolean) =>
     act(() =>
       root?.render(
-        withQueryClient(createElement(KeptPane, { shown, children: createElement(Composer) })),
+        withQueryClient(
+          createElement(
+            "div",
+            null,
+            createElement(CallHold),
+            createElement(KeptPane, { shown, children: createElement(Composer) }),
+          ),
+        ),
       ),
     );
 
@@ -140,10 +164,123 @@ test("leaving a kept page while dictating stops the microphone and sends nothing
   act(() => dictation?.start());
   await settleQueries();
   assert.equal(microphone.live, true);
+  assert.equal(callHeld, true);
 
   draw(false);
   await settleQueries();
 
   assert.equal(microphone.live, false);
+  assert.equal(callHeld, false);
   assert.deepEqual(transcribed, []);
+});
+
+function Box({ held }: { held: boolean }): React.JSX.Element {
+  const box = useMessageBox({
+    draft: { get: () => "", subscribe: () => ({ unsubscribe: () => undefined }) },
+    setDraft: () => undefined,
+    placeholder: "Message",
+    label: "Message",
+    maxLength: 2000,
+    held,
+    onSubmit: () => undefined,
+  });
+
+  return createElement(MessageBox<never>, { box, send: { label: "Send", empty: true } });
+}
+
+async function drawBox(held = false): Promise<HTMLElement> {
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  installEditorLayout();
+  await Effect.runPromise(editorBundleLanded);
+  act(() => root?.render(withQueryClient(createElement(Box, { held }))));
+  await settleQueries();
+  composerEditor(host);
+
+  return host;
+}
+
+const CONTROL_SHIFT_V = { code: "KeyV", ctrlKey: true, shiftKey: true } as const;
+
+const COMMAND_SHIFT_V = { code: "KeyV", metaKey: true, shiftKey: true } as const;
+
+test("⌃⇧V in a composer starts dictating and pressed again transcribes, and ⇧⌘V is left to paste", async () => {
+  const transcribed: unknown[] = [];
+
+  fakeActs({
+    act: (request) => {
+      if (request.kind === ACT_KIND.DICTATION_TRANSCRIBE) transcribed.push(request.payload);
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  });
+
+  standMicrophone();
+  const host = await drawBox();
+
+  assert.equal(pressInComposer(host, "V", COMMAND_SHIFT_V).defaultPrevented, false);
+  await settleQueries();
+  assert.equal(microphone.live, false);
+
+  assert.equal(pressInComposer(host, "V", CONTROL_SHIFT_V).defaultPrevented, true);
+  await settleQueries();
+  assert.equal(microphone.live, true);
+
+  pressInComposer(host, "V", { ...CONTROL_SHIFT_V, repeat: true });
+  await settleQueries();
+  assert.equal(microphone.live, true);
+
+  pressInComposer(host, "V", CONTROL_SHIFT_V);
+  await vi.waitFor(() => assert.equal(transcribed.length, 1));
+  assert.equal(microphone.live, false);
+});
+
+test("Ctrl+Shift+V is left to paste on Windows and Linux", async () => {
+  const restore = installCommandKey(COMMAND_KEY.CONTROL);
+
+  try {
+    standMicrophone();
+    const host = await drawBox();
+
+    assert.equal(pressInComposer(host, "V", CONTROL_SHIFT_V).defaultPrevented, false);
+    await settleQueries();
+    assert.equal(microphone.live, false);
+  } finally {
+    restore();
+  }
+});
+
+test("⌃⇧V pressed again while the microphone is still opening calls it off", async () => {
+  standMicrophone();
+  const opening = Promise.withResolvers<void>();
+  const { mediaDevices } = navigator;
+  const open = mediaDevices.getUserMedia.bind(mediaDevices);
+  vi.spyOn(mediaDevices, "getUserMedia").mockImplementation(async (asked) => {
+    await opening.promise;
+
+    return open(asked);
+  });
+  const host = await drawBox();
+
+  pressInComposer(host, "V", CONTROL_SHIFT_V);
+  await settleQueries();
+  assert.notEqual(host.querySelector(".dictation-strip"), null);
+
+  pressInComposer(host, "V", CONTROL_SHIFT_V);
+  opening.resolve();
+  await settleQueries();
+
+  assert.equal(host.querySelector(".dictation-strip"), null);
+  assert.equal(microphone.live, false);
+});
+
+test("⌃⇧V opens no microphone in a held composer", async () => {
+  standMicrophone();
+  const host = await drawBox(true);
+
+  pressInComposer(host, "V", CONTROL_SHIFT_V);
+  await settleQueries();
+
+  assert.equal(microphone.live, false);
+  assert.equal(host.querySelector(".dictation-strip"), null);
 });

@@ -1,6 +1,6 @@
 import type { InboxAnyHolder, InboxListed } from "@repo/features/inbox-list-model";
 import { LIST_INSET, List, usePageScroll } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type RefObject, useMemo, useState } from "react";
 import { inboxRowDraftOf, useInboxRowDrafts } from "../composer-drafts.js";
 import { useFindOpen } from "../find-in-tab.js";
@@ -23,13 +23,11 @@ export function InboxItemRows({
   listed,
   tasks,
   needsYouShown = false,
-  joinsWalk = false,
 }: {
   label: string;
   listed: readonly InboxListed<InboxAnyHolder>[];
   tasks: TasksControl;
   needsYouShown?: boolean;
-  joinsWalk?: boolean;
 }): React.JSX.Element {
   const drafts = useInboxRowDrafts();
   const rows = useInboxRowPresses();
@@ -71,11 +69,11 @@ export function InboxItemRows({
 
   return (
     <>
-      <ReplayMask>
+      <ReplayPrivate>
         <List
           label={label}
           inset={LIST_INSET.ROW}
-          joinsWalk={joinsWalk}
+          joinsWalk={false}
           run={{
             scroller,
             shiftedBy,
@@ -92,8 +90,7 @@ export function InboxItemRows({
                   ref={rows.hold(each.item.id)}
                   place={place}
                   listed={each}
-                  chosen={false}
-                  {...inboxRowDraft(inboxRowDraftOf(drafts, each.item), each.item, false)}
+                  {...inboxRowDraft(inboxRowDraftOf(drafts, each.item), each.item)}
                   models={tasks.agents.models}
                   readerId={tasks.me}
                   needsYouShown={needsYouShown}
@@ -104,7 +101,7 @@ export function InboxItemRows({
             },
           }}
         />
-      </ReplayMask>
+      </ReplayPrivate>
       {acts.layers}
     </>
   );

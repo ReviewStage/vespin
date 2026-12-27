@@ -29,6 +29,24 @@
     color: var(--ui-color-text-muted);
   }
 
+  .ui-facts[data-look="leading"] {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: var(--ui-space-24);
+  }
+
+  .ui-facts[data-look="leading"] > .ui-fact {
+    display: contents;
+  }
+
+  .ui-facts[data-look="leading"] .ui-fact-value {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-4);
+  }
+
   .ui-fact-icon {
     display: inline-flex;
     flex: none;

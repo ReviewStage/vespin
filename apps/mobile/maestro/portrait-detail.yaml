@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [navigation, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 onFlowComplete:
@@ -37,7 +38,6 @@ onFlowComplete:
           env:
             TAB: Tasks
       - assertVisible: "Pinned"
-      - assertNotVisible: "No task selected"
       - takeScreenshot: portrait-tasks
       - runFlow:
           file: subflows/open-row.yaml
@@ -123,7 +123,7 @@ onFlowComplete:
           text: "Ledger rounding"
           id: "task-row"
       - extendedWaitUntil:
-          visible: "Created by .*"
+          visible: "Created"
           timeout: 20000
       - waitForAnimationToEnd:
           timeout: 5000
@@ -157,6 +157,8 @@ onFlowComplete:
       - takeScreenshot: portrait-agent-picked
       - runFlow:
           file: subflows/show-sidebar.yaml
+      - runFlow:
+          file: subflows/open-more.yaml
       - tapOn:
           id: "place-row"
           text: "Automations"
@@ -164,5 +166,4 @@ onFlowComplete:
           visible: "Runs.*"
           timeout: 20000
       - assertNotVisible: "Hide Sidebar"
-      - assertNotVisible: "No automation selected"
       - takeScreenshot: portrait-automations

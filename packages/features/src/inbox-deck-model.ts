@@ -84,17 +84,7 @@ export interface DeckView<Holder, Item extends InboxRow> {
 export function deckCards<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entries: readonly FeedEntry<Holder, Item, Agent>[],
 ): readonly DeckCard<Holder, Item>[] {
-  return entries.flatMap((entry) => {
-    const card = deckCardOf(entry);
-
-    return card === undefined ? [] : [card];
-  });
-}
-
-function deckCardOf<Holder, Item extends InboxRow, Agent extends FeedAgent>(
-  entry: FeedEntry<Holder, Item, Agent>,
-): DeckCard<Holder, Item> | undefined {
-  return entry.kind === FEED_ENTRY.AGENT_FAILED ? undefined : entry;
+  return entries.flatMap((entry) => (entry.kind === FEED_ENTRY.AGENT_FAILED ? [] : [entry]));
 }
 
 function deckCardItems<Holder, Item extends InboxRow>(
@@ -107,7 +97,7 @@ function openItems<Item extends InboxRow>(items: readonly Item[]): readonly Item
   return items.filter((item) => item.status === INBOX_STATUS.OPEN);
 }
 
-export function deckCardAsk<Holder, Item extends InboxRow>(
+function deckCardAsk<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
 ): string | undefined {
   const asks = openItems(deckCardItems(card)).flatMap((item) => item.digest.openAsks);
@@ -385,25 +375,6 @@ function pinnedPlace(place: DeckPlace, key: string, index: number): DeckPlace {
   return place.key === key && place.index === index ? place : { key, index };
 }
 
-export function deckStep<Holder, Item extends InboxRow>(
-  remaining: readonly DeckCard<Holder, Item>[],
-  at: number,
-  by: 1 | -1,
-): DeckPlace | undefined {
-  if (remaining.length === 0) return undefined;
-
-  return deckPlaceOf(remaining, (at + by + remaining.length) % remaining.length);
-}
-
-export function deckPlaceOf<Holder, Item extends InboxRow>(
-  remaining: readonly DeckCard<Holder, Item>[],
-  index: number,
-): DeckPlace | undefined {
-  const card = remaining[index];
-
-  return card === undefined ? undefined : { key: card.key, index };
-}
-
 export function deckDone<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
 ): DeckDone<Item> {
@@ -418,11 +389,33 @@ export function deckDone<Holder, Item extends InboxRow>(
   };
 }
 
+export function deckSendFinishes<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+  answered: string | undefined,
+): boolean {
+  return openItems(deckCardItems(card)).every((item) => item.id === answered);
+}
+
+export function deckCardSent<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+  sent: Item,
+): DeckCard<Holder, Item> {
+  if (card.kind === FEED_ENTRY.TASK_THREAD) {
+    return card.item.id === sent.id ? { ...card, item: sent } : card;
+  }
+
+  return {
+    ...card,
+    asks: card.asks.map((ask) => (ask.item.id === sent.id ? { ...ask, item: sent } : ask)),
+  };
+}
+
 export function deckHandled<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   card: DeckCard<Holder, Item>,
+  through: number = card.activityAt,
 ): InboxDeck {
-  const handled = { ask: deckCardAsk(card), through: card.activityAt };
+  const handled = { ask: deckCardAsk(card), through: Math.max(card.activityAt, through) };
 
   return { ...deck, handled: new Map(deck.handled).set(card.key, handled) };
 }

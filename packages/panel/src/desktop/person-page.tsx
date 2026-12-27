@@ -1,5 +1,8 @@
-import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
-import { DEVICE_STANDING } from "@repo/features/agent-wire";
+import {
+  type AgentPullRequest,
+  DEVICE_STANDING,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import type { FailureFacts } from "@repo/features/failure-facts";
@@ -59,7 +62,6 @@ import {
   NoteLine,
   NotFound,
   PAGE_FRAME,
-  PlaceholderScope,
   STATUS_TONE,
   Stack,
   TEXT_ELEMENT,
@@ -70,9 +72,15 @@ import {
   useMenu,
   useMinute,
   usePageScroll,
-  VirtualTaskRows,
   VisuallyHidden,
 } from "@repo/ui";
+import { land } from "@repo/ui/landed";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { changesTab } from "@repo/ui/tab-strip-model";
+import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
+import { useQueryClient } from "@tanstack/react-query";
+import { ChartColumnIcon, MailIcon, UsersIcon } from "lucide-react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   ACTOR_KIND,
   type Actor,
@@ -80,14 +88,7 @@ import {
   personActor,
   ROLE_WORDS,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { land } from "@repo/ui/landed";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { changesTab } from "@repo/ui/tab-strip-model";
-import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChartColumnIcon, MailIcon, UsersIcon } from "lucide-react";
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+} from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, YouBadge } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useCopyToast } from "../copy-feedback.js";
@@ -95,15 +96,11 @@ import { LinkWorkspaceProvider, linkItems } from "../copy-link-item.js";
 import { readFailedShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
-import {
-  personMachinesQuery,
-  personMachinesRetryMutation,
-  personPageQuery,
-  useHeld,
-} from "../live-reads.js";
+import { personMachinesQuery, personPageQuery, useHeld, useLiveRead } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import type { PersonLanding } from "../places/routed-exits.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
@@ -147,9 +144,15 @@ import {
   RowsSkeleton,
   SectionSkeleton,
 } from "./person-frame.js";
-import type { TaskHeadBack } from "./phone-head.js";
-import { PhoneBack, PhoneHead, phoneBar, phoneFindGroups } from "./phone-head.js";
+import {
+  PhoneBack,
+  PhoneHead,
+  phoneBar,
+  phoneFindGroups,
+  type TaskHeadBack,
+} from "./phone-head.js";
 import { RecentTasks, RecentTasksSkeleton } from "./recent-tasks.js";
+import { VirtualTaskRows } from "./task-row.js";
 import type { ChosenRows } from "./tasks-selection.js";
 import { useAutomations } from "./use-automations.js";
 import { usePersonOpenSpan } from "./use-person-open-span.js";
@@ -162,7 +165,7 @@ function headLine(person: Actor): ReactNode {
 
     const email =
       person.email === undefined || person.email === "" ? undefined : (
-        <ReplayMask>{person.email}</ReplayMask>
+        <ReplayPrivate>{person.email}</ReplayPrivate>
       );
 
     if (role !== undefined && email !== undefined) {
@@ -223,7 +226,7 @@ function AgentRow({
   place,
 }: {
   each: PersonAgent;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "me" | "shown" | "onShowAgent" | "onShowPanelTab">;
   agents: AgentsControl;
   pullRequests: ReadonlyMap<string, AgentPullRequest>;
   more: boolean;
@@ -317,37 +320,35 @@ const PersonAgentsSection = memo(function PersonAgentsSection({
       noun={TERM.AGENT}
       fold={PERSON_SECTION_FOLD}
     >
-      <ReplayMask>
-        <VirtualTaskRows
-          id={selection.regionId}
-          label={title}
-          cells={AGENT_ROW_CELLS}
-          more={more}
-          selection={{ selected: selection.selected, onChange: selection.onChange }}
-          scroller={scroller}
-          shiftedBy={shiftedBy}
-          keys={keys}
-          overscan={finding ? keys.length : undefined}
-          fit={AGENT_ROWS_FIT}
-        >
-          {(index, place) => {
-            const each = agents[index];
+      <VirtualTaskRows
+        id={selection.regionId}
+        label={title}
+        cells={AGENT_ROW_CELLS}
+        more={more}
+        selection={{ selected: selection.selected, onChange: selection.onChange }}
+        scroller={scroller}
+        shiftedBy={shiftedBy}
+        keys={keys}
+        overscan={finding ? keys.length : undefined}
+        fit={AGENT_ROWS_FIT}
+      >
+        {(index, place) => {
+          const each = agents[index];
 
-            return each === undefined ? null : (
-              <AgentRow
-                key={each.agent.id}
-                each={each}
-                tasks={tasks}
-                agents={control}
-                pullRequests={pullRequests}
-                more={more}
-                chosen={selection.chosenOf(each.agent.id)}
-                place={place}
-              />
-            );
-          }}
-        </VirtualTaskRows>
-      </ReplayMask>
+          return each === undefined ? null : (
+            <AgentRow
+              key={each.agent.id}
+              each={each}
+              tasks={tasks}
+              agents={control}
+              pullRequests={pullRequests}
+              more={more}
+              chosen={selection.chosenOf(each.agent.id)}
+              place={place}
+            />
+          );
+        }}
+      </VirtualTaskRows>
       {selection.dialog}
     </PersonSectionFrame>
   );
@@ -362,7 +363,7 @@ function PersonManagerRow({
   place,
 }: {
   handed: ListedAgent;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "me" | "shown" | "agentView">;
   agents: AgentsControl;
   more: boolean;
   chosen: ChosenRows | undefined;
@@ -409,36 +410,34 @@ const PersonManagersSection = memo(function PersonManagersSection({
       noun={TERM.MANAGER}
       fold={PERSON_SECTION_FOLD}
     >
-      <ReplayMask>
-        <VirtualTaskRows
-          id={selection.regionId}
-          label={title}
-          cells={AGENT_ROW_CELLS}
-          more={more}
-          selection={{ selected: selection.selected, onChange: selection.onChange }}
-          scroller={scroller}
-          shiftedBy={shiftedBy}
-          keys={keys}
-          overscan={finding ? keys.length : undefined}
-          fit={AGENT_ROWS_FIT}
-        >
-          {(index, place) => {
-            const handed = managers[index];
+      <VirtualTaskRows
+        id={selection.regionId}
+        label={title}
+        cells={AGENT_ROW_CELLS}
+        more={more}
+        selection={{ selected: selection.selected, onChange: selection.onChange }}
+        scroller={scroller}
+        shiftedBy={shiftedBy}
+        keys={keys}
+        overscan={finding ? keys.length : undefined}
+        fit={AGENT_ROWS_FIT}
+      >
+        {(index, place) => {
+          const handed = managers[index];
 
-            return handed === undefined ? null : (
-              <PersonManagerRow
-                key={handed.id}
-                handed={handed}
-                tasks={tasks}
-                agents={control}
-                more={more}
-                chosen={selection.chosenOf(handed.id)}
-                place={place}
-              />
-            );
-          }}
-        </VirtualTaskRows>
-      </ReplayMask>
+          return handed === undefined ? null : (
+            <PersonManagerRow
+              key={handed.id}
+              handed={handed}
+              tasks={tasks}
+              agents={control}
+              more={more}
+              chosen={selection.chosenOf(handed.id)}
+              place={place}
+            />
+          );
+        }}
+      </VirtualTaskRows>
       {selection.dialog}
     </PersonSectionFrame>
   );
@@ -446,7 +445,10 @@ const PersonManagersSection = memo(function PersonManagersSection({
 
 const PERSON = PERSON_PAGE_WORDS.PERSON;
 
-function linkWorkspaceOf(tasks: TasksControl, standing: string | undefined): string | undefined {
+function linkWorkspaceOf(
+  tasks: Pick<TasksControl, "workspaces" | "workspace">,
+  standing: string | undefined,
+): string | undefined {
   const theirs = standing === undefined ? undefined : workspaceOfSlug(tasks.workspaces, standing);
   const home = theirs ?? tasks.workspace;
 
@@ -522,7 +524,6 @@ function PersonActions({
           {menu.drawn === undefined ? null : (
             <ActionMenu
               label={moreLabel(PERSON)}
-              replayUnmasked
               menu={menu.drawn}
               groups={phone ? [...phoneFindGroups(), ...actions] : actions}
               onClose={menu.close}
@@ -563,15 +564,9 @@ function PersonUsage({
         </Button>
       }
     >
-      <Stack gap={GAP.BLOCK}>
-        <MemberUsage
-          key={workspace.id}
-          workspaceId={workspace.id}
-          userId={userId}
-          manages={manages}
-        />
+      <Stack key={workspace.id} gap={GAP.BLOCK}>
+        <MemberUsage workspaceId={workspace.id} userId={userId} manages={manages} />
         <MemberActivity
-          key={workspace.id}
           workspaceId={workspace.id}
           userId={userId}
           manages={manages}
@@ -616,7 +611,7 @@ function ListedAutomationRows({
   onOpen,
 }: {
   automations: readonly AutomationSummary[];
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "workspace" | "signedIn" | "agentsCarried">;
   now: number;
   onOpen: (automation: AutomationSummary) => void;
 }): React.JSX.Element {
@@ -673,13 +668,11 @@ interface PersonMachines {
 }
 
 function usePersonMachines(workspaceId: string | undefined, userId: string): PersonMachines {
-  const held = useHeld(personMachinesQuery(workspaceId, userId));
-  const { mutate: retryHeld } = useMutation(personMachinesRetryMutation());
+  const { held, retry: onRetry } = useLiveRead(personMachinesQuery(workspaceId, userId));
   const none = { machines: [], reading: false, failed: false, onRetry: () => undefined };
 
   if (workspaceId === undefined) return none;
   const machines = heldValue(held);
-  const onRetry = () => retryHeld({ workspaceId, userId });
 
   if (machines !== undefined) return { ...none, machines, onRetry };
 
@@ -782,11 +775,11 @@ function PersonHeading({ person }: { person: Actor }): React.JSX.Element {
   return (
     <PersonTitle
       face={
-        <ReplayMask>
+        <ReplayPrivate>
           <ActorMark actor={person} size={ACTOR_SIZE.PAGE} />
-        </ReplayMask>
+        </ReplayPrivate>
       }
-      name={<ReplayMask>{headName(person)}</ReplayMask>}
+      name={<ReplayPrivate>{headName(person)}</ReplayPrivate>}
     />
   );
 }
@@ -874,16 +867,14 @@ function PersonTaskRows({
   const shown = useMemo(() => listed.slice(0, PERSON_TASKS_SHOWN), [listed]);
 
   return (
-    <ReplayMask>
-      <RecentTasks
-        tasks={tasks}
-        label={title}
-        listed={shown}
-        unread={unread}
-        onOpen={tasks.onSelect}
-        face={false}
-      />
-    </ReplayMask>
+    <RecentTasks
+      tasks={tasks}
+      label={title}
+      listed={shown}
+      unread={unread}
+      onOpen={tasks.onSelect}
+      face={false}
+    />
   );
 }
 
@@ -1003,7 +994,6 @@ function PersonColumn({
   if (notFound) {
     return (
       <NotFound
-        replayUnmasked
         thing={NOT_FOUND_THING.PERSON}
         bar={
           away === undefined
@@ -1036,162 +1026,158 @@ function PersonColumn({
   );
 
   const detail = (
-    <ReplayUnmask>
-      <DetailPage
-        frame={PAGE_FRAME.PAGE}
-        subject={userId}
-        onPickUp={away === undefined ? undefined : setPickUp}
-        title={
-          unnamed ? (
-            refused ? (
-              PROFILE
-            ) : (
-              <PersonTitleSkeleton name={undefined} />
-            )
+    <DetailPage
+      frame={PAGE_FRAME.PAGE}
+      subject={userId}
+      onPickUp={away === undefined ? undefined : setPickUp}
+      title={
+        unnamed ? (
+          refused ? (
+            PROFILE
           ) : (
-            <PersonHeading person={person} />
+            <PersonTitleSkeleton name={undefined} />
           )
-        }
-        description={
-          unnamed ? refused ? undefined : <PersonLineSkeleton /> : <PersonLine person={person} />
-        }
-        actions={away === undefined ? actions : undefined}
-      >
-        <PersonBody>
-          <PersonTop>{note}</PersonTop>
-          {usageShown ? <PersonUsage workspace={usageWorkspace} userId={userId} you={you} /> : null}
-          {tasks.listFailed ? (
-            <div className="home-note my-tight-gap">
-              <ErrorState
-                failure={readFailedShown(FAILURE_SURFACE.PERSON_TASKS_READ, tasks.listFailure)}
-                onRetry={tasks.onRetryList}
-              >
-                {`Couldn't load ${you ? "your" : "their"} tasks.`}
-              </ErrorState>
-            </div>
-          ) : !tasksShown ? (
-            <RecentTasksSkeleton
-              label={loadingWords(`${theirs} tasks`)}
-              face={false}
-              fold={PERSON_SECTION_FOLD}
-            />
-          ) : null}
-          {managers.length === 0 ? null : (
-            <PersonManagersSection managers={managers} tasks={tasks} />
-          )}
-          {working.length === 0 ? null : (
-            <PersonAgentsSection
-              title={PERSON_PAGE_WORDS.WORKING}
-              agents={working}
-              tasks={tasks}
-              pullRequests={pullRequests}
-            />
-          )}
-          {read.failed ? (
-            <div className="home-note my-tight-gap">
-              <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.PERSON_INBOX_READ)}
-                onRetry={read.onRetry}
-              >
-                {ITEMS_NOT_READ}
-              </ErrorState>
-            </div>
-          ) : waiting.length === 0 && read.reading ? (
-            <SectionSkeleton fold={PERSON_SECTION_FOLD}>
-              <InboxListSkeleton />
-            </SectionSkeleton>
-          ) : null}
-          <PersonWaiting title={waitingTitle} listed={waiting} tasks={tasks} you={you} />
-          <PersonTasks
-            title={personWords(PERSON_SECTION_WORDS.ASSIGNED, you)}
-            listed={assigned}
-            count={counts.assigned}
-            tasks={tasks}
-            unread={unread}
-          />
-          <PersonTasks
-            title={personWords(PERSON_SECTION_WORDS.CREATED, you)}
-            listed={created}
-            count={counts.created}
-            tasks={tasks}
-            unread={unread}
-          />
-          {theirAgents.length === 0 ? null : (
-            <PersonAgentsSection
-              title={PERSON_PAGE_WORDS.AGENTS}
-              agents={theirAgents}
-              count={counts.agents}
-              tasks={tasks}
-              pullRequests={pullRequests}
-            />
-          )}
-          {automations.length === 0 ? null : (
-            <PersonSection
-              title={PERSON_PAGE_WORDS.AUTOMATIONS}
-              count={automations.length}
-              noun={AUTOMATION_NOUN}
+        ) : (
+          <PersonHeading person={person} />
+        )
+      }
+      description={
+        unnamed ? refused ? undefined : <PersonLineSkeleton /> : <PersonLine person={person} />
+      }
+      actions={away === undefined ? actions : undefined}
+    >
+      <PersonBody>
+        <PersonTop>{note}</PersonTop>
+        {usageShown ? <PersonUsage workspace={usageWorkspace} userId={userId} you={you} /> : null}
+        {tasks.listFailed ? (
+          <div className="home-note my-tight-gap">
+            <ErrorState
+              failure={readFailedShown(FAILURE_SURFACE.PERSON_TASKS_READ, tasks.listFailure)}
+              onRetry={tasks.onRetryList}
             >
-              <AutomationRows automations={automations} tasks={tasks} now={now} />
-            </PersonSection>
-          )}
-          {theirAutomations.failed ? (
-            <div className="home-note my-tight-gap">
-              <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.PERSON_AUTOMATIONS_READ)}
-                onRetry={theirAutomations.onRetry}
-              >
-                {personWords(PERSON_SECTION_WORDS.AUTOMATIONS_UNREAD, you)}
-              </ErrorState>
-            </div>
-          ) : theirAutomations.reading ? (
-            <RowsSkeleton label={loadingWords(`${theirs} automations`)} />
-          ) : null}
-          {machines.length === 0 ? null : (
-            <PersonSection
-              title={PERSON_PAGE_WORDS.MACHINES}
-              count={machines.length}
-              noun={MACHINE_NOUN}
-              fold={machinesFold}
+              {`Couldn't load ${you ? "your" : "their"} tasks.`}
+            </ErrorState>
+          </div>
+        ) : !tasksShown ? (
+          <RecentTasksSkeleton
+            label={loadingWords(`${theirs} tasks`)}
+            face={false}
+            fold={PERSON_SECTION_FOLD}
+          />
+        ) : null}
+        {managers.length === 0 ? null : <PersonManagersSection managers={managers} tasks={tasks} />}
+        {working.length === 0 ? null : (
+          <PersonAgentsSection
+            title={PERSON_PAGE_WORDS.WORKING}
+            agents={working}
+            tasks={tasks}
+            pullRequests={pullRequests}
+          />
+        )}
+        {read.failed ? (
+          <div className="home-note my-tight-gap">
+            <ErrorState
+              failure={unreadShown(FAILURE_SURFACE.PERSON_INBOX_READ)}
+              onRetry={read.onRetry}
             >
-              <MachineRows
-                machines={machines}
-                thisMac={you ? thisMac : undefined}
-                landing={landing}
-              />
-            </PersonSection>
-          )}
-          {theirMachines.failed ? (
-            <div className="home-note my-tight-gap">
-              <ErrorState
-                failure={readFailedShown(FAILURE_SURFACE.PERSON_MACHINES_READ, theirMachines.cause)}
-                onRetry={theirMachines.onRetry}
-              >
-                {personWords(PERSON_SECTION_WORDS.MACHINES_UNREAD, you)}
-              </ErrorState>
-            </div>
-          ) : theirMachines.reading ? (
-            <RowsSkeleton label={loadingWords(`${theirs} machines`)} />
-          ) : null}
-          {unnamed ||
-          !tasks.listRead ||
-          read.failed ||
-          read.reading ||
-          theirAutomations.failed ||
-          theirAutomations.reading ||
-          theirMachines.failed ||
-          theirMachines.reading ? null : personPageEmpty(page) &&
-            waiting.length === 0 &&
-            automations.length === 0 &&
-            machines.length === 0 ? (
-            <div className="home-note my-tight-gap">
-              <NoteLine look={NOTE_LINE_LOOK.INSET}>
-                {personWords(PERSON_SECTION_WORDS.NOTHING, you)}
-              </NoteLine>
-            </div>
-          ) : null}
-        </PersonBody>
-      </DetailPage>
-    </ReplayUnmask>
+              {ITEMS_NOT_READ}
+            </ErrorState>
+          </div>
+        ) : waiting.length === 0 && read.reading ? (
+          <SectionSkeleton fold={PERSON_SECTION_FOLD}>
+            <InboxListSkeleton />
+          </SectionSkeleton>
+        ) : null}
+        <PersonWaiting title={waitingTitle} listed={waiting} tasks={tasks} you={you} />
+        <PersonTasks
+          title={personWords(PERSON_SECTION_WORDS.ASSIGNED, you)}
+          listed={assigned}
+          count={counts.assigned}
+          tasks={tasks}
+          unread={unread}
+        />
+        <PersonTasks
+          title={personWords(PERSON_SECTION_WORDS.CREATED, you)}
+          listed={created}
+          count={counts.created}
+          tasks={tasks}
+          unread={unread}
+        />
+        {theirAgents.length === 0 ? null : (
+          <PersonAgentsSection
+            title={PERSON_PAGE_WORDS.AGENTS}
+            agents={theirAgents}
+            count={counts.agents}
+            tasks={tasks}
+            pullRequests={pullRequests}
+          />
+        )}
+        {automations.length === 0 ? null : (
+          <PersonSection
+            title={PERSON_PAGE_WORDS.AUTOMATIONS}
+            count={automations.length}
+            noun={AUTOMATION_NOUN}
+          >
+            <AutomationRows automations={automations} tasks={tasks} now={now} />
+          </PersonSection>
+        )}
+        {theirAutomations.failed ? (
+          <div className="home-note my-tight-gap">
+            <ErrorState
+              failure={unreadShown(FAILURE_SURFACE.PERSON_AUTOMATIONS_READ)}
+              onRetry={theirAutomations.onRetry}
+            >
+              {personWords(PERSON_SECTION_WORDS.AUTOMATIONS_UNREAD, you)}
+            </ErrorState>
+          </div>
+        ) : theirAutomations.reading ? (
+          <RowsSkeleton label={loadingWords(`${theirs} automations`)} />
+        ) : null}
+        {machines.length === 0 ? null : (
+          <PersonSection
+            title={PERSON_PAGE_WORDS.MACHINES}
+            count={machines.length}
+            noun={MACHINE_NOUN}
+            fold={machinesFold}
+          >
+            <MachineRows
+              machines={machines}
+              thisMac={you ? thisMac : undefined}
+              landing={landing}
+            />
+          </PersonSection>
+        )}
+        {theirMachines.failed ? (
+          <div className="home-note my-tight-gap">
+            <ErrorState
+              failure={readFailedShown(FAILURE_SURFACE.PERSON_MACHINES_READ, theirMachines.cause)}
+              onRetry={theirMachines.onRetry}
+            >
+              {personWords(PERSON_SECTION_WORDS.MACHINES_UNREAD, you)}
+            </ErrorState>
+          </div>
+        ) : theirMachines.reading ? (
+          <RowsSkeleton label={loadingWords(`${theirs} machines`)} />
+        ) : null}
+        {unnamed ||
+        !tasks.listRead ||
+        read.failed ||
+        read.reading ||
+        theirAutomations.failed ||
+        theirAutomations.reading ||
+        theirMachines.failed ||
+        theirMachines.reading ? null : personPageEmpty(page) &&
+          waiting.length === 0 &&
+          automations.length === 0 &&
+          machines.length === 0 ? (
+          <div className="home-note my-tight-gap">
+            <NoteLine look={NOTE_LINE_LOOK.INSET}>
+              {personWords(PERSON_SECTION_WORDS.NOTHING, you)}
+            </NoteLine>
+          </div>
+        ) : null}
+      </PersonBody>
+    </DetailPage>
   );
 
   const linked = (

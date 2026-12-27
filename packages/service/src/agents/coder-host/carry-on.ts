@@ -1,21 +1,22 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { carryOnsUnanswered } from "@repo/database/models/agent-carry-ons";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import { agentQueueNow, pauseAgentQueue } from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   type AgentLatestTurn,
-  latestTurnsOf,
+  latestTurnOf,
   readAgent,
 } from "@repo/database/models/agent-store";
 import { liveDeviceAgents } from "@repo/database/models/device-agent-store";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
 import { cutOffTurnLines, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { AGENT_FAILURE, AGENT_KIND, AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
+import { AGENT_FAILURE, AGENT_KIND, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { CARRY_ON_REASON, type CarryOnLineMetadata, type CarryOnReason } from "@repo/wire";
@@ -28,9 +29,10 @@ import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { SESSION_RESET_OUTCOME } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
+import { PICK_UP_WORDS, PROMPT_LEAD } from "./cut-off-words.js";
 import type { QueueSessions } from "./runtime-sessions.js";
 import { agentFailureOf, hostLostOf, hostVmLapsedOf } from "./status.js";
-import { resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
+import { handDeviceTurnsOn, resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 export type CarryOnServices =
@@ -91,8 +93,6 @@ interface CarryOnInput {
   readonly now: number;
 }
 
-const PROMPT_LEAD = `From ${PRODUCT_NAME}:`;
-
 const CUT_OFF_WORDS = {
   [CARRY_ON_REASON.HOST_RESTART]:
     "the host on the Mac it ran on stopped before the turn ended, and is back now",
@@ -119,9 +119,7 @@ function carryOnPrompt(reason: CarryOnReason, sentMeanwhile: boolean): string {
     (sentMeanwhile
       ? "Messages sent to you during it never reached you, and follow this one: read and answer each. "
       : "Nothing was sent to you meanwhile. ") +
-    "Whatever that turn had under way may be half done: " +
-    "check the state of your work first, your files, your branch, and any command or background task it had running, " +
-    "then carry on from where it stopped. If it had finished, say so and end your turn."
+    PICK_UP_WORDS
   );
 }
 
@@ -224,10 +222,10 @@ export const decidedCarryOn = /* @__PURE__ */ Effect.fn("web/decidedCarryOn")(fu
     return carryOnDecision({ agent, turn, unanswered: 0, queued: false, now });
   }
 
+  const place = agentPlaceOf(agent);
+
   const hostAway =
-    agent.machine === AGENT_MACHINE.DEVICE && agent.deviceId != null
-      ? yield* deviceAway(agent.userId, agent.deviceId)
-      : false;
+    place.kind === AGENT_PLACE.DEVICE ? yield* deviceAway(agent.userId, place.deviceId) : false;
 
   if (stoppedBeforeStart(turn)) {
     const recent = yield* turnsBefore(
@@ -279,13 +277,7 @@ export const carriedOn = /* @__PURE__ */ Effect.fn("web/carriedOn")(function* (
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
       if (sessionId !== undefined) {
-        const reset = yield* agentSessions
-          .reset(sessionId)
-          .pipe(
-            Effect.catchTag("SessionUnreachable", () =>
-              Effect.succeed({ outcome: SESSION_RESET_OUTCOME.FAILED, status: 503 } as const),
-            ),
-          );
+        const reset = yield* agentSessions.reset(sessionId);
 
         if (
           reset.outcome !== SESSION_RESET_OUTCOME.RESET &&
@@ -400,7 +392,7 @@ const agentCarriedOnReturn = (
 
     if (Option.isNone(agent)) return false;
     const { conversationId } = agent.value;
-    const turn = (yield* latestTurnsOf(userId, [conversationId])).get(conversationId);
+    const turn = yield* latestTurnOf(userId, conversationId);
 
     if (cutOffReasonOf(agent.value, turn) === undefined) return false;
     const decided = yield* decidedCarryOn(agent.value, turn);
@@ -479,22 +471,32 @@ const deviceAway = (userId: string, deviceId: string) =>
     return device.lastSeenAt.getTime() < now - DEVICE_LEASE.MS;
   });
 
-export function hostWriteCarriedOn<A, E, R>(
+export function hostWriteCarriedOn<A, E, R, S = never>(
   sessionsFor: QueueSessions,
   userId: string,
   deviceId: string,
   handOn: QueueHandOn,
   write: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | StoreFailure, R | CarryOnServices> {
+  returned: Effect.Effect<void, never, S> = Effect.void,
+): Effect.Effect<A, E | StoreFailure, R | S | CarryOnServices> {
   return Effect.gen(function* () {
     const away = yield* deviceAway(userId, deviceId);
     const answer = yield* write;
+    const waiting = yield* turnsWaitingOnDevice(userId, deviceId);
+
+    if (waiting.length > 0) {
+      yield* afterResponse(
+        "a returned device's waiting turns",
+        handDeviceTurnsOn(sessionsFor, waiting),
+      );
+    }
 
     if (away) {
       yield* afterResponse(
         "a returned Mac's carry-ons",
         Effect.asVoid(carryOnHostReturned(sessionsFor, userId, deviceId, handOn)),
       );
+      yield* returned;
     }
 
     return answer;

@@ -66,9 +66,9 @@ describe("trayBodyMaxHeight", () => {
 
 describe("trayColumnWidth", () => {
   test("uses full safe width on compact iPhone and aligns inner content to READING_WIDTH on iPad", () => {
-    const ipadColumn = trayColumnWidth({ windowWidth: 1194, safeLeft: 0, safeRight: 0 });
+    const ipadColumn = trayColumnWidth(1194);
 
-    expect(trayColumnWidth({ windowWidth: 402, safeLeft: 0, safeRight: 0 })).toBe(402);
+    expect(trayColumnWidth(402)).toBe(402);
     expect(ipadColumn).toBe(LAYOUT_SIZE.DOCKED_TRAY.COLUMN_MAX);
     expect(trayBodyContentWidth(ipadColumn)).toBe(READING_WIDTH);
     expect(trayBodyContentWidth(402)).toBe(402 - SPACE.S4 - SPACE.S4);

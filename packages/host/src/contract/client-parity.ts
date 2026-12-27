@@ -11,7 +11,7 @@ export type ClientGap = (typeof CLIENT_GAP)[keyof typeof CLIENT_GAP];
 
 const YES = { offered: true } as const;
 
-interface ClientGapCell {
+export interface ClientGapCell {
   readonly offered: false;
   readonly gap: ClientGap;
   readonly why: string;
@@ -25,9 +25,13 @@ interface ClientParityRow {
   readonly ios: ClientCell;
 }
 
-const notYet = (why: string): ClientGapCell => ({ offered: false, gap: CLIENT_GAP.NOT_YET, why });
+export const notYet = (why: string): ClientGapCell => ({
+  offered: false,
+  gap: CLIENT_GAP.NOT_YET,
+  why,
+});
 
-const byDesign = (why: string): ClientGapCell => ({
+export const byDesign = (why: string): ClientGapCell => ({
   offered: false,
   gap: CLIENT_GAP.BY_DESIGN,
   why,
@@ -40,6 +44,7 @@ const WEB = {
   CALL_WINDOW: byDesign(
     "A tab cannot float a window over other apps; its call card docks inside the tab",
   ),
+  SHARE_PICKER: byDesign("The browser shows its own picker for the window a call shares"),
   CLI: byDesign(
     "A tab cannot run the install script; the MCP and CLI page shows the command to paste",
   ),
@@ -58,11 +63,15 @@ const WEB = {
   MENU_BAR: byDesign("A browser has no menu bar to dim"),
   MICROPHONE: byDesign("The browser asks for the microphone and picks its route itself"),
   NOTIFICATIONS: byDesign("The browser's own prompt asks for notifications"),
+  SCREEN_CAPTURE: byDesign("A tab cannot capture its own pixels, and has no tab switcher"),
   UNSAVED_WORK: byDesign("The tab's own leave prompt holds unsaved work (page-leave.ts)"),
   UPDATER: byDesign("A tab loads the latest deploy itself"),
 } as const;
 
 const IOS = {
+  AUTOMATION_RUNS_CHART: notYet(
+    "Daily automation runs chart is offered on the desktop and the web first; iOS follows as its own task",
+  ),
   COMMENT_READ_MARKS: notYet(
     "Opening a comment thread marks it read on the desktop and the web first; iOS follows as its own task",
   ),
@@ -76,7 +85,7 @@ const IOS = {
     "iOS attaches pictures and pasted text, which travel inside the message; only a video or audio file uploads to storage first",
   ),
   CHAT_PIN: notYet(
-    "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
+    "iOS shows a Manager's pinned threads; pinning and unpinning a message is offered on the desktop and the web first",
   ),
   GITHUB_EDIT_HISTORY: notYet(
     "A GitHub description's and comment's edit history opens on the desktop and the web first; iOS follows as its own task",
@@ -94,6 +103,9 @@ const IOS = {
     "Members add their own MCP servers from the desktop's and the web's Settings for now",
   ),
   ADMIN: byDesign("iOS v1 opens the admin dashboard in Safari"),
+  RAW_TEXT: byDesign(
+    "A message's Raw text is a developer tool on the desktop and the web; iOS has no developer mode",
+  ),
   AGENT_TAB_DOT: byDesign(
     "An agent's unseen dot marks the desktop's and the web's tab strip, which the phone has none of; a failed run reaches the phone as a push, and a running one as its Live Activity",
   ),
@@ -125,16 +137,17 @@ const IOS = {
   INBOX_VIEWS: notYet(
     "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
   ),
-  TIPS: notYet("Sidebar tips are tried on the desktop and the web first"),
+  SUGGESTED_REPLIES: notYet("Suggested replies are tried on the desktop and the web first"),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
-  CHANGELOG: byDesign("iOS opens the changelog in its own Safari sheet (Settings › What's new)"),
-  CONTACT_MAIL: byDesign("iOS writes the contact mail itself through openURL (Settings › Email)"),
-  LINKS: byDesign("iOS opens a link through the system itself (openURL)"),
-  MACHINE_SETTINGS: notYet(
-    "iOS's Machines page lists the hosts; each machine's own settings for agents' commands and apps are the desktop's and the web's for now",
+  CHANGELOG: byDesign(
+    "iOS opens the changelog in its own Safari sheet (Settings › About › What's new)",
   ),
+  CONTACT_MAIL: byDesign(
+    "iOS writes the contact mail itself through openURL (Settings › About › Email us)",
+  ),
+  LINKS: byDesign("iOS opens a link through the system itself (openURL)"),
   HOSTS_STANDING: byDesign(
     "iOS reads where a machine stands from the hosts read (hostStanding), as the panel's Machines page does",
   ),
@@ -142,7 +155,7 @@ const IOS = {
     "iOS follows the account's view choices, but doesn't read them again after a failed read yet; a sort stands at its default meanwhile",
   ),
   MACHINE_ASKS_RETRY: notYet(
-    "iOS follows a machine's asks and the machines that name them, but doesn't read either again after a failed read yet",
+    "iOS follows a machine's asks, but doesn't read them again after a failed read yet",
   ),
   HOVER: byDesign("A finger has no pointer to rest on a link, so no card hangs from one"),
   HANDOFF: byDesign("iOS advertises each screen's activity itself (use-system-activity.ts)"),
@@ -156,6 +169,9 @@ const IOS = {
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
   ),
+  MANAGER_SHARING: notYet(
+    "iOS's Manager Settings has no Sharing section yet, so a Manager is made public or handed over on the desktop and the web",
+  ),
   BILLING: byDesign(
     "iOS's Billing page reads the plan's usage and card standing; the card, usage by day, and setting billing up open on vespin.dev",
   ),
@@ -164,14 +180,17 @@ const IOS = {
   ONE_SCREEN: byDesign("The app is one screen, with no panel to bring forward or preview"),
   PRESENCE: byDesign("The phone isn't a desk; presence comes from the desktop and the web only"),
   SETTINGS: byDesign("iOS's Settings opens this page on vespin.dev in Safari"),
-  APP_REPOSITORY_CHOICE: notYet(
-    "Choosing which of the GitHub App's repositories a workspace reaches is setup's Connect GitHub on the desktop and the web for now",
+  GITHUB_DISCONNECT: byDesign(
+    "Every client disconnects a GitHub account on GitHub, from Manage on GitHub",
   ),
   AGENT_KEYS: notYet(
     "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
   GEMINI_PLAN: notYet("Gemini's plan connects from the desktop's and the web's Settings for now"),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
+  SLACK_CHANNELS: notYet(
+    "A Slack trigger's channels are picked from a list on the desktop and the web first; iOS takes their names as text",
+  ),
   SOUNDS: byDesign("The phone plays only its push sound, never the account's chosen sounds"),
   TASKS: notYet("iOS v1's Tasks tab and task page don't offer this yet"),
   SETTLED_TASKS: byDesign(
@@ -181,7 +200,7 @@ const IOS = {
     "iOS follows each open task's description by its id (TASKS_HELD_FOLLOW), so it has no one active task to select or leave",
   ),
   CLOUD_SCRIPTS: byDesign(
-    "iOS's Cloud environment reads the install and setup scripts whole; writing a script, and a repository's run actions, stay on the desktop and the web",
+    "iOS's Cloud environment opens the install script and each repository's setup script on a read-only page; writing a script, and a repository's run actions, stay on the desktop and the web",
   ),
   CODE_COLOR: byDesign(
     "iOS's host colors no code (compose-mobile.ts answers plainCodeLines), so a fenced block draws plain in mono",
@@ -223,9 +242,6 @@ const desktopOnly = (web: ClientGapCell, ios: ClientGapCell): ClientParityRow =>
 
 export const CLIENT_PARITY = {
   [PORT_ACT_KIND.ACCOUNT_BEGIN_SIGN_IN]: EVERYWHERE,
-  [PORT_ACT_KIND.ACCOUNT_SIGN_IN_AGAIN]: panel(
-    notYet("iOS v1 signs in again from its sign-in screen"),
-  ),
   [PORT_ACT_KIND.ACCOUNT_CANCEL_SIGN_IN]: panel(IOS.SIGN_IN_SHEET),
   [PORT_ACT_KIND.ACCOUNT_SIGN_OUT]: EVERYWHERE,
   [PORT_ACT_KIND.ACCOUNT_DELETE]: EVERYWHERE,
@@ -245,36 +261,36 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.PROVIDER_KEYS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_SAVE]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_REMOVE]: EVERYWHERE,
-  [PORT_ACT_KIND.PROVIDER_KEYS_FOR_AGENTS]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.SUBSCRIPTION_RENAME]: panel(IOS.AGENT_KEYS),
+  [PORT_ACT_KIND.SUBSCRIPTION_STOP_AT]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.SUBSCRIPTIONS_REORDER]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.CHATGPT_DEVICE_START]: EVERYWHERE,
   [PORT_ACT_KIND.CHATGPT_DEVICE_WAIT]: EVERYWHERE,
   [PORT_ACT_KIND.CHATGPT_DEVICE_CANCEL]: EVERYWHERE,
+  [PORT_ACT_KIND.CLAUDE_LOGIN_START]: EVERYWHERE,
+  [PORT_ACT_KIND.CLAUDE_LOGIN_FINISH]: EVERYWHERE,
   [PORT_ACT_KIND.GEMINI_PLAN_START]: panel(IOS.GEMINI_PLAN),
   [PORT_ACT_KIND.GEMINI_PLAN_WAIT]: panel(IOS.GEMINI_PLAN),
   [PORT_ACT_KIND.GEMINI_PLAN_CODE]: panel(IOS.GEMINI_PLAN),
   [PORT_ACT_KIND.GEMINI_PLAN_CANCEL]: panel(IOS.GEMINI_PLAN),
-  [PORT_ACT_KIND.GITHUB_TOKEN_FOLLOW]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.GITHUB_TOKEN_RETRY]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.GITHUB_TOKEN_SAVE]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.GITHUB_TOKEN_REMOVE]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.GITHUB_TOKEN_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.GITHUB_TOKEN_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.GITHUB_TOKEN_SAVE]: EVERYWHERE,
+  [PORT_ACT_KIND.GITHUB_TOKEN_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_READ]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SENT_LIST]: EVERYWHERE,
-  [PORT_ACT_KIND.SLACK_MANAGER_APP_LIST]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.SLACK_MANAGER_APP_CREATE]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_MANAGER_APP_LIST]: EVERYWHERE,
   [PORT_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.SLACK_MANAGER_APP_RENAME]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_MANAGER_APP_RENAME]: EVERYWHERE,
   [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_READ]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.ALLOWED_COMMANDS_FOLLOW]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.ALLOWED_COMMANDS_RETRY]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.ALLOWED_COMMANDS_WRITE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.MEMORIES_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.MEMORIES_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.MEMORIES_FORGET]: EVERYWHERE,
@@ -307,9 +323,9 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.HOSTS_PRESENCE_REFRESH]: panel(IOS.HOSTS_STANDING),
   [PORT_ACT_KIND.HOSTS_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINES_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.MACHINES_RETRY]: panel(IOS.MACHINE_ASKS_RETRY),
-  [PORT_ACT_KIND.MACHINES_CHANGE]: panel(IOS.MACHINE_SETTINGS),
-  [PORT_ACT_KIND.MACHINES_REMOVE]: panel(IOS.MACHINE_SETTINGS),
+  [PORT_ACT_KIND.MACHINES_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.MACHINES_CHANGE]: EVERYWHERE,
+  [PORT_ACT_KIND.MACHINES_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASKS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASKS_RETRY]: panel(IOS.MACHINE_ASKS_RETRY),
   [PORT_ACT_KIND.VIEW_CHOICES_FOLLOW]: EVERYWHERE,
@@ -320,11 +336,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.LATER_PUT]: EVERYWHERE,
   [PORT_ACT_KIND.LATER_CHANGE]: EVERYWHERE,
   [PORT_ACT_KIND.LATER_REMOVE]: EVERYWHERE,
-  [PORT_ACT_KIND.COMPOSER_DRAFTS_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.COMPOSER_DRAFTS_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.COMPOSER_DRAFT_PUT]: EVERYWHERE,
-  [PORT_ACT_KIND.COMPOSER_DRAFT_REMOVE]: EVERYWHERE,
-  [PORT_ACT_KIND.COMPOSER_DRAFT_FILE]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASK_ANSWER]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_THIS_MAC_SET]: desktopOnly(
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
@@ -348,8 +359,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW]: panel(IOS.CHAT_PIN),
-  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY]: panel(IOS.CHAT_PIN),
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: EVERYWHERE,
@@ -362,6 +373,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_CHAT_PIN]: panel(IOS.CHAT_PIN),
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_VERSIONS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_CHAT_SENT]: panel(IOS.RAW_TEXT),
+  [PORT_ACT_KIND.AGENTS_CHAT_SUGGEST]: panel(IOS.SUGGESTED_REPLIES),
   [PORT_ACT_KIND.AGENTS_MESSAGE_PREVIEW]: panel(IOS.MESSAGE_PREVIEW),
   [PORT_ACT_KIND.AGENTS_CHAT_THREAD_DELETE]: panel(IOS.CHAT_THREAD_DELETE),
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
@@ -369,9 +382,19 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_SERVERS]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PERMISSION_MODE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_FACE]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_INSTRUCTIONS]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_FOLLOWERS]: panel(IOS.MANAGER_PEOPLE),
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHANGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_VIEWERS]: panel(IOS.AGENT_VIEWERS),
+  [PORT_ACT_KIND.AGENTS_MEMBERS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_ADD_MEMBER]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_REMOVE_MEMBER]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MAKE_PRIVATE]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MAKE_PUBLIC]: panel(IOS.MANAGER_SHARING),
+  [PORT_ACT_KIND.AGENTS_HAND_OVER]: panel(IOS.MANAGER_SHARING),
+  [PORT_ACT_KIND.AGENTS_ALLOWED_SERVERS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_ALLOW_SERVERS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_ENVIRONMENT]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_FOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_UNFOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES]: panel(IOS.MANAGER_PEOPLE),
@@ -382,6 +405,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_STOP]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REWIND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CLEAR]: panel(IOS.AGENT_SESSION),
+  [PORT_ACT_KIND.AGENTS_RESET_SANDBOX]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_BOOT]: panel(IOS.AGENT_SESSION),
   [PORT_ACT_KIND.AGENTS_WARM]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_UNSEND]: EVERYWHERE,
@@ -404,13 +428,12 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_PAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ORIGIN_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ORIGIN_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_SUGGESTION_FOLLOW]: panel(IOS.SUGGESTED_REPLIES),
+  [PORT_ACT_KIND.AGENTS_SUGGESTION_RETRY]: panel(IOS.SUGGESTED_REPLIES),
   [PORT_ACT_KIND.AGENTS_FOLLOWERS_FOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_FOLLOWERS_RETRY]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_PULL_REQUEST_FOLLOW]: panel(IOS.AGENT_PULL_REQUEST_CARD),
   [PORT_ACT_KIND.AGENTS_PULL_REQUEST_RETRY]: panel(IOS.AGENT_PULL_REQUEST_CARD),
-  [PORT_ACT_KIND.AGENTS_TURN_CHANGES]: panel(IOS.DIFF),
-  [PORT_ACT_KIND.AGENTS_TURN_CHANGES_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_TURN_CHANGES_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_WORKSPACE_TOOLS_RETRY]: panel(IOS.TOOLS_RETRY),
   [PORT_ACT_KIND.AGENTS_SHOWN_FOLLOW]: EVERYWHERE,
@@ -436,9 +459,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_INBOX_SEARCH]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGE_SEARCH]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_KEPT_WORDS]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_INBOX_KEPT_THREAD]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_READ_ALL]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_INBOX_RANK_NOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ATTACHMENT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PICTURE]: EVERYWHERE,
 
@@ -450,6 +471,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AUTOMATIONS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AUTOMATIONS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AUTOMATIONS_RUNS_OLDER]: EVERYWHERE,
+  [PORT_ACT_KIND.AUTOMATIONS_RUNS_DAILY]: panel(IOS.AUTOMATION_RUNS_CHART),
   [PORT_ACT_KIND.AUTOMATIONS_WORKSPACE_RUNS_OLDER]: EVERYWHERE,
 
   [PORT_ACT_KIND.BROWSER_LIVE_ATTACH]: desktopOnly(WEB.LIVE_VIEW, IOS.DESK_TOOLS),
@@ -481,7 +503,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.INSTALLED_SKILLS_CREATE]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_UPDATE]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_INSTALL]: EVERYWHERE,
-  [PORT_ACT_KIND.INSTALLED_SKILLS_IMPORT]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_REMOVE]: EVERYWHERE,
 
   [PORT_ACT_KIND.INTEGRATIONS_FOLLOW]: EVERYWHERE,
@@ -497,6 +518,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.MCP_CLIENTS_REVOKE]: EVERYWHERE,
   [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_READ]: panel(IOS.CUSTOM_MCP_SERVERS),
   [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: panel(IOS.CUSTOM_MCP_SERVERS),
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: panel(IOS.CUSTOM_MCP_SERVERS),
   [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]: panel(IOS.CUSTOM_MCP_SERVERS),
   [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: panel(IOS.CUSTOM_MCP_SERVERS),
 
@@ -535,8 +557,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.PULL_REQUESTS_ACTION]: EVERYWHERE,
 
   [PORT_ACT_KIND.SETTING_UPDATE]: EVERYWHERE,
-  [PORT_ACT_KIND.SETTINGS_RESET]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.EXPERIMENT_SET]: EVERYWHERE,
+  [PORT_ACT_KIND.SETTINGS_WORKSPACE_SHOW]: EVERYWHERE,
 
   [PORT_ACT_KIND.TASKS_REFRESH]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SELECT]: panel(IOS.ACTIVE_TASK),
@@ -553,7 +575,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_WRITE_SECTION]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_REPOSITORIES_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_REPOSITORIES_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_SET_REPOSITORY]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_MOVE]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_BLOCK]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SET_PARENT]: EVERYWHERE,
@@ -591,7 +612,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_SEARCH]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_LOAD]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.SETTLED_TASKS),
-  [PORT_ACT_KIND.TASKS_PERSON_PAGE]: panel(IOS.TASKS),
   [PORT_ACT_KIND.TASKS_PERSON_PAGE_FOLLOW]: panel(IOS.TASKS),
   [PORT_ACT_KIND.TASKS_PERSON_PAGE_RETRY]: panel(IOS.TASKS),
   [PORT_ACT_KIND.TASKS_SETTLED_FOLLOW]: panel(IOS.SETTLED_TASKS),
@@ -652,6 +672,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WINDOW_COPY_IMAGE]: panel(IOS.COPY_PICTURE),
   [PORT_ACT_KIND.WINDOW_COPY_RICH]: panel(IOS.COPY_RICH),
   [PORT_ACT_KIND.WINDOW_SAVE_FILE]: panel(IOS.SAVE_FILE),
+  [PORT_ACT_KIND.WINDOW_CAPTURE_SCREEN]: desktopOnly(WEB.SCREEN_CAPTURE, IOS.DESKTOP_ONLY),
   [PORT_ACT_KIND.WINDOW_UNSAVED_WORK]: desktopOnly(
     WEB.UNSAVED_WORK,
     notYet("iOS v1 has no editor to hold unsaved work"),
@@ -660,6 +681,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WINDOW_HANDOFF]: desktopOnly(WEB.HANDOFF, IOS.HANDOFF),
   [PORT_ACT_KIND.WINDOW_VOICE_CALL]: desktopOnly(WEB.CALL_WINDOW, IOS.CALL_WINDOW),
   [PORT_ACT_KIND.VOICE_CALL_PRESS]: desktopOnly(WEB.CALL_WINDOW, IOS.CALL_WINDOW),
+  [PORT_ACT_KIND.WINDOW_SHARE_PICK]: desktopOnly(WEB.SHARE_PICKER, IOS.DESKTOP_ONLY),
   [PORT_ACT_KIND.FEEDBACK_SEND]: EVERYWHERE,
 
   [PORT_ACT_KIND.WORKSPACE_CREATE]: EVERYWHERE,
@@ -667,16 +689,17 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_EXPERIMENT_SET]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_PULL_REQUEST_FOOTER_SET]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITE]: EVERYWHERE,
+  [PORT_ACT_KIND.WORKSPACE_INVITE_BATCH]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITATION_CANCEL]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_GITHUB_CONNECT]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_GITHUB_DISCONNECT]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.WORKSPACE_GITHUB_DISCONNECT]: panel(IOS.GITHUB_DISCONNECT),
+  [PORT_ACT_KIND.WORKSPACE_GITHUB_MOVE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_LINEAR_INSTALL]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_LINEAR_DISCONNECT]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_SENTRY_INSTALL]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_SENTRY_DISCONNECT]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_MEMBERS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]: EVERYWHERE,
@@ -689,15 +712,15 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_MEMBER_ROLE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_TRANSFER]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_LEAVE]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_DELETE]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.WORKSPACE_DELETE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_PHOTO_SET]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_SLUG_SET]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.WORKSPACE_SLUG_SET]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.WORKSPACE_APP_REPOSITORY_SET]: panel(IOS.APP_REPOSITORY_CHOICE),
+  [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET]: EVERYWHERE,
+  [PORT_ACT_KIND.WORKSPACE_APP_REPOSITORIES_SET]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_DELETE]: EVERYWHERE,
@@ -709,6 +732,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_REPOSITORY_SETUP_PUT]: panel(IOS.CLOUD_SCRIPTS),
   [PORT_ACT_KIND.WORKSPACE_RUN_ACTIONS_PUT]: panel(IOS.CLOUD_SCRIPTS),
   [PORT_ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: EVERYWHERE,
+  [PORT_ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: panel(IOS.SLACK_CHANNELS),
   [PORT_ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: EVERYWHERE,
@@ -728,19 +752,12 @@ export const CLIENT_PARITY = {
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
 const EXPERIMENT_CLIENT_PARITY = {
-  [EXPERIMENT.TURN_CHANGES]: EVERYWHERE,
   [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
   [EXPERIMENT.INBOX_VIEWS]: panel(IOS.INBOX_VIEWS),
-  [EXPERIMENT.TIPS]: panel(IOS.TIPS),
-  [EXPERIMENT.INBOX_PRIORITY_VIEW]: EVERYWHERE,
   [EXPERIMENT.SANDBOX_INSTABOX]: EVERYWHERE,
   [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: EVERYWHERE,
+  [EXPERIMENT.SUGGESTED_REPLIES]: panel(IOS.SUGGESTED_REPLIES),
   ...bySyncSwitch(() => EVERYWHERE),
-  [EXPERIMENT.REWIND_FILES]: panel(
-    byDesign(
-      "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",
-    ),
-  ),
 } as const satisfies Record<Experiment, ClientParityRow>;
 
 export function iosExperimentGap(experiment: Experiment): ClientGap | undefined {

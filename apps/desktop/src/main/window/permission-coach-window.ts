@@ -1,6 +1,6 @@
 import type { RunMode } from "@repo/host";
 import { BrowserWindow, type Rectangle, type WebContents } from "electron";
-import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-window";
+import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
 
 const CRASHES_REVIVED = 3;
 const REVIVE_AFTER_MS = 1000;
@@ -73,28 +73,16 @@ export class PermissionCoachWindow {
 
   #open(bounds: Rectangle): BrowserWindow {
     const window = new BrowserWindow({
-      title: "",
-      show: false,
-      ...bounds,
-      type: "panel",
-      frame: false,
-      transparent: true,
-      backgroundColor: "#00000000",
-      hasShadow: false,
-      resizable: false,
-      movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      focusable: false,
-      skipTaskbar: true,
-      hiddenInMissionControl: true,
-      enableLargerThanScreen: true,
-      alwaysOnTop: true,
-      webPreferences: hardenedWebPreferences({
+      ...sidePanelOptions({
         preloadPath: this.#options.preloadPath,
         runMode: this.#options.runMode,
       }),
+      title: "",
+      ...bounds,
+      backgroundColor: "#00000000",
+      movable: false,
+      focusable: false,
+      enableLargerThanScreen: true,
     });
 
     this.#window = window;

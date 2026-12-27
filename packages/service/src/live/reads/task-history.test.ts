@@ -3,20 +3,20 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
-import { listRevisions } from "@repo/database/models/description-revisions";
 import { user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
-import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
+import { revisionsOf, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import { DESCRIPTION_ACTOR, DESCRIPTION_HISTORY_BOUNDS } from "@repo/features/task-wire";
 import { Duration, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { restoreRevision, saveNotes } from "../../tasks/description-notes.js";
 import { added } from "../../testing/task-contents.js";
-import { taskHistoryRead } from "./task-history.js";
+import { taskHistoryRead, taskHistoryServed } from "./task-history.js";
 
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
@@ -39,12 +39,12 @@ const liveHistoryOf = (reader: string, taskId: string) =>
       revisions: yield* runLive(statements.revisions),
     });
 
-    return revisionsOfLiveRows(rows);
+    return revisionsOf(rows);
   });
 
 it.layer(getTestDB())("a task's history followed live", (it) => {
   it.effect(
-    "answers what listRevisions answers for its newest page as saves land, and nothing to a stranger",
+    "answers its first load and its live rows alike as saves land, pages back, and answers nothing to a stranger",
     () =>
       Effect.gen(function* () {
         const owner = yield* openUser;
@@ -52,11 +52,17 @@ it.layer(getTestDB())("a task's history followed live", (it) => {
         const task = yield* startTask(owner, { name: "Teammate invitations" });
         const binding = { userId: owner, taskId: task.id };
 
-        const agrees = Effect.gen(function* () {
-          const held = yield* listRevisions(owner, task.id);
-          assert.deepEqual(yield* liveHistoryOf(owner, task.id), held);
+        const held = (userId: string, before?: number) =>
+          taskHistoryServed.read({
+            userId,
+            input: { id: task.id, ...(before === undefined ? undefined : { before }) },
+          });
 
-          return held;
+        const agrees = Effect.gen(function* () {
+          const first = yield* held(owner);
+          assert.deepEqual(yield* liveHistoryOf(owner, task.id), first);
+
+          return first;
         });
 
         const later = TestClock.adjust(Duration.hours(1));
@@ -89,7 +95,7 @@ it.layer(getTestDB())("a task's history followed live", (it) => {
           actor: DESCRIPTION_ACTOR.DEVELOPER,
         });
         yield* later;
-        yield* restoreRevision(binding, 1);
+        yield* restoreRevision(yield* memberDb(owner), task.id, 1);
         const written = yield* agrees;
         assert.equal(written.revisions.length, 4);
         assert.ok(written.revisions.some((line) => line.restoredFrom !== undefined));
@@ -110,7 +116,16 @@ it.layer(getTestDB())("a task's history followed live", (it) => {
         assert.equal(paged.revisions.length, DESCRIPTION_HISTORY_BOUNDS.PAGE);
         assert.notEqual(paged.earlier, undefined);
 
+        const older = yield* held(owner, paged.earlier);
+        assert.deepEqual(
+          [...paged.revisions, ...older.revisions].map(({ seq }) => seq),
+          Array.from({ length: DESCRIPTION_HISTORY_BOUNDS.PAGE + 4 }, (_, index) => 54 - index),
+        );
+        assert.equal(older.earlier, undefined);
+
         assert.deepEqual(yield* liveHistoryOf(stranger, task.id), { revisions: [] });
+        assert.deepEqual(yield* held(stranger), { revisions: [] });
+        assert.deepEqual(yield* held(stranger, paged.earlier), { revisions: [] });
       }),
   );
 });

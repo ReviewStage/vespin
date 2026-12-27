@@ -13,6 +13,7 @@ import {
   type Keeping,
   type Kept,
   pictureExtension,
+  VIEWED_KIND,
   type ViewedPicture,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
@@ -213,12 +214,18 @@ async function opened(kept: Kept): Promise<void> {
 
 async function viewed(pictures: readonly ViewedPicture[], index: number): Promise<void> {
   const files = await Promise.all(
-    pictures.map((picture) => loaderPicture(picture.source, picture.title)),
+    pictures.map((picture) =>
+      picture.kind === VIEWED_KIND.VIDEO
+        ? picture.source
+        : loaderPicture(picture.source, picture.title),
+    ),
   );
 
   const shown = await pictureViewerModule.show(
     pictures.map((picture, at) => ({
+      kind: picture.kind,
       uri: files[at] ?? picture.source,
+      headers: picture.headers ?? null,
       ...picture.place,
       title: picture.title,
       subtitle: picture.subtitle ?? null,
@@ -236,7 +243,7 @@ async function viewed(pictures: readonly ViewedPicture[], index: number): Promis
 
   const pressed = pictures[index];
 
-  if (!shown && pressed !== undefined) {
+  if (!shown && pressed !== undefined && pressed.kind === VIEWED_KIND.PICTURE) {
     await opened({
       kind: KEPT_KIND.PICTURE,
       source: files[index] ?? pressed.source,
@@ -327,9 +334,9 @@ export function useKeeping(): Keeping {
               ? BUZZ.SUCCESS
               : undefined,
         ),
-      copyWords: (words) =>
+      copyWords: (words, onCopied) =>
         run(
-          () => setStringAsync(words).then(() => undefined),
+          () => setStringAsync(words).then(() => onCopied?.()),
           KEEP_FAILED[KEEP_ACT.COPY],
           BUZZ.LIGHT,
         ),
@@ -339,8 +346,12 @@ export function useKeeping(): Keeping {
           KEEP_FAILED[KEEP_ACT.SHARE],
           undefined,
         ),
-      copyRich: (copy) =>
-        run(() => copiedRich(copy).then(() => undefined), KEEP_FAILED[KEEP_ACT.COPY], BUZZ.LIGHT),
+      copyRich: (copy, onCopied) =>
+        run(
+          () => copiedRich(copy).then(() => onCopied?.()),
+          KEEP_FAILED[KEEP_ACT.COPY],
+          BUZZ.LIGHT,
+        ),
     };
   }, [acts]);
 }

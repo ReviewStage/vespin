@@ -13,6 +13,10 @@ export class CommandFailed extends Data.TaggedError("CommandFailed")<{
   readonly message: string;
 }> {}
 
+export function usage(message: string): CommandFailed {
+  return new CommandFailed({ exit: CLI_EXIT.USAGE, message });
+}
+
 export function unexpectedFailureLine(cause: unknown): string {
   const kind = cause instanceof Error ? cause.name : valueKind(cause);
   const message = cause instanceof Error ? cause.message.trim() : "";
@@ -92,10 +96,7 @@ export const confirmOrYes = Effect.fnUntraced(function* (
   if (yes) return;
 
   if (!(yield* canPrompt)) {
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: `${question} Pass --yes to go ahead without a terminal to confirm at.`,
-    });
+    return yield* usage(`${question} Pass --yes to go ahead without a terminal to confirm at.`);
   }
 
   const answered = yield* readLine(`${question} [y/N]`);
@@ -139,7 +140,7 @@ export const readSecret = Effect.fnUntraced(function* (prompt: string) {
       );
 
   if (read === undefined || read === "") {
-    return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: "No value was read." });
+    return yield* usage("No value was read.");
   }
 
   return read;
@@ -147,17 +148,13 @@ export const readSecret = Effect.fnUntraced(function* (prompt: string) {
 
 export const readInput = Effect.fnUntraced(function* (source: string) {
   if (source === STDIN_SOURCE) {
-    return yield* Effect.mapError(
-      stdinText,
-      () => new CommandFailed({ exit: CLI_EXIT.USAGE, message: "Could not read stdin." }),
-    );
+    return yield* Effect.mapError(stdinText, () => usage("Could not read stdin."));
   }
 
   const fileSystem = yield* FileSystem.FileSystem;
 
-  return yield* Effect.mapError(
-    fileSystem.readFileString(source),
-    () => new CommandFailed({ exit: CLI_EXIT.USAGE, message: `Could not read ${source}.` }),
+  return yield* Effect.mapError(fileSystem.readFileString(source), () =>
+    usage(`Could not read ${source}.`),
   );
 });
 

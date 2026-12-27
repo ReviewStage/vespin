@@ -6,7 +6,8 @@ import {
   MANAGER_FACE_COLOR,
   type ManagerFace,
 } from "@repo/features/manager-face";
-import { and, eq, isNotNull, notExists, sql } from "drizzle-orm";
+import { CHIEF_OF_STAFF_NAME } from "@repo/features/workspace-managers-model";
+import { and, eq, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -15,8 +16,6 @@ import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
 import { createAgent } from "./agent-store.js";
-
-const CHIEF_OF_STAFF_NAME = "Chief of Staff";
 
 const CHIEF_OF_STAFF_FACE: ManagerFace = {
   character: MANAGER_FACE_CHARACTER.GHOST,
@@ -120,21 +119,6 @@ const findWorkspacesWithoutChiefOfStaff = SqlSchema.findAll({
     ),
 });
 
-const findChiefOfStaffServing = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: MembershipRowSchema,
-  execute: (agentId) =>
-    Database.use((db) =>
-      db
-        .select({ userId: agentTable.servesUserId, workspaceId: agentTable.organizationId })
-        .from(agentTable)
-        .where(
-          and(eq(agentTable.id, agentId), isNotNull(agentTable.servesUserId), CHIEF_OF_STAFF_ROW),
-        )
-        .limit(1),
-    ),
-});
-
 export function chiefOfStaffOf(
   membership: WorkspaceMembership,
 ): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
@@ -151,12 +135,6 @@ export function chiefsOfStaffServing(
     findChiefsOfStaffServing(userId),
     (rows) => new Map(rows.map((row) => [row.workspaceId, row.id])),
   );
-}
-
-export function membershipServedBy(
-  agentId: string,
-): Effect.Effect<Option.Option<WorkspaceMembership>, StoreFailure, DatabaseServices> {
-  return findChiefOfStaffServing(agentId);
 }
 
 export function workspacesWithoutChiefOfStaff(

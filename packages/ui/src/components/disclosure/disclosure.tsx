@@ -235,14 +235,15 @@ export function Disclosure({
   if (!framed) return inCard(skin, fold);
 
   return (
-    <Frame look={skin} lead={lead} actions={actions} fill={fill}>
+    <DisclosureFrame look={skin} lead={lead} actions={actions} fill={fill}>
       {fold}
-    </Frame>
+    </DisclosureFrame>
   );
 }
 
 export const DISCLOSURE_SUMMARY = {
   QUIET: "quiet",
+  FIELD: "field",
   ROW: "row",
   CHIP: "chip",
   HEAD: "head",
@@ -256,17 +257,21 @@ const SUMMARY_ROW =
 
 const SUMMARY_LOOK = {
   [DISCLOSURE_SUMMARY.QUIET]: SUMMARY_ROW,
+  [DISCLOSURE_SUMMARY.FIELD]: cn(
+    SUMMARY_ROW,
+    "ps-0 pe-0 hover:bg-transparent active:bg-transparent [&>.ui-disclosure-turn]:-ms-ui-4",
+  ),
   [DISCLOSURE_SUMMARY.ROW]: cn(
     SUMMARY_ROW,
     "box-border h-disclosure-row min-h-disclosure-row gap-ui-8 rounded-none pe-ui-12 whitespace-nowrap text-foreground",
   ),
   [DISCLOSURE_SUMMARY.CHIP]: cn(
     SUMMARY_ROW,
-    "ms-auto w-fit min-h-0 border border-border bg-surface py-ui-2 ps-ui-6 pe-ui-6 hover:bg-surface [&>svg]:size-ui-12",
+    "ms-auto w-fit min-h-0 border border-border bg-surface py-ui-2 ps-ui-6 pe-ui-6 hover:bg-surface [&>svg]:size-caption-glyph",
   ),
   [DISCLOSURE_SUMMARY.HEAD]: cn(
     SUMMARY_ROW,
-    "h-ui-32 min-h-0 rounded-none ps-ui-12 pe-ui-12 text-inherit pointer-coarse:h-auto pointer-coarse:min-h-touch",
+    "h-ui-32 min-h-0 rounded-none ps-ui-12 pe-ui-12 text-inherit in-data-[look=dock]:ps-ui-16 in-data-[look=dock]:pe-ui-16 pointer-coarse:h-auto pointer-coarse:min-h-touch",
   ),
   [DISCLOSURE_SUMMARY.TRANSCRIPT]:
     "cursor-default list-none select-none [&::-webkit-details-marker]:hidden [&>svg]:size-control-icon [&>svg]:flex-none",
@@ -324,7 +329,9 @@ export function DisclosureSummary({
       aria-expanded={open}
       onClick={click}
     >
-      {look === DISCLOSURE_SUMMARY.QUIET ? <DisclosureChevron /> : null}
+      {look === DISCLOSURE_SUMMARY.QUIET || look === DISCLOSURE_SUMMARY.FIELD ? (
+        <DisclosureChevron />
+      ) : null}
       {children}
     </summary>
   );
@@ -357,7 +364,7 @@ export function pressOnBareGround(event: MouseEvent<HTMLElement>): boolean {
   return own === null || !cell.contains(own);
 }
 
-function Frame({
+export function DisclosureFrame({
   look,
   lead,
   actions,
@@ -401,26 +408,6 @@ function Frame({
   );
 }
 
-export function DisclosureFrame({
-  lead,
-  actions,
-  fill,
-  onPointerDown,
-  children,
-}: {
-  lead?: ReactNode;
-  actions?: ReactNode;
-  fill?: DisclosureFill;
-  onPointerDown?: ((event: PointerEvent<HTMLElement>) => void) | undefined;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <Frame lead={lead} actions={actions} fill={fill} onPointerDown={onPointerDown}>
-      {children}
-    </Frame>
-  );
-}
-
 export const DISCLOSURE_TURN = {
   SIDE: "side",
   DOWN: "down",
@@ -456,7 +443,8 @@ export function DisclosureChevron({
 const BODY_INSET = {
   [DISCLOSURE_BODY.INDENTED]: "flex flex-col gap-ui-4 pt-ui-4 ml-ui-24",
   [DISCLOSURE_BODY.FLUSH]: "flex flex-col gap-ui-4 p-ui-4",
-  [DISCLOSURE_BODY.CARD]: "border-t border-border px-list-inset py-row-inset",
+  [DISCLOSURE_BODY.CARD]:
+    "border-t border-border px-list-inset py-row-inset in-data-[look=dock]:px-ui-16",
   [DISCLOSURE_BODY.NONE]: undefined,
 } as const satisfies Record<DisclosureBodyInset, string | undefined>;
 

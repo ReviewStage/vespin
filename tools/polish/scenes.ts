@@ -55,8 +55,6 @@ const PLACE = {
   PALETTE: "⌘K",
 } as const;
 
-export const PLACES: readonly string[] = Object.values(PLACE);
-
 const OPEN_PALETTE: Step = { kind: STEP.PRESS, keys: "ControlOrMeta+K" };
 
 const MAIN = { role: "main" } as const;
@@ -92,7 +90,13 @@ const PHONE_NEW_THREAD: readonly Step[] = [
 
 const WORKSPACE_MENU: Step = { kind: STEP.CLICK, role: "button", name: "Workspace:" };
 
-const ACCOUNT_MENU: Step = { kind: STEP.CLICK, role: "button", name: "Ada Lovelace", exact: true };
+const ACCOUNT_MENU: Step = {
+  kind: STEP.CLICK,
+  role: "button",
+  name: "Dean Stratakos",
+  exact: true,
+};
+
 const YOUR_PROFILE: Step = { kind: STEP.CLICK, role: "menuitem", name: "Your profile" };
 
 const EXPAND_PANEL: Step = { kind: STEP.CLICK, role: "button", name: "Expand panel" };
@@ -123,10 +127,6 @@ function phoneFace(name: string): Step {
 
 export function pressedOn(keys: string, client: Client): string {
   return client === CLIENT.DESKTOP ? keys.replaceAll("ControlOrMeta", "Meta") : keys;
-}
-
-export function drawsOn(scene: Scene, client: Client): boolean {
-  return (scene.clients ?? Object.values(CLIENT)).includes(client);
 }
 
 export const SCENES: readonly Scene[] = [

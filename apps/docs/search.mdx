@@ -1,0 +1,27 @@
+---
+title: "Search"
+description: "Find a message or task by its words, author, place, or date"
+---
+
+Search finds words in Manager chats, thread replies, the Inbox, and the names and descriptions of tasks you can open. It doesn't cover a coding agent's own conversation.
+
+Press <kbd>⇧⌘F</kbd> to open it. To search from anywhere, press <kbd>⌘K</kbd>, then choose **See all results** under the messages it finds.
+
+## Filters
+
+Type a filter beside your words, or pick one from **From**, **In**, or **Date**:
+
+| Filter | Finds |
+| --- | --- |
+| `from:@"Ada Park"` | Messages a member sent, and tasks they created |
+| `from:agents` | Messages from any agent |
+| `from:"Release Manager"` | Messages from one agent |
+| `in:inbox` | Inbox threads |
+| `in:"Release Manager"` | A Manager's messages and tasks |
+| `in:ACME-42` | One task and its Inbox threads |
+| `after:2026-12-01` | That day and later |
+| `before:2026-12-15` | Earlier than that day |
+
+Put a name with a space in quotes. A date filter needs at least two characters of text, a `from:`, or an `in:` beside it. For a task, the date is when it last changed.
+
+Results start with **Best match**, which favors recent messages. Choose **Newest** to sort by date alone.

@@ -1,9 +1,10 @@
 import { Cron, DateTime, Option, Result } from "effect";
 
-const AUTOMATION_SCHEDULE = {
-  MIN_INTERVAL_MS: 15 * 60_000,
-  INTERVAL_SAMPLE: 64,
-  MISFIRE_GRACE_MS: 60 * 60_000,
+const RUNS_PER_DAY = {
+  WINDOW_DAYS: 28,
+  DAY_MS: 24 * 60 * 60_000,
+  MINUTES_IN_HOUR: 60,
+  HOURS_IN_DAY: 24,
 } as const;
 
 export const SCHEDULE_PRESET = {
@@ -16,7 +17,6 @@ export const SCHEDULE_PRESET = {
 export const SCHEDULE_REFUSAL = {
   CRON: "cron",
   TIMEZONE: "timezone",
-  TOO_FREQUENT: "too-frequent",
   AT: "at",
   PAST: "past",
 } as const;
@@ -31,32 +31,7 @@ export const ONCE_AT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/u;
 
 const CRON_FIELDS = 5;
 
-function firesTooOften(cron: Cron.Cron, from: Date): boolean {
-  let previous: Date | undefined;
-  let taken = 0;
-
-  for (const at of Cron.sequence(cron, from)) {
-    if (
-      previous !== undefined &&
-      at.getTime() - previous.getTime() < AUTOMATION_SCHEDULE.MIN_INTERVAL_MS
-    ) {
-      return true;
-    }
-
-    previous = at;
-    taken += 1;
-
-    if (taken >= AUTOMATION_SCHEDULE.INTERVAL_SAMPLE) return false;
-  }
-
-  return false;
-}
-
-function readCron(
-  cron: string,
-  timezone: string,
-  from: Date,
-): Result.Result<Cron.Cron, ScheduleRefusal> {
+function readCron(cron: string, timezone: string): Result.Result<Cron.Cron, ScheduleRefusal> {
   if (cron.trim().split(/\s+/u).length !== CRON_FIELDS) {
     return Result.fail(SCHEDULE_REFUSAL.CRON);
   }
@@ -66,11 +41,9 @@ function readCron(
   if (Option.isNone(zone)) return Result.fail(SCHEDULE_REFUSAL.TIMEZONE);
   const parsed = Cron.parse(cron, zone.value);
 
-  if (Result.isFailure(parsed)) return Result.fail(SCHEDULE_REFUSAL.CRON);
-
-  if (firesTooOften(parsed.success, from)) return Result.fail(SCHEDULE_REFUSAL.TOO_FREQUENT);
-
-  return Result.succeed(parsed.success);
+  return Result.isFailure(parsed)
+    ? Result.fail(SCHEDULE_REFUSAL.CRON)
+    : Result.succeed(parsed.success);
 }
 
 function readOnce(at: string, timezone: string): Result.Result<Date, ScheduleRefusal> {
@@ -117,9 +90,7 @@ export function readSchedule(schedule: Schedule, from: Date): Result.Result<Date
     );
   }
 
-  return Result.map(readCron(schedule.cron, schedule.timezone, from), (cron) =>
-    Cron.next(cron, from),
-  );
+  return Result.map(readCron(schedule.cron, schedule.timezone), (cron) => Cron.next(cron, from));
 }
 
 export function nextScheduledRun(schedule: Schedule, after: Date): Date | undefined {
@@ -139,4 +110,34 @@ export function scheduleNextRuns(schedule: Schedule, now: Date, count: number): 
   }
 
   return runs;
+}
+
+export function scheduleRunsPerDay(
+  schedule: { readonly cron: string; readonly timezone: string },
+  from: Date,
+): number | undefined {
+  const read = readCron(schedule.cron, schedule.timezone);
+
+  if (Result.isFailure(read)) return undefined;
+  const cron = read.success;
+
+  const timesInDay =
+    (cron.minutes.size || RUNS_PER_DAY.MINUTES_IN_HOUR) *
+    (cron.hours.size || RUNS_PER_DAY.HOURS_IN_DAY);
+
+  const anyTimeOfDay = Cron.make({
+    ...cron,
+    seconds: [],
+    minutes: [],
+    hours: [],
+    tz: Option.getOrUndefined(cron.tz),
+  });
+
+  let days = 0;
+
+  for (let day = 1; day <= RUNS_PER_DAY.WINDOW_DAYS; day += 1) {
+    if (Cron.match(anyTimeOfDay, from.getTime() + day * RUNS_PER_DAY.DAY_MS)) days += 1;
+  }
+
+  return (timesInDay * days) / RUNS_PER_DAY.WINDOW_DAYS;
 }

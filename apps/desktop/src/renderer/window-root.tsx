@@ -19,9 +19,11 @@ import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrame } from "@repo/ui/boot-frame";
 import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
 import type { ReactNode } from "react";
+import type { RendererClient } from "../renderer-client";
 import { DESKTOP_PLATFORM } from "./desktop-platform";
 import { BLANK_WINDOW, startDesktopSentry } from "./desktop-sentry";
 import { createReportingRoot, reloadWindow, WINDOW_FAILED } from "./desktop-sentry-root";
+import { forgetRendererClientSignedOut } from "./forget-renderer-client";
 
 export interface WindowTiming {
   readonly timesStart: boolean;
@@ -32,14 +34,21 @@ export function mountWindow(
   timing: WindowTiming = { timesStart: false },
 ): void {
   if (timing.timesStart) markWindowStart();
-  const preloadWindow: Window & { readonly appBridge?: PreloadBridge } = window;
+
+  const preloadWindow: Window & {
+    readonly appBridge?: PreloadBridge;
+    readonly rendererClient?: RendererClient;
+  } = window;
+
+  const { rendererClient } = preloadWindow;
 
   if (preloadWindow.appBridge === undefined) throw new Error("The preload's bridge is missing");
   const actPortChannel = new MessageChannel();
   window.postMessage(ACT_PORT.REQUEST, "*", [actPortChannel.port2]);
   installActPort(actPortChannel.port1);
   const pushes = openPushStream(actPort());
-  installAppBridge({ ...preloadWindow.appBridge, ...pushes.listeners });
+  const bridge = { ...preloadWindow.appBridge, ...pushes.listeners };
+  installAppBridge(bridge);
   installAppPlatform(DESKTOP_PLATFORM);
 
   const sentry = startDesktopSentry();
@@ -66,10 +75,18 @@ export function mountWindow(
 
     try {
       await pushes.opened;
+
+      if (rendererClient !== undefined) {
+        const { openRendererClient } = await import("./renderer-client");
+        await openRendererClient(rendererClient, bridge);
+      }
+
       const following = followAppState(queryClient);
       stopFollowing = following.stop;
       taskList = following.taskList;
       await following.written;
+
+      if (rendererClient === undefined) forgetRendererClientSignedOut(queryClient);
     } catch (error) {
       stopFollowing();
       console.error("The window's state could not be read; its surface is not drawn.", error);

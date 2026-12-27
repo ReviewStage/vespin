@@ -1,23 +1,19 @@
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  HarnessMark,
   MoreButton,
   PROGRESS_TONE,
   type ProgressTone,
-  SETTINGS_ROW_STATE,
   SettingsOrderedRows,
   SettingsRow,
   SettingsRowAction,
   SettingsRowMark,
   SettingsRowMeter,
   SettingsRowStateLine,
-  SettingsRowUsage,
   SettingsSection,
-  type UsageMeterRow,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -25,63 +21,36 @@ interface Plan {
   readonly id: string;
   readonly name: string;
   readonly state?: string;
-  readonly limited?: boolean;
   readonly meter?: { readonly value: number; readonly tone: ProgressTone };
-  readonly usage?: readonly UsageMeterRow[];
-  readonly heard?: string;
   readonly offer?: string;
 }
 
-const NOW = Date.now();
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
-
-const CODEX = <HarnessMark provider={MODEL_PROVIDER.OPENAI} />;
+const CODEX = <GLYPH.AGENT />;
 
 const PLANS: readonly Plan[] = [
   {
     id: "work",
     name: "ana@work.example",
-    limited: true,
     meter: { value: 100, tone: PROGRESS_TONE.ATTENTION },
     offer: "Use reset",
   },
   {
     id: "personal",
     name: "ana.personal@example.com",
-    usage: [
-      { label: "5-hour", usedPercent: 42, resetsAt: NOW + 2 * HOUR },
-      { label: "Weekly", usedPercent: 18, resetsAt: NOW + 3 * DAY },
-    ],
-    heard: "Updated 4h ago",
+    meter: { value: 42, tone: PROGRESS_TONE.WORKING },
   },
   { id: "side", name: "ana@sideproject.example", state: "Ready" },
   { id: "key", name: "API key · sk-proj-…a91F", state: "Ready" },
 ];
 
-function PlanRow({
-  name,
-  state,
-  limited = false,
-  meter,
-  usage,
-  heard,
-  offer,
-}: Plan): React.JSX.Element {
+function PlanRow({ name, state, meter, offer }: Plan): React.JSX.Element {
   return (
     <SettingsRow
       leading={<SettingsRowMark>{CODEX}</SettingsRowMark>}
       label={name}
       description={
         <>
-          {state === undefined ? null : (
-            <SettingsRowStateLine
-              state={limited ? SETTINGS_ROW_STATE.ATTENTION : SETTINGS_ROW_STATE.PLAIN}
-            >
-              {state}
-            </SettingsRowStateLine>
-          )}
-          {usage === undefined ? null : <SettingsRowUsage rows={usage} heard={heard} />}
+          {state === undefined ? null : <SettingsRowStateLine>{state}</SettingsRowStateLine>}
           {meter === undefined ? null : <SettingsRowMeter value={meter.value} tone={meter.tone} />}
           {offer === undefined ? null : (
             <SettingsRowAction>

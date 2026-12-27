@@ -19,7 +19,7 @@ env:
     file: open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ${NAME}-tasks-portrait

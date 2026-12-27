@@ -1,6 +1,8 @@
 import {
   CURSOR_KEY_REFUSED,
   CURSOR_MODEL_CALL,
+  CURSOR_TASK_ANSWER_KEYS,
+  CURSOR_TOOL_OF,
   parseMcpToolName,
   RUNNER_END,
 } from "@repo/agent-runner/protocol";
@@ -13,6 +15,7 @@ import type { ToolCallSettlement } from "@repo/features/turn-run";
 import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
 import { Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
+import { CURSOR_PLAN_REQUIRED } from "../../providers/cursor-models.js";
 import {
   NATIVE_MOMENT,
   type NativeHeld,
@@ -50,6 +53,8 @@ const RUN_RUNNING = "RUNNING";
 
 const KEY_REFUSED_LEAD = `${RUNNER_END.FAILED} ${CURSOR_KEY_REFUSED} `;
 
+const PLAN_REQUIRED_LEAD = `${RUNNER_END.FAILED} [${CURSOR_PLAN_REQUIRED}] `;
+
 const CALL_RUNNING = "running";
 
 const SUMMARY_COMPLETED = "completed";
@@ -62,33 +67,7 @@ const MCP_CALL = "mcp";
 
 const CUSTOM_TOOLS_SERVER = "custom-user-tools";
 
-const TASK_ANSWER_KEYS = [
-  "agentId",
-  "isBackground",
-  "durationMs",
-  "resultSuffix",
-  "backgroundReason",
-] as const;
-
-const CURSOR_TOOL_OF: ReadonlyMap<string, string> = new Map([
-  ["shell", CURSOR_TOOL.SHELL],
-  ["read", CURSOR_TOOL.READ],
-  ["write", CURSOR_TOOL.WRITE],
-  ["edit", CURSOR_TOOL.EDIT],
-  ["delete", CURSOR_TOOL.DELETE],
-  ["ls", CURSOR_TOOL.LS],
-  ["glob", CURSOR_TOOL.GLOB],
-  ["grep", CURSOR_TOOL.GREP],
-  ["semSearch", CURSOR_TOOL.SEM_SEARCH],
-  ["readLints", CURSOR_TOOL.READ_LINTS],
-  ["webSearch", CURSOR_TOOL.WEB_SEARCH],
-  ["webFetch", CURSOR_TOOL.WEB_FETCH],
-  ["updateTodos", CURSOR_TOOL.UPDATE_TODOS],
-  ["createPlan", CURSOR_TOOL.CREATE_PLAN],
-  ["task", CURSOR_TOOL.TASK],
-]);
-
-const UNANSWERED = "Cursor ended the turn before this call answered.";
+const UNANSWERED = "Grok Build ended the turn before this call answered.";
 
 const readMessage = Schema.decodeUnknownOption(
   Schema.Struct({ type: Schema.String, agent_id: Schema.String }),
@@ -217,7 +196,7 @@ function taskAnswer(value: WireValue | undefined): WireValue | undefined {
   if (value === undefined || !isRecord(value)) return value;
 
   return Object.fromEntries(
-    TASK_ANSWER_KEYS.flatMap((key) => (value[key] === undefined ? [] : [[key, value[key]]])),
+    CURSOR_TASK_ANSWER_KEYS.flatMap((key) => (value[key] === undefined ? [] : [[key, value[key]]])),
   );
 }
 
@@ -364,7 +343,7 @@ function summaryMoments(message: WireValue): readonly NativeMoment[] {
       return [
         {
           kind: NATIVE_MOMENT.COMPACTION_FAILED,
-          detail: "Cursor could not summarize the conversation",
+          detail: "Grok Build could not summarize the conversation",
         },
       ];
     default:
@@ -409,24 +388,32 @@ function messageMoments(
   }
 }
 
-function keyRefusedMoments(moments: readonly NativeMoment[]): readonly NativeMoment[] {
-  return moments.flatMap((moment): readonly NativeMoment[] =>
-    moment.kind === NATIVE_MOMENT.ENDED && moment.detail?.startsWith(KEY_REFUSED_LEAD) === true
-      ? [
-          { kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INVALID },
-          {
-            ...moment,
-            detail: `${RUNNER_END.FAILED} ${moment.detail.slice(KEY_REFUSED_LEAD.length)}`,
-          },
-        ]
-      : [moment],
-  );
+function refusedMoments(moments: readonly NativeMoment[]): readonly NativeMoment[] {
+  return moments.flatMap((moment): readonly NativeMoment[] => {
+    if (moment.kind !== NATIVE_MOMENT.ENDED) return [moment];
+
+    if (moment.detail?.startsWith(PLAN_REQUIRED_LEAD) === true) {
+      return [{ kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INELIGIBLE }, moment];
+    }
+
+    if (moment.detail?.startsWith(KEY_REFUSED_LEAD) === true) {
+      return [
+        { kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INVALID },
+        {
+          ...moment,
+          detail: `${RUNNER_END.FAILED} ${moment.detail.slice(KEY_REFUSED_LEAD.length)}`,
+        },
+      ];
+    }
+
+    return [moment];
+  });
 }
 
 export function cursorMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const own = runnerMoments(message);
 
-  if (Option.isSome(own)) return withOpenCallsSettled(keyRefusedMoments(own.value), UNANSWERED);
+  if (Option.isSome(own)) return withOpenCallsSettled(refusedMoments(own.value), UNANSWERED);
   const read = readMessage(message);
 
   if (Option.isNone(read)) return [];

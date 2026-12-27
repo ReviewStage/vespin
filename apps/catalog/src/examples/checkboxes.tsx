@@ -1,4 +1,4 @@
-import { ALIGN, Checkbox, CodeCard, GAP, Stack } from "@repo/ui";
+import { ALIGN, CHECKBOX_SIZE, Checkbox, CodeCard, GAP, Stack } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -22,6 +22,25 @@ function WithDetail(): React.JSX.Element {
     >
       On your Mac, store the notarization profile:
     </Checkbox>
+  );
+}
+
+function WithWordsBeside(): React.JSX.Element {
+  const [checked, setChecked] = useState(false);
+
+  return (
+    <Checkbox
+      label="On your Mac, store the notarization profile"
+      checked={checked}
+      onChange={setChecked}
+      beside={
+        <>
+          On your Mac, store the notarization profile:
+          <CodeCard title="Shell" code="xcrun notarytool history" copy={copyToClipboard} />
+          It lists the uploads it can read.
+        </>
+      }
+    />
   );
 }
 
@@ -62,9 +81,32 @@ function Checkboxes(): React.JSX.Element {
           <Checkbox label="Pick a date" checked disabled onChange={() => undefined} />
         </Stack>
       </CatalogSection>
-      <CatalogSection id="checkbox-detail" title="A detail under its words, a to-do step's command">
+      <CatalogSection id="checkbox-choice" title="A choice list's size, for the box over its rows">
+        <Stack gap={GAP.CONTROL} align={ALIGN.START}>
+          {[
+            { checked: false, mixed: false },
+            { checked: false, mixed: true },
+            { checked: true, mixed: false },
+          ].map((state) => (
+            <Checkbox
+              key={`${state.checked}-${state.mixed}`}
+              size={CHECKBOX_SIZE.CHOICE}
+              {...state}
+              onChange={() => undefined}
+            >
+              Select all
+            </Checkbox>
+          ))}
+        </Stack>
+      </CatalogSection>
+      <CatalogSection id="checkbox-detail" title="A detail under its words">
         <div className="catalog-narrow">
           <WithDetail />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="checkbox-beside" title="Words beside it, holding a card of their own">
+        <div className="catalog-narrow">
+          <WithWordsBeside />
         </div>
       </CatalogSection>
       <CatalogSection id="checkbox-narrow" title="Narrow column, long words">

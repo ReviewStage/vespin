@@ -7,11 +7,9 @@ import {
   RoundedRectangle,
   ZStack,
 } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
   accessibilityLabel,
-  background,
   fixedSize,
   foregroundStyle,
   frame,
@@ -20,15 +18,14 @@ import {
   monospacedDigit,
   offset,
   opacity,
-  padding,
   resizable,
   scaleEffect,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -39,7 +36,6 @@ import {
 } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
-import { identityLetter } from "@repo/features/workspace-tile";
 import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
@@ -47,7 +43,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { fillOffProminence, prominentInk, workingBreath } from "./interactions.js";
+import { cornerDot, replayPrivate, workingBreath } from "./interactions.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
@@ -59,17 +55,16 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import {
-  AGENT_TILE_LOOK,
-  type AgentTileLook,
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
   REPOSITORY_CORNER,
+  STATUS_DOT_SCALE,
   TILE_GLYPH_SCALE,
   TILE_MARK_SCALE,
   TILE_ROUNDING,
   WORKING_SIDE,
 } from "./mark-look.js";
-import { RowOnSelectionContext, useImageInk, useRowInk, useRowTint } from "./selection-ink.js";
+import { useImageInk, useRowInk, useRowTint } from "./selection-ink.js";
 import {
   PRIORITY_MARK_SYMBOL,
   PRIORITY_MARK_TONE,
@@ -79,7 +74,7 @@ import {
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { COUNT_INSET, GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { tileHue } from "./workspace-tile-model.js";
 
@@ -129,6 +124,26 @@ export function ToneGlyph({
         font({ textStyle }),
         ...ink.modifiers,
         ...(hidden ? [accessibilityHidden()] : []),
+      ]}
+    />
+  );
+}
+
+export const PRIVATE_WORD = "Private";
+
+export function PrivateMark() {
+  const colors = useColors();
+  const ink = useImageInk(colors.TEXT_MUTED);
+
+  return (
+    <Image
+      {...glyphImage(GLYPH.PRIVATE)}
+      {...ink.color}
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.TIME }),
+        ...ink.modifiers,
+        accessibilityHidden(),
+        replayPrivate(),
       ]}
     />
   );
@@ -341,13 +356,11 @@ export function AgentTile({
   size = MARK_SIZE.AVATAR,
   face,
   working = false,
-  look = AGENT_TILE_LOOK.TILE,
 }: {
   readonly harness?: ModelProvider | undefined;
   readonly size?: number | undefined;
   readonly face?: ManagerFaceValue | undefined;
   readonly working?: boolean | undefined;
-  readonly look?: AgentTileLook | undefined;
 }) {
   const colors = useColors();
   const glyph = size * TILE_GLYPH_SCALE;
@@ -356,12 +369,6 @@ export function AgentTile({
 
   return (
     <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
-      {look === AGENT_TILE_LOOK.BARE ? null : (
-        <RoundedRectangle
-          cornerRadius={size * TILE_ROUNDING}
-          modifiers={[foregroundStyle(colors.WELL)]}
-        />
-      )}
       {harness === undefined ? (
         <Image
           {...glyphImage(GLYPH.AGENT)}
@@ -370,15 +377,7 @@ export function AgentTile({
           modifiers={[accessibilityHidden()]}
         />
       ) : (
-        <Image
-          assetName={HARNESS_MARK_ASSET[harness]}
-          modifiers={[
-            resizable(),
-            frame({ width: size * TILE_MARK_SCALE, height: size * TILE_MARK_SCALE }),
-            foregroundStyle(colors.TEXT),
-            accessibilityHidden(),
-          ]}
-        />
+        <HarnessMark provider={harness} size={size * TILE_MARK_SCALE} />
       )}
     </ZStack>
   );
@@ -391,12 +390,12 @@ export const MANAGER_FACE_SEAT = {
 
 export type ManagerFaceSeat = (typeof MANAGER_FACE_SEAT)[keyof typeof MANAGER_FACE_SEAT];
 
-const FACE_DISC_LEAST = MARK_SIZE.FACE_DISC_LEAST;
-
-const FACE_DISC_SCALE = 0.5;
-const FACE_DISC_MARK_SCALE = 2 / 3;
-
-const FACE_DISC_OUT = SPACE_OFF_GRID.S0_5;
+export const FACE_DISC = {
+  LEAST: MARK_SIZE.FACE_DISC_LEAST,
+  SCALE: 0.5,
+  MARK_SCALE: 2 / 3,
+  OUT: SPACE_OFF_GRID.S0_5,
+} as const;
 
 const FacesShowWorkContext = createContext(true);
 
@@ -423,7 +422,7 @@ export const ManagerFace = memo(function ManagerFace({
   const working = asked && showsWork;
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
+  const disc = Math.max(FACE_DISC.LEAST, size * FACE_DISC.SCALE);
   const edge = managerFaceEdge(dark);
   const glyph = managerFaceGlyph(face);
 
@@ -474,11 +473,11 @@ export const ManagerFace = memo(function ManagerFace({
         <ZStack
           modifiers={[
             frame({ width: disc, height: disc }),
-            offset({ x: FACE_DISC_OUT, y: FACE_DISC_OUT }),
+            offset({ x: FACE_DISC.OUT, y: FACE_DISC.OUT }),
           ]}
         >
           <Circle modifiers={[foregroundStyle(colors.GROUND)]} />
-          <WorkingMark side={disc * FACE_DISC_MARK_SCALE} />
+          <WorkingMark side={disc * FACE_DISC.MARK_SCALE} />
         </ZStack>
       ) : null}
     </ZStack>
@@ -544,47 +543,6 @@ export function IntegrationMark({
   );
 }
 
-export function NeedsYouDot({ count }: { readonly count?: number | undefined } = {}) {
-  const colors = useColors();
-  const onSelection = useContext(RowOnSelectionContext);
-  const dot = useScaledSize(MARK_SIZE.DOT);
-  const side = useScaledSize(MARK_SIZE.COUNT);
-
-  if (count === undefined) {
-    return (
-      <Circle
-        modifiers={[
-          frame({ width: dot, height: dot }),
-          onSelection
-            ? prominentInk({ color: colors.ATTENTION })
-            : foregroundStyle(colors.ATTENTION),
-          accessibilityLabel(NEEDS_YOU.LABEL),
-        ]}
-      />
-    );
-  }
-
-  return (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.COUNT, weight: "semibold" }),
-        monospacedDigit(),
-        onSelection ? prominentInk({ color: colors.ON_ACCENT }) : foregroundStyle(colors.ON_ACCENT),
-        lineLimit(1),
-        fixedSize(),
-        padding({ horizontal: COUNT_INSET }),
-        frame({ minWidth: side, minHeight: side }),
-        onSelection
-          ? fillOffProminence(colors.ATTENTION_FILL)
-          : background(colors.ATTENTION_FILL, SwiftModifiers.shapes.capsule()),
-        accessibilityLabel(needsYouWords(count)),
-      ]}
-    >
-      {String(count)}
-    </Text>
-  );
-}
-
 export function FailedMark() {
   const colors = useColors();
   const ink = useImageInk(colors.DANGER);
@@ -617,6 +575,35 @@ export function WorkingMark({ side: given }: { readonly side?: number | undefine
         accessibilityLabel(GLYPH_STATE_WORDS[GLYPH_STATE.WORKING]),
       ]}
     />
+  );
+}
+
+export function MachineMark({
+  glyph,
+  tone,
+  size,
+}: {
+  readonly glyph: Glyph;
+  readonly tone: StatusTone;
+  readonly size: number;
+}) {
+  const colors = useColors();
+
+  return (
+    <ZStack
+      modifiers={[
+        frame({ width: size, height: size }),
+        cornerDot({
+          color: toneColor(colors, tone),
+          size: size * STATUS_DOT_SCALE,
+          gap: MARK_SIZE.CORNER_DOT_GAP,
+          bottom: true,
+        }),
+        accessibilityHidden(),
+      ]}
+    >
+      <Image {...glyphImage(glyph)} size={size} color={colors.TEXT_MUTED} />
+    </ZStack>
   );
 }
 

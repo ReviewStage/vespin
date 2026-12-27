@@ -1,12 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { exit } from "node:process";
-import { HOST_CAPABILITY, NO_EXPERIMENTS } from "../src/index.js";
+import { HOST_CAPABILITY } from "../src/index.js";
 import {
   APP_SHORTCUTS,
   CHAPTERS_GROUP_TITLE,
   CHAPTERS_KEYS,
   CHAPTERS_SHORTCUTS,
+  COMMAND_KEY,
   FILES_CHANGED_GROUP_TITLE,
   FILES_CHANGED_KEYS_LISTED,
   FILES_CHANGED_SHORTCUTS,
@@ -60,9 +61,10 @@ function code(text: string): string {
 }
 
 function inContext(key: InContextKey): Row {
-  const { label, chord, through }: InContextShortcut = IN_CONTEXT_SHORTCUTS[key];
+  const { label, chord, through, commandKey }: InContextShortcut = IN_CONTEXT_SHORTCUTS[key];
+  const keys = through === undefined ? kbd(chord) : `${kbd(chord)} to ${kbd(through)}`;
 
-  return [label, through === undefined ? kbd(chord) : `${kbd(chord)} to ${kbd(through)}`];
+  return [label, commandKey === COMMAND_KEY.META ? `${keys} on a Mac` : keys];
 }
 
 function merged(rows: readonly Row[]): readonly Row[] {
@@ -89,7 +91,7 @@ function writingRow(action: (typeof WRITING_ACTIONS_LISTED)[number]): Row {
 }
 
 function pageSource(): string {
-  const groups = shownShortcutGroups(NO_EXPERIMENTS, DESKTOP).map((group) =>
+  const groups = shownShortcutGroups(DESKTOP).map((group) =>
     section(group.title, [
       ...group.commands.map(
         (command): Row => [shortcutLabel(command), commandKeys(APP_SHORTCUTS[command].chord)],

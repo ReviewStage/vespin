@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [smoke, navigation, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
@@ -21,24 +22,10 @@ onFlowComplete:
           timeout: 30000
       - assertVisible:
           id: "home-tile-catch-up"
-      - assertNotVisible:
-          id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"
       - assertNotVisible:
           id: "BackButton"
-      - assertNotVisible:
-          id: "agents-tab"
-      - assertNotVisible:
-          id: "inbox-tab"
-      - assertNotVisible:
-          id: "search-tab"
-      - assertNotVisible:
-          id: "more-tab"
-      - assertNotVisible:
-          id: "tasks-tab"
-      - assertNotVisible:
-          id: "automations-tab"
       - assertVisible: "Search"
       - waitForAnimationToEnd
       - takeScreenshot: opening-home
@@ -62,16 +49,15 @@ onFlowComplete:
           env:
             TAB: Tasks
       - assertVisible: "Search tasks"
-      - assertNotVisible: "No task selected"
       - takeScreenshot: ipad-tabs-tasks
       - tapOn: "Weekly digest email"
-      - assertVisible: "Created by .*"
+      - assertVisible: "Created"
       - waitForAnimationToEnd
       - takeScreenshot: ipad-tabs-task
       - assertNotVisible: "Message Chief of Staff"
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd
-      - assertVisible: "Created by .*"
+      - assertVisible: "Created"
       - takeScreenshot: ipad-tabs-task-portrait
       - assertNotVisible:
           id: "place-row"
@@ -79,14 +65,14 @@ onFlowComplete:
       - tapOn:
           id: "BackButton"
       - waitForAnimationToEnd
-      - assertNotVisible: "Created by .*"
+      - assertNotVisible: "Created"
       - assertVisible: "Search tasks"
       - tapOn: "Weekly digest email"
       - waitForAnimationToEnd
-      - assertVisible: "Created by .*"
+      - assertVisible: "Created"
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
-      - assertVisible: "Created by .*"
+      - assertVisible: "Created"
       - takeScreenshot: ipad-tabs-task-turned
       - runFlow:
           file: subflows/tab.yaml
@@ -99,11 +85,6 @@ onFlowComplete:
           file: subflows/tab.yaml
           env:
             TAB: Tasks
-      - runFlow:
-          file: subflows/switcher.yaml
-      - assertVisible: "Settings"
-      - assertVisible: "Workspace settings"
-      - takeScreenshot: ipad-switcher-settings
       - runFlow:
           file: subflows/account-settings.yaml
       - waitForAnimationToEnd
@@ -119,11 +100,6 @@ onFlowComplete:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - runFlow:
-          file: subflows/switcher.yaml
-      - assertVisible: "Settings"
-      - assertVisible: "Workspace settings"
-      - takeScreenshot: switcher-settings
       - runFlow:
           file: subflows/account-settings.yaml
       - waitForAnimationToEnd

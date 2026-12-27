@@ -6,18 +6,11 @@ export const MAINTENANCE_RECONCILE_PATH = "/api/maintenance/reconcile";
 
 export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives";
 
-export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
-
-export const MAINTENANCE_TRANSCRIPT_SECRET_SCRUB_PATH = "/api/maintenance/transcript-secret-scrub";
-
-export const TRANSCRIPT_SECRET_SCRUB = {
-  WRITE_PARAMETER: "write",
-  WRITE_VALUE: "true",
-  CONVERSATIONS_PER_BATCH: 25,
-  ROWS_PER_READ: 50,
-  CALL_BUDGET_MILLIS: 20_000,
-  MAX_CURSOR_CHARS: 1_000_000,
+export const WORKSPACE_DRIVE_RECONCILE = {
+  ACTIVE_WITHIN: Duration.days(14),
 } as const;
+
+export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 
 export const MAINTENANCE_ORPHANED_DRIVES_PATH = "/api/maintenance/orphaned-drives";
 
@@ -61,6 +54,16 @@ export const CRON_ENVIRONMENT = {
   CRON_SECRET: "CRON_SECRET",
 } as const;
 
+export const CRON_JOB = {
+  SWEEP: "maintenance-sweep",
+  RECONCILE: "maintenance-reconcile",
+  WORKSPACE_DRIVES: "workspace-drives",
+  RED_PULL_REQUESTS: "red-pull-requests",
+  PROVIDER_KEYS_REWRAP: "provider-keys-rewrap",
+  ORPHANED_DRIVES: "orphaned-drives",
+  ORPHANED_SNAPSHOTS: "orphaned-snapshots",
+} as const;
+
 export const MAINTENANCE_SWEEP = {
   MAX_DURATION_SECONDS: 300,
   CRONTAB: "* * * * *",
@@ -79,8 +82,14 @@ export const MAINTENANCE_RECONCILE = {
 
 export const VERCEL_RETENTION = {
   PREVIEW_DRIVE_TTL: Duration.hours(48),
-  PROD_DRIVE_TTL: Duration.days(7),
+  PROD_DRIVE_TTL: Duration.hours(24),
   DRIVES_PER_RUN: 25,
+  SANDBOX_IDLE_TTL: Duration.hours(24),
+  IDLE_SANDBOXES_PER_RUN: 50,
+  SESSION_SNAPSHOT_SANDBOXES_PER_RUN: 20,
+  SESSION_SNAPSHOTS_PER_RUN: 50,
+  LIST_CONCURRENCY: 10,
+  SUB_STEP_BUDGET: Duration.seconds(25),
   WORKSPACE_SEED_SWITCH_GRACE: Duration.hours(1),
   WORKSPACE_SEEDS_PER_RUN: 20,
   BASE_SNAPSHOT_KEEP_PER_VCPU: 1,

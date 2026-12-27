@@ -16,6 +16,7 @@ import {
   type PullRequestMoment,
 } from "./automation-wire.js";
 import { AUTOMATION_SAVE_REFUSAL_WORDS } from "./automation-words.js";
+import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   LINEAR_TRIGGER_EVENT,
@@ -28,6 +29,8 @@ import {
   type SlackTriggerEvent,
 } from "./trigger-catalog.js";
 import { IRREVERSIBLE_WORDS } from "./words.js";
+
+export { PULL_REQUEST_EVENTS } from "./automation-list-model.js";
 
 interface EditorChoice<Value> {
   readonly value: Value;
@@ -126,13 +129,6 @@ export const PULL_REQUEST_MOMENTS: readonly EditorChoice<PullRequestMoment>[] = 
   { value: PULL_REQUEST_MOMENT.PUSHED, label: "When pushed to" },
 ];
 
-export const PULL_REQUEST_EVENTS: ReadonlySet<GitHubTriggerEvent> = new Set([
-  GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
-  GITHUB_TRIGGER_EVENT.PULL_REQUEST_LABELED,
-  GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-  GITHUB_TRIGGER_EVENT.PULL_REQUEST_MERGED,
-]);
-
 export const GITHUB_SWITCH_WORDS = {
   SKIP_DRAFTS: "Skip drafts",
   INCLUDE_FORKS: "Include forks",
@@ -225,8 +221,12 @@ export function workspaceOwnerDetail(workspaceName: string, changers: string): s
   return `Everyone in ${workspaceName} can see and run it. ${changers}, owners, and admins can change it.`;
 }
 
-export function nextRunWords(when: string): string {
-  return `Next: ${when}`;
+export function nextRunWords(when: string, dailyRuns?: number): string {
+  const next = `Next: ${when}`;
+
+  return dailyRuns === undefined
+    ? next
+    : `${next} · Runs about ${formatCount(dailyRuns)} times a day`;
 }
 
 export const WEBHOOK_WORDS = {
@@ -236,6 +236,7 @@ export const WEBHOOK_WORDS = {
   SAVE_FIRST: "Save to get its URL and secret.",
   COPY_ADDRESS: "Copy URL",
   SECRET: "Secret",
+  SECRET_TITLE: "Webhook secret",
   COPY_SECRET: "Copy secret",
   SECRET_ONCE: "You won't be able to see this again. Copy it into your sender now.",
   DONE: "Done",
@@ -246,8 +247,6 @@ export const WEBHOOK_WORDS = {
   NEW_SECRET_RUNNING: "Making",
   CURL_LABEL: "Example request",
   CURL_DETAIL: "Replace <YOUR_SECRET> with the secret you copied.",
-  CURL_DETAIL_LIVE: "Includes your new secret until you press Done or leave this page.",
-  CURL_WHAT: "curl command",
   SECRET_PLACEHOLDER: "<YOUR_SECRET>",
   TEST_LABEL: "Test",
   SEND_TEST: "Send test payload",
@@ -293,13 +292,20 @@ export const LINEAR_WORDS = {
 } as const;
 
 export const SLACK_WORDS = {
-  NOT_CONNECTED: "Slack isn't connected",
-  OPEN_SETTINGS: "Open workspace settings",
-  CONNECT: "Connect Slack",
-  NOT_CONNECTED_DETAIL: `Its messages reach ${PRODUCT_NAME} through the workspace's Slack bot, which an owner or admin connects, here or in Settings › Workspace under Connections.`,
+  CONNECT: "Connect",
+  NOT_CONNECTED: "Slack isn't connected.",
+  ASK_TO_CONNECT: "An owner or admin needs to connect Slack to this workspace.",
   CHANNELS: "Channels",
   CHANNELS_DETAIL:
     "Channel names, comma-separated, such as #feedback. Leave empty for every channel the bot is in.",
+  CHANNELS_PICKED_DETAIL: "Leave empty for every channel the bot is in.",
+  SELECT_CHANNELS: "Select channels",
+  SEARCH_CHANNELS: "Search channels",
+  LOADING_CHANNELS: "Loading channels",
+  NO_CHANNELS: "No channels match",
+  UNLISTED_CHANNEL: "Unlisted channel",
+  ALREADY_IN_CHANNEL: "Already in channel",
+  PRIVATE_CHANNELS: `Private channel? Run /invite @${PRODUCT_NAME} in Slack.`,
 } as const;
 
 export const RUNS_AGENT_WORDS = {

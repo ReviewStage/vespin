@@ -27,17 +27,12 @@ export const REACT_TO_AGENT_REFUSAL = {
 } as const;
 
 const REACT_TO_AGENT_INPUT = Schema.Struct({
-  agentId: describeWire(
-    wireUuidSchema,
-    "The id of the agent whose message you react to, as its message closed with.",
-  ),
+  agentId: describeWire(wireUuidSchema, "The id of the agent whose message you react to."),
   name: describeWire(
     Schema.Trim.check(Schema.isNonEmpty()),
-    "The emoji's name as Slack writes it, without colons, such as `thumbsup`, `eyes`, or `tada`.",
+    "The emoji's Slack name without colons, such as `thumbsup`.",
   ),
-  remove: Schema.optionalKey(
-    describeWire(Schema.Boolean, "true to take your reaction off instead."),
-  ),
+  remove: Schema.optionalKey(describeWire(Schema.Boolean, "true to take yours off instead.")),
 });
 
 const readReaction = Schema.decodeUnknownResult(REACT_TO_AGENT_INPUT);
@@ -46,10 +41,7 @@ export const REACT_TO_AGENT_TOOL = {
   name: AGENT_TOOL.REACT_TO_AGENT,
   description:
     `React with an emoji to the newest message another agent sent you with ${AGENT_TOOL.MESSAGE_AGENT}, ` +
-    "or take yours off with `remove`. The reaction shows on that message in the sender's transcript, " +
-    "and no turn starts for it: the sender is not woken. Acknowledge a message that needs no answer " +
-    `with a \`thumbsup\` reaction here, never an ${AGENT_TOOL.MESSAGE_AGENT} saying "On it", "Got it", or ` +
-    '"Thanks", which wakes the sender for a turn that does nothing.',
+    "which wakes no one. Acknowledge a message that needs no answer with `thumbsup` here, never with a message.",
   inputSchema: REACT_TO_AGENT_INPUT,
 } as const;
 
@@ -97,7 +89,7 @@ export function runReactToAgent(
         now: yield* DateTime.nowAsDate,
       });
 
-      return { status: ACTION_RESULT_STATUS.ACCEPTED };
+      return { status: ACTION_RESULT_STATUS.ACCEPTED, messageId: line.value };
     }),
   );
 }

@@ -67,6 +67,14 @@ function repliesByRoot(rows: readonly Capped[]): ReadonlyMap<string, readonly Ca
   return replies;
 }
 
+export function pinnedRootsOf(
+  rows: readonly Pick<MessageRow, "chatId" | "threadRoot" | "pinnedAt">[],
+): ReadonlySet<string> {
+  return new Set(
+    rows.flatMap((row) => (row.pinnedAt === null ? [] : (row.threadRoot ?? row.chatId ?? []))),
+  );
+}
+
 function sparedRoot(spared: ReadonlySet<string>, row: Capped): boolean {
   return row.threadRoot === null && row.chatId !== null && spared.has(row.chatId);
 }
@@ -77,8 +85,10 @@ function agentCapped(rows: readonly Capped[], spared: ReadonlySet<string>): Capp
   const keptTop = top.slice(0, MESSAGE_CAP.TOP);
   const inTop = new Set(keptTop.map((row) => row.id));
 
+  const keptRoots = new Set([...spared, ...pinnedRootsOf(own)]);
+
   const stays = (row: Capped) =>
-    row.pinnedAt !== null || inTop.has(row.id) || sparedRoot(spared, row);
+    row.pinnedAt !== null || inTop.has(row.id) || sparedRoot(keptRoots, row);
 
   const roots = new Set(
     top.filter((row) => row.threadRoot === null && stays(row)).map((row) => row.chatId),

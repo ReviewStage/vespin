@@ -1,28 +1,32 @@
 import { describe, expect, it } from "vitest";
 import {
+  type DeviceSettingsRow,
+  FEEDBACK_ROW,
   foundDeviceSettingsGroups,
   SETTINGS_VIEW,
-  type SettingsView,
   settingsSubNamed,
+  settingsViewNamed,
 } from "./settings-views.js";
 
-const DRAWN: ReadonlySet<SettingsView> = new Set([
+const DRAWN: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.WORKSPACE,
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.ACCOUNT,
   SETTINGS_VIEW.AGENTS,
   SETTINGS_VIEW.THIS_MAC,
   SETTINGS_VIEW.ABOUT,
+  FEEDBACK_ROW,
   SETTINGS_VIEW.EXPERIMENTAL,
 ]);
 
-const WORDS: Partial<Record<SettingsView, readonly string[]>> = {
+const WORDS: Partial<Record<DeviceSettingsRow, readonly string[]>> = {
   [SETTINGS_VIEW.WORKSPACE]: ["Workspace", "Members"],
   [SETTINGS_VIEW.MEMORY]: ["Memory"],
   [SETTINGS_VIEW.ACCOUNT]: ["Account", "Share usage data"],
   [SETTINGS_VIEW.AGENTS]: ["Agents"],
   [SETTINGS_VIEW.THIS_MAC]: ["Notifications"],
-  [SETTINGS_VIEW.ABOUT]: ["About", "Send feedback"],
+  [SETTINGS_VIEW.ABOUT]: ["About", "Version"],
+  [FEEDBACK_ROW]: ["Send feedback"],
   [SETTINGS_VIEW.EXPERIMENTAL]: ["Experimental"],
 };
 
@@ -32,23 +36,29 @@ function found(query: readonly string[]) {
     words: (view) => WORDS[view] ?? [],
     tokens: query,
     workspaceName: "Relay",
-  }).map(({ heading, pages }) => ({ heading, pages }));
+  }).map(({ heading, rows }) => ({ heading, rows }));
 }
 
 describe("foundDeviceSettingsGroups", () => {
   it("heads the workspace's pages with its name and the device's as App, in the panel's order", () => {
     expect(found([])).toEqual([
-      { heading: "Relay", pages: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.MEMORY] },
-      { heading: "Account", pages: [SETTINGS_VIEW.ACCOUNT, SETTINGS_VIEW.AGENTS] },
-      { heading: "App", pages: [SETTINGS_VIEW.ABOUT, SETTINGS_VIEW.THIS_MAC] },
-      { heading: undefined, pages: [SETTINGS_VIEW.EXPERIMENTAL] },
+      {
+        heading: "Relay",
+        rows: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.AGENTS, SETTINGS_VIEW.MEMORY],
+      },
+      { heading: "Personal", rows: [SETTINGS_VIEW.ACCOUNT] },
+      { heading: "App", rows: [SETTINGS_VIEW.ABOUT, FEEDBACK_ROW, SETTINGS_VIEW.THIS_MAC] },
+      { heading: undefined, rows: [SETTINGS_VIEW.EXPERIMENTAL] },
     ]);
   });
 
-  it("keeps only the pages a search's words find, by their words or their group's heading", () => {
-    expect(found(["feedback"])).toEqual([{ heading: "App", pages: [SETTINGS_VIEW.ABOUT] }]);
+  it("keeps only the rows a search's words find, by their words or their group's heading", () => {
+    expect(found(["feedback"])).toEqual([{ heading: "App", rows: [FEEDBACK_ROW] }]);
     expect(found(["relay"])).toEqual([
-      { heading: "Relay", pages: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.MEMORY] },
+      {
+        heading: "Relay",
+        rows: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.AGENTS, SETTINGS_VIEW.MEMORY],
+      },
     ]);
   });
 });
@@ -59,5 +69,15 @@ describe("settingsSubNamed", () => {
     expect(settingsSubNamed(SETTINGS_VIEW.ENVIRONMENT, "github")).toBeUndefined();
     expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "acme/relay")).toBeUndefined();
     expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "github")).toBe("github");
+  });
+});
+
+describe("settingsViewNamed", () => {
+  it("lands a link to the retired Workspace machines page on Your machines", () => {
+    expect(settingsViewNamed("machines")).toBe(SETTINGS_VIEW.HOSTS);
+  });
+
+  it("lands a link to the retired Appearance page on Preferences", () => {
+    expect(settingsViewNamed("appearance")).toBe(SETTINGS_VIEW.PREFERENCES);
   });
 });

@@ -26,6 +26,8 @@ export const BLOCK_TITLE = {
 
 export const NO_OUTPUT = "No output";
 
+export const TOOL_FAILED = "failed";
+
 const NONE = "(none)";
 
 const ACKNOWLEDGMENTS: ReadonlySet<unknown> = new Set(["accepted", "Done.", "done", "ok"]);

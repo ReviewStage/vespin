@@ -19,7 +19,6 @@ import {
   Text,
 } from "@repo/ui";
 import { ACCOUNTS_SORT_KEY, type AccountsDetailColumn } from "@repo/ui/accounts-sort";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
   ACCOUNTS_TABLE_MIN_WIDTH,
@@ -27,7 +26,12 @@ import {
   AccountsTableSkeleton,
 } from "../accounts-table/accounts-table.js";
 import { useAdminDoors } from "../admin-doors.js";
-import { adminUsersQuery, useAdminSignOut, useFavoriteMutation } from "../admin-queries.js";
+import {
+  adminUsersQuery,
+  useAdminRead,
+  useAdminSignOut,
+  useFavoriteMutation,
+} from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -144,7 +148,7 @@ export function UsersScreen({
   AdminWindowChoice & {
     onOpenAccount: (id: string) => void;
   }): React.JSX.Element {
-  const { reads, gate, address } = useAdminDoors();
+  const { reads, address } = useAdminDoors();
   const [query, setQuery] = useState(() => address?.search() ?? "");
 
   const changeQuery = (typed: string) => {
@@ -156,7 +160,7 @@ export function UsersScreen({
   useEffect(() => address?.onSearchMoved(() => setQuery(address.search())), [address]);
 
   const asked = usersReadQuery(hideAdmins, windowDays, useSettledSearch(searchTerm(query)));
-  const read = useQuery({ ...adminUsersQuery(reads, asked), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminUsersQuery(reads, asked));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

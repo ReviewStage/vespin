@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [tasks, lists, task-list]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -27,6 +28,6 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: "Invite email copy"
-      ITEM: "Status"
+      ITEM: "Assignee"
 - assertNotVisible: "Hide sub-tasks"
 - takeScreenshot: parent-row-menu-sub-task

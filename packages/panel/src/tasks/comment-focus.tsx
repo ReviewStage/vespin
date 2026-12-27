@@ -17,13 +17,6 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import {
-  openThread,
-  PENDING_THREAD,
-  type PendingThread,
-  useDescriptionCommentsControl as useDescriptionCommentsControlOrUndefined,
-} from "@repo/ui/description-comments";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import {
   createContext,
   type ReactNode,
   type RefObject,
@@ -36,6 +29,12 @@ import {
 } from "react";
 import { type DescriptionCommentPlace, DRAFT_PLACE } from "../composer-drafts.js";
 import type { DescriptionEditorHandle, EditorSpan } from "../description-editor/contract.js";
+import {
+  openThread,
+  PENDING_THREAD,
+  type PendingThread,
+  useDescriptionCommentsControl as useDescriptionCommentsControlOrUndefined,
+} from "./description-comments-control.js";
 
 export const COMMENTS_FILTER = { OPEN: "open", UNREAD: "unread", RESOLVED: "resolved" } as const;
 
@@ -230,13 +229,16 @@ export function CommentsToggle({
 
   return (
     <span className={`${COMMENTS_TOGGLE_CLASS} actor-line`}>
-      <Tooltip label={unreadLabel(listed ? TOGGLE_WORDS.MARGIN : TOGGLE_WORDS.LIST, unread)}>
+      <Tooltip
+        label={unreadLabel(listed ? TOGGLE_WORDS.MARGIN : TOGGLE_WORDS.LIST, unread)}
+        fixedCopy
+      >
         <TextButton
           aria-expanded={listed}
           onClick={() => onListing(listed ? undefined : COMMENTS_FILTER.OPEN)}
         >
           <CornerCount count={unread} place={CORNER_COUNT_PLACE.INLINE}>
-            <ReplayUnmask>{commentCount(control.threads.length)}</ReplayUnmask>
+            {commentCount(control.threads.length)}
           </CornerCount>
           {unread === 0 ? null : <VisuallyHidden>{unreadLabel("", unread)}</VisuallyHidden>}
         </TextButton>

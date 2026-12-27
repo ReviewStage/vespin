@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { arrayReadingKnown, itemKind } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { expect, test } from "vitest";
 import { AGENT_ATTACHMENT_TYPE } from "./agent-wire.js";
@@ -7,13 +6,16 @@ import {
   ALL_STEPS,
   allStepsTicked,
   answerWithBox,
+  draftHoldsPicks,
   EMPTY_INBOX_DRAFT,
+  type FoldableDraft,
+  foldedDraft,
   type InboxDraft,
+  inboxItemReply,
   inboxMissing,
   inboxThreadSend,
   withAllSteps,
   withPicks,
-  withStep,
   withTick,
 } from "./inbox-draft.js";
 import { sentStamp } from "./inbox-list-model.js";
@@ -26,6 +28,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxAnswers,
+  type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
   inboxAnswerMessage,
@@ -37,16 +40,18 @@ import {
   inboxThreadOlderDrawn,
   inboxThreadOlderOrReading,
   inboxThreadOlderSlidOn,
+  inboxThreadPostInputSchema,
+  inboxThreadPostReadSchema,
   inboxThreadSlideOf,
   inboxThreadWithOlder,
   inboxTodoTicks,
   knownOptionMedia,
+  LINKED_MEDIA,
+  linkedMediaOf,
   SETUP_CARD,
   START_TITLE_PIECE,
   standingAsk,
 } from "./inbox-wire.js";
-import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
-import { wireUuidSchema } from "./service-wire.js";
 
 const ASK_ID = "6f1c2a4e-1b9d-4c7e-9a52-3d8e0f4b7c11";
 
@@ -161,15 +166,33 @@ test("an option pressed on an open decide sends the words and pictures typed in 
   });
 });
 
-test("an option pressed while the box starts a new thread sends only the pick and leaves the box's words for that thread", () => {
-  const thread = [{ ...said(1), id: ASK_ID, ask: DECIDE }];
-  const box = { ...EMPTY_INBOX_DRAFT, note: "A new topic." };
-  const pressed = withPicks(EMPTY_INBOX_DRAFT, ["Payroll"]);
+test("a reply to an item awaiting approval carries its revision, and a reply to an open ask does not", () => {
+  const awaiting: InboxItem = {
+    id: ASK_ID,
+    agentId: ASK_ID,
+    key: "release",
+    revision: 7,
+    version: 9,
+    title: "Release notes",
+    needsReply: false,
+    status: INBOX_STATUS.OPEN,
+    thread: [said(1)],
+    postedAt: 1,
+    updatedAt: 1,
+  };
 
-  expect(inboxThreadSend(thread, answerWithBox(pressed, box, true))).toEqual({
-    text: "",
+  const asking = { ...awaiting, thread: [{ ...said(1), id: ASK_ID, ask: DECIDE }] };
+  const noted = { ...EMPTY_INBOX_DRAFT, note: "Approved." };
+
+  expect(inboxItemReply(awaiting, noted, undefined)).toEqual({
+    text: "Approved.",
     attachments: [],
-    answers: { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Payroll"] },
+    revision: 7,
+  });
+  expect(inboxItemReply(asking, noted, undefined)).toEqual({
+    text: "Approved.",
+    attachments: [],
+    answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
   });
 });
 
@@ -210,7 +233,7 @@ test("ticking every step of an answer that said not done edits it to done", () =
 test("Select all ticks every step, then clears them, and a checklist sends what is ticked", () => {
   const ask = { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN };
   const thread = [{ ...said(1), id: ASK_ID, ask }];
-  const some = withStep(ask, EMPTY_INBOX_DRAFT, 1);
+  const some = withTick(ask, EMPTY_INBOX_DRAFT, 1);
 
   expect(allStepsTicked(ask, EMPTY_INBOX_DRAFT)).toBe(ALL_STEPS.NONE);
   expect(allStepsTicked(ask, some)).toBe(ALL_STEPS.SOME);
@@ -322,6 +345,22 @@ test("a thread started with no subject keeps its pictures and mentions as chips 
   ).toEqual([
     { kind: START_TITLE_PIECE.FILE, name: "Picture 2", file: "Picture 2", mediaType: "image/png" },
   ]);
+});
+
+test("a thread's start title keeps a file's name whole when it holds Markdown characters, in words as in chips", () => {
+  for (const [text, title, name] of [
+    ["**See** [File: a*b~c.pdf] now", "See a*b~c.pdf now", "a*b~c.pdf"],
+    ["[File: _draft_.md]", "_draft_.md", "_draft_.md"],
+    ["[File: # plan.md] rename", "# plan.md rename", "# plan.md"],
+  ] as const) {
+    expect(inboxStartTitle({ text })).toBe(title);
+    expect(inboxStartTitlePieces({ text })).toContainEqual({
+      kind: START_TITLE_PIECE.FILE,
+      name,
+      file: name,
+      mediaType: undefined,
+    });
+  }
 });
 
 test("a thread's start title leaves markers inside a link to the link, and keeps a long first chip, cut, beside its file's whole name", () => {
@@ -489,36 +528,6 @@ test("a reply landing while a thread's first earlier page is read slides beneath
   assert.deepEqual(slide, { from: said(51).id, top: said(52).id, messages: [said(51)] });
 });
 
-const RELEASED_MEDIA_TYPES: readonly string[] = ["file", "page", "link"];
-
-const releasedOptionMediaSchema = arrayReadingKnown(
-  EffectSchema.Union([
-    EffectSchema.Struct({
-      type: itemKind(EffectSchema.Literal("file")),
-      attachmentId: wireUuidSchema,
-      mediaType: EffectSchema.String,
-      caption: EffectSchema.optionalKey(EffectSchema.String),
-    }),
-    EffectSchema.Struct({
-      type: itemKind(EffectSchema.Literal("page")),
-      pageId: wireUuidSchema,
-      version: pageVersionNumberSchema,
-      title: EffectSchema.String,
-      place: taskPagePlaceSchema,
-    }),
-    EffectSchema.Struct({
-      type: itemKind(EffectSchema.Literal("link")),
-      url: EffectSchema.String,
-      label: EffectSchema.optionalKey(EffectSchema.String),
-    }),
-    EffectSchema.Struct({
-      type: EffectSchema.String.check(
-        EffectSchema.makeFilter((type) => !RELEASED_MEDIA_TYPES.includes(type)),
-      ),
-    }),
-  ]),
-).check(EffectSchema.isMinLength(1));
-
 const AGENT_PAGE_PIECE = {
   type: INBOX_OPTION_MEDIA.AGENT_PAGE,
   pageId: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -539,16 +548,103 @@ test("a page on no task decodes as a page piece on this build", () => {
   expect(options[0] === undefined ? [] : knownOptionMedia(options[0])).toEqual([AGENT_PAGE_PIECE]);
 });
 
-const releasedOptionSchema = EffectSchema.Struct({
-  label: EffectSchema.String,
-  media: EffectSchema.optionalKey(releasedOptionMediaSchema),
+test("an option's link to a picture or a recording on the public store draws as that media", () => {
+  const store = "https://store.public.blob.vercel-storage.com/pr-evidence/o/r/pr-1";
+
+  expect(linkedMediaOf(`${store}/focus.1e8389633a70.gif`)).toBe(LINKED_MEDIA.PICTURE);
+  expect(linkedMediaOf(`${store}/flow.WEBM`)).toBe(LINKED_MEDIA.RECORDING);
+  expect(linkedMediaOf(`${store}/notes.pdf`)).toBeUndefined();
+  expect(linkedMediaOf("https://example.com/focus.gif")).toBeUndefined();
+  expect(linkedMediaOf("http://store.public.blob.vercel-storage.com/focus.gif")).toBeUndefined();
 });
 
-test("a released build decodes an option carrying a page on no task, the piece as unknown media", () => {
-  const read = EffectSchema.decodeUnknownSync(releasedOptionSchema)({
-    label: "This one",
-    media: [AGENT_PAGE_PIECE],
+test("draftHoldsPicks ignores blank form values and recognizes real picks", () => {
+  expect(draftHoldsPicks({ choices: [], values: [] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "" }] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "   " }] })).toBe(false);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Region", value: "us-east" }] })).toBe(
+    true,
+  );
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Retries", value: 0 }] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [{ label: "Confirm", value: false }] })).toBe(true);
+  expect(draftHoldsPicks({ choices: ["Ship"], values: [] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [], steps: [0] })).toBe(true);
+  expect(draftHoldsPicks({ choices: [], values: [], press: INBOX_REPLY.APPROVED })).toBe(true);
+});
+
+test("foldedDraft keeps existing picks, takes incoming picks over empty or blank ones, and joins text and attachments", () => {
+  const one = { name: "a.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "YQ==" } as const;
+  const other = { name: "b.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "Yg==" } as const;
+
+  const empty: FoldableDraft = { text: "", attachments: [], choices: [], values: [] };
+
+  const bothPicks = foldedDraft(
+    {
+      ...empty,
+      text: "thread note",
+      attachments: [one],
+      choices: ["Keep"],
+      revision: 2,
+    },
+    {
+      ...empty,
+      text: "ask note",
+      attachments: [other],
+      choices: ["Incoming"],
+      revision: 3,
+    },
+  );
+
+  expect(bothPicks).toEqual({
+    text: "thread note\nask note",
+    attachments: [one, other],
+    choices: ["Keep"],
+    values: [],
+    revision: 2,
   });
 
-  expect(read).toEqual({ label: "This one", media: [{ type: INBOX_OPTION_MEDIA.AGENT_PAGE }] });
+  const onlyWasPicks = foldedDraft(
+    { ...empty, text: "thread note", choices: ["Keep"], revision: 2 },
+    { ...empty, text: "ask note", values: [{ label: "Reason", value: "   " }], revision: 3 },
+  );
+
+  expect(onlyWasPicks).toEqual({
+    text: "thread note\nask note",
+    attachments: [],
+    choices: ["Keep"],
+    values: [],
+    revision: 2,
+  });
+
+  const onlyLeftPicks = foldedDraft(
+    { ...empty, text: "", values: [{ label: "Reason", value: "   " }], revision: 2 },
+    {
+      ...empty,
+      text: "ask note",
+      attachments: [other],
+      choices: ["Incoming"],
+      steps: [1],
+      press: INBOX_REPLY.CHOSE,
+      revision: 3,
+    },
+  );
+
+  expect(onlyLeftPicks).toEqual({
+    text: "ask note",
+    attachments: [other],
+    choices: ["Incoming"],
+    values: [],
+    steps: [1],
+    press: INBOX_REPLY.CHOSE,
+    revision: 3,
+  });
+});
+
+test("a new do ask names a step, while one posted before without any still reads", () => {
+  const post = { key: "seats", body: "Raise it.", ask: { type: INBOX_ASK.DO, steps: [] } };
+  const named = { ...post, ask: { ...post.ask, steps: ["Raise the seat limit"] } };
+
+  assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(post), false);
+  assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(named), true);
+  assert.equal(EffectSchema.is(inboxThreadPostReadSchema)(post), true);
 });

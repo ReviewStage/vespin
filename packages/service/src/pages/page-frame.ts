@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { readPageVersion } from "@repo/database/models/task-pages";
 import { PAGE_IN_MAC_APP_PATH } from "@repo/features/page-frame";
 import { PAGE_FRAME_STATUS, type PageFrameAnswer } from "@repo/features/page-frame-answer";
@@ -15,13 +16,13 @@ import { loadsAFrame, mintPageLink, PageLinks } from "./page-links.js";
 
 export const pageFrameAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   request: Request,
-  userId: string,
+  db: MemberDatabase,
   owner: PageOwner,
   pageId: string,
   version: number,
 ): Effect.fn.Return<PageFrameAnswer, HostedRefusal, DatabaseServices | PageLinks> {
   if (!loadsAFrame(request)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const page = yield* hostedStoreOrUnavailable(readPageVersion(userId, owner, pageId, version));
+  const page = yield* hostedStoreOrUnavailable(readPageVersion(db, owner, pageId, version));
 
   if (Option.isNone(page)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { sandbox } = yield* PageLinks;
@@ -29,7 +30,11 @@ export const pageFrameAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const location =
     sandbox === undefined
       ? PAGE_IN_MAC_APP_PATH
-      : mintPageLink(sandbox, { userId, owner, pageId, version }, yield* Clock.currentTimeMillis);
+      : mintPageLink(
+          sandbox,
+          { userId: db.userId, owner, pageId, version },
+          yield* Clock.currentTimeMillis,
+        );
 
   return { status: PAGE_FRAME_STATUS, headers: { location, "referrer-policy": "no-referrer" } };
 });

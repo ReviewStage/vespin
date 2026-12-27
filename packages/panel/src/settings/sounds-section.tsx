@@ -10,16 +10,16 @@ import {
 } from "@repo/settings";
 import { NOTIFICATIONS_STATUS, type NotificationsControl } from "@repo/settings/settings-controls";
 import { IconButton, Reveal, SettingsSection, Tooltip } from "@repo/ui";
-import { playCompletionSound } from "@repo/ui/completion-sound";
 import { PlayIcon } from "@repo/ui/icons";
 import { appPlatform } from "../app-platform.js";
+import { playCompletionSound } from "../completion-sound.js";
 import { NotificationsOff } from "./notifications-off.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { useYourSounds } from "./your-sounds.js";
 
 const PLAY = {
-  [APP_SETTING_SCHEMA.completionSound.field]: "Play the sound for a finish",
+  [APP_SETTING_SCHEMA.completionSound.field]: "Play the sound for replies and updates",
   [APP_SETTING_SCHEMA.askSound.field]: "Play the sound for something that needs you",
 } as const;
 
@@ -49,7 +49,7 @@ export function SoundsSection({
     field === APP_SETTING_SCHEMA.completionSound.field ||
     field === APP_SETTING_SCHEMA.askSound.field ? (
       <>
-        <Tooltip label={PLAY[field]}>
+        <Tooltip label={PLAY[field]} fixedCopy>
           <IconButton
             icon={<PlayIcon />}
             label={PLAY[field]}

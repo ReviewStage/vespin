@@ -49,6 +49,7 @@ export const BUTTON_SIZE = {
   CONTROL: "control",
   COMPACT: "compact",
   PROMINENT: "prominent",
+  GATE: "gate",
 } as const;
 
 export type ButtonSize = (typeof BUTTON_SIZE)[keyof typeof BUTTON_SIZE];
@@ -155,6 +156,8 @@ function boxSize(
   if (variant === BUTTON_VARIANT.ROW) return "row";
 
   if (size === BUTTON_SIZE.PROMINENT) return "prominent";
+
+  if (size === BUTTON_SIZE.GATE) return "gate";
 
   return compact ? "compact" : "control";
 }
@@ -391,7 +394,7 @@ const FILLED: ReadonlySet<ButtonVariant> = new Set([
   BUTTON_VARIANT.INK,
 ]);
 
-const TRAILING_ON_FILL = "text-current opacity-70 [--ui-shortcut-ink:currentColor]";
+const TRAILING_ON_FILL = "text-current opacity-70 [--ui-kbd-ink:currentColor]";
 
 export function Button({
   icon,

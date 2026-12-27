@@ -1,10 +1,11 @@
-import { listWorkspaces } from "@repo/database/models/workspace-store";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { workspaceTokenRepositoryAdder } from "@repo/database/models/workspace-token-repository-store";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { Effect, Option, Result } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { logWorkspaceReadFailure } from "../github/github-refusal.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 
 const REPOSITORY_WORKSPACE_REFUSAL = {
   NONE: "Not run: the member belongs to no workspace yet.",
@@ -35,6 +36,7 @@ const reachesThroughApp = (one: Workspace, repository: string) =>
 
 export const repositoryWorkspace = (userId: string, repository: string) =>
   Effect.gen(function* () {
+    const db = yield* memberDb(userId);
     const workspaces = yield* listWorkspaces(userId);
     const [only] = workspaces;
 
@@ -44,7 +46,7 @@ export const repositoryWorkspace = (userId: string, repository: string) =>
     const holding = yield* Effect.filter(workspaces, (one) =>
       installedOnOwner(one, owner)
         ? Effect.succeed(true)
-        : Effect.map(workspaceTokenRepositoryAdder(userId, one.id, repository), Option.isSome),
+        : Effect.map(workspaceTokenRepositoryAdder(db, one.id, repository), Option.isSome),
     );
 
     const reaching =

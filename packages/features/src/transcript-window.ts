@@ -1,5 +1,5 @@
 import { isRecord, itemKind, LEGACY_APP_WORD, MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { Predicate, Schema } from "effect";
+import { Schema } from "effect";
 import {
   AGENT_SENDER,
   type AgentSender,
@@ -168,9 +168,6 @@ function windowMessageOf(
       ...(row.journalId === null || row.afterStep === null
         ? undefined
         : { arrivedIn: { journalId: row.journalId, afterStep: row.afterStep } }),
-      ...(row.journalId === null && Predicate.isString(row.turnSnapshotCommit)
-        ? { filesRestorable: true as const }
-        : undefined),
     };
   }
 

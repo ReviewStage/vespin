@@ -179,15 +179,13 @@ export const supportAccess = () =>
         async (ctx) => {
           const { userId } = ctx.context.session.session;
           await ctx.context.internalAdapter.updateUser(userId, { supportAccessUntil: null });
-          const sessions = await ctx.context.internalAdapter.listSessions(userId);
-
-          const impersonations = sessions.flatMap((row) =>
-            isImpersonation(row) ? [row.token] : [],
-          );
-
-          if (impersonations.length > 0) {
-            await ctx.context.internalAdapter.deleteSessions(impersonations);
-          }
+          await ctx.context.adapter.deleteMany({
+            model: "session",
+            where: [
+              { field: "userId", value: userId },
+              { field: "impersonatedBy", operator: "ne", value: null },
+            ],
+          });
 
           return ctx.json({ supportAccessUntil: null });
         },

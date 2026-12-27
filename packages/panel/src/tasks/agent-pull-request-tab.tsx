@@ -1,9 +1,4 @@
-import {
-  AGENT_CALL_FAILURE,
-  type AgentCallFailure,
-  PULL_REQUEST_PART,
-  type PullRequestPart,
-} from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
   type AgentOverviewChecks,
   type AgentOverviewConversation,
@@ -49,9 +44,13 @@ import {
   threadStateWords,
 } from "@repo/features/pull-request-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
-import type { FailureSurface } from "@repo/features/shown-failure";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import {
+  FAILURE_CONDITION,
+  FAILURE_SURFACE,
+  type FailureSurface,
+} from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
@@ -77,7 +76,6 @@ import {
   checksCount,
   DETAIL_PAGE_INSET,
   DetailPage,
-  EditedMark,
   EmptyState,
   ErrorState,
   Fill,
@@ -115,15 +113,11 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   Tooltip,
   useMenu,
   useMinute,
   useNearView,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
-import { renderedAddresses, renderingText } from "@repo/ui/github-rendering";
 import {
   ExternalLinkIcon,
   GLYPH,
@@ -143,7 +137,6 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
-import { useMutation } from "@tanstack/react-query";
 import {
   type ComponentProps,
   createContext,
@@ -159,10 +152,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, BotBadge, commentAuthor } from "../actor-ref.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
+import { useGitHubLinkCopy } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { PanelHeadRoomContext } from "../desktop/panel-head-room.js";
 import {
@@ -174,13 +168,14 @@ import {
 } from "../desktop/strip-tabs.js";
 import { failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
+import { renderedAddresses, renderingText } from "../github-rendering.js";
 import {
+  type LiveReadHeld,
   repositoryPullRequestChecksQuery,
   repositoryPullRequestConversationQuery,
-  repositoryPullRequestPartRetryMutation,
   repositoryPullRequestPublishedQuery,
   repositoryPullRequestQuery,
-  useHeld,
+  useLiveRead,
 } from "../live-reads.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
@@ -194,6 +189,7 @@ import {
   useShortcutTarget,
 } from "../shortcut-target.js";
 import { ShellRoomContext, usePhoneRoom } from "../stage-room.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
@@ -223,6 +219,7 @@ import {
   useConversationFilters,
 } from "./conversation-filters.js";
 import { DiffListTopRoomContext } from "./diff-list.js";
+import { EditedMark } from "./edit-history.js";
 import { PierreDiff, useDiffLook } from "./file-diff.js";
 import type { TreeShown } from "./file-view.js";
 import { type EditedGitHubBody, useGitHubEditHistory } from "./github-edit-history.js";
@@ -393,30 +390,11 @@ interface PartRead<A> {
   readonly ask: () => Promise<void>;
 }
 
-function usePartRead<Answer>(
-  held: HeldRead<Answer>,
-  part: PullRequestPart,
-  asked: RepositoryPullRequestParams | undefined,
-) {
-  const [asking, setAsking] = useState(0);
-  const { mutateAsync: retry } = useMutation(repositoryPullRequestPartRetryMutation());
-
-  const ask = useCallback(() => {
-    if (asked === undefined) return Promise.resolve();
-    setAsking((count) => count + 1);
-
-    return retry({ part, ...asked })
-      .then(
-        () => undefined,
-        () => undefined,
-      )
-      .finally(() => setAsking((count) => count - 1));
-  }, [retry, part, asked]);
-
+function partRead<Answer>({ held, retry, retrying }: LiveReadHeld<Answer>) {
   const answer =
     heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, out: asking > 0 || held.standing === HELD_STANDING.NEVER, ask };
+  return { answer, out: retrying || held.standing === HELD_STANDING.NEVER, ask: retry };
 }
 
 function partOf<A>(read: PartRead<A>): Part<A> {
@@ -472,11 +450,11 @@ function pullRequestTabSubject(url: string): ShortcutSubject {
 function pullRequestActions(
   url: string,
   reading: boolean,
-  copy: (words: string, label: string) => void,
+  copyLink: (url: string) => void,
   onRefresh: () => void,
 ): MenuAction[] {
   return [
-    commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copy(url, LINK_COPY.COPIED), undefined),
+    commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copyLink(url), undefined),
     commandAction(
       PANEL_COMMAND.OPEN_ON_GITHUB,
       () => appPlatform().openGitHub(url),
@@ -733,20 +711,14 @@ function ThreadMenu({
   there: PullRequestThreadView;
 }): React.JSX.Element | null {
   const menu = useMenu(true);
-  const copy = useCopyToast();
+  const copyLink = useGitHubLinkCopy();
   const jump = useThreadJump(thread, there);
   const url = thread.comments[0]?.url;
 
   const links =
     url === undefined
       ? []
-      : [
-          commandAction(
-            PANEL_COMMAND.COPY_GITHUB_LINK,
-            () => copy(url, LINK_COPY.COPIED),
-            undefined,
-          ),
-        ];
+      : [commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copyLink(url), undefined)];
 
   const views: MenuAction[] =
     jump === undefined || there === PULL_REQUEST_THREAD_VIEW.FILES
@@ -768,13 +740,7 @@ function ThreadMenu({
     <span className="pull-request-thread-menu ml-auto flex">
       <MoreButton thing={THREAD_REVEAL_WORDS.THING} {...menu.trigger()} />
       {menu.drawn === undefined ? null : (
-        <ActionMenu
-          replayUnmasked
-          label={label}
-          menu={menu.drawn}
-          groups={groups}
-          onClose={menu.close}
-        />
+        <ActionMenu label={label} menu={menu.drawn} groups={groups} onClose={menu.close} />
       )}
     </span>
   );
@@ -788,10 +754,10 @@ type EntryThing = (typeof ENTRY_THING)[keyof typeof ENTRY_THING];
 
 function GitHubEntryMenu({ thing, url }: { thing: EntryThing; url: string }): React.JSX.Element {
   const menu = useMenu(true);
-  const copy = useCopyToast();
+  const copyLink = useGitHubLinkCopy();
 
   const groups = [
-    [commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copy(url, LINK_COPY.COPIED), undefined)],
+    [commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copyLink(url), undefined)],
     [
       commandAction(
         PANEL_COMMAND.OPEN_ON_GITHUB,
@@ -806,7 +772,6 @@ function GitHubEntryMenu({ thing, url }: { thing: EntryThing; url: string }): Re
       <MoreButton thing={thing} {...menu.trigger()} />
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={moreLabel(thing)}
           menu={menu.drawn}
           groups={groups}
@@ -1340,8 +1305,7 @@ function EntryCard({
       <Comment
         author={commentAuthor(writer)}
         nameRef={<ActorRef actor={writer} nameOnly />}
-        at={entry.at}
-        now={now}
+        time={<Time at={entry.at} now={now} />}
         edited={
           <GitHubEdited
             body={editedBodyOf(entry, actorName(writer), entry.subject, entry.editedAt)}
@@ -1574,6 +1538,7 @@ function DeploymentRow({
         />
       }
       title={deployment.environment}
+      titleReplayMasked
       description={DEPLOYMENT_WORDS[state]}
       meta={
         url === null ? null : (
@@ -2256,7 +2221,7 @@ function ConversationViewOptions({
   return (
     <>
       <CornerDot shown={filtered}>
-        <Tooltip label={PULL_REQUEST_WORDS.VIEW_OPTIONS}>
+        <Tooltip label={PULL_REQUEST_WORDS.VIEW_OPTIONS} fixedCopy>
           <IconButton
             icon={<SlidersHorizontalIcon />}
             label={PULL_REQUEST_WORDS.VIEW_OPTIONS}
@@ -2267,7 +2232,6 @@ function ConversationViewOptions({
       </CornerDot>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={PULL_REQUEST_WORDS.VIEW_OPTIONS}
           menu={menu.drawn}
           groups={[items]}
@@ -2480,7 +2444,6 @@ function useThreadJumps(input: {
   useEffect(() => {
     if (!gone) return;
     toast({
-      replayUnmasked: true,
       words: THREAD_REVEAL_WORDS.GONE,
       tone: STATUS_TONE.DANGER,
       failure: {
@@ -2517,7 +2480,6 @@ function useThreadJumps(input: {
           onGone: (ask) => {
             if (jump.ask !== ask || target.id === undefined) return;
             toast({
-              replayUnmasked: true,
               words: THREAD_REVEAL_WORDS.FILE_GONE,
               tone: STATUS_TONE.DANGER,
               failure: {
@@ -2833,29 +2795,13 @@ function PullRequestTabBody({
 
   const asked = shown ? pullRequest : undefined;
 
-  const pullRequestRead = usePartRead(
-    useHeld(repositoryPullRequestQuery(asked)),
-    PULL_REQUEST_PART.PULL_REQUEST,
-    asked,
-  );
+  const pullRequestRead = partRead(useLiveRead(repositoryPullRequestQuery(asked)));
 
-  const conversationRead = usePartRead(
-    useHeld(repositoryPullRequestConversationQuery(asked)),
-    PULL_REQUEST_PART.CONVERSATION,
-    asked,
-  );
+  const conversationRead = partRead(useLiveRead(repositoryPullRequestConversationQuery(asked)));
 
-  const checksRead = usePartRead(
-    useHeld(repositoryPullRequestChecksQuery(asked)),
-    PULL_REQUEST_PART.CHECKS,
-    asked,
-  );
+  const checksRead = partRead(useLiveRead(repositoryPullRequestChecksQuery(asked)));
 
-  const publishedRead = usePartRead(
-    useHeld(repositoryPullRequestPublishedQuery(asked)),
-    PULL_REQUEST_PART.PUBLISHED,
-    asked,
-  );
+  const publishedRead = partRead(useLiveRead(repositoryPullRequestPublishedQuery(asked)));
 
   const ask = {
     pullRequest: pullRequestRead.ask,
@@ -2913,9 +2859,9 @@ function PullRequestTabBody({
     shown && parts.pullRequest.kind === PART.PENDING ? url : undefined,
   );
 
-  const copy = useCopyToast();
-  const copyNow = useRef(copy);
-  copyNow.current = copy;
+  const copyLink = useGitHubLinkCopy();
+  const copyNow = useRef(copyLink);
+  copyNow.current = copyLink;
 
   const handed = useMemo(
     () =>
@@ -2925,7 +2871,7 @@ function PullRequestTabBody({
             pullRequestActions(
               url,
               reading,
-              (words, label) => copyNow.current(words, label),
+              (link) => copyNow.current(link),
               () => refreshAllNow.current(),
             ),
           ],
@@ -3207,7 +3153,6 @@ function PullRequestTabBody({
                         <CHAPTERS_TAB
                           source={source}
                           shown={shown && view === PULL_REQUEST_VIEW.CHAPTERS}
-                          repository={repository}
                           tree={tree}
                           chapters={chapters}
                           changes={changes}
@@ -3233,7 +3178,6 @@ function PullRequestTabBody({
                     <AgentChangesTab
                       source={source}
                       shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
-                      repository={repository}
                       tree={tree}
                       threads={changesThreads}
                       lineComments={{ pending: pendingReview, onWritten: written }}
@@ -3253,5 +3197,3 @@ function PullRequestTabBody({
 
   return <PendingCommentsProvider value={pendingComments}>{page}</PendingCommentsProvider>;
 }
-
-export { TurnChangesTab } from "./agent-changes-tab.js";

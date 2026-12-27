@@ -1,192 +1,96 @@
-import type { DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
-import { deleteAgentWakeup, standingAgentWakeup } from "@repo/database/models/agent-wakeups";
-import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
-import { causeKind, failureKind } from "@repo/runtime/effect";
-import type { SandboxRegistry } from "@repo/sandbox";
-import { send } from "@vercel/queue";
 import {
-  Cause,
-  Clock,
-  Config,
-  ConfigProvider,
-  Context,
-  Data,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Schema,
-} from "effect";
-import type { HttpClient } from "effect/http";
-import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../../auth/auth-deployment.js";
-import type { SessionsForAccount } from "../../automations/automation-runs.js";
-import type { GitHubApp } from "../../github/github-app.js";
-import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../../queues/queue-consumer.js";
+  deleteAgentWakeup,
+  moveAgentWakeup,
+  overdueAgentWakeups,
+  standingAgentWakeup,
+} from "@repo/database/models/agent-wakeups";
+import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
+import { HOSTED_API_ERROR } from "@repo/features";
+import { Data, Duration, Effect, Option } from "effect";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  type DueCheckHandler,
+  dueCheckMoved,
+} from "../../due-checks/due-check-handler.js";
+import type { HostedRefusal } from "../../http/http-effect.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-export type AgentWakeupServices =
-  | DatabaseServices
-  | HttpClient.HttpClient
-  | GitHubApp
-  | SandboxRegistry;
-
-interface PublishedAgentWakeup {
-  readonly wakeupId: string;
-  readonly delay: Duration.Duration;
-}
-
-class AgentWakeupNotPublished extends Data.TaggedError("AgentWakeupNotPublished")<{
-  readonly reason: string;
+class AgentWakeupRefused extends Data.TaggedError("AgentWakeupRefused")<{
+  readonly reason: { readonly _tag: string };
 }> {}
 
-interface AgentWakeupsService {
-  readonly publish: (
-    wakeup: PublishedAgentWakeup,
-  ) => Effect.Effect<void, AgentWakeupNotPublished, AgentWakeupServices>;
-}
+const wakeupRefused = (wakeupId: string, refusal: HostedRefusal) =>
+  Effect.gen(function* () {
+    if (refusal.error !== HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED) {
+      return yield* new AgentWakeupRefused({
+        reason: { _tag: refusal.error.replaceAll("-", "_") },
+      });
+    }
 
-const WakeupMessageSchema = Schema.Struct({ wakeupId: Schema.String });
+    if (refusal.resetsAt === undefined) {
+      yield* deleteAgentWakeup(wakeupId);
+      yield* Effect.logWarning(
+        `an agent's wakeup ended at a usage limit with no known reset: ${refusal.error}`,
+      );
 
-function wakeupKey(wakeupId: string): string {
-  return `agent-wakeup:${wakeupId}`;
-}
+      return DUE_CHECK_SETTLED;
+    }
 
-function retentionOf(delay: Duration.Duration): Duration.Duration {
-  return Duration.sum(delay, AGENT_WAKEUP.RETAINED_PAST_DUE);
-}
+    const resetsAt = new Date(refusal.resetsAt);
+    yield* moveAgentWakeup(wakeupId, resetsAt);
+    yield* Effect.logInfo(`an agent's wakeup moved to its plan's reset: ${refusal.error}`);
 
-const consumeAgentWakeup = (sessionsFor: SessionsForAccount, wakeupId: string) =>
+    return dueCheckMoved(resetsAt.getTime());
+  });
+
+const wakeupDelivered = (wakeupId: string) =>
   Effect.gen(function* () {
     const standing = yield* standingAgentWakeup(wakeupId);
 
-    if (Option.isNone(standing)) return;
+    if (Option.isNone(standing)) return DUE_CHECK_SETTLED;
     const { userId, agentId, prompt } = standing.value;
     const agent = yield* readAgent(userId, agentId);
 
-    if (Option.isNone(agent)) return yield* deleteAgentWakeup(wakeupId);
-    yield* steerAgent(
-      yield* sessionsFor(userId),
+    if (Option.isNone(agent)) {
+      yield* deleteAgentWakeup(wakeupId);
+
+      return DUE_CHECK_SETTLED;
+    }
+
+    return yield* steerAgent(
+      yield* routedSessions(userId),
       storeWriter({ tools: CODER_TOOL_SET }),
       userId,
       agent.value,
       {
         text: prompt,
-        clientKey: wakeupKey(wakeupId),
+        clientKey: `agent-wakeup:${wakeupId}`,
         sender: agentLineSender(agent.value),
         metadata: APP_LINE_METADATA,
+        failsAtOpenLimit: true,
       },
-    );
-    yield* deleteAgentWakeup(wakeupId);
-  }).pipe(Effect.annotateLogs({ wakeupId }));
-
-const vercelPublish = ({ wakeupId, delay }: PublishedAgentWakeup) =>
-  Effect.tryPromise(() =>
-    send(
-      AGENT_WAKEUP.TOPIC,
-      { wakeupId },
-      {
-        idempotencyKey: wakeupId,
-        delaySeconds: Math.ceil(Duration.toSeconds(delay)),
-        retentionSeconds: Math.ceil(Duration.toSeconds(retentionOf(delay))),
-      },
-    ),
-  ).pipe(
-    Effect.timeoutOption(AGENT_WAKEUP.PUBLISH_WAIT),
-    Effect.mapError((failure) => new AgentWakeupNotPublished({ reason: failureKind(failure) })),
-    Effect.flatMap((sent) =>
-      Option.isSome(sent)
-        ? Effect.void
-        : Effect.fail(new AgentWakeupNotPublished({ reason: "the publish outlasted its bound" })),
-    ),
-  );
-
-const deliveredInProcess = ({ wakeupId, delay }: PublishedAgentWakeup) =>
-  Effect.gen(function* () {
-    const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(retentionOf(delay));
-    yield* Effect.sleep(delay);
-
-    while (true) {
-      const failed = yield* consumeAgentWakeup(routedSessions, wakeupId).pipe(
-        Effect.as(false),
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause)
-            : Effect.as(
-                Effect.logWarning(`an agent's wakeup will be delivered again: ${causeKind(cause)}`),
-                true,
-              ),
-        ),
-      );
-
-      if (!failed) return;
-      yield* Effect.sleep(AGENT_WAKEUP.FAILED_AGAIN);
-
-      if ((yield* Clock.currentTimeMillis) >= until) return;
-    }
-  });
-
-const inProcessPublish = (
-  wakeup: PublishedAgentWakeup,
-): Effect.Effect<void, never, AgentWakeupServices> =>
-  Effect.gen(function* () {
-    const services = yield* Effect.context<AgentWakeupServices>();
-    yield* Effect.forkDetach(deliveredInProcess(wakeup).pipe(Effect.provideContext(services)));
-  });
-
-export const AgentWakeups = Context.Reference<AgentWakeupsService>("@repo/service/AgentWakeups", {
-  defaultValue: () => ({ publish: inProcessPublish }),
-});
-
-export const agentWakeupsFromEnvironment = Layer.effect(
-  AgentWakeups,
-  Effect.map(
-    Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
-    (deployment): AgentWakeupsService => ({
-      publish: Option.exists(
-        deployment,
-        (named) =>
-          named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
-      )
-        ? vercelPublish
-        : inProcessPublish,
-    }),
-  ).pipe(
-    Effect.provideServiceEffect(
-      ConfigProvider.ConfigProvider,
-      Effect.sync(() => ConfigProvider.fromEnv()),
-    ),
-  ),
-);
-
-export function agentWakeupsHandler(
-  services: Context.Context<AgentWakeupServices>,
-): (request: Request) => Promise<Response> {
-  return queueConsumer(
-    services,
-    (message) =>
-      Effect.gen(function* () {
-        const decoded = yield* Effect.option(
-          Schema.decodeUnknownEffect(WakeupMessageSchema)(message),
-        );
-
-        if (Option.isNone(decoded)) {
-          yield* Effect.logError("an agent-wakeups message did not decode; it is dropped");
-
-          return QUEUE_ACKNOWLEDGED;
-        }
-
-        yield* consumeAgentWakeup(routedSessions, decoded.value.wakeupId).pipe(
-          Effect.tapCause((cause) =>
-            Effect.logWarning(`an agent's wakeup will be delivered again: ${causeKind(cause)}`),
-          ),
-        );
-
-        return QUEUE_ACKNOWLEDGED;
+    ).pipe(
+      Effect.matchEffect({
+        onFailure: (refusal) => wakeupRefused(wakeupId, refusal),
+        onSuccess: () => Effect.as(deleteAgentWakeup(wakeupId), DUE_CHECK_ACTED),
       }),
-    AGENT_WAKEUP.FAILED_AGAIN,
-  );
-}
+    );
+  });
+
+export const agentWakeupDueCheck: DueCheckHandler = {
+  handle: wakeupDelivered,
+  overdue: (now, graceMs, limit) =>
+    Effect.map(
+      overdueAgentWakeups(
+        new Date(now - Duration.toMillis(AGENT_WAKEUP.RETAINED_PAST_DUE)),
+        new Date(now - graceMs),
+        limit,
+      ),
+      (wakeups) => wakeups.map(({ id, dueAt }) => ({ id, dueAt: dueAt.getTime() })),
+    ),
+};

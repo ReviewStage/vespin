@@ -4,23 +4,22 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { findRowOption } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
+import { type AgentMachinePlace, agentPlaceOf } from "./agent-place.js";
+import { PRIMARY_REPOSITORY } from "./primary-repository.js";
 
 type PlacementEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-const SiteRowSchema = Schema.Struct({
-  organizationId: Schema.String,
-  userId: Schema.String,
-  deviceId: Schema.NullOr(Schema.String),
-  machine: Schema.String,
+const SITE_ROW_DECODERS = {
   provider: StoredSandboxProviderSchema,
   forkProvider: StoredSandboxProviderSchema,
-});
+};
 
-const findSite = SqlSchema.findOneOption({
+const findSite = findRowOption({
   Request: Schema.String,
-  Result: SiteRowSchema,
+  decode: SITE_ROW_DECODERS,
   execute: (agentId) =>
     Database.use((db) =>
       db
@@ -64,11 +63,31 @@ const findSessionProvider = SqlSchema.findOneOption({
     ),
 });
 
+const AgentFoldersSchema = Schema.Struct({
+  cwd: Schema.NullOr(Schema.String),
+  repository: Schema.NullOr(Schema.String),
+});
+
+export type AgentFolders = typeof AgentFoldersSchema.Type;
+
+const findSessionFolders = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: AgentFoldersSchema,
+  execute: (sessionId) =>
+    Database.use((db) =>
+      db
+        .select({ cwd: agentTable.cwd, repository: PRIMARY_REPOSITORY })
+        .from(agentSessionSandboxTable)
+        .innerJoin(agentTable, eq(agentTable.id, agentSessionSandboxTable.agentId))
+        .where(eq(agentSessionSandboxTable.sessionId, sessionId))
+        .limit(1),
+    ),
+});
+
 export interface AgentSandboxSite {
   readonly organizationId: string;
   readonly userId: string;
-  readonly deviceId: string | null;
-  readonly onDevice: boolean;
+  readonly place: AgentMachinePlace;
   readonly provider: SandboxProviderKey | null;
   readonly forkProvider: SandboxProviderKey | null;
 }
@@ -81,8 +100,7 @@ export function agentSandboxSiteOf(
     Option.map((row) => ({
       organizationId: row.organizationId,
       userId: row.userId,
-      deviceId: row.deviceId,
-      onDevice: row.machine === AGENT_MACHINE.DEVICE,
+      place: agentPlaceOf(row),
       provider: row.provider,
       forkProvider: row.forkProvider,
     })),
@@ -106,4 +124,8 @@ export function sessionSandboxProviderOf(
     findSessionProvider(sessionId),
     Option.map((row) => row.provider),
   );
+}
+
+export function sessionFoldersOf(sessionId: string): PlacementEffect<Option.Option<AgentFolders>> {
+  return findSessionFolders(sessionId);
 }

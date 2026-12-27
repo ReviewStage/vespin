@@ -10,12 +10,13 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { and, asc, eq, exists, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import { Database, type DatabaseServices, inTransaction, queryBuilder } from "../core/query.js";
+import { findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { installedSkill, installedSkillFile } from "../schemas/installed-skill.js";
-import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import { managingRole } from "./workspace-store.js";
 
@@ -27,28 +28,13 @@ export class InstalledSkillFilesRefused extends Data.TaggedError("InstalledSkill
   readonly reason: InstalledSkillRefusal;
 }> {}
 
-const InstalledSkillRowSchema = Schema.Struct({
-  id: Schema.String,
-  ownerUserId: Schema.NullOr(Schema.String),
-  installedByUserId: Schema.NullOr(Schema.String),
-  organizationId: Schema.NullOr(Schema.String),
-  scope: installedSkillScopeSchema,
-  name: Schema.String,
-  description: Schema.String,
-  userInvocable: Schema.Boolean,
+const INSTALLED_SKILL_ROW_DECODERS = {
   source: installedSkillSourceSchema,
-  createdAt: InstantColumnSchema,
-  updatedAt: InstantColumnSchema,
-});
+};
 
-export type InstalledSkill = typeof InstalledSkillRowSchema.Type;
+export type InstalledSkill = RowOf<typeof findOffered>;
 
-const WrittenSkillRowSchema = Schema.Struct({
-  ...InstalledSkillRowSchema.fields,
-  txid: Schema.String,
-});
-
-export type WrittenSkill = typeof WrittenSkillRowSchema.Type;
+export type WrittenSkill = RowOf<typeof insertSkill>;
 
 const INSTALLED_SKILL_COLUMNS = {
   id: installedSkill.id,
@@ -95,8 +81,7 @@ const INSTALLED_SKILL_ACCESS = {
   MANAGE: "manage",
 } as const;
 
-export type InstalledSkillAccess =
-  (typeof INSTALLED_SKILL_ACCESS)[keyof typeof INSTALLED_SKILL_ACCESS];
+type InstalledSkillAccess = (typeof INSTALLED_SKILL_ACCESS)[keyof typeof INSTALLED_SKILL_ACCESS];
 
 function memberOf(
   userId: string,
@@ -192,7 +177,7 @@ const findMembership = SqlSchema.findAll({
     ),
 });
 
-const insertSkill = SqlSchema.findAll({
+const insertSkill = findRows({
   Request: Schema.Struct({
     ownerUserId: Schema.NullOr(Schema.String),
     installedByUserId: Schema.String,
@@ -204,7 +189,7 @@ const insertSkill = SqlSchema.findAll({
     source: installedSkillSourceSchema,
     now: Schema.Date,
   }),
-  Result: WrittenSkillRowSchema,
+  decode: INSTALLED_SKILL_ROW_DECODERS,
   execute: ({ now, ...row }) =>
     Database.use((db) =>
       db
@@ -228,24 +213,11 @@ const insertFiles = SqlSchema.void({
     ),
 });
 
-const SkillFileRowSchema = Schema.Struct({
-  ...InstalledSkillRowSchema.fields,
-  filePath: Schema.NullOr(Schema.String),
-  fileBytes: Schema.NullOr(Schema.Uint8Array),
-});
-
 const SKILL_FILE_COLUMNS = {
   ...INSTALLED_SKILL_COLUMNS,
   filePath: installedSkillFile.path,
   fileBytes: installedSkillFile.bytes,
 };
-
-const SkillFileSizeRowSchema = Schema.Struct({
-  ...InstalledSkillRowSchema.fields,
-  filePath: Schema.NullOr(Schema.String),
-  fileSize: Schema.NullOr(Schema.Number),
-  mainBytes: Schema.NullOr(Schema.Uint8Array),
-});
 
 const SKILL_FILE_SIZE_COLUMNS = {
   ...INSTALLED_SKILL_COLUMNS,
@@ -254,25 +226,23 @@ const SKILL_FILE_SIZE_COLUMNS = {
   mainBytes: sql<Uint8Array | null>`case when ${installedSkillFile.path} = ${INSTALLED_SKILL_MAIN_FILE} then ${installedSkillFile.bytes} end`,
 };
 
-const accessSchema = Schema.Literals(Object.values(INSTALLED_SKILL_ACCESS));
-
-const findSkillWithFiles = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, id: Schema.String, access: accessSchema }),
-  Result: SkillFileSizeRowSchema,
-  execute: ({ userId, id, access }) =>
+const findSkillWithFiles = findRows({
+  Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
+  decode: INSTALLED_SKILL_ROW_DECODERS,
+  execute: ({ userId, id }) =>
     Database.use((db) =>
       db
         .select(SKILL_FILE_SIZE_COLUMNS)
         .from(installedSkill)
         .leftJoin(installedSkillFile, eq(installedSkillFile.skillId, installedSkill.id))
-        .where(allowedTo(userId, access, id))
+        .where(allowedTo(userId, INSTALLED_SKILL_ACCESS.READ, id))
         .orderBy(asc(installedSkillFile.path)),
     ),
 });
 
-const findOffered = SqlSchema.findAll({
+const findOffered = findRows({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
-  Result: InstalledSkillRowSchema,
+  decode: INSTALLED_SKILL_ROW_DECODERS,
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db
@@ -283,9 +253,9 @@ const findOffered = SqlSchema.findAll({
     ),
 });
 
-const findOfferedWithFiles = SqlSchema.findAll({
+const findOfferedWithFiles = findRows({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.NullOr(Schema.String) }),
-  Result: SkillFileRowSchema,
+  decode: INSTALLED_SKILL_ROW_DECODERS,
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db
@@ -309,9 +279,9 @@ const removeSkill = SqlSchema.findAll({
     ),
 });
 
-const findManaged = SqlSchema.findAll({
+const findManaged = findRows({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
-  Result: InstalledSkillRowSchema,
+  decode: INSTALLED_SKILL_ROW_DECODERS,
   execute: ({ userId, id }) =>
     Database.use((db) =>
       db
@@ -349,7 +319,7 @@ const findNameHolder = SqlSchema.findAll({
     ),
 });
 
-const updateSkill = SqlSchema.findAll({
+const updateSkill = findRows({
   Request: Schema.Struct({
     id: Schema.String,
     name: Schema.String,
@@ -358,7 +328,7 @@ const updateSkill = SqlSchema.findAll({
     source: installedSkillSourceSchema,
     now: Schema.Date,
   }),
-  Result: WrittenSkillRowSchema,
+  decode: INSTALLED_SKILL_ROW_DECODERS,
   execute: ({ id, now, ...row }) =>
     Database.use((db) =>
       db
@@ -378,7 +348,7 @@ const removeFiles = SqlSchema.void({
 });
 
 function groupedFiles(
-  rows: readonly (typeof SkillFileRowSchema.Type)[],
+  rows: readonly RowOf<typeof findOfferedWithFiles>[],
 ): readonly InstalledSkillWithFiles[] {
   const skills = new Map<string, { skill: InstalledSkill; files: InstalledSkillFile[] }>();
 
@@ -393,25 +363,18 @@ function groupedFiles(
   return [...skills.values()].map(({ skill, files }) => ({ ...skill, files }));
 }
 
-function inTransaction<A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | TaskStoreFailure, R | DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(effect));
-}
-
 export function listInstalledSkills(
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<readonly InstalledSkill[]> {
-  return findOffered({ userId, organizationId });
+  return findOffered({ userId: db.userId, organizationId: workspaceId });
 }
 
 export function readInstalledSkill(
-  userId: string,
+  db: MemberDatabase,
   id: string,
-  access: InstalledSkillAccess = INSTALLED_SKILL_ACCESS.READ,
 ): TaskStoreEffect<Option.Option<InstalledSkillRead>> {
-  return Effect.map(findSkillWithFiles({ userId, id, access }), (rows) => {
+  return Effect.map(findSkillWithFiles({ userId: db.userId, id }), (rows) => {
     const [first] = rows;
 
     if (first === undefined) return Option.none();
@@ -430,13 +393,15 @@ export function readInstalledSkill(
 }
 
 export function installSkill(
-  userId: string,
+  db: MemberDatabase,
   made: NewInstalledSkill,
 ): Effect.Effect<
   Option.Option<WrittenSkill>,
   TaskStoreFailure | InstalledSkillNameTaken | InstalledSkillFilesRefused,
   DatabaseServices
 > {
+  const { userId } = db;
+
   return Effect.gen(function* () {
     yield* checkedFiles(made.files);
 
@@ -477,7 +442,7 @@ export function installSkill(
 export type InstalledSkillChange = Omit<NewInstalledSkill, "owner">;
 
 export function updateInstalledSkill(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   change: InstalledSkillChange,
 ): Effect.Effect<
@@ -490,7 +455,7 @@ export function updateInstalledSkill(
 
     return yield* inTransaction(
       Effect.gen(function* () {
-        const [held] = yield* findManaged({ userId, id });
+        const [held] = yield* findManaged({ userId: db.userId, id });
 
         if (held === undefined) return Option.none();
         const holders = yield* findNameHolder({ ...held, name: change.name });
@@ -518,19 +483,22 @@ export function updateInstalledSkill(
 }
 
 export function removeInstalledSkill(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(removeSkill({ userId, id }), (rows) =>
+  return Effect.map(removeSkill({ userId: db.userId, id }), (rows) =>
     Option.map(Option.fromUndefinedOr(rows[0]), (removed) => removed.txid),
   );
 }
 
 export function sessionInstalledSkills(
-  userId: string,
-  organizationId: string | null,
+  db: MemberDatabase,
+  workspaceId: string | null,
 ): TaskStoreEffect<readonly InstalledSkillWithFiles[]> {
-  return Effect.map(findOfferedWithFiles({ userId, organizationId }), groupedFiles);
+  return Effect.map(
+    findOfferedWithFiles({ userId: db.userId, organizationId: workspaceId }),
+    groupedFiles,
+  );
 }
 
 export function manageableBy(userId: string): SQL<boolean> {

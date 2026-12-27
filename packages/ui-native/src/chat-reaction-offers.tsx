@@ -13,8 +13,9 @@ import {
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
 import type { ReactionPill } from "./button.js";
+import { emojiIndex } from "./emoji-index.js";
 import { GLYPH } from "./glyph.js";
-import { emojiIndex, IconPickerEmojiSheet } from "./icon-picker-emoji.js";
+import { IconPickerEmojiSheet } from "./icon-picker-emoji.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
 import { CHOICE_MARK, type LongPressGroup, SUBMENU_LOOK } from "./row-menu-model.js";
 

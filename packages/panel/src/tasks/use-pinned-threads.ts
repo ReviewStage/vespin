@@ -1,20 +1,16 @@
 import type { FailureFacts } from "@repo/features/failure-facts";
-import { isChatPinned } from "@repo/features/manager-chat-live";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
-import { useMutation } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
-import {
-  managerChatPinsQuery,
-  managerChatPinsRetryMutation,
-  poolRowsRetryMutation,
-  useHeld,
-} from "../live-reads.js";
-import { usePoolRows } from "../pool-rows.js";
+import { pinnedThreadsOf } from "@repo/host/thread-view";
+import { useMemo } from "react";
+import { managerChatPinsQuery, useLiveRead } from "../live-reads.js";
+import { usePoolRows, usePoolRowsRead } from "../pool-rows.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
-import { threadViewOf } from "./use-feed-threads.js";
 
 export interface PinnedThreads {
   readonly threads: readonly ManagerThreadView[] | undefined;
@@ -26,39 +22,45 @@ export interface PinnedThreads {
   readonly heldNewest: boolean;
 }
 
-function useDevicePins(managerId: string | undefined): Omit<PinnedThreads, "fromDevice"> {
-  const window = usePoolRows(POOL_KIND.MANAGER_PIN, POOL_INDEX.AGENT, managerId);
-  const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
-  const { mutate: reread } = useMutation(poolRowsRetryMutation());
+const NOT_LISTED: readonly PoolKindRows[typeof POOL_KIND.MANAGER_THREAD][] = [];
 
-  const threads = useMemo(
-    () => rows?.map(({ pinnedAt: _pinnedAt, ...row }) => threadViewOf(row, isChatPinned)),
-    [rows],
+function useDevicePins(managerId: string | undefined): Omit<PinnedThreads, "fromDevice"> {
+  const { window, retry } = usePoolRowsRead(POOL_KIND.MESSAGE, POOL_INDEX.PINNED, managerId);
+  const messages = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
+  const readerId = useAppStateSlice(selectAccountId);
+
+  const listing = usePoolRows(
+    POOL_KIND.MANAGER_THREAD,
+    POOL_INDEX.WHOLE,
+    managerId === undefined ? undefined : readerId,
   );
 
-  const retry = useCallback(() => {
-    if (managerId !== undefined)
-      reread({ kind: POOL_KIND.MANAGER_PIN, index: POOL_INDEX.AGENT, value: managerId });
-  }, [reread, managerId]);
+  const listed = listing.status === WINDOW_READ.ROWS ? listing.rows : NOT_LISTED;
+  const manager = useTaskListRow(useTaskListCollections().agents, managerId);
+  const title = manager?.title ?? null;
+  const face = manager?.face ?? null;
+
+  const threads = useMemo(
+    () =>
+      messages === undefined
+        ? undefined
+        : pinnedThreadsOf({ messages, listed, manager: { title, face } }),
+    [messages, listed, title, face],
+  );
 
   return {
     threads,
     failed: window.status === WINDOW_READ.FAILED,
     failedWith: undefined,
     retry,
-    heldSome: rows !== undefined,
-    heldNewest: rows !== undefined,
+    heldSome: messages !== undefined,
+    heldNewest: messages !== undefined,
   };
 }
 
 function useServicePins(managerId: string | undefined): Omit<PinnedThreads, "fromDevice"> {
-  const read = useHeld(managerChatPinsQuery(managerId));
-  const { mutate: reread } = useMutation(managerChatPinsRetryMutation());
+  const { held: read, retry } = useLiveRead(managerChatPinsQuery(managerId));
   const page = heldValue(read);
-
-  const retry = useCallback(() => {
-    if (managerId !== undefined) reread({ agentId: managerId });
-  }, [reread, managerId]);
 
   return {
     threads: page?.threads,

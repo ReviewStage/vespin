@@ -1,20 +1,13 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
+import { calleeName, moduleName } from "../shared/jsx.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 import { DELETE_HELPERS, isExemptFile } from "../shared/sandbox-delete-guard.ts";
 
 const SANDBOX_MODULE = "@repo/sandbox";
 
 const SANDBOX_DELETES: ReadonlySet<string> = new Set(["delete", "deleteSnapshot"]);
-
-function calleeName(callee: ESTree.Expression | ESTree.Super): string | undefined {
-  if (callee.type === "Identifier") return callee.name;
-  if (callee.type === "MemberExpression" && callee.property.type === "Identifier") {
-    return callee.property.name;
-  }
-  return undefined;
-}
 
 export const sandboxDeleteInOnePlaceRule = defineRule({
   meta: {
@@ -56,10 +49,7 @@ export const sandboxDeleteInOnePlaceRule = defineRule({
         if (node.source.value !== SANDBOX_MODULE) return;
         for (const specifier of node.specifiers) {
           if (specifier.type !== "ImportSpecifier") continue;
-          const imported =
-            specifier.imported.type === "Identifier"
-              ? specifier.imported.name
-              : String(specifier.imported.value);
+          const imported = moduleName(specifier.imported);
           if (imported === "Sandbox") services.add(specifier.local.name);
           if (imported === "SandboxService") serviceTypes.add(specifier.local.name);
         }

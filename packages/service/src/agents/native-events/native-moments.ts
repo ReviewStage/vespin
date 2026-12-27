@@ -38,6 +38,7 @@ export const NATIVE_MOMENT = {
   CONNECTION_RESTORED: "connection_restored",
   PLAN_USAGE: "plan_usage",
   PLAN_USAGE_READ: "plan_usage_read",
+  PLAN_MODELS_READ: "plan_models_read",
   QUOTA_RESET: "quota_reset",
   PLAN: "plan",
   WAITING: "waiting",
@@ -76,6 +77,7 @@ const FROM_MODEL = {
   [NATIVE_MOMENT.CONNECTION_RESTORED]: false,
   [NATIVE_MOMENT.PLAN_USAGE]: false,
   [NATIVE_MOMENT.PLAN_USAGE_READ]: false,
+  [NATIVE_MOMENT.PLAN_MODELS_READ]: false,
   [NATIVE_MOMENT.QUOTA_RESET]: false,
   [NATIVE_MOMENT.PLAN]: true,
   [NATIVE_MOMENT.WAITING]: false,
@@ -112,16 +114,21 @@ export type PlanStatus = (typeof PLAN_STATUS)[keyof typeof PLAN_STATUS];
 
 export const LIMIT_RESET = {
   AFTER: "after",
+  STATED: "stated",
   MIDNIGHT: "midnight",
 } as const;
 
 export type LimitReset =
-  | { readonly kind: typeof LIMIT_RESET.AFTER; readonly after: Duration.Duration }
+  | {
+      readonly kind: typeof LIMIT_RESET.AFTER | typeof LIMIT_RESET.STATED;
+      readonly after: Duration.Duration;
+    }
   | { readonly kind: typeof LIMIT_RESET.MIDNIGHT; readonly timeZone: DateTime.TimeZone };
 
 export function limitResetAt(reset: LimitReset, now: number): number {
   switch (reset.kind) {
     case LIMIT_RESET.AFTER:
+    case LIMIT_RESET.STATED:
       return now + Duration.toMillis(reset.after);
     case LIMIT_RESET.MIDNIGHT:
       return DateTime.toEpochMillis(
@@ -187,6 +194,7 @@ export type NativeMoment =
   | {
       readonly kind: typeof NATIVE_MOMENT.RESULT;
       readonly failure?: string;
+      readonly forbidden?: true;
       readonly planExcludesModel?: true;
     }
   | { readonly kind: typeof NATIVE_MOMENT.REFUSED; readonly detail: string }
@@ -214,6 +222,10 @@ export type NativeMoment =
       readonly kind: typeof NATIVE_MOMENT.PLAN_USAGE_READ;
       readonly windows: readonly NativeUsageWindow[];
     }
+  | {
+      readonly kind: typeof NATIVE_MOMENT.PLAN_MODELS_READ;
+      readonly models: readonly string[];
+    }
   | { readonly kind: typeof NATIVE_MOMENT.QUOTA_RESET; readonly resetsAt: number }
   | {
       readonly kind: typeof NATIVE_MOMENT.PLAN;
@@ -234,6 +246,7 @@ export type NativeMoment =
       readonly warm?: boolean;
       readonly files?: TurnFilesSummaryView;
       readonly launchFailed?: boolean;
+      readonly planExcludesModel?: true;
     };
 
 export interface NativeContextUsage {

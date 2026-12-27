@@ -2,7 +2,6 @@ import type { IncomingHttpHeaders } from "node:http";
 import { FORWARD_PORT, SANDBOX_TUNNEL, TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
 import { readEither } from "@repo/wire/effect";
 import { type Cause, Effect, Option, Result, Schema, type Scope } from "effect";
-import { SANDBOX_BROWSER } from "../agents/browser/sandbox-browser.js";
 import { isSandboxServicePort } from "../agents/sandbox-port-proxy.js";
 import { unparsedWire, wireUuidSchema } from "../core.js";
 import {
@@ -23,9 +22,7 @@ const PortSchema = Schema.NumberFromString.pipe(
   Schema.decodeTo(
     Schema.Int.check(
       Schema.isBetween({ minimum: FORWARD_PORT.MIN, maximum: FORWARD_PORT.MAX }),
-      Schema.makeFilter(
-        (port) => port !== SANDBOX_BROWSER.DEVTOOLS_PORT && !isSandboxServicePort(port),
-      ),
+      Schema.makeFilter((port) => !isSandboxServicePort(port)),
     ),
   ),
 );
@@ -33,6 +30,7 @@ const PortSchema = Schema.NumberFromString.pipe(
 const readId = readEither(wireUuidSchema);
 const readKind = readEither(Schema.Literals(Object.values(TUNNEL_KIND)));
 const readPort = readEither(PortSchema);
+const readWorkspace = readEither(Schema.Literal(SANDBOX_TUNNEL.WORKSPACE));
 
 type TunnelUpgrade =
   | { readonly status: number }
@@ -45,7 +43,13 @@ function bridgeOf(
 
   if (Result.isFailure(kind)) return undefined;
 
-  if (kind.success === TUNNEL_KIND.MIRROR) return { kind: kind.success };
+  if (kind.success === TUNNEL_KIND.MIRROR) {
+    return {
+      kind: kind.success,
+      workspace: Result.isSuccess(readWorkspace(query(SANDBOX_TUNNEL.QUERY.WORKSPACE))),
+    };
+  }
+
   const port = readPort(query(SANDBOX_TUNNEL.QUERY.PORT));
 
   return Result.isFailure(port) ? undefined : { kind: kind.success, port: port.success };

@@ -32,6 +32,7 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.
 import type { GitHubApp } from "../github/github-app.js";
 import type { AfterResponse } from "../http/after-response.js";
 import { NO_GITHUB } from "./github-app-fake.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 import {
   type FakeCommand,
   launchBearer,
@@ -51,18 +52,8 @@ const LAUNCH_QUERY = "runnerLaunch";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 
 export const RIG_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 export const rigKeyRing = () => {
@@ -80,6 +71,7 @@ export interface Launched {
   readonly bearer: string;
   readonly launch: number;
   readonly firstSequence: number;
+  readonly ahead: readonly string[];
   readonly texts: readonly string[];
   readonly resent: readonly boolean[];
 }
@@ -87,6 +79,11 @@ export interface Launched {
 export const wordsOf = (line: InputLine): readonly string[] =>
   line.type === INPUT_LINE.MESSAGE
     ? line.content.slice(1).flatMap((block) => (block.type === "text" ? [block.text] : []))
+    : [];
+
+export const aheadOf = (line: InputLine): readonly string[] =>
+  line.type === INPUT_LINE.MESSAGE
+    ? line.content.slice(0, 1).flatMap((block) => (block.type === "text" ? [block.text] : []))
     : [];
 
 export const resentOf = (line: InputLine): readonly boolean[] =>
@@ -120,6 +117,7 @@ export const sandboxLaunch = (userId: string, command: FakeCommand) =>
       bearer,
       launch: launchNamed(config),
       firstSequence: config.firstSequence,
+      ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
       resent: lines.flatMap(resentOf),
     };
@@ -194,7 +192,6 @@ export const writtenLine = (agent: Agent, text: string, memberId?: string) =>
 
     return {
       conversationId: agent.conversationId,
-      turn: "typed" as const,
       message: text,
       lineId: sentLineId(clientKey),
     };

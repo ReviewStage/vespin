@@ -1,13 +1,23 @@
-import { defaultChoiceIn, PERSISTENT_EFFORT } from "@repo/features/models-wire";
+import {
+  agentFallbackChoice,
+  defaultChoiceIn,
+  MODEL_PROVIDER,
+  PERSISTENT_EFFORT,
+  standardModelIdOf,
+} from "@repo/features/models-wire";
 import { describe, expect, it } from "vitest";
-import { currentChoiceOf, offeredForClient, tokensCostUsd } from "./model-catalog.js";
-import { SUPPORTED_MODELS } from "./supported-models.js";
+import { currentChoiceOf, tokensCostUsd } from "./model-catalog.js";
+import { RETIRED_MODEL_PRICES, SUPPORTED_MODELS } from "./supported-models.js";
 
 describe("a choice stored on a model off the supported list", () => {
   it.each([
     {
       stored: { model: "anthropic/claude-opus-4.8-fast", effort: "none" },
-      current: { model: "anthropic/claude-opus-5.5-fast", effort: "medium" },
+      current: { model: "anthropic/claude-opus-5.6", effort: "medium" },
+    },
+    {
+      stored: { model: "anthropic/claude-sonnet-5.5", effort: "low" },
+      current: { model: "anthropic/claude-sonnet-5.6", effort: "low" },
     },
     {
       stored: { model: "openai/gpt-5.3-codex", effort: "medium" },
@@ -24,30 +34,49 @@ describe("a choice stored on a model off the supported list", () => {
 
 describe("a stored default the member's list does not offer", () => {
   it("moves to its family's current model in that list, the speed dropped where it is not offered", () => {
-    const offered = SUPPORTED_MODELS.filter(
-      (model) => model.id !== "anthropic/claude-opus-5.5-fast",
+    expect(
+      defaultChoiceIn(SUPPORTED_MODELS, {
+        model: "anthropic/claude-opus-4.8-fast",
+        effort: "none",
+      }),
+    ).toEqual({ model: "anthropic/claude-opus-5.6", effort: "medium" });
+  });
+
+  it("moves off Gemini 4 Neon, stored or fallen back to, to a Google model the list holds", () => {
+    const offered = SUPPORTED_MODELS.filter((model) => model.id !== "google/gemini-4-neon").map(
+      (model) =>
+        model.provider === MODEL_PROVIDER.GOOGLE ? model : { ...model, credentialMissing: true },
     );
 
-    expect(
-      defaultChoiceIn(offered, { model: "anthropic/claude-opus-4.8-fast", effort: "none" }),
-    ).toEqual({ model: "anthropic/claude-opus-5.5", effort: "medium" });
+    expect(defaultChoiceIn(offered, { model: "google/gemini-4-neon", effort: "low" })).toEqual({
+      model: "google/gemini-4-hydrogen",
+      effort: "low",
+    });
+    expect(agentFallbackChoice(offered).model).toBe("google/gemini-4-hydrogen");
   });
 });
 
-describe("the persistent effort on the wire", () => {
-  const persistentOn = (apiVersion: number | undefined) =>
-    offeredForClient(SUPPORTED_MODELS, apiVersion).flatMap((model) =>
-      model.efforts.includes(PERSISTENT_EFFORT.EFFORT) ? [model.id] : [],
-    );
+it("the persistent effort is listed on GPT-6.3 Astra and Astra Fast alone", () => {
+  const persistent = SUPPORTED_MODELS.filter((model) =>
+    model.efforts.includes(PERSISTENT_EFFORT.EFFORT),
+  );
 
-  it("is listed on GPT-6.3 Astra and Astra Fast only to a client at API 29 or later, never to an older one", () => {
-    expect(persistentOn(PERSISTENT_EFFORT.API_VERSION)).toEqual([
-      "openai/gpt-6.3-astra",
-      "openai/gpt-6.3-astra-fast",
-    ]);
-    expect(persistentOn(PERSISTENT_EFFORT.API_VERSION - 1)).toEqual([]);
-    expect(persistentOn(undefined)).toEqual([]);
+  expect(persistent.map((model) => model.id)).toEqual([
+    "openai/gpt-6.3-astra",
+    "openai/gpt-6.3-astra-fast",
+  ]);
+});
+
+it("no offered model has a Fast or Ultrafast variant left among the retired ones", () => {
+  const offered = new Set(SUPPORTED_MODELS.map((model) => model.id));
+
+  const leftBehind = RETIRED_MODEL_PRICES.filter((retired) => {
+    const standard = standardModelIdOf(retired.id);
+
+    return standard !== retired.id && offered.has(standard);
   });
+
+  expect(leftBehind.map((model) => model.id)).toEqual([]);
 });
 
 describe("supported model pricing", () => {

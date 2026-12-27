@@ -100,10 +100,6 @@ function wallOrigin(): number {
 }
 
 function observeLongFrames(): LongFrames {
-  if (!PerformanceObserver.supportedEntryTypes.includes(LONG_ANIMATION_FRAME)) {
-    return { of: () => ({}), ofInteraction: () => ({}), afterReported: (then) => then() };
-  }
-
   const history = longFrameHistory();
   const interactions = interactionLongFrames(history);
 

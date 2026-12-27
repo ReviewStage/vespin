@@ -1,9 +1,7 @@
-import { VERB } from "@repo/features/words";
 import { createContext, type ReactNode, useContext } from "react";
-import { GLYPH } from "../../icons/glyph-registry.js";
+import { TRY_AGAIN } from "../../action-words.js";
 import { AlertIcon, CloseIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
 import { EmptyState } from "../empty-state/empty-state.js";
 import { FailureCopy } from "../failure-copy/failure-copy.js";
@@ -20,13 +18,6 @@ export const ERROR_STATE_PLACEMENT = {
 export type ErrorStatePlacement =
   (typeof ERROR_STATE_PLACEMENT)[keyof typeof ERROR_STATE_PLACEMENT];
 
-export const ERROR_STATE_ELEMENT = {
-  PARAGRAPH: "p",
-  SPAN: "span",
-} as const;
-
-export type ErrorStateElement = (typeof ERROR_STATE_ELEMENT)[keyof typeof ERROR_STATE_ELEMENT];
-
 export const ERROR_STATE_TIME = {
   NOW: "now",
   PAST: "past",
@@ -41,11 +32,9 @@ export interface ErrorStateRemedy {
 
 interface LineActions {
   remedy?: ErrorStateRemedy | undefined;
-  onRemove?: (() => void) | undefined;
   onDismiss?: (() => void) | undefined;
   also?: ReactNode;
   time?: ErrorStateTime | undefined;
-  as?: ErrorStateElement | undefined;
 }
 
 type Placed =
@@ -62,11 +51,9 @@ type Placed =
       exit?: ErrorStateRemedy | undefined;
       children: ReactNode;
       remedy?: undefined;
-      onRemove?: undefined;
       onDismiss?: undefined;
       also?: undefined;
       time?: undefined;
-      as?: undefined;
     };
 
 const LINE = {
@@ -91,18 +78,8 @@ const LINE = {
 >;
 
 const WORDS = {
-  OFFLINE: "Available when you're back online.",
-  REMOVE: "Remove",
   DISMISS: "Dismiss",
 } as const;
-
-function OfflineState(): React.JSX.Element {
-  return (
-    <EmptyState icon={<GLYPH.OFFLINE />}>
-      <ReplayUnmask>{WORDS.OFFLINE}</ReplayUnmask>
-    </EmptyState>
-  );
-}
 
 export const ServiceReached = createContext(true);
 
@@ -112,18 +89,17 @@ export function ErrorState(
     failure: ReportedFailure | Unreported;
   } & Placed,
 ): React.JSX.Element | null {
-  const { remedy, onRemove, onDismiss, also, failure, children } = props;
+  const { remedy, onDismiss, also, failure, children } = props;
   const reached = useContext(ServiceReached);
   const onRetry = reached ? props.onRetry : undefined;
-  const Line = props.as ?? ERROR_STATE_ELEMENT.PARAGRAPH;
   const placement = props.placement ?? ERROR_STATE_PLACEMENT.INLINE;
 
   if (!reached && isReported(failure) && failure.saidByConnection === true) {
-    return placement === ERROR_STATE_PLACEMENT.CENTERED ? <OfflineState /> : null;
+    return null;
   }
 
   if (placement === ERROR_STATE_PLACEMENT.CENTERED) {
-    const again = onRetry === undefined ? undefined : { label: VERB.TRY_AGAIN, onClick: onRetry };
+    const again = onRetry === undefined ? undefined : { label: TRY_AGAIN, onClick: onRetry };
 
     return (
       <EmptyState
@@ -146,7 +122,7 @@ export function ErrorState(
       : "";
 
   return (
-    <Line
+    <p
       className={`ui-error-state box-border flex min-w-0 gap-icon-gap text-caption text-muted-foreground ${look.line}${folds}`}
       data-placement={placement}
       role={props.time === ERROR_STATE_TIME.PAST ? undefined : "alert"}
@@ -173,29 +149,12 @@ export function ErrorState(
         )}
         {also}
         <FailureCopy failure={failure} />
-        {onRemove === undefined ? null : (
-          <Button variant={BUTTON_VARIANT.QUIET} onClick={onRemove}>
-            {WORDS.REMOVE}
-          </Button>
-        )}
         {onDismiss === undefined ? null : (
-          <Tooltip label={WORDS.DISMISS}>
+          <Tooltip label={WORDS.DISMISS} fixedCopy>
             <IconButton icon={<CloseIcon />} label={WORDS.DISMISS} onClick={onDismiss} />
           </Tooltip>
         )}
       </span>
-    </Line>
-  );
-}
-
-export function RetryRowLabel({ failure }: { failure: string }): React.JSX.Element {
-  return (
-    <>
-      <span role="alert">{failure}</span>{" "}
-      <span className="ui-retry-row-label ml-ui-4 inline-flex items-baseline gap-icon-gap-compact font-emphasis">
-        <RetryIcon />
-        {VERB.TRY_AGAIN}
-      </span>
-    </>
+    </p>
   );
 }

@@ -3,14 +3,8 @@ import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { isChiefOfStaff, isManager } from "@repo/features/workspace-managers-model";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
-import {
-  commandKeyshortcuts,
-  type ListRowFold,
-  type ListRowNest,
-  type ListRowShortcut,
-  Shortcut,
-} from "@repo/ui";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
+import { type ListRowFold, type ListRowNest, type ListRowShortcut, Shortcut } from "@repo/ui";
 import { agentTab, changesTab, sameTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { createContext, memo, useContext, useMemo, useRef } from "react";
@@ -30,10 +24,11 @@ import { useRunRowDrag } from "./use-row-drag.js";
 
 const AGENTS_OF = "Agents of";
 
-const CHIEF_OF_STAFF_SHORTCUT: ListRowShortcut = {
-  chord: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />,
-  keys: commandKeyshortcuts(APP_COMMAND.HOME),
-};
+function chiefOfStaffShortcut(): ListRowShortcut {
+  const keys = commandKeys(APP_COMMAND.HOME);
+
+  return { chord: <Shortcut keys={keys} />, keys: keys.aria };
+}
 
 export interface SidebarAgentRows {
   readonly pullRequests: ReadonlyMap<string, AgentPullRequest>;
@@ -94,24 +89,37 @@ export interface SidebarAgentEntry {
 
 const NONE: readonly ListedAgent[] = [];
 
+const NO_RAILS: readonly boolean[] = [];
+
+const DEEPEST = 2;
+
+function holdsShown(agent: ListedAgent, groups: SidebarAgentGroups, depth = 0): boolean {
+  return (
+    agent.id === groups.shown ||
+    (depth < DEEPEST &&
+      (groups.byManager.get(agent.id) ?? NONE).some((each) => holdsShown(each, groups, depth + 1)))
+  );
+}
+
 function nestedUnder(
   manager: ListedAgent,
   groups: SidebarAgentGroups,
-  groupFolded: boolean,
-): readonly ListedAgent[] {
-  if (!isManager(manager)) return NONE;
+  folded: boolean,
+  depth: number,
+): SidebarAgentEntry[] {
+  if (!isManager(manager) || depth > DEEPEST) return [];
   const agents = groups.byManager.get(manager.id) ?? NONE;
+  const hides = folded || groups.folded(manager.id);
+  const drawn = hides ? agents.filter((agent) => holdsShown(agent, groups, depth)) : agents;
 
-  return groupFolded || groups.folded(manager.id)
-    ? agents.filter((agent) => agent.id === groups.shown)
-    : agents;
+  return drawn.flatMap((agent) => [
+    { agent, depth },
+    ...nestedUnder(agent, groups, hides, depth + 1),
+  ]);
 }
 
 export function standsUnderFold(agent: ListedAgent, groups: SidebarAgentGroups): boolean {
-  return (
-    agent.id === groups.shown ||
-    (groups.byManager.get(agent.id) ?? NONE).some((each) => each.id === groups.shown)
-  );
+  return holdsShown(agent, groups);
 }
 
 export function withNested(
@@ -121,7 +129,7 @@ export function withNested(
 ): SidebarAgentEntry[] {
   return tops.flatMap((agent) => [
     { agent, depth: 0 },
-    ...nestedUnder(agent, groups, groupFolded).map((nested) => ({ agent: nested, depth: 1 })),
+    ...nestedUnder(agent, groups, groupFolded, 1),
   ]);
 }
 
@@ -131,11 +139,13 @@ function SidebarManagerRow({
   shown,
   place,
   nest,
+  depth,
   groupFolded,
   onOpen,
 }: {
   agent: ListedAgent;
   tasks: SidebarTasksControl;
+  depth: number;
   groupFolded: boolean;
   shown: boolean;
   place?: VirtualRowPlace | undefined;
@@ -178,9 +188,10 @@ function SidebarManagerRow({
       chosen={undefined}
       place={place}
       nest={nest}
+      depth={depth}
       fold={fold}
       look={AGENT_ROW_LOOK.SIDEBAR}
-      shortcut={isChiefOfStaff(agent) ? CHIEF_OF_STAFF_SHORTCUT : undefined}
+      shortcut={isChiefOfStaff(agent) ? chiefOfStaffShortcut() : undefined}
       onOpen={open}
     />
   );
@@ -195,8 +206,18 @@ interface SidebarCoderRowProps {
   depth: number;
 }
 
+function sameRails(was: ListRowNest | undefined, now: ListRowNest | undefined): boolean {
+  const before = was?.rails ?? NO_RAILS;
+  const after = now?.rails ?? NO_RAILS;
+
+  return before.length === after.length && before.every((rail, at) => rail === after[at]);
+}
+
 function sameNest(was: ListRowNest | undefined, now: ListRowNest | undefined): boolean {
-  return was === now || (was?.position === now?.position && was?.size === now?.size);
+  return (
+    was === now ||
+    (was?.position === now?.position && was?.size === now?.size && sameRails(was, now))
+  );
 }
 
 function sameCoderRow(was: SidebarCoderRowProps, now: SidebarCoderRowProps): boolean {
@@ -295,7 +316,8 @@ function SidebarAgentEntryRow({
   const rows = useContext(SidebarAgentRowsContext);
   const { agent, depth } = entry;
 
-  if (isPendingManager(agent)) return <PendingManagerRow agent={agent} place={place} nest={nest} />;
+  if (isPendingManager(agent))
+    return <PendingManagerRow agent={agent} place={place} nest={nest} depth={depth} />;
 
   return isManager(agent) ? (
     <SidebarManagerRow
@@ -304,6 +326,7 @@ function SidebarAgentEntryRow({
       shown={shown}
       place={place}
       nest={nest}
+      depth={depth}
       groupFolded={groupFolded}
       onOpen={() => rows.onOpen(agent)}
     />

@@ -1,3 +1,4 @@
+import { readingUnknownAs } from "@repo/wire";
 import { Schema } from "effect";
 import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER } from "./live-read.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
@@ -9,6 +10,7 @@ import {
   type TaskSectionEntry,
   type TaskSections,
   taskSectionEntrySchema,
+  taskSectionIconReadSchema,
   taskSectionSchema,
 } from "./task-section-wire.js";
 import { type RepositoryPin, repositoryPinSchema } from "./task-wire.js";
@@ -22,7 +24,7 @@ export const SIDEBAR_READ = liveRead({
     sections: liveRows({
       row: Schema.Struct({
         ...taskSectionSchema.fields,
-        icon: Schema.NullOr(taskSectionSchema.fields.icon),
+        icon: readingUnknownAs(Schema.NullOr(taskSectionIconReadSchema), null),
         position: Schema.NullOr(taskSectionSchema.fields.position),
       }),
       key: "id",

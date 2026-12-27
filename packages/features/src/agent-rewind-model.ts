@@ -18,13 +18,6 @@ export const REWIND_WORDS = {
 
 const MESSAGE: Noun = { one: "message", many: "messages" };
 
-export const RESTORE_FILES_WORDS = "Also restore the agent's files to this point";
-
-export const RESTORE_FILES_SHORT_WORDS = "Restore the files too";
-
-const FILES_RESTORED_WORDS =
-  "The agent's files also go back to how they were here; its commits, and anything pushed, stay as they are.";
-
 interface RewindAsk {
   readonly title: string;
   readonly body: string;
@@ -32,33 +25,21 @@ interface RewindAsk {
   readonly running: string;
 }
 
-export function revertAsk(takes: string | undefined, restoring: boolean): RewindAsk {
-  const dropped = `Everything after it${takes === undefined ? "" : `, including ${takes},`} will be removed from the transcript, and the agent stopped if it is working.`;
-
+export function revertAsk(takes: string | undefined): RewindAsk {
   return {
     title: "Rewind conversation to this message?",
-    body: restoring
-      ? `${dropped} ${FILES_RESTORED_WORDS}`
-      : `${dropped} Only the conversation goes back: changes the agent made to its files stay as they are.`,
-    verb: restoring ? "Rewind conversation and files" : "Rewind conversation",
+    body: `Everything after it${takes === undefined ? "" : `, including ${takes},`} will be removed from the transcript, and the agent stopped if it is working. Only the conversation goes back: changes the agent made to its files stay as they are.`,
+    verb: "Rewind conversation",
     running: "Rewinding",
   };
 }
 
-export function editSendAsk(
-  takes: string | undefined,
-  restoring: boolean,
-  cuts: boolean,
-): RewindAsk {
-  const dropped = `Everything after it${takes === undefined ? "" : `, including ${takes},`} will be removed from the conversation, and the agent stopped if it is working.`;
-
+export function editSendAsk(takes: string | undefined, cuts: boolean): RewindAsk {
   return {
     title: "Send the edited message?",
-    body: !cuts
-      ? `The agent is stopped if it is working. ${FILES_RESTORED_WORDS}`
-      : restoring
-        ? `${dropped} ${FILES_RESTORED_WORDS}`
-        : `${dropped} Changes the agent made to its files stay as they are.`,
+    body: cuts
+      ? `Everything after it${takes === undefined ? "" : `, including ${takes},`} will be removed from the conversation, and the agent stopped if it is working. Changes the agent made to its files stay as they are.`
+      : "The agent is stopped if it is working.",
     verb: "Send message",
     running: "Sending",
   };
@@ -103,7 +84,6 @@ type RewindPoints = {
   readonly followed: ReadonlySet<string>;
   readonly revertTakes: ReadonlyMap<string, string>;
   readonly editTakes: ReadonlyMap<string, string>;
-  readonly restorable: ReadonlySet<string>;
 };
 
 export function rewindPoints(
@@ -111,13 +91,11 @@ export function rewindPoints(
   pending: boolean,
   readerId: string | undefined,
   going: ReadonlySet<string> = new Set(),
-  restores = false,
 ): RewindPoints {
   const editable = new Set<string>();
   const revertsAt = new Map<string, string>();
   const revertTakes = new Map<string, string>();
   const editTakes = new Map<string, string>();
-  const restorable = new Set<string>();
 
   const followed = new Set(
     (pending ? messages : messages.slice(0, -1)).map((message) => message.id),
@@ -157,14 +135,13 @@ export function rewindPoints(
 
     if (!opens) continue;
 
-    if (restores && answered && message.filesRestorable === true) restorable.add(message.id);
     const from = takesWords(takes);
 
     if (from !== undefined) takenFrom.set(message.id, from);
     next = answered ? message.id : undefined;
   }
 
-  return { editable, revertsAt, followed, revertTakes, editTakes, restorable };
+  return { editable, revertsAt, followed, revertTakes, editTakes };
 }
 
 export function editsInPlace(message: AgentTranscriptMessage, shown: string): boolean {
@@ -190,7 +167,6 @@ export function sameRewindPoints(a: RewindPoints, b: RewindPoints): boolean {
     sameEntries(a.revertsAt, b.revertsAt) &&
     sameMembers(a.followed, b.followed) &&
     sameEntries(a.revertTakes, b.revertTakes) &&
-    sameEntries(a.editTakes, b.editTakes) &&
-    sameMembers(a.restorable, b.restorable)
+    sameEntries(a.editTakes, b.editTakes)
   );
 }

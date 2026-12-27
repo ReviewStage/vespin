@@ -15,12 +15,7 @@ import {
   TAB_WORDS,
   tabKey,
 } from "@repo/ui/tab-strip-model";
-import {
-  DRAWN_KINDS,
-  drawsChanges,
-  drawsSubagent,
-  SIDE_PANEL_TAB_KIND,
-} from "./side-panel-tab-kinds.js";
+import { DRAWN_KINDS, drawsSubagent, SIDE_PANEL_TAB_KIND } from "./side-panel-tab-kinds.js";
 import { type PlanStanding, TAB_KIND, type TabSubject } from "./tab-look.js";
 import {
   type FixedSidePanelTab,
@@ -73,8 +68,6 @@ export interface TabNames {
 
 export interface TabKnown {
   readonly plan?: PlanStanding | undefined;
-  readonly agent?: Omit<Extract<TabSubject, { kind: typeof TAB_KIND.AGENT }>, "kind"> | undefined;
-  readonly pullRequest?: Extract<TabSubject, { kind: typeof TAB_KIND.CHANGES }>["pullRequest"];
 }
 
 export interface TaskDraws {
@@ -158,11 +151,7 @@ const STRIP_TAB_KINDS = {
   [STRIP_TAB_KIND.AGENT]: {
     title: (tab, names) => names.agent(tab.agent),
     untitled: () => TAB_WORDS.AGENT,
-    look: (_tab, known) => ({
-      kind: TAB_KIND.AGENT,
-      name: known.agent?.name,
-      agent: known.agent?.agent,
-    }),
+    look: () => ({ kind: TAB_KIND.AGENT, name: undefined, agent: undefined }),
     surface: surfaceOf(PRODUCT_SURFACE.AGENT),
     link: NO_LINK,
     drawsAgain: (tab, draws) =>
@@ -254,7 +243,7 @@ const STRIP_TAB_KINDS = {
   [STRIP_TAB_KIND.CHANGES]: {
     title: (tab, names) => names.pullRequest(tab),
     untitled: () => TAB_WORDS.PULL_REQUEST,
-    look: (_tab, known) => ({ kind: TAB_KIND.CHANGES, pullRequest: known.pullRequest }),
+    look: () => ({ kind: TAB_KIND.CHANGES }),
     surface: surfaceOf(PRODUCT_SURFACE.PULL_REQUEST),
     link: NO_LINK,
     drawsAgain: ALWAYS,
@@ -267,22 +256,7 @@ const STRIP_TAB_KINDS = {
     stays: NEVER,
     expands: true,
   },
-  [STRIP_TAB_KIND.TURN_CHANGES]: {
-    title: () => TAB_WORDS.TURN_CHANGES,
-    untitled: () => TAB_WORDS.TURN_CHANGES,
-    look: () => ({ kind: TAB_KIND.CHANGES, pullRequest: undefined }),
-    surface: surfaceOf(PRODUCT_SURFACE.PULL_REQUEST),
-    link: NO_LINK,
-    drawsAgain: (tab, draws) => drawsChanges(tab, { taskAgents: draws.taskAgents }),
-    reopens: true,
-    endsSession: false,
-    closesIdle: true,
-    pin: UNPINNED,
-    kept: { column: false, sidePanel: true },
-    takesFind: true,
-    stays: NEVER,
-    expands: true,
-  },
+
   [STRIP_TAB_KIND.TERMINAL]: {
     title: (tab) => tab.title,
     untitled: (tab) => tab.title,

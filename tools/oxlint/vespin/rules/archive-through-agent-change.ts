@@ -1,4 +1,3 @@
-import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
 import {
@@ -8,17 +7,9 @@ import {
   isStoreModule,
   WRITE_METHODS,
 } from "../shared/archive-write-guard.ts";
+import { keyName, moduleName } from "../shared/jsx.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 import { isTestOrSupportFile } from "../shared/test-guard.ts";
-
-function keyName(property: ESTree.ObjectExpression["properties"][number]): string | undefined {
-  if (property.type !== "Property" || property.computed) return undefined;
-  if (property.key.type === "Identifier") return property.key.name;
-  if (property.key.type === "Literal" && typeof property.key.value === "string") {
-    return property.key.value;
-  }
-  return undefined;
-}
 
 export const archiveThroughAgentChangeRule = defineRule({
   meta: {
@@ -48,10 +39,7 @@ export const archiveThroughAgentChangeRule = defineRule({
         const source = node.source.value;
         for (const specifier of node.specifiers) {
           if (specifier.type !== "ImportSpecifier") continue;
-          const writer =
-            specifier.imported.type === "Identifier"
-              ? specifier.imported.name
-              : String(specifier.imported.value);
+          const writer = moduleName(specifier.imported);
           const store = ARCHIVE_WRITERS.get(writer);
           if (store === undefined || !isStoreModule(source, store)) continue;
           context.report({ node: specifier, messageId: "writerOutside", data: { writer } });
@@ -64,6 +52,7 @@ export const archiveThroughAgentChangeRule = defineRule({
         const written = node.arguments[0];
         if (written?.type !== "ObjectExpression") return;
         for (const property of written.properties) {
+          if (property.type !== "Property") continue;
           const column = keyName(property);
           if (column === undefined || !ARCHIVE_COLUMNS.has(column)) continue;
           context.report({ node: property, messageId: "columnOutside", data: { column } });

@@ -1,11 +1,10 @@
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
   CollapseIcon,
   ExpandIcon,
   IconButton,
-  NO_BACK_KEY,
   PANE_BAR_SIZE,
   PaneBar,
   Tooltip,
@@ -33,7 +32,7 @@ function ExpandToggle({ expand }: { expand: ThreadPaneExpand }): React.JSX.Eleme
   const label = expand.expanded ? THREAD_PANE_WORDS.COLLAPSE : THREAD_PANE_WORDS.EXPAND;
 
   return (
-    <Tooltip label={label}>
+    <Tooltip label={label} fixedCopy>
       <IconButton
         icon={expand.expanded ? <CollapseIcon /> : <ExpandIcon />}
         label={label}
@@ -71,7 +70,6 @@ export function ThreadPane({
       active={findable}
       subject={{ task: "", tab }}
     >
-      {doneKey}
       <PaneBar
         size={PANE_BAR_SIZE.HEAD}
         start={
@@ -80,18 +78,21 @@ export function ThreadPane({
               look={BACK_BUTTON_LOOK.GLYPH}
               label={back.label}
               place={back.place}
-              command={NO_BACK_KEY}
+              keys={undefined}
               onBack={onClose}
             />
           ) : undefined
         }
         title={TAB_WORDS.THREAD}
-        titleReplayUnmasked
         detail={detail}
         end={
           <>
             {expand === undefined ? undefined : <ExpandToggle expand={expand} />}
-            <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD}>
+            <Tooltip
+              label={THREAD_PANE_WORDS.CLOSE}
+              keys={commandKeys(APP_COMMAND.CLOSE_THREAD)}
+              fixedCopy
+            >
               <IconButton
                 icon={<GLYPH.CLOSE />}
                 label={THREAD_PANE_WORDS.CLOSE}
@@ -102,6 +103,7 @@ export function ThreadPane({
         }
       />
       {children}
+      {doneKey}
     </FindScope>
   );
 }

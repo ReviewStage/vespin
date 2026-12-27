@@ -1,5 +1,4 @@
-import { ENTITY_KIND } from "@repo/features/entity-kind";
-import type { ExperimentChoices, HostCapability } from "@repo/settings";
+import type { HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_GROUPS,
   SETTINGS_PAGE_TITLE,
@@ -7,7 +6,7 @@ import {
   type SettingsPageGroup,
   type SettingsView,
 } from "@repo/settings/settings-views";
-import { DisplayIcon, KeyboardIcon, LaptopIcon, PlugIcon, ProductMark } from "@repo/ui";
+import { KeyboardIcon, LaptopIcon, PlugIcon } from "@repo/ui";
 import {
   ChartColumnIcon,
   CloudCogIcon,
@@ -17,7 +16,6 @@ import {
   InfoIcon,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { EntityGlyph } from "../entities/entity-glyph.js";
 import { settingsPageShown } from "./settings-rows.js";
 
 interface SettingsPage {
@@ -35,12 +33,10 @@ const SETTINGS_PAGE_ICON = {
   [SETTINGS_VIEW.ENVIRONMENT]: <CloudCogIcon />,
   [SETTINGS_VIEW.AGENTS]: <GLYPH.AGENT />,
   [SETTINGS_VIEW.HOSTS]: <GLYPH.HOST />,
-  [SETTINGS_VIEW.MACHINES]: <EntityGlyph kind={ENTITY_KIND.MACHINE} />,
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: <PlugIcon />,
-  [SETTINGS_VIEW.MCP]: <ProductMark small glyph />,
+  [SETTINGS_VIEW.MCP]: <GLYPH.TERMINAL />,
   [SETTINGS_VIEW.SKILLS]: <GLYPH.SKILL />,
   [SETTINGS_VIEW.MEMORY]: <GLYPH.MEMORY />,
-  [SETTINGS_VIEW.APPEARANCE]: <DisplayIcon />,
   [SETTINGS_VIEW.THIS_MAC]: <LaptopIcon />,
   [SETTINGS_VIEW.EXPERIMENTAL]: <FlaskConicalIcon />,
   [SETTINGS_VIEW.ABOUT]: <InfoIcon />,
@@ -53,11 +49,10 @@ export function settingsPageOf(view: SettingsView): SettingsPage {
 
 export function shownSettingsPageGroups(
   capabilities: readonly HostCapability[],
-  experiments: ExperimentChoices,
   billing: boolean,
 ): readonly { readonly group: SettingsPageGroup; readonly pages: readonly SettingsView[] }[] {
   return SETTINGS_PAGE_GROUPS.map(({ group, pages }) => ({
     group,
-    pages: pages.filter((page) => settingsPageShown(page, capabilities, experiments, billing)),
+    pages: pages.filter((page) => settingsPageShown(page, capabilities, billing)),
   })).filter(({ pages }) => pages.length > 0);
 }

@@ -1,9 +1,9 @@
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { identityLetter } from "@repo/features/workspace-tile";
 import type { WriteVia } from "@repo/features/write-via";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
+import { HarnessPhoto } from "./harness-photo.js";
 import { MessageWashProvider } from "./held-menu.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
@@ -29,13 +30,7 @@ import {
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
-import {
-  HARNESS_MARK_ASSET,
-  LETTER_SCALE,
-  TILE_GLYPH_SCALE,
-  TILE_MARK_SCALE,
-  TILE_ROUNDING,
-} from "./mark-look.js";
+import { LETTER_SCALE, TILE_GLYPH_SCALE, TILE_MARK_SCALE } from "./mark-look.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press, RowPress } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
@@ -77,18 +72,20 @@ const styles = StyleSheet.create({
     alignItems: "baseline",
     columnGap: GLYPH_GAP.ROW,
   },
+  oneLine: { flexWrap: "nowrap", alignItems: "center" },
   stackedHead: { alignItems: "flex-start" },
   name: { flexShrink: 1, fontWeight: "800" },
   sender: { flexShrink: 1 },
+  subjectSender: { flexShrink: 0 },
   time: { fontSize: ROLE_SIZE.STAMP },
 });
 
 export interface MessageFaces {
   readonly manager: ManagerFaceValue | undefined;
-  readonly picture?: ((userId: string | undefined) => string | undefined) | undefined;
+  readonly picture: ((userId: string | undefined) => string | undefined) | undefined;
 }
 
-function NativeAvatar({
+export function NativeAvatar({
   name,
   picture,
   id = name,
@@ -133,12 +130,14 @@ function NativeAvatar({
   );
 }
 
-function NativeManagerFace({
+export function NativeManagerFace({
   face,
   size,
+  working = false,
 }: {
   readonly face: ManagerFaceValue;
   readonly size: number;
+  readonly working?: boolean | undefined;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
@@ -184,7 +183,7 @@ function NativeManagerFace({
 
   return (
     <Photo
-      source={{ uri: managerFaceAsset(face, false) }}
+      source={{ uri: managerFaceAsset(face, working) }}
       style={{ width: size, height: size }}
       resizeMode="contain"
       accessibilityElementsHidden
@@ -233,17 +232,7 @@ export function AgentFace({
       {face !== undefined ? (
         <NativeManagerFace face={face} size={size} />
       ) : (
-        <View
-          style={[
-            styles.centered,
-            {
-              width: size,
-              height: size,
-              borderRadius: size * TILE_ROUNDING,
-              backgroundColor: colors.WELL,
-            },
-          ]}
-        >
+        <View style={[styles.centered, { width: size, height: size }]}>
           {harness === undefined ? (
             <SymbolView
               name={glyphSymbol(GLYPH.AGENT)}
@@ -252,20 +241,25 @@ export function AgentFace({
               accessibilityElementsHidden
             />
           ) : (
-            <Photo
-              source={{ uri: HARNESS_MARK_ASSET[harness] }}
-              style={{
-                width: size * TILE_MARK_SCALE,
-                height: size * TILE_MARK_SCALE,
-                tintColor: colors.TEXT,
-              }}
-              resizeMode="contain"
-              accessibilityElementsHidden
-            />
+            <HarnessPhoto harness={harness} size={size * TILE_MARK_SCALE} ink={colors.TEXT} />
           )}
         </View>
       )}
     </View>
+  );
+}
+
+export function AppFace({ size }: { readonly size: number }) {
+  const colors = useColors();
+
+  return (
+    <SymbolView
+      name={glyphSymbol(GLYPH.PRODUCT)}
+      size={size}
+      tintColor={colors.TEXT}
+      style={{ width: size, height: size }}
+      accessibilityElementsHidden
+    />
   );
 }
 
@@ -328,6 +322,7 @@ export function MessageRow({
   stamp,
   mark,
   via,
+  subject,
   onOpenLink,
   reminded,
   settled,
@@ -344,6 +339,7 @@ export function MessageRow({
   readonly stamp?: string | undefined;
   readonly mark?: ReactNode | undefined;
   readonly via?: WriteVia | undefined;
+  readonly subject?: ReactNode | undefined;
   readonly reminded?: MessageReminded | undefined;
   readonly children: ReactNode;
 }) {
@@ -363,17 +359,25 @@ export function MessageRow({
       </View>
       <View style={styles.body}>
         {opens ? (
-          <View style={stacked ? styles.stackedHead : styles.head}>
-            <SenderPress name={name} address={address} onOpenLink={onOpenLink}>
-              <Text
-                accessibilityRole="header"
-                numberOfLines={stacked ? undefined : 1}
-                style={[styles.name, { fontSize: ROLE_SIZE.WRITER, color: colors.TEXT }]}
-              >
-                {name}
-              </Text>
-            </SenderPress>
+          <View
+            style={[
+              stacked ? styles.stackedHead : styles.head,
+              subject === undefined || stacked ? null : styles.oneLine,
+            ]}
+          >
+            <View style={subject === undefined || stacked ? styles.sender : styles.subjectSender}>
+              <SenderPress name={name} address={address} onOpenLink={onOpenLink}>
+                <Text
+                  accessibilityRole="header"
+                  numberOfLines={stacked ? undefined : 1}
+                  style={[styles.name, { fontSize: ROLE_SIZE.WRITER, color: colors.TEXT }]}
+                >
+                  {name}
+                </Text>
+              </SenderPress>
+            </View>
             {via === undefined ? null : <NativeViaMark via={via} />}
+            {subject}
             {settled === undefined ? null : (
               <Text style={{ fontSize: ROLE_SIZE.WRITER, color: colors.TEXT_MUTED }}>
                 {SETTLED_DID[settled]}
