@@ -22,10 +22,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, onTestFinished, test } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { useAgentRoute } from "../agent-route.js";
 import { runAppCommand } from "../app-commands.js";
 import { useAutomationsRoute } from "../automations-route.js";
@@ -229,6 +230,44 @@ test("a task's details in a wide room name the task once, in the document, and a
   expect(shownNames(page.container, TASK.name)).toBeGreaterThan(0);
   expect(page.container.querySelector(".desktop-document")?.closest("[hidden]")).not.toBeNull();
 });
+
+test.each([
+  ["a wide room", SHELL_ROOM.WIDE, true],
+  ["a phone", SHELL_ROOM.NARROW, false],
+])(
+  "a task's details in %s outline its headings only where there is room beside the words",
+  async (_, room, outlined) => {
+    await loadMarkdown();
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(390);
+    const box = new DOMRect();
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue(
+      Object.assign([box], { item: () => box }),
+    );
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [ROW] } });
+    const read = opened({ read: true, listed: true });
+    const task = { ...TASK, description: { body: "## Context\n\nWhy.", assumptions: [] } };
+
+    const page = mount(
+      {
+        ...read,
+        region: { kind: TASK_REGION.READY, task },
+        mainTabs: { ...read.mainTabs, tab: MAIN_TAB.OVERVIEW },
+      },
+      room,
+    );
+
+    await settle();
+
+    expect(
+      page.container.querySelector(".description-document-body .ui-markdown-heading"),
+    ).not.toBeNull();
+    expect(page.container.querySelector(".ui-document-outline") !== null).toBe(outlined);
+    expect(page.container.querySelector("[data-outlined]") !== null).toBe(outlined);
+  },
+);
 
 const PERSONAL = {
   id: "workspace-personal",

@@ -1241,7 +1241,7 @@ function DescriptionDocument({
           intro={OVERVIEW_INTRO}
           titleActions={!phone}
           shown={overviewShown}
-          outline={outline}
+          outline={phone ? undefined : outline}
         />
       )}
     </Fill>
