@@ -1,11 +1,14 @@
 import { type ReactNode, useState } from "react";
 import { ImageIcon, PlayIcon } from "../../icons/lucide-glyphs.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { isBoxRegion, type MediaRegionBox } from "../comment/media-comment-surface.js";
+import { RegionSquare } from "../comment/media-comment-thumb.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { INLINE_REF_LOOK, INLINE_REF_NAME, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { VideoStill } from "../video-player/video-still.js";
 
-const THUMB = "ui-attachment-ref-thumb size-attachment-ref-thumb rounded-ui-6 object-cover";
+const THUMB = `ui-attachment-ref-thumb ${REPLAY_PRIVATE} size-attachment-ref-thumb rounded-ui-6`;
 
 const THUMB_BOX =
   "ui-attachment-ref-thumb-box inline-flex size-attachment-ref-thumb items-center justify-center [&>svg]:size-[1em]";
@@ -18,6 +21,26 @@ const PLAY_MARK =
 
 const PREVIEW =
   "ui-attachment-ref-preview block h-auto max-h-attachment-ref-preview w-auto max-w-attachment-ref-preview rounded-ui-6";
+
+export function AttachmentThumb({
+  image,
+  region,
+  onBroken,
+}: {
+  image: string;
+  region?: MediaRegionBox | undefined;
+  onBroken?: (() => void) | undefined;
+}): React.JSX.Element {
+  if (region === undefined || !isBoxRegion(region)) {
+    return <img className={`${THUMB} object-cover`} src={image} alt="" onError={onBroken} />;
+  }
+
+  return (
+    <span className={`${THUMB} relative inline-block overflow-hidden`}>
+      <RegionSquare src={image} region={region} />
+    </span>
+  );
+}
 
 function ThumbBox({ children }: { children: ReactNode }): React.JSX.Element {
   return <span className={THUMB_BOX}>{children}</span>;
@@ -35,7 +58,7 @@ function pillGlyph({
   onBroken: () => void;
 }): ReactNode {
   if (image !== undefined) {
-    return <img className={THUMB} src={image} alt="" onError={onBroken} />;
+    return <AttachmentThumb image={image} onBroken={onBroken} />;
   }
 
   if (video !== undefined) {
