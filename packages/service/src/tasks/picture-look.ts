@@ -74,7 +74,7 @@ const ADDRESS = Schema.String.check(
 const LOOK_INPUT = Schema.Struct({
   address: describeWire(
     ADDRESS,
-    `The picture's address exactly as the description's or the thread's text writes it, inside its ![alt](address): ${LINK_ORIGIN}/<workspace>/task/<task>/files/<picture> in a description, or under /plan/ in place of /task/ for a picture written before the rename; ${THREAD_ADDRESS} in a thread's message.`,
+    `The picture's address exactly as written, such as ${LINK_ORIGIN}/<workspace>/task/<task>/files/<picture> or ${THREAD_ADDRESS}.`,
   ),
 });
 
@@ -83,11 +83,10 @@ const readInput = readEither(LOOK_INPUT);
 export const LOOK_AT_PICTURE_TOOL = {
   name: AGENT_TOOL.LOOK_AT_PICTURE,
   description:
-    "See one of the pictures in a description of your workspace, your own task's or another's, or in a message of a thread " +
-    `${AGENT_TOOL.READ_THREAD} reads, such as a screenshot or a mockup, by the address its text writes it at. ` +
-    'Every picture is written as ![alt text](address "caption"), and its alt text and caption ' +
-    "already say what it shows: look only when they do not tell you enough for what you are " +
-    "doing. A PDF in your own task's description, written ![name.pdf](address) at a description picture's address, is not shown: it is written into your machine and the answer is `written` and its path, which you read with your own tools.",
+    "See a picture in a task's description or in a thread " +
+    `${AGENT_TOOL.READ_THREAD} reads. Its text writes each as ![alt text](address "caption"): look only when ` +
+    "those words do not tell you enough. A PDF in your own task's description is written into your " +
+    "machine instead, and the answer is `written` and its path.",
   inputSchema: LOOK_INPUT,
 } as const;
 
