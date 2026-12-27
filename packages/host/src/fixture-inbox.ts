@@ -5820,7 +5820,7 @@ export function savedMemoriesAppState(
 
     return write.text === memory.text
       ? { ...memory, pinned }
-      : { ...memory, pinned, text: write.text, updatedAt: LANDED };
+      : savedMemory(write.text, memory, pinned);
   });
 
   const added = writes.get(NEW_MEMORY_ID);
