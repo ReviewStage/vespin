@@ -35,14 +35,18 @@ export default function GitScreen() {
 
   return (
     <>
-      <SchemaSettingsScreen sections={GIT_SECTIONS}>
-        {accountId === undefined ? null : (
-          <GitHubTokenSection
-            key={accountId}
-            accountId={accountId}
-            onDisconnect={() => setDisconnecting(true)}
-          />
-        )}
+      <SchemaSettingsScreen
+        sections={GIT_SECTIONS}
+        top={
+          accountId === undefined ? null : (
+            <GitHubTokenSection
+              key={accountId}
+              accountId={accountId}
+              onDisconnect={() => setDisconnecting(true)}
+            />
+          )
+        }
+      >
         <GitHubWakesSection />
       </SchemaSettingsScreen>
       <GitHubTokenDisconnectAsk

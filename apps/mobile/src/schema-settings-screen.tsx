@@ -53,9 +53,11 @@ function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly
 
 export function SchemaSettingsScreen({
   sections,
+  top,
   children,
 }: {
   sections: readonly SchemaScreenSection[];
+  top?: ReactNode;
   children?: ReactNode;
 }): React.JSX.Element {
   const acts = useHostActs();
@@ -146,6 +148,7 @@ export function SchemaSettingsScreen({
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
       <SettingsForm privateContent>
+        {top}
         {sections.map((section) =>
           section.look === SCHEMA_SECTION_LOOK.GROUPED
             ? grouped(section, rowsOf(section, view))

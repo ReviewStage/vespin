@@ -44,8 +44,8 @@ export function GitPage({
 
   return (
     <SettingsSection>
-      <SchemaSettingRows page={SCHEMA_SETTINGS_PAGE.GIT} view={view} faces={faces} />
       <GitHubTokenRow key={account.id} accountId={signedInAccountId(account)} />
+      <SchemaSettingRows page={SCHEMA_SETTINGS_PAGE.GIT} view={view} faces={faces} />
       <GitHubWakesRow view={view} />
     </SettingsSection>
   );
