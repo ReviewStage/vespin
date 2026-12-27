@@ -1,6 +1,6 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
 import { INBOX_BOX_WORDS, sendPicksWords } from "@repo/features/inbox-ask-words";
-import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxAskingThread, inboxRowOf, inboxRowThread } from "@repo/features/inbox-digest";
 import {
   EMPTY_INBOX_DRAFT,
   type InboxDraft,
@@ -54,6 +54,7 @@ import { useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import type { AgentUsageRead } from "./agent-context.js";
 import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
 import { useDeckSent } from "./deck-sent.js";
@@ -68,7 +69,7 @@ import {
   useOptionNumbers,
   WaitingMarker,
 } from "./inbox-ask-controls.js";
-import { type InboxResolver, resolveAction } from "./inbox-close.js";
+import { type InboxResolver, resolveAction, useInboxResolver } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -109,20 +110,64 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
-export function asksWithRead(
-  held: ReadonlyMap<string, InboxItem>,
+function askWithRead(listed: InboxItem | undefined, read: InboxItem): InboxItem | undefined {
+  if (listed === undefined || listed.revision < read.revision) return read;
+
+  return listed.thread === undefined && read.thread !== undefined
+    ? { ...listed, thread: inboxRowThread(inboxRowOf(listed).digest, read.thread) }
+    : undefined;
+}
+
+function asksWithRead(
+  listed: ReadonlyMap<string, InboxItem>,
   read: ReadonlyMap<string, InboxItem> | undefined,
   sentOn: TaskInboxControl["sentOn"],
 ): ReadonlyMap<string, InboxItem> {
-  const newer = [...(read ?? [])].filter(([message, item]) => {
-    const standing = held.get(message);
+  const taken = [...(read ?? [])].flatMap(([message, item]) => {
+    const drawn = askWithRead(listed.get(message), item);
 
-    return standing === undefined || standing.revision < item.revision;
+    return drawn === undefined ? [] : [[message, sentOn(drawn)] as const];
   });
 
-  return newer.length === 0
-    ? held
-    : new Map([...held, ...newer.map(([message, item]) => [message, sentOn(item)] as const)]);
+  return taken.length === 0 ? listed : new Map([...listed, ...taken]);
+}
+
+export function useManagerAsks({
+  managerId,
+  workspaceId,
+  inbox,
+  agents,
+  readerId,
+}: {
+  managerId: string;
+  workspaceId: string | undefined;
+  inbox: TaskInboxControl;
+  agents: AgentsControl;
+  readerId: string | undefined;
+}): ManagerAsks | undefined {
+  const { open, settled } = inbox.board;
+  const onResolve = useInboxResolver();
+  const selectAsks = useMemo(() => selectManagerChatAsks(managerId), [managerId]);
+  const chatAsks = useAppStateSlice(selectAsks);
+
+  return useMemo(
+    () =>
+      workspaceId === undefined
+        ? undefined
+        : {
+            byMessage: asksWithRead(
+              chatAsksByMessage([...open, ...settled], managerId),
+              chatAsks,
+              inbox.sentOn,
+            ),
+            inbox,
+            agents,
+            readerId,
+            workspaceId,
+            onResolve,
+          },
+    [workspaceId, open, settled, managerId, chatAsks, inbox, agents, readerId, onResolve],
+  );
 }
 
 export function withThreadAsks(

@@ -71,7 +71,6 @@ import {
   type ChatThreadAsk,
   chatAskMessage,
   chatAskOf,
-  chatAsksByMessage,
   chatLineAnswer,
   chatLineSettled,
   chatThreadAsk,
@@ -271,6 +270,7 @@ import {
   ItemReplyBox,
   type ManagerAsks,
   ManagerAsksProvider,
+  useManagerAsks,
   useMessageResolve,
   withThreadAsks,
 } from "./manager-chat-ask.js";
@@ -1886,7 +1886,7 @@ interface ManagerAsksRead {
   readonly managerAgents: AgentsControl;
 }
 
-function useManagerAsks(
+function useFeedManagerAsks(
   managerId: string,
   tasks: Pick<TasksControl, "me" | "workspace" | "shown">,
   agents: AgentsControl,
@@ -1908,23 +1908,13 @@ function useManagerAsks(
     agents: managerAgents,
   });
 
-  const { open, settled } = inbox.board;
-  const onResolve = useInboxResolver();
-
-  const asks: ManagerAsks | undefined = useMemo(
-    () =>
-      manager === undefined
-        ? undefined
-        : {
-            byMessage: chatAsksByMessage([...open, ...settled], managerId),
-            inbox,
-            agents: managerAgents,
-            readerId,
-            workspaceId: manager.workspaceId,
-            onResolve,
-          },
-    [manager, open, settled, managerId, inbox, managerAgents, readerId, onResolve],
-  );
+  const asks = useManagerAsks({
+    managerId,
+    workspaceId: manager?.workspaceId,
+    inbox,
+    agents: managerAgents,
+    readerId,
+  });
 
   return { manager, asks, skills, managerAgents };
 }
@@ -1940,7 +1930,7 @@ export function FeedManagerThreadTab({
   agents: AgentsControl;
   opened?: ThreadOpening | undefined;
 }): React.JSX.Element | null {
-  const { manager, asks, skills, managerAgents } = useManagerAsks(tab.manager, tasks, agents);
+  const { manager, asks, skills, managerAgents } = useFeedManagerAsks(tab.manager, tasks, agents);
 
   if (manager === undefined) return null;
 
@@ -2029,7 +2019,7 @@ function ManagerThreadCard({
     asks: boardAsks,
     skills,
     managerAgents,
-  } = useManagerAsks(read.agentId, tasks, agents);
+  } = useFeedManagerAsks(read.agentId, tasks, agents);
 
   const threadAsks = threadPage?.asks;
 

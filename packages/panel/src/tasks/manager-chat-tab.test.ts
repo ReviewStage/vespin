@@ -15,6 +15,7 @@ import {
   type AgentTurn,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { inboxItemOfRow, inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -24,6 +25,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
+  type InboxAnswers,
   type InboxAskStatus,
   type InboxItem,
   SETUP_CARD,
@@ -545,6 +547,7 @@ function askedRow(
 async function threadWithAsks(
   rows: readonly Message[],
   outbox: readonly Message[] = [],
+  listed: ReadonlyMap<string, InboxItem> = new Map(),
 ): Promise<string> {
   installScrollIntoView();
 
@@ -589,7 +592,7 @@ async function threadWithAsks(
     });
 
     const asks: ManagerAsks = {
-      byMessage: new Map(),
+      byMessage: listed,
       inbox,
       agents: control,
       readerId: "user-dana",
@@ -639,6 +642,104 @@ test("a thread opened under sync-messages draws a resolve of an ask from the dev
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes(INBOX_EVENT_WORDS.RESOLVED), text);
 });
+
+test.each<{
+  readonly type: string;
+  readonly ask: NonNullable<Message["ask"]>;
+  readonly answers: Omit<InboxAnswers, "ask">;
+  readonly shown: readonly string[];
+}>([
+  {
+    type: "decide",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      status: INBOX_ASK_STATUS.ANSWERED,
+      options: [{ label: "Cut it" }, { label: "Wait for rounding" }],
+    },
+    answers: { reply: INBOX_REPLY.CHOSE, choices: ["Cut it"] },
+    shown: ["Cut it", "Wait for rounding"],
+  },
+  {
+    type: "answer",
+    ask: {
+      type: INBOX_ASK.ANSWER,
+      status: INBOX_ASK_STATUS.ANSWERED,
+      fields: [
+        { type: INBOX_FIELD.TEXT, label: "Version" },
+        { type: INBOX_FIELD.TEXT, label: "Release notes" },
+      ],
+    },
+    answers: { reply: INBOX_REPLY.SUBMITTED, values: [{ label: "Version", value: "0.25.0" }] },
+    shown: ["Version", "Release notes"],
+  },
+  {
+    type: "do",
+    ask: {
+      type: INBOX_ASK.DO,
+      status: INBOX_ASK_STATUS.ANSWERED,
+      steps: ["Tag the commit", "Publish the notes"],
+    },
+    answers: { reply: INBOX_REPLY.NOT_DONE, steps: [0] },
+    shown: ["1/2 done"],
+  },
+])(
+  "an answered $type ask draws whole in a thread whose Inbox item is listed without its messages",
+  async ({ ask, answers, shown }) => {
+    const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+    const settledAt = 1_800_000_000_009;
+
+    const asking = kept(askId, "", 3, {
+      itemId: ASKED_ITEM_ID,
+      agentId: null,
+      chatId: null,
+      text: "Cut the release tonight?",
+      ask,
+      item: {
+        id: ASKED_ITEM_ID,
+        key: "a1b2c3d4",
+        title: "Cut the release tonight?",
+        revision: 2,
+        status: INBOX_STATUS.ANSWERED,
+        closedReason: null,
+        closedBy: null,
+        settledAt,
+        updatedAt: settledAt,
+      },
+    });
+
+    const reply = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 4, {
+      itemId: ASKED_ITEM_ID,
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      userId: "user-dana",
+      name: "Dana",
+      threadRoot: "a1b2c3d4",
+      topLevel: false,
+      answers: { ask: askId, ...answers },
+      createdAt: settledAt,
+    });
+
+    const listed = inboxItemOfRow(
+      inboxRowOf({
+        id: ASKED_ITEM_ID,
+        agentId: MANAGER,
+        key: "a1b2c3d4",
+        revision: 2,
+        version: INBOX_WIRE_VERSION,
+        title: "Cut the release tonight?",
+        needsReply: true,
+        status: INBOX_STATUS.ANSWERED,
+        postedAt: 1_800_000_000_003,
+        updatedAt: settledAt,
+        thread: [],
+      }),
+    );
+
+    await threadWithAsks([asking, reply], [], new Map([["a1b2c3d4", listed]]));
+    const answered = document.querySelector('[data-message-id="e5f6a7b8"] [data-inbox-answered]');
+
+    for (const words of shown) expect(answered?.textContent).toContain(words);
+  },
+);
 
 test("Edit on a reader's resolve without an answer opens the ask's options, and saves a pick as the answer", async () => {
   const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
