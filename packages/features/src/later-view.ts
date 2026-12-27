@@ -1,7 +1,9 @@
 import { Schema as EffectSchema } from "effect";
-import { laterContract } from "./contract/later.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView } from "./hosted-failure.js";
 import { laterChangeRequestSchema, laterPutRequestSchema } from "./later-wire.js";
+
+const laterContract = operationsContract.later;
 
 export const laterPutParamsSchema = laterPutRequestSchema;
 

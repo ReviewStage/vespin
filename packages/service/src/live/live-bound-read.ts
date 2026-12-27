@@ -91,10 +91,13 @@ function admittedBeside<Read extends AnyLiveRead>(
 }
 
 export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
-  const answered = Effect.fnUntraced(function* (
-    input: LiveReadInput<Read>,
-    context: { readonly userId: string; readonly request: Request },
-  ) {
+  return function* ({
+    input,
+    context,
+  }: {
+    readonly input: LiveReadInput<Read>;
+    readonly context: { readonly userId: string; readonly request: Request };
+  }) {
     // SAFETY: a read's query names each of its params and its mode's fields under their own keys, as text.
     const asked = input as Readonly<Record<string, string | undefined>>;
     const params: Record<string, string> = {};
@@ -130,7 +133,8 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
         : undefined;
 
     const looked = admitted === undefined ? read : { ...read, topics: () => admitted };
-    const parts = Effect.result(boundParts(looked, bound, asked, context.request));
+
+    const parts = boundParts(looked, bound, asked, context.request).pipe(Effect.result);
 
     const [, partsRead] = yield* Effect.all(
       [admittedBeside(read, bound, asked, admitted !== undefined), parts],
@@ -150,15 +154,5 @@ export function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Re
 
     // SAFETY: the sealed parts are the declaration's, and the fields beside them its `beside`, as its answer names them.
     return { ...sealed, ...beside } as LiveReadAnswer<Read>;
-  });
-
-  return function* ({
-    input,
-    context,
-  }: {
-    readonly input: LiveReadInput<Read>;
-    readonly context: { readonly userId: string; readonly request: Request };
-  }) {
-    return yield* answered(input, context);
   };
 }

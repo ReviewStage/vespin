@@ -12,6 +12,7 @@ import {
   linkedMediaOf,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { parsedUrl } from "@repo/features/parsed-url";
 import {
   OPTION_MEDIA_KIND,
   OptionMedia,
@@ -39,11 +40,7 @@ function fileWords(label: string, file: InboxOptionFile, at: number): string {
 }
 
 function addressWords(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
+  return parsedUrl(url)?.host ?? url;
 }
 
 type FileOpeners = Map<string, () => void>;

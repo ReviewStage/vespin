@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, expect, it } from "@effect/vitest";
 import { temporaryDirectory } from "@repo/wire/testing";
@@ -29,10 +29,26 @@ const EXIT_READ = Duration.seconds(20);
 
 const STOPPED_BY_TERM = 143;
 
+const REPLY_CAP = 4096;
+
 const JOBS = ".computesdk/jobs";
 
 const CLEANUP =
   'for d in "$1"/*; do for f in sup pid; do [ -f "$d/$f" ] && kill -s KILL -- "-$(cat "$d/$f")" 2>/dev/null; done; done; true';
+
+const SUDO_LOGGING = [
+  "#!/usr/bin/env bash",
+  'printf "%s\\n" "$*" >> "$(dirname "$0")/sudo.log"',
+  'while [ "$1" != -- ]; do',
+  '  case "$1" in',
+  '    --preserve-env=*) for name in $(tr , " " <<< "${1#*=}"); do echo "ENV=$name=${!name}"; done >> "$(dirname "$0")/sudo.log" ;;',
+  "    -E) for name in $(compgen -e); do case $name=${!name} in ENV=* | *'=()'*) unset $name ;; esac; done ;;",
+  "  esac",
+  "  shift",
+  "done",
+  "shift",
+  'exec "$@"',
+].join("\n");
 
 function filesUnder(folder: string): readonly string[] {
   return readdirSync(folder).flatMap((name) => {
@@ -107,6 +123,37 @@ it.effect(
 );
 
 it.effect(
+  "a command run through sudo takes its env whole, and sudo logs no value of it",
+  (context) =>
+    Effect.gen(function* () {
+      const root = yield* boxRoot(context);
+      writeFileSync(join(root, "sudo"), SUDO_LOGGING, { mode: 0o755 });
+      const { service } = shellTierSandbox(root);
+      const opened = yield* service.create(CREATE_ASK);
+
+      const id = yield* service.start(opened, {
+        command: "sh",
+        args: ["-c", 'printf "%s|%s|%s" "$TOKEN" "$ENV" "$CALLED" >&2'],
+        cwd: root,
+        env: {
+          PATH: `${root}:${process.env.PATH ?? ""}`,
+          TOKEN: SECRET,
+          ENV: "production",
+          CALLED: "() empty",
+        },
+        sudo: true,
+      });
+
+      yield* service.commandExit(opened, id, EXIT_READ);
+
+      expect({
+        taken: yield* service.commandStderrTail(opened, id),
+        logged: readFileSync(join(root, "sudo.log"), "utf8").includes(SECRET),
+      }).toEqual({ taken: `${SECRET}|production|() empty`, logged: false });
+    }),
+);
+
+it.effect(
   "a detached command another service instance started takes stdin and answers its exit",
   (context) =>
     Effect.gen(function* () {
@@ -172,6 +219,48 @@ it.effect(
 
       yield* service.kill(opened, id);
     }),
+);
+
+it.effect("a detached command's exit is answered where the log it left cannot be read", (context) =>
+  Effect.gen(function* () {
+    const inShell = inLocalShell(yield* boxRoot(context));
+
+    const { service } = memorySandbox(
+      {
+        execs: async (command, options) => {
+          const ran = await inShell(command, options);
+
+          return { ...ran, stdout: ran.stdout.slice(0, REPLY_CAP) };
+        },
+      },
+      { commands: SHELL_TIER_COMMANDS },
+    );
+
+    const opened = yield* service.create(CREATE_ASK);
+
+    const id = yield* service.start(opened, {
+      command: "sh",
+      args: ["-c", "head -c 400000 /dev/zero | tr '\\0' x; exit 3"],
+      sudo: false,
+    });
+
+    expect(yield* service.commandExit(opened, id, EXIT_READ)).toBe(3);
+  }),
+);
+
+it.effect("a kill settles when the command's supervisor is stuck and records no exit", (context) =>
+  Effect.gen(function* () {
+    const root = yield* boxRoot(context);
+    const { service } = shellTierSandbox(root);
+    const opened = yield* service.create(CREATE_ASK);
+    const id = yield* service.start(opened, { command: "sleep", args: ["60"], sudo: false });
+    const job = join(root, JOBS, id);
+    process.kill(Number(readFileSync(join(job, "sup"), "utf8")), "SIGSTOP");
+
+    const killed = yield* Effect.exit(service.kill(opened, id));
+
+    expect(killed._tag).toBe("Success");
+  }),
 );
 
 it.effect(

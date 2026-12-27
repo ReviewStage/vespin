@@ -1,5 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
+import { storedRunsOn } from "./account-preferences-live.js";
 import { BOOT_PHASE } from "./agent-boot.js";
 import {
   agentStatusAt,
@@ -7,13 +8,7 @@ import {
   type StatusTurn,
   statusClockEdge,
 } from "./agent-status.js";
-import {
-  AGENT_BRIEF,
-  AGENT_MACHINE,
-  AGENT_STATUS,
-  type AgentRunsOnRequest,
-  agentFailureSchema,
-} from "./agent-wire.js";
+import { AGENT_BRIEF, AGENT_STATUS, agentFailureSchema } from "./agent-wire.js";
 import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
@@ -30,15 +25,7 @@ import {
   automationTriggerReadSchema,
 } from "./automation-wire.js";
 import { refuses } from "./contract/base.js";
-import {
-  LIVE_MODE,
-  LIVE_PARAM,
-  type LiveReadAnswer,
-  liveRead,
-  liveRows,
-  ORDER,
-  orderedLiveRows,
-} from "./live-read.js";
+import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER, orderedLiveRows } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { automationWebhookPath, HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
@@ -99,7 +86,6 @@ const automationLiveRowSchema = EffectSchema.Struct({
   targetKind: literalsReadingUnknown(Object.values(AUTOMATION_TARGET), AUTOMATION_TARGET.NEW_AGENT),
   targetAgentId: EffectSchema.NullOr(EffectSchema.String),
   archiveSuccessful: EffectSchema.Boolean,
-  slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
   preset: EffectSchema.NullOr(EffectSchema.String),
   runsOnMachine: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runsOnDeviceId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -162,8 +148,6 @@ export const AUTOMATION_RUNS_READ = liveRead({
   parts: { runs: liveRows({ row: runLiveRowSchema, key: "id", order: LATEST_FIRED }) },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
-
-export type AutomationRunsLiveAnswer = LiveReadAnswer<typeof AUTOMATION_RUNS_READ>;
 
 export type AutomationsLiveRows = typeof AUTOMATIONS_READ.rows.Type;
 
@@ -280,61 +264,41 @@ export function withWebhookUrl(
   return { ...automation, webhookUrl: `${serviceBaseUrl}${automationWebhookPath(automation.id)}` };
 }
 
-function runsOnOfRow(row: {
-  readonly runsOnMachine?: string | null;
-  readonly runsOnDeviceId?: string | null;
-}): AgentRunsOnRequest | null {
-  if (row.runsOnMachine === AGENT_MACHINE.VERCEL) return { machine: AGENT_MACHINE.VERCEL };
-
-  if (
-    row.runsOnMachine === AGENT_MACHINE.DEVICE &&
-    row.runsOnDeviceId !== null &&
-    row.runsOnDeviceId !== undefined
-  ) {
-    return { machine: AGENT_MACHINE.DEVICE, deviceId: row.runsOnDeviceId };
-  }
-
-  return null;
-}
-
-export function automationsOfLiveRows(
-  rows: AutomationsLiveRows,
+export function automationSummaryOf(
+  row: AutomationsLiveRows["automations"][number],
   now: number,
-  serviceBaseUrl: string,
-): readonly AutomationSummary[] {
-  return orderedLiveRows(AUTOMATIONS_READ.parts.automations, rows.automations).map((row) =>
-    withWebhookUrl(serviceBaseUrl, {
-      id: row.id,
-      taskId: row.taskId,
-      taskName: row.taskName,
-      ...(row.organizationId === null ? undefined : { workspaceId: row.organizationId }),
-      name: row.name,
-      enabled: row.enabled,
-      pausedReason: null,
-      ...(row.pausedFor === undefined ? undefined : { pausedFor: row.pausedFor }),
-      trigger: row.trigger,
-      action: row.action,
-      ...(row.guards === undefined ? undefined : { guards: row.guards }),
-      nextRunAt: row.nextRunAt,
-      lastRun: lastRunOf(row, now),
-      createdAt: row.createdAt,
-      ...(row.updatedAt === undefined ? undefined : { updatedAt: row.updatedAt }),
-      scope: row.scope,
-      repositories:
-        row.repositories.length === 0 && row.taskRepository !== null
-          ? [row.taskRepository]
-          : row.repositories,
-      target:
-        row.targetKind === AUTOMATION_TARGET.SAME_AGENT
-          ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: row.targetAgentId }
-          : { kind: AUTOMATION_TARGET.NEW_AGENT },
-      archiveSuccessful: row.archiveSuccessful,
-      preset: row.preset,
-      runsOn: runsOnOfRow(row),
-      mine: row.mine,
-      creatorId: row.userId,
-    }),
-  );
+): AutomationSummary {
+  return {
+    id: row.id,
+    taskId: row.taskId,
+    taskName: row.taskName,
+    ...(row.organizationId === null ? undefined : { workspaceId: row.organizationId }),
+    name: row.name,
+    enabled: row.enabled,
+    pausedReason: null,
+    ...(row.pausedFor === undefined ? undefined : { pausedFor: row.pausedFor }),
+    trigger: row.trigger,
+    action: row.action,
+    ...(row.guards === undefined ? undefined : { guards: row.guards }),
+    nextRunAt: row.nextRunAt,
+    lastRun: lastRunOf(row, now),
+    createdAt: row.createdAt,
+    ...(row.updatedAt === undefined ? undefined : { updatedAt: row.updatedAt }),
+    scope: row.scope,
+    repositories:
+      row.repositories.length === 0 && row.taskRepository !== null
+        ? [row.taskRepository]
+        : row.repositories,
+    target:
+      row.targetKind === AUTOMATION_TARGET.SAME_AGENT
+        ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: row.targetAgentId }
+        : { kind: AUTOMATION_TARGET.NEW_AGENT },
+    archiveSuccessful: row.archiveSuccessful,
+    preset: row.preset,
+    runsOn: storedRunsOn(row) ?? null,
+    mine: row.mine,
+    creatorId: row.userId,
+  };
 }
 
 function runSummaryOf(

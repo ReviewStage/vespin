@@ -13,17 +13,17 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { ActorRef, commentAuthor } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
+import { Time } from "../time.js";
 import { CommentMenu, CommentTools } from "./comment-menu.js";
 import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { useNamer } from "./pull-request-people.js";
 import { noop, useThreadWriting } from "./pull-request-thread-actions.js";
 import { PullRequestWriteNote, usePullRequestWrites } from "./pull-request-writes.js";
-import { ReplyForm, type ReplyFormWords } from "./reply-form.js";
+import { ReplyForm } from "./reply-form.js";
 
 export const PENDING_WORDS = {
   PENDING: PENDING_WORD,
@@ -31,21 +31,12 @@ export const PENDING_WORDS = {
   DELETE: "Delete",
 } as const;
 
-const EDIT_WORDS: ReplyFormWords = {
-  field: "Pending comment",
-  placeholder: "Edit comment",
-  cancel: "Cancel",
-  send: "Save",
-  sending: "Saving",
-};
-
 const DELETE_QUESTION: DialogQuestion = {
   title: "Delete this pending comment?",
   body: IRREVERSIBLE_WORDS,
   verb: "Delete comment",
   running: "Deleting",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 export type PendingComments = ReadonlyMap<string, PendingReviewComment>;
@@ -69,11 +60,7 @@ export function usePendingThread(thread: ReviewThread): boolean {
 }
 
 export function PendingWords(): React.JSX.Element {
-  return (
-    <QuietWords>
-      <ReplayUnmask>{PENDING_WORDS.PENDING}</ReplayUnmask>
-    </QuietWords>
-  );
+  return <QuietWords>{PENDING_WORDS.PENDING}</QuietWords>;
 }
 
 export interface PendingActs {
@@ -91,12 +78,12 @@ export function usePendingActs(
   const surfaceOpen = useContext(PendingSurfaceContext);
 
   const deleting = useConfirmDialog(
-    { subject: draft !== undefined, surfaceOpen },
     writes.confirmAct({
       action: PULL_REQUEST_ACTION.DELETE_REVIEW_COMMENT,
       commentId: draft?.id ?? "",
     }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_COMMENT_DELETE),
+    { subject: draft !== undefined, surfaceOpen },
   );
 
   const out = writes.pending;
@@ -137,7 +124,6 @@ export function usePendingActs(
       <div className="flex min-w-0 flex-col gap-item-gap">
         {editing && writing !== undefined ? (
           <ReplyForm
-            words={EDIT_WORDS}
             start={writing.edits.of(draft.id) ?? draft.body}
             busy={out !== undefined}
             sending={out === PULL_REQUEST_ACTION.EDIT_REVIEW_COMMENT}
@@ -193,8 +179,7 @@ export function PendingComment({
     <Comment
       author={commentAuthor(writer)}
       nameRef={<ActorRef actor={writer} nameOnly />}
-      at={head.at}
-      now={head.now}
+      time={<Time at={head.at} now={head.now} />}
       status={<PendingWords />}
       trailing={<CommentTools>{acts.menu}</CommentTools>}
     >

@@ -324,7 +324,7 @@ export function inboxAskCardFiles(item: InboxItem): readonly InboxOptionFile[] {
 export interface AnswerEdit {
   readonly asking: InboxAsking;
   readonly answered: InboxAnsweredAsk;
-  readonly answers: InboxAnswers;
+  readonly answers: InboxAnswers | undefined;
 }
 
 export function answerEditOf(
@@ -343,6 +343,22 @@ export function answerEditOf(
   return { asking: { message, ask: message.ask }, answered: seed, answers };
 }
 
+export function resolveEditOf(
+  thread: readonly InboxMessage[],
+  askMessageId: string,
+): AnswerEdit | undefined {
+  const message = thread.find((each) => each.id === askMessageId);
+  const ask = threadResolvedAsk(thread, askMessageId);
+
+  if (message === undefined || ask === undefined) return undefined;
+
+  return {
+    asking: { message, ask },
+    answered: { ask, draft: EMPTY_INBOX_DRAFT },
+    answers: undefined,
+  };
+}
+
 function picksOf(draft: InboxDraft) {
   return {
     choices: draft.choices,
@@ -357,7 +373,7 @@ function repicked(edit: AnswerEdit, draft: InboxDraft): boolean {
 }
 
 function keepsPicks(edit: AnswerEdit): boolean {
-  return !answerPicksNothing(edit.answers);
+  return edit.answers !== undefined && !answerPicksNothing(edit.answers);
 }
 
 export function answerEdited(

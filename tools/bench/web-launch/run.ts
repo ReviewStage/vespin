@@ -1,41 +1,22 @@
-import { spawnSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { loadPlaywright } from "../../polish/playwright.ts";
 import { builtPage } from "./build-page.ts";
 import { HOUSEKEEPING, type Housekeeping, housekeepingOf } from "./page/housekeeping.ts";
 import { profileReport } from "./profile.ts";
+import { CONTENT_TYPES, labeled, percentile, say, servedFile } from "./shared.ts";
 
 const DATABASE_OPENED = "<database opened>";
 
-const LABEL = /^[\w-]+$/;
-
 const MARK = {
   OPENING: "launch.store.opening",
-  OPENED: "launch.store.opened",
   DRAWN: "launch.list.drawn",
 } as const;
-
-const CONTENT_TYPES = new Map([
-  [".html", "text/html"],
-  [".js", "text/javascript"],
-  [".wasm", "application/wasm"],
-  [".map", "application/json"],
-]);
 
 const TAKEN = `({
   launched: window.launched,
@@ -52,7 +33,6 @@ interface SqlCall {
 
 interface Launched {
   readonly result?: {
-    openMs: number;
     listedMs: number;
     tasks: number;
     agents: number;
@@ -174,54 +154,10 @@ const { values } = parseArgs({
   },
 });
 
-function labeled(flags: readonly string[] | undefined): Map<string, string> {
-  return new Map(
-    (flags ?? []).map((flag) => {
-      const at = flag.indexOf("=");
-
-      const label = flag.slice(0, at);
-
-      if (at < 1 || !LABEL.test(label)) {
-        throw new Error(
-          `expected label=value with a label of letters, digits, _ and -, got ${flag}`,
-        );
-      }
-
-      return [label, flag.slice(at + 1)];
-    }),
-  );
-}
-
-function say(line: string): void {
-  process.stdout.write(`${line}\n`);
-}
-
-function loadPlaywright(): Playwright {
-  const require = createRequire(import.meta.url);
-
-  try {
-    // SAFETY: the playwright package's main export is the module `Playwright` names.
-    return require("playwright") as Playwright;
-  } catch {
-    const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
-
-    // SAFETY: the global playwright package's main export is the module `Playwright` names.
-    return require(path.join(root, "playwright")) as Playwright;
-  }
-}
-
-function servedFile(dist: string, asked: string): string | undefined {
-  const file = path.join(dist, asked === "/" ? "index.html" : asked);
-
-  if (!existsSync(file) || !statSync(file).isFile()) return undefined;
-  const real = realpathSync(file);
-
-  return real.startsWith(`${realpathSync(dist)}${path.sep}`) ? real : undefined;
-}
-
 function served(dist: string): Promise<{ server: Server; origin: string }> {
   const server = createServer((request, response) => {
-    const file = servedFile(dist, new URL(request.url ?? "/", "http://localhost").pathname);
+    const asked = new URL(request.url ?? "/", "http://localhost").pathname;
+    const file = servedFile(dist, asked === "/" ? "index.html" : asked);
 
     if (file === undefined) {
       response.writeHead(404).end();
@@ -242,12 +178,6 @@ function served(dist: string): Promise<{ server: Server; origin: string }> {
       resolve({ server, origin: `http://127.0.0.1:${port}` });
     });
   });
-}
-
-function percentile(numbers: readonly number[], fraction: number): number {
-  const sorted = [...numbers].sort((left, right) => left - right);
-
-  return sorted[Math.max(0, Math.ceil(sorted.length * fraction) - 1)] ?? Number.NaN;
 }
 
 async function launchedIn(
@@ -448,7 +378,7 @@ for (const label of pageQueries.keys()) {
   if (!roots.has(label)) throw new Error(`--page names ${label}, which no --build names`);
 }
 
-const playwright = loadPlaywright();
+const playwright = loadPlaywright<Playwright>();
 
 mkdirSync(values.work, { recursive: true });
 

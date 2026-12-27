@@ -1,10 +1,5 @@
-import {
-  type ComponentProps,
-  type ComponentType,
-  isValidElement,
-  type ReactNode,
-  useState,
-} from "react";
+import { isValidElement, type ReactNode, useState } from "react";
+import { ReplayWords } from "../../session-replay-marks.js";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -15,7 +10,7 @@ import {
 } from "../../shadcn/breadcrumb.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import { BUTTON_VARIANT } from "../button/button.js";
-import { FoldingButton, type FoldingButtonHint } from "../folding-button/folding-button.js";
+import { FoldingButton } from "../folding-button/folding-button.js";
 import { dropBelowStart, Menu, type MenuAction, useMenu } from "../menu/menu.js";
 import {
   ClippedLine,
@@ -33,10 +28,6 @@ export const BREADCRUMBS_VARIANT = {
 } as const;
 
 export type BreadcrumbsVariant = (typeof BREADCRUMBS_VARIANT)[keyof typeof BREADCRUMBS_VARIANT];
-
-export type BreadcrumbHint = ComponentType<
-  ComponentProps<FoldingButtonHint> & { card?: ReactNode | undefined }
->;
 
 const SHOWN_WIDTHS = {
   [BREADCRUMB_SHOWN.ALWAYS]: { wide: true, narrow: true, narrowest: true },
@@ -121,10 +112,12 @@ function CrumbChevron({
 function CrumbFace({
   glyph,
   label,
+  masked,
   end = ONE_LINE_END.FADE,
 }: {
   glyph: ReactNode;
   label: string;
+  masked: boolean | undefined;
   end?: OneLineEnd | undefined;
 }): React.JSX.Element {
   return (
@@ -140,7 +133,7 @@ function CrumbFace({
         end={end}
         words={label}
       >
-        {label}
+        <ReplayWords masked={masked}>{label}</ReplayWords>
       </ClippedLine>
     </>
   );
@@ -149,24 +142,23 @@ function CrumbFace({
 function CrumbControl({
   crumb,
   variant,
-  hint: Hint,
 }: {
   crumb: Crumb;
   variant: BreadcrumbsVariant;
-  hint: BreadcrumbHint;
 }): React.JSX.Element {
-  const { label, icon, onPress } = crumb;
+  const { label, labelReplayMasked: masked, icon, onPress } = crumb;
   const current = crumb.current === true ? "page" : undefined;
 
   if (icon !== undefined) {
     return (
-      <FoldingButton
-        label={label}
-        icon={icon}
-        variant={BUTTON_VARIANT.QUIET}
-        hint={Hint}
-        onClick={onPress === undefined ? undefined : (event) => onPress(event.currentTarget)}
-      />
+      <ReplayWords masked={masked}>
+        <FoldingButton
+          label={label}
+          icon={icon}
+          variant={BUTTON_VARIANT.QUIET}
+          onClick={onPress === undefined ? undefined : (event) => onPress(event.currentTarget)}
+        />
+      </ReplayWords>
     );
   }
 
@@ -178,7 +170,7 @@ function CrumbControl({
         className={`flex min-w-0 items-center gap-icon-gap-regular ${LOOK[variant].words}`}
         aria-current={current}
       >
-        <CrumbFace glyph={crumb.glyph} label={label} end={crumb.end} />
+        <CrumbFace glyph={crumb.glyph} label={label} masked={masked} end={crumb.end} />
       </BreadcrumbPage>
     ) : (
       <BreadcrumbLink
@@ -189,16 +181,16 @@ function CrumbControl({
         aria-expanded={crumb.popup === undefined ? undefined : crumb.expanded === true}
         onClick={(event) => onPress(event.currentTarget)}
       >
-        <CrumbFace glyph={crumb.glyph} label={label} end={crumb.end} />
+        <CrumbFace glyph={crumb.glyph} label={label} masked={masked} end={crumb.end} />
       </BreadcrumbLink>
     );
 
   return crumb.hint === undefined && crumb.card === undefined ? (
     control
   ) : (
-    <Hint label={crumb.hint} card={crumb.card}>
+    <Tooltip label={crumb.hint} card={crumb.card}>
       {control}
-    </Hint>
+    </Tooltip>
   );
 }
 
@@ -213,14 +205,12 @@ function CrumbItem({
   legible,
   whole,
   variant,
-  hint,
 }: {
   crumb: Crumb;
   chevron: Widths | undefined;
   legible: boolean;
   whole: boolean;
   variant: BreadcrumbsVariant;
-  hint: BreadcrumbHint;
 }): React.JSX.Element | null {
   const shown = crumb.shown ?? true;
   const presence = useDisclosure(shown);
@@ -255,7 +245,7 @@ function CrumbItem({
       inert={presence.leaving}
     >
       <CrumbChevron at={chevron} variant={variant} />
-      <CrumbControl crumb={crumb} variant={variant} hint={hint} />
+      <CrumbControl crumb={crumb} variant={variant} />
     </BreadcrumbItem>
   );
 }
@@ -265,13 +255,11 @@ export function Breadcrumbs({
   crumbs,
   end,
   variant = BREADCRUMBS_VARIANT.CAPTION,
-  hint = Tooltip,
 }: {
   label: string;
   crumbs: readonly Crumb[];
   end?: ReactNode;
   variant?: BreadcrumbsVariant;
-  hint?: BreadcrumbHint | undefined;
 }): React.JSX.Element {
   const [measured, drawn, hidden] = useCrumbFold(crumbs);
   const menu = useMenu(hidden.length > 0);
@@ -282,6 +270,7 @@ export function Breadcrumbs({
           ...each,
           crumb: {
             label: each.crumb.label,
+            labelReplayMasked: each.crumb.labelReplayMasked,
             name: each.crumb.name,
             hint: each.crumb.hint,
             popup: BREADCRUMB_POPUP.MENU,
@@ -300,6 +289,7 @@ export function Breadcrumbs({
 
   const hiddenRows: MenuAction[] = hidden.map((crumb) => ({
     label: crumb.label,
+    labelReplayMasked: crumb.labelReplayMasked,
     ...(isValidElement(crumb.glyph) && { icon: crumb.glyph }),
     disabled: crumb.onPress === undefined,
     onSelect: () => {
@@ -323,7 +313,6 @@ export function Breadcrumbs({
             legible={each.legible}
             whole={each.whole}
             variant={variant}
-            hint={hint}
           />
         ))}
         {end === undefined ? null : (

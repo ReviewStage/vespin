@@ -32,7 +32,7 @@ index 555043d84589fee33e1a319d41cde352f65225fd..ae13577d59b5fc22fffd0c7d251a32db
  					this.log?.(`Deleting temporary directory ${entry.name}`);
 -					await root.removeEntry(entry.name, { recursive: true });
 +					await root.removeEntry(entry.name, { recursive: true }).catch((error) => {
-+						if (error?.name !== "NotFoundError") throw error;
++						if (error?.name !== "NotFoundError" && error?.name !== "NoModificationAllowedError") throw error;
 +					});
  				} else this.log?.(`Temporary directory ${entry.name} is in use`);
  			});

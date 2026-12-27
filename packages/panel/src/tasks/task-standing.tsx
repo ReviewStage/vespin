@@ -1,6 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRelationSubject } from "@repo/features/task-relation-model";
 import {
   MANAGER_WORDS,
@@ -24,18 +23,14 @@ import { taskKey } from "@repo/features/workspace-key";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
-  BREADCRUMB_POPUP,
   Breadcrumbs,
   CHIP_LOOK,
   CHIP_WIDTH,
   type Crumb,
-  ErrorState,
   GAP,
   Inline,
   type MenuRow,
   POPOVER_ALIGN,
-  TaskPriorityMark,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_FONT,
   TEXT_TONE,
@@ -43,12 +38,11 @@ import {
   Text,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useState } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
-import { failureShown } from "../failure-report.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { Highlighted } from "../search-field.js";
@@ -56,7 +50,6 @@ import { Picker } from "../settings/picker-row.js";
 import { useParentTask } from "../task-list-collections.js";
 import { useTaskCard } from "./chip-cards.js";
 import { FollowingChip } from "./following-chip.js";
-import { type RepositoryChooser, useRepositoryMenu } from "./repository-chip.js";
 import { PRIORITY_ROWS, STATUS_ROWS } from "./standing-rows.js";
 import { TaskRelationAsked, type TaskRelationsDoor } from "./task-relation-menu.js";
 import { useManagerChoices } from "./workspace-managers.js";
@@ -130,6 +123,7 @@ function TaskAssigneePicker({
       label="Assignee"
       value={assignee?.userId ?? NO_ASSIGNEE}
       valueLabel={assignee?.name ?? NO_ASSIGNEE_WORDS}
+      valueReplayMasked={assignee !== undefined}
       valueIcon={
         assignee === undefined ? (
           <UnassignedMark size={ACTOR_SIZE.INLINE} decorative />
@@ -230,6 +224,7 @@ function TaskManagerPicker({
       label={MANAGER_WORDS}
       value={manager?.agentId ?? NO_MANAGER}
       valueLabel={manager?.name ?? NO_MANAGER_WORDS}
+      valueReplayMasked={manager !== undefined}
       valueIcon={manager === undefined ? <NoManagerMark /> : <ManagerMark face={manager.face} />}
       rows={useManagerRows(task.workspaceId, manager)}
       placeholder="Set Manager"
@@ -247,18 +242,9 @@ function TaskManagerPicker({
   );
 }
 
-export interface TaskRepositoryDoor {
-  readonly chooser: RepositoryChooser;
-  readonly onChoose: (repository: string) => void;
-  readonly openRequest?: number | undefined;
-  readonly onAsked?: ((request: number) => void) | undefined;
-  readonly note?: string | undefined;
-}
-
 export interface TaskStandingDoor {
   readonly workspaceName: string;
   readonly onSet?: ((standing: TaskStanding) => void | Promise<void>) | undefined;
-  readonly repository?: TaskRepositoryDoor | undefined;
   readonly typedNames: TaskNames;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly relations?: TaskRelationsDoor | undefined;
@@ -311,6 +297,7 @@ function useParentCrumb(
 
   return {
     label: key === undefined ? parent.name : `${key} ${parent.name}`,
+    labelReplayMasked: true,
     glyph: parent.status === undefined ? undefined : <TaskStatusMark status={parent.status} />,
     hint: parent.name,
     card,
@@ -326,102 +313,22 @@ function keyCrumb(task: TaskSummary, workspaceName: string): Crumb | undefined {
 
 function PathLine({
   crumbs,
-  room,
-  menu,
-  note,
 }: {
   crumbs: readonly (Crumb | undefined)[];
-  room?: React.RefObject<HTMLDivElement | null> | undefined;
-  menu?: ReactNode;
-  note?: string | undefined;
 }): React.JSX.Element | null {
   const drawn = crumbs.filter((crumb) => crumb !== undefined);
+  const [first] = drawn;
 
-  if (drawn.length === 0) return null;
+  if (first === undefined) return null;
+
+  const inset =
+    first.onPress === undefined ? "py-breadcrumb-pill-block" : "-ms-breadcrumb-pill-inline";
 
   return (
     <div className="plan-task-path mb-ui-4">
-      <div className="relative -ms-breadcrumb-pill-inline flex min-w-0" ref={room}>
+      <div className={`flex min-w-0 ${inset}`}>
         <Breadcrumbs label={PATH_LABEL} crumbs={drawn} />
-        {menu}
       </div>
-      {note === undefined ? null : (
-        <ErrorState
-          failure={failureShown({
-            surface: FAILURE_SURFACE.REPOSITORY_PIN,
-            cause: FAILURE_CONDITION.REFUSED,
-            refused: true,
-          })}
-        >
-          {note}
-        </ErrorState>
-      )}
-    </div>
-  );
-}
-
-function RepositoryPath({
-  task,
-  door,
-  rest,
-}: {
-  task: TaskSummary;
-  door: TaskRepositoryDoor;
-  rest: readonly (Crumb | undefined)[];
-}): React.JSX.Element | null {
-  const menu = useRepositoryMenu({
-    value: task.repository,
-    chooser: door.chooser,
-    onChoose: door.onChoose,
-    openRequest: door.openRequest,
-    onAsked: door.onAsked,
-    align: POPOVER_ALIGN.START,
-  });
-
-  const repository: Crumb = {
-    label: menu.label,
-    glyph: menu.glyph,
-    kept: true,
-    popup: BREADCRUMB_POPUP.DIALOG,
-    expanded: menu.open,
-    onPress: menu.press,
-  };
-
-  return (
-    <PathLine crumbs={[repository, ...rest]} room={menu.room} menu={menu.menu} note={door.note} />
-  );
-}
-
-function RepositoryAsk({
-  task,
-  door,
-}: {
-  task: TaskSummary;
-  door: TaskRepositoryDoor;
-}): React.JSX.Element {
-  const menu = useRepositoryMenu({
-    value: task.repository,
-    chooser: door.chooser,
-    onChoose: door.onChoose,
-    openRequest: door.openRequest,
-    onAsked: door.onAsked,
-    align: POPOVER_ALIGN.START,
-  });
-
-  return (
-    <div className="plan-task-repository-ask relative" ref={menu.room}>
-      {menu.menu}
-      {door.note === undefined ? null : (
-        <ErrorState
-          failure={failureShown({
-            surface: FAILURE_SURFACE.REPOSITORY_PIN,
-            cause: FAILURE_CONDITION.REFUSED,
-            refused: true,
-          })}
-        >
-          {door.note}
-        </ErrorState>
-      )}
     </div>
   );
 }
@@ -439,18 +346,9 @@ export function TaskPath({
     door.onOpenTask,
   );
 
-  const rest = [parent, keyCrumb(task, door.workspaceName)];
+  if (door.pathless === true) return null;
 
-  if (door.pathless === true)
-    return door.repository === undefined ? null : (
-      <RepositoryAsk key={task.id} task={task} door={door.repository} />
-    );
-
-  return door.repository === undefined ? (
-    <PathLine crumbs={rest} />
-  ) : (
-    <RepositoryPath key={task.id} task={task} door={door.repository} rest={rest} />
-  );
+  return <PathLine crumbs={[parent, keyCrumb(task, door.workspaceName)]} />;
 }
 
 function TaskStatusPicker({
@@ -465,27 +363,25 @@ function TaskStatusPicker({
   onPick: ((status: TaskStatus) => void) | undefined;
 }): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <Picker
-        replayUnmasked
-        label={label}
-        value={status}
-        valueLabel={TASK_STATUS_WORDS[status]}
-        valueIcon={<TaskStatusMark status={status} />}
-        rows={STATUS_ROWS}
-        noMatch="No statuses match"
-        align={POPOVER_ALIGN.START}
-        width={CHIP_WIDTH.AUTO}
-        look={CHIP_LOOK.TOOLBAR}
-        disabled={onPick === undefined}
-        openRequest={openRequest}
-        onPick={(id) => {
-          const picked = statusOf(id);
+    <Picker
+      replayUnmasked
+      label={label}
+      value={status}
+      valueLabel={TASK_STATUS_WORDS[status]}
+      valueIcon={<TaskStatusMark status={status} />}
+      rows={STATUS_ROWS}
+      noMatch="No statuses match"
+      align={POPOVER_ALIGN.START}
+      width={CHIP_WIDTH.AUTO}
+      look={CHIP_LOOK.TOOLBAR}
+      disabled={onPick === undefined}
+      openRequest={openRequest}
+      onPick={(id) => {
+        const picked = statusOf(id);
 
-          if (picked !== undefined && picked !== status) onPick?.(picked);
-        }}
-      />
-    </ReplayUnmask>
+        if (picked !== undefined && picked !== status) onPick?.(picked);
+      }}
+    />
   );
 }
 
@@ -517,8 +413,8 @@ export function TaskStandingChips({
       <TaskRelationAsked
         task={task}
         door={relations}
-        ask={relations.ask}
-        onAsked={relations.onAsked}
+        kind={relations.openKind}
+        onClose={relations.onClose}
       />
     );
 
@@ -540,38 +436,36 @@ export function TaskStandingChips({
           openRequest={statusAsks}
           onPick={onSet === undefined ? undefined : (picked) => onSet({ status: picked })}
         />
-        <ReplayUnmask>
-          <Picker
-            replayUnmasked
-            label="Priority"
-            value={priority}
-            valueLabel={TASK_PRIORITY_WORDS[priority]}
-            valueIcon={<TaskPriorityMark priority={priority} />}
-            rows={PRIORITY_ROWS}
-            noMatch="No priorities match"
-            align={POPOVER_ALIGN.START}
-            width={CHIP_WIDTH.AUTO}
-            look={CHIP_LOOK.TOOLBAR}
-            disabled={onSet === undefined}
-            onPick={(id) => {
-              const picked = priorityOf(id);
 
-              if (picked !== undefined && picked !== priority) onSet?.({ priority: picked });
-            }}
-          />
-        </ReplayUnmask>
-        <ReplayWords unmasked={task.assignee === undefined}>
-          <TaskAssigneePicker
-            assignee={task.assignee}
-            onPick={onSet === undefined ? undefined : (assigneeId) => onSet({ assigneeId })}
-          />
-        </ReplayWords>
-        <ReplayWords unmasked={task.manager === undefined}>
-          <TaskManagerPicker
-            task={task}
-            onPick={onSet === undefined ? undefined : (managerAgentId) => onSet({ managerAgentId })}
-          />
-        </ReplayWords>
+        <Picker
+          replayUnmasked
+          label="Priority"
+          value={priority}
+          valueLabel={TASK_PRIORITY_WORDS[priority]}
+          valueIcon={<TaskPriorityMark priority={priority} />}
+          rows={PRIORITY_ROWS}
+          noMatch="No priorities match"
+          align={POPOVER_ALIGN.START}
+          width={CHIP_WIDTH.AUTO}
+          look={CHIP_LOOK.TOOLBAR}
+          disabled={onSet === undefined}
+          onPick={(id) => {
+            const picked = priorityOf(id);
+
+            if (picked !== undefined && picked !== priority) onSet?.({ priority: picked });
+          }}
+        />
+
+        <TaskAssigneePicker
+          assignee={task.assignee}
+          onPick={onSet === undefined ? undefined : (assigneeId) => onSet({ assigneeId })}
+        />
+
+        <TaskManagerPicker
+          task={task}
+          onPick={onSet === undefined ? undefined : (managerAgentId) => onSet({ managerAgentId })}
+        />
+
         <FollowingChip task={task} editable={onSet !== undefined} />
         {asked}
         {end}

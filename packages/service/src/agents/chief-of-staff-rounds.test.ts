@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readRoundState, writeRoundState } from "@repo/database/models/chief-of-staff-rounds";
@@ -42,10 +43,10 @@ const memberWithRounds = (on = true) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
     const workspaceId = yield* openWorkspace(userId);
-    yield* writeAccountTimeZone(userId, "America/New_York");
+    yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
 
     if (on) {
-      yield* writeAccountPreferences(userId, {
+      yield* writeAccountPreferences(yield* memberDb(userId), {
         experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: true },
       });
     }
@@ -242,7 +243,7 @@ it.layer(services)("a Chief of Staff's rounds", (it) => {
           yield* chiefOfStaffRoundsMemberMessaged(member.userId);
 
           const welcomes = yield* Effect.map(
-            queryManagerChat(member.userId, member.chief.id, { limit: 50 }),
+            queryManagerChat(yield* memberDb(member.userId), member.chief.id, { limit: 50 }),
             (lines) => lines.filter((line) => line.text === ROUNDS_WELCOME_BACK),
           );
 

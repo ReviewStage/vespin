@@ -1,4 +1,4 @@
-import type { ExperimentChoices, HostCapability } from "@repo/settings";
+import type { HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_GROUPS,
   SETTINGS_PAGE_TITLE,
@@ -49,11 +49,10 @@ export function settingsPageOf(view: SettingsView): SettingsPage {
 
 export function shownSettingsPageGroups(
   capabilities: readonly HostCapability[],
-  experiments: ExperimentChoices,
   billing: boolean,
 ): readonly { readonly group: SettingsPageGroup; readonly pages: readonly SettingsView[] }[] {
   return SETTINGS_PAGE_GROUPS.map(({ group, pages }) => ({
     group,
-    pages: pages.filter((page) => settingsPageShown(page, capabilities, experiments, billing)),
+    pages: pages.filter((page) => settingsPageShown(page, capabilities, billing)),
   })).filter(({ pages }) => pages.length > 0);
 }

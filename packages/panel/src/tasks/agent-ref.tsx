@@ -11,8 +11,8 @@ import type { CatalogModel } from "@repo/features/models-wire";
 import { agentMovedAt } from "@repo/features/task-agents-model";
 import { agentTranscript } from "@repo/features/transcript-copy";
 import { HoverCard, HoverCardHead, HoverCardSkeleton, Tooltip } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, type ActorSize } from "../actor-ref.js";
 import type { HeldTranscripts } from "../desktop/strip-tabs.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -253,11 +253,19 @@ export function AgentActorRef({
   );
 }
 
+type AgentActor = Extract<Actor, { kind: typeof ACTOR_KIND.AGENT }>;
+
+export function listedActor(actor: AgentActor, listed: AgentSummary | undefined): AgentActor {
+  return listed?.face === undefined
+    ? actor
+    : { ...actor, face: listed.face, state: agentActorState(listed.status) };
+}
+
 export function AgentHoverCard({
   actor,
   agentId,
 }: {
-  actor: Extract<Actor, { kind: typeof ACTOR_KIND.AGENT }>;
+  actor: AgentActor;
   agentId: string;
 }): React.ReactNode {
   const mark = <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />;
@@ -282,17 +290,12 @@ export function SendingAgent({
   agentId,
   nameOnly = false,
 }: {
-  actor: Extract<Actor, { kind: typeof ACTOR_KIND.AGENT }>;
+  actor: AgentActor;
   agentId: string;
   nameOnly?: boolean;
 }): React.JSX.Element {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
-
-  const worn =
-    listed?.face === undefined
-      ? { ...actor, agentId }
-      : { ...actor, agentId, face: listed.face, state: agentActorState(listed.status) };
-
+  const worn = listedActor({ ...actor, agentId }, listed);
   const card = <AgentHoverCard actor={worn} agentId={agentId} />;
 
   return <ActorRef actor={worn} card={card} nameOnly={nameOnly} />;

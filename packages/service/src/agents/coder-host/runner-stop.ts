@@ -1,20 +1,20 @@
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
-  latestTurnsOfReached,
+  latestTurnOfReached,
   RUNNING_TURN_STATUSES,
   readAgent,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
-import { Clock, Context, Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { SESSION_CANCEL_OUTCOME, SESSION_RESET_OUTCOME } from "../sessions/agent-sessions.js";
 import { agentLogIds, keptFailureWords } from "./agent-log.js";
 import { CODER } from "./bounds.js";
-import { agentOf, ownsPlace, type RunnerContext } from "./runner-context.js";
+import { agentOf, ownsPlace, type RunnerContext, withCallerServices } from "./runner-context.js";
 import { failureWords, sandboxGone, unavailable } from "./runner-failure.js";
 import { holdingRunner } from "./runner-lease.js";
 import { delivered, stopLine } from "./runner-lines.js";
@@ -31,7 +31,7 @@ const cancelHolding = (ctx: RunnerContext, sessionId: string, turnId: string, ag
     }
 
     const { conversationId } = agent;
-    const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
+    const turn = yield* latestTurnOfReached(conversationId);
 
     if (turn?.id !== turnId || !RUNNING_TURN_STATUSES.has(turn.status)) {
       return { outcome: SESSION_CANCEL_OUTCOME.NO_ACTIVE_TURN } as const;
@@ -63,7 +63,7 @@ const forcedStop = (
       agent.id,
       Effect.gen(function* () {
         const { conversationId } = agent;
-        const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
+        const turn = yield* latestTurnOfReached(conversationId);
 
         if (turn?.id !== turnId || !RUNNING_TURN_STATUSES.has(turn.status)) return;
 
@@ -121,9 +121,7 @@ export const cancelTurn = (ctx: RunnerContext, sessionId: string, turnId: string
     }).pipe(
       Effect.catch(unavailable(ctx, "cancel")),
       Effect.annotateLogs(agentLogIds({}, sessionId)),
-      Effect.provideContext(
-        Option.isSome(after) ? Context.add(ctx.services, AfterResponse, after.value) : ctx.services,
-      ),
+      withCallerServices(ctx),
     );
   });
 

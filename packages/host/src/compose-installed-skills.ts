@@ -13,6 +13,7 @@ import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
 import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { gateOf } from "./account-gate.js";
 import { NO_KEYS_HELD } from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
@@ -35,15 +36,7 @@ import type { WindowFocus } from "./window-focus.js";
 
 type InstalledSkillsClient = Pick<
   HostedInstalledSkillClient,
-  | "liveRead"
-  | "read"
-  | "draft"
-  | "create"
-  | "update"
-  | "preview"
-  | "install"
-  | "importFolder"
-  | "remove"
+  "liveRead" | "read" | "draft" | "create" | "update" | "preview" | "install" | "remove"
 >;
 
 export interface InstalledSkillsDependencies {
@@ -102,8 +95,8 @@ export function composeInstalledSkills(
 ): Effect.Effect<InstalledSkillsComposer, never, Scope.Scope | HttpClient.HttpClient> {
   return Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient;
-    const { kernel, account, client } = dependencies;
-    const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
+    const { kernel, client } = dependencies;
+    const gate = gateOf(dependencies);
 
     const skills = yield* heldInstalledSkills({
       seal: (workspaceId, userId, poll, after) =>
@@ -207,7 +200,6 @@ function composed(
           "failure" in view ? Effect.void : contents.wake((key) => key.skillId === update.skillId),
       ),
     INSTALLED_SKILLS_INSTALL: (install) => drawnMade(asked(client.install(install))),
-    INSTALLED_SKILLS_IMPORT: (folder) => drawnMade(asked(client.importFolder(folder))),
     INSTALLED_SKILLS_REMOVE: declaredWrite(
       pool,
       skillRemoved((removal) => asked(client.remove(removal.skillId))),

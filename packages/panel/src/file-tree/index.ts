@@ -4,7 +4,7 @@ import {
   type FileTreeRowDecorationRenderer,
   getBuiltInSpriteSheet,
 } from "@pierre/trees";
-import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { REPLAY_LEFT_OUT } from "@repo/ui/session-replay-marks";
 import {
   type FileMark,
   type FileTreeHandle,
@@ -71,7 +71,7 @@ function viewOf(
   });
 
   const frame = document.createElement("div");
-  frame.className = `file-tree-view ${REPLAY_PRIVATE}`;
+  frame.className = `file-tree-view ${REPLAY_LEFT_OUT}`;
   tree.render({ containerWrapper: frame });
 
   return { tree, frame };

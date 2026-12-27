@@ -1,3 +1,4 @@
+import { payingOf } from "@repo/features/agent-payer-model";
 import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
 import { AGENT_RUNTIME, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
@@ -8,16 +9,16 @@ import {
   type ChipLook,
   ChipName,
   type ChipWidth,
-  HarnessMark,
   POPOVER_ALIGN,
   Tooltip,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useEffect, useId, useRef, useState } from "react";
+import type { Actor } from "../actor-model.js";
+import { HarnessMark } from "../harness-mark.js";
 import { type AgentModeControl, MODE_GLYPH, modeShown } from "./agent-approvals.js";
-import { choiceLabel, paidByOf, providerOf } from "./agent-model.js";
-import { payerLastLine, usePayerPlan } from "./agent-payer.js";
+import { choiceLabel, providerOf } from "./agent-model.js";
+import { payerLastLine, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 import { ModelLabel } from "./model-label.js";
 import { ModelMenu, settledChoice } from "./model-menu.js";
 import type { AgentModelControl } from "./use-agent-model.js";
@@ -73,7 +74,13 @@ export function AgentModelChip({
     shown === undefined ? modelWords : `${modelWords} · ${PERMISSION_MODE_LABEL[shown]}`;
 
   const paidBy = payer ?? usage?.payer;
-  const paying = paidByOf(payer, usage, model.runtime);
+
+  const paying = payingOf({
+    recorded: paidBy,
+    subscriptionId: payerSubscriptionId,
+    runtime: model.runtime,
+    provider,
+  });
 
   const reach =
     model.runtime === undefined || model.runtime === AGENT_RUNTIME.RETIRED
@@ -87,7 +94,8 @@ export function AgentModelChip({
         ? switchModels(models, model.runtime, reach, paidBy)
         : runtimeModels(models, model.runtime, paidBy);
 
-  const plan = usePayerPlan(paying, payerSubscriptionId, paidBy === undefined, owner);
+  const plan = usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner);
+  usePlanUsageReread(open);
 
   useEffect(() => {
     if (asked !== undefined && asked > 0) setOpen(true);
@@ -133,7 +141,7 @@ export function AgentModelChip({
           permissions={permissions}
           grouped={reach !== undefined}
           onChoose={model.choose}
-          lastLine={payerLastLine(paying, provider, usage, owner, plan)}
+          lastLine={payerLastLine(paying.payer, provider, usage, owner, plan)}
           onClose={close}
           onLeave={(left) => {
             if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);

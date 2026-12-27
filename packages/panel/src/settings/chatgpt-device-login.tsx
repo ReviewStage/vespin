@@ -1,4 +1,7 @@
-import { CHATGPT_DEVICE_WORDS } from "@repo/features/agent-credentials-model";
+import {
+  CHATGPT_DEVICE_WORDS,
+  CHATGPT_SECURITY_SETTINGS_URL,
+} from "@repo/features/agent-credentials-model";
 import {
   chatGptDeviceLoginModel,
   DEVICE_LOGIN_STANDING,
@@ -23,17 +26,16 @@ import {
   ErrorLine,
   GAP,
   Inline,
+  JUSTIFY,
   OutsideLink,
-  OutsideSteps,
-  STEP_STATE,
   Stack,
-  Step,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextPopover,
   WaitingLine,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
@@ -86,32 +88,45 @@ function useDeviceLogin(add: boolean, onConnected: () => void): UseDeviceLoginRe
   return { standing, retry: start };
 }
 
-function CodeSteps({ login }: { login: ChatGptDeviceStartAnswer }): React.JSX.Element {
+function DeviceCode({ login }: { login: ChatGptDeviceStartAnswer }): React.JSX.Element {
   const openLink = useOpenLink();
-  const url = login.verificationUrl;
 
   return (
-    <OutsideSteps waiting={WORDS.WAITING}>
-      <Step number={1} title={WORDS.TURN_ON} state={STEP_STATE.CURRENT}>
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {WORDS.TURN_ON_HINT}
-        </Text>
-      </Step>
-      <Step number={2} title={WORDS.ENTER_CODE} state={STEP_STATE.CURRENT}>
-        <ReplayMask>
-          <CopyField
-            label={WORDS.CODE}
-            value={login.userCode}
-            what="code"
-            copy={copyThroughShell}
-            width={COPY_FIELD_WIDTH.HUG}
-          />
-        </ReplayMask>
-        <OutsideLink href={url} open={openLink}>
-          {WORDS.VERIFICATION_PAGE}
+    <Stack gap={GAP.CONTROL}>
+      <ReplayPrivate>
+        <CopyField
+          label={WORDS.CODE}
+          value={login.userCode}
+          what="code"
+          copy={copyThroughShell}
+          width={COPY_FIELD_WIDTH.FULL}
+        />
+      </ReplayPrivate>
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {WORDS.ENTER_CODE_ON}
+        <OutsideLink href={login.verificationUrl} open={openLink}>
+          {WORDS.SIGN_IN_PAGE}
         </OutsideLink>
-      </Step>
-    </OutsideSteps>
+      </Text>
+      <Inline justify={JUSTIFY.BETWEEN}>
+        <WaitingLine quiet>{WORDS.WAITING}</WaitingLine>
+        <TextPopover label={WORDS.NOT_WORKING}>
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {WORDS.CHOOSE_WORKSPACE}
+          </Text>
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {WORDS.TURN_ON_BEFORE}
+            <OutsideLink href={CHATGPT_SECURITY_SETTINGS_URL} open={openLink}>
+              {WORDS.SETTINGS_SECURITY}
+            </OutsideLink>
+            {WORDS.TURN_ON_AFTER}
+          </Text>
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {WORDS.TURN_ON_HINT}
+          </Text>
+        </TextPopover>
+      </Inline>
+    </Stack>
   );
 }
 
@@ -125,9 +140,9 @@ export function ChatGptDeviceLogin({
   const { standing, retry } = useDeviceLogin(add, onConnected);
 
   return standing.kind === DEVICE_LOGIN_STANDING.STARTING ? (
-    <WaitingLine>{WORDS.GETTING_CODE}</WaitingLine>
+    <WaitingLine quiet>{WORDS.GETTING_CODE}</WaitingLine>
   ) : standing.kind === DEVICE_LOGIN_STANDING.WAITING ? (
-    <CodeSteps login={standing.login} />
+    <DeviceCode login={standing.login} />
   ) : (
     <Stack gap={GAP.CONTROL}>
       <ErrorLine
@@ -145,7 +160,7 @@ export function ChatGptDeviceLogin({
         )}
       />
       <Inline>
-        <Button variant={BUTTON_VARIANT.PRIMARY} onClick={retry}>
+        <Button variant={BUTTON_VARIANT.OUTLINE} onClick={retry}>
           {VERB.TRY_AGAIN}
         </Button>
       </Inline>

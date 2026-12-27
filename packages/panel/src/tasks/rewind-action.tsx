@@ -1,13 +1,7 @@
 import { REWIND_WORDS, revertAsk } from "@repo/features/agent-rewind-model";
 import type { MessageAttachment } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  CONFIRM_LOSS,
-  ConfirmDialog,
-  type DialogQuestion,
-  HeldMessageAction,
-  useConfirmDialog,
-} from "@repo/ui";
+import { CONFIRM_LOSS, ConfirmDialog, type DialogQuestion, useConfirmDialog } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, useContext } from "react";
@@ -19,7 +13,6 @@ function revertQuestion(takes: string | undefined): DialogQuestion {
   return {
     ...revertAsk(takes),
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: takes !== undefined,
   };
 }
@@ -60,11 +53,7 @@ export function EditMessageAction({ messageId }: { messageId: string }): ReactNo
   if (doors === undefined || !doors.editable.has(messageId)) return null;
 
   return (
-    <MessageAction
-      label={REWIND_WORDS.EDIT}
-      tooltip={REWIND_WORDS.EDIT}
-      onClick={() => doors.onEdit(messageId)}
-    >
+    <MessageAction label={REWIND_WORDS.EDIT} onClick={() => doors.onEdit(messageId)}>
       <GLYPH.RENAME />
     </MessageAction>
   );
@@ -75,30 +64,30 @@ export function RevertMessageAction({ messageId }: { messageId: string }): React
   const lineId = doors?.revertsAt.get(messageId);
 
   const confirm = useConfirmDialog(
-    { subject: lineId !== undefined, surfaceOpen: true },
     neverBusyAct(() => {
       if (lineId !== undefined) doors?.onRevert(lineId);
     }),
     confirmFailure(FAILURE_SURFACE.AGENT_REWIND),
+    { subject: lineId !== undefined },
   );
 
   if (doors === undefined || lineId === undefined) return null;
 
   return (
-    <HeldMessageAction>
-      <MessageAction
-        label={REWIND_WORDS.REVERT}
-        tooltip={REWIND_WORDS.REVERT}
-        onClick={() => confirm.ask()}
-      >
-        <GLYPH.GO_BACK />
-      </MessageAction>
-      <ConfirmDialog
-        open
-        confirm={confirm}
-        question={revertQuestion(doors.revertTakes.get(messageId))}
-      />
-    </HeldMessageAction>
+    <MessageAction
+      render={
+        <>
+          <MessageAction label={REWIND_WORDS.REVERT} onClick={() => confirm.ask()}>
+            <GLYPH.GO_BACK />
+          </MessageAction>
+          <ConfirmDialog
+            open
+            confirm={confirm}
+            question={revertQuestion(doors.revertTakes.get(messageId))}
+          />
+        </>
+      }
+    />
   );
 }
 

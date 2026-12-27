@@ -1,50 +1,45 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
+import { postableMedia, type StoredAttachment } from "@repo/database/models/attachment-body";
 import {
+  keepConversationPictures,
   type PictureToKeep,
   readConversationPictureMarks,
 } from "@repo/database/models/conversation-pictures";
 import { managerChatIdsOf } from "@repo/database/models/manager-chat-messages";
 import {
   claimSlackThreadChatRoot,
+  markSlackUnsent,
   recordSlackAgentThread,
   recordSlackChatMessage,
   type SlackThread,
 } from "@repo/database/models/slack-installation-store";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
-  CONVERSATION_MEDIA_TYPE,
+  type ConversationMediaType,
   isVideoType,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
-import {
-  decodeMention,
-  MENTION_KIND,
-  type Mention,
-  memberMentionOf,
-  mentionLinksIn,
-  mentionName,
-} from "@repo/features/mention-link";
+import { type ManagerChatAttachment, SLACK_UNSENT } from "@repo/features/manager-chat-live";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
-import { isLowercaseUuid, type WireRecord } from "@repo/wire";
+import { isLowercaseUuid, isRecord, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
-import { Clock, Effect, Option, Result, Schema } from "effect";
+import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import {
   type AgentCall,
   agentToolRejected,
   callerAgent,
+  NEW_THREAD,
   orStoreRefusal,
 } from "../agents/agent-tools.js";
-import { agentAnswerReach, sharedAbroad } from "../agents/answer-reach.js";
+import { agentViewer, sharedAbroad } from "../agents/answer-reach.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import { chatAttachmentOf, storeSandboxMediaFile } from "../agents/coder-host/show-media.js";
@@ -53,7 +48,6 @@ import { workspaceStepOf } from "../agents/written-mentions.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { withSharedPageLinks } from "../pages/page-share-links.js";
-import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { copyAttachment, withAttachmentUploads } from "../storage/attachment-uploads.js";
 import {
   type BurnedVideo,
@@ -70,7 +64,6 @@ import {
   type SlackMessage,
   type SlackSendFailure,
   type SlackUpload,
-  type SlackWorkspaceBot,
   slackFailureWords,
 } from "./slack-bot.js";
 import {
@@ -83,10 +76,11 @@ import { slackPageFilesOf } from "./slack-page-files.js";
 import {
   reachChannel,
   reachSlack,
+  SLACK_REACH_REFUSAL,
   SLACK_USE,
   type SlackReach,
-  slackMessageLink,
 } from "./slack-reach.js";
+import { namedMember, withSlackMentions } from "./slack-written-mentions.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
 
@@ -97,9 +91,13 @@ const SLACK_MESSAGE_FILES = 10;
 const SLACK_MESSAGE_REFUSAL = {
   UNREADABLE: `Not sent: pass text, one short message of at most ${SLACK_MESSAGE_CHARS} characters, at most one of channel and member, and at most ${SLACK_MESSAGE_FILES} files.`,
   NO_THREAD:
-    "Not sent: no Slack thread speaks for you, so name a channel or a member, or answer in your final message as you would anywhere else.",
+    "Not sent: no Slack thread speaks for you, so name a channel or a member, with thread, or answer in your final message as you would anywhere else.",
+  PLACE_WITHOUT_THREAD: `Not sent: thread is required with channel or member: pass the ts of a message to reply under, or "${NEW_THREAD}" to post at the top level of that channel or DM.`,
+  NEW_WITHOUT_PLACE: `Not sent: thread "${NEW_THREAD}" needs a channel or a member to post in: name one, or leave thread out to reply in your own Slack thread.`,
   NOT_MEMBER: "Not sent: that member is no member of your workspace.",
   NOT_POSTED: "Not sent: Slack did not take the message; send it again.",
+  NO_APP:
+    "Not sent: you speak in Slack only through your own Slack app, and it is not connected. Your message stands in your chat instead, with a Connect button under it, so do not send it again.",
   NOT_AGENT: "Not sent: only a coding agent sends a Slack message.",
 } as const;
 
@@ -146,7 +144,8 @@ const SEND_SLACK_MESSAGE_INPUT = Schema.Struct({
   thread: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty()),
-      "The `ts` of a message to reply under, in the channel, the DM, or your own thread's channel.",
+      `Required with channel or member: the \`ts\` of a message to reply under, or "${NEW_THREAD}" to post at the top level of that channel or DM. ` +
+        "With neither, leave it out to reply in your own Slack thread, or pass the `ts` of another message in its channel.",
     ),
   ),
   files: Schema.optionalKey(
@@ -186,7 +185,8 @@ export const SEND_SLACK_MESSAGE_TOOL = {
   description:
     "Send one message as the Slack bot: in the Slack thread you were started from or last " +
     "written in where you name no place, in a channel the bot is in, or to a workspace member " +
-    "as a DM, at the top level or under `thread`, with any `files` you made shared under it. " +
+    "as a DM. With a channel or a member, `thread` says which message to reply under or that " +
+    "yours is a new one. Any `files` you made are shared under it. " +
     "Nothing reaches Slack unless you send it: not your inbox threads, and not what you show " +
     `with ${AGENT_TOOL.SHOW_MEDIA}. DM a member yourself only where a ping is worth it, such ` +
     "as an ask that blocks your work, in your own words. A reply in the thread your message " +
@@ -198,71 +198,6 @@ export const SEND_SLACK_MESSAGE_TOOL = {
     "did not take, or `rejected` and why.",
   inputSchema: SEND_SLACK_MESSAGE_INPUT,
 } as const;
-
-function namedMember(named: string): string {
-  const mention = memberMentionOf(named);
-
-  return mention?.kind === MENTION_KIND.PERSON ? mention.userId : named;
-}
-
-const writtenInSlack = Effect.fnUntraced(function* (
-  bot: Pick<SlackWorkspaceBot, "memberSlackId">,
-  organizationId: string,
-  found: Map<string, Option.Option<string>>,
-  mention: Mention | undefined,
-  label: string,
-) {
-  if (mention?.kind === MENTION_KIND.SLACK_USER) return `<@${mention.slackUserId}>`;
-
-  if (mention?.kind === MENTION_KIND.SLACK_USERGROUP)
-    return `<!subteam^${mention.slackUsergroupId}>`;
-
-  if (mention?.kind !== MENTION_KIND.PERSON) return undefined;
-  let slackId = found.get(mention.userId);
-
-  if (slackId === undefined) {
-    const member = yield* isWorkspaceMember(mention.userId, organizationId);
-    slackId = member
-      ? yield* bot.memberSlackId(mention.userId).pipe(
-          Effect.catch((failure) =>
-            Effect.as(
-              Effect.logWarning("A member's Slack id was not read, so they are named in words", {
-                failure: slackFailureWords(failure),
-              }),
-              Option.none<string>(),
-            ),
-          ),
-        )
-      : Option.none<string>();
-    found.set(mention.userId, slackId);
-  }
-
-  return Option.match(slackId, {
-    onNone: () => mentionName(label),
-    onSome: (id) => `<@${id}>`,
-  });
-});
-
-export const withSlackMentions = Effect.fn("web/slackMentions")(function* (
-  bot: Pick<SlackWorkspaceBot, "memberSlackId">,
-  organizationId: string,
-  text: string,
-) {
-  let out = "";
-  let at = 0;
-  const found = new Map<string, Option.Option<string>>();
-
-  for (const link of mentionLinksIn(text)) {
-    const mention = decodeMention(link.target, null);
-    const written = yield* writtenInSlack(bot, organizationId, found, mention, link.label);
-
-    if (written === undefined) continue;
-    out += text.slice(at, link.start) + written;
-    at = link.end;
-  }
-
-  return out + text.slice(at);
-});
 
 function sentOrNone<E extends SlackSendFailure | StoreFailure, R>(
   sent: Effect.Effect<Option.Option<SlackMessage>, E, R>,
@@ -319,19 +254,17 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   };
 
   let posted: Option.Option<SlackMessage>;
-  let threadTs = input.thread;
+  const under = input.thread === NEW_THREAD ? undefined : input.thread;
+  let threadTs = under;
   let keptFor: string;
 
   if (input.member !== undefined) {
-    const userId = namedMember(input.member);
+    const member = yield* namedMember(input.member, agent.organizationId);
 
-    if (!(yield* isWorkspaceMember(userId, agent.organizationId))) {
-      return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NOT_MEMBER);
-    }
+    if (Option.isNone(member)) return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NOT_MEMBER);
+    keptFor = member.value;
 
-    keptFor = userId;
-
-    posted = yield* sentOrNone(bot.dm(userId, content, input.thread));
+    posted = yield* sentOrNone(bot.dm(member.value, content, under));
   } else {
     keptFor = reach.agent.userId;
     const current = Option.getOrUndefined(reach.thread);
@@ -360,6 +293,21 @@ interface SharedFile {
   readonly upload: SlackUpload;
 }
 
+function sharedUpload(
+  name: string,
+  contentType: ConversationMediaType,
+  stored: StoredAttachment,
+  burned: BurnedVideo | undefined,
+): SlackUpload {
+  if (burned !== undefined) return { name: slackMp4Filename(name), stored: burned };
+  const posted = postableMedia(contentType, stored);
+
+  return {
+    name: posted.contentType === contentType ? name : slackMp4Filename(name),
+    stored: { blobKey: posted.blobKey, byteCount: posted.byteCount },
+  };
+}
+
 const keptSlackFile = Effect.fnUntraced(function* (
   media: KeptMedia,
   burned: BurnedVideo | undefined,
@@ -367,22 +315,10 @@ const keptSlackFile = Effect.fnUntraced(function* (
   const { picture } = media;
   const stored = yield* copyAttachment(picture.stored, picture.contentType);
   const own = { ...picture, stored };
-  const name = keptMediaName(media);
-
-  if (burned !== undefined) {
-    return { picture: own, upload: { name: slackMp4Filename(name), stored: burned } };
-  }
-
-  if (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && stored.phone !== undefined) {
-    return {
-      picture: own,
-      upload: { name: slackMp4Filename(name), stored: stored.phone },
-    };
-  }
 
   return {
     picture: own,
-    upload: { name, stored: { blobKey: stored.blobKey, byteCount: stored.byteCount } },
+    upload: sharedUpload(keptMediaName(media), picture.contentType, stored, burned),
   };
 });
 
@@ -416,6 +352,12 @@ const keptPairFile = Effect.fnUntraced(function* (
   return Result.succeed<SharedFile>(yield* keptSlackFile(after.value, burned));
 });
 
+const recordingMarks = (agent: Agent, sha256: string) =>
+  readConversationPictureMarks(agent.conversationId, sha256).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed((): readonly RecordingMark[] => []),
+  );
+
 const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
   sandbox: InboxSandboxDoor,
   agent: Agent,
@@ -441,12 +383,7 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
     const { stored: saved, picture } = stored.success;
     const baseName = posix.basename(path);
 
-    const isVideo =
-      picture !== undefined &&
-      (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM ||
-        picture.contentType === CONVERSATION_MEDIA_TYPE.MP4);
-
-    if (!isVideo) {
+    if (picture === undefined || !isVideoType(picture.contentType)) {
       files.push({
         picture,
         upload: { name: baseName, stored: { blobKey: saved.blobKey, byteCount: saved.byteCount } },
@@ -454,38 +391,12 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       continue;
     }
 
-    const marks = yield* readConversationPictureMarks(agent.conversationId, picture.sha256).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed((): readonly RecordingMark[] => []),
-    );
+    const marks = yield* recordingMarks(agent, picture.sha256);
 
-    if (marks.length > 0) {
-      const burned = yield* storeBurnedSlackVideo(sandbox, path, marks);
+    const burned =
+      marks.length === 0 ? undefined : yield* storeBurnedSlackVideo(sandbox, path, marks);
 
-      if (burned !== undefined) {
-        files.push({
-          picture,
-          upload: { name: slackMp4Filename(baseName), stored: burned },
-        });
-        continue;
-      }
-    }
-
-    if (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && saved.phone !== undefined) {
-      files.push({
-        picture,
-        upload: {
-          name: slackMp4Filename(baseName),
-          stored: { blobKey: saved.phone.blobKey, byteCount: saved.phone.byteCount },
-        },
-      });
-      continue;
-    }
-
-    files.push({
-      picture,
-      upload: { name: baseName, stored: { blobKey: saved.blobKey, byteCount: saved.byteCount } },
-    });
+    files.push({ picture, upload: sharedUpload(baseName, picture.contentType, saved, burned) });
   }
 
   for (const pair of comparisons) {
@@ -521,21 +432,8 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_VIDEO_PAIR} ${pair.after}`);
     }
 
-    const beforeMarks = yield* readConversationPictureMarks(
-      agent.conversationId,
-      beforePicture.sha256,
-    ).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed((): readonly RecordingMark[] => []),
-    );
-
-    const afterMarks = yield* readConversationPictureMarks(
-      agent.conversationId,
-      afterPicture.sha256,
-    ).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed((): readonly RecordingMark[] => []),
-    );
+    const beforeMarks = yield* recordingMarks(agent, beforePicture.sha256);
+    const afterMarks = yield* recordingMarks(agent, afterPicture.sha256);
 
     const burned = yield* storeBurnedComparisonSlackVideo(sandbox, {
       beforePath: pair.before,
@@ -546,36 +444,14 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       afterLabel: pair.after_label,
     });
 
-    const baseName = posix.basename(pair.after);
-
-    if (burned !== undefined) {
-      files.push({
-        picture: afterPicture,
-        upload: { name: slackMp4Filename(baseName), stored: burned },
-      });
-      continue;
-    }
-
-    if (
-      afterPicture.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
-      afterSaved.phone !== undefined
-    ) {
-      files.push({
-        picture: afterPicture,
-        upload: {
-          name: slackMp4Filename(baseName),
-          stored: { blobKey: afterSaved.phone.blobKey, byteCount: afterSaved.phone.byteCount },
-        },
-      });
-      continue;
-    }
-
     files.push({
       picture: afterPicture,
-      upload: {
-        name: baseName,
-        stored: { blobKey: afterSaved.blobKey, byteCount: afterSaved.byteCount },
-      },
+      upload: sharedUpload(
+        posix.basename(pair.after),
+        afterPicture.contentType,
+        afterSaved,
+        burned,
+      ),
     });
   }
 
@@ -591,7 +467,7 @@ const keptFiles = (
 
     if (pictures.length === 0) return [];
     const target = { userId: agent.userId, conversationId: agent.conversationId };
-    const kept = yield* keepStoredPictures(target, pictures);
+    const kept = yield* keepConversationPictures(target, pictures);
 
     if (Option.isSome(kept)) return kept.value;
     yield* Effect.logWarning("A Slack message's files were not kept: the transcript is full.");
@@ -602,13 +478,8 @@ const keptFiles = (
     Effect.orElseSucceed(() => []),
   );
 
-interface SlackAgentPoster {
-  readonly agent: Agent;
-  readonly managerApp: boolean;
-}
-
 const chatOfSlackPost = (
-  manager: SlackAgentPoster,
+  manager: Agent,
   posted: SlackMessage,
   thread: SlackThread,
   clientKey: string,
@@ -619,11 +490,11 @@ const chatOfSlackPost = (
 
     const root = yield* claimSlackThreadChatRoot({
       ...thread,
-      agentId: manager.agent.id,
+      agentId: manager.id,
       root: id,
     });
 
-    const written = yield* writeManagerSaid(manager.agent, {
+    const written = yield* writeManagerSaid(manager, {
       clientKey,
       ...said,
       inReplyTo: Option.getOrUndefined(Option.filter(root, (standing) => standing !== id)),
@@ -636,12 +507,11 @@ const chatOfSlackPost = (
     }
 
     yield* recordSlackChatMessage({
-      agentId: manager.agent.id,
+      agentId: manager.id,
       chatId: written.id,
       organizationId: thread.organizationId,
       channelId: posted.channel,
       ts: posted.ts,
-      managerApp: manager.managerApp,
       direct: true,
     });
   }).pipe(
@@ -649,11 +519,49 @@ const chatOfSlackPost = (
     Effect.orElseSucceed(() => undefined),
   );
 
-export function runSendSlackMessage(
-  call: Pick<AgentCall, "caller" | "clientKey">,
-  input: UnparsedWireValue,
+const unsentInChat = Effect.fn("web/slackAgentUnsent")(function* (
+  manager: Agent,
+  clientKey: string,
+  input: SendSlackMessageInput,
   sandbox: InboxSandboxDoor,
-): Effect.Effect<WireRecord, never, SlackBot | DatabaseServices> {
+) {
+  const files = yield* storedFiles(sandbox, manager, input.files ?? [], input.comparisons ?? []);
+
+  if (Result.isFailure(files)) return agentToolRejected(files.failure);
+  const pictures = yield* keptFiles(manager, files.success);
+
+  const written = yield* writeManagerSaid(manager, {
+    clientKey,
+    text: input.text,
+    attachments: pictures.map((each) => chatAttachmentOf(each, undefined)),
+  });
+
+  if (written.kind !== MANAGER_SAID.KEPT) {
+    return agentToolRejected(SLACK_REACH_REFUSAL.MANAGER_NOT_CONNECTED);
+  }
+
+  yield* markSlackUnsent({
+    agentId: manager.id,
+    chatId: written.id,
+    slackUnsent: SLACK_UNSENT.MANAGER,
+  });
+
+  return agentToolRejected(SLACK_MESSAGE_REFUSAL.NO_APP);
+});
+
+function readSend(input: UnparsedWireValue): Result.Result<SendSlackMessageInput, string> {
+  if (isRecord(input)) {
+    const { channel, member, thread } = input;
+    const placed = channel !== undefined || member !== undefined;
+    const said = Predicate.isString(thread) ? thread.trim() : "";
+
+    if (placed && said === "") return Result.fail(SLACK_MESSAGE_REFUSAL.PLACE_WITHOUT_THREAD);
+
+    if (!placed && said === NEW_THREAD) {
+      return Result.fail(SLACK_MESSAGE_REFUSAL.NEW_WITHOUT_PLACE);
+    }
+  }
+
   const read = readInput(input);
 
   if (
@@ -662,8 +570,20 @@ export function runSendSlackMessage(
     (read.success.files?.length ?? 0) + (read.success.comparisons?.length ?? 0) >
       SLACK_MESSAGE_FILES
   ) {
-    return Effect.succeed(agentToolRejected(SLACK_MESSAGE_REFUSAL.UNREADABLE));
+    return Result.fail(SLACK_MESSAGE_REFUSAL.UNREADABLE);
   }
+
+  return Result.succeed(read.success);
+}
+
+export function runSendSlackMessage(
+  call: Pick<AgentCall, "caller" | "clientKey">,
+  input: UnparsedWireValue,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<WireRecord, never, SlackBot | DatabaseServices> {
+  const read = readSend(input);
+
+  if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(read.failure));
 
   const agent = callerAgent(call.caller);
 
@@ -672,9 +592,14 @@ export function runSendSlackMessage(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent);
+      const reached = yield* reachSlack(agent, SLACK_USE.POST);
 
-      if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
+      if (Result.isFailure(reached)) {
+        return reached.failure === SLACK_REACH_REFUSAL.MANAGER_NOT_CONNECTED
+          ? yield* unsentInChat(agent, call.clientKey, read.success, sandbox)
+          : agentToolRejected(reached.failure);
+      }
+
       const reach = reached.success;
 
       const files = yield* storedFiles(
@@ -696,7 +621,7 @@ export function runSendSlackMessage(
         agent.userId,
         agent.organizationId,
         written,
-        sharedAbroad(agentAnswerReach(agent)),
+        sharedAbroad(agentViewer(agent)),
       );
 
       const uploads = [...files.success.map((file) => file.upload), ...pages];
@@ -724,12 +649,11 @@ export function runSendSlackMessage(
           threadTs: thread,
         };
 
-        const poster = { agent, managerApp: reach.bot.managerApp };
         const said = { text: read.success.text, attachments };
-        yield* chatOfSlackPost(poster, message, where, call.clientKey, said);
+        yield* chatOfSlackPost(agent, message, where, call.clientKey, said);
       }
 
-      const link = yield* slackMessageLink(reach.bot, message.channel, message.ts);
+      const link = yield* reach.bot.permalink(message.channel, message.ts);
 
       const answer: WireRecord = {
         status: ACTION_RESULT_STATUS.ACCEPTED,

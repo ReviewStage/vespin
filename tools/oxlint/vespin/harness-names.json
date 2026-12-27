@@ -1,0 +1,22 @@
+{
+  "packages/agent-runner/src/harness/": "The runner's harness adapters, one per harness.",
+  "packages/features/src/harness-spec.ts": "`HARNESS_SPEC`, the one table of what each harness does.",
+  "packages/agent-runner/src/protocol.ts": "The runner's config schema, whose `harness` literal tells the four shapes apart.",
+  "packages/agent-runner/src/runner.ts": "Picks the adapter a launch's config names; an older service's config names none and means Claude Code.",
+  "packages/agent-runner/src/trace.ts": "Reads each harness's pinned version, and when Gemini's first request is flushed; the runner's bundle reaches no `@repo/features`, so it cannot read `HARNESS_SPEC`.",
+  "packages/features/src/agent-credentials-model.ts": "Reads each harness's name and plan from `HARNESS_SPEC` for the provider whose key it runs on.",
+  "packages/service/src/agents/coder-host/claude-code-sessions.ts": "The service's Claude Code adapter.",
+  "packages/service/src/agents/coder-host/codex-sessions.ts": "The service's Codex adapter.",
+  "packages/service/src/agents/coder-host/cursor-sessions.ts": "The service's Cursor adapter.",
+  "packages/service/src/agents/coder-host/gemini-sessions.ts": "The service's Gemini adapter.",
+  "packages/service/src/agents/coder-host/harness-adapter.ts": "`HARNESS_ADAPTERS`, which registers each harness's adapter and event reader.",
+  "packages/service/src/agents/coder-host/harness-commands.ts": "`HARNESS_COMMANDS`, the functions that route each harness's slash commands.",
+  "packages/service/src/agents/coder-host/native-runtime.ts": "The prefix each harness's stored session ids open with.",
+  "packages/host/src/fixture-inbox.ts": "Fixture data.",
+  "packages/panel/src/admin/admin-fixture-pages.ts": "Fixture data.",
+  "packages/panel/src/tasks/agent-fixture.ts": "Fixture data.",
+  "packages/panel/src/tasks/automations-fixture.ts": "Fixture data.",
+  "packages/panel/src/tasks/lived-in-world.ts": "Fixture data.",
+  "packages/panel/src/tasks/open-tasks-fixture.ts": "Fixture data.",
+  "tools/manager-message-eval/src/manager.ts": "An eval that launches its Manager on Claude Code."
+}

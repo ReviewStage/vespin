@@ -1,16 +1,6 @@
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { MANAGER_TEMPLATE_DRAFT, MANAGER_TEMPLATES } from "@repo/features/manager-templates";
-import {
-  ProviderMark,
-  SUGGESTION_CARD_COLUMNS,
-  SuggestionCard,
-  SuggestionCardGrid,
-  SuggestionCards,
-  TEXT_TONE,
-  Text,
-} from "@repo/ui";
+import { ProviderMark, SuggestionCard, SuggestionCards, TEXT_TONE, Text } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -63,21 +53,6 @@ function SuggestionCardsExample(): React.JSX.Element {
         />
       </SuggestionCards>
       <Text tone={TEXT_TONE.MUTED}>Pressed: {pressed}</Text>
-      <SuggestionCardGrid columns={SUGGESTION_CARD_COLUMNS.THREE}>
-        {MANAGER_TEMPLATES.map((template) => {
-          const draft = MANAGER_TEMPLATE_DRAFT[template];
-
-          return (
-            <SuggestionCard
-              key={template}
-              glyph={<ManagerFace face={draft.face} size={MANAGER_FACE_SIZE.MESSAGE} />}
-              name={draft.name}
-              detail={draft.charter}
-              onPress={() => setPressed(draft.name)}
-            />
-          );
-        })}
-      </SuggestionCardGrid>
     </CatalogSection>
   );
 }

@@ -1,5 +1,6 @@
 import { AUTOMATION_RUN_REASON, AUTOMATION_RUN_STATUS } from "@repo/features/automation-wire";
-import { TURN_OPEN, TURN_STATUS } from "@repo/wire";
+import { parsedUrl } from "@repo/features/parsed-url";
+import { TURN_STATUS, TURN_UNFINISHED } from "@repo/wire";
 import { Data, Effect, Result } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -63,21 +64,17 @@ type Environment = Readonly<Record<string, string | undefined>>;
 function hostOf(url: string | undefined): string | undefined {
   if (url === undefined || url.trim() === "") return undefined;
 
-  try {
-    const host = new URL(url.trim()).host.toLowerCase();
+  const host = parsedUrl(url.trim())?.host.toLowerCase();
 
-    if (host === "") return undefined;
+  if (!host) return undefined;
 
-    const [endpoint = "", ...rest] = host.split(".");
+  const [endpoint = "", ...rest] = host.split(".");
 
-    const unpooled = endpoint.endsWith(NEON_POOLER_SUFFIX)
-      ? endpoint.slice(0, -NEON_POOLER_SUFFIX.length)
-      : endpoint;
+  const unpooled = endpoint.endsWith(NEON_POOLER_SUFFIX)
+    ? endpoint.slice(0, -NEON_POOLER_SUFFIX.length)
+    : endpoint;
 
-    return [unpooled, ...rest].join(".");
-  } catch {
-    return undefined;
-  }
+  return [unpooled, ...rest].join(".");
 }
 
 export const recordProductionDatabase = /* @__PURE__ */ Effect.fn("web/recordProductionDatabase")(
@@ -139,7 +136,7 @@ export function previewForkScrubHost(
   return Result.succeed(host);
 }
 
-const OPEN_TURNS = [...TURN_OPEN];
+const UNFINISHED_TURNS = [...TURN_UNFINISHED];
 
 interface CountRow {
   readonly count: number | string;
@@ -187,7 +184,7 @@ const scrub = (databaseHost: string) =>
           set status = ${TURN_STATUS.CANCELED},
             settled_at = now(),
             cancel_requested_at = coalesce(cancel_requested_at, now())
-          where status in ${sql.in(OPEN_TURNS)}
+          where status in ${sql.in(UNFINISHED_TURNS)}
           returning id, conversation_id
         ),
         projected as (

@@ -34,7 +34,7 @@ export interface DropTarget {
 
 export interface DropTargetOptions {
   readonly takes?: readonly DropPayload[] | undefined;
-  readonly open?: boolean | undefined;
+  readonly open?: (() => boolean) | undefined;
   readonly leave?: DropLeave | undefined;
 }
 
@@ -45,6 +45,8 @@ const TYPE = {
 } as const;
 
 const ONLY_FILES: readonly DropPayload[] = [DROP_PAYLOAD.FILES];
+
+const ALWAYS_OPEN = () => true;
 
 const claimed = new WeakSet<Event>();
 
@@ -97,7 +99,7 @@ function readDropped(transfer: DataTransfer, takes: readonly DropPayload[]): Dro
 
 export function useDropTarget(
   take: (dropped: Dropped) => void,
-  { takes = ONLY_FILES, open = true, leave = DROP_LEAVE.OUTSIDE }: DropTargetOptions = {},
+  { takes = ONLY_FILES, open = ALWAYS_OPEN, leave = DROP_LEAVE.OUTSIDE }: DropTargetOptions = {},
 ): DropTarget {
   const [over, setOver] = useState(false);
 
@@ -114,12 +116,12 @@ export function useDropTarget(
   }, [over]);
 
   const takesThis = (event: React.DragEvent<Element>) =>
-    open &&
+    open() &&
     !claimed.has(event.nativeEvent) &&
     carried(event.dataTransfer).some((kind) => takes.includes(kind));
 
   return {
-    over: over && open,
+    over: over && open(),
     clear: () => setOver(false),
     target: {
       onDragOver: (event) => {

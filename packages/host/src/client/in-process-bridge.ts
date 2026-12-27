@@ -8,25 +8,20 @@ import {
   taskListDelivery,
 } from "../app-state.js";
 import type { AppBridge, PushPayloadFor } from "../bridge.js";
-import type { PushMethod } from "../contract/pushes.js";
 import { type AppStateStore, publishAppStateChanges } from "./app-state-store.js";
 
-type InProcessEventMethod = Extract<PushMethod, "onShowLink">;
-
-type InProcessEvents = {
-  readonly [Method in InProcessEventMethod]: (payload: PushPayloadFor<Method>) => void;
-};
+type ShowLink = PushPayloadFor<"onShowLink">;
 
 interface InProcessBridgeDependencies {
   state: AppStateStore;
   windowFacts: () => AppWindowFacts;
-  reports: Pick<AppBridge, "notifyReady" | "recordSurfaceEvent">;
+  reports: Pick<AppBridge, "notifyReady">;
   report: (message: string) => void;
 }
 
 interface InProcessBridge {
   bridge: AppBridge;
-  events: InProcessEvents;
+  events: { readonly onShowLink: (payload: ShowLink) => void };
 }
 
 const unsubscribe = (): void => {};
@@ -38,10 +33,6 @@ interface Listeners<Payload> {
   emit: (payload: Payload) => void;
   close: () => void;
 }
-
-type EventListeners = {
-  readonly [Method in InProcessEventMethod]: Listeners<PushPayloadFor<Method>>;
-};
 
 function listeners<Payload>(report: (message: string) => void): Listeners<Payload> {
   const held = new Set<{ readonly listener: (payload: Payload) => void }>();
@@ -101,15 +92,12 @@ export function createInProcessBridge(
       report,
     );
 
-    const said: EventListeners = {
-      onShowLink: listeners(report),
-    };
+    const showLink = listeners<ShowLink>(report);
 
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         appState.close();
-
-        for (const set of Object.values(said)) set.close();
+        showLink.close();
       }),
     );
 
@@ -119,8 +107,7 @@ export function createInProcessBridge(
       notifyReady: reports.notifyReady,
       pageTaskList: () => undefined,
       wantTaskListRows: () => undefined,
-      recordSurfaceEvent: reports.recordSurfaceEvent,
-      onShowLink: said.onShowLink.subscribe,
+      onShowLink: showLink.subscribe,
       onMenuCommand: neverDelivered,
       onSwipeCommand: neverDelivered,
       onChime: neverDelivered,
@@ -128,10 +115,6 @@ export function createInProcessBridge(
       onSharePicker: neverDelivered,
     };
 
-    const events: InProcessEvents = {
-      onShowLink: said.onShowLink.emit,
-    };
-
-    return { bridge, events };
+    return { bridge, events: { onShowLink: showLink.emit } };
   });
 }

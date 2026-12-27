@@ -4,8 +4,19 @@ import {
   type UsageLimitNotice,
 } from "@repo/wire/ui-messages";
 import type { UsageHold } from "./agent-status.js";
-import { PROVIDER_KEY_KIND, type SubscriptionKeySummary } from "./provider-key-wire.js";
+import {
+  API_KEY_NAME,
+  PROVIDER_KEY_KIND,
+  type SubscriptionKeySummary,
+} from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
+
+const LIMITED_NAME = {
+  [USAGE_LIMIT_AGENT.CLAUDE]: "Claude",
+  [USAGE_LIMIT_AGENT.CODEX]: "Codex",
+  [USAGE_LIMIT_AGENT.CURSOR]: "Grok Build",
+  [USAGE_LIMIT_AGENT.GEMINI]: "Gemini",
+} as const satisfies Record<UsageLimitAgent, string>;
 
 export const RESET_CREDIT_WORDS = {
   VERB: "Use reset",
@@ -32,7 +43,7 @@ export function usageHoldWords(
 ): string {
   const cap = capPercent === undefined ? "usage cap" : `${capPercent}% cap`;
   const at = hold.onCap ? cap : "usage limit";
-  const held = agent === undefined ? `At ${at}` : `${agent} at ${at}`;
+  const held = agent === undefined ? `At ${at}` : `${LIMITED_NAME[agent]} at ${at}`;
 
   return `${held}. Resets ${dueText(hold.resetsAt, now)}`;
 }
@@ -40,21 +51,52 @@ export function usageHoldWords(
 export function usageLimitTitle(notice: UsageLimitNotice): string {
   const on = notice.moved === undefined ? "" : ` on ${notice.moved.from}`;
 
-  return `${notice.agent} usage limit reached${on}`;
+  return `${LIMITED_NAME[notice.agent]} usage limit reached${on}`;
 }
 
-export function usageLimitNext(notice: UsageLimitNotice, now: number = Date.now()): string {
-  if (notice.moved !== undefined) return `Continuing on ${notice.moved.to}`;
+const EMAIL_IN_BRACKETS = /\s*\([^()\s]+@[^()\s]+\)$/u;
 
-  if (notice.resetsAt === null) return "Send a message to continue";
+const EMAIL = /^\S+@\S+$/u;
 
-  return `Resumes at ${dueText(notice.resetsAt, now)}`;
+function payerShortName(name: string, unnamed: string): string {
+  if (name.startsWith(`${API_KEY_NAME} · `)) return API_KEY_NAME;
+  const short = name.replace(EMAIL_IN_BRACKETS, "");
+
+  return short === "" || EMAIL.test(short) ? unnamed : short;
 }
 
-export function usageLimitPauseStanding(
-  notice: UsageLimitNotice,
-  now: number = Date.now(),
-): boolean {
+export interface UsageLimitLine {
+  readonly said: string;
+  readonly next: string;
+  readonly names: string | undefined;
+}
+
+export function usageLimitLine(notice: UsageLimitNotice, now: number): UsageLimitLine {
+  const plan = `${LIMITED_NAME[notice.agent]} plan`;
+
+  if (notice.moved === undefined) {
+    return {
+      said: `${plan} hit its limit.`,
+      next:
+        notice.resetsAt === null
+          ? "Send a message to continue."
+          : `Back at ${dueText(notice.resetsAt, now)}.`,
+      names: undefined,
+    };
+  }
+
+  const { from, to } = notice.moved;
+  const left = payerShortName(from, plan);
+  const taken = payerShortName(to, "another plan");
+
+  return {
+    said: `${left} hit its limit.`,
+    next: `Continued on ${taken}.`,
+    names: left === from && taken === to ? undefined : `${from} to ${to}`,
+  };
+}
+
+export function usageLimitPauseStanding(notice: UsageLimitNotice, now: number): boolean {
   return (
     notice.agent === USAGE_LIMIT_AGENT.CODEX && notice.resetsAt !== null && notice.resetsAt > now
   );

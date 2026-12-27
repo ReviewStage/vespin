@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { heardFromAnotherAccount } from "@repo/database/models/machine-command-store";
 import { sentLineStands } from "@repo/database/models/message-reads";
@@ -5,7 +6,6 @@ import {
   moveSlackAgentThread,
   recordSlackAgentThread,
   recordSlackHeardMessage,
-  slackStartRepository,
   touchSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { createTaskOnce, readTask } from "@repo/database/models/task-store";
@@ -20,7 +20,6 @@ import { failureKind } from "@repo/runtime/effect";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
-import { onPrivateSide } from "../agents/answer-reach.js";
 import { calledId } from "../agents/called-id.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
@@ -34,12 +33,13 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { memberMessaged } from "../agents/idle-check-ins.js";
 import { HostedEnvironment } from "../environment.js";
-import { workspaceRepository } from "../github/workspace-repository.js";
+import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { messageAsMember } from "../inbox/inbox-procedures.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
+import { taskCreateReported } from "../tasks/task-create-relation.js";
 import { type SlackAddressed, threadOf } from "./slack-addressed.js";
 import {
   followUpPrompt,
@@ -48,13 +48,7 @@ import {
   startPrompt,
   threadLine,
 } from "./slack-agent-prompts.js";
-import type {
-  SlackAgentBot,
-  SlackBotFailure,
-  SlackTeammate,
-  SlackThreadMessage,
-  SlackWorkspaceBot,
-} from "./slack-bot.js";
+import type { SlackTeammate, SlackThreadMessage, SlackWorkspaceBot } from "./slack-bot.js";
 import { openChatAskInSlackThread, type SlackPresser, slackAnswerer } from "./slack-chat-asks.js";
 import {
   type SlackMentionNaming,
@@ -64,24 +58,9 @@ import {
 import { keptSharedFiles, sharedFiles } from "./slack-shared-files.js";
 import { plainReply, refusalReply, told } from "./slack-thread-replies.js";
 
-const NAMED_REPOSITORY = /(?:^|\s)([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+)(?=$|\s|[,;:!?)])/u;
-
 const THREAD_LATEST_HANDED = 50;
 
 const HEARD_EMOJI = "eyes";
-
-function linkOrNone(link: Effect.Effect<Option.Option<string>, SlackBotFailure>) {
-  return link.pipe(
-    Effect.catchTag("SlackBotFailure", (failure) =>
-      Effect.as(
-        Effect.logWarning("a Slack message's link was not read, so the agent goes without it", {
-          failure: failure.message,
-        }),
-        Option.none<string>(),
-      ),
-    ),
-  );
-}
 
 const namedAddressed = Effect.fnUntraced(function* (
   naming: SlackMentionNaming,
@@ -92,22 +71,6 @@ const namedAddressed = Effect.fnUntraced(function* (
   const [text = heard.text, ...earlierLines] = named;
 
   return { addressed: { ...heard, text }, earlierLines };
-});
-
-const startRepository = Effect.fnUntraced(function* (
-  organizationId: string,
-  userId: string,
-  addressed: SlackAddressed,
-) {
-  const named = NAMED_REPOSITORY.exec(addressed.text)?.[1];
-
-  if (named !== undefined) {
-    const reached = yield* Effect.result(workspaceRepository(organizationId, named, userId));
-
-    if (Result.isSuccess(reached)) return reached.success.repository.fullName;
-  }
-
-  return Option.getOrNull(yield* slackStartRepository(organizationId, userId));
 });
 
 export function earlierInThread(
@@ -130,11 +93,10 @@ interface SlackHeardWrite {
   readonly userId: string;
   readonly agentId: string;
   readonly chatId: string | null;
-  readonly managerApp: boolean;
 }
 
 const continueFromSlack = Effect.fnUntraced(function* (
-  bot: SlackAgentBot,
+  bot: SlackWorkspaceBot,
   addressed: SlackAddressed,
   organizationId: string,
   userId: string,
@@ -160,7 +122,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
   const started = yield* Effect.result(
     startAgent(routedSessions(userId), userId, {
       ...placeOfAgent(source),
-      idempotencyKey: addressed.eventId,
+      idempotencyKey: calledId(source.id, addressed.messageKey),
       choice: undefined,
       prompt: undefined,
       note: followUpPrompt(addressed, permalink),
@@ -190,7 +152,6 @@ const continueFromSlack = Effect.fnUntraced(function* (
     userId,
     agentId,
     chatId: null,
-    managerApp: bot.managerApp,
   });
   yield* moveSlackAgentThread({
     organizationId,
@@ -211,7 +172,7 @@ function heardBy(addressed: SlackAddressed, heard: SlackHeardWrite) {
 }
 
 export const sendToAgent = Effect.fnUntraced(function* (
-  bot: SlackAgentBot,
+  bot: SlackWorkspaceBot,
   heard: SlackAddressed,
   organizationId: string,
   userId: string,
@@ -221,7 +182,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
 ) {
   const agent = Option.filter(
     yield* agentTakingMessage(userId, agentId, readVisibleAgent),
-    (read) => read.archivedAt === null && !onPrivateSide(read),
+    (read) => read.archivedAt === null,
   );
 
   if (Option.isNone(agent)) {
@@ -236,7 +197,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
 
   if (teammate === undefined) yield* memberMessaged(userId);
-  const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
+  const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const manager = agent.value.kind === AGENT_KIND.MANAGER;
   const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
@@ -245,7 +206,10 @@ export const sendToAgent = Effect.fnUntraced(function* (
   const line = slackLine(addressed, permalink, false, teammate);
 
   const chat = manager
-    ? yield* slackThreadChat({ ...kept, agentId: agent.value.id }, line.words)
+    ? yield* slackThreadChat(
+        { ...kept, agentId: agent.value.id },
+        { key: addressed.messageKey, words: line.words },
+      )
     : undefined;
 
   const root = chat?.threadRoot ?? null;
@@ -277,7 +241,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
   const repeated = yield* sentLineStands(
     target.userId,
     target.conversationId,
-    sentLineId(addressed.eventId),
+    sentLineId(addressed.messageKey),
   ).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => false),
@@ -294,7 +258,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
       {
         text:
           chat === undefined
-            ? followUpPrompt(addressed, permalink, earlierLines)
+            ? followUpPrompt(addressed, permalink)
             : managerFollowUpPrompt(
                 addressed,
                 permalink,
@@ -304,7 +268,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
               ),
         attachments: [...attachments, ...storedFiles],
         serverWords: addressed.text,
-        clientKey: addressed.eventId,
+        clientKey: addressed.messageKey,
         sender:
           teammate === undefined
             ? { kind: MESSAGE_SENDER.MEMBER, userId }
@@ -346,7 +310,6 @@ export const sendToAgent = Effect.fnUntraced(function* (
     userId,
     agentId: agent.value.id,
     chatId: chat?.id ?? null,
-    managerApp: bot.managerApp,
   });
 
   if (!manager) yield* touchSlackAgentThread(kept);
@@ -371,29 +334,35 @@ const slackTaskOf = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
   organizationId: string,
   userId: string,
-  repository: string | null,
 ) {
-  const id = calledId(userId, addressed.eventId);
+  const id = calledId(userId, addressed.messageKey);
 
-  const made = Effect.gen(function* () {
-    if (Option.isNone(yield* readTask(userId, id))) {
-      yield* createTaskOnce(userId, {
-        id,
-        organizationId,
-        repository,
-        status: TASK_STATUS.IN_PROGRESS,
-        assigneeId: userId,
-        text: "",
-      });
-    }
+  const written = Effect.gen(function* () {
+    const made =
+      Option.isNone(yield* readTask(yield* memberDb(userId), id)) &&
+      Option.isSome(
+        yield* createTaskOnce(yield* memberDb(userId), {
+          id,
+          organizationId,
+          status: TASK_STATUS.IN_PROGRESS,
+          assigneeId: userId,
+          text: "",
+        }),
+      );
 
     const cause = yield* slackCause(addressed, organizationId, userId);
     yield* linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: id }, cause);
 
-    return { taskId: id, cause };
+    return { taskId: id, cause, made };
   });
 
-  return yield* Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(made));
+  const { made, ...task } = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(written),
+  );
+
+  if (made) yield* taskCreateReported(userId, organizationId, SERVER_TASK_SOURCE.SLACK);
+
+  return task;
 });
 
 export const startFromSlack = Effect.fnUntraced(function* (
@@ -403,7 +372,6 @@ export const startFromSlack = Effect.fnUntraced(function* (
   userId: string,
 ) {
   const thread = threadOf(heard);
-  const repository = yield* startRepository(organizationId, userId, heard);
 
   const messages =
     heard.threadTs === undefined ? [] : yield* bot.threadMessages(heard.channel, thread);
@@ -411,9 +379,9 @@ export const startFromSlack = Effect.fnUntraced(function* (
   const earlier = earlierInThread(messages, heard);
   const naming = yield* slackMentionNaming(bot, organizationId, userId, heard.teamId);
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
-  const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
+  const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
-  const made = yield* Effect.result(slackTaskOf(addressed, organizationId, userId, repository));
+  const made = yield* Effect.result(slackTaskOf(addressed, organizationId, userId));
 
   if (Result.isFailure(made)) {
     yield* Effect.logWarning("a Slack message's task was not made", {
@@ -433,7 +401,7 @@ export const startFromSlack = Effect.fnUntraced(function* (
     startAgent(routedSessions(userId), userId, {
       taskId: made.success.taskId,
       cause: made.success.cause,
-      idempotencyKey: addressed.eventId,
+      idempotencyKey: addressed.messageKey,
       choice: undefined,
       prompt: startPrompt(addressed, earlierLines, permalink),
       attachments,
@@ -460,7 +428,6 @@ export const startFromSlack = Effect.fnUntraced(function* (
     userId,
     agentId,
     chatId: null,
-    managerApp: false,
   });
   yield* recordSlackAgentThread({
     organizationId,
@@ -469,7 +436,6 @@ export const startFromSlack = Effect.fnUntraced(function* (
     agentId,
     userId,
     origin: SLACK_THREAD_ORIGIN.START,
-    startTs: addressed.ts,
   });
 });
 
@@ -479,12 +445,12 @@ const replyAnswers = Effect.fnUntraced(function* (
   itemId: string,
   attachments: readonly AgentAttachment[],
 ) {
-  const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(yield* memberDb(userId), itemId));
 
   if (Option.isNone(stored)) return undefined;
   const { item } = stored.value;
   const thread = item.thread ?? [];
-  const replayed = thread.find((message) => message.clientKey === addressed.eventId);
+  const replayed = thread.find((message) => message.clientKey === addressed.messageKey);
   const draft = { ...EMPTY_INBOX_DRAFT, note: addressed.text, attachments };
 
   const answers =
@@ -517,14 +483,19 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
 
   if (answers === undefined) return false;
 
-  return yield* messageAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, itemId.value, {
-    text: addressed.text,
-    clientKey: addressed.eventId,
-    attachments,
-    answers,
-    heardFrom,
-    inSlack: true,
-  }).pipe(
+  return yield* messageAsMember(
+    storeWriter({ tools: CODER_TOOL_SET }),
+    yield* memberDb(userId),
+    itemId.value,
+    {
+      text: addressed.text,
+      clientKey: addressed.messageKey,
+      attachments,
+      answers,
+      heardFrom,
+      inSlack: true,
+    },
+  ).pipe(
     Effect.as(true),
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,

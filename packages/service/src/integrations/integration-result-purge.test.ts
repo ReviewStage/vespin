@@ -8,7 +8,13 @@ import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { type StoredToolPart, TOOL_PART_STATE, toolPartType } from "@repo/wire/ui-messages";
+import {
+  CANONICAL_TOOL,
+  type CanonicalPartField,
+  type StoredToolPart,
+  TOOL_PART_STATE,
+  toolPartType,
+} from "@repo/wire/ui-messages";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 import { fixtureGitHubApp, openGithubUser } from "../testing/github-app-fake.js";
@@ -20,7 +26,6 @@ import {
 } from "../testing/integration-connect.js";
 import { integrationAccountSeams } from "./integration-account-seams.js";
 import { INTEGRATION_CONNECT_FAILURE, IntegrationConnectFailure } from "./integration-connect.js";
-import { backfillLapsedResults, LAPSED_RESULTS_BACKFILL } from "./integration-result-purge.js";
 import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration-store.js";
 import { grantAccessToken, INTEGRATION_GRANT_HOLDER } from "./integration-token.js";
 import { disconnectAccount, toolsAnswer } from "./integrations-procedures.js";
@@ -45,13 +50,18 @@ function remoteInput(connection: string | undefined) {
   };
 }
 
-function remotePart(tool: string, output: string, connection?: string): StoredToolPart {
+function remotePart(
+  tool: string,
+  output: string,
+  connection?: string,
+): StoredToolPart & CanonicalPartField {
   return {
     type: toolPartType(tool),
     toolCallId: randomUUID(),
     state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input: remoteInput(connection),
     output,
+    canonical: { tool: CANONICAL_TOOL.MCP, input: {}, output, traits: { name: "get_thread" } },
   };
 }
 
@@ -72,7 +82,7 @@ const PARTS = [
   remotePart("linear_remote", "STAG-1: fix the build"),
 ];
 
-const resultsIn = (userId: string, conversationId: string) =>
+const resultsIn = (userId: string, conversationId: string, parts = PARTS) =>
   Effect.flatMap(Database, (db) =>
     db.insert(messages).values({
       userId,
@@ -80,7 +90,7 @@ const resultsIn = (userId: string, conversationId: string) =>
       seq: 1,
       clientId: randomUUID(),
       role: MESSAGE_ROLE.ASSISTANT,
-      parts: PARTS,
+      parts,
       placedAt: new Date(),
     }),
   );
@@ -127,6 +137,20 @@ const outputsOf = (conversationId: string) =>
     return line?.outputs;
   });
 
+const canonicalOutputsOf = (conversationId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [line] = yield* db
+      .select({
+        outputs: sql`jsonb_path_query_array(${messages.parts}, '$[*].canonical.output')`,
+      })
+      .from(messages)
+      .where(eq(messages.conversationId, conversationId));
+
+    return line?.outputs;
+  });
+
 const UNTOUCHED_OUTPUTS = ["Subject: second inbox", "STAG-1: fix the build"];
 
 it.layer(
@@ -152,6 +176,7 @@ it.layer(
           "Deleted when this Gmail account was disconnected.",
           ...UNTOUCHED_OUTPUTS,
         ]);
+        assert.deepEqual(yield* canonicalOutputsOf(conversationId), UNTOUCHED_OUTPUTS);
       }),
   );
 
@@ -182,6 +207,23 @@ it.layer(
           ...UNTOUCHED_OUTPUTS,
         ]);
       }),
+  );
+
+  it.effect("a disconnect deletes the canonical copy beside a result that is already deleted", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* connectedGmailWithResults;
+      const conversationId = yield* openAgentConversation(owner.userId, owner.organizationId);
+      const deleted = "Deleted when access to this Gmail account ended.";
+      yield* resultsIn(owner.userId, conversationId, [remotePart("gmail_remote", deleted)]);
+
+      yield* disconnectAccount(integrationAccountSeams(), owner, {
+        provider: GMAIL,
+        connectionName: GMAIL,
+      });
+
+      assert.deepEqual(yield* outputsOf(conversationId), [deleted]);
+      assert.deepEqual(yield* canonicalOutputsOf(conversationId), []);
+    }),
   );
 
   it.effect("a grant Google refuses deletes what that Gmail account answered", () =>
@@ -225,88 +267,6 @@ it.layer(
           "Deleted when access to this Gmail account ended.",
           ...UNTOUCHED_OUTPUTS,
         ]);
-      }),
-  );
-});
-
-const mailIn = (userId: string) =>
-  Effect.gen(function* () {
-    const db = yield* Database;
-
-    const [conversation] = yield* db
-      .insert(conversations)
-      .values({ userId, kind: CONVERSATION_KIND.AGENT })
-      .returning({ id: conversations.id });
-
-    const conversationId = conversation?.id ?? assert.fail("no conversation");
-    yield* db.insert(messages).values({
-      userId,
-      conversationId,
-      seq: 1,
-      clientId: randomUUID(),
-      role: MESSAGE_ROLE.ASSISTANT,
-      parts: [remotePart("gmail_remote", "Subject: offer letter")],
-      placedAt: new Date(),
-    });
-
-    return conversationId;
-  });
-
-const mailOutput = (conversationId: string) =>
-  Effect.gen(function* () {
-    const db = yield* Database;
-
-    const [line] = yield* db
-      .select({ output: sql<string>`${messages.parts} -> 0 ->> 'output'` })
-      .from(messages)
-      .where(eq(messages.conversationId, conversationId));
-
-    return line?.output;
-  });
-
-it.layer(Layer.mergeAll(getTestDB(), noNetwork))("the backfill of lapsed Google results", (it) => {
-  it.effect(
-    "counts without deleting, then deletes only what a connection no longer standing answered",
-    () =>
-      Effect.gen(function* () {
-        const lapsed = yield* openGithubUser();
-        const connected = yield* openGithubUser();
-        const owner = yield* openIntegrationOwner(connected);
-        yield* beginIntegrationSignIn(
-          owner,
-          firstIntegrationAccount(connected, GMAIL),
-          `state-${connected}`,
-        );
-        yield* completeIntegrationSignIn(owner, GMAIL, `state-${connected}`);
-        const lapsedMail = yield* mailIn(lapsed);
-        const connectedMail = yield* mailIn(connected);
-
-        const counted = yield* backfillLapsedResults(LAPSED_RESULTS_BACKFILL.COUNT);
-
-        assert.deepEqual(counted, {
-          accounts: 1,
-          connections: 1,
-          parts: 1,
-          pictures: 0,
-          sessions: 0,
-        });
-        assert.equal(yield* mailOutput(lapsedMail), "Subject: offer letter");
-
-        const deleted = yield* backfillLapsedResults(LAPSED_RESULTS_BACKFILL.DELETE);
-
-        assert.deepEqual(deleted, counted);
-        assert.equal(
-          yield* mailOutput(lapsedMail),
-          "Deleted when access to this Gmail account ended.",
-        );
-        assert.equal(yield* mailOutput(connectedMail), "Subject: offer letter");
-        assert.deepEqual(yield* backfillLapsedResults(LAPSED_RESULTS_BACKFILL.DELETE), {
-          accounts: 0,
-          connections: 0,
-          parts: 0,
-          pictures: 0,
-          sessions: 0,
-        });
       }),
   );
 });

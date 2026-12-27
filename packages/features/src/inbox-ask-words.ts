@@ -86,10 +86,6 @@ export function missingWords(missing: InboxMissing): string {
   }
 }
 
-export function unnamedStep(at: number): string {
-  return `Step ${at + 1}`;
-}
-
 export const STEP_WORDS = {
   LIST: "Steps",
   SELECT_ALL: "Select all",
@@ -114,8 +110,6 @@ export const INBOX_BOX_WORDS = {
   SENDING: "Sending",
   GOT_IT: "Got it",
   START_THREAD: "Start thread",
-  NEW_THREAD_PLACEHOLDER: "Start a new thread",
-  SEND_AS_NEW: "Send as a new thread to",
 } as const;
 
 export function sendPicksWords(picks: number, ask: InboxAsk): string {

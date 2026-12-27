@@ -72,26 +72,24 @@ export interface BrowserRecorder<R = never> {
 }
 
 export interface BrowserRunOptions<R = never> {
-  readonly cursor?: BrowserCursor<R>;
-  readonly keepScreenshots?: boolean;
-  readonly recorder?: BrowserRecorder<R>;
+  readonly cursor: BrowserCursor<R>;
+  readonly recorder: BrowserRecorder<R>;
 }
 
-const NO_RECORDER = "this browser cannot record a video";
+type RecordingAction = Extract<
+  BrowserAgentAction,
+  {
+    readonly action:
+      | typeof BROWSER_AGENT_ACTION.RECORD
+      | typeof BROWSER_AGENT_ACTION.MARK
+      | typeof BROWSER_AGENT_ACTION.STOP_RECORDING;
+  }
+>;
 
 function recordingStep<R>(
-  action: Extract<
-    BrowserAgentAction,
-    {
-      readonly action:
-        | typeof BROWSER_AGENT_ACTION.RECORD
-        | typeof BROWSER_AGENT_ACTION.MARK
-        | typeof BROWSER_AGENT_ACTION.STOP_RECORDING;
-    }
-  >,
-  recorder: BrowserRecorder<R> | undefined,
+  action: RecordingAction,
+  recorder: BrowserRecorder<R>,
 ): Effect.Effect<BrowserAgentStep, ActionFailed, R> {
-  if (recorder === undefined) return failed(NO_RECORDER);
   const refused = (reason: string) => new ActionFailed({ reason });
 
   if (action.action === BROWSER_AGENT_ACTION.RECORD) {
@@ -136,7 +134,7 @@ const NAVIGATION_GRACE = Duration.millis(500);
 const CAPTURE_RETRY = Duration.millis(250);
 const CAPTURE_RETRIES = 8;
 
-const NAVIGATING_ACTIONS: ReadonlySet<BrowserAgentActionName> = new Set([
+export const NAVIGATING_ACTIONS: ReadonlySet<BrowserAgentActionName> = new Set([
   BROWSER_AGENT_ACTION.NAVIGATE,
   BROWSER_AGENT_ACTION.BACK,
   BROWSER_AGENT_ACTION.FORWARD,
@@ -354,8 +352,6 @@ function wordsOfCdp(failure: CdpFailure): string {
       return `the browser answered ${failure.method} with something unexpected`;
     case CDP_FAILURE.CLOSED:
       return "the connection to the browser closed; try again";
-    case CDP_FAILURE.DENIED:
-      return failure.detail ?? `${failure.method} was not let run`;
   }
 }
 
@@ -614,28 +610,33 @@ function pressAt(page: Page, point: { readonly x: number; readonly y: number }) 
   );
 }
 
-function drawsRecordingPointer(page: Page) {
+function evaluated(page: Page, expression: string) {
   const method = "Runtime.evaluate";
 
-  const asked = page
-    .send(method, { expression: DRAWS_RECORDING_POINTER, returnByValue: true })
-    .pipe(Effect.flatMap((answer) => readEvaluated(method, answer)));
+  return page.send(method, { expression, returnByValue: true }).pipe(
+    Effect.flatMap((answer) => readEvaluated(method, answer)),
+    Effect.map(({ result }) => result.value),
+  );
+}
+
+function drawsRecordingPointer(page: Page) {
+  const asked = evaluated(page, DRAWS_RECORDING_POINTER);
 
   return Effect.map(Effect.timeoutOption(Effect.option(asked), CURSOR_REPORT_TIMEOUT), (answer) =>
-    Option.exists(Option.flatten(answer), ({ result }) => result.value === true),
+    Option.exists(Option.flatten(answer), (value) => value === true),
   );
 }
 
 function clickAt<R>(
   page: Page,
-  cursor: BrowserCursor<R> | undefined,
+  cursor: BrowserCursor<R>,
   point: { readonly x: number; readonly y: number },
 ) {
   return Effect.gen(function* () {
-    if (cursor !== undefined) yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.CLICK, point);
+    yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.CLICK, point);
     yield* mouseAt(page, point, "mouseMoved");
 
-    if (cursor !== undefined && (yield* drawsRecordingPointer(page))) {
+    if (yield* drawsRecordingPointer(page)) {
       yield* Effect.sleep(BROWSER_CURSOR_BEAT);
     }
 
@@ -685,11 +686,8 @@ function assertUncovered(
 }
 
 function takesText(page: Page) {
-  const method = "Runtime.evaluate";
-
-  return page.send(method, { expression: TAKES_TEXT, returnByValue: true }).pipe(
-    Effect.flatMap((answer) => readEvaluated(method, answer)),
-    Effect.map(({ result }) => result.value !== false),
+  return evaluated(page, TAKES_TEXT).pipe(
+    Effect.map((value) => value !== false),
     Effect.orElseSucceed(() => true),
   );
 }
@@ -744,31 +742,15 @@ function reportPoint<R>(
   return Effect.asVoid(Effect.timeoutOption(reported, CURSOR_REPORT_TIMEOUT));
 }
 
-function pointTo<R>(
-  page: Page,
-  cursor: BrowserCursor<R> | undefined,
-  kind: BrowserCursorKind,
-  point: { readonly x: number; readonly y: number },
-) {
-  if (cursor === undefined) return Effect.void;
-
-  return reportPoint(page, cursor, kind, point);
-}
-
 function typingPointOf(page: Page, ref: string | undefined) {
-  const method = "Runtime.evaluate";
-
   const found: Effect.Effect<{ readonly x: number; readonly y: number }, unknown> =
     ref !== undefined
       ? pointOfRef(page, ref)
-      : page.send(method, { expression: FOCUSED_POINT, returnByValue: true }).pipe(
-          Effect.flatMap((answer) => readEvaluated(method, answer)),
-          Effect.flatMap(({ result }) => {
-            const point = readPoint(result.value ?? null);
+      : Effect.flatMap(evaluated(page, FOCUSED_POINT), (value) => {
+          const point = readPoint(value ?? null);
 
-            return Result.isSuccess(point) ? Effect.succeed(point.success) : Effect.fail("none");
-          }),
-        );
+          return Result.isSuccess(point) ? Effect.succeed(point.success) : Effect.fail("none");
+        });
 
   return Effect.map(
     Effect.timeoutOption(Effect.option(found), CURSOR_REPORT_TIMEOUT),
@@ -778,23 +760,22 @@ function typingPointOf(page: Page, ref: string | undefined) {
 
 function typeWithCursor<R>(
   page: Page,
-  cursor: BrowserCursor<R> | undefined,
+  cursor: BrowserCursor<R>,
   text: string,
   ref: string | undefined,
 ) {
-  if (cursor === undefined) return typeText(page, text, ref);
-
   return Effect.gen(function* () {
     const point = yield* typingPointOf(page, ref);
 
-    if (Option.isSome(point)) yield* pointTo(page, cursor, BROWSER_CURSOR_KIND.TYPE, point.value);
+    if (Option.isSome(point))
+      yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.TYPE, point.value);
     yield* typeText(page, text, ref);
   });
 }
 
 const optionWords = (text: string) => cutText(text, BROWSER_AGENT_LIMITS.OPTION_MAX_CHARS);
 
-function choose<R>(page: Page, cursor: BrowserCursor<R> | undefined, ref: string, wanted: string) {
+function choose<R>(page: Page, cursor: BrowserCursor<R>, ref: string, wanted: string) {
   return Effect.gen(function* () {
     const resolve = "DOM.resolveNode";
 
@@ -807,12 +788,10 @@ function choose<R>(page: Page, cursor: BrowserCursor<R> | undefined, ref: string
 
     if (object.className !== SELECT_CLASS) return yield* failed(notSelect);
 
-    if (cursor !== undefined) {
-      const point = yield* typingPointOf(page, ref);
+    const point = yield* typingPointOf(page, ref);
 
-      if (Option.isSome(point))
-        yield* pointTo(page, cursor, BROWSER_CURSOR_KIND.CLICK, point.value);
-    }
+    if (Option.isSome(point))
+      yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.CLICK, point.value);
 
     const call = "Runtime.callFunctionOn";
 
@@ -897,7 +876,7 @@ function pressKey(page: Page, key: string, modifiers: readonly (keyof typeof MOD
 function scroll<R>(
   page: Page,
   by: { readonly ref: string } | { readonly deltaX: number; readonly deltaY: number },
-  cursor: BrowserCursor<R> | undefined,
+  cursor: BrowserCursor<R>,
 ) {
   return Effect.gen(function* () {
     if ("ref" in by) {
@@ -911,7 +890,7 @@ function scroll<R>(
     const method = "Page.getLayoutMetrics";
     const { cssLayoutViewport } = yield* readMetrics(method, yield* page.send(method));
     const middle = { x: cssLayoutViewport.clientWidth / 2, y: cssLayoutViewport.clientHeight / 2 };
-    yield* pointTo(page, cursor, BROWSER_CURSOR_KIND.MOVE, middle);
+    yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.MOVE, middle);
     yield* page.send("Input.dispatchMouseEvent", {
       type: "mouseWheel",
       x: middle.x,
@@ -923,12 +902,7 @@ function scroll<R>(
 }
 
 function loaded(page: Page) {
-  const method = "Runtime.evaluate";
-
-  return page.send(method, { expression: "document.readyState", returnByValue: true }).pipe(
-    Effect.flatMap((answer) => readEvaluated(method, answer)),
-    Effect.map(({ result }) => result.value === "complete"),
-  );
+  return Effect.map(evaluated(page, "document.readyState"), (value) => value === "complete");
 }
 
 function waitUntil(check: Effect.Effect<boolean, CdpFailure>) {
@@ -1011,7 +985,7 @@ function keptScreenshot(page: Page, clip: ScreenshotClip["clip"], width: number,
   }).pipe(Effect.orElseSucceed(() => undefined));
 }
 
-function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
+function screenshot(cdp: CdpSession, page: Page) {
   return Effect.gen(function* () {
     yield* cdp.send({ method: "Target.activateTarget", params: { targetId: page.targetId } });
 
@@ -1020,18 +994,8 @@ function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
       yield* page.send("Page.getLayoutMetrics"),
     );
 
-    const evaluated = yield* readEvaluated(
-      "Runtime.evaluate",
-      yield* page.send("Runtime.evaluate", {
-        expression: "window.devicePixelRatio",
-        returnByValue: true,
-      }),
-    );
-
-    const ratio =
-      Predicate.isNumber(evaluated.result.value) && evaluated.result.value > 0
-        ? evaluated.result.value
-        : 1;
+    const pixelRatio = yield* evaluated(page, "window.devicePixelRatio");
+    const ratio = Predicate.isNumber(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
 
     const view = metrics.cssVisualViewport;
 
@@ -1056,7 +1020,6 @@ function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
         height: shown.height,
       };
 
-      if (!keep) return { image };
       const full = clipAt(view, ratio, BROWSER_KEPT_SCREENSHOT.LONGEST_SIDE);
       const kept = yield* keptScreenshot(page, full.clip, full.width, full.height);
 
@@ -1228,7 +1191,7 @@ function onPage<R>(
     }
 
     case BROWSER_AGENT_ACTION.SCREENSHOT:
-      return Effect.map(screenshot(cdp, page, run.keepScreenshots === true), (pictures) => ({
+      return Effect.map(screenshot(cdp, page), (pictures) => ({
         ...actedOn(BROWSER_AGENT_ACTION.SCREENSHOT, tab),
         ...pictures,
       }));
@@ -1265,15 +1228,7 @@ function closeTab(cdp: CdpSession, pages: Pages, tab: string) {
   });
 }
 
-export function isRecordingAction(action: BrowserAgentAction): action is Extract<
-  BrowserAgentAction,
-  {
-    readonly action:
-      | typeof BROWSER_AGENT_ACTION.RECORD
-      | typeof BROWSER_AGENT_ACTION.MARK
-      | typeof BROWSER_AGENT_ACTION.STOP_RECORDING;
-  }
-> {
+export function isRecordingAction(action: BrowserAgentAction): action is RecordingAction {
   return (
     action.action === BROWSER_AGENT_ACTION.RECORD ||
     action.action === BROWSER_AGENT_ACTION.MARK ||
@@ -1398,7 +1353,7 @@ function watchedFor(
 export function runBrowserActions<R = never>(
   cdp: CdpSession,
   actions: readonly BrowserAgentAction[],
-  options: BrowserRunOptions<R> = {},
+  options: BrowserRunOptions<R>,
 ): Effect.Effect<BrowserAgentRun, never, R> {
   return Effect.scoped(
     Effect.gen(function* () {

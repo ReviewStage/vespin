@@ -15,15 +15,16 @@ import {
   resizable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { NEW_ITEMS_TOWARD } from "@repo/brand/new-below";
 import type { ReactNode } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { type DockAsk, useDockAsk, useDockLatest } from "./dock-latest.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
-import { BAR_MARGIN, DockedRow } from "./glass-bar.js";
+import { BAR_MARGIN, DECK_BAR_MARGIN, DockedRow } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
-import { NEW_ITEMS_TOWARD, NewItemsPill } from "./new-above.js";
+import { NewItemsPill } from "./new-above.js";
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { GLASS_SHADOW_ROOM, GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
@@ -188,10 +189,13 @@ function JumpToLatest({ onPress }: { readonly onPress: () => void }) {
 export function DockChips({
   chips,
   opened,
+  inDeck = false,
 }: {
   readonly chips: readonly DockChip[];
   readonly opened?: ReactNode;
+  readonly inDeck?: boolean;
 }) {
+  const margin = inDeck ? DECK_BAR_MARGIN : BAR_MARGIN;
   const latest = useDockLatest();
   const ask = useDockAsk();
   const capsuled = chips.length > 0 || ask !== undefined;
@@ -200,17 +204,17 @@ export function DockChips({
 
   const landed = latest !== undefined && latest.count > 0 ? latest : undefined;
   const atEnd = landed === undefined ? latest : undefined;
-  const trailing = atEnd === undefined ? BAR_MARGIN : ROW_GAP;
+  const trailing = atEnd === undefined ? margin : ROW_GAP;
 
   const capsules = !capsuled ? (
     <Spacer />
   ) : (
-    <FadingScroll inset={{ leading: BAR_MARGIN, trailing }}>
+    <FadingScroll inset={{ leading: margin, trailing }}>
       <HStack
         spacing={ROW_GAP}
         modifiers={[
           fixedSize({ horizontal: true }),
-          padding({ vertical: GLASS_SHADOW_ROOM, leading: BAR_MARGIN, trailing }),
+          padding({ vertical: GLASS_SHADOW_ROOM, leading: margin, trailing }),
         ]}
       >
         {ask === undefined ? null : <AskCapsule ask={ask} />}
@@ -238,14 +242,14 @@ export function DockChips({
         <HStack spacing={0}>
           {capsules}
           {atEnd === undefined ? null : (
-            <HStack modifiers={[padding({ vertical: GLASS_SHADOW_ROOM, trailing: BAR_MARGIN })]}>
+            <HStack modifiers={[padding({ vertical: GLASS_SHADOW_ROOM, trailing: margin })]}>
               <JumpToLatest onPress={atEnd.onPress} />
             </HStack>
           )}
         </HStack>
       )}
       {opened === undefined ? null : (
-        <VStack modifiers={[padding({ horizontal: BAR_MARGIN })]}>{opened}</VStack>
+        <VStack modifiers={[padding({ horizontal: margin })]}>{opened}</VStack>
       )}
     </VStack>
   );

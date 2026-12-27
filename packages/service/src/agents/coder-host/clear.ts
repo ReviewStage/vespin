@@ -7,7 +7,7 @@ import {
 import { cancelAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
-import { latestTurnsOf } from "@repo/database/models/message-reads";
+import { latestTurnOf } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { Effect, Option, Result } from "effect";
@@ -32,10 +32,10 @@ export const clearedAgent = /* @__PURE__ */ Effect.fn("web/clearedAgent")(functi
 
   const cleared = Effect.gen(function* () {
     const latest = yield* hostedStoreOrUnavailable(
-      latestTurnsOf(agent.userId, [agent.conversationId]),
+      latestTurnOf(agent.userId, agent.conversationId),
     );
 
-    if (latest.get(agent.conversationId)?.settledAt === null) {
+    if (latest?.settledAt === null) {
       return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
     }
 

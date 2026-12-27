@@ -12,7 +12,7 @@ import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-
 import { TASK_REGION } from "@repo/features/tasks-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
@@ -28,9 +28,7 @@ import {
   LIST_ROW_CURRENT,
   List,
   ListRow,
-  NO_BACK_KEY,
   OneLine,
-  PlaceholderScope,
   ResizeEdge,
   RowHint,
   RowHintOptions,
@@ -44,7 +42,6 @@ import {
   TEXT_VARIANT,
   Text,
   TextButton,
-  Time,
   Toolbar,
   Tooltip,
   useMinute,
@@ -52,9 +49,8 @@ import {
   usePlaceKept,
   useRovingKeys,
 } from "@repo/ui";
-import { type Actor, actorName } from "@repo/ui/actor-model";
 import { ArrowUpRightIcon, GLYPH, RotateCcwIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   VIRTUAL_ROW_KEY_ATTRIBUTE,
   VIRTUAL_ROWS_ANCHOR,
@@ -64,6 +60,7 @@ import {
 } from "@repo/ui/virtual-rows";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, type RefObject, useEffect, useMemo, useRef } from "react";
+import { type Actor, actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorCard, LeftWords } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { viaMarkOf } from "../app-marks.js";
@@ -75,6 +72,7 @@ import { linkItems, openInTabOf } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { workspaceMembersQuery } from "../live-reads.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import type { NavigationHistory } from "../places/window-history.js";
 import { centerWithin } from "../scroll-within.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -104,6 +102,7 @@ import {
   VersionView,
   versionDiffOf,
 } from "../tasks/version-view.js";
+import { Time } from "../time.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
 import { backPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
@@ -123,7 +122,6 @@ interface VersionSubject {
   readonly versions: DescriptionHistoryControl;
   readonly title: string | undefined;
   readonly agents: readonly Pick<AgentSummary, "id" | "model">[];
-  readonly summary: (line: DescriptionRevisionLine) => string;
   readonly onShowSource: ((source: RevisionSource) => void) | undefined;
   readonly workspace: Pick<Workspace, "id" | "memberCount"> | undefined;
   readonly task?: MentionedTask | undefined;
@@ -225,20 +223,17 @@ function RevisionRow({
         title={
           <span className="inline-flex min-w-0 items-center gap-tight-gap">
             <span className={VERSION_AUTHOR} data-author={author.kind}>
-              {actorName(author)}
+              <ReplayPrivate>{actorName(author)}</ReplayPrivate>
               <LeftWords actor={author} />
             </span>
             {viaMarkOf(lastEdit.via)}
-            {current ? (
-              <Badge>
-                <ReplayUnmask>{VERSION_HISTORY_WORDS.CURRENT}</ReplayUnmask>
-              </Badge>
-            ) : null}
+            {current ? <Badge>{VERSION_HISTORY_WORDS.CURRENT}</Badge> : null}
           </span>
         }
         description={
           <span className="version-row-summary line-clamp-2 whitespace-normal">{summary}</span>
         }
+        descriptionReplayMasked
         meta={<Time at={lastEdit.at} now={now} />}
         current={selected ? LIST_ROW_CURRENT.ITEM : undefined}
         onPress={onSelect}
@@ -266,7 +261,7 @@ function SectionsHead({
 }): React.JSX.Element {
   const name = (
     <OneLine className={VERSION_AUTHOR}>
-      {actorName(author)}
+      <ReplayPrivate>{actorName(author)}</ReplayPrivate>
       <LeftWords actor={author} />
     </OneLine>
   );
@@ -278,7 +273,7 @@ function SectionsHead({
           look={BACK_BUTTON_LOOK.COLUMN}
           label={ALL_VERSIONS}
           place={ALL_VERSIONS_PLACE}
-          command={APP_COMMAND.EXIT_VERSION_HISTORY}
+          keys={commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY)}
           onBack={onBack}
         />
       )}
@@ -321,6 +316,7 @@ function SectionRow({
     <ListRow
       ref={rowRef}
       title={sectionName(section.heading)}
+      titleReplayMasked
       meta={word}
       current={selected ? LIST_ROW_CURRENT.ITEM : undefined}
       onPress={onSelect}
@@ -637,20 +633,9 @@ function taskVersionSubject(
     versions: tasks.history,
     title: task?.name,
     agents: agents ?? [],
-    summary: revisionSummary,
     onShowSource:
       boundFor === undefined ? undefined : (source) => tasks.onShowSource(boundFor, source),
   };
-}
-
-export function DesktopVersionHistory(
-  props: ComponentProps<typeof DesktopVersionHistoryBody>,
-): React.JSX.Element {
-  return (
-    <PlaceholderScope surfaces={HISTORY_SURFACES}>
-      <DesktopVersionHistoryBody {...props} />
-    </PlaceholderScope>
-  );
 }
 
 function DesktopVersionHistoryBody({
@@ -661,7 +646,6 @@ function DesktopVersionHistoryBody({
   account,
   onExit,
   onRestored,
-  exitPlace,
 }: {
   sidebar: SidebarCollapse;
   room: ShellRoom;
@@ -670,7 +654,6 @@ function DesktopVersionHistoryBody({
   account: AccountSnapshot;
   onExit: () => void;
   onRestored: () => void;
-  exitPlace?: string | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const { versions, agents } = subject;
@@ -817,7 +800,7 @@ function DesktopVersionHistoryBody({
   const hidden = hiddenColumns(split.columns, versions.listed);
   const screen = useScreenRef(useNarrowFocus(split.columns, versions.listed), split.ref);
   const narrow = room === SHELL_ROOM.NARROW;
-  const exitPlaceName = exitPlace ?? backPlaceOf(history, subject.title ?? "description");
+  const exitPlaceName = backPlaceOf(history, subject.title ?? "description");
 
   return (
     <div
@@ -834,14 +817,14 @@ function DesktopVersionHistoryBody({
                 <BackButton
                   label="Back"
                   place={exitPlaceName}
-                  command={APP_COMMAND.EXIT_VERSION_HISTORY}
+                  keys={commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY)}
                   onBack={onExit}
                 />
               ) : (
                 <BackButton
                   label={ALL_VERSIONS}
                   place={ALL_VERSIONS_PLACE}
-                  command={APP_COMMAND.EXIT_VERSION_HISTORY}
+                  keys={commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY)}
                   onBack={closeSections}
                 />
               )
@@ -857,7 +840,9 @@ function DesktopVersionHistoryBody({
               look={BACK_BUTTON_LOOK.COLUMN}
               label="Back"
               place={exitPlaceName}
-              command={opened === undefined ? APP_COMMAND.EXIT_VERSION_HISTORY : NO_BACK_KEY}
+              keys={
+                opened === undefined ? commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY) : undefined
+              }
               onBack={onExit}
             />
           </>
@@ -930,7 +915,7 @@ function DesktopVersionHistoryBody({
                           onRestore={restoreOf(line)}
                           links={versionLinks(line.seq)}
                           openInTab={versionInTab(line.seq)}
-                          summary={subject.summary(line)}
+                          summary={revisionSummary(line)}
                         />
                       );
                     }}
@@ -1021,6 +1006,7 @@ function DesktopVersionHistoryBody({
                   label={VERSION_LIST}
                   place={VERSION_LIST_PLACE}
                   onBack={versions.onList}
+                  keys={commandKeys(APP_COMMAND.BACK)}
                 />
               ) : undefined
             }
@@ -1034,10 +1020,14 @@ function DesktopVersionHistoryBody({
 export function TaskVersionHistory({
   tasks,
   ...view
-}: Omit<Parameters<typeof DesktopVersionHistory>[0], "subject"> & {
+}: Omit<ComponentProps<typeof DesktopVersionHistoryBody>, "subject"> & {
   tasks: TasksControl;
 }): React.JSX.Element {
   const { agents } = useTaskAgents(tasks.agents);
 
-  return <DesktopVersionHistory {...view} subject={taskVersionSubject(tasks, agents)} />;
+  return (
+    <PlaceholderScope surfaces={HISTORY_SURFACES}>
+      <DesktopVersionHistoryBody {...view} subject={taskVersionSubject(tasks, agents)} />
+    </PlaceholderScope>
+  );
 }

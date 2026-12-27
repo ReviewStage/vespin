@@ -14,6 +14,9 @@ export const PROVISION_FOLDER = "provision";
 
 export const PROVISION_FILE = {
   SCRIPT: "provision.sh",
+  COMMON: "provision-common.sh",
+  GH_WRAPPER: "gh-wrapper.sh",
+  DOCKER_WRAPPER: "docker-wrapper.sh",
   TMUX: "tmux.conf",
   CURSOR: "cursor.js",
   AGY_INSTALL: "agy-install.sh",

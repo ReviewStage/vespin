@@ -23,6 +23,7 @@ import { Effect, FileSystem, type Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { configFile } from "../config-files.js";
+import { yesFlag } from "../flags.js";
 import { AGENT_PLUGIN_FILES } from "../generated/agent-plugin-files.js";
 import { answer, CommandFailed, columns, confirmOrYes, note } from "../output.js";
 import { askService, serviceOrigin, session } from "../session.js";
@@ -48,7 +49,7 @@ const SIGN_IN_NEXT = {
   [MCP_CLIENT.CLAUDE_CODE]: `Then type /mcp in Claude Code, choose ${MCP_SERVER_NAME}, and sign in.`,
   [MCP_CLIENT.CODEX]: `If your browser did not open to sign in, run codex mcp login ${MCP_SERVER_NAME}.`,
   [MCP_CLIENT.COPILOT]: `Then start copilot and sign in to ${MCP_SERVER_NAME} when it asks.`,
-  [MCP_CLIENT.CURSOR]: `Then sign in to ${MCP_SERVER_NAME} from Cursor's MCP settings.`,
+  [MCP_CLIENT.CURSOR]: `Then sign in to ${MCP_SERVER_NAME} from Grok Build's MCP settings.`,
   [MCP_CLIENT.VS_CODE]: `Then start ${MCP_SERVER_NAME} from VS Code's MCP servers and sign in.`,
 } as const satisfies Record<McpClientName, string>;
 
@@ -124,7 +125,7 @@ const installInCursor = Effect.fnUntraced(function* (serverUrl: string) {
   const file = path.join(os.homedir(), ...CURSOR_CONFIG_PATH);
 
   const byHand = connectByHand(
-    `${file} could not be read as Cursor's config.`,
+    `${file} could not be read as Grok Build's config.`,
     cursorConfigSnippet(serverUrl),
   );
 
@@ -308,11 +309,7 @@ const revokeCommand = Command.make(
     client: Argument.String("client").pipe(
       Argument.withDescription("The client, by its id as mcp clients prints it"),
     ),
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Revoke without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Revoke"),
   },
   ({ client, yes }) =>
     Effect.gen(function* () {

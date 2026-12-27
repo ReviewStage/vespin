@@ -5,7 +5,7 @@ import {
   pullRequestMarkLabel,
   pullRequestMarkState,
 } from "@repo/features/pull-request-model";
-import { PULL_REQUEST_GLYPH } from "@repo/ui";
+import { PULL_REQUEST_GLYPH } from "../entities/pull-request-glyph.js";
 import { pullRequestNumberLabel } from "./agent-model.js";
 
 function markHeard(pullRequest: PullRequestMarked): string {

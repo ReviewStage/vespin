@@ -16,12 +16,13 @@ import {
   customMcpUrlSchema,
   sameCustomMcpOrigin,
 } from "@repo/features/custom-mcp-wire";
+import { CUSTOM_MCP_SECTION_HEAD } from "@repo/features/integration-settings-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { noneYetWords } from "@repo/features/words";
 import { Schema } from "effect";
 
 export const CUSTOM_MCP_WORDS = {
-  SECTION: "Custom MCP servers",
+  SECTION: CUSTOM_MCP_SECTION_HEAD,
   ADD: "Add custom MCP server",
   EDIT: "Edit",
   NONE: noneYetWords({ one: "custom MCP server", many: "custom MCP servers" }),
@@ -350,6 +351,7 @@ export function toolCount(tools: number): string {
 export function removeQuestion(name: string) {
   return {
     title: `Remove ${name}?`,
+    titleReplayMasked: true,
     body: "Your agents lose its tools. Adding it again takes its URL and credential again.",
     verb: CUSTOM_MCP_WORDS.REMOVE,
     running: "Removing…",

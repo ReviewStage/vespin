@@ -26,6 +26,8 @@ import type { TaskStoreEffect } from "./task-store.js";
 
 export type WrappedRow<Owner> = Owner & WrappedDataKey;
 
+export type CustomMcpCredentialRow = WrappedRow<CustomMcpCredentialOwner> & { readonly id: string };
+
 export type SealedColumnRow<Owner> = Owner & { readonly column: string };
 
 const WROTE = { wrote: sql<number>`1` };
@@ -118,14 +120,13 @@ export function rewrapAgentVariableRow(
   );
 }
 
-export function listEveryCustomMcpCredential(): TaskStoreEffect<
-  readonly WrappedRow<CustomMcpCredentialOwner>[]
-> {
+export function listEveryCustomMcpCredential(): TaskStoreEffect<readonly CustomMcpCredentialRow[]> {
   return Database.use((db) =>
     db
       .select({
+        id: customMcpServer.id,
         userId: customMcpServer.userId,
-        serverId: customMcpServer.id,
+        serverId: customMcpServer.sealedServerId,
         keyVersion: sql<number>`${customMcpServer.keyVersion}`,
         sealedDataKey: sql<string>`${customMcpServer.sealedDataKey}`,
       })
@@ -135,7 +136,7 @@ export function listEveryCustomMcpCredential(): TaskStoreEffect<
 }
 
 export function rewrapCustomMcpCredentialRow(
-  row: WrappedRow<CustomMcpCredentialOwner>,
+  row: CustomMcpCredentialRow,
   wrapped: WrappedDataKey,
 ): TaskStoreEffect<boolean> {
   return Effect.map(
@@ -144,10 +145,7 @@ export function rewrapCustomMcpCredentialRow(
         .update(customMcpServer)
         .set(wrapped)
         .where(
-          and(
-            eq(customMcpServer.id, row.serverId),
-            eq(customMcpServer.sealedDataKey, row.sealedDataKey),
-          ),
+          and(eq(customMcpServer.id, row.id), eq(customMcpServer.sealedDataKey, row.sealedDataKey)),
         )
         .returning(WROTE),
     ),

@@ -4,17 +4,11 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   useCallback,
+  useInsertionEffect,
   useMemo,
   useRef,
 } from "react";
 import { isComposingKey } from "../../composing-key.js";
-
-export const PLAIN_PRESS = {
-  KEEPS: "keeps",
-  CLEARS: "clears",
-} as const;
-
-export type PlainPress = (typeof PLAIN_PRESS)[keyof typeof PLAIN_PRESS];
 
 export interface ListSelection {
   readonly selected: ReadonlySet<string>;
@@ -25,7 +19,6 @@ export interface ListSelecting {
   readonly selected: ReadonlySet<string>;
   readonly press: (key: string, event: MouseEvent<HTMLElement>) => boolean;
   readonly toggle: (key: string) => void;
-  readonly passOver: (event: MouseEvent<HTMLElement>) => void;
 }
 
 export const ListSelectionContext = createContext<ListSelecting | undefined>(undefined);
@@ -144,17 +137,17 @@ export function useListSelection(
   selection: ListSelection | undefined,
   order?: readonly (readonly string[])[],
   bringIn?: (key: string, then: () => void) => boolean,
-  plain: PlainPress = PLAIN_PRESS.KEEPS,
 ): UseListSelectionResult {
   const anchor = useRef<Anchor | undefined>(undefined);
   const latest = useRef(selection);
-  latest.current = selection;
   const listed = useRef(order);
-  listed.current = order;
   const bringing = useRef(bringIn);
-  bringing.current = bringIn;
-  const plainPress = useRef(plain);
-  plainPress.current = plain;
+
+  useInsertionEffect(() => {
+    latest.current = selection;
+    listed.current = order;
+    bringing.current = bringIn;
+  });
 
   const standing = useCallback((chosen: ReadonlySet<string>): Anchor | undefined => {
     const held = anchor.current;
@@ -212,30 +205,11 @@ export function useListSelection(
         return true;
       }
 
-      if (plainPress.current === PLAIN_PRESS.CLEARS && chosen.size > 0) {
-        const none = new Set<string>();
-        hand(none, { key, base: none, head: key, left: none });
-
-        return false;
-      }
-
       anchor.current = { key, base: chosen, head: key, left: chosen };
 
       return false;
     },
     [hand, standing, toggle],
-  );
-
-  const passOver = useCallback(
-    (event: MouseEvent<HTMLElement>) => {
-      const current = latest.current;
-
-      if (plainPress.current !== PLAIN_PRESS.CLEARS || current === undefined) return;
-
-      if (event.shiftKey || command(event) || current.selected.size === 0) return;
-      hand(new Set(), undefined);
-    },
-    [hand],
   );
 
   const onKeyDown = useCallback(
@@ -316,8 +290,8 @@ export function useListSelection(
   const selected = selection?.selected;
 
   const selecting = useMemo(
-    () => (selected === undefined ? undefined : { selected, press, toggle, passOver }),
-    [selected, press, toggle, passOver],
+    () => (selected === undefined ? undefined : { selected, press, toggle }),
+    [selected, press, toggle],
   );
 
   return { selecting, onKeyDown };

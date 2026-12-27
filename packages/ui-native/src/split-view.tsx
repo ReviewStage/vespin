@@ -192,7 +192,7 @@ type SplitViewProps = {
 };
 
 export function groupKey(group: BarMenuGroup): string {
-  return group.items[0]?.label ?? group.choices?.[0]?.label ?? "";
+  return group.title ?? group.items[0]?.label ?? group.choices?.[0]?.label ?? "";
 }
 
 function MenuActs({ group }: { readonly group: BarMenuGroup }) {

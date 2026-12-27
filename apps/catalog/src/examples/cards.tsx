@@ -7,9 +7,11 @@ import {
   CARD_ELEMENT,
   CARD_LOOK,
   CARD_PADDING,
+  CARD_PRESS_CORNER,
   CARD_SHADOW,
   Card,
   CardHead,
+  CardPress,
   GAP,
   Inline,
   JUSTIFY,
@@ -18,13 +20,45 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TrayCard,
+  TrayCardContent,
+  TrayCardFooter,
+  TrayCardHeader,
 } from "@repo/ui";
+import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
 function stay(): void {}
 
 const ROWS = ["Ada Lovelace", "Grace Hopper", "Katherine Johnson"] as const;
+
+const SIZES = ["Small", "Medium", "Large"] as const;
+
+function SelectedCards(): React.JSX.Element {
+  const [picked, setPicked] = useState<string>(SIZES[1]);
+
+  return (
+    <Stack gap={GAP.CONTROL}>
+      {SIZES.map((size) => (
+        <TrayCard key={size} interactive selected={size === picked}>
+          <TrayCardHeader
+            titleAs="p"
+            title={
+              <CardPress
+                corner={CARD_PRESS_CORNER.TITLE}
+                aria-pressed={size === picked}
+                onPress={() => setPicked(size)}
+              >
+                {size}
+              </CardPress>
+            }
+          />
+        </TrayCard>
+      ))}
+    </Stack>
+  );
+}
 
 function Cards(): React.JSX.Element {
   return (
@@ -39,6 +73,28 @@ function Cards(): React.JSX.Element {
               <Text tone={TEXT_TONE.MUTED}>No calls in this window.</Text>
             </Stack>
           </Card>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="card-tray" title="Clean">
+        <div className="catalog-column">
+          <TrayCard>
+            <TrayCardHeader
+              title="Support triage"
+              description="Sorts new tickets and drafts the first reply"
+              action={
+                <Button variant={BUTTON_VARIANT.OUTLINE} onClick={stay}>
+                  Edit
+                </Button>
+              }
+            />
+            <TrayCardContent>142 tickets this week</TrayCardContent>
+            <TrayCardFooter>Started 2 minutes ago</TrayCardFooter>
+          </TrayCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="card-selected" title="Clean, one selected">
+        <div className="catalog-column">
+          <SelectedCards />
         </div>
       </CatalogSection>
       <CatalogSection id="card-raised" title="Raised, with a head">

@@ -42,21 +42,27 @@ const desktopAnswering = (answer: CommandRun) =>
 const ok = (stdout: string): CommandRun => ({ exitCode: 0, stdout, stderr: "" });
 
 it.layer(getTestDB())("sandbox desktop", (it) => {
-  it.effect.each([
-    ["started", true],
-    ["attached", false],
-  ] as const)("answers %s with the display's environment", ([word, started]) =>
+  it.effect("answers with the display's environment", () =>
     Effect.gen(function* () {
-      const { desktop } = yield* desktopAnswering(ok(`${word}\n${BUS}\n`));
+      const { desktop } = yield* desktopAnswering(ok(`${BUS}\n`));
 
       const standing = yield* desktop.ensure(SESSION);
 
-      expect(standing.started).toBe(started);
       expect(standing.environment).toEqual({
         DISPLAY: ":78",
         ELECTRON_DISABLE_SANDBOX: "1",
         DBUS_SESSION_BUS_ADDRESS: BUS,
       });
+    }),
+  );
+
+  it.effect("is unreachable as unavailable for a session placed on no sandbox", () =>
+    Effect.gen(function* () {
+      const { desktop } = yield* desktopAnswering(ok(`${BUS}\n`));
+
+      const failure = yield* Effect.flip(desktop.ensure("wrun_desktop_unplaced"));
+
+      expect(failure).toMatchObject({ reason: DESKTOP_UNREACHABLE.SANDBOX_UNAVAILABLE });
     }),
   );
 

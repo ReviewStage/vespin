@@ -9,6 +9,7 @@ import { pngBytes } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS } from "../../core.js";
+import { BlobStore } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -119,6 +120,23 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))(
         });
 
         expect(github.asked).toEqual([{ path: SHOT, ref: "pr-assets" }]);
+      }),
+    );
+
+    it.effect("a file on a server without file storage is refused with no retry offered", () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(63);
+        const github = repository(new Map([[SHOT, pngBytes(4, 3, 1)]]));
+
+        const shown = yield* show(opened, github, {
+          images: [{ repository: RELAY_FULL_NAME, path: SHOT, caption: "The invite" }],
+        }).pipe(Effect.provideService(BlobStore, BlobStore.defaultValue()));
+
+        expect(shown).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason:
+            "Not shown: file storage is not configured on this server, so no file can be shown. Do not retry; say in plain text what the files show.",
+        });
       }),
     );
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   openAgentEnvironment,
   setAgentVariables,
@@ -15,14 +16,21 @@ import {
   openCustomMcpCredential,
   openGitHubToken,
   openProviderKey,
+  openWorkspaceProviderKey,
   parseKeyRing,
   sealAgentVariable,
   sealCustomMcpCredential,
   sealGitHubToken,
   sealProviderKey,
+  sealWorkspaceProviderKey,
   sealWorkspaceVariable,
 } from "@repo/database/models/provider-key-seal";
-import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
+import {
+  listEveryProviderKeyRow,
+  listProviderKeyRows,
+  saveProviderKey,
+  saveWorkspaceProviderKey,
+} from "@repo/database/models/provider-key-store";
 import {
   saveSlackConfigToken,
   slackConfigTokenOf,
@@ -40,11 +48,12 @@ import {
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
 import {
-  openWorkspaceEnvironment,
+  openWorkspaceEnvironmentNamingSecrets,
   setWorkspaceVariables,
 } from "@repo/database/models/workspace-environment-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
+import { customMcpServer } from "@repo/database/schemas/custom-mcp-server";
 import { githubPersonalToken } from "@repo/database/schemas/github-personal-token";
 import { getTestDB, openAccount, openPrivateManager, openWorkspace } from "@repo/database/testing";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
@@ -54,6 +63,7 @@ import {
   type ProviderKeyKind,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect, Option, Redacted, Result } from "effect";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { handleProviderKeyRewrap, type ProviderKeyRewrapOptions } from "./provider-key-rewrap.js";
@@ -79,16 +89,16 @@ const storeKey = (
   key: string,
   kind: ProviderKeyKind = PROVIDER_KEY_KIND.API_KEY,
 ) =>
-  saveProviderKey(
+  saveProviderKey({
     userId,
     workspaceId,
     provider,
     kind,
-    sealProviderKey(keys, { userId, provider, kind }, Redacted.make(key)),
-    "sk-…test",
-    null,
-    new Date(0),
-  );
+    sealed: sealProviderKey(keys, { userId, provider, kind }, Redacted.make(key)),
+    hint: "sk-…test",
+    fastAccess: null,
+    now: new Date(0),
+  });
 
 const openedUnder = (
   keys: KeyRing,
@@ -199,6 +209,8 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
       const now = new Date(0);
       const userId = yield* openAccount;
       const organizationId = yield* openWorkspace(userId);
+      const member = yield* memberDb(userId);
+      const managed = yield* member.requireRole(organizationId, WORKSPACE_ROLE.OWNER);
       const agentId = (yield* openPrivateManager(userId, organizationId)).id;
       const serverId = randomUUID();
       const teamId = "T0001";
@@ -206,14 +218,25 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
       const bot = { botUserId: "UBOT", botId: "B0001", scopes: ["chat:write"] };
 
       yield* storeKey(old, userId, organizationId, PROVIDER_KEY_PROVIDER.OPENAI, "provider-key");
+      yield* saveWorkspaceProviderKey(managed, {
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        sealed: sealWorkspaceProviderKey(
+          old,
+          { organizationId, provider: PROVIDER_KEY_PROVIDER.ANTHROPIC },
+          Redacted.make("workspace-provider-key"),
+        ),
+        hint: "sk-…test",
+        fastAccess: null,
+        now,
+      });
       yield* saveGitHubToken(
-        userId,
+        member,
         sealGitHubToken(old, userId, Redacted.make("github-token")),
         { hint: "…oken", githubUserId: "1", githubLogin: "octocat", expiresAt: null },
         now,
       );
       yield* setWorkspaceVariables(
-        organizationId,
+        managed,
         [
           {
             name: "SHARED",
@@ -225,11 +248,10 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
           },
         ],
         true,
-        userId,
         now,
       );
       yield* setAgentVariables(
-        userId,
+        member,
         agentId,
         [
           {
@@ -244,18 +266,39 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
         true,
         now,
       );
-      yield* addCustomMcpServer({
-        id: serverId,
+      yield* addCustomMcpServer(
+        { organizationId, userId },
+        {
+          id: serverId,
+          name: "docs",
+          url: "https://mcp.example.com",
+          auth: CUSTOM_MCP_AUTH.HEADER,
+          status: CUSTOM_MCP_STATUS.CONNECTED,
+          sealed: sealCustomMcpCredential(
+            old,
+            { userId, serverId },
+            Redacted.make("mcp-credential"),
+          ),
+          tools: [],
+          at: now,
+        },
+      );
+      const [original] = yield* db.select().from(customMcpServer);
+
+      if (original === undefined) return expect.unreachable("the MCP server is gone");
+
+      const elsewhere = yield* openWorkspace(userId);
+      yield* db
+        .insert(customMcpServer)
+        .values({ ...original, id: randomUUID(), organizationId: elsewhere });
+
+      yield* linkSlackInstallation({
+        organizationId,
+        teamId,
+        teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId,
-        name: "docs",
-        url: "https://mcp.example.com",
-        auth: CUSTOM_MCP_AUTH.HEADER,
-        status: CUSTOM_MCP_STATUS.CONNECTED,
-        sealed: sealCustomMcpCredential(old, { userId, serverId }, Redacted.make("mcp-credential")),
-        tools: [],
-        at: now,
       });
-      yield* linkSlackInstallation({ organizationId, teamId, teamName: "Team", userId });
       yield* saveSlackBotToken(old, {
         organizationId,
         teamId,
@@ -273,20 +316,18 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
         token: Redacted.make("slack-member-token"),
         scopes: ["chat:write"],
       });
-      yield* saveSlackConfigToken(old, {
-        organizationId,
-        userId,
+      yield* saveSlackConfigToken(old, member, {
+        workspaceId: organizationId,
         accessToken: Redacted.make("slack-config-access"),
         refreshToken: Redacted.make("slack-config-refresh"),
         accessTokenExpiresAt: now,
       });
-      yield* createSlackManagerApp(old, {
+      yield* createSlackManagerApp(old, member, {
         ...app,
         teamId,
         clientId: "1.2",
         clientSecret: Redacted.make("manager-client-secret"),
         signingSecret: Redacted.make("manager-signing-secret"),
-        createdByUserId: userId,
         handle: "manager",
       });
       yield* installSlackManagerApp(old, {
@@ -310,7 +351,7 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
 
       expect(yield* rewrap).toEqual({
         version: 2,
-        moved: 12,
+        moved: 14,
         current: 0,
         changed: 0,
         unreadable: 0,
@@ -318,34 +359,44 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
       expect(yield* rewrap).toEqual({
         version: 2,
         moved: 0,
-        current: 12,
+        current: 14,
         changed: 0,
         unreadable: 0,
       });
 
       const next = ring(KEK.TWO);
-      const github = yield* readGitHubTokenRow(userId);
-      const mcp = yield* readCustomMcpServer(userId, "docs");
+      const github = yield* readGitHubTokenRow(member);
+      const copied = yield* readCustomMcpServer({ organizationId: elsewhere, userId }, "docs");
+      const mcp = yield* readCustomMcpServer({ organizationId, userId }, "docs");
       const slackBot = Option.getOrThrow(yield* openSlackBot(next, organizationId));
 
       const slackMember = Option.getOrThrow(
-        yield* heldSlackMemberToken(next, organizationId, userId),
+        yield* heldSlackMemberToken(next, member, organizationId),
       );
 
-      const config = Option.getOrThrow(yield* slackConfigTokenOf(next, organizationId, userId));
+      const config = Option.getOrThrow(yield* slackConfigTokenOf(next, member, organizationId));
 
       const manager = Option.getOrThrow(
-        yield* slackManagerAppOfAgent(next, organizationId, agentId),
+        yield* slackManagerAppOfAgent(next, member, { organizationId, agentId }),
       );
 
-      if (github === undefined || mcp?.sealed === undefined) {
+      const shared = (yield* listEveryProviderKeyRow()).find((row) => row.userId === null);
+
+      if (
+        github === undefined ||
+        mcp?.sealed === undefined ||
+        copied?.sealed === undefined ||
+        shared === undefined
+      ) {
         return expect.unreachable("a row is gone");
       }
 
       expect(yield* openedUnder(next, userId, organizationId)).toEqual([
         [PROVIDER_KEY_PROVIDER.OPENAI, 2, "provider-key"],
       ]);
-      expect(yield* openWorkspaceEnvironment(next, organizationId)).toEqual({
+      expect(
+        (yield* openWorkspaceEnvironmentNamingSecrets(next, organizationId)).environment,
+      ).toEqual({
         SHARED: "workspace-variable",
       });
       expect((yield* openAgentEnvironment(next, organizationId, agentId)).environment).toEqual({
@@ -355,6 +406,8 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
         [
           Result.getOrThrow(openGitHubToken(next, userId, github)),
           Result.getOrThrow(openCustomMcpCredential(next, { userId, serverId }, mcp.sealed)),
+          Result.getOrThrow(openCustomMcpCredential(next, { userId, serverId }, copied.sealed)),
+          Result.getOrThrow(openWorkspaceProviderKey(next, shared, shared)),
           slackBot.token,
           slackMember.token,
           config.accessToken,
@@ -366,6 +419,8 @@ it.layer(getTestDB())("the provider key rewrap", (it) => {
       ).toEqual([
         "github-token",
         "mcp-credential",
+        "mcp-credential",
+        "workspace-provider-key",
         "slack-bot-token",
         "slack-member-token",
         "slack-config-access",

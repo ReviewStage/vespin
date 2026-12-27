@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   type ManagerChatMessage,
@@ -25,12 +26,8 @@ import {
 } from "@repo/features/manager-chat-reading-wire";
 import { agentName } from "@repo/features/model-label";
 import { Effect, Option } from "effect";
-import {
-  type ChatAnswer,
-  memberAgentInboxItemsOfKeys,
-  readChatAnswers,
-} from "../inbox/inbox-store.js";
-import { chatAnswerWords } from "./coder-host/manager-chat-line.js";
+import { memberAgentInboxItemsOfKeys, readChatAnswers } from "../inbox/inbox-store.js";
+import { chatAnswerOf, chatAnswerWords } from "./coder-host/manager-chat-line.js";
 
 export const MANAGER_CHAT_READING_REFUSAL = {
   NO_MANAGER: "no-manager",
@@ -47,7 +44,7 @@ export type ManagerChatReading =
 const YOU = "you";
 
 interface ReadingContext {
-  readonly userId: string;
+  readonly db: MemberDatabase;
   readonly agentId: string;
   readonly managerName: string;
 }
@@ -84,15 +81,6 @@ function shownAsk(item: InboxItem, userId: string): NonNullable<ManagerChatReadi
   };
 }
 
-function answerOf(
-  message: ManagerChatMessage,
-  answers: ReadonlyMap<string, ChatAnswer>,
-): string | undefined {
-  const answer = message.inboxMessageId === null ? undefined : answers.get(message.inboxMessageId);
-
-  return answer === undefined ? undefined : chatAnswerWords(answer.ask, answer.answers);
-}
-
 function isWordless(message: ManagerChatMessage, answer: string | undefined): boolean {
   return message.text.trim() === "" && message.attachments.length === 0 && answer === undefined;
 }
@@ -105,7 +93,7 @@ function shownMessage(
   asked: InboxItem | undefined,
 ): ManagerChatReadingMessage {
   const fromManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
-  const own = !fromManager && message.authorUserId === context.userId;
+  const own = !fromManager && message.authorUserId === context.db.userId;
 
   return {
     id: message.id,
@@ -123,7 +111,7 @@ function shownMessage(
     ...(replies === undefined ? undefined : { latestReplyAt: replies.latestAt.toISOString() }),
     ...(message.attachments.length === 0 ? undefined : { files: message.attachments.length }),
     ...(answer === undefined ? undefined : { answer }),
-    ...(asked === undefined ? undefined : { ask: shownAsk(asked, context.userId) }),
+    ...(asked === undefined ? undefined : { ask: shownAsk(asked, context.db.userId) }),
   };
 }
 
@@ -132,12 +120,12 @@ const shownMessages = (context: ReadingContext, messages: readonly ManagerChatMe
     Effect.all(
       {
         replies: readManagerChatReplies(
-          context.userId,
+          context.db,
           context.agentId,
           messages.flatMap((message) => (message.threadRoot === null ? [message.id] : [])),
         ),
         answers: readChatAnswers(
-          context.userId,
+          context.db,
           context.agentId,
           messages.flatMap((message) =>
             message.inboxMessageId === null ? [] : [message.inboxMessageId],
@@ -145,7 +133,7 @@ const shownMessages = (context: ReadingContext, messages: readonly ManagerChatMe
         ),
         asks: Effect.map(
           memberAgentInboxItemsOfKeys(
-            context.userId,
+            context.db,
             context.agentId,
             messages.map((message) => message.id),
           ),
@@ -156,7 +144,7 @@ const shownMessages = (context: ReadingContext, messages: readonly ManagerChatMe
     ),
     ({ replies, answers, asks }) =>
       messages.flatMap((message) => {
-        const answer = answerOf(message, answers);
+        const answer = chatAnswerOf(message, answers);
 
         return isWordless(message, answer)
           ? []
@@ -166,7 +154,7 @@ const shownMessages = (context: ReadingContext, messages: readonly ManagerChatMe
 
 const chatPage = (context: ReadingContext, before: number | undefined, limit: number) =>
   Effect.flatMap(
-    queryManagerChat(context.userId, context.agentId, {
+    queryManagerChat(context.db, context.agentId, {
       top: true,
       ...(before === undefined ? undefined : { beforeSeq: before }),
       limit: limit + 1,
@@ -196,7 +184,7 @@ const threadPage = (
   limit: number,
 ) =>
   Effect.gen(function* () {
-    const message = yield* readManagerChatMessage(context.userId, context.agentId, named);
+    const message = yield* readManagerChatMessage(context.db, context.agentId, named);
 
     if (Option.isNone(message)) {
       return { refused: MANAGER_CHAT_READING_REFUSAL.NO_THREAD } satisfies ManagerChatReading;
@@ -206,8 +194,8 @@ const threadPage = (
 
     const [root, replies] = yield* Effect.all(
       [
-        readManagerChatMessage(context.userId, context.agentId, rootId),
-        queryManagerChat(context.userId, context.agentId, {
+        readManagerChatMessage(context.db, context.agentId, rootId),
+        queryManagerChat(context.db, context.agentId, {
           threadRoot: rootId,
           ...(before === undefined ? undefined : { beforeSeq: before }),
           limit: limit + 1,
@@ -245,7 +233,7 @@ export function readManagerChatAsMember(
     }
 
     const context: ReadingContext = {
-      userId,
+      db: yield* memberDb(userId),
       agentId,
       managerName: agentName(manager.value),
     };

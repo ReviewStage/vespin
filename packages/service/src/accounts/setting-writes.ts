@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { InboxSetupAsk } from "@repo/features/inbox-wire";
 import { sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -32,11 +33,11 @@ import {
   isAgentDefaultKey,
 } from "./agent-default-setting.js";
 import { experimentRead, experimentWrite } from "./experiment-setting.js";
-import { answeredWorkspace } from "./workspace-access.js";
+import { workspaceAs } from "./workspace-access.js";
 import { workspaceRename, workspaceSlugSet } from "./workspace-operations.js";
 
 export interface SettingReach {
-  readonly userId: string;
+  readonly db: MemberDatabase;
   readonly workspaceId: string;
 }
 
@@ -56,7 +57,7 @@ function preferenceField(setting: TieredSetting): AppSettingField | undefined {
 
 function preferenceRead(reach: SettingReach, field: AppSettingField) {
   return Effect.map(
-    readOwnPreferences(accountProcedureSeams(), reach.userId, reach.workspaceId),
+    readOwnPreferences(accountProcedureSeams(), reach.db, reach.workspaceId),
     (snapshot) => {
       const shown =
         new Map(Object.entries(snapshot)).get(field) ?? APP_SETTING_SCHEMA[field].default;
@@ -67,7 +68,10 @@ function preferenceRead(reach: SettingReach, field: AppSettingField) {
 }
 
 function workspaceRead(reach: SettingReach, read: (workspace: Workspace) => SettingValue) {
-  return Effect.map(answeredWorkspace(reach.userId, reach.workspaceId), read);
+  return Effect.map(
+    workspaceAs(reach.db, reach.workspaceId, WORKSPACE_ROLE.MEMBER),
+    ({ workspace }) => read(workspace),
+  );
 }
 
 export function settingRead(reach: SettingReach, setting: TieredSetting) {
@@ -85,7 +89,7 @@ export function settingRead(reach: SettingReach, setting: TieredSetting) {
     case SETTINGS_SEARCH_ROW.WORKSPACE_SLUG:
       return workspaceRead(reach, (workspace) => workspace.slug ?? "");
     case SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX:
-      return Effect.map(readSandboxSize(reach.userId, reach.workspaceId), (size) => size.vcpus);
+      return Effect.map(readSandboxSize(reach.db, reach.workspaceId), (size) => size.vcpus);
     default:
       return Effect.succeed(undefined);
   }
@@ -142,12 +146,12 @@ function settingTakes(setting: TieredSetting, value: SettingValue): boolean {
 }
 
 export function settingWrite(reach: SettingReach, setting: TieredSetting, value: SettingValue) {
-  const { userId, workspaceId } = reach;
+  const { db, workspaceId } = reach;
   const field = preferenceField(setting);
 
   if (field !== undefined) {
     return Effect.asVoid(
-      writeOwnPreferences(accountProcedureSeams(), userId, { workspaceId, [field]: value }),
+      writeOwnPreferences(accountProcedureSeams(), db, { workspaceId, [field]: value }),
     );
   }
 
@@ -161,13 +165,13 @@ export function settingWrite(reach: SettingReach, setting: TieredSetting, value:
 
   switch (setting.key) {
     case SETTINGS_SEARCH_ROW.WORKSPACE_RENAME:
-      return Effect.asVoid(workspaceRename(userId, workspaceId, String(value)));
+      return Effect.asVoid(workspaceRename(db, workspaceId, String(value)));
     case SETTINGS_SEARCH_ROW.WORKSPACE_SLUG:
-      return Effect.asVoid(workspaceSlugSet(userId, workspaceId, String(value)));
+      return Effect.asVoid(workspaceSlugSet(db, workspaceId, String(value)));
     case SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX:
       return vcpus === undefined
         ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
-        : Effect.asVoid(sandboxResized(userId, workspaceId, vcpus));
+        : Effect.asVoid(sandboxResized(db, workspaceId, vcpus));
     default:
       return Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
@@ -208,7 +212,7 @@ export const confirmedSettingWrite = /* @__PURE__ */ Effect.fnUntraced(function*
   }
 
   if (setting.role !== undefined) {
-    const workspace = yield* answeredWorkspace(reach.userId, reach.workspaceId);
+    const { workspace } = yield* workspaceAs(reach.db, reach.workspaceId, WORKSPACE_ROLE.MEMBER);
 
     if (workspaceRefusal(setting, workspace) !== undefined) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);

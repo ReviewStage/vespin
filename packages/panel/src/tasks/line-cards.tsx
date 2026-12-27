@@ -4,7 +4,9 @@ import { commentPlace, LINK_DESTINATION, linkOf } from "@repo/features/link-gram
 import { SUGGESTION_LEAD } from "@repo/features/reply-button-wire";
 import {
   COMMENT_LINE_LEAD,
+  COMMENT_LINE_REPLY_LEAD,
   CONCLUSION_WORDS,
+  commentedMediaName,
   commentLineSubject,
   GITHUB_LINE_MARK,
   type GitHubLineFold,
@@ -12,21 +14,25 @@ import {
   githubCheckState,
   githubLineFold,
   type LineLead,
+  type MediaCommentReplyLine,
   SLACK_LINE_LEAD,
   SLACK_LINE_SUBJECT,
   THREAD_LINE_DID,
 } from "@repo/features/transcript-lines";
+import { heldValue } from "@repo/host/held-read";
 import {
+  AttachmentThumb,
   DISCLOSURE_FILL,
   type EventNote,
   EventNotes,
   OneLine,
-  PULL_REQUEST_GLYPH,
   SUBJECT_FIT,
   type SubjectFit,
   SubjectLine,
 } from "@repo/ui";
 import { CircleCheckIcon, CircleSlashIcon, GLYPH } from "@repo/ui/icons";
+import { PICTURE_STATE, usePicture } from "@repo/ui/picture-read";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type {
   CommentLineMetadata,
   GitHubLineMetadata,
@@ -36,8 +42,14 @@ import type {
 } from "@repo/wire";
 import { type ReactNode, useContext, useMemo } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
+import { PULL_REQUEST_GLYPH } from "../entities/pull-request-glyph.js";
+import { pictureUnread } from "../failure-report.js";
+import { descriptionCommentsQuery, useLiveRead } from "../live-reads.js";
+import { isAudioDataUrl, isVideoDataUrl } from "../media-data-url.js";
+import { pictureQuery } from "../picture-query.js";
+import { useAgentPictureDoor } from "./agent-pictures.js";
 import { FileTypeIcon } from "./file-type-icon.js";
-import { ChipOrLink, linkChip, type MentionDoors } from "./mention-chip.js";
+import { ChipOrLink, glyphLinkChip, linkChip, type MentionDoors } from "./mention-chip.js";
 import { CheckList, CheckRow } from "./pull-request-check-rows.js";
 import { ReviewBadge } from "./pull-request-people.js";
 import { EntryPictures, usePictureDrawer } from "./pull-request-pictures.js";
@@ -107,51 +119,129 @@ export function SuggestionLineHead({
   return (
     <SubjectLine lead={SUGGESTION_LEAD} fit={fit} data-suggestion-line="">
       <span className="inline-flex min-w-0 items-center">
-        {href === undefined ? suggestedBy.name : linkChip(href, suggestedBy.name, doors)}
+        {href === undefined ? (
+          <ReplayPrivate>{suggestedBy.name}</ReplayPrivate>
+        ) : (
+          linkChip(href, suggestedBy.name, doors)
+        )}
         {then}
       </span>
     </SubjectLine>
   );
 }
 
-function commentLink(line: CommentLineMetadata, doors: MentionDoors): string | undefined {
-  if (line.task_id === undefined || doors.place.workspace === "") return undefined;
+function commentLink(
+  line: CommentLineMetadata,
+  agentId: string | undefined,
+  doors: MentionDoors,
+): string | undefined {
+  if (doors.place.workspace === "") return undefined;
+
+  const holder =
+    line.task_id !== undefined
+      ? { taskId: line.task_id }
+      : line.agent_id !== undefined
+        ? { agentId: line.agent_id }
+        : agentId !== undefined
+          ? { agentId }
+          : undefined;
+
+  if (holder === undefined) return undefined;
 
   if (line.media_id !== undefined) {
-    const place = commentPlace({ taskId: line.task_id }, line.thread_id, {
+    const place = commentPlace(holder, line.thread_id, {
       mediaId: line.media_id,
     });
 
     return place === undefined ? undefined : linkOf(place, doors.place.workspace);
   }
 
-  return line.page_id === undefined
-    ? linkOf({ kind: LINK_DESTINATION.TASK, taskId: line.task_id }, doors.place.workspace)
-    : linkOf(
-        { kind: LINK_DESTINATION.PAGE, taskId: line.task_id, pageId: line.page_id },
-        doors.place.workspace,
-      );
+  if (line.page_id !== undefined) {
+    const place = commentPlace(holder, line.thread_id, { pageId: line.page_id });
+
+    if (place !== undefined) return linkOf(place, doors.place.workspace);
+
+    return linkOf(
+      { kind: LINK_DESTINATION.PAGE, ...holder, pageId: line.page_id },
+      doors.place.workspace,
+    );
+  }
+
+  return "taskId" in holder
+    ? linkOf({ kind: LINK_DESTINATION.TASK, taskId: holder.taskId }, doors.place.workspace)
+    : undefined;
 }
 
 export function CommentLineHead({
   line,
   received,
   fit,
+  lead = COMMENT_LINE_LEAD,
+  agentId,
+  subject = commentLineSubject(line),
+  glyph,
 }: {
   line: CommentLineMetadata;
   received: boolean;
   fit?: SubjectFit | undefined;
+  lead?: LineLead | undefined;
+  agentId?: string | undefined;
+  subject?: string | undefined;
+  glyph?: ReactNode;
 }): React.JSX.Element {
   const doors = useMentionDoors();
-  const href = commentLink(line, doors);
+  const href = commentLink(line, agentId, doors);
 
   const chip =
-    href === undefined ? commentLineSubject(line) : linkChip(href, commentLineSubject(line), doors);
+    href === undefined ? (
+      <ReplayPrivate>{subject}</ReplayPrivate>
+    ) : (
+      glyphLinkChip(href, subject, glyph, doors)
+    );
 
   return (
-    <SubjectLine lead={leadOf(COMMENT_LINE_LEAD, received)} fit={fit} data-comment-line="">
+    <SubjectLine lead={leadOf(lead, received)} fit={fit} data-comment-line="">
       {chip}
     </SubjectLine>
+  );
+}
+
+export function MediaCommentReplyHead({
+  line,
+  agentId,
+}: {
+  line: MediaCommentReplyLine["line"];
+  agentId: string;
+}): React.JSX.Element {
+  const mediaId = line.media_id;
+  const { held } = useLiveRead(descriptionCommentsQuery({ mediaId }));
+  const thread = heldValue(held)?.find((each) => each.id === line.thread_id);
+  const pictured = thread !== undefined && thread.media?.timestampMs === undefined;
+  const door = useAgentPictureDoor(line.agent_id ?? agentId);
+
+  const picture = usePicture(
+    pictureQuery(door.owner, mediaId, pictured ? door.read : undefined),
+    pictureUnread,
+  );
+
+  const drawn =
+    pictured &&
+    picture.kind === PICTURE_STATE.READY &&
+    !isVideoDataUrl(picture.url) &&
+    !isAudioDataUrl(picture.url);
+
+  return (
+    <CommentLineHead
+      line={line}
+      received={false}
+      fit={SUBJECT_FIT.OWN}
+      lead={COMMENT_LINE_REPLY_LEAD}
+      agentId={agentId}
+      subject={thread === undefined ? undefined : commentedMediaName(thread)}
+      glyph={
+        drawn ? <AttachmentThumb image={picture.url} region={thread.media?.region} /> : undefined
+      }
+    />
   );
 }
 

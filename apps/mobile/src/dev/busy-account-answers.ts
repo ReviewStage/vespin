@@ -4,7 +4,7 @@ import { INBOX_ITEMS_READ, inboxOfLiveRows } from "@repo/features/inbox-live";
 import { INBOX_STATUS, inboxItemSchema } from "@repo/features/inbox-wire";
 import { LIVE_FIRST_PAGE, LIVE_POLL, LIVE_POLL_URL } from "@repo/features/live-wire";
 import { markedAs } from "@repo/features/read-mark";
-import { TASK_LIST_READ, taskListOfLiveRows } from "@repo/features/task-list-live";
+import { TASK_LIST_READ, taskListOf } from "@repo/features/task-list-live";
 import {
   type TaskSummary,
   taskAnswerSchema,
@@ -293,7 +293,7 @@ function taskSummariesNow(): Promise<Map<string, TaskSummary>> {
       ),
     );
 
-    return new Map(taskListOfLiveRows(rows, Date.now()).tasks.map((task) => [task.id, task]));
+    return new Map(taskListOf(rows, Date.now()).tasks.map((task) => [task.id, task]));
   });
 
   return taskSummaries;

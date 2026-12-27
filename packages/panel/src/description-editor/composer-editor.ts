@@ -16,6 +16,7 @@ import {
   isPictureName,
 } from "@repo/features/file-marker";
 import { fenceAfter } from "@repo/features/markdown-fence";
+import { insideCode } from "@repo/features/mention-link";
 import {
   cutReply,
   MESSAGE_BLOCK,
@@ -25,7 +26,6 @@ import {
   quoteOf,
 } from "@repo/features/reply-quote";
 import {
-  insideCode,
   leadingCommandToken,
   mentionAt,
   skillTokens,

@@ -1,43 +1,12 @@
 // @vitest-environment jsdom
 
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { mountRoot } from "../../testing/mount.js";
 import { Conversation, ConversationContent, ConversationRows } from "./conversation.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-class NoopResizeObserver {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-
-globalThis.ResizeObserver ??= NoopResizeObserver;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
-
-function mount(node: React.ReactNode) {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(node));
-
-  return { container, root };
-}
-
 test("marks ConversationContent virtualized only while ConversationRows is mounted", () => {
-  const { container, root } = mount(
+  const { container, root } = mountRoot(
     createElement(
       Conversation,
       null,

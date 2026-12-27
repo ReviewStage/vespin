@@ -22,8 +22,8 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     findPlace: (userId, session) =>
       bySession(session, (machine) => machine.findPlace(userId, session)),
     recordRunner: (place, record) => of(place.machine).recordRunner(place, record),
-    writeGitHubCredential: (place, credential) =>
-      of(place.machine).writeGitHubCredential(place, credential),
+    writeGitHubCredentials: (place, credentials) =>
+      of(place.machine).writeGitHubCredentials(place, credentials),
     wake: (found) => of(found.machine).wake(found),
     stop: (place) => of(place.machine).stop(place),
     discard: (found) => of(found.machine).discard(found),
@@ -34,25 +34,7 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     wrote: (handle, text) => of(handle.machine).wrote(handle, text),
     runnerExit: (handle, within) => of(handle.machine).runnerExit(handle, within),
     kill: (handle) => of(handle.machine).kill(handle),
-    readFile: (session, path, bound) =>
-      bySession(session, (machine) => machine.readFile(session, path, bound)),
-    checkoutPath: (session) => bySession(session, (machine) => machine.checkoutPath(session)),
-    writeFile: (session, file) => bySession(session, (machine) => machine.writeFile(session, file)),
-    diffCheckout: (session, range) =>
-      bySession(session, (machine) => machine.diffCheckout(session, range)),
-    phoneVideo: (session, path) =>
-      bySession(session, (machine) => machine.phoneVideo(session, path)),
-    phoneAudio: (session, path) =>
-      bySession(session, (machine) => machine.phoneAudio(session, path)),
-    burnedVideo: (session, path, marks) =>
-      bySession(session, (machine) => machine.burnedVideo(session, path, marks)),
-    renderRecordingGif: (session, options) =>
-      bySession(session, (machine) => machine.renderRecordingGif(session, options)),
-    burnedComparisonVideo: (session, options) =>
-      bySession(session, (machine) => machine.burnedComparisonVideo(session, options)),
-    renderComparison: (session, options) =>
-      bySession(session, (machine) => machine.renderComparison(session, options)),
-    selfUpload: (session) => bySession(session, (machine) => machine.selfUpload(session)),
+    onSession: (session) => bySession(session, (machine) => machine.onSession(session)),
   };
 }
 

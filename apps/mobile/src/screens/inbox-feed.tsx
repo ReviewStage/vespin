@@ -67,6 +67,7 @@ import {
   openedEarlierOf,
   threadLineMessage,
   threadMessagesOf,
+  threadOlderBefore,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
 import { chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
@@ -171,7 +172,6 @@ import { useWriterOpen } from "../inbox/writer-open.js";
 import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
-import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
@@ -281,12 +281,10 @@ function FeedFootSlot({
 
 function ItemCardBox({
   itemId,
-  agentName,
   asked,
   press,
 }: {
   readonly itemId: string;
-  readonly agentName: string;
   readonly asked: boolean;
   readonly press: ReactNode;
 }) {
@@ -298,7 +296,6 @@ function ItemCardBox({
     <InboxItemBox
       listed={listed}
       readerId={readerId}
-      agentName={agentName}
       askInThread={!asked}
       inCard
       onSent={lowerKeyboard}
@@ -893,7 +890,6 @@ function TaskThreadCard({
               <ItemCardBox
                 key={item.id}
                 itemId={item.id}
-                agentName={agentName}
                 asked={asked !== undefined}
                 press={press}
               />
@@ -956,7 +952,7 @@ function chatPictureMedia(
       };
 }
 
-function chatPictures(
+export function chatPictures(
   placed: ReturnType<typeof chatCardPictures>,
   refOf: ReturnType<typeof usePictures>["refOf"],
   retry: ReturnType<typeof usePictures>["retry"],
@@ -1225,7 +1221,7 @@ function ManagerThreadCard({
         );
 
   const earlierCount = Math.max(0, read.replyCount - shown.length);
-  const earlierBefore = threadRead?.gaps?.[0]?.above ?? threadRead?.before;
+  const earlierBefore = threadOlderBefore(threadRead);
   const earlierFailed = earlierOpen && threadHeld.standing === HELD_STANDING.NEVER_FAILED;
 
   const earlierReading =
@@ -1349,10 +1345,7 @@ function ManagerThreadCard({
   const openAskOnWeb = useOpenThreadOnWeb(manager?.workspaceId);
   const openAskPage = useOpenOptionPage(manager?.workspaceId, onOpenLink);
 
-  const askLinks = useMemo(
-    () => ({ repository: manager?.repository, openLink: onOpenLink }),
-    [manager?.repository, onOpenLink],
-  );
+  const askLinks = useMemo(() => ({ repository: null, openLink: onOpenLink }), [onOpenLink]);
 
   const askScope = useCallback(
     (itemId: string): ChatCardAskMedia => {
@@ -1365,7 +1358,7 @@ function ManagerThreadCard({
           openPage: openAskPage,
           openLink: onOpenLink,
           openVideoElsewhere: () => openAskOnWeb({ taskId: undefined, itemId }),
-          repository: manager?.repository,
+          repository: null,
         },
         scope: (drawn) => (
           <PicturesProvider
@@ -1378,7 +1371,7 @@ function ManagerThreadCard({
         ),
       };
     },
-    [askFiles, openAskPage, onOpenLink, openAskOnWeb, manager?.repository],
+    [askFiles, openAskPage, onOpenLink, openAskOnWeb],
   );
 
   const inboxReplies = useMemo(
@@ -1598,9 +1591,7 @@ function ManagerThreadCard({
         entry.key,
         doors.remind.removeDue({
           itemIds: dueItemIds(entry),
-          thread: threadReminderDue(read, Date.now())
-            ? { agentId, rootId, remindAt: entry.remindAt, asks: asks.map(({ item }) => item) }
-            : undefined,
+          thread: threadReminderDue(read, Date.now()) ? { agentId, rootId } : undefined,
         }),
       )
     : undefined;
@@ -1632,7 +1623,6 @@ function ManagerThreadCard({
         newAboveRoot={newAboveRoot}
         newAt={drawn.newAt}
         earlier={earlier}
-        repository={manager?.repository}
         onOpenLink={onOpenLink}
         onInView={doors.inView(entry.key)}
         look={doors.look}
@@ -1653,13 +1643,7 @@ function ManagerThreadCard({
                   onSent={lowerKeyboard}
                 />
               ) : (
-                <ItemCardBox
-                  key={asked.item.id}
-                  itemId={asked.item.id}
-                  agentName={name}
-                  asked
-                  press={press}
-                />
+                <ItemCardBox key={asked.item.id} itemId={asked.item.id} asked press={press} />
               )
             }
           />
@@ -2004,8 +1988,6 @@ export function InboxFeedList({
     [doors],
   );
 
-  const asked = useNotificationAsked();
-
   return (
     <LinkWorkspace id={workspaceId}>
       <FeedList
@@ -2015,8 +1997,6 @@ export function InboxFeedList({
         swipesOf={swipesOf}
         onRefresh={onRefresh}
         empty={empty}
-        lead={<NotificationAskCard asked={asked} />}
-        leadShown={asked !== undefined}
         catchUp={catchUp}
         failure={failure}
         onAtEnd={onAtEnd}

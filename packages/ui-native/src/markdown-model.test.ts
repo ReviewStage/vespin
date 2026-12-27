@@ -1,8 +1,8 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { describe, expect, it } from "vitest";
 import {
+  heardLine,
   lineLinkCard,
-  linkCardLine,
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
   type MarkdownBlock,
@@ -23,13 +23,8 @@ function cardOf(words: string): MarkdownChip | undefined {
 }
 
 describe("lineLinkCard", () => {
-  it("draws a line holding one link alone as a card, its kind under its name", () => {
-    const card = cardOf(` ${PAGE_LINK} `);
-
-    expect(card === undefined ? undefined : [card.name, linkCardLine(card)]).toEqual([
-      "Release plan",
-      "Page",
-    ]);
+  it("draws a line holding one link alone as a card", () => {
+    expect(cardOf(` ${PAGE_LINK} `)?.name).toBe("Release plan");
   });
 
   it.each([
@@ -37,6 +32,16 @@ describe("lineLinkCard", () => {
     ["a person", "[@Grace Hopper](https://vespin.dev/personal/person/user-grace)"],
   ])("keeps %s in the line", (_, words) => {
     expect(cardOf(words)).toBeUndefined();
+  });
+});
+
+describe("heardLine", () => {
+  it("reads inline code as written, on one line", () => {
+    const [block] = markdownBlocks("Run `git push\n--force` now", READING);
+
+    expect(block?.kind === MARKDOWN_BLOCK.PARAGRAPH && heardLine(block.runs)).toBe(
+      "Run git push --force now",
+    );
   });
 });
 
@@ -52,6 +57,15 @@ describe("markdownPlain", () => {
 });
 
 describe("markdownBlocks", () => {
+  it("titles every fence, and copies a suggestion's added lines alone", () => {
+    expect(markdownBlocks("```\nls\n```", READING)).toMatchObject([
+      { kind: MARKDOWN_BLOCK.CODE, text: "ls", title: "text", copied: undefined },
+    ]);
+    expect(markdownBlocks("```suggested-change\n-old\n+new\n```", READING)).toMatchObject([
+      { kind: MARKDOWN_BLOCK.CODE, title: "Suggested change", copied: "new" },
+    ]);
+  });
+
   it("keeps a quote's lines apart where a paragraph's run on, only where quote lines are asked", () => {
     const words = "Changes\nbelow:\n\n> Merged it:\n> • pinned";
 

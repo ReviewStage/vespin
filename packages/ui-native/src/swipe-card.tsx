@@ -36,13 +36,8 @@ interface NativeFace extends SwipeCardFace {
   readonly ink: ColorValue;
 }
 
-interface NativeSwipeCardDoors {
-  commit(side: SwipeSide): Promise<boolean>;
-  bringBack(): Promise<boolean>;
-}
-
 interface NativeSwipeCardProps {
-  readonly ref?: Ref<NativeSwipeCardDoors> | undefined;
+  readonly ref?: Ref<SwipeCardHandle> | undefined;
   readonly right: NativeFace;
   readonly left: NativeFace;
   readonly blocked?: NativeFace | undefined;
@@ -97,7 +92,7 @@ export function SwipeCard({
   readonly children: ReactNode;
 }) {
   const colors = useColors();
-  const native = useRef<NativeSwipeCardDoors>(null);
+  const native = useRef<SwipeCardHandle>(null);
 
   useImperativeHandle(
     ref,

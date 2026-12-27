@@ -7,8 +7,14 @@ import {
   syncWindowOf,
 } from "@repo/database/models/sync-log";
 import { TOPIC } from "@repo/database/sync/notification";
+import { managerEveryoneSync } from "@repo/database/sync/tables";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
-import { LIVE_FIRST_PAGE, LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import {
+  LIVE_FIRST_PAGE,
+  LIVE_POLL_URL,
+  LIVE_READ_HOLD,
+  type SealedLiveQueryWire,
+} from "@repo/features/live-wire";
 import { Clock, Effect, Record as EffectRecord, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { heldOrStanding } from "../http/held-read.js";
@@ -88,17 +94,13 @@ function syncedParts<Part extends string>(
   sync: { readonly past?: string; readonly next: string; readonly heldBack?: true },
   gone: ReadonlyMap<Part, readonly string[]>,
 ): Record<Part, SealedLiveQueryWire> {
-  // SAFETY: every part is kept, each with where it stands beside it.
-  return Object.fromEntries(
-    Object.entries<SealedLiveQueryWire>(queries).map(([part, sealed]) => {
-      if (sync.past === undefined) return [part, { ...sealed, sync }];
-      const { snapshot: _snapshot, ...delta } = sealed;
-      // SAFETY: the queries are keyed by the read's own parts.
-      const ofPart = gone.get(part as Part) ?? [];
+  return EffectRecord.map(queries, (sealed, part): SealedLiveQueryWire => {
+    if (sync.past === undefined) return { ...sealed, sync };
+    const { snapshot: _snapshot, ...delta } = sealed;
+    const ofPart = gone.get(part) ?? [];
 
-      return [part, { ...delta, sync, ...(ofPart.length !== 0 && { gone: ofPart }) }];
-    }),
-  ) as Record<Part, SealedLiveQueryWire>;
+    return { ...delta, sync, ...(ofPart.length !== 0 && { gone: ofPart }) };
+  });
 }
 
 function unmovedParts<Part extends string>(parts: readonly Part[]): Effect.Effect<ReadParts<Part>> {
@@ -184,9 +186,9 @@ const withheldKeys = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(statement)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const sql = yield* SqlClient.SqlClient;
 
-  const rows = yield* sql
-    .unsafe<{ readonly id: string }>(statement.value.sql, [...statement.value.params])
-    .pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+  const rows = yield* hostedStoreOrUnavailable(
+    sql.unsafe<{ readonly id: string }>(statement.value.sql, [...statement.value.params]),
+  );
 
   return new Set(rows.map((row) => String(row.id)));
 });
@@ -261,7 +263,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           (row) =>
             row.reached &&
             whole.has(row.table) &&
-            row.topics.some(([kind, id]) => kind === TOPIC.ACCOUNT && accounts.has(id)),
+            (row.table === managerEveryoneSync.name ||
+              row.topics.some(([kind, id]) => kind === TOPIC.ACCOUNT && accounts.has(id))),
         ) || (yield* admissionLost(delta, params, window.rows));
 
       const because = wholeBecause({
@@ -309,8 +312,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           look,
           moved,
           topics,
-          LIVE_POLL_HOLD.WATCHED_LOOK,
-          LIVE_POLL_HOLD.HOLD,
+          query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK,
+          LIVE_READ_HOLD,
         )).read;
 
   if (standing.because !== undefined) {
@@ -390,14 +393,11 @@ const pagedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
   const held = Option.isNone(parents.next) ? { snapshot: atSnapshot(at) } : undefined;
 
-  // SAFETY: every part is kept, each with where it stands beside it.
-  const queries = Object.fromEntries(
-    Object.entries<SealedLiveQueryWire>(read.queries).map(([part, sealed]) => {
-      const { snapshot: _snapshot, ...rows } = sealed;
+  const queries = EffectRecord.map(read.queries, (sealed): SealedLiveQueryWire => {
+    const { snapshot: _snapshot, ...rows } = sealed;
 
-      return [part, { ...rows, sync, ...held }];
-    }),
-  ) as Record<PartOf<Read>, SealedLiveQueryWire>;
+    return { ...rows, sync, ...held };
+  });
 
   return { ...read, queries };
 });

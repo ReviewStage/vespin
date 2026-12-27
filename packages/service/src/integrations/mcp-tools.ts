@@ -83,6 +83,7 @@ export function bearerCredential(token: string): McpCredential {
 
 export const MCP_TOOLS_FAILURE = {
   UNREACHABLE: "unreachable",
+  TIMED_OUT: "timed_out",
   REFUSED: "refused",
   REJECTED: "rejected",
   UNREADABLE: "unreadable",
@@ -90,10 +91,16 @@ export const MCP_TOOLS_FAILURE = {
 
 export type McpToolsFailureReason = (typeof MCP_TOOLS_FAILURE)[keyof typeof MCP_TOOLS_FAILURE];
 
+interface HttpFailure {
+  readonly status: number;
+  readonly retryAfterSeconds: number | undefined;
+}
+
 export class McpToolsFailure extends Data.TaggedError("McpToolsFailure")<{
   readonly reason: McpToolsFailureReason;
   readonly code?: number;
   readonly serverMessage?: string;
+  readonly http?: HttpFailure | undefined;
   readonly listed?: readonly McpToolSchema[];
 }> {}
 
@@ -229,6 +236,7 @@ function firstLine(text: string | undefined, max: number): string {
 }
 
 const unreachable = new McpToolsFailure({ reason: MCP_TOOLS_FAILURE.UNREACHABLE });
+const timedOut = new McpToolsFailure({ reason: MCP_TOOLS_FAILURE.TIMED_OUT });
 const refused = new McpToolsFailure({ reason: MCP_TOOLS_FAILURE.REFUSED });
 const unreadable = new McpToolsFailure({ reason: MCP_TOOLS_FAILURE.UNREADABLE });
 
@@ -258,13 +266,53 @@ function keptMessage(message: string | undefined, credential: McpCredential): st
   return credential !== undefined && echoesToken(kept, credential.secret) ? undefined : kept;
 }
 
-function rpcFailure(error: typeof RpcError.Type, credential: McpCredential): McpToolsFailure {
+const HTTP_TOO_MANY_REQUESTS = 429;
+
+const HTTP_SERVER_ERRORS_FROM = 500;
+
+const WHOLE_SECONDS = /^\d+$/;
+
+function httpFailureOf(response: Response): HttpFailure | undefined {
+  if (response.ok) return undefined;
+  const retryAfter = response.headers.get("retry-after") ?? "";
+
+  return {
+    status: response.status,
+    retryAfterSeconds: WHOLE_SECONDS.test(retryAfter) ? Number(retryAfter) : undefined,
+  };
+}
+
+export function failureWords({ reason, http, serverMessage }: McpToolsFailure): string {
+  const said = serverMessage === undefined ? "" : `: ${serverMessage}`;
+  const seconds = http?.retryAfterSeconds;
+  const wait = seconds === undefined ? "" : `; wait ${seconds}s before retrying`;
+
+  if (http?.status === HTTP_TOO_MANY_REQUESTS) {
+    return `rate limited the call (HTTP ${http.status})${said}${wait || "; wait before retrying"}`;
+  }
+
+  if (
+    http !== undefined &&
+    (reason === MCP_TOOLS_FAILURE.UNREACHABLE || http.status >= HTTP_SERVER_ERRORS_FROM)
+  ) {
+    return `answered HTTP ${http.status}${said}${wait}`;
+  }
+
+  return reason === MCP_TOOLS_FAILURE.TIMED_OUT ? "timed out" : `was ${reason}${said}`;
+}
+
+function rpcFailure(
+  error: typeof RpcError.Type,
+  credential: McpCredential,
+  http: HttpFailure | undefined,
+): McpToolsFailure {
   if (error.code === RPC_UNAUTHORIZED) return refused;
   const serverMessage = keptMessage(error.message, credential);
 
   return new McpToolsFailure({
     reason: MCP_TOOLS_FAILURE.REJECTED,
     code: error.code,
+    http,
     ...(serverMessage !== undefined ? { serverMessage } : undefined),
   });
 }
@@ -284,21 +332,25 @@ function signedIn(credential: McpCredential): Readonly<Record<string, string>> {
   return credential === undefined ? {} : { [credential.header]: credential.value };
 }
 
-function httpFailure(error: SdkHttpError, credential: McpCredential): McpToolsFailure {
-  if (error.status === 401 || error.status === 403) return refused;
-  const answer = Option.getOrUndefined(decodeErrorAnswerText(error.data.text ?? ""));
+function sessionFailure(
+  error: Error | undefined,
+  credential: McpCredential,
+  http: HttpFailure | undefined,
+): McpToolsFailure {
+  if (SdkHttpError.isInstance(error)) {
+    if (error.status === 401 || error.status === 403) return refused;
+    const answer = Option.getOrUndefined(decodeErrorAnswerText(error.data.text ?? ""));
 
-  return answer === undefined ? unreachable : rpcFailure(answer.error, credential);
-}
+    if (answer !== undefined) return rpcFailure(answer.error, credential, http);
+  }
 
-function sessionFailure(error: Error | undefined, credential: McpCredential): McpToolsFailure {
-  if (SdkHttpError.isInstance(error)) return httpFailure(error, credential);
-
-  if (ProtocolError.isInstance(error)) return rpcFailure(error, credential);
+  if (ProtocolError.isInstance(error)) return rpcFailure(error, credential, http);
 
   if (SdkError.isInstance(error) && UNREADABLE_SDK_CODES.has(error.code)) return unreadable;
 
-  return unreachable;
+  if (SdkError.isInstance(error) && error.code === SdkErrorCode.RequestTimeout) return timedOut;
+
+  return new McpToolsFailure({ reason: MCP_TOOLS_FAILURE.UNREACHABLE, http });
 }
 
 function inMcpSession<A>(
@@ -310,13 +362,25 @@ function inMcpSession<A>(
 ): Effect.Effect<A, McpToolsFailure, HttpClient.HttpClient> {
   return Effect.gen(function* () {
     const stateless = dialect === MCP_DIALECT.STATELESS_ELICITING;
-    const fetch = fetchThrough(yield* HttpClient.HttpClient, yield* Effect.context<never>());
+    const send = fetchThrough(yield* HttpClient.HttpClient, yield* Effect.context<never>());
+    let lastPostFailure: HttpFailure | undefined;
+
+    const fetch: typeof send = async (input, init) => {
+      if (init?.method !== "POST") return send(input, init);
+      lastPostFailure = undefined;
+      const response = await send(input, init);
+      lastPostFailure = httpFailureOf(response);
+
+      return response;
+    };
+
     const options = { timeout: Duration.toMillis(timeout) };
 
     const sdk = <A>(run: (signal: AbortSignal) => Promise<A>): Effect.Effect<A, McpToolsFailure> =>
       Effect.tryPromise({
         try: run,
-        catch: (error) => sessionFailure(error instanceof Error ? error : undefined, credential),
+        catch: (error) =>
+          sessionFailure(error instanceof Error ? error : undefined, credential, lastPostFailure),
       });
 
     const opened = Effect.try({
@@ -370,7 +434,7 @@ function inMcpSession<A>(
           Effect.ignore,
           Effect.andThen(Effect.promise(() => client.close().catch(() => undefined))),
         ),
-    ).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unreachable) }));
+    ).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(timedOut) }));
   });
 }
 
@@ -508,6 +572,7 @@ export const callMcpTool = /* @__PURE__ */ Effect.fn("web/callMcpTool")(function
         (failure) =>
           new McpToolsFailure({
             reason: failure.reason,
+            http: failure.http,
             ...(failure.code !== undefined ? { code: failure.code } : undefined),
             ...(failure.serverMessage !== undefined
               ? { serverMessage: failure.serverMessage }

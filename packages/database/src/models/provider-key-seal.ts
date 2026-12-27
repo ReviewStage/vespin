@@ -19,12 +19,17 @@ const SEAL = {
 
 const SEAL_PURPOSE = {
   PROVIDER_KEY: { DATA_KEY: "luke/provider-key/data-key", SECRET: "luke/provider-key/key" },
+  WORKSPACE_PROVIDER_KEY: {
+    DATA_KEY: "luke/workspace-provider-key/data-key",
+    SECRET: "luke/workspace-provider-key/key",
+  },
   GITHUB_TOKEN: { DATA_KEY: "luke/github-token/data-key", SECRET: "luke/github-token/token" },
   MAC_LAUNCH: { DATA_KEY: "luke/mac-launch/data-key", SECRET: "luke/mac-launch/secrets" },
   CHATGPT_DEVICE_LOGIN: {
     DATA_KEY: "luke/chatgpt-device-login/data-key",
     SECRET: "luke/chatgpt-device-login/codes",
   },
+  CLAUDE_LOGIN: { DATA_KEY: "luke/claude-login/data-key", SECRET: "luke/claude-login/challenge" },
   WORKSPACE_ENVIRONMENT: {
     DATA_KEY: "luke/workspace-environment/data-key",
     SECRET: "luke/workspace-environment/value",
@@ -81,7 +86,7 @@ type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
 
 const KEY_ENTRY = /^(\d{1,6}):([A-Za-z0-9+/]{43}=)$/u;
 
-const KEY_RING_FAULT = {
+export const KEY_RING_FAULT = {
   EMPTY: "it names no key",
   MALFORMED: "an entry is not <version>:<base64 of 32 bytes>",
   DUPLICATE: "a version is named twice",
@@ -204,10 +209,19 @@ export interface DeviceLoginOwner {
   readonly loginId: string;
 }
 
+export interface ClaudeLoginOwner {
+  readonly userId: string;
+}
+
 export interface SealOwner {
   readonly userId: string;
   readonly provider: ProviderKeyProvider;
   readonly kind: ProviderKeyKind;
+}
+
+export interface WorkspaceSealOwner {
+  readonly organizationId: string;
+  readonly provider: ProviderKeyProvider;
 }
 
 export const PROVIDER_KEY_UNREADABLE = "unreadable";
@@ -360,7 +374,11 @@ function providerNames(owner: SealOwner): SealNames {
     : [owner.userId, owner.provider, owner.kind];
 }
 
-export function parseKeyRing(value: Redacted.Redacted): Result.Result<KeyRing, KeyRingFault> {
+export function parseKeyRing(
+  value: Redacted.Redacted | undefined,
+): Result.Result<KeyRing, KeyRingFault> {
+  if (value === undefined) return Result.fail(KEY_RING_FAULT.EMPTY);
+
   const entries = Redacted.value(value)
     .split(",")
     .map((entry) => entry.trim())
@@ -426,6 +444,58 @@ export function rewrapProviderKey(
   sealed: SealedProviderKey,
 ): Result.Result<SealedProviderKey, ProviderKeyUnreadable> {
   const wrapped = rewrapSecret(ring, SEAL_PURPOSE.PROVIDER_KEY, providerNames(owner), sealed);
+
+  return wrapped === undefined
+    ? Result.fail(PROVIDER_KEY_UNREADABLE)
+    : Result.succeed({ ...wrapped, sealedKey: sealed.sealedKey });
+}
+
+function workspaceProviderNames(owner: WorkspaceSealOwner): SealNames {
+  return [owner.organizationId, owner.provider];
+}
+
+export function sealWorkspaceProviderKey(
+  ring: KeyRing,
+  owner: WorkspaceSealOwner,
+  key: Redacted.Redacted<string>,
+): SealedProviderKey {
+  const { sealed, ...wrapped } = sealSecret(
+    ring,
+    SEAL_PURPOSE.WORKSPACE_PROVIDER_KEY,
+    workspaceProviderNames(owner),
+    key,
+  );
+
+  return { ...wrapped, sealedKey: sealed };
+}
+
+export function openWorkspaceProviderKey(
+  ring: KeyRing,
+  owner: WorkspaceSealOwner,
+  sealed: SealedProviderKey,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  const key = openSecret(
+    ring,
+    SEAL_PURPOSE.WORKSPACE_PROVIDER_KEY,
+    workspaceProviderNames(owner),
+    sealed,
+    sealed.sealedKey,
+  );
+
+  return key === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(key);
+}
+
+export function rewrapWorkspaceProviderKey(
+  ring: KeyRing,
+  owner: WorkspaceSealOwner,
+  sealed: SealedProviderKey,
+): Result.Result<SealedProviderKey, ProviderKeyUnreadable> {
+  const wrapped = rewrapSecret(
+    ring,
+    SEAL_PURPOSE.WORKSPACE_PROVIDER_KEY,
+    workspaceProviderNames(owner),
+    sealed,
+  );
 
   return wrapped === undefined
     ? Result.fail(PROVIDER_KEY_UNREADABLE)
@@ -594,6 +664,22 @@ export function openSandboxRequestOutcome(
     sandboxRequestNames(owner),
     column,
   );
+}
+
+export function sealClaudeLogin(
+  ring: KeyRing,
+  owner: ClaudeLoginOwner,
+  challenge: Redacted.Redacted<string>,
+): string {
+  return encodeSealedColumn(sealSecret(ring, SEAL_PURPOSE.CLAUDE_LOGIN, [owner.userId], challenge));
+}
+
+export function openClaudeLogin(
+  ring: KeyRing,
+  owner: ClaudeLoginOwner,
+  sealed: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return openSealedColumn(ring, SEAL_PURPOSE.CLAUDE_LOGIN, [owner.userId], sealed);
 }
 
 export function sealChatGptDeviceCodes(

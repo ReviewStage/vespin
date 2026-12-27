@@ -67,23 +67,10 @@ const saveSessionMarks = SqlSchema.void({
 });
 
 const deleteSession = findRowOption({
-  Request: Schema.Struct({ conversationId: Schema.String }),
-  decode: SESSION_ROW_DECODERS,
-  execute: ({ conversationId }) =>
-    Database.use((db) =>
-      db
-        .delete(agentRecordingSession)
-        .where(eq(agentRecordingSession.conversationId, conversationId))
-        .returning({
-          machineId: agentRecordingSession.machineId,
-          startedAt: agentRecordingSession.startedAt,
-          marks: agentRecordingSession.marks,
-        }),
-    ),
-});
-
-const deleteSessionForMachine = findRowOption({
-  Request: Schema.Struct({ conversationId: Schema.String, machineId: Schema.String }),
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    machineId: Schema.UndefinedOr(Schema.String),
+  }),
   decode: SESSION_ROW_DECODERS,
   execute: ({ conversationId, machineId }) =>
     Database.use((db) =>
@@ -92,7 +79,7 @@ const deleteSessionForMachine = findRowOption({
         .where(
           and(
             eq(agentRecordingSession.conversationId, conversationId),
-            eq(agentRecordingSession.machineId, machineId),
+            machineId === undefined ? undefined : eq(agentRecordingSession.machineId, machineId),
           ),
         )
         .returning({
@@ -136,14 +123,11 @@ export function takeRecordingSessionMarks(
   conversationId: string,
   machineId?: string,
 ): RecordingSessionEffect<readonly RecordingMark[]> {
-  const deleted =
-    machineId === undefined
-      ? deleteSession({ conversationId })
-      : deleteSessionForMachine({ conversationId, machineId });
-
-  return Effect.map(deleted, (row) => (Option.isSome(row) ? row.value.marks : []));
+  return Effect.map(deleteSession({ conversationId, machineId }), (row) =>
+    Option.isSome(row) ? row.value.marks : [],
+  );
 }
 
 export function clearRecordingSession(conversationId: string): RecordingSessionEffect<void> {
-  return Effect.asVoid(deleteSession({ conversationId }));
+  return Effect.asVoid(deleteSession({ conversationId, machineId: undefined }));
 }

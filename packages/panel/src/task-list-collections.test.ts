@@ -8,18 +8,25 @@ import { pagedTaskListDelivery, type TaskListRowsWanted } from "@repo/host/app-s
 import { taskListFollowing } from "@repo/host/task-list-following";
 import { Activity, act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import {
+  NAMED_ORDER,
   TASKS_BELOW,
   TaskListCollectionsProvider,
   useAgentPending,
   useManagerWorkspaces,
+  useNamedTasks,
+  useNamedTasksAtRest,
   useTaskAgentsPending,
   useTaskListRows,
+  useTasksAbout,
   useTasksBelow,
+  useWorkspaceTasksWhileOpen,
 } from "./task-list-collections.js";
 
 const ROOT_IDS = ["parent"];
+
+const NO_TASK_IDS: readonly string[] = [];
 
 const roots: Root[] = [];
 
@@ -237,4 +244,58 @@ test("an archived agent and a settled task's agents opened during paging stay pe
 
   assert.deepEqual(drawn, { agent: false, agents: false, row: true });
   assert.equal(following.collections.paging.complete(), false);
+});
+
+test("the tasks page, the palette, a person's page and the open menu list a workspace's tasks in one order", () => {
+  const following = taskListFollowing();
+  const typedNames = new Map([["b", "typed"]]);
+  const assignee = { userId: "user", name: "Reader" };
+
+  const assigned = (id: string, more: Partial<TaskSummary> = {}): TaskSummary => ({
+    ...task(id),
+    assignee,
+    ...more,
+  });
+
+  const drawn = new Map<string, readonly TaskSummary[]>();
+
+  function Probe() {
+    const pinnedFirst = NAMED_ORDER.PINNED_FIRST;
+    drawn.set("page", useNamedTasks(typedNames, pinnedFirst, "workspace"));
+    drawn.set("palette", useNamedTasksAtRest(typedNames, pinnedFirst, "workspace"));
+    drawn.set(
+      "person",
+      useTasksAbout(typedNames, "workspace", { userId: "user", taskIds: NO_TASK_IDS }),
+    );
+    drawn.set("menu", useWorkspaceTasksWhileOpen(typedNames, "workspace", true));
+
+    return null;
+  }
+
+  following.write(1, {
+    tasks: [
+      assigned("B"),
+      assigned("pinned", { createdAt: 0, pinnedAt: 1 }),
+      assigned("elsewhere", { workspaceId: "elsewhere", createdAt: 3 }),
+      assigned("b"),
+      assigned("a"),
+      assigned("newest", { createdAt: 2 }),
+    ],
+  });
+  const root = createRoot(document.createElement("div"));
+  roots.push(root);
+  act(() =>
+    root.render(
+      createElement(TaskListCollectionsProvider, {
+        collections: following.collections,
+        children: createElement(Probe),
+      }),
+    ),
+  );
+
+  const names = ["pinned", "newest", "typed", "a", "B"];
+
+  expect(
+    Object.fromEntries([...drawn].map(([list, tasks]) => [list, tasks.map(({ name }) => name)])),
+  ).toEqual({ page: names, palette: names, person: names, menu: names });
 });

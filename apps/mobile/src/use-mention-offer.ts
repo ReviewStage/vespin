@@ -73,7 +73,8 @@ import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useIntegrationsRead } from "./integrations/signed-in-workspace.js";
 import { useIntegrationTools } from "./integrations/use-integration-tools.js";
-import { useMentionSource } from "./mention-source.js";
+import { useMemberFaces } from "./member-pictures.js";
+import { useMentionSource, usePeopleAndManagerMentions } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 import { useSettledFocus } from "./use-settled-focus.js";
@@ -92,10 +93,10 @@ const KIND_GLYPH = {
   [MENTION_OFFER_KIND.DATE]: GLYPH.DATE,
   [MENTION_OFFER_KIND.MACHINE]: GLYPH.MAC,
   [MENTION_OFFER_KIND.SKILL]: GLYPH.SKILL,
-  [MENTION_OFFER_KIND.APP]: GLYPH.COMPUTER_USE,
+  [MENTION_OFFER_KIND.APP]: GLYPH.APP,
   [MENTION_OFFER_KIND.COMPUTER]: GLYPH.COMPUTER_USE,
-  [MENTION_OFFER_KIND.SERVER]: GLYPH.PLUG,
-  [MENTION_OFFER_KIND.TOOL]: GLYPH.PLUG,
+  [MENTION_OFFER_KIND.SERVER]: GLYPH.MCP_SERVER,
+  [MENTION_OFFER_KIND.TOOL]: GLYPH.MCP_SERVER,
 } as const satisfies Record<MentionOfferKind, Glyph>;
 
 const FROM_GLYPH = {
@@ -112,8 +113,8 @@ const FROM_GLYPH = {
   [MENTION_FROM.DATES]: GLYPH.DATE,
   [MENTION_FROM.MACHINES]: GLYPH.MAC,
   [MENTION_FROM.SKILLS]: GLYPH.SKILL,
-  [MENTION_FROM.APPS]: GLYPH.COMPUTER_USE,
-  [MENTION_FROM.SERVERS]: GLYPH.PLUG,
+  [MENTION_FROM.APPS]: GLYPH.APP,
+  [MENTION_FROM.SERVERS]: GLYPH.MCP_SERVER,
 } as const satisfies Record<MentionOfferFrom, Glyph>;
 
 const PATHS_QUERY_ROOT = "mention-repository-paths";
@@ -270,6 +271,8 @@ interface Candidates {
 function suggestion(
   row: MentionOfferRow,
   markOf: (row: MentionCandidate) => ChipMark | undefined,
+  ownerOf: (row: MentionCandidate) => ChipMark | undefined,
+  heardOf: (row: MentionCandidate) => string | undefined,
 ): MentionSuggestion {
   if (isKindChoice(row)) {
     return { id: row.query, glyph: FROM_GLYPH[row.from], name: row.name, opens: true };
@@ -279,6 +282,8 @@ function suggestion(
     id: row.id,
     glyph: KIND_GLYPH[row.kind],
     mark: markOf(row),
+    owner: ownerOf(row),
+    heard: heardOf(row),
     name: row.name,
     detail: row.detail,
     opens: row.walk !== undefined,
@@ -318,21 +323,21 @@ function useMentionState(
   const { workspaceId, taskId, agentId, description } = place;
   const { word } = pills;
   const asking = word !== undefined && workspaceId !== undefined;
-  const reading = asking || (pills.focused === true && workspaceId !== undefined);
   const settled = useSettledFocus(ahead && pills.focused === true);
-  const building = asking || (settled && reading);
-  const shared = useMentionSource(workspaceId, reading, building);
+  const whole = useMentionSource(workspaceId, asking);
+  const eager = usePeopleAndManagerMentions(settled ? workspaceId : undefined);
+  const shared = whole ?? eager;
   const acts = useHostActs();
   const count = useHostCount();
-  const readTask = reading ? taskId : undefined;
-  const readAgent = reading && taskId === undefined ? agentId : undefined;
+  const readTask = asking ? taskId : undefined;
+  const readAgent = asking && taskId === undefined ? agentId : undefined;
 
   useLiveFollow(readTask, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
   useLiveFollow(readAgent, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ agentId: id }));
 
   const pagePool = useQuery({
     ...appStateQuery,
-    select: reading ? selectPagePool : selectNoPages,
+    select: asking ? selectPagePool : selectNoPages,
   }).data;
 
   const ownPages = useMemo(
@@ -357,7 +362,7 @@ function useMentionState(
 
   const current = taskId === undefined ? undefined : shared?.tasks.get(taskId);
   const repository = current?.repository ?? place.repository ?? null;
-  const readsPaths = reading && workspaceId !== undefined && repository !== null;
+  const readsPaths = asking && repository !== null;
 
   const { data: paths, isPending: pathsPending } = useQuery({
     queryKey: [PATHS_QUERY_ROOT, workspaceId, taskId, repository],
@@ -375,7 +380,7 @@ function useMentionState(
 
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = signedInAccountId(account);
-  const readsApps = reading && place.apps === true && accountId !== undefined;
+  const readsApps = asking && place.apps === true && accountId !== undefined;
 
   const { data: allowedApps, isPending: appsPending } = useQuery({
     queryKey: [ALLOWED_APPS_QUERY_ROOT, accountId],
@@ -391,7 +396,7 @@ function useMentionState(
     },
   });
 
-  const readsServers = reading && place.servers === true;
+  const readsServers = asking && place.servers === true;
   const integrationsRead = useIntegrationsRead(readsServers);
   const integrations = integrationsRead.held?.rows;
 
@@ -413,6 +418,7 @@ function useMentionState(
 
   const taskPullRequests = useTaskPullRequestsRow(readTask);
   const markOf = useChipMarkOf();
+  const member = useMemberFaces(workspaceId);
 
   const deferred = useDeferredValue(word?.query);
   const query = deferred ?? (word === undefined ? undefined : "");
@@ -456,7 +462,7 @@ function useMentionState(
   );
 
   const candidates = useMemo((): Candidates | undefined => {
-    if (!building || shared === undefined) return undefined;
+    if (shared === undefined) return undefined;
     const { step } = shared.rows;
     const now = Date.now();
     const marks = new Map<string, ChipMark>();
@@ -529,7 +535,6 @@ function useMentionState(
 
     return { sources, marks };
   }, [
-    building,
     shared,
     taskId,
     agentId,
@@ -634,6 +639,24 @@ function useMentionState(
     [candidates, shared, foundNamed, foundMarks, markOf],
   );
 
+  const ownerOfRow = useCallback(
+    (row: MentionCandidate): ChipMark | undefined => {
+      if (row.kind !== MENTION_OFFER_KIND.MACHINE) return undefined;
+      const ownerId = shared?.rows.machines.find(({ id }) => id === row.id)?.ownerId ?? undefined;
+
+      const owner =
+        ownerId === undefined || ownerId === shared?.rows.readerId ? undefined : member(ownerId);
+
+      return owner === undefined ? undefined : { kind: CHIP_MARK.FACE, ...owner };
+    },
+    [shared, member],
+  );
+
+  const heardOfRow = useCallback(
+    (row: MentionCandidate): string | undefined => shared?.heard.get(row.target),
+    [shared],
+  );
+
   const offeredOf = useCallback(
     (offered: MentionOffered, words: string): MentionsOffered | undefined => {
       const { groups, narrowed, term } = offered;
@@ -661,7 +684,7 @@ function useMentionState(
         query: words,
         groups: groups.map((group) => ({
           title: group.title,
-          rows: group.rows.map((row) => suggestion(row, markOfRow)),
+          rows: group.rows.map((row) => suggestion(row, markOfRow, ownerOfRow, heardOfRow)),
         })),
         empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
         crumb,
@@ -689,12 +712,13 @@ function useMentionState(
         },
       };
     },
-    [markOfRow],
+    [markOfRow, ownerOfRow, heardOfRow],
   );
 
   const offered = useMemo(
-    () => (!asking || query === undefined ? undefined : offeredOf(offer, query)),
-    [asking, query, offer, offeredOf],
+    () =>
+      !asking || whole === undefined || query === undefined ? undefined : offeredOf(offer, query),
+    [asking, whole, query, offer, offeredOf],
   );
 
   const bare = useMemo(
@@ -731,7 +755,9 @@ function useMentionState(
     const targetWord: NativeWord = { start, text: bareMatched.word.query };
 
     return {
-      suggestions: bareMatched.rows.map((row) => suggestion(row, markOfRow)),
+      suggestions: bareMatched.rows.map((row) =>
+        suggestion(row, markOfRow, ownerOfRow, heardOfRow),
+      ),
       pick: (id) => {
         const row = bareMatched.rows.find((each) => each.id === id);
 
@@ -745,7 +771,7 @@ function useMentionState(
         pillsRef.current.pick(mentionPill(row.written ?? row.name, row.target), targetWord);
       },
     };
-  }, [bareContext, bareMatched, markOfRow]);
+  }, [bareContext, bareMatched, markOfRow, ownerOfRow, heardOfRow]);
 
   return {
     offered,

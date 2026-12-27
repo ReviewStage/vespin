@@ -1,11 +1,13 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { selfScope } from "@repo/database/core/scope";
 import { isDefaultMachine } from "@repo/database/models/device-store";
 import { device } from "@repo/database/schemas";
 import { TOPIC } from "@repo/database/sync/notification";
 import { deviceSync } from "@repo/database/sync/tables";
 import { MACHINES_READ } from "@repo/features/machine-live";
-import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { and, isNull, type SQL, sql } from "drizzle-orm";
 import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
+import { LIVE_SCOPE } from "../live-scope.js";
 
 const host: SQL<boolean> = sql<boolean>`${device.version} is not null`;
 
@@ -18,10 +20,11 @@ const alwaysAllowedApps: SQL<readonly string[] | null> = sql<
 >`${device.alwaysAllowedApps}`;
 
 export const machinesRead = bindLiveRead(MACHINES_READ, {
+  scope: { of: LIVE_SCOPE.SELF },
   reads: [deviceSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   delta: WHOLE_ON_MOVE,
-  statements: ({ userId }) => ({
+  statements: (_params, viewer) => ({
     machines: liveRowsStatement(
       MACHINES_READ.parts.machines,
       {
@@ -44,7 +47,7 @@ export const machinesRead = bindLiveRead(MACHINES_READ, {
         queryBuilder
           .select(selection)
           .from(device)
-          .where(and(eq(device.userId, userId), isNull(device.removedAt))),
+          .where(and(selfScope(viewer, device.userId), isNull(device.removedAt))),
     ),
   }),
 });

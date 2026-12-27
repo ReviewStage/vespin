@@ -63,17 +63,28 @@ function isNetworkErrorMessage(message: string): boolean {
   return SILENT_NETWORK_ERROR_PATTERNS.some((pattern) => message.includes(pattern));
 }
 
-const READ_ONLY_VOLUME_ERROR_PATTERN = "read-only volume";
-
-const SIGNATURE_ERROR_PATTERNS = ["Code signature", "did not pass validation"] as const;
+const UPDATE_FAILURE_PATTERNS: readonly (readonly [UpdateFailure, RegExp])[] = [
+  [UPDATE_FAILURE.READ_ONLY_VOLUME, /read-only volume/u],
+  [UPDATE_FAILURE.SIGNATURE, /Code signature|did not pass validation/u],
+  [UPDATE_FAILURE.DISK_SPACE, /ENOSPC|No space left on device|out of space|enough space/iu],
+  [UPDATE_FAILURE.CHECKSUM, /checksum mismatch|downloaded file (?:digest )?is/u],
+  [
+    UPDATE_FAILURE.HTTP,
+    /^\d{3} |HttpError|HTTP error|Update (?:check|download) failed|download answered \d{3}/u,
+  ],
+  [
+    UPDATE_FAILURE.NETWORK,
+    /net::ERR_|socket hang up|EPIPE|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|timed out|aborted by the server/u,
+  ],
+  [UPDATE_FAILURE.EXTRACT, /ditto:|PKZip|ZIP file not provided|locate update bundle/u],
+  [
+    UPDATE_FAILURE.INSTALL,
+    /App Still Running|Failed to copy bundle|move bundle contents|Permissions Error|Target bundle|create temporary|lower version number|No update filepath/u,
+  ],
+];
 
 function updateFailureOf(message: string): UpdateFailure | undefined {
-  if (message.includes(READ_ONLY_VOLUME_ERROR_PATTERN)) return UPDATE_FAILURE.READ_ONLY_VOLUME;
-
-  if (SIGNATURE_ERROR_PATTERNS.some((pattern) => message.includes(pattern)))
-    return UPDATE_FAILURE.SIGNATURE;
-
-  return undefined;
+  return UPDATE_FAILURE_PATTERNS.find(([, pattern]) => pattern.test(message))?.[0];
 }
 
 type UpdateState =
@@ -338,13 +349,7 @@ interface UpdateServiceOptions {
   onChange: (update: UpdateSnapshot) => void;
   engine?: UpdaterEngine | undefined;
   lastRunVersion?: LastRunVersionStore;
-  intervalMs?: number;
-  justUpdatedFirstCheckDelayMs?: number;
-  installGraceMs?: number;
   idleRestart?: { read: () => IdleRestartReading } | undefined;
-  idlePollMs?: number;
-  idleAfterMs?: number;
-  wakeCheckSpacingMs?: number;
   report: (line: string) => void;
 }
 
@@ -362,13 +367,7 @@ export class UpdateService {
   readonly #onChange: (update: UpdateSnapshot) => void;
   readonly #engine: UpdaterEngine | undefined;
   readonly #lastRunVersion: LastRunVersionStore | undefined;
-  readonly #intervalMs: number;
-  readonly #justUpdatedFirstCheckDelayMs: number;
-  readonly #installGraceMs: number;
   readonly #idleRestart: { read: () => IdleRestartReading } | undefined;
-  readonly #idlePollMs: number;
-  readonly #idleAfterMs: number;
-  readonly #wakeCheckSpacingMs: number;
   readonly #report: (line: string) => void;
   readonly #services: Context.Context<never>;
   readonly #scope: Scope.Scope;
@@ -393,16 +392,7 @@ export class UpdateService {
     this.#lastRunVersion = options.lastRunVersion;
     this.#services = services;
     this.#scope = scope;
-    this.#intervalMs = options.intervalMs ?? UPDATE_CHECK_DEFAULTS.INTERVAL_MS;
-    this.#justUpdatedFirstCheckDelayMs =
-      options.justUpdatedFirstCheckDelayMs ??
-      UPDATE_CHECK_DEFAULTS.JUST_UPDATED_FIRST_CHECK_DELAY_MS;
-    this.#installGraceMs = options.installGraceMs ?? UPDATE_CHECK_DEFAULTS.INSTALL_GRACE_MS;
     this.#idleRestart = options.idleRestart;
-    this.#idlePollMs = options.idlePollMs ?? UPDATE_CHECK_DEFAULTS.IDLE_POLL_MS;
-    this.#idleAfterMs = options.idleAfterMs ?? UPDATE_CHECK_DEFAULTS.IDLE_AFTER_MS;
-    this.#wakeCheckSpacingMs =
-      options.wakeCheckSpacingMs ?? UPDATE_CHECK_DEFAULTS.WAKE_CHECK_SPACING_MS;
     this.#report = options.report;
     this.#state = idleUpdateSnapshot(this.#currentVersion, this.#engine !== undefined);
     this.#snapshot = this.#state;
@@ -452,7 +442,11 @@ export class UpdateService {
 
     this.#installLapse?.interruptUnsafe();
     this.#installLapse = Effect.runSyncWith(this.#services)(
-      Effect.provideService(scheduleOnce(this.#installGraceMs, lapse), Scope.Scope, this.#scope),
+      Effect.provideService(
+        scheduleOnce(UPDATE_CHECK_DEFAULTS.INSTALL_GRACE_MS, lapse),
+        Scope.Scope,
+        this.#scope,
+      ),
     );
   }
 
@@ -474,8 +468,11 @@ export class UpdateService {
       Effect.provideService(
         Effect.forkScoped(
           Effect.delay(
-            Effect.repeat(work, Schedule.spaced(Duration.millis(this.#intervalMs))),
-            Duration.millis(this.#intervalMs),
+            Effect.repeat(
+              work,
+              Schedule.spaced(Duration.millis(UPDATE_CHECK_DEFAULTS.INTERVAL_MS)),
+            ),
+            Duration.millis(UPDATE_CHECK_DEFAULTS.INTERVAL_MS),
           ),
         ),
         Scope.Scope,
@@ -484,7 +481,10 @@ export class UpdateService {
     );
     this.#firstCheck = runSync(
       Effect.provideService(
-        scheduleOnce(justUpdated ? this.#justUpdatedFirstCheckDelayMs : 0, work),
+        scheduleOnce(
+          justUpdated ? UPDATE_CHECK_DEFAULTS.JUST_UPDATED_FIRST_CHECK_DELAY_MS : 0,
+          work,
+        ),
         Scope.Scope,
         this.#scope,
       ),
@@ -503,7 +503,8 @@ export class UpdateService {
     if (this.#life !== SERVICE_LIFE.STARTED) return;
     const last = this.#lastCheckAt;
 
-    if (last !== undefined && this.#now() - last < this.#wakeCheckSpacingMs) return;
+    if (last !== undefined && this.#now() - last < UPDATE_CHECK_DEFAULTS.WAKE_CHECK_SPACING_MS)
+      return;
     void this.check();
   }
 
@@ -532,7 +533,7 @@ export class UpdateService {
     }
 
     if (this.#idleWatch !== undefined) return;
-    const poll = Duration.millis(this.#idlePollMs);
+    const poll = Duration.millis(UPDATE_CHECK_DEFAULTS.IDLE_POLL_MS);
     const look = Effect.sync(() => this.#lookIdle());
     this.#idleWatch = Effect.runSyncWith(this.#services)(
       Effect.provideService(
@@ -549,7 +550,8 @@ export class UpdateService {
     if (!this.#idleRestartWanted() || state.status !== UPDATE_STATUS.READY) return;
     const reading = this.#idleRestart?.read();
 
-    if (reading === undefined || !idleRestartDue(reading, this.#idleAfterMs)) return;
+    if (reading === undefined || !idleRestartDue(reading, UPDATE_CHECK_DEFAULTS.IDLE_AFTER_MS))
+      return;
     this.#idleTriedVersion = state.latestVersion;
     this.#report(`Installing ${state.latestVersion} while the Mac is idle`);
     this.install(INSTALL_MODE.IDLE);

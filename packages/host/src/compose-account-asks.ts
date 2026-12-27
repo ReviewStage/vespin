@@ -1,26 +1,21 @@
 import type { HostedAgentClient } from "@repo/features";
-import {
-  ALLOWED_COMMANDS_WRITE_FAILURE,
-  type AllowedCommandsWriteAnswerView,
-  type AllowedCommandWriteParams,
-  type ChatGptDevicePollAnswerView,
-  type ChatGptDeviceStartAnswerView,
-  type GeminiPlanPollAnswerView,
-  type GeminiPlanStartAnswerView,
-  type GitHubTokenAnswerView,
-  type GitHubTokenSaveParams,
-  type MemorySaveParams,
-  type ProviderKeyRemoveParams,
-  type ProviderKeySaveParams,
-  type ProviderKeysAnswerView,
-  type SoundAddParams,
-  type SubscriptionLabelParams,
-  type SubscriptionOrderParams,
+import type {
+  ChatGptDevicePollAnswerView,
+  ChatGptDeviceStartAnswerView,
+  GeminiPlanPollAnswerView,
+  GeminiPlanStartAnswerView,
+  GitHubTokenAnswerView,
+  GitHubTokenSaveParams,
+  MemorySaveParams,
+  ProviderKeyRemoveParams,
+  ProviderKeySaveParams,
+  ProviderKeysAnswerView,
+  SoundAddParams,
+  SubscriptionLabelParams,
+  SubscriptionOrderParams,
 } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
-import { samePrefix } from "@repo/features/allowed-command-model";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
-import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import { looksLikeCredential } from "@repo/features/credential-shape";
 import { type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
@@ -33,7 +28,6 @@ import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
-import { GATEWAY_METHOD } from "@repo/gateway";
 import {
   declaredWrite,
   type EntityPool,
@@ -41,17 +35,7 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
-import {
-  Clock,
-  Duration,
-  Effect,
-  FiberHandle,
-  Option,
-  Schedule,
-  Schema,
-  type Scope,
-  Semaphore,
-} from "effect";
+import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountGateDependencies,
@@ -79,7 +63,6 @@ import {
   NO_KEYS_HELD,
 } from "./app-state.js";
 import type { Composer } from "./composer.js";
-import { heldComposerDrafts } from "./composer-drafts-follow.js";
 import {
   type ACCOUNT_ASK_ACTS,
   ACCOUNT_ASK_FOLLOWS,
@@ -94,7 +77,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
@@ -114,7 +97,6 @@ import {
 import { keptProviderKeys } from "./provider-keys-follow.js";
 import {
   ALLOWED_COMMANDS_KIND,
-  allowedCommandWritten,
   GITHUB_TOKEN_KIND,
   githubTokenRemoved,
   githubTokenSaved,
@@ -143,8 +125,8 @@ export type AccountAsksClient = Pick<
   | "denyHostPairing"
   | "readProviderKeys"
   | "saveProviderKey"
+  | "copyProviderKeys"
   | "removeProviderKey"
-  | "setProviderKeyForAgents"
   | "useResetCredit"
   | "refreshPlanUsage"
   | "renameSubscription"
@@ -153,15 +135,14 @@ export type AccountAsksClient = Pick<
   | "startChatGptDeviceLogin"
   | "pollChatGptDeviceLogin"
   | "cancelChatGptDeviceLogin"
+  | "startClaudeLogin"
+  | "finishClaudeLogin"
   | "startGeminiPlanLogin"
   | "pollGeminiPlanLogin"
   | "sendGeminiPlanLoginCode"
   | "cancelGeminiPlanLogin"
   | "readGitHubToken"
   | "readAllowedCommands"
-  | "addAllowedCommand"
-  | "editAllowedCommand"
-  | "removeAllowedCommand"
   | "saveGitHubToken"
   | "removeGitHubToken"
   | "readSlackConfigToken"
@@ -169,7 +150,6 @@ export type AccountAsksClient = Pick<
   | "removeSlackConfigToken"
   | "listSlackManagerApps"
   | "listSent"
-  | "createSlackManagerApp"
   | "slackManagerAppInstallUrl"
   | "renameSlackManagerApp"
   | "readSlackMemberToken"
@@ -186,9 +166,6 @@ export type AccountAsksClient = Pick<
   | "putLater"
   | "changeLater"
   | "removeLater"
-  | "putComposerDraft"
-  | "removeComposerDraft"
-  | "readComposerDraftFile"
   | "transcribeDictation"
   | "openVoiceSession"
   | "markActive"
@@ -201,27 +178,19 @@ export type AccountAsksClient = Pick<
   | "endLiveActivity"
 >;
 
-const NO_PREFERENCE_ROWS: PreferenceRows = { shown: () => [], held: () => [] };
-
-function preferenceRowsOf(dependencies: AccountAsksDependencies): PreferenceRows {
-  return dependencies.preferenceRows ?? NO_PREFERENCE_ROWS;
-}
-
 export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly kernel: Pick<HostKernel, "emit" | "now" | "createId"> &
     AccountGateDependencies["kernel"];
   readonly client: AccountAsksClient;
   readonly accountId: () => string | undefined;
-  readonly preferenceRows?: PreferenceRows | undefined;
+  readonly preferenceRows: PreferenceRows;
   readonly focus: WindowFocus;
   readonly pool: EntityPool;
   readonly modelsMoved: Effect.Effect<void>;
-  readonly repositoriesMoved?: Effect.Effect<void>;
+  readonly repositoriesMoved: Effect.Effect<void>;
   readonly keysWorkspace: ShownWorkspace;
   readonly held?: HeldKeptStore | undefined;
-  readonly member?:
-    | (() => { readonly userId: string; readonly name: string } | undefined)
-    | undefined;
+  readonly member: () => { readonly userId: string; readonly name: string } | undefined;
 }
 
 export type AccountAsksAgentAct =
@@ -266,8 +235,6 @@ interface LiveFollows {
   readonly viewChoicesHold: AccountHeld;
   readonly later: HeldSlice<string>;
   readonly laterHold: AccountHeld;
-  readonly composerDrafts: HeldSlice<string>;
-  readonly composerDraftsHold: AccountHeld;
 }
 
 interface FetchedReads {
@@ -293,33 +260,33 @@ function geminiPlanMoved(
 }
 
 function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
-  return answer.subscriptions === undefined
-    ? { keys: answer.keys }
-    : { keys: answer.keys, subscriptions: answer.subscriptions };
+  return {
+    keys: answer.keys,
+    ...(answer.subscriptions === undefined ? undefined : { subscriptions: answer.subscriptions }),
+    ...(answer.availableConnections === undefined
+      ? undefined
+      : { availableConnections: answer.availableConnections }),
+    ...(answer.otherWorkspaces === undefined
+      ? undefined
+      : { otherWorkspaces: answer.otherWorkspaces }),
+    ...(answer.workspaceKeys === undefined ? undefined : { workspaceKeys: answer.workspaceKeys }),
+  };
 }
 
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
 
-function keptAccountRead<Rows, Kept>(
+function keptAccountRead<Rows>(
   dependencies: Pick<AccountAsksDependencies, "held">,
   read: string,
-  schema: Schema.Codec<Kept, unknown>,
-  keptOf: (rows: Rows) => Kept,
-  rowsOf: (kept: Kept) => Rows,
+  schema: Schema.Codec<Rows, unknown>,
 ): HeldKeeping<string, Rows> {
-  const store = dependencies.held;
-
-  return store === undefined
-    ? NOT_STORED
-    : keptHeld(store, {
-        read,
-        version: 1,
-        entries: 1,
-        keyOf: (userId: string) => userId,
-        schema,
-        keptOf,
-        rowsOf,
-      });
+  return keptAsIs(dependencies.held, {
+    read,
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema,
+  });
 }
 
 function presenceOf(answer: DevicePresenceAnswer, askedAt: number): AppDevicePresence {
@@ -405,15 +372,6 @@ function liveFollows(
       held: dependencies.held,
     });
 
-    const composerDrafts = yield* heldComposerDrafts({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(COMPOSER_DRAFTS_READ, { userId }, poll ? { after } : undefined)),
-      accountId,
-      gate,
-      pool,
-      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.COMPOSER_DRAFTS_FOLLOW),
-    });
-
     return {
       memories,
       memoriesMade,
@@ -427,8 +385,6 @@ function liveFollows(
       viewChoicesHold: yield* accountHeld(viewChoices, accountId),
       later,
       laterHold: yield* accountHeld(later, accountId),
-      composerDrafts,
-      composerDraftsHold: yield* accountHeld(composerDrafts, accountId),
     };
   });
 }
@@ -502,13 +458,7 @@ function fetchedReads(
     });
 
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
-      kept: keptAccountRead(
-        dependencies,
-        "githubToken",
-        keptGitHubTokenSchema,
-        (held: AppGitHubToken) => held,
-        (kept): AppGitHubToken => kept,
-      ),
+      kept: keptAccountRead(dependencies, "githubToken", keptGitHubTokenSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -527,13 +477,7 @@ function fetchedReads(
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
-      kept: keptAccountRead(
-        dependencies,
-        "allowedCommands",
-        allowedCommandsAnswerSchema,
-        (list: AppAllowedCommandList) => list,
-        (kept): AppAllowedCommandList => kept,
-      ),
+      kept: keptAccountRead(dependencies, "allowedCommands", allowedCommandsAnswerSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -568,100 +512,65 @@ function fetchedReads(
 
 function writesAnswered(
   dependencies: AccountAsksDependencies,
-  { keys, token, commands }: Pick<FetchedReads, "keys" | "token" | "commands">,
+  { keys, token }: Pick<FetchedReads, "keys" | "token">,
 ) {
-  const keysAnswered = (workspaceId: string, answer: ProviderKeysAnswerView) =>
-    Effect.suspend(() => {
-      const userId = dependencies.accountId();
-
-      if (userId === undefined || !("keys" in answer)) return Effect.void;
-
-      return Effect.andThen(
-        keys.answered(new AccountWorkspaceKey({ userId, workspaceId }), keyListOf(answer)),
-        dependencies.modelsMoved,
-      );
-    });
+  const keysAnswered = (userId: string, workspaceId: string, answer: ProviderKeysAnswer) =>
+    Effect.andThen(
+      keys.answered(new AccountWorkspaceKey({ userId, workspaceId }), keyListOf(answer)),
+      dependencies.modelsMoved,
+    );
 
   return {
-    commandsWritten: (sentFor: string | undefined, answer: AllowedCommandsWriteAnswerView) =>
-      Effect.as(
-        Effect.suspend(() => {
-          const userId = dependencies.accountId();
-
-          return userId === undefined || userId !== sentFor || "failure" in answer
-            ? Effect.void
-            : commands.answered(userId, { commands: answer.commands });
-        }),
-        answer,
-      ),
     keysWritten: <Params extends { readonly workspaceId: string }>(
       params: Params,
       write: (sent: Params) => Effect.Effect<ProviderKeysAnswerView>,
     ) =>
-      Effect.flatMap(write(params), (answer) =>
-        Effect.as(keysAnswered(params.workspaceId, answer), answer),
-      ),
+      Effect.gen(function* () {
+        const sentFor = dependencies.accountId();
+
+        if (sentFor === undefined) return SIGNED_OUT_SINCE;
+
+        const answer = yield* write(params);
+
+        if ("keys" in answer && dependencies.accountId() === sentFor) {
+          yield* keysAnswered(sentFor, params.workspaceId, answer);
+        }
+
+        return dependencies.accountId() === sentFor ? answer : SIGNED_OUT_SINCE;
+      }),
     deviceAnswered: <A extends ChatGptDevicePollAnswerView | GeminiPlanPollAnswerView>(
       workspaceId: string,
       answer: A,
-    ) => Effect.as("keys" in answer ? keysAnswered(workspaceId, answer.keys) : Effect.void, answer),
-    tokenWritten: (answer: GitHubTokenAnswerView) =>
-      Effect.as(
-        Effect.suspend(() => {
-          if ("failure" in answer) return Effect.void;
-          const userId = dependencies.accountId();
+    ) =>
+      Effect.gen(function* () {
+        const userId = dependencies.accountId();
 
-          return Effect.andThen(
-            dependencies.repositoriesMoved ?? Effect.void,
-            userId === undefined ? Effect.void : token.answered(userId, { token: answer.token }),
-          );
-        }),
-        answer,
-      ),
+        if (userId !== undefined && "keys" in answer)
+          yield* keysAnswered(userId, workspaceId, answer.keys);
+
+        return answer;
+      }),
+    tokenWritten: (write: Effect.Effect<GitHubTokenAnswerView>) =>
+      Effect.gen(function* () {
+        const sentFor = dependencies.accountId();
+
+        if (sentFor === undefined) return SIGNED_OUT_SINCE;
+
+        const answer = yield* write;
+
+        if (dependencies.accountId() !== sentFor) return SIGNED_OUT_SINCE;
+
+        if (!("failure" in answer)) {
+          yield* dependencies.repositoriesMoved;
+          yield* token.answered(sentFor, { token: answer.token });
+        }
+
+        return answer;
+      }),
   };
 }
 
 const SIGNED_OUT_SINCE = gateClosed(GATE_CLOSED_BY.NO_ACCOUNT);
-
-const COMMANDS_UNANSWERED: AllowedCommandsWriteAnswerView = {
-  failure: ALLOWED_COMMANDS_WRITE_FAILURE.UNANSWERED,
-};
-
-function allowedCommandWrite(
-  { client, accountId }: Pick<AccountAsksDependencies, "client" | "accountId">,
-  asked: Asked,
-  write: AllowedCommandWriteParams,
-  sentFor: string | undefined,
-): Effect.Effect<AllowedCommandsWriteAnswerView> {
-  const forSender = (call: () => Effect.Effect<AllowedCommandsWriteAnswerView>) =>
-    Effect.suspend(() =>
-      sentFor !== undefined && accountId() === sentFor
-        ? call()
-        : Effect.succeed(COMMANDS_UNANSWERED),
-    );
-
-  if ("add" in write) return forSender(() => asked(client.addAllowedCommand(write.add)));
-
-  const named = "edit" in write ? write.edit : write.remove;
-
-  return Effect.flatMap(
-    forSender(() => asked(client.readAllowedCommands())),
-    (answer) => {
-      if ("failure" in answer) return Effect.succeed(answer);
-      const kept = answer.commands.find((each) => samePrefix(each.prefix, named));
-
-      if ("edit" in write) {
-        return kept === undefined
-          ? forSender(() => asked(client.addAllowedCommand(write.to)))
-          : forSender(() => asked(client.editAllowedCommand(kept.id, write.to)));
-      }
-
-      return kept === undefined
-        ? Effect.succeed(answer)
-        : forSender(() => asked(client.removeAllowedCommand(kept.id)));
-    },
-  );
-}
 
 function atOnce(dependencies: Pick<AccountAsksDependencies, "pool" | "accountId">) {
   return <Row extends object, Change, Input, Answer>(
@@ -687,7 +596,7 @@ function memorySaved(
   }
 
   const { kernel } = dependencies;
-  const drawn = memoryDrawn(save, kernel.createId(), dependencies.member?.(), kernel.now());
+  const drawn = memoryDrawn(save, kernel.createId(), dependencies.member(), kernel.now());
 
   made.set(drawn.id, new MemoriesKey({ workspaceId: save.workspaceId, managerId: save.managerId }));
 
@@ -721,18 +630,12 @@ function actsOf(
     viewChoicesHold,
     later,
     laterHold,
-    composerDrafts,
-    composerDraftsHold,
   }: LiveFollows,
   fetched: FetchedReads,
-  commandsInTurn: <A>(write: Effect.Effect<A>) => Effect.Effect<A>,
 ): AccountAsksActs {
   const { client, pool } = dependencies;
 
-  const { keysWritten, deviceAnswered, tokenWritten, commandsWritten } = writesAnswered(
-    dependencies,
-    fetched,
-  );
+  const { keysWritten, deviceAnswered, tokenWritten } = writesAnswered(dependencies, fetched);
 
   const instantly = atOnce(dependencies);
   const loginsIn = new Map<string, string>();
@@ -759,6 +662,8 @@ function actsOf(
   const keySave = (save: ProviderKeySaveParams) =>
     keysWritten(save, (sent) => asked(client.saveProviderKey(sent)));
 
+  const savePastedKey = instantly(providerKeySaved(keySave, dependencies.kernel), SIGNED_OUT_SINCE);
+
   const keyRemove = (removal: ProviderKeyRemoveParams) =>
     keysWritten(removal, (sent) => asked(client.removeProviderKey(sent)));
 
@@ -769,34 +674,24 @@ function actsOf(
     keysWritten(label, (sent) => asked(client.renameSubscription(sent)));
 
   const tokenSave = (save: GitHubTokenSaveParams) =>
-    Effect.flatMap(asked(client.saveGitHubToken(save)), tokenWritten);
+    tokenWritten(asked(client.saveGitHubToken(save)));
 
-  const tokenRemove = () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten);
+  const tokenRemove = () => tokenWritten(asked(client.removeGitHubToken()));
 
   const soundAddNow = instantly(
-    soundAdded((sent) => asked(client.addSound(sent)), preferenceRowsOf(dependencies)),
+    soundAdded((sent) => asked(client.addSound(sent)), dependencies.preferenceRows),
     SIGNED_OUT_SINCE,
   );
 
   const soundAdd = (add: SoundAddParams) =>
     Effect.suspend(() => soundAddNow({ add, drawnId: dependencies.kernel.createId() }));
 
-  const commandWrite = (write: AllowedCommandWriteParams) =>
-    Effect.suspend(() => {
-      const sentFor = dependencies.accountId();
-
-      return commandsInTurn(
-        Effect.flatMap(allowedCommandWrite(dependencies, asked, write, sentFor), (answer) =>
-          commandsWritten(sentFor, answer),
-        ),
-      );
-    });
-
   return {
-    PROVIDER_KEYS_SAVE: instantly(providerKeySaved(keySave, dependencies.kernel), SIGNED_OUT_SINCE),
+    PROVIDER_KEYS_SAVE: (save) =>
+      "sourceWorkspaceId" in save
+        ? keysWritten(save, (sent) => asked(client.copyProviderKeys(sent)))
+        : savePastedKey(save),
     PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), SIGNED_OUT_SINCE),
-    PROVIDER_KEYS_FOR_AGENTS: (change) =>
-      keysWritten(change, (sent) => asked(client.setProviderKeyForAgents(sent))),
     PROVIDER_KEYS_USE_RESET_CREDIT: (spend) =>
       keysWritten(spend, (sent) => asked(spendResetCredit(sent))),
     PROVIDER_KEYS_REFRESH_USAGE: (refresh) =>
@@ -822,6 +717,9 @@ function actsOf(
       Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), (answer) =>
         loginAnswered(login.loginId, answer),
       ),
+    CLAUDE_LOGIN_START: () => asked(client.startClaudeLogin()),
+    CLAUDE_LOGIN_FINISH: (finish) =>
+      keysWritten(finish, (sent) => asked(client.finishClaudeLogin(sent))),
     GEMINI_PLAN_START: (start) =>
       Effect.tap(asked(client.startGeminiPlanLogin(start)), (answer) =>
         loginStarted(answer, start.workspaceId),
@@ -852,10 +750,6 @@ function actsOf(
       SIGNED_OUT_SINCE,
     ),
     GITHUB_TOKEN_REMOVE: instantly(githubTokenRemoved(tokenRemove), SIGNED_OUT_SINCE),
-    ALLOWED_COMMANDS_WRITE: instantly(
-      allowedCommandWritten(commandWrite, dependencies.kernel),
-      SIGNED_OUT_SINCE,
-    ),
     MEMORIES_FORGET: declaredWrite(
       pool,
       memoryForget((forget) => asked(client.forgetMemory(forget))),
@@ -870,7 +764,6 @@ function actsOf(
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
     SENT_LIST: (read) => asked(client.listSent(read)),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
-    SLACK_MANAGER_APP_CREATE: (creation) => asked(client.createSlackManagerApp(creation)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),
     SLACK_MEMBER_TOKEN_READ: (read) => asked(client.readSlackMemberToken(read)),
@@ -880,7 +773,7 @@ function actsOf(
     SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(
       pool,
-      soundRenamed((rename) => asked(client.renameSound(rename)), preferenceRowsOf(dependencies)),
+      soundRenamed((rename) => asked(client.renameSound(rename)), dependencies.preferenceRows),
     ),
     SOUND_REMOVE: (removal) => asked(client.removeSound(removal)),
     VIEW_CHOICE_WRITE: declaredWrite(
@@ -910,16 +803,9 @@ function actsOf(
       hold: () => laterHold.hold,
       retry: () => retriedFor(dependencies.accountId, later),
     },
-    COMPOSER_DRAFT_PUT: (put) => asked(client.putComposerDraft(put)),
-    COMPOSER_DRAFT_REMOVE: (removal) => asked(client.removeComposerDraft(removal)),
-    COMPOSER_DRAFT_FILE: (read) => asked(client.readComposerDraftFile(read)),
-    COMPOSER_DRAFTS_FOLLOW: {
-      hold: () => composerDraftsHold.hold,
-      retry: () => retriedFor(dependencies.accountId, composerDrafts),
-    },
     SOUND_CHOOSE: declaredWrite(
       pool,
-      soundChosen((choice) => asked(client.chooseSound(choice)), preferenceRowsOf(dependencies)),
+      soundChosen((choice) => asked(client.chooseSound(choice)), dependencies.preferenceRows),
     ),
     DICTATION_TRANSCRIBE: (clip) => asked(client.transcribeDictation(clip)),
     VOICE_OPEN: (offer) => asked(client.openVoiceSession(offer)),
@@ -1008,36 +894,14 @@ export function composeAccountAsks(
       viewChoicesHold,
       later,
       laterHold,
-      composerDrafts,
-      composerDraftsHold,
     } = follows;
 
     const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
       fetched;
 
-    const laterHeldByClient = yield* FiberHandle.make();
-
     return {
-      methods: {
-        [GATEWAY_METHOD.ACCOUNT_LATER_HOLD]: () =>
-          Effect.as(
-            FiberHandle.run(
-              laterHeldByClient,
-              Effect.scoped(Effect.andThen(laterHold.hold, Effect.never)),
-              { onlyIfMissing: true },
-            ),
-            {},
-          ),
-        [GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD]: () =>
-          Effect.as(FiberHandle.clear(laterHeldByClient), {}),
-      },
-      acts: actsOf(
-        dependencies,
-        asked,
-        follows,
-        fetched,
-        (yield* Semaphore.make(1)).withPermits(1),
-      ),
+      methods: {},
+      acts: actsOf(dependencies, asked, follows, fetched),
       lifetime: Effect.void,
       laid: viewChoicesHold.open,
       open: Effect.gen(function* () {
@@ -1050,7 +914,6 @@ export function composeAccountAsks(
         yield* tokenHold.open;
         yield* commandsHold.open;
         yield* laterHold.open;
-        yield* composerDraftsHold.open;
       }),
       reset: Effect.gen(function* () {
         yield* memories.end;
@@ -1059,7 +922,6 @@ export function composeAccountAsks(
         yield* machineAsks.end;
         yield* viewChoices.end;
         yield* later.end;
-        yield* composerDrafts.end;
         yield* presence.end;
         yield* keys.end;
         yield* token.end;

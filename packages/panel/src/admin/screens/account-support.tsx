@@ -38,6 +38,7 @@ import {
   DataTableSkeleton,
   type RowData,
 } from "@repo/ui/data-table";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMemo } from "react";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../charts/stat-card.js";
 import { ExternalLink } from "../chrome/external-links.js";
@@ -323,7 +324,9 @@ const FAILURE_COLUMNS = failureColumn.columns([
       failure.reason === null ? (
         <Text tone={TEXT_TONE.MUTED}>no reason recorded</Text>
       ) : (
-        <QuietWords mark={QUIET_MARK.FAILED}>{failure.reason}</QuietWords>
+        <QuietWords mark={QUIET_MARK.FAILED}>
+          <ReplayPrivate>{failure.reason}</ReplayPrivate>
+        </QuietWords>
       ),
   }),
 ]);

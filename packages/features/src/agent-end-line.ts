@@ -1,4 +1,5 @@
 import {
+  type AgentEnding,
   endLineContinues,
   endLineOffersContinue,
   failedLineWords,
@@ -20,7 +21,7 @@ import {
   type NativeAgentRuntime,
 } from "./agent-wire.js";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "./device-agent-wire.js";
-import { FAILURE_REASON, type FailureReason } from "./failure-remedy.js";
+import { FAILURE_REASON } from "./failure-remedy.js";
 
 export const RETRY_LINE = "Try again";
 
@@ -106,12 +107,7 @@ const MENDED_BY_CHOICE: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.FAST_NOT_ENABLED,
 ]);
 
-function endLineOffersTryAgain(input: {
-  readonly status: AgentStatus;
-  readonly endReason: FailureReason;
-  readonly failure: AgentFailure | undefined;
-  readonly boxClosed: boolean;
-}): boolean {
+function endLineOffersTryAgain(input: AgentEnding): boolean {
   if (!endLineContinues(input.status, input.endReason)) return false;
 
   if (input.boxClosed) return false;
@@ -121,12 +117,7 @@ function endLineOffersTryAgain(input: {
   return !mendedByNewAgent(input.failure) && !MENDED_BY_CHOICE.has(input.failure);
 }
 
-function endLineOffersOtherModel(input: {
-  readonly status: AgentStatus;
-  readonly endReason: FailureReason;
-  readonly failure: AgentFailure | undefined;
-  readonly boxClosed: boolean;
-}): boolean {
+function endLineOffersOtherModel(input: AgentEnding): boolean {
   if (!endLineContinues(input.status, input.endReason)) return false;
 
   return (
@@ -143,13 +134,9 @@ export const END_LINE_PRESS = {
 
 export type EndLinePress = (typeof END_LINE_PRESS)[keyof typeof END_LINE_PRESS];
 
-export function endLinePress(ending: {
-  readonly status: AgentStatus;
-  readonly endReason: FailureReason;
-  readonly failure: AgentFailure | undefined;
-  readonly continued: boolean;
-  readonly boxClosed: boolean;
-}): EndLinePress | undefined {
+export function endLinePress(
+  ending: AgentEnding & { readonly continued: boolean },
+): EndLinePress | undefined {
   if (ending.continued) return undefined;
 
   if (endLineOffersContinue(ending)) return END_LINE_PRESS.CONTINUE;

@@ -238,11 +238,6 @@
     height: 100%;
   }
 
-  .ui-settings-saved-mark > svg {
-    width: 12px;
-    height: 12px;
-  }
-
   .ui-settings-connected-mark > svg {
     width: 16px;
     height: 16px;

@@ -5,6 +5,7 @@ import {
   INTEGRATION_PROVIDER_LIST,
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
+import { parsedUrl } from "@repo/features/parsed-url";
 import {
   ConnectError,
   ConnectorInstallationRequiredError,
@@ -50,7 +51,6 @@ export class IntegrationConnectFailure extends Data.TaggedError("IntegrationConn
 
 export interface IntegrationToken {
   readonly token: Redacted.Redacted;
-  readonly expiresAt: number;
   readonly accountName?: string;
 }
 
@@ -114,11 +114,7 @@ function failureOf(cause: unknown): IntegrationConnectFailure {
 }
 
 function isBrowserAddress(url: string): boolean {
-  try {
-    return new URL(url).protocol === "https:";
-  } catch {
-    return false;
-  }
+  return parsedUrl(url)?.protocol === "https:";
 }
 
 const NOT_CONFIGURED = new IntegrationConnectFailure({
@@ -158,36 +154,24 @@ export function accountNameLine(candidate: string): string | undefined {
   return line === undefined || line.length > ACCOUNT_NAME_MAX ? undefined : line;
 }
 
+function nameRead<A>(schema: Schema.Decoder<A>, nameOf: (metadata: A) => string) {
+  const read = Schema.decodeUnknownOption(schema);
+
+  return ({ metadata }: ConnectTokenResponse) => Option.map(read(metadata), nameOf);
+}
+
 const GRANT_NAME_READS = [
-  (response: ConnectTokenResponse) =>
-    Option.map(
-      Schema.decodeUnknownOption(Schema.Struct({ workspace_name: Schema.String }))(
-        response.metadata,
-      ),
-      (read) => read.workspace_name,
-    ),
-  (response: ConnectTokenResponse) =>
-    Option.map(
-      Schema.decodeUnknownOption(Schema.Struct({ team: Schema.Struct({ name: Schema.String }) }))(
-        response.metadata,
-      ),
-      (read) => read.team.name,
-    ),
-  (response: ConnectTokenResponse) =>
-    Option.map(
-      Schema.decodeUnknownOption(
-        Schema.Struct({ organization: Schema.Struct({ name: Schema.String }) }),
-      )(response.metadata),
-      (read) => read.organization.name,
-    ),
-  (response: ConnectTokenResponse) =>
-    Option.map(
-      Schema.decodeUnknownOption(Schema.Struct({ organization_name: Schema.String }))(
-        response.metadata,
-      ),
-      (read) => read.organization_name,
-    ),
-] as const;
+  nameRead(Schema.Struct({ workspace_name: Schema.String }), (read) => read.workspace_name),
+  nameRead(
+    Schema.Struct({ team: Schema.Struct({ name: Schema.String }) }),
+    (read) => read.team.name,
+  ),
+  nameRead(
+    Schema.Struct({ organization: Schema.Struct({ name: Schema.String }) }),
+    (read) => read.organization.name,
+  ),
+  nameRead(Schema.Struct({ organization_name: Schema.String }), (read) => read.organization_name),
+];
 
 function grantAccountName(response: ConnectTokenResponse): string | undefined {
   const candidates = [
@@ -242,7 +226,6 @@ export function vercelConnector(
 
           return {
             token: Redacted.make(response.token),
-            expiresAt: response.expiresAt,
             ...(accountName !== undefined ? { accountName } : undefined),
           };
         }),

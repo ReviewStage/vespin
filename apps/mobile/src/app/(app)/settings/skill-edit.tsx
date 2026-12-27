@@ -13,6 +13,7 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { skillDrawsAtOnce, skillListFields } from "@repo/features/pending-skills-model";
+import { readFailed } from "@repo/features/read-failed";
 import { EMPTY_SKILL_FORM, type SkillForm } from "@repo/features/skill-form";
 import {
   DRAFT_STATE,
@@ -28,6 +29,7 @@ import {
   leftOutLine,
   nameProblem,
   sentForm,
+  startingScope,
 } from "@repo/features/skill-form-model";
 import { failureLine, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import { loadingWords } from "@repo/features/words";
@@ -170,7 +172,7 @@ function EditSkill({
 
   if (held !== undefined) return <SkillForms workspace={workspace} editing={held} />;
 
-  const failed = read.isError || (read.data !== undefined && "failure" in read.data);
+  const failed = readFailed(read);
 
   if (summary === undefined && skillsStanding === HELD_STANDING.LIVE) {
     return (
@@ -252,7 +254,7 @@ function SkillForms({
   );
 
   const [scope, setScope] = useState<InstalledSkillScope>(
-    leftOver?.scope ?? INSTALLED_SKILL_SCOPE.PERSONAL,
+    leftOver?.scope ?? startingScope(workspace),
   );
 
   const [source, setSource] = useState("");

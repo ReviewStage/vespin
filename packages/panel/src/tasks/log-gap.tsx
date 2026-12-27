@@ -1,6 +1,5 @@
 import { QuietWords, Spinner } from "@repo/ui";
 import { ConversationGap } from "@repo/ui/conversation";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { GapReadFailed } from "./transcript-read-failed.js";
 
@@ -27,9 +26,7 @@ export function LogGap({
       ) : reading ? (
         <Spinner label={GAP_WORDS.READING} />
       ) : (
-        <QuietWords>
-          <ReplayUnmask>{GAP_WORDS.WAITING}</ReplayUnmask>
-        </QuietWords>
+        <QuietWords>{GAP_WORDS.WAITING}</QuietWords>
       )}
     </ConversationGap>
   );

@@ -46,11 +46,15 @@ const DockInset = createContext<number | undefined>(undefined);
 
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
+const DockBarMeasure = createContext<((height: number) => void) | undefined>(undefined);
+
 const ABOVE_GAP = SPACE.S2;
 
 export const BAR_EDGE = SPACE_OFF_GRID.S0_5;
 
 export const BAR_MARGIN = SPACE.S4;
+
+export const DECK_BAR_MARGIN = SPACE.S3;
 
 export const BAR_ROW_SPACING = 0;
 
@@ -69,55 +73,48 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1 },
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
-  column: { width: "100%" },
+  column: { width: "100%", alignSelf: "center" },
 });
 
 function currentKeyboardHeight(): number {
   return Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0;
 }
 
-const NO_OP = () => {};
+function useKeyboardHeight(): number {
+  const height = useRef(currentKeyboardHeight());
 
-export function useKeyboardHeight(enabled = true): number {
-  const height = useRef(enabled ? currentKeyboardHeight() : 0);
+  const subscribe = useCallback((notify: () => void) => {
+    const update = (next: number) => {
+      if (height.current === next) return;
+      height.current = next;
+      notify();
+    };
 
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      if (!enabled) return NO_OP;
+    update(currentKeyboardHeight());
 
-      const update = (next: number) => {
-        if (height.current === next) return;
-        height.current = next;
-        notify();
-      };
+    const rising = Keyboard.addListener("keyboardWillShow", (event) =>
+      update(event.endCoordinates.height),
+    );
 
-      update(currentKeyboardHeight());
+    const falling = Keyboard.addListener("keyboardWillHide", () => update(0));
 
-      const rising = Keyboard.addListener("keyboardWillShow", (event) =>
-        update(event.endCoordinates.height),
-      );
+    const stood = Keyboard.addListener("keyboardDidShow", (event) =>
+      update(event.endCoordinates.height),
+    );
 
-      const falling = Keyboard.addListener("keyboardWillHide", () => update(0));
+    const gone = Keyboard.addListener("keyboardDidHide", () => update(0));
 
-      const stood = Keyboard.addListener("keyboardDidShow", (event) =>
-        update(event.endCoordinates.height),
-      );
-
-      const gone = Keyboard.addListener("keyboardDidHide", () => update(0));
-
-      return () => {
-        rising.remove();
-        falling.remove();
-        stood.remove();
-        gone.remove();
-      };
-    },
-    [enabled],
-  );
+    return () => {
+      rising.remove();
+      falling.remove();
+      stood.remove();
+      gone.remove();
+    };
+  }, []);
 
   return useSyncExternalStore(
     subscribe,
-    () => (enabled ? height.current : 0),
+    () => height.current,
     () => 0,
   );
 }
@@ -259,6 +256,8 @@ export function GlassBar({
   readonly motion?: readonly ModifierConfig[];
   readonly heads?: boolean;
 }) {
+  const measureBar = useContext(DockBarMeasure);
+
   const glass = [
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
     padding({ all: BAR_EDGE }),
@@ -280,7 +279,14 @@ export function GlassBar({
     );
 
   const bar = (
-    <VStack alignment="leading" spacing={0} modifiers={[padding({ horizontal: BAR_MARGIN })]}>
+    <VStack
+      alignment="leading"
+      spacing={0}
+      modifiers={[
+        padding({ horizontal: BAR_MARGIN }),
+        ...(measureBar === undefined ? [] : [onGeometryChange(({ height }) => measureBar(height))]),
+      ]}
+    >
       {alone ? (
         row
       ) : (
@@ -321,6 +327,12 @@ interface DockProps {
   readonly bar: ReactNode;
 }
 
+export function useDockColumn() {
+  const { left, right } = useSafeAreaInsets();
+
+  return [styles.column, { maxWidth: READING_WIDTH + left + right }];
+}
+
 function DockColumn({
   bar,
   onRoom,
@@ -328,10 +340,8 @@ function DockColumn({
   readonly bar: ReactNode;
   readonly onRoom: (room: number) => void;
 }) {
-  const { left, right } = useSafeAreaInsets();
-
   return (
-    <View style={[styles.column, { maxWidth: READING_WIDTH + left + right }]}>
+    <View style={useDockColumn()}>
       <DockMeasure value={onRoom}>{bar}</DockMeasure>
     </View>
   );
@@ -340,6 +350,7 @@ function DockColumn({
 export function GlassDock({ children, bar }: DockProps) {
   const [overlap, setOverlap] = useState(0);
   const [inset, setInset] = useState<number | undefined>(undefined);
+  const [barHeight, setBarHeight] = useState(0);
   const hasBar = bar !== null && bar !== undefined && bar !== false && bar !== true;
   const kind = isValidElement(bar) ? bar.type : undefined;
 
@@ -362,6 +373,7 @@ export function GlassDock({ children, bar }: DockProps) {
     <DockLatestProvider>
       <KeyboardDockArea
         style={styles.dock}
+        dismissPadding={barHeight === 0 ? 0 : barHeight + SPACE_OFF_GRID.S2_5}
         onOverlap={(event) => {
           setOverlap(event.nativeEvent.overlap);
           setInset(event.nativeEvent.inset);
@@ -371,12 +383,14 @@ export function GlassDock({ children, bar }: DockProps) {
           <DockRoom value={room}>
             <DockRoomKnown value>{children}</DockRoomKnown>
           </DockRoom>
+          <View style={styles.docked} collapsable={false}>
+            <DockInset value={inset}>
+              <DockBarMeasure value={setBarHeight}>
+                <DockColumn bar={bar} onRoom={measure} />
+              </DockBarMeasure>
+            </DockInset>
+          </View>
         </DockKeyboard>
-        <View style={styles.docked} collapsable={false}>
-          <DockInset value={inset}>
-            <DockColumn bar={bar} onRoom={measure} />
-          </DockInset>
-        </View>
       </KeyboardDockArea>
     </DockLatestProvider>
   );

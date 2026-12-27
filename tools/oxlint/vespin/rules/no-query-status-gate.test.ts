@@ -1,18 +1,10 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
+import { REPOSITORY_ROOT } from "../shared/repository-path.ts";
 import { noQueryStatusGateRule } from "./no-query-status-gate.ts";
-
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-);
 
 const PANEL_FILE = path.join(REPOSITORY_ROOT, "packages/panel/src/tasks/example.tsx");
 const ADMIN_FILE = path.join(REPOSITORY_ROOT, "packages/panel/src/admin/example.tsx");
@@ -28,6 +20,10 @@ const tester = new RuleTester();
 
 tester.run("no-query-status-gate", noQueryStatusGateRule, {
   valid: [
+    {
+      code: `${LIVE}const feed = useQuery(inboxItemsQuery());\nconst { [status]: held } = feed;`,
+      filename: PANEL_FILE,
+    },
     {
       code: `${LIVE}const feed = useHeld(inboxItemsQuery());\nconst reading = feed.standing;`,
       filename: PANEL_FILE,

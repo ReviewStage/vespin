@@ -1,4 +1,3 @@
-import { teammateStarter } from "@repo/features/agent-starter";
 import { AGENT_BOUNDS, type ListedAgent } from "@repo/features/agent-wire";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
@@ -7,21 +6,23 @@ import {
   MANAGER_CONNECTIONS_WORDS,
   MANAGER_MEMBER_FAILURE,
   MANAGER_MEMBERS_WORDS,
+  MANAGER_SHARING_WORDS,
   MANAGER_VISIBILITY_WORDS,
-  managerMadePrivateLines,
+  managerEveryoneWords,
+  managerMadePrivateLine,
   managerNotMadePrivateNote,
+  managerSharedToggled,
 } from "@repo/features/manager-members-view";
+import { MANAGER_USAGE_WORDS } from "@repo/features/manager-usage-view";
 import { agentName } from "@repo/features/model-label";
 import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
   Avatar,
@@ -50,22 +51,25 @@ import {
   ValueRow,
   WORDS_LOOK,
   WordsField,
+  WorkspaceTile,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { FaceSheet } from "../agents/face-ask.js";
+import { useToneMemory } from "../agents/emoji-tones.js";
+import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
 import {
   useAgentInstructions,
   useAgentRepositories,
   useAgentTranscript,
-  useFollowedAgent,
   useShownAgentRead,
 } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
+import { useManagerMembers } from "../agents/use-manager-members.js";
+import { useManagerUsage } from "../agents/use-manager-usage.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -73,17 +77,12 @@ import { useHostActs } from "../host/host-provider.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { heldNote } from "../refusal-place.js";
-import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
-import {
-  CLOUD,
-  runsOnOptions,
-  runsOnPicked,
-  useModelPick,
-  useRepositoryPick,
-} from "../tasks/use-start.js";
+import { CLOUD, runsOnOptions, runsOnPicked, useModelPick } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 
 const WORDS = {
   NEW_MANAGER: "New Manager",
@@ -94,7 +93,6 @@ const WORDS = {
   FACE_UNPICKED: "Picked for you",
   FACE_PICKED_FOR_YOU: "One no other Manager here wears is picked for you, unless you choose one.",
   REPOSITORIES: "Repositories",
-  REPOSITORIES_HINT: "The first picked is its checkout. Pick none for a Manager in no repository.",
   MACHINE: "Machine",
   MODEL: "Model",
   EFFORT: "Effort",
@@ -102,10 +100,6 @@ const WORDS = {
   CREATING: "Creating",
   DONE: "Done",
   FIXED_AFTER_CREATE: "Fixed once the Manager is made.",
-  NO_REPOSITORIES: "This workspace reaches no repositories yet.",
-  ASK_FOR_GITHUB:
-    "This workspace reaches no repositories yet. Ask an owner or admin to connect GitHub or give it access to a repository.",
-  SET_UP_GITHUB: "Set up GitHub",
   CLOUD: "Cloud",
   INSTRUCTIONS: "Instructions",
   INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
@@ -113,15 +107,7 @@ const WORDS = {
   PROPOSED_INSTRUCTIONS: "It starts with the instructions proposed for it.",
 } as const;
 
-const VISIBILITY = { PUBLIC: "public", PRIVATE: "private" } as const;
-
-const VISIBILITY_OPTIONS = [
-  { id: VISIBILITY.PUBLIC, label: MANAGER_VISIBILITY_WORDS.PUBLIC },
-  { id: VISIBILITY.PRIVATE, label: MANAGER_VISIBILITY_WORDS.PRIVATE, symbol: GLYPH.PRIVATE },
-] as const;
-
-const NO_REPOSITORY_ID = "no-repository";
-const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as const;
+const EVERYONE = "everyone";
 
 const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 
@@ -219,69 +205,57 @@ function FaceRow({
   );
 }
 
-function VisibilitySections({
+function AccessSection({
   value,
   onChange,
-  workspaceId,
+  workspace,
 }: {
   readonly value: readonly string[] | undefined;
   readonly onChange: (next: readonly string[] | undefined) => void;
-  readonly workspaceId: string | undefined;
+  readonly workspace: Workspace;
 }) {
-  const members = useListedMembers(workspaceId);
-  const held = useHeldMembers(workspaceId);
-  const pictureOf = useMemberPictures(workspaceId);
+  const members = useListedMembers(workspace.id);
+  const held = useHeldMembers(workspace.id);
+  const pictureOf = useMemberPictures(workspace.id);
   const reader = members.filter(({ you }) => you).map(({ userId }) => userId);
 
+  const pick = (id: string) => {
+    if (id !== EVERYONE) onChange(managerSharedToggled(value, id));
+    else onChange(value === undefined ? [] : undefined);
+  };
+
   return (
-    <>
-      <ListSection>
-        <MenuPickRow
-          label={MANAGER_VISIBILITY_WORDS.LABEL}
-          options={VISIBILITY_OPTIONS}
-          picked={value === undefined ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE}
-          onPick={(picked) => onChange(picked === VISIBILITY.PRIVATE ? (value ?? []) : undefined)}
+    <ListSection title={MANAGER_SHARING_WORDS.ACCESS}>
+      <PickRows
+        options={[
+          {
+            id: EVERYONE,
+            label: managerEveryoneWords(workspace.name),
+            mark: <WorkspaceTile workspace={workspace} size={MARK_SIZE.FACE} />,
+          },
+          ...members.map(({ userId, name, you }) => ({
+            id: userId,
+            label: name,
+            hint: you ? FOLLOWING_WORDS.YOU : undefined,
+            mark: (
+              <Avatar name={name} id={userId} picture={pictureOf(userId)} size={MARK_SIZE.FACE} />
+            ),
+            disabled: you,
+          })),
+        ]}
+        picked={value === undefined ? [EVERYONE] : [...reader, ...value]}
+        onPick={pick}
+      />
+      {held.members !== undefined ? null : held.failed ? (
+        <FailedReadRow
+          label={MANAGER_MEMBERS_WORDS.UNREAD}
+          act={TRY_AGAIN_WORDS}
+          onPress={held.retry}
         />
-      </ListSection>
-      {value === undefined ? null : (
-        <ListSection title={MANAGER_MEMBERS_WORDS.HEAD}>
-          {held.members !== undefined ? (
-            <PickRows
-              options={members.map(({ userId, name, you }) => ({
-                id: userId,
-                label: name,
-                hint: you ? FOLLOWING_WORDS.YOU : undefined,
-                mark: (
-                  <Avatar
-                    name={name}
-                    id={userId}
-                    picture={pictureOf(userId)}
-                    size={MARK_SIZE.FACE}
-                  />
-                ),
-                disabled: you,
-              }))}
-              picked={[...reader, ...value]}
-              onPick={(userId) =>
-                onChange(
-                  value.includes(userId)
-                    ? value.filter((each) => each !== userId)
-                    : [...value, userId],
-                )
-              }
-            />
-          ) : held.failed ? (
-            <FailedReadRow
-              label={MANAGER_MEMBERS_WORDS.UNREAD}
-              act={TRY_AGAIN_WORDS}
-              onPress={held.retry}
-            />
-          ) : (
-            <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
-          )}
-        </ListSection>
+      ) : (
+        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
       )}
-    </>
+    </ListSection>
   );
 }
 
@@ -334,8 +308,6 @@ function NewManagerForm({
   const asked = proposed?.request;
   const router = useRouter();
   const leave = useCloseSheet();
-  const repositories = useRepositoryPick(workspace);
-  const manages = workspace !== undefined && managesWorkspace(workspace);
 
   const model = useModelPick(
     workspace?.id,
@@ -348,32 +320,17 @@ function NewManagerForm({
 
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState(asked?.name ?? "");
-  const [picks, setPicks] = useState(asked === undefined ? undefined : (asked.repositories ?? []));
   const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
   const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(asked?.privateTo);
 
-  const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
-
   const choice = model.shown;
   const trimmed = name.trim();
 
-  const ready =
-    trimmed !== "" && (picks !== undefined || chosen.length > 0) && choice !== undefined;
+  const ready = trimmed !== "" && choice !== undefined;
 
   const changed = () => making.clear();
-
-  const toggle = (repository: string) => {
-    if (repository === NO_REPOSITORY_ID) setPicks([]);
-    else
-      setPicks(
-        chosen.includes(repository)
-          ? chosen.filter((each) => each !== repository)
-          : [...chosen, repository],
-      );
-    changed();
-  };
 
   const make = () => {
     if (!ready || choice === undefined) return;
@@ -381,7 +338,6 @@ function NewManagerForm({
     void making.run(() =>
       create({
         name: trimmed,
-        repositories: chosen,
         runsOn,
         choice,
         face,
@@ -434,49 +390,16 @@ function NewManagerForm({
           <ListSection footer={face === undefined ? WORDS.FACE_PICKED_FOR_YOU : undefined}>
             <FaceRow face={face} onPress={() => setFacePicking(true)} />
           </ListSection>
-          <VisibilitySections
-            value={privateTo}
-            onChange={(next) => {
-              setPrivateTo(next);
-              changed();
-            }}
-            workspaceId={workspace?.id}
-          />
-          <ListSection
-            title={WORDS.REPOSITORIES}
-            footer={
-              repositories.failed ??
-              (repositories.live && repositories.options.length === 0
-                ? manages
-                  ? WORDS.NO_REPOSITORIES
-                  : WORDS.ASK_FOR_GITHUB
-                : WORDS.REPOSITORIES_HINT)
-            }
-            footerTone={repositories.failed === undefined ? undefined : FOOTER_TONE.FAILURE}
-          >
-            {repositories.read || repositories.options.length > 0 ? null : repositories.failed ===
-              undefined ? (
-              <LoadingRow words={loadingWords("the repositories")} />
-            ) : (
-              <FailedReadRow
-                label={repositories.failed}
-                act={TRY_AGAIN_WORDS}
-                onPress={repositories.retry}
-              />
-            )}
-            {manages && repositories.live && repositories.options.length === 0 ? (
-              <PushRow
-                label={WORDS.SET_UP_GITHUB}
-                goes={PUSH_ROW_GOES.PAGE}
-                onPress={() => router.push(SETTINGS_ROUTE.GITHUB)}
-              />
-            ) : null}
-            <PickRows
-              options={[...repositories.options, NO_REPOSITORY_OPTION]}
-              picked={chosen.length === 0 && picks !== undefined ? [NO_REPOSITORY_ID] : chosen}
-              onPick={toggle}
+          {workspace === undefined ? null : (
+            <AccessSection
+              value={privateTo}
+              onChange={(next) => {
+                setPrivateTo(next);
+                changed();
+              }}
+              workspace={workspace}
             />
-          </ListSection>
+          )}
           <ListSection title={WORDS.MACHINE}>
             <MenuPickRow
               label={WORDS.MACHINE}
@@ -536,9 +459,7 @@ interface MakePrivate {
 
 function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined {
   const acts = useHostActs();
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const workspace = workspaces.find((each) => each.id === agent?.workspaceId);
+  const { members, people, readerId } = useManagerMembers(agent?.id ?? "");
   const [asking, setAsking] = useState(false);
   const [made, setMade] = useState(false);
 
@@ -558,10 +479,17 @@ function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined
     made ||
     agent.isPrivate === true ||
     isChiefOfStaff(agent) ||
-    workspace === undefined ||
-    !managesWorkspace(workspace)
+    members === undefined ||
+    people === undefined
   )
     return undefined;
+
+  const others = members
+    .filter(({ userId }) => userId !== readerId)
+    .map(
+      ({ userId }) =>
+        people.find((person) => person.userId === userId)?.name ?? MANAGER_MEMBERS_WORDS.MEMBER,
+    );
 
   const make = () => {
     void making.run(() => {
@@ -592,7 +520,7 @@ function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined
     ask: (
       <ConfirmAsk
         title={`Make ${agentName(agent)} private?`}
-        message={managerMadePrivateLines(teammateStarter(agent.startedBy, readerId)).join("\n")}
+        message={managerMadePrivateLine(others)}
         act={MANAGER_VISIBILITY_WORDS.MAKE}
         destructive
         presented={asking}
@@ -601,6 +529,36 @@ function useMakePrivate(agent: ListedAgent | undefined): MakePrivate | undefined
       />
     ),
   };
+}
+
+function UsageSection({
+  agent,
+  settled,
+}: {
+  readonly agent: ListedAgent;
+  readonly settled: boolean;
+}) {
+  const usage = useManagerUsage(agent);
+
+  return (
+    <ListSection
+      footer={usage.note ?? usage.line}
+      footerTone={usage.note === undefined ? undefined : FOOTER_TONE.FAILURE}
+    >
+      {usage.canChange ? (
+        <MenuPickRow
+          key={usage.refusals}
+          label={MANAGER_USAGE_WORDS.LABEL}
+          options={usage.options}
+          picked={usage.picked}
+          onPick={usage.pick}
+          disabled={!settled}
+        />
+      ) : (
+        <ValueRow label={MANAGER_USAGE_WORDS.LABEL} value={usage.pickedLabel} />
+      )}
+    </ListSection>
+  );
 }
 
 export function ManagerSettingsScreen() {
@@ -645,7 +603,7 @@ export function ManagerSettingsScreen() {
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm>
+        <SettingsForm privateContent>
           {agent === undefined ? (
             <ListSection>
               {standing === SHOWN_AGENT.UNREAD ? (
@@ -693,6 +651,7 @@ export function ManagerSettingsScreen() {
                   disabled={!settled}
                 />
               </ListSection>
+              <UsageSection agent={agent} settled={settled} />
               <ListSection title={WORDS.INSTRUCTIONS} footer={WORDS.INSTRUCTIONS_LINE}>
                 {kept !== undefined ? (
                   <WordsField
@@ -719,16 +678,21 @@ export function ManagerSettingsScreen() {
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
               {makePrivate?.section}
-              {agent.isPrivate === true ? (
+              {agent.workspaceId === undefined ? null : (
+                <ManagerSlackAppSection workspaceId={agent.workspaceId} agentId={agent.id} />
+              )}
+              {isChiefOfStaff(agent) ? null : (
                 <ListSection>
-                  <PushRow
-                    label={MANAGER_MEMBERS_WORDS.HEAD}
-                    symbol={GLYPH.PEOPLE}
-                    goes={PUSH_ROW_GOES.PAGE}
-                    onPress={() =>
-                      router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
-                    }
-                  />
+                  {agent.isPrivate === true ? (
+                    <PushRow
+                      label={MANAGER_MEMBERS_WORDS.HEAD}
+                      symbol={GLYPH.PEOPLE}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() =>
+                        router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
+                      }
+                    />
+                  ) : null}
                   <PushRow
                     label={MANAGER_CONNECTIONS_WORDS.HEAD}
                     symbol={GLYPH.PLUG}
@@ -737,16 +701,18 @@ export function ManagerSettingsScreen() {
                       router.push({ pathname: CONNECTIONS_ROUTE, params: { agent: agentId } })
                     }
                   />
-                  <PushRow
-                    label={CLOUD_ENVIRONMENT_HEAD.PAGE}
-                    symbol={GLYPH.ENVIRONMENT}
-                    goes={PUSH_ROW_GOES.PAGE}
-                    onPress={() =>
-                      router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })
-                    }
-                  />
+                  {agent.isPrivate === true ? (
+                    <PushRow
+                      label={CLOUD_ENVIRONMENT_HEAD.PAGE}
+                      symbol={GLYPH.ENVIRONMENT}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() =>
+                        router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })
+                      }
+                    />
+                  ) : null}
                 </ListSection>
-              ) : null}
+              )}
             </>
           )}
         </SettingsForm>
@@ -764,10 +730,12 @@ export function ManagerFaceScreen() {
   const agent = read.agent ?? (read.settled ? undefined : handed);
   const actions = useAgentActions(agentId, undefined);
   const { recent, keep } = useRecentFaces();
+  const toneMemory = useToneMemory();
 
   const draft = useManagerFaceDraft({
     face: agent?.face,
     recent,
+    toneMemory,
     presented: agent !== undefined,
     onDismiss: () => router.back(),
     onPick: (picked) => {
@@ -783,7 +751,7 @@ export function ManagerFaceScreen() {
         title={draft.title}
         act={{
           words: WORDS.DONE,
-          disabled: agent === undefined || !draft.canSave,
+          disabled: agent === undefined,
           onPress: draft.save,
         }}
       />
@@ -794,7 +762,7 @@ export function ManagerFaceScreen() {
 
 export function ManagerRepositoriesScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
   const repositories = useAgentRepositories(agentId, agent?.repository);
 
   return (

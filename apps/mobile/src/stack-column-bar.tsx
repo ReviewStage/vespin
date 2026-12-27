@@ -2,11 +2,9 @@ import {
   BAR_TITLE,
   type BarAction,
   type BarFootItem,
-  BarScopes,
   type ColumnBar,
   glyphSymbol,
   isBarMenu,
-  type ListScopes,
   PATH_PART,
   useColors,
 } from "@repo/ui-native";
@@ -43,13 +41,7 @@ export function StackBarLead({ lead }: { readonly lead: readonly BarAction[] }) 
   );
 }
 
-export function StackColumnBar({
-  bar,
-  scopes,
-}: {
-  readonly bar: ColumnBar;
-  readonly scopes?: ListScopes | undefined;
-}) {
+export function StackColumnBar({ bar }: { readonly bar: ColumnBar }) {
   const colors = useColors();
   const title = bar.path?.path.join(PATH_PART) ?? bar.title ?? "";
   const trailing = [...(bar.acts ?? [])].reverse();
@@ -72,11 +64,6 @@ export function StackColumnBar({
         {bar.menu === undefined ? null : stackBarMenu(bar.menu)}
         {bar.action === undefined ? null : stackAct(bar.action, colors.TEXT)}
         {trailing.map((item) => stackItem(item, colors.TEXT))}
-        {scopes === undefined ? null : (
-          <Stack.Toolbar.View hidesSharedBackground>
-            <BarScopes label={scopes.label} scopes={scopes.scopes} />
-          </Stack.Toolbar.View>
-        )}
       </Stack.Toolbar>
     </>
   );

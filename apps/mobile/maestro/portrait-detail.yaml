@@ -1,4 +1,5 @@
 appId: dev.vespin.ios
+tags: [navigation, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 onFlowComplete:
@@ -37,7 +38,6 @@ onFlowComplete:
           env:
             TAB: Tasks
       - assertVisible: "Pinned"
-      - assertNotVisible: "No task selected"
       - takeScreenshot: portrait-tasks
       - runFlow:
           file: subflows/open-row.yaml
@@ -166,5 +166,4 @@ onFlowComplete:
           visible: "Runs.*"
           timeout: 20000
       - assertNotVisible: "Hide Sidebar"
-      - assertNotVisible: "No automation selected"
       - takeScreenshot: portrait-automations

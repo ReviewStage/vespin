@@ -1,5 +1,6 @@
-import type { ErrorMapItem } from "@orpc/contract";
 import { optionalReadingUnknown } from "@repo/wire";
+import { ADMIN_ERROR } from "@repo/wire/admin";
+import type { HostedErrorMap } from "@repo/wire/operation";
 import { Schema as EffectSchema } from "effect";
 import { approvalSettledDataSchema } from "../agent-approval-wire.js";
 import { localAgentRefusalSchema, refusedDeviceSchema } from "../agent-wire.js";
@@ -127,7 +128,6 @@ export const HOSTED_ERRORS = {
     HOSTED_REFUSAL_DATA[HOSTED_API_ERROR.HOST_UPGRADE_NEEDED],
   ),
   [HOSTED_API_ERROR.DEVICE_REMOVED]: {},
-  [HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED]: {},
   [HOSTED_API_ERROR.TASK_BLOCK_CYCLE]: {},
   [HOSTED_API_ERROR.TASK_PARENT_CYCLE]: {},
   [HOSTED_API_ERROR.TASK_PARENT_HELD]: {},
@@ -146,4 +146,16 @@ export const HOSTED_ERRORS = {
   [HOSTED_API_ERROR.ID_TAKEN]: {},
   [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: {},
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: {},
-} as const satisfies Record<HostedApiError, ErrorMapItem>;
+  [HOSTED_API_ERROR.TRIGGER_UNAVAILABLE]: {},
+  [HOSTED_API_ERROR.TRIGGER_NOT_CONNECTED]: {},
+  [ADMIN_ERROR.NOT_SIGNED_IN]: {},
+  [ADMIN_ERROR.NOT_AUTHORIZED]: {},
+  [ADMIN_ERROR.MISSING_USER_ID]: {},
+  [ADMIN_ERROR.INVALID_WINDOW]: {},
+  [ADMIN_ERROR.INVALID_SEARCH]: {},
+  [ADMIN_ERROR.INVALID_DAY]: {},
+  [ADMIN_ERROR.INVALID_MONTH]: {},
+  [ADMIN_ERROR.USER_NOT_FOUND]: {},
+  [ADMIN_ERROR.MISSING_WORKSPACE_ID]: {},
+  [ADMIN_ERROR.WORKSPACE_NOT_FOUND]: {},
+} as const satisfies HostedErrorMap;

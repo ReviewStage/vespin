@@ -3,8 +3,6 @@ import { Schema } from "effect";
 import { type Baseline, BaselineSchema } from "./baseline.ts";
 import { readPluginFile } from "./repository-path.ts";
 
-export const ARROW_KEY_GUARD_RULE = "vespin/no-hand-written-arrow-keys";
-
 export const ARROW_KEYS: ReadonlySet<string> = new Set([
   "ArrowUp",
   "ArrowDown",
@@ -25,8 +23,6 @@ export const SHORTCUT_ARROW_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 export const KEY_PROPERTIES: ReadonlySet<string> = new Set(["key", "code"]);
-
-export const NAMES_ARROW_KEY = /["'`](?:Arrow(?:Up|Down|Left|Right)|Home|End)["'`]/u;
 
 const NonEmpty = Schema.NonEmptyString;
 

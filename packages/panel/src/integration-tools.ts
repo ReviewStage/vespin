@@ -1,15 +1,12 @@
 import {
   INTEGRATION_CALL_FAILURE,
   type IntegrationToolsView,
+  integrationServerOf,
 } from "@repo/features/integration-view";
-import { useMutation, useQueries } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { useCurrentWorkspaceId } from "./current-workspace.js";
-import {
-  integrationServerOf,
-  integrationToolsQuery,
-  integrationToolsRetryMutation,
-} from "./live-reads.js";
+import { integrationToolsQuery, retryLiveRead } from "./live-reads.js";
 
 export type IntegrationToolsReads = Readonly<Record<string, IntegrationToolsView>>;
 
@@ -44,15 +41,10 @@ export function useIntegrationToolReads(connected: readonly string[]): Integrati
       ),
   });
 
-  const { mutate } = useMutation(integrationToolsRetryMutation());
-
   const retry = useCallback(
-    (name: string) => {
-      const server = integrationServerOf(name);
-
-      if (server !== undefined && workspaceId !== undefined) mutate({ ...server, workspaceId });
-    },
-    [mutate, workspaceId],
+    (name: string) =>
+      void retryLiveRead(integrationToolsQuery(workspaceId, name)).catch(() => undefined),
+    [workspaceId],
   );
 
   return { reads, retry };

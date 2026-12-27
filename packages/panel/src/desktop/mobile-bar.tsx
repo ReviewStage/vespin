@@ -3,7 +3,6 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BarItem, BarItems, MENU_KEEPS_CLEAR, SearchIcon } from "@repo/ui";
 import { raiseKeyboard } from "@repo/ui/command";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { InboxIcon, ListTodoIcon } from "lucide-react";
 import { useAdminView } from "../admin/admin-route.js";
 import { type AdminView, adminSection } from "../admin/routing.js";
@@ -118,50 +117,48 @@ export function MobileBar({
       aria-label="Places"
       {...MENU_KEEPS_CLEAR}
     >
-      <ReplayUnmask>
-        <BarItems>
-          <BarItem
-            icon={<GLYPH.MANAGER />}
-            label={CHIEF_OF_STAFF.NAME}
-            current={inChief}
-            onPress={go(openChief)}
-          >
-            {CHIEF_OF_STAFF.SHORT}
-          </BarItem>
-          <BarItem
-            icon={<InboxIcon />}
-            current={inInbox}
-            count={inboxCount.count}
-            onPress={go(inbox.open)}
-          >
-            Inbox
-          </BarItem>
-          <BarItem icon={<ListTodoIcon />} current={inTasks} onPress={go(board.open)}>
-            Tasks
-          </BarItem>
-          <BarItem
-            icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}
-            current={inAutomations}
-            onPress={go(() => automations.open())}
-          >
-            Automations
-          </BarItem>
-          <BarItem
-            icon={<SearchIcon />}
-            current={searching}
-            onPress={
-              searching
-                ? () => undefined
-                : go(() => {
-                    raiseKeyboard();
-                    runAppCommand(APP_COMMAND.COMMAND_PALETTE);
-                  })
-            }
-          >
-            Search
-          </BarItem>
-        </BarItems>
-      </ReplayUnmask>
+      <BarItems>
+        <BarItem
+          icon={<GLYPH.MANAGER />}
+          label={CHIEF_OF_STAFF.NAME}
+          current={inChief}
+          onPress={go(openChief)}
+        >
+          {CHIEF_OF_STAFF.SHORT}
+        </BarItem>
+        <BarItem
+          icon={<InboxIcon />}
+          current={inInbox}
+          count={inboxCount.count}
+          onPress={go(inbox.open)}
+        >
+          Inbox
+        </BarItem>
+        <BarItem icon={<ListTodoIcon />} current={inTasks} onPress={go(board.open)}>
+          Tasks
+        </BarItem>
+        <BarItem
+          icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}
+          current={inAutomations}
+          onPress={go(() => automations.open())}
+        >
+          Automations
+        </BarItem>
+        <BarItem
+          icon={<SearchIcon />}
+          current={searching}
+          onPress={
+            searching
+              ? () => undefined
+              : go(() => {
+                  raiseKeyboard();
+                  runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+                })
+          }
+        >
+          Search
+        </BarItem>
+      </BarItems>
     </nav>
   );
 }

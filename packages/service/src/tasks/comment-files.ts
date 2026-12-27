@@ -1,17 +1,18 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import {
   type CommentThreadHome,
-  readCommentedPicture,
   readCommentThreadFile,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-threads";
+import { readCommentedPicture } from "@repo/database/models/media-comments";
 import {
-  AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
   type AgentAttachmentType,
   agentAttachmentTypeOf,
   base64Bytes,
+  isUploadedImageType,
 } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_ENTRY,
@@ -22,27 +23,16 @@ import { Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
 
-const HANDED_PICTURE_TYPES: ReadonlySet<AgentAttachmentType> = new Set([
-  AGENT_ATTACHMENT_TYPE.PNG,
-  AGENT_ATTACHMENT_TYPE.JPEG,
-  AGENT_ATTACHMENT_TYPE.WEBP,
-  AGENT_ATTACHMENT_TYPE.GIF,
-]);
-
-function heldFilesOf(
-  thread: DescriptionCommentThread,
-  userId: string,
-): readonly DescriptionCommentFile[] {
+export function heldEntriesOf(thread: DescriptionCommentThread, userId: string) {
   const since = thread.entries.findLastIndex(
     (entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED,
   );
 
   return thread.entries
     .slice(since + 1)
-    .flatMap((entry) =>
-      entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT && entry.writer.by?.userId === userId
-        ? (entry.files ?? [])
-        : [],
+    .filter(
+      (entry) =>
+        entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT && entry.writer.by?.userId === userId,
     );
 }
 
@@ -73,7 +63,11 @@ function attachmentOf(
   room: number,
 ) {
   return Effect.gen(function* () {
-    const found = yield* readCommentThreadFile(userId, file.attachmentId, home.workspaceId);
+    const found = yield* readCommentThreadFile(
+      yield* memberDb(userId),
+      file.attachmentId,
+      home.workspaceId,
+    );
 
     if (Option.isNone(found)) return Option.none<AgentAttachment>();
 
@@ -106,13 +100,13 @@ function pictureOf(
   room: number,
 ) {
   return Effect.gen(function* () {
-    const found = yield* readCommentedPicture(userId, id, home.workspaceId);
+    const found = yield* readCommentedPicture(yield* memberDb(userId), id, home.workspaceId);
 
     if (Option.isNone(found)) return Option.none<AgentAttachment>();
     const mediaType = agentAttachmentTypeOf(found.value.contentType);
 
     if (
-      !HANDED_PICTURE_TYPES.has(mediaType) ||
+      !isUploadedImageType(mediaType) ||
       found.value.byteCount > Math.min(AGENT_BOUNDS.MAX_IMAGE_BYTES, room)
     ) {
       return Option.none<AgentAttachment>();
@@ -131,7 +125,10 @@ export const memberCommentFiles = /* @__PURE__ */ Effect.fnUntraced(function* (
   threads: readonly DescriptionCommentThread[],
 ): Effect.fn.Return<readonly AgentAttachment[], never, DatabaseServices> {
   const pictured = [...new Set(threads.flatMap((thread) => thread.media?.id ?? []))];
-  const named = threads.flatMap((thread) => heldFilesOf(thread, userId));
+
+  const named = threads.flatMap((thread) =>
+    heldEntriesOf(thread, userId).flatMap((entry) => entry.files ?? []),
+  );
 
   const wanted = [
     ...pictured.map(

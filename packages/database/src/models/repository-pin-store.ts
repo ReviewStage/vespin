@@ -8,6 +8,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { findRows } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { lockAccount } from "./account-store.js";
@@ -55,17 +56,19 @@ const deletePin = SqlSchema.findAll({
     ),
 });
 
-export function listRepositoryPins(userId: string): TaskStoreEffect<readonly RepositoryPin[]> {
-  return Effect.map(findPins(userId), (rows) =>
+export function listRepositoryPins(db: MemberDatabase): TaskStoreEffect<readonly RepositoryPin[]> {
+  return Effect.map(findPins(db.userId), (rows) =>
     rows.map((row) => ({ repository: row.repository, pinnedAt: row.pinnedAt.getTime() })),
   );
 }
 
 export function setRepositoryPin(
-  userId: string,
+  db: MemberDatabase,
   repository: string,
   pinned: boolean,
 ): TaskStoreEffect<Option.Option<RepositoryPinsWritten>> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -76,7 +79,7 @@ export function setRepositoryPin(
         const answer = (rows: readonly (typeof TxidRowSchema.Type)[]) =>
           Effect.andThen(
             writeReceiptKept,
-            Effect.map(listRepositoryPins(userId), (pins) => {
+            Effect.map(listRepositoryPins(db), (pins) => {
               const txid = rows[0]?.txid;
 
               return Option.some(txid === undefined ? { pins } : { pins, txid });
@@ -84,7 +87,7 @@ export function setRepositoryPin(
           );
 
         if (!pinned) return yield* answer(yield* deletePin({ userId, repository }));
-        const standing = yield* listRepositoryPins(userId);
+        const standing = yield* listRepositoryPins(db);
 
         if (standing.some((pin) => pin.repository === repository)) {
           return Option.some({ pins: standing });

@@ -1,14 +1,6 @@
-import { Schema as EffectSchema } from "effect";
+import { READ_MARK, type ReadMark } from "@repo/wire/tasks";
 
-export const READ_MARK = {
-  READ: "read",
-  SEEN: "seen",
-  UNREAD: "unread",
-} as const;
-
-export type ReadMark = (typeof READ_MARK)[keyof typeof READ_MARK];
-
-export const readMarkSchema = EffectSchema.Literals(Object.values(READ_MARK));
+export { READ_MARK, type ReadMark, readMarkSchema } from "@repo/wire/tasks";
 
 export interface ReadMarked {
   readonly readThrough?: number;

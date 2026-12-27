@@ -10,13 +10,11 @@ import { Option, Predicate, Schema } from "effect";
 import {
   type AppSettingReader,
   type AppSettingSchemaEntry,
-  SETTING_ROWS,
   SETTING_SECTION,
   type SettingControl,
   type SettingGuardResult,
   type SettingOption,
   type SettingSection,
-  type SettingSideEffectId,
   type SettingsPage,
   type SettingsVisibility,
   type SettingTier,
@@ -59,7 +57,6 @@ interface RowSpec<Field extends string, Id extends AppSettingId> {
   page: SettingsPage;
   section?: SettingSection;
   order: number;
-  sideEffect: SettingSideEffectId;
   tier?: SettingTier;
   visible?: (view: SettingsVisibility) => boolean;
 }
@@ -83,25 +80,14 @@ function rowEntry<Field extends string, Id extends AppSettingId>(
   value: (settings: AppSettingReader) => string,
 ): Pick<
   AppSettingSchemaEntry<Field, unknown, Id>,
-  | "field"
-  | "page"
-  | "section"
-  | "order"
-  | "sideEffect"
-  | "tier"
-  | "rows"
-  | "ids"
-  | "describe"
-  | "visible"
+  "field" | "page" | "section" | "order" | "tier" | "ids" | "describe" | "visible"
 > {
   return {
     field: spec.field,
     page: spec.page,
     section: spec.section ?? SETTING_SECTION.MAIN,
     order: spec.order,
-    sideEffect: spec.sideEffect,
     tier: spec.tier,
-    rows: SETTING_ROWS.SCHEMA,
     ids: [spec.id],
     describe: (settings) => ({
       id: spec.id,
@@ -155,7 +141,6 @@ export function hiddenSetting<Field extends string, Id extends AppSettingId>(spe
   id: Id;
   page: SettingsPage;
   order: number;
-  sideEffect: SettingSideEffectId;
   json: StoredSchema<unknown>;
 }): AppSettingSchemaEntry<Field, string | undefined, Id, undefined> {
   return {
@@ -165,8 +150,6 @@ export function hiddenSetting<Field extends string, Id extends AppSettingId>(spe
     page: spec.page,
     section: SETTING_SECTION.MAIN,
     order: spec.order,
-    sideEffect: spec.sideEffect,
-    rows: SETTING_ROWS.SCHEMA,
     ids: [spec.id],
     describe: () => undefined,
     visible: () => false,
@@ -188,9 +171,7 @@ export function choiceSetting<
     optionGroup?: (value: Value) => string | undefined;
     optionTag?: (value: Value) => string | undefined;
     default: Default;
-    absent?: string;
     schema?: StoredSchema<Value>;
-    control?: SettingControl<Value | undefined>;
     search?: string;
     switch?: { readonly on: Value; readonly off: Value };
   },
@@ -213,12 +194,10 @@ export function choiceSetting<
   const tokenOf = (value: Value | undefined): string => {
     if (value !== undefined) return spec.token(value);
 
-    if (spec.absent !== undefined) return spec.absent;
-
     return spec.default === undefined ? "" : spec.token(spec.default);
   };
 
-  const control: SettingControl<Value | undefined> = spec.control ?? {
+  const control: SettingControl<Value | undefined> = {
     value: (stored) => tokenOf(stored),
     search: spec.search,
     ...(spec.switch === undefined

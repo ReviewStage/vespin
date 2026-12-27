@@ -1,10 +1,12 @@
 import {
+  type BarAccount,
   type BarMenu,
   type BarMenuEntry,
   type BarMenuGroup,
   choiceLook,
   GLYPH,
   type Glyph,
+  glyphIcon,
   glyphSymbol,
   isMenuEntry,
   MARK_SIZE,
@@ -12,14 +14,12 @@ import {
   type MenuChoice,
   type MenuLead,
   type MenuPhotoFile,
-  SWITCHER_SETTINGS,
   type SwitcherWorkspace,
   switcherHeard,
   switcherLetterGlyph,
   type WorkspaceSwitcher,
 } from "@repo/ui-native";
 import {
-  type NativeStackHeaderItem,
   type NativeStackHeaderItemMenu,
   type NativeStackHeaderItemMenuAction,
   type NativeStackHeaderItemMenuSubmenu,
@@ -133,7 +133,7 @@ function menuItems(menu: BarMenu): NativeMenuItem[] {
   ];
 }
 
-function nativeMenu(menu: BarMenu): NativeStackHeaderItemMenu {
+export function nativeMenu(menu: BarMenu): NativeStackHeaderItemMenu {
   return {
     type: "menu",
     label: menu.label,
@@ -182,17 +182,18 @@ function toolbarItem(item: NativeMenuItem, at: number): ReactElement {
   );
 }
 
-export function barMenuItem(menu: BarMenu): NativeStackHeaderItem {
-  return nativeMenu(menu);
-}
-
-export function stackBarMenu(menu: BarMenu, key?: string | undefined): ReactElement {
+export function stackBarMenu(
+  menu: BarMenu,
+  key?: string | undefined,
+  tintColor?: string | undefined,
+): ReactElement {
   const item = nativeMenu(menu);
 
   return (
     <Stack.Toolbar.Menu
       key={key}
       icon={glyphSymbol(menu.symbol)}
+      {...(tintColor === undefined ? {} : { tintColor })}
       accessibilityLabel={item.label}
       disabled={item.disabled === true}
     >
@@ -212,8 +213,8 @@ function workspaceIcon(workspace: SwitcherWorkspace, size: number) {
   return { icon: glyphSymbol(switcherLetterGlyph(workspace)) };
 }
 
-function nativeSwitcher(switcher: Switcher, attention: string): ReactElement {
-  const { workspaces, chosen, onChoose, account, actions, waitingElsewhere = false } = switcher;
+export function nativeSwitcher(switcher: Switcher, attention: string): ReactElement {
+  const { workspaces, chosen, onChoose, actions, waitingElsewhere = false } = switcher;
   const heard = switcherHeard(chosen, waitingElsewhere);
 
   return (
@@ -251,22 +252,23 @@ function nativeSwitcher(switcher: Switcher, attention: string): ReactElement {
           ))}
         </Stack.Toolbar.Menu>
       )}
-      {account === undefined ? null : (
-        <Stack.Toolbar.Menu inline title={account.signedInAs ?? ""}>
-          <Stack.Toolbar.MenuAction
-            {...(account.menuPhoto === undefined
-              ? { icon: glyphSymbol(GLYPH.SETTINGS) }
-              : photoIcon(account.menuPhoto, MARK_SIZE.MENU_PHOTO))}
-            onPress={account.onPress}
-          >
-            {SWITCHER_SETTINGS}
-          </Stack.Toolbar.MenuAction>
-        </Stack.Toolbar.Menu>
-      )}
     </Stack.Toolbar.Menu>
   );
 }
 
-export function railSwitcher(switcher: Switcher, attention: string): ReactElement {
-  return nativeSwitcher(switcher, attention);
+export function nativeAccount(
+  { label, onPress }: BarAccount,
+  photo: MenuPhotoFile | undefined,
+): ReactElement {
+  return (
+    <Stack.Toolbar.Button
+      key={label}
+      {...(photo === undefined ? {} : photoIcon(photo, MARK_SIZE.ROW_MARK))}
+      accessibilityLabel={label}
+      onPress={onPress}
+    >
+      <Stack.Toolbar.Label>{label}</Stack.Toolbar.Label>
+      {photo === undefined ? <Stack.Toolbar.Icon {...glyphIcon(GLYPH.PERSON)} /> : null}
+    </Stack.Toolbar.Button>
+  );
 }

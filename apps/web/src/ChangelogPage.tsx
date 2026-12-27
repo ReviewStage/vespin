@@ -7,12 +7,9 @@ import {
   ButtonLink,
   MARK_PROVIDER,
   Pagination,
+  PaginationSteps,
   Prose,
   ProviderMark,
-  PUBLIC_PAGE_WIDTH,
-  PUBLIC_SECTIONS,
-  PublicPage,
-  PublicSection,
   TEXT_ELEMENT,
   TEXT_FONT,
   TEXT_LINK_LOOK,
@@ -29,6 +26,12 @@ import {
   changelogReleasePath,
   type Release,
 } from "./changelog-releases";
+import {
+  PUBLIC_PAGE_WIDTH,
+  PUBLIC_SECTIONS,
+  PublicPage,
+  PublicSection,
+} from "./landing/public-page";
 import { SITE_PAGE, SiteBarDownload, SiteFooterLinks, SiteNavigation } from "./SiteChrome";
 
 export const RELEASES: readonly Release[] = releases;
@@ -99,12 +102,10 @@ function PageNumbers({
   return (
     <div className={UNDER_NOTES}>
       <Pagination
-        label="Changelog pages"
-        previous={page > 1 ? { href: changelogPagePath(page - 1), label: "Newer page" } : undefined}
-        next={
-          page < pageCount ? { href: changelogPagePath(page + 1), label: "Older page" } : undefined
-        }
-        pages={{ current: page, count: pageCount, href: changelogPagePath }}
+        aria-label="Changelog pages"
+        page={page}
+        pageCount={pageCount}
+        pageHref={changelogPagePath}
       />
     </div>
   );
@@ -119,7 +120,7 @@ function ReleaseSteps({
 }): React.JSX.Element {
   return (
     <div className={UNDER_NOTES}>
-      <Pagination
+      <PaginationSteps
         label="Releases"
         previous={
           newer === undefined

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { Effect } from "effect";
+import { memberDb } from "../../core/scoped-db.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
 import { readInboxMessageVersions } from "../inbox-message-versions.js";
 import {
@@ -41,7 +42,7 @@ it.layer(getTestDB())("a chat message's earlier versions", (it) => {
       const stranger = yield* openAccount;
       yield* openWorkspace(stranger);
       const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
-      yield* writeManagerChatMessage(owner, written(manager.id, {}));
+      yield* writeManagerChatMessage(yield* memberDb(owner), written(manager.id, {}));
       const edit = { userId: owner, managerId: manager.id, messageId: "a1b2c3d4" };
 
       yield* editManagerSaid({ ...edit, text: "Ship the new icon today?", now: FIRST_EDIT });
@@ -72,19 +73,26 @@ it.layer(getTestDB())("a chat message's earlier versions", (it) => {
         const owner = yield* openAccount;
         const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
         const member = { authorKind: MANAGER_CHAT_AUTHOR.PERSON, authorUserId: owner };
-        yield* writeManagerChatMessage(owner, written(manager.id, { ...member, text: "Stop" }));
+        yield* writeManagerChatMessage(
+          yield* memberDb(owner),
+          written(manager.id, { ...member, text: "Stop" }),
+        );
         const edit = { agentId: manager.id, messageId: "a1b2c3d4" };
         const read = { ...edit, rowId: null };
 
-        yield* editManagerChatMessage(owner, { ...edit, text: "Stop", now: FIRST_EDIT });
+        yield* editManagerChatMessage(yield* memberDb(owner), {
+          ...edit,
+          text: "Stop",
+          now: FIRST_EDIT,
+        });
         const unchanged = yield* readInboxMessageVersions(owner, read);
-        yield* editManagerChatMessage(owner, {
+        yield* editManagerChatMessage(yield* memberDb(owner), {
           ...edit,
           text: "Stop all drafts",
           now: SECOND_EDIT,
         });
         const changed = yield* readInboxMessageVersions(owner, read);
-        yield* deleteOwnManagerChatThread(owner, manager.id, "a1b2c3d4");
+        yield* deleteOwnManagerChatThread(yield* memberDb(owner), manager.id, "a1b2c3d4");
 
         assert.deepEqual(
           {

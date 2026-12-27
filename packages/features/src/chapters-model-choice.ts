@@ -55,11 +55,7 @@ export const CHAPTERS_PICK_LIST: readonly ChaptersPick[] = [
 
 const chaptersModelSchema = Schema.Literals(CHAPTERS_PICK_LIST);
 
-const readsChaptersModel = Schema.is(chaptersModelSchema);
-
-export function isChaptersModel(value: UnparsedWireValue): value is ChaptersPick {
-  return readsChaptersModel(value);
-}
+export const isChaptersModel = Schema.is(chaptersModelSchema);
 
 export function chaptersModelFrom(stored: UnparsedWireValue): ChaptersPick {
   return isChaptersModel(stored) ? stored : CHAPTERS_MODEL_DEFAULT;

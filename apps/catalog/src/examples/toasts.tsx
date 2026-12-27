@@ -1,6 +1,5 @@
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { TASK_STATUS } from "@repo/features/task-wire";
 import {
   BUTTON_VARIANT,
   Button,
@@ -10,7 +9,6 @@ import {
   type MarkProvider,
   STATUS_TONE,
   type StandingToast,
-  TaskStatusMark,
   TOAST_TYPE,
   Toast,
   ToastActions,
@@ -146,7 +144,7 @@ const ACTING: readonly CatalogNotice[] = [
   {
     id: "status",
     tone: STATUS_TONE.COMPLETE,
-    glyph: () => <TaskStatusMark status={TASK_STATUS.DONE} />,
+    glyph: () => <GLYPH.TASK />,
     words: "Marked",
     chip: { glyph: <GLYPH.TASK />, label: "Fix the login redirect", kind: "task" },
     afterChip: "done",

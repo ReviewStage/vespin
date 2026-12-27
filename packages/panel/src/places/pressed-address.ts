@@ -13,7 +13,7 @@ import {
   pageRepositoryOf,
 } from "@repo/features/mention-link";
 import type { PagePlace } from "@repo/features/page-wire";
-import type { ListedPullRequestOwner } from "@repo/ui/pull-request-link";
+import type { ListedPullRequestOwner } from "../tasks/pull-request-link.js";
 import { type LinkRouter, type RoutedLink, routedPressOf } from "./link-places.js";
 
 export const ADDRESS = {

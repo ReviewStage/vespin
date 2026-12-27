@@ -167,7 +167,7 @@ body,
     [role="option"],
     [role="switch"],
     [role="slider"],
-    [role="separator"],
+    [role="separator"][tabindex],
     summary,
     label,
     svg,
@@ -210,6 +210,7 @@ body,
 .app-stage[data-capture="true"],
 body[data-capture="true"] {
   --ui-duration-shape: 0s;
+  --ui-duration-roll: 0s;
   --ui-duration-showcase: 0s;
   --ui-duration-exit: 0s;
   --ui-duration-quick: 0s;

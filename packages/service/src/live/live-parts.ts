@@ -1,13 +1,14 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
-import { LIVE_READ_HOLD, type SealedLiveQueryWire } from "@repo/features/live-wire";
-import { Duration, Effect } from "effect";
+import type { SealedLiveQueryWire } from "@repo/features/live-wire";
+import { Duration, Effect, Record as EffectRecord } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { logStoreFailureAmong } from "../http/store-failure.js";
 import type { LiveTopics } from "../sync/live-query.js";
 import { type BoundLiveRead, WATCHED_LOOK } from "./live-read-binding.js";
 import { type LiveSealer, pollSealer } from "./poll-sealer.js";
@@ -15,7 +16,6 @@ import { type LiveSealer, pollSealer } from "./poll-sealer.js";
 export const LIVE_POLL_HOLD = {
   LOOK: Duration.seconds(3),
   WATCHED_LOOK,
-  HOLD: LIVE_READ_HOLD,
 } as const;
 
 const LIVE_PART_CONCURRENCY = 3;
@@ -37,13 +37,7 @@ export function wokenBy<Part extends string>(
 ): Record<Part, SealedLiveQueryWire> {
   if (txids.length === 0) return queries;
 
-  // SAFETY: every part is kept, each with the txids beside it.
-  return Object.fromEntries(
-    Object.entries<SealedLiveQueryWire>(queries).map(([part, sealed]) => [
-      part,
-      { ...sealed, txids },
-    ]),
-  ) as Record<Part, SealedLiveQueryWire>;
+  return EffectRecord.map(queries, (sealed) => ({ ...sealed, txids }));
 }
 
 export interface ReadParts<Part extends string> {
@@ -83,7 +77,10 @@ export function readParts<Part extends string>(
       // SAFETY: every part of `statements` is read above, and no other.
       queries: Object.fromEntries(sealed) as Record<Part, SealedLiveQueryWire>,
     }));
-  }).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+  }).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+  );
 }
 
 export function topicsNamed(named: LiveTopics) {

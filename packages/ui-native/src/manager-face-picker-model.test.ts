@@ -1,5 +1,4 @@
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
-import { type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
+import { EMOJI_SKIN_TONE, type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
 import {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
@@ -8,12 +7,11 @@ import {
 import type { GlyphChoice } from "@repo/features/section-icon-model";
 import { describe, expect, it } from "vitest";
 import {
-  FACE_COLOR_ROWS,
   FACE_COLORS,
   FACE_PICKER_WORDS,
   FACE_TAB,
-  faceCommitPlan,
   faceGroups,
+  faceToSave,
   openingColor,
   openingFace,
   openingTab,
@@ -84,10 +82,7 @@ const SAMPLE_EMOJI: readonly EmojiGroup[] = emojiGroups([
 describe("manager-face-picker-model", () => {
   it("arranges the 9 color swatches into 2 rows of 5 and 4, and reflows at larger Dynamic Type", () => {
     expect(FACE_COLORS).toHaveLength(9);
-    expect(FACE_COLOR_ROWS).toHaveLength(2);
-    expect(FACE_COLOR_ROWS[0]).toHaveLength(5);
-    expect(FACE_COLOR_ROWS[1]).toHaveLength(4);
-    expect(swatchRows(42, 312)).toEqual(FACE_COLOR_ROWS);
+    expect(swatchRows(42, 312).map((row) => row.length)).toEqual([5, 4]);
 
     const largeRows = swatchRows(84, 312);
 
@@ -104,6 +99,7 @@ describe("manager-face-picker-model", () => {
       standing: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.YELLOW },
       glyphs: SAMPLE_GLYPHS,
       emoji: SAMPLE_EMOJI,
+      tones: new Map(),
     });
 
     expect(groups.map((group) => group.name)).toEqual([
@@ -129,6 +125,7 @@ describe("manager-face-picker-model", () => {
       standing: undefined,
       glyphs: SAMPLE_GLYPHS,
       emoji: SAMPLE_EMOJI,
+      tones: new Map(),
     });
 
     expect(groups.map((group) => group.name)).toEqual([
@@ -152,6 +149,7 @@ describe("manager-face-picker-model", () => {
       standing: undefined,
       glyphs: SAMPLE_GLYPHS,
       emoji: SAMPLE_EMOJI,
+      tones: new Map(),
     });
 
     expect(groups).toHaveLength(1);
@@ -177,6 +175,7 @@ describe("manager-face-picker-model", () => {
       standing: recentEmoji,
       glyphs: SAMPLE_GLYPHS,
       emoji: SAMPLE_EMOJI,
+      tones: new Map(),
     });
 
     expect(groups[0]?.name).toBe(FACE_PICKER_WORDS.RECENT);
@@ -184,6 +183,79 @@ describe("manager-face-picker-model", () => {
     expect(groups[0]?.cells[0]?.disc).toBe(true);
     expect(groups[0]?.cells[0]?.picked).toBe(true);
     expect(groups[1]?.name).toBe("Smileys & People");
+  });
+
+  it("offers a hand's skin tones in the tone the face wears, else the one kept", () => {
+    const tones = {
+      light: "👋🏻",
+      "medium-light": "👋🏼",
+      medium: "👋🏽",
+      "medium-dark": "👋🏾",
+      dark: "👋🏿",
+    };
+
+    const emoji = emojiGroups([
+      {
+        name: "People & Body",
+        emojis: [
+          { emoji: "👋", name: "waving hand", version: 1, keywords: [], shortcodes: [], tones },
+          {
+            emoji: "✋",
+            name: "raised hand",
+            version: 1,
+            keywords: [],
+            shortcodes: [],
+            tones: {
+              light: "✋🏻",
+              "medium-light": "✋🏼",
+              medium: "✋🏽",
+              "medium-dark": "✋🏾",
+              dark: "✋🏿",
+            },
+          },
+          { emoji: "🧠", name: "brain", version: 5, keywords: [], shortcodes: [] },
+        ],
+      },
+    ]);
+
+    const [group] = faceGroups({
+      tab: FACE_TAB.EMOJI,
+      query: "",
+      color: MANAGER_FACE_COLOR.BLUE,
+      recent: [],
+      standing: {
+        character: MANAGER_FACE_CHARACTER.GHOST,
+        color: MANAGER_FACE_COLOR.BLUE,
+        emoji: "👋🏽",
+      },
+      glyphs: [],
+      emoji,
+      tones: new Map([["✋", EMOJI_SKIN_TONE.DARK]]),
+    });
+
+    expect(group?.cells).toMatchObject([
+      { key: "👋", face: { emoji: "👋🏽" }, picked: true },
+      { key: "✋", face: { emoji: "✋🏿" }, picked: false },
+      { key: "🧠", face: { emoji: "🧠" }, picked: false, variants: [] },
+    ]);
+    expect(group?.cells[0]?.variants?.map((one) => one.emoji)).toEqual([
+      "👋",
+      ...Object.values(tones),
+    ]);
+
+    const [pasted] = faceGroups({
+      tab: FACE_TAB.EMOJI,
+      query: "👋🏽",
+      color: MANAGER_FACE_COLOR.BLUE,
+      recent: [],
+      standing: undefined,
+      glyphs: [],
+      emoji,
+      tones: new Map([["👋", EMOJI_SKIN_TONE.DARK]]),
+    });
+
+    expect(pasted?.cells).toMatchObject([{ key: "👋", face: { emoji: "👋🏽" } }]);
+    expect(pasted?.cells[0]?.variants).toHaveLength(6);
   });
 
   it("normalizes opening face and updates color live", () => {
@@ -210,86 +282,22 @@ describe("manager-face-picker-model", () => {
     });
   });
 
-  it("commits only what changed and blocks saving an empty Manager name", () => {
-    const initialFace: ManagerFace = {
+  it("saves a face only when it changed", () => {
+    const initial: ManagerFace = {
       character: MANAGER_FACE_CHARACTER.GHOST,
       color: MANAGER_FACE_COLOR.YELLOW,
     };
 
-    const colorOnly = faceCommitPlan({
-      initialFace,
-      draftFace: withFaceColor(initialFace, MANAGER_FACE_COLOR.BLUE),
-      initialName: "Release manager",
-      draftName: "Release manager",
-    });
+    const blue = withFaceColor(initial, MANAGER_FACE_COLOR.BLUE);
 
-    expect(colorOnly).toEqual({
-      canSave: true,
-      faceToSave: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE },
-      nameToSave: undefined,
-    });
-
-    const nameOnly = faceCommitPlan({
-      initialFace,
-      draftFace: initialFace,
-      initialName: "Release manager",
-      draftName: "  Ship captain  ",
-    });
-
-    expect(nameOnly).toEqual({
-      canSave: true,
-      faceToSave: undefined,
-      nameToSave: "Ship captain",
-    });
-
-    const emptyName = faceCommitPlan({
-      initialFace,
-      draftFace: initialFace,
-      initialName: "Release manager",
-      draftName: "   ",
-    });
-
-    expect(emptyName.canSave).toBe(false);
-
-    const newManager = faceCommitPlan({
-      initialFace: undefined,
-      draftFace: initialFace,
-      initialName: undefined,
-      draftName: "",
-    });
-
-    expect(newManager).toEqual({
-      canSave: true,
-      faceToSave: initialFace,
-      nameToSave: undefined,
-    });
-
-    const peachFace: ManagerFace = {
+    const peach: ManagerFace = {
       character: MANAGER_FACE_CHARACTER.GHOST,
       color: MANAGER_FACE_COLOR.PEACH,
     };
 
-    const peachNameOnly = faceCommitPlan({
-      initialFace: peachFace,
-      draftFace: openingFace(peachFace),
-      initialName: "Release manager",
-      draftName: "Ship captain",
-    });
-
-    expect(peachNameOnly).toEqual({
-      canSave: true,
-      faceToSave: undefined,
-      nameToSave: "Ship captain",
-    });
-
-    const tooLong = faceCommitPlan({
-      initialFace,
-      draftFace: initialFace,
-      initialName: "Release manager",
-      draftName: "a".repeat(AGENT_BOUNDS.MAX_TITLE_CHARS + 1),
-    });
-
-    expect(tooLong.canSave).toBe(false);
-    expect(tooLong.nameToSave).toBeUndefined();
+    expect(faceToSave(initial, blue)).toEqual(blue);
+    expect(faceToSave(initial, initial)).toBeUndefined();
+    expect(faceToSave(undefined, initial)).toEqual(initial);
+    expect(faceToSave(peach, openingFace(peach))).toBeUndefined();
   });
 });

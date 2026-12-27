@@ -2,7 +2,6 @@ import {
   DISCARD_REVIEW_WORDS,
   REVIEW_EVENT_WORDS,
   REVIEW_SUBMIT_WORDS,
-  reviewSubmitLead,
 } from "@repo/features/pull-request-model";
 import {
   PULL_REQUEST_ACTION,
@@ -20,7 +19,6 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { CONFIRM_STAGE } from "@repo/ui/confirm-state";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useState } from "react";
 import { confirmFailure } from "../failure-report.js";
 import { overCommentBound } from "./comment-editor.js";
@@ -38,7 +36,6 @@ const REVIEW_WORDS: ReviewWords = {
   open: REVIEW_SUBMIT_WORDS.REVIEW,
   openWith: (count) => `Review, ${REVIEW_PANEL_WORDS.pending(count)}`,
   title: REVIEW_PANEL_WORDS.TITLE,
-  lead: reviewSubmitLead,
   body: REVIEW_PANEL_WORDS.BODY,
   placeholder: REVIEW_SUBMIT_WORDS.OPTIONAL_PLACEHOLDER,
   send: "Submit review",
@@ -53,7 +50,6 @@ const DISCARD_QUESTION: DialogQuestion = {
   verb: DISCARD_REVIEW_WORDS.ACT,
   running: "Discarding",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 const EVENT_OPTIONS = [
@@ -85,9 +81,9 @@ export function PullRequestReview({
   const [body, setBody] = useState("");
 
   const discarding = useConfirmDialog(
-    { subject: pending != null, surfaceOpen: open },
     writes.confirmAct({ action: PULL_REQUEST_ACTION.DISCARD_REVIEW }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_REVIEW_DISCARD),
+    { subject: pending != null, surfaceOpen: open },
   );
 
   const sending = writes.pending !== undefined || discarding.stage !== CONFIRM_STAGE.RESTING;
@@ -109,17 +105,15 @@ export function PullRequestReview({
         sending={sending}
         pending={pendingItems}
         choices={
-          <ReplayUnmask>
-            <ChoiceList<ReviewEvent>
-              legend={EVENTS_LEGEND}
-              options={EVENT_OPTIONS}
-              value={[event]}
-              disabled={writes.pending !== undefined}
-              onChange={([next]) => {
-                if (next !== undefined) setEvent(next);
-              }}
-            />
-          </ReplayUnmask>
+          <ChoiceList<ReviewEvent>
+            legend={EVENTS_LEGEND}
+            options={EVENT_OPTIONS}
+            value={[event]}
+            disabled={writes.pending !== undefined}
+            onChange={([next]) => {
+              if (next !== undefined) setEvent(next);
+            }}
+          />
         }
         note={<PullRequestWriteNote writes={writes} className="pull-request-review-note" />}
         onDiscard={pending == null ? undefined : discarding.ask}

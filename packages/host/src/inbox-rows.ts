@@ -22,7 +22,12 @@ import {
   type InboxItemsOf,
   inboxHoldingsWithOlder,
 } from "./app-state-reads.js";
-import { INBOX_THREAD, type PlacedInboxRow, threadRowOf } from "./inbox-collections.js";
+import {
+  INBOX_THREAD,
+  itemsByHolder,
+  type PlacedInboxRow,
+  threadRowOf,
+} from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
 import type { HeardWords } from "./kept-words.js";
 
@@ -166,29 +171,13 @@ export function inboxItemOfPlaced(placed: PlacedInboxRow): InboxItem {
   return item;
 }
 
-function inOrder(
-  lists: ReadonlyMap<string, readonly InboxItem[]>,
-): Readonly<Record<string, readonly InboxItem[]>> {
-  return Object.fromEntries([...lists].map(([holder, items]) => [holder, inboxInOrder(items)]));
-}
-
 const groupedRows = new WeakMap<readonly PlacedInboxRow[], AppInboxItems>();
 
 export function inboxItemsOfRows(rows: readonly PlacedInboxRow[]): AppInboxItems {
   const kept = groupedRows.get(rows);
 
   if (kept !== undefined) return kept;
-  const tasks = new Map<string, InboxItem[]>();
-  const agents = new Map<string, InboxItem[]>();
-
-  for (const row of rows) {
-    const [lists, holder] = row.taskId === null ? [agents, row.agentId] : [tasks, row.taskId];
-    const list = lists.get(holder) ?? [];
-    list.push(inboxItemOfPlaced(row));
-    lists.set(holder, list);
-  }
-
-  const grouped = { [INBOX_SCOPE_KIND.TASK]: inOrder(tasks), agents: inOrder(agents) };
+  const grouped = itemsByHolder(rows, inboxItemOfPlaced);
   groupedRows.set(rows, grouped);
 
   return grouped;
@@ -246,12 +235,29 @@ export function inboxRowAttends(row: PlacedInboxRow): boolean {
   return row.status === INBOX_STATUS.OPEN || row.unread === true || row.remindAt !== undefined;
 }
 
+function inReach(row: PlacedInboxRow, reach: InboxReach): boolean {
+  switch (reach.kind) {
+    case INBOX_REACH.WHOLE:
+      return true;
+    case INBOX_REACH.AGENT:
+      return row.agentId === reach.agentId;
+    case INBOX_REACH.THREAD:
+      return row.id === reach.thread;
+    case INBOX_REACH.ATTENTION:
+      return inboxRowAttends(row) || row.id === reach.thread;
+  }
+}
+
 export function inboxRowsMerged(
   kept: readonly PlacedInboxRow[],
-  drawn: readonly PlacedInboxRow[],
   pending: ReadonlyMap<string, PlacedInboxRow | typeof ROW_GONE>,
+  reach: InboxReach,
 ): readonly PlacedInboxRow[] {
   if (pending.size === 0) return kept;
+
+  const drawn = [...pending.values()].flatMap((row) =>
+    row !== ROW_GONE && inReach(row, reach) ? [row] : [],
+  );
 
   return [...kept.filter((row) => !pending.has(row.id)), ...drawn];
 }

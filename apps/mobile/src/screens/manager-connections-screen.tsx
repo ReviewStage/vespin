@@ -36,6 +36,12 @@ function titleOf(owner: ManagerConnections["owner"]): string | undefined {
   return `${whose} ${WORDS.CONNECTIONS}`;
 }
 
+function personOf(owner: ManagerConnections["owner"]) {
+  if (owner?.name === undefined || owner.you) return undefined;
+
+  return { person: { name: owner.name, picture: owner.picture } };
+}
+
 function ConnectionRows({ read }: { readonly read: ManagerConnections }) {
   if (read.failed) {
     return <FailedReadRow label={WORDS.UNREAD} act={TRY_AGAIN_WORDS} onPress={read.retry} />;
@@ -90,7 +96,11 @@ export function ManagerConnectionsScreen() {
           <EmptyState title={WORDS.NONE} symbol={GLYPH.PLUG} />
         ) : (
           <SettingsForm privateContent>
-            <ListSection title={read.failed ? undefined : titleOf(read.owner)} footer={footer}>
+            <ListSection
+              title={read.failed ? undefined : titleOf(read.owner)}
+              owner={read.failed ? undefined : personOf(read.owner)}
+              footer={footer}
+            >
               <ConnectionRows read={read} />
             </ListSection>
           </SettingsForm>

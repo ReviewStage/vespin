@@ -5,7 +5,8 @@ import type { Properties } from "hast";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeAll, test } from "vitest";
+import { afterEach, beforeAll, expect, test } from "vitest";
+import { REPLAY_PRIVATE } from "../session-replay-marks.js";
 import {
   MARKDOWN_LOOK,
   MARKDOWN_STEP,
@@ -17,12 +18,6 @@ import {
 import { loadMarkdown } from "./markdown-load.js";
 import { forgetMarkdownTrees } from "./markdown-trees.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
 
 beforeAll(() => loadMarkdown());
@@ -32,8 +27,10 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+const asWritten = (words: string) => words;
+
 function markup(props: MarkdownProps): string {
-  return renderToStaticMarkup(createElement(Markdown, props));
+  return renderToStaticMarkup(createElement(Markdown, { plainWords: asWritten, ...props }));
 }
 
 type DrawnResult = { container: HTMLElement; root: Root };
@@ -42,7 +39,7 @@ function drawn(props: MarkdownProps): DrawnResult {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(createElement(Markdown, props)));
+  act(() => root.render(createElement(Markdown, { plainWords: asWritten, ...props })));
 
   return { container, root };
 }
@@ -66,7 +63,7 @@ test("a note draws its headings as paragraphs at their level, its pictures as th
 
   assert.equal(
     html,
-    '<div class="ui-markdown ui-markdown-flow ui-prose replay-private"><p class="ui-markdown-heading" data-level="2">Goal</p>\n<p>a plan and &lt;b&gt;bold&lt;/b&gt;</p>\n<p>&lt;details&gt;More&lt;/details&gt;</p></div>',
+    '<div class="ui-markdown ui-markdown-flow ui-prose ph-mask"><p class="ui-markdown-heading" data-level="2">Goal</p>\n<p>a plan and &lt;b&gt;bold&lt;/b&gt;</p>\n<p>&lt;details&gt;More&lt;/details&gt;</p></div>',
   );
 });
 
@@ -102,6 +99,17 @@ test("a transcript's line draws its blocks' words as one paragraph: no other blo
   );
 });
 
+test.each([MARKDOWN_LOOK.TRANSCRIPT, MARKDOWN_LOOK.TRANSCRIPT_LINE, MARKDOWN_LOOK.NOTE])(
+  "a %s's words are masked in session replay",
+  (look) => {
+    const { container } = drawn({ look, words: "Rotate the **vault** key." });
+    const words = container.querySelector("strong");
+
+    expect(words?.textContent).toBe("vault");
+    expect(words?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+  },
+);
+
 test("one step handed by two places draws with each place's own value", () => {
   const first = markup({
     look: MARKDOWN_LOOK.NOTE,
@@ -131,7 +139,12 @@ test("a note follows a new address rewriter for the same words", () => {
   assert.equal(container.querySelector("a")?.getAttribute("href"), "https://example.com/spec");
   act(() =>
     root.render(
-      createElement(Markdown, { look: MARKDOWN_LOOK.NOTE, words, urlTransform: () => "" }),
+      createElement(Markdown, {
+        plainWords: asWritten,
+        look: MARKDOWN_LOOK.NOTE,
+        words,
+        urlTransform: () => "",
+      }),
     ),
   );
   assert.equal(container.querySelector("a")?.getAttribute("href"), "");

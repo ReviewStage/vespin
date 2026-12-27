@@ -4,21 +4,13 @@ import assert from "node:assert/strict";
 import { DESCRIPTION_ACTOR, type DescriptionRevisionLine } from "@repo/features/task-wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test } from "vitest";
+import { afterEach, test } from "vitest";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { type DescriptionHistorySource, useDescriptionHistory } from "./use-description-history.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const TASK_ID = "3a5c7e9b-1d2f-4a6b-8c0e-4f6a8b0c2d15";
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

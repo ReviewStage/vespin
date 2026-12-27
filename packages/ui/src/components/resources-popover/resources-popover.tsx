@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { GLYPH } from "../../icons/glyph-registry.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import {
   Table,
   TableBody,
@@ -69,7 +69,7 @@ function ResourceName({ name, depth }: { name: string; depth: number }): React.J
   return (
     <span
       ref={measured}
-      className={NESTED}
+      className={`${NESTED} ${REPLAY_PRIVATE}`}
       data-overflow={clipped ? "true" : undefined}
       style={cssCustomProperties({ "--resource-depth": depth })}
     >
@@ -118,19 +118,17 @@ function ResourcesTable({
   return (
     <Table aria-label={label}>
       <TableHeader>
-        <ReplayUnmask>
-          <TableRow>
-            <Heading column={RESOURCE_SORT.NAME} sort={sort} onSort={onSort} figure={false}>
-              {headings.name}
-            </Heading>
-            <Heading column={RESOURCE_SORT.CPU} sort={sort} onSort={onSort} figure>
-              {headings.cpu}
-            </Heading>
-            <Heading column={RESOURCE_SORT.MEMORY} sort={sort} onSort={onSort} figure>
-              {headings.memory}
-            </Heading>
-          </TableRow>
-        </ReplayUnmask>
+        <TableRow>
+          <Heading column={RESOURCE_SORT.NAME} sort={sort} onSort={onSort} figure={false}>
+            {headings.name}
+          </Heading>
+          <Heading column={RESOURCE_SORT.CPU} sort={sort} onSort={onSort} figure>
+            {headings.cpu}
+          </Heading>
+          <Heading column={RESOURCE_SORT.MEMORY} sort={sort} onSort={onSort} figure>
+            {headings.memory}
+          </Heading>
+        </TableRow>
       </TableHeader>
       <TableBody>
         {rows.map((row) => (
@@ -196,19 +194,17 @@ export function ResourcesPopover({
             />
           }
         />
-        <ReplayUnmask>
-          <Facts>
-            {facts.map((fact) => (
-              <Fact key={fact.label} label={fact.label}>
-                {fact.value}
-              </Fact>
-            ))}
-          </Facts>
-        </ReplayUnmask>
+
+        <Facts>
+          {facts.map((fact) => (
+            <Fact key={fact.label} label={fact.label}>
+              {fact.value}
+            </Fact>
+          ))}
+        </Facts>
+
         {rows === undefined || rows.length === 0 ? (
-          <ReplayUnmask>
-            <NoteLine look={NOTE_LINE_LOOK.LIST}>{empty}</NoteLine>
-          </ReplayUnmask>
+          <NoteLine look={NOTE_LINE_LOOK.LIST}>{empty}</NoteLine>
         ) : (
           <ResourcesTable
             label={label}

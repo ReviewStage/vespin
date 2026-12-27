@@ -1,21 +1,14 @@
-import { Clock, Duration, Effect, Option, Queue, Stream } from "effect";
-import type { LaunchContext, LaunchOutcome } from "./launch.js";
+import { readFileSync } from "node:fs";
+import { Clock, Duration, Effect, Option, Queue } from "effect";
+import type { LaunchOutcome } from "./launch.js";
 import {
   type ContentBlock,
+  type ResolvedContentBlock,
   RUNNER_CONTROL,
   RUNNER_END,
   RUNNER_WARM,
   type RunnerEnd,
 } from "./protocol.js";
-
-export const LOOP_SIGNAL = {
-  LINE: "line",
-  INPUT_CLOSED: "input_closed",
-} as const;
-
-type LoopSignal =
-  | { readonly kind: typeof LOOP_SIGNAL.LINE; readonly text: string }
-  | { readonly kind: typeof LOOP_SIGNAL.INPUT_CLOSED };
 
 export interface Heard {
   at: number;
@@ -39,11 +32,37 @@ export function detailOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
+export function resolveContentBlocks(
+  content: readonly ContentBlock[],
+): readonly ResolvedContentBlock[] {
+  return content.map((block): ResolvedContentBlock => {
+    if (block.type === "text") return block;
+
+    if (block.source.type === "base64") return { type: "image", source: block.source };
+
+    try {
+      const data = readFileSync(block.source.path).toString("base64");
+
+      return {
+        type: "image",
+        source: { type: "base64", media_type: block.source.media_type, data },
+      };
+    } catch {
+      return {
+        type: "text",
+        text: `[an image (${block.source.media_type}) at ${block.source.path} could not be read]`,
+      };
+    }
+  });
+}
+
 export function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing {
+  const resolved = resolveContentBlocks(content);
+
   return {
     lines: [lineId],
-    text: content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n"),
-    images: content.flatMap((block) =>
+    text: resolved.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n"),
+    images: resolved.flatMap((block) =>
       block.type === "image"
         ? [{ data: block.source.data, mimeType: block.source.media_type }]
         : [],
@@ -59,8 +78,10 @@ export function merged(messages: readonly Outgoing[]): Outgoing {
   };
 }
 
+export const INSTRUCTIONS_OPENING = "<coder_instructions>\n";
+
 export function withInstructions(instructions: string, text: string): string {
-  return `<coder_instructions>\n${instructions}\n</coder_instructions>\n\n${text}`;
+  return `${INSTRUCTIONS_OPENING}${instructions}\n</coder_instructions>\n\n${text}`;
 }
 
 export const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) =>
@@ -69,17 +90,6 @@ export const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) =>
 
 export function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
   return { end, failure };
-}
-
-export function forwardLines(
-  context: Pick<LaunchContext<unknown>, "lines">,
-  signals: Queue.Enqueue<LoopSignal>,
-) {
-  return Stream.fromQueue(context.lines).pipe(
-    Stream.runForEach((text) => Queue.offer(signals, { kind: LOOP_SIGNAL.LINE, text })),
-    Effect.andThen(Queue.offer(signals, { kind: LOOP_SIGNAL.INPUT_CLOSED })),
-    Effect.forkScoped,
-  );
 }
 
 export const controlLoop = Effect.fnUntraced(function* <Signal, E, R>(

@@ -4,6 +4,7 @@ import {
   inlineAttachmentsOf,
   type MessageAttachment,
 } from "@repo/features/agent-wire";
+import { wordsAhead } from "@repo/features/unsent-words";
 import { STATUS_TONE } from "@repo/ui";
 import { showToast } from "../toast.js";
 
@@ -13,9 +14,9 @@ const NO_ROOM = {
   PUT_BACK: "Put back",
 } as const;
 
-export interface BoxHeld {
+export interface BoxHeld<File extends MessageAttachment = MessageAttachment> {
   readonly text: string;
-  readonly attachments: readonly MessageAttachment[];
+  readonly attachments: readonly File[];
 }
 
 export type HeldUpdate = (next: (now: BoxHeld) => BoxHeld | undefined) => void;
@@ -45,14 +46,21 @@ function filesFit(files: readonly MessageAttachment[]): boolean {
   );
 }
 
-export function joinedAhead(went: BoxHeld, after: BoxHeld): BoxHeld {
+export function joinedAhead<File extends MessageAttachment>(
+  went: BoxHeld<File>,
+  now: BoxHeld<File>,
+): BoxHeld<File> {
   return {
-    text: [went.text, after.text].filter((words) => words !== "").join("\n"),
-    attachments: [...went.attachments, ...after.attachments],
+    text: wordsAhead(went.text, now.text),
+    attachments: [...went.attachments, ...now.attachments],
   };
 }
 
-function heldAhead(went: BoxHeld, now: BoxHeld, most: number): BoxHeld | undefined {
+export function heldAhead<File extends MessageAttachment>(
+  went: BoxHeld<File>,
+  now: BoxHeld<File>,
+  most: number,
+): BoxHeld<File> | undefined {
   const joined = joinedAhead(went, now);
 
   return joined.text.length <= most && filesFit(joined.attachments) ? joined : undefined;
@@ -70,14 +78,12 @@ export function putBackRefused(refused: RefusedSend): void {
   if (laid) return;
   let pressed = false;
   showToast({
-    replayUnmasked: true,
     words: NO_ROOM.WORDS,
     detail: NO_ROOM.DETAIL,
     tone: STATUS_TONE.ATTENTION,
     persists: true,
     action: {
       label: NO_ROOM.PUT_BACK,
-      replayUnmasked: true,
       onPress: () => {
         if (pressed) return;
         pressed = true;

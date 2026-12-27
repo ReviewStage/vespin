@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreDependencies": ["emojibase-data", "oxlint", "turbo"],
-  "ignoreBinaries": ["ffmpeg", "openssl", "route", "shasum", "sips", "tiffutil", "xcode-select"],
+  "ignoreBinaries": ["ffmpeg", "openssl", "shasum", "sips", "tiffutil", "xcode-select"],
   "workspaces": {
     ".": {
       "entry": [
@@ -9,6 +9,7 @@
         "scripts/test-durations.mjs",
         "scripts/tsconfig-references.mjs",
         "scripts/maestro-launch-waits.mjs",
+        "scripts/agent-doc-checks.mjs",
         "scripts/claude-hooks/*.mjs"
       ],
       "project": ["scripts/**"]
@@ -23,6 +24,7 @@
         "src/utility/kept-collections.ts",
         "src/utility/stall-watch.ts",
         "src/renderer/index.tsx",
+        "src/renderer/renderer-client/worker.ts",
         "src/renderer/call/index.tsx",
         "src/renderer/introduction/index.tsx",
         "src/renderer/permission-guide/index.tsx",
@@ -52,8 +54,7 @@
       ]
     },
     "apps/catalog": {
-      "project": ["src/**"],
-      "ignoreDependencies": ["playwright"]
+      "project": ["src/**"]
     },
     "apps/web": {
       "entry": [
@@ -61,6 +62,7 @@
         "server/orpc-route.ts",
         "server/workflows/workspace-drive-build.ts",
         "server/workflows/agent-repository-copy.ts",
+        "server/workflows/agent-setup-record.ts",
         "server/workflows/host-seed-build.ts",
         "server/workflows/web-workflow-steps.ts",
         "src/*.tsx",
@@ -68,15 +70,12 @@
         "src/app/demo-main.tsx",
         "src/entry-server.tsx",
         "scripts/*.ts",
-        "server/feedback.mjs",
-        "server/feedback.d.mts",
         "playwright.config.ts",
         "e2e/*.spec.ts",
         "vite.config.ts"
       ],
       "vite": false,
-      "project": ["src/**", "server/**", "scripts/**", "tests/**", "e2e/**"],
-      "ignoreDependencies": ["@repo/brand"]
+      "project": ["src/**", "server/**", "scripts/**", "tests/**", "e2e/**"]
     },
     "packages/*": {
       "entry": [
@@ -93,9 +92,10 @@
         "src/testing/index.ts",
         "src/effect/index.ts",
         "src/analytics/index.ts",
-        "src/tasks/tasks-lived-in-left-out.ts"
+        "src/tasks/tasks-lived-in-left-out.ts",
+        "scripts/*.ts"
       ],
-      "project": ["src/**"]
+      "project": ["src/**", "scripts/*.ts"]
     },
     "packages/service": {
       "ignoreDependencies": ["@orpc/shared"],
@@ -104,6 +104,9 @@
     },
     "packages/host": {
       "entry": ["src/effect/index.ts"],
+      "project": ["src/**"]
+    },
+    "packages/device": {
       "project": ["src/**", "scripts/**"],
       "ignore": ["src/node/smolvm/smolvm-api.ts"]
     },
@@ -114,6 +117,9 @@
     "tools/bench": {
       "entry": [
         "bench.ts",
+        "first-sync/main-process.ts",
+        "first-sync/page/main.ts",
+        "first-sync/service.ts",
         "host-bench.ts",
         "host-worker.ts",
         "host-load-run.ts",
@@ -150,13 +156,12 @@
     "tools/polish": {
       "entry": [
         "demo-check.ts",
-        "polish-shots.ts",
         "see.ts",
         "tip-clips.ts",
         "tip-clips-check.ts",
         "upload-tip-clips.ts"
       ],
-      "ignoreDependencies": ["playwright", "vite"]
+      "ignoreDependencies": ["vite"]
     },
     "packages/brand": {
       "project": ["src/**", "scripts/**"]

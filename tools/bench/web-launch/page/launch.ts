@@ -27,7 +27,6 @@ import { HOUSEKEEPING, type Housekeeping } from "./housekeeping.js";
 const ACCOUNT = "user-dana";
 
 export interface Relaunched {
-  readonly openMs: number;
   readonly listedMs: number;
   readonly tasks: number;
   readonly agents: number;
@@ -285,10 +284,8 @@ export const relaunched = (
     );
     mark("launch.store.opening");
     gaps = probesBlocks ? mainThreadGaps(now) : undefined;
-    const startedAt = now();
     yield* storeOpened(opened, housekeeping === HOUSEKEEPING.EARLY ? Effect.void : tasks.listLaid);
     const openedAt = now();
-    mark("launch.store.opened");
     yield* tasks.open;
     const counts = yield* Deferred.await(said);
     const worstGapBeforeListedMs = gaps?.worst() ?? 0;
@@ -300,7 +297,6 @@ export const relaunched = (
     probing?.stop();
 
     const timed: Relaunched = {
-      openMs: openedAt - startedAt,
       listedMs: saidAt - openedAt,
       ...counts,
     };

@@ -1,11 +1,14 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
+import { MACHINE_SETTINGS_WORDS } from "@repo/features/machines-settings-words";
 import { bySyncSwitch } from "@repo/features/sync-families";
-import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
+import { NEW_WORKSPACE_WORDS, WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { EXPERIMENT, type Experiment } from "./experiments.js";
+import { MACHINE_COMMAND_MODE_OPTIONS } from "./machine-commands.js";
 import {
   SETTING_TIER,
   SETTINGS_PAGE,
+  type SettingOption,
   type SettingsPage,
   type SettingTier,
 } from "./schema-types.js";
@@ -19,6 +22,7 @@ export function searchAnchorProps(id: string) {
 export const SETTINGS_SEARCH_ROW = {
   UPDATES: "updates",
   CHANGELOG: "changelog",
+  IOS_APP: "ios-app",
   SIGN_OUT: "sign-out",
   GITHUB_ACCESS: "github-access",
   GITHUB_WAKES: "github-wakes",
@@ -28,6 +32,7 @@ export const SETTINGS_SEARCH_ROW = {
   AGENT_MODEL: "agent-model",
   AGENT_EFFORT: "agent-effort",
   AGENT_FAST: "agent-fast",
+  PLAN_USAGE: "plan-usage",
   API_KEY_ANTHROPIC: "api-key-anthropic",
   API_KEY_OPENAI: "api-key-openai",
   API_KEY_CURSOR: "api-key-cursor",
@@ -85,6 +90,7 @@ export interface AnchoredSetting {
   readonly role?: ManagingRole;
   readonly anchor?: SettingsSearchRow;
   readonly handOff?: string;
+  readonly options?: readonly SettingOption[];
 }
 
 export const ANCHORED_SETTING = {
@@ -95,7 +101,7 @@ export const ANCHORED_SETTING = {
     role: WORKSPACE_ROLE.ADMIN,
   },
   [SETTINGS_SEARCH_ROW.WORKSPACE_SLUG]: {
-    label: "Workspace URL",
+    label: WORKSPACE_URL_WORDS.LABEL,
     page: SETTINGS_PAGE.WORKSPACE,
     tier: SETTING_TIER.ASK,
     role: WORKSPACE_ROLE.OWNER,
@@ -121,6 +127,12 @@ export const ANCHORED_SETTING = {
     page: SETTINGS_PAGE.AGENTS,
     tier: SETTING_TIER.ASK,
   },
+  [SETTINGS_SEARCH_ROW.PLAN_USAGE]: {
+    label: "Plan usage",
+    page: SETTINGS_PAGE.AGENTS,
+    tier: SETTING_TIER.NEVER,
+    anchor: SETTINGS_SEARCH_ROW.API_KEY_ANTHROPIC,
+  },
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES]: {
     label: "Cloud environment variables",
     page: SETTINGS_PAGE.ENVIRONMENT,
@@ -135,11 +147,11 @@ export const ANCHORED_SETTING = {
     handOff: "Choose where commands run",
   },
   [SETTINGS_SEARCH_ROW.MACHINE_COMMANDS]: {
-    label: "Machine commands",
+    label: MACHINE_SETTINGS_WORDS.COMMANDS,
     page: SETTINGS_PAGE.HOSTS,
-    tier: SETTING_TIER.CLICK_ELSEWHERE,
+    tier: SETTING_TIER.ASK,
     anchor: SETTINGS_SEARCH_ROW.HOSTS,
-    handOff: "Choose how agents run commands on your machines",
+    options: MACHINE_COMMAND_MODE_OPTIONS,
   },
   [SETTINGS_SEARCH_ROW.MACHINE_APPS]: {
     label: "Computer use apps",
@@ -159,7 +171,7 @@ export const ANCHORED_SETTING = {
     tier: SETTING_TIER.CLICK_ELSEWHERE,
   },
   [SETTINGS_SEARCH_ROW.API_KEY_CURSOR]: {
-    label: "Cursor key",
+    label: "Grok Build key",
     page: SETTINGS_PAGE.AGENTS,
     tier: SETTING_TIER.CLICK_ELSEWHERE,
   },

@@ -34,20 +34,14 @@ type PrintedPart =
   | { readonly tool: string; readonly subject: string | undefined; readonly settled: boolean }
   | undefined;
 
-type PartFields = WireRecord;
-
-function isPartFields(value: UnparsedWireValue): value is PartFields {
-  return isRecord(value);
-}
-
-function stringField(part: PartFields, key: string): string | undefined {
+function stringField(part: WireRecord, key: string): string | undefined {
   const value = part[key];
 
   return Predicate.isString(value) ? value : undefined;
 }
 
 function subjectOf(input: UnparsedWireValue): string | undefined {
-  if (!isPartFields(input)) return undefined;
+  if (!isRecord(input)) return undefined;
 
   for (const key of SUBJECT_KEYS) {
     const value = stringField(input, key)?.trim().split("\n")[0];
@@ -60,7 +54,7 @@ function subjectOf(input: UnparsedWireValue): string | undefined {
   return undefined;
 }
 
-function printedPart(part: PartFields): PrintedPart {
+function printedPart(part: WireRecord): PrintedPart {
   const type = stringField(part, "type") ?? "";
   const state = stringField(part, "state");
 
@@ -102,7 +96,7 @@ export function transcriptPartLines(
 
   for (; index < message.parts.length; index += 1) {
     const stored = message.parts[index];
-    const part = isPartFields(stored) ? printedPart(stored) : undefined;
+    const part = isRecord(stored) ? printedPart(stored) : undefined;
 
     if (part === undefined) continue;
 
@@ -129,7 +123,7 @@ export function transcriptCallPlace(
 ): TranscriptCallPlace | undefined {
   for (const message of messages) {
     const index = message.parts.findIndex(
-      (part) => isPartFields(part) && stringField(part, "toolCallId") === callId,
+      (part) => isRecord(part) && stringField(part, "toolCallId") === callId,
     );
 
     if (index >= 0) return { messageId: message.id, index };
@@ -143,7 +137,7 @@ function callWords(value: UnparsedWireValue): string {
 }
 
 export function wholeCallLines(stored: WireValue): readonly string[] {
-  const part = isPartFields(stored) ? stored : {};
+  const part = isRecord(stored) ? stored : {};
   const printed = printedPart(part);
   const tool = printed !== undefined && "tool" in printed ? printed.tool : "call";
   const state = stringField(part, "state");

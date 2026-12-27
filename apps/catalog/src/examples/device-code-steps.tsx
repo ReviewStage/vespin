@@ -6,14 +6,14 @@ import {
   ErrorLine,
   GAP,
   Inline,
+  JUSTIFY,
   OutsideLink,
-  OutsideSteps,
-  STEP_STATE,
   Stack,
-  Step,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextPopover,
+  WaitingLine,
 } from "@repo/ui";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
@@ -22,6 +22,7 @@ import { CatalogSection } from "../section";
 const copyToClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 
 const VERIFICATION_URL = "https://example.com/device";
+const SECURITY_URL = "https://example.com/settings/security";
 
 const EXPIRED = {
   words: "The code expired before it was entered. Try again.",
@@ -30,43 +31,50 @@ const EXPIRED = {
 
 function CodeSteps(): React.JSX.Element {
   return (
-    <OutsideSteps waiting="Waiting for the other site">
-      <Step
-        number={1}
-        title="Turn on device codes in your account's security settings"
-        state={STEP_STATE.CURRENT}
-      >
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          If you don't see this option, ask your workspace admin to turn it on
-        </Text>
-      </Step>
-      <Step number={2} title="Sign in and enter the code:" state={STEP_STATE.CURRENT}>
-        <CopyField
-          label="Code"
-          value="225Q-1343X"
-          what="code"
-          copy={copyToClipboard}
-          width={COPY_FIELD_WIDTH.HUG}
-        />
+    <Stack gap={GAP.CONTROL}>
+      <CopyField
+        label="Code"
+        value="225Q-1343X"
+        what="code"
+        copy={copyToClipboard}
+        width={COPY_FIELD_WIDTH.FULL}
+      />
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        Enter it on{" "}
         <OutsideLink href={VERIFICATION_URL} open={() => undefined}>
-          Open the verification page
+          the other site's sign-in page
         </OutsideLink>
-      </Step>
-    </OutsideSteps>
+      </Text>
+      <Inline justify={JUSTIFY.BETWEEN}>
+        <WaitingLine quiet>Waiting for the other site</WaitingLine>
+        <TextPopover label="Not working?">
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            Turn on device code authorization in{" "}
+            <OutsideLink href={SECURITY_URL} open={() => undefined}>
+              Account Settings → Security
+            </OutsideLink>
+            .
+          </Text>
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            If you don't see this option, ask your workspace admin to turn it on.
+          </Text>
+        </TextPopover>
+      </Inline>
+    </Stack>
   );
 }
 
 function DeviceCodeSteps(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="device-code-waiting" title="The steps, and the wait under them">
+      <CatalogSection id="device-code-waiting" title="The code, where it goes, and the wait">
         <CodeSteps />
       </CatalogSection>
       <CatalogSection id="device-code-failed" title="Ended, with Try again">
         <Stack gap={GAP.CONTROL}>
           <ErrorLine error={EXPIRED} />
           <Inline>
-            <Button variant={BUTTON_VARIANT.PRIMARY}>Try again</Button>
+            <Button variant={BUTTON_VARIANT.OUTLINE}>Try again</Button>
           </Inline>
         </Stack>
       </CatalogSection>

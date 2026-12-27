@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { user } from "@repo/database/schemas/auth";
-import {
-  getTestDB,
-  joinWorkspace,
-  leaveWorkspace,
-  openWorkspace,
-  WORKSPACE_ROLE,
-} from "@repo/database/testing";
+import { getTestDB, joinWorkspace, leaveWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
@@ -18,15 +11,15 @@ import {
   integrationLandingPath,
 } from "@repo/features/integration-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
-import type { WireBoundaryInput } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Clock, type Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import type { WebServices } from "../../runtime.js";
 import { sessionOfBearer, signedInHeaders } from "../../testing/bearer-session.js";
+import { announcingClock, driven } from "../../testing/clock-driven.js";
 import { hostedFetchAsClient } from "../../testing/hosted-client.js";
+import { installTeam, signedInSender } from "../../testing/install-harness.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry-app-config.js";
 import { sentryInstallApp } from "./sentry-install-app.js";
 import { sentryInstallProcedures } from "./sentry-install-procedures.js";
@@ -41,14 +34,6 @@ const SETTINGS: SentryAppSettings = {
 
 const ORG_SLUG = "acme";
 
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-
-  return userId;
-});
-
 interface SentryCall {
   readonly method: string;
   readonly path: string;
@@ -57,11 +42,14 @@ interface SentryCall {
 
 function sentryApi(codes: ReadonlyMap<string, string>) {
   const heard: SentryCall[] = [];
+  const stalled = { now: false };
 
   const layer = fakeHttpClientLayer(async (url, init) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     heard.push({ method, path: pathname, bearer: new Headers(init.headers).get("authorization") });
+
+    if (stalled.now) return new Promise<Response>(() => undefined);
 
     const [, installationId, rest] =
       /^\/api\/0\/sentry-app-installations\/([^/]+)\/(.*)$/u.exec(pathname) ?? [];
@@ -98,7 +86,7 @@ function sentryApi(codes: ReadonlyMap<string, string>) {
     return Response.json({}, { status: 404 });
   });
 
-  return { layer, heard };
+  return { layer, heard, stalled };
 }
 
 const standing = (
@@ -129,37 +117,11 @@ const standing = (
 
     const procedures = hostedFetchAsClient({
       workspaceSentry: sentryInstallProcedures({
-        resolveUserId: (incoming) =>
-          Effect.succeed(
-            Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-          ),
+        resolveUserId: sessionOfBearer,
       }),
     });
 
-    // SAFETY: the procedures yield the database, the Sentry integration and the HTTP client alone, which is all a test provides of the web runtime's services.
-    const webServices = context as Context.Context<WebServices>;
-
-    const send = (path: string, userId: string, body?: WireBoundaryInput) =>
-      Effect.gen(function* () {
-        const response = yield* Effect.promise(() =>
-          procedures(
-            new Request(new URL(path, ORIGIN), {
-              method: body === undefined ? "GET" : "POST",
-              headers: {
-                authorization: `Bearer ${userId}`,
-                ...(body === undefined ? undefined : { "content-type": "application/json" }),
-              },
-              ...(body === undefined ? undefined : { body: JSON.stringify(body) }),
-            }),
-            webServices,
-          ),
-        );
-
-        // SAFETY: the router answers JSON; the test compares it as the wire value it is.
-        const answer = (yield* Effect.promise(() => response.json())) as WireBoundaryInput;
-
-        return { status: response.status, body: answer };
-      });
+    const send = signedInSender(procedures, context);
 
     const install = (userId: string, workspaceId: string) =>
       Effect.map(
@@ -218,18 +180,6 @@ const standing = (
     };
   });
 
-const team = Effect.gen(function* () {
-  const owner = yield* openAccount;
-  const admin = yield* openAccount;
-  const member = yield* openAccount;
-  const stranger = yield* openAccount;
-  const workspaceId = yield* openWorkspace(owner);
-  yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
-  yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
-
-  return { owner, admin, member, stranger, workspaceId };
-});
-
 const landed = (status: IntegrationLandingStatus) =>
   integrationLandingPath(INTEGRATION_PROVIDER.SENTRY, status);
 
@@ -239,7 +189,7 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
     () =>
       Effect.gen(function* () {
         const group = yield* standing(SETTINGS);
-        const { member, stranger, workspaceId } = yield* team;
+        const { member, stranger, workspaceId } = yield* installTeam;
 
         const refused = yield* group.install(member, workspaceId);
         const unknown = yield* group.install(stranger, workspaceId);
@@ -260,8 +210,8 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
     "a workspace off the allowed list is answered as not configured and refused an install, while one on it begins",
     () =>
       Effect.gen(function* () {
-        const allowed = yield* team;
-        const other = yield* team;
+        const allowed = yield* installTeam;
+        const other = yield* installTeam;
         const group = yield* standing(SETTINGS, new Set([allowed.workspaceId]));
 
         const allowedRead = yield* group.read(allowed.member, allowed.workspaceId);
@@ -280,7 +230,7 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
   it.effect("a state is spent once, so one replayed or made up links nothing", () =>
     Effect.gen(function* () {
       const group = yield* standing(SETTINGS);
-      const { admin, workspaceId } = yield* team;
+      const { admin, workspaceId } = yield* installTeam;
       const first = group.installed(randomUUID());
       const second = group.installed(randomUUID());
 
@@ -303,7 +253,7 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
   it.effect("a browser not signed in as the admin who began the install links nothing", () =>
     Effect.gen(function* () {
       const group = yield* standing(SETTINGS);
-      const { admin, member, workspaceId } = yield* team;
+      const { admin, member, workspaceId } = yield* installTeam;
       const installationId = group.installed(randomUUID());
 
       const begun = yield* group.install(admin, workspaceId);
@@ -326,7 +276,7 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
   it.effect("an admin who lost the role while Sentry was open links nothing", () =>
     Effect.gen(function* () {
       const group = yield* standing(SETTINGS);
-      const { owner, admin, workspaceId } = yield* team;
+      const { owner, admin, workspaceId } = yield* installTeam;
       const installationId = group.installed(randomUUID());
 
       const begun = yield* group.install(admin, workspaceId);
@@ -353,8 +303,8 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
     () =>
       Effect.gen(function* () {
         const group = yield* standing(SETTINGS);
-        const first = yield* team;
-        const second = yield* team;
+        const first = yield* installTeam;
+        const second = yield* installTeam;
         const installationId = group.installed(randomUUID());
 
         const one = yield* group.install(first.admin, first.workspaceId);
@@ -391,8 +341,8 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
     () =>
       Effect.gen(function* () {
         const group = yield* standing(SETTINGS);
-        const { admin, member, workspaceId } = yield* team;
-        const other = yield* team;
+        const { admin, member, workspaceId } = yield* installTeam;
+        const other = yield* installTeam;
         const installationId = group.installed(randomUUID());
         const othersId = group.installed(randomUUID());
         const begun = yield* group.install(admin, workspaceId);
@@ -430,6 +380,32 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
           configured: true,
           installations: [{ installationId: othersId, account: ORG_SLUG }],
         });
+      }),
+  );
+
+  it.effect(
+    "an install whose Sentry calls never answer lands as unavailable and links nothing",
+    () =>
+      Effect.gen(function* () {
+        const { clock, asleep } = yield* announcingClock;
+        const group = yield* standing(SETTINGS).pipe(Effect.provideService(Clock.Clock, clock));
+        const { admin, workspaceId } = yield* installTeam;
+        const installationId = group.installed(randomUUID());
+        const begun = yield* group.install(admin, workspaceId);
+        group.sentry.stalled.now = true;
+
+        const fiber = yield* Effect.forkChild(
+          group.returned(begun.state ?? "", installationId, undefined, admin),
+        );
+
+        const landing = yield* driven({ fiber, asleep }, Duration.seconds(10));
+        const read = yield* group.read(admin, workspaceId);
+
+        expect(landing).toBe(landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE));
+        expect(group.sentry.heard.map((call) => call.path)).toContain(
+          `/api/0/sentry-app-installations/${installationId}/authorizations/`,
+        );
+        expect(read.body).toEqual({ configured: true, installations: [] });
       }),
   );
 });

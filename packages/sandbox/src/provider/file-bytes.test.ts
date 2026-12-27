@@ -12,7 +12,7 @@ import { dirname, join, resolve } from "node:path";
 import { it } from "@effect/vitest";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { type CommandResult, defineProvider, type RunCommandOptions } from "computesdk";
-import { Effect, Exit } from "effect";
+import { Effect } from "effect";
 import { expect, type TestContext } from "vitest";
 import { computeSandbox } from "../compute-sandbox.js";
 import { SandboxUnavailable } from "../vocabulary.js";
@@ -37,7 +37,7 @@ const patternedBytes = (length: number) =>
 
 interface RecordedCalls {
   readonly writes: string[];
-  readonly writeDirModes: number[];
+  readonly writeModes: number[];
   readonly commands: string[];
 }
 
@@ -103,18 +103,12 @@ function localProvider(root: string, recorded: RecordedCalls, options: LocalProv
         getUrl: async () => "http://localhost",
         filesystem: {
           readFile: async (_box, path) => readFileSync(resolvedOf(path), "utf8"),
-          writeFile: async (_box, path, content) => {
+          writeFile: async (_box, path, content, _runCommand, writeOptions) => {
             recorded.writes.push(path);
             const target = resolvedOf(path);
-            const parent = dirname(target);
-
-            if (existsSync(parent)) {
-              recorded.writeDirModes.push(statSync(parent).mode & 0o777);
-            } else {
-              mkdirSync(parent, { recursive: true });
-            }
-
-            writeFileSync(target, content, "utf8");
+            mkdirSync(dirname(target), { recursive: true });
+            writeFileSync(target, content, { encoding: "utf8", mode: writeOptions?.mode });
+            recorded.writeModes.push(modeOf(target));
 
             if (options.failUploadAfterWrite === true) {
               throw new Error("upload interrupted after staging");
@@ -137,7 +131,7 @@ function localProvider(root: string, recorded: RecordedCalls, options: LocalProv
 const localSandbox = (context: TestContext, options: LocalProviderOptions = {}) =>
   Effect.promise(async () => {
     const root = await temporaryDirectory(context, "file-bytes");
-    const recorded: RecordedCalls = { writes: [], writeDirModes: [], commands: [] };
+    const recorded: RecordedCalls = { writes: [], writeModes: [], commands: [] };
     const service = computeSandbox(localProvider(root, recorded, options), { vcpus: 2 });
 
     return { root, recorded, service };
@@ -147,8 +141,16 @@ function modeOf(path: string): number {
   return statSync(path).mode & 0o777;
 }
 
+function stagedArchive(recorded: RecordedCalls): string {
+  const [path] = recorded.writes;
+
+  if (path === undefined) throw new Error("no archive was staged");
+
+  return path;
+}
+
 it.effect(
-  "writes UTF-8 files with parent directories, private 0700 staging, special filenames, and POSIX modes including 0444 overwrites",
+  "writes UTF-8 files with parent directories, a private 0600 staged archive, special filenames, and POSIX modes including 0444 overwrites",
   (context) =>
     Effect.gen(function* () {
       const { root, recorded, service } = yield* localSandbox(context);
@@ -181,10 +183,10 @@ it.effect(
       expect(modeOf(unicodePath)).toBe(0o644);
 
       expect(recorded.writes).toHaveLength(1);
-      expect(recorded.writeDirModes).toEqual([0o700]);
-      expect(recorded.commands).toHaveLength(2);
+      expect(recorded.writeModes).toEqual([0o600]);
+      expect(recorded.commands).toHaveLength(1);
       expect(recorded.commands.every((cmd) => !cmd.includes(SECRET_TOKEN))).toBe(true);
-      expect(existsSync(dirname(recorded.writes[0] ?? ""))).toBe(false);
+      expect(existsSync(stagedArchive(recorded))).toBe(false);
 
       yield* service.writeFiles(opened, [
         { path: readonlyPath, contents: encoder.encode("v2"), mode: 0o444 },
@@ -251,13 +253,9 @@ it.effect(
         const target = join(root, "cut.bin");
         writeFileSync(target, patternedBytes(100_000));
 
-        const outcome = yield* Effect.exit(service.readFile(opened, target, 1024 * 1024));
+        const outcome = yield* Effect.flip(service.readFile(opened, target, 1024 * 1024));
 
-        expect(
-          Exit.isFailure(outcome) &&
-            outcome.cause.reasons[0]?._tag === "Fail" &&
-            outcome.cause.reasons[0].error instanceof SandboxUnavailable,
-        ).toBe(true);
+        expect(outcome).toBeInstanceOf(SandboxUnavailable);
       }
     }),
 );
@@ -294,8 +292,8 @@ it.effect("writes 654 skill files in a single archive upload and extraction", (c
     yield* service.writeFiles(opened, skills);
 
     expect(recorded.writes).toHaveLength(1);
-    expect(recorded.commands).toHaveLength(2);
-    expect(existsSync(dirname(recorded.writes[0] ?? ""))).toBe(false);
+    expect(recorded.commands).toHaveLength(1);
+    expect(existsSync(stagedArchive(recorded))).toBe(false);
     expect(readFileSync(join(root, "skills/skill-0/SKILL.md"), "utf8")).toBe(
       "# Skill 0\nBody for skill 0\n",
     );
@@ -339,9 +337,8 @@ it.effect(
       expect(yield* service.readFile(opened, missing, 128)).toBeUndefined();
       expect(yield* service.readFile(opened, missing, 0)).toBeUndefined();
 
-      const dirExit = yield* Effect.exit(service.readFile(opened, root, 128));
-      expect(Exit.isFailure(dirExit)).toBe(true);
-      expect(Exit.isFailure(dirExit) && dirExit.cause.reasons[0]?._tag === "Fail").toBe(true);
+      const dirExit = yield* Effect.flip(service.readFile(opened, root, 128));
+      expect(dirExit).toBeInstanceOf(SandboxUnavailable);
 
       if (process.getuid?.() !== 0) {
         const lockedDir = join(root, "locked");
@@ -354,13 +351,8 @@ it.effect(
           chmodSync(lockedDir, 0o700);
         });
 
-        const deniedExit = yield* Effect.exit(service.readFile(opened, insideLocked, 128));
-        expect(Exit.isFailure(deniedExit)).toBe(true);
-        expect(
-          Exit.isFailure(deniedExit) &&
-            deniedExit.cause.reasons[0]?._tag === "Fail" &&
-            deniedExit.cause.reasons[0].error instanceof SandboxUnavailable,
-        ).toBe(true);
+        const deniedExit = yield* Effect.flip(service.readFile(opened, insideLocked, 128));
+        expect(deniedExit).toBeInstanceOf(SandboxUnavailable);
       }
     }),
 );
@@ -379,41 +371,31 @@ it.effect("fails when the base64 encoder fails instead of returning partial byte
     const target = join(root, "sample.txt");
     writeFileSync(target, "hello world");
 
-    const outcome = yield* Effect.exit(service.readFile(opened, target, 64));
+    const outcome = yield* Effect.flip(service.readFile(opened, target, 64));
 
-    expect(Exit.isFailure(outcome)).toBe(true);
-    expect(
-      Exit.isFailure(outcome) &&
-        outcome.cause.reasons[0]?._tag === "Fail" &&
-        outcome.cause.reasons[0].error instanceof SandboxUnavailable,
-    ).toBe(true);
+    expect(outcome).toBeInstanceOf(SandboxUnavailable);
   }),
 );
 
-it.effect("cleans up the staging directory when extraction fails", (context) =>
+it.effect("removes the staged archive when extraction fails", (context) =>
   Effect.gen(function* () {
     const { root, recorded, service } = yield* localSandbox(context, { failCommand: true });
     const opened = yield* service.create(CREATE_ASK);
     const encoder = new TextEncoder();
 
-    const outcome = yield* Effect.exit(
+    const outcome = yield* Effect.flip(
       service.writeFiles(opened, [
         { path: join(root, "fail.txt"), contents: encoder.encode("data"), mode: 0o644 },
       ]),
     );
 
-    expect(Exit.isFailure(outcome)).toBe(true);
     expect(recorded.writes).toHaveLength(1);
-    expect(existsSync(dirname(recorded.writes[0] ?? ""))).toBe(false);
-    expect(
-      Exit.isFailure(outcome) &&
-        outcome.cause.reasons[0]?._tag === "Fail" &&
-        outcome.cause.reasons[0].error instanceof SandboxUnavailable,
-    ).toBe(true);
+    expect(existsSync(stagedArchive(recorded))).toBe(false);
+    expect(outcome).toBeInstanceOf(SandboxUnavailable);
   }),
 );
 
-it.effect("cleans up the staging directory when upload rejects after writing", (context) =>
+it.effect("removes the staged archive when upload rejects after writing", (context) =>
   Effect.gen(function* () {
     const { root, recorded, service } = yield* localSandbox(context, {
       failUploadAfterWrite: true,
@@ -422,19 +404,42 @@ it.effect("cleans up the staging directory when upload rejects after writing", (
     const opened = yield* service.create(CREATE_ASK);
     const encoder = new TextEncoder();
 
-    const outcome = yield* Effect.exit(
+    const outcome = yield* Effect.flip(
       service.writeFiles(opened, [
         { path: join(root, "fail-upload.txt"), contents: encoder.encode("data"), mode: 0o644 },
       ]),
     );
 
-    expect(Exit.isFailure(outcome)).toBe(true);
     expect(recorded.writes).toHaveLength(1);
-    expect(existsSync(dirname(recorded.writes[0] ?? ""))).toBe(false);
-    expect(
-      Exit.isFailure(outcome) &&
-        outcome.cause.reasons[0]?._tag === "Fail" &&
-        outcome.cause.reasons[0].error instanceof SandboxUnavailable,
-    ).toBe(true);
+    expect(existsSync(stagedArchive(recorded))).toBe(false);
+    expect(outcome).toBeInstanceOf(SandboxUnavailable);
   }),
+);
+
+it.effect(
+  "stages files in one upload and no command, and its landing line extracts them and removes the archive",
+  (context) =>
+    Effect.gen(function* () {
+      const { root, recorded, service } = yield* localSandbox(context);
+      const opened = yield* service.create(CREATE_ASK);
+      const script = join(root, "boot/it's bootstrap.sh");
+
+      const landing = yield* service.stageFiles(opened, [
+        { path: script, contents: new TextEncoder().encode("#!/bin/sh\n"), mode: 0o700 },
+      ]);
+
+      expect(recorded.writes).toHaveLength(1);
+      expect(recorded.writeModes).toEqual([0o600]);
+      expect(recorded.commands).toEqual([]);
+      expect(existsSync(script)).toBe(false);
+
+      const landed = yield* Effect.promise(() =>
+        runLocalCommand(root, landing, undefined, undefined),
+      );
+
+      expect(landed.exitCode).toBe(0);
+      expect(readFileSync(script, "utf8")).toBe("#!/bin/sh\n");
+      expect(modeOf(script)).toBe(0o700);
+      expect(existsSync(stagedArchive(recorded))).toBe(false);
+    }),
 );

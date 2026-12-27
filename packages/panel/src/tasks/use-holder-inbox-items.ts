@@ -3,10 +3,8 @@ import type { InboxItemReads } from "@repo/features/inbox-digest";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { AppInboxItems, AppInboxTaskHolding } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useMutation } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
-import { inboxItemsRetryMutation } from "../live-reads.js";
-import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
+import { useMemo } from "react";
+import { INBOX_ITEMS_REACH, retryInboxItems, useInboxItems } from "./use-inbox-items.js";
 
 export interface InboxHolding {
   readonly id: string;
@@ -18,7 +16,6 @@ export interface HolderInboxItems {
   readonly failed: boolean;
   readonly pending: boolean;
   readonly current: ReadonlySet<string>;
-  readonly feedHoldsNothing: ReadonlySet<string>;
   readonly onRetry: () => void;
 }
 
@@ -72,8 +69,6 @@ function currentOf(
 
 export function useHolderInboxItems(holdings: readonly InboxHolding[]): HolderInboxItems {
   const feed = useInboxItems(INBOX_ITEMS_REACH.WHOLE);
-  const { mutate: retry } = useMutation(inboxItemsRetryMutation());
-  const onRetry = useCallback(() => retry(), [retry]);
   const fed = heldValue(feed)?.[INBOX_SCOPE_KIND.TASK];
 
   const read = useMemo(() => {
@@ -82,11 +77,6 @@ export function useHolderInboxItems(holdings: readonly InboxHolding[]): HolderIn
     return {
       items,
       current: currentOf(items, holdings, fed),
-      feedHoldsNothing: new Set(
-        fed === undefined
-          ? []
-          : holdings.flatMap((each) => (Object.hasOwn(fed, each.id) ? [] : [each.id])),
-      ),
     };
   }, [fed, holdings]);
 
@@ -96,6 +86,6 @@ export function useHolderInboxItems(holdings: readonly InboxHolding[]): HolderIn
     ...read,
     failed,
     pending: !failed && holdings.some((holding) => !read.current.has(holding.id)),
-    onRetry,
+    onRetry: retryInboxItems,
   };
 }

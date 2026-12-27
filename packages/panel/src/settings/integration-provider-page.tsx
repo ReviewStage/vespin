@@ -7,7 +7,7 @@ import {
 import {
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_NAME,
-  INTEGRATION_PROVIDER,
+  INTEGRATION_PURPOSE,
   INTEGRATION_STATUS,
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
@@ -39,9 +39,6 @@ import { type IntegrationStatuses, useIntegrationStatuses } from "../integration
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { YourSlackSection } from "./your-slack-section.js";
-
-const NOT_OFFERED = (name: string) => `${name} isn't available here.`;
 
 const ADD_ACCOUNT = {
   PRESS: "Add account",
@@ -70,17 +67,6 @@ export function IntegrationProviderPage({
 }: {
   provider: IntegrationProvider;
 }): React.JSX.Element {
-  if (provider !== INTEGRATION_PROVIDER.SLACK) return <ProviderAccounts provider={provider} />;
-
-  return (
-    <Stack gap={GAP.PAGE}>
-      <YourSlackSection />
-      <ProviderAccounts provider={provider} />
-    </Stack>
-  );
-}
-
-function ProviderAccounts({ provider }: { provider: IntegrationProvider }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const name = INTEGRATION_NAME[provider];
 
@@ -130,7 +116,7 @@ function ProviderAccounts({ provider }: { provider: IntegrationProvider }): Reac
             </SettingsRowMark>
           }
           label={name}
-          description={NOT_OFFERED(name)}
+          description={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)}
         />
       </SettingsSection>
     );
@@ -173,6 +159,7 @@ function ProviderAccounts({ provider }: { provider: IntegrationProvider }): Reac
     <Stack gap={GAP.PAGE}>
       <SettingsSection
         {...settingsSectionHead(SECTION.INTEGRATION_ACCOUNTS, { group: `${name} accounts` })}
+        caption={INTEGRATION_PURPOSE[provider]}
         action={
           addable ? (
             <Button

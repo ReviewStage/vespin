@@ -1,24 +1,22 @@
-import { type ChildProcess, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { READY_SCRIPT } from "./ready.ts";
 import { type Client, pressedOn, STEP, type Step } from "./scenes.ts";
 import { scrollScript } from "./scroll.ts";
 
-export const THEME = { LIGHT: "light", DARK: "dark" } as const;
+const THEME = { LIGHT: "light", DARK: "dark" } as const;
 
 export type Theme = (typeof THEME)[keyof typeof THEME];
 
 export const THEMES: readonly Theme[] = Object.values(THEME);
 
-export const STAGE_SELECTOR = ".app-stage";
+const STAGE_SELECTOR = ".app-stage";
 export const FIRST_LOAD_TIMEOUT_MS = 180_000;
 export const READY_TIMEOUT_MS = 30_000;
-export const READING_TIMEOUT_MS = 10_000;
+const READING_TIMEOUT_MS = 10_000;
 const LOAD_SETTLE_MS = 1_200;
 const STEP_TIMEOUT_MS = 5_000;
-export const STEP_SETTLE_MS = 400;
+const STEP_SETTLE_MS = 400;
 
 const RECORDING_CUT = {
   LEAD_IN_MS: 500,
@@ -33,6 +31,7 @@ const STILL_MOTION_CSS = `
   --ui-duration-fast: 0s !important;
   --ui-duration-hover: 0s !important;
   --ui-duration-pane: 0s !important;
+  --ui-duration-roll: 0s !important;
   --ui-late-delay: 0s !important;
   --ui-hint-delay: 0s !important;
   --ui-settle-delay: 0s !important;
@@ -114,12 +113,6 @@ interface ContextOptions extends Partial<MediaOptions> {
   readonly isMobile?: boolean;
 }
 
-interface ElectronLaunchOptions extends TimeoutOptions {
-  readonly executablePath: string;
-  readonly args: readonly string[];
-  readonly env: Readonly<Record<string, string | undefined>>;
-}
-
 interface PlaywrightConsoleLocation {
   readonly url?: string;
   readonly lineNumber?: number;
@@ -178,27 +171,8 @@ export interface PlaywrightBrowser {
   close(): Promise<void>;
 }
 
-export interface PlaywrightHandle {
-  evaluate<Arg, Result>(
-    script: (value: never, arg: Arg) => Result,
-    arg: Arg,
-  ): Promise<Awaited<Result>>;
-}
-
-export interface ElectronApplication {
-  windows(): PlaywrightPage[];
-  browserWindow(page: PlaywrightPage): Promise<PlaywrightHandle>;
-  waitForEvent(event: "window", options: TimeoutOptions): Promise<PlaywrightPage>;
-  evaluate<Arg, Result>(
-    script: (electron: never, arg: Arg) => Result,
-    arg: Arg,
-  ): Promise<Awaited<Result>>;
-  process(): ChildProcess;
-}
-
 export interface Playwright {
   chromium: { launch(): Promise<PlaywrightBrowser> };
-  _electron: { launch(options: ElectronLaunchOptions): Promise<ElectronApplication> };
 }
 
 export interface Served {
@@ -206,51 +180,7 @@ export interface Served {
   readonly stop: () => Promise<void>;
 }
 
-function resolvePlaywrightPath(webRoot?: string): string {
-  const candidates: Array<() => string> = [
-    () => createRequire(import.meta.url).resolve("playwright"),
-  ];
-
-  if (webRoot !== undefined) {
-    candidates.push(() => createRequire(path.join(webRoot, "package.json")).resolve("playwright"));
-  }
-
-  candidates.push(() => {
-    const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
-
-    return createRequire(import.meta.url).resolve(path.join(root, "playwright"));
-  });
-
-  for (const resolve of candidates) {
-    try {
-      return resolve();
-    } catch {}
-  }
-
-  throw new Error(
-    "Playwright is not installed: run `./scripts/bootstrap.sh` or `npm install -g playwright && playwright install chromium`",
-  );
-}
-
-export function loadPlaywright(webRoot?: string): Playwright {
-  const resolved = resolvePlaywrightPath(webRoot);
-
-  if (process.env.PLAYWRIGHT_BROWSERS_PATH === undefined) {
-    const localBrowsers = path.join(
-      path.dirname(resolved),
-      "node_modules",
-      "playwright-core",
-      ".local-browsers",
-    );
-
-    if (existsSync(localBrowsers)) process.env.PLAYWRIGHT_BROWSERS_PATH = "0";
-  }
-
-  // SAFETY: the resolved playwright package's main export is the module `Playwright` names.
-  return createRequire(import.meta.url)(resolved) as Playwright;
-}
-
-export async function viteOf(appRoot: string): Promise<typeof import("vite")> {
+async function viteOf(appRoot: string): Promise<typeof import("vite")> {
   const require = createRequire(path.join(appRoot, "package.json"));
 
   // SAFETY: the module resolved is the app's own Vite, which `typeof import("vite")` describes.

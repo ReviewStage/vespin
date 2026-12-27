@@ -27,11 +27,12 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { askAct } from "../act.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
@@ -39,8 +40,7 @@ import { replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const SLACK_CONFIG_TOKEN_WORDS = {
-  OWN: "Each member adds their own Slack app configuration tokens, and yours cover only you.",
-  REFUSED: "Slack refused your configuration tokens, so make new ones.",
+  REFUSED: "Slack refused your tokens.",
   OPEN: "api.slack.com/apps",
 } as const;
 
@@ -102,18 +102,24 @@ function AppsLink(): React.JSX.Element {
   );
 }
 
-function TokenSteps({ refused }: { refused: boolean }): React.JSX.Element {
+function TokenSteps({
+  refused,
+  teamName,
+}: {
+  refused: boolean;
+  teamName: string;
+}): React.JSX.Element {
   return (
     <>
-      {refused ? SLACK_CONFIG_TOKEN_WORDS.REFUSED : SLACK_CONFIG_TOKEN_WORDS.OWN} On <AppsLink />,
-      under Your App Configuration Tokens, press Generate Token and pick this Slack workspace, then
-      paste both tokens below.
+      {refused ? `${SLACK_CONFIG_TOKEN_WORDS.REFUSED} ` : null}Generate a configuration token for{" "}
+      <ReplayPrivate>{teamName}</ReplayPrivate> at <AppsLink />.
     </>
   );
 }
 
 export function useSlackConfigTokenForm(
   workspaceId: string,
+  teamName: string,
   { refused = false, onSaved }: { refused?: boolean; onSaved?: () => void } = {},
 ): SlackConfigTokenForm {
   const client = useQueryClient();
@@ -160,7 +166,7 @@ export function useSlackConfigTokenForm(
   };
 
   return {
-    description: <TokenSteps refused={refused} />,
+    description: <TokenSteps refused={refused} teamName={teamName} />,
     error: replayMaskedError(refusedShown(problem, FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN)),
     below: () => (
       <Stack gap={GAP.FIELD}>
@@ -213,17 +219,18 @@ function useTokenRemoval(workspaceId: string, onRemoved: () => void) {
 
   const removalAct = useConfirmAct(removing, {
     send: () => removing.mutateAsync(),
-    answered: sameAnswer,
   });
 
-  return useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN),
-  );
+  return useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN));
 }
 
-function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
+function WorkspaceTokenRow({
+  workspace,
+  teamName,
+}: {
+  workspace: Workspace;
+  teamName: string;
+}): React.JSX.Element {
   const client = useQueryClient();
   const query = slackConfigTokenQuery(workspace.id, useSignedInAccountId());
   const saved = slackConfigTokenSaved(useQuery(query).data);
@@ -232,7 +239,7 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
     void client.invalidateQueries({ queryKey: query.queryKey });
   });
 
-  const form = useSlackConfigTokenForm(workspace.id);
+  const form = useSlackConfigTokenForm(workspace.id, teamName);
 
   return (
     <>
@@ -268,7 +275,6 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
           verb: "Remove tokens",
           running: WORDS.REMOVING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
         }}
       />
     </>
@@ -277,12 +283,14 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
 
 export function SlackConfigTokensSection({
   workspace,
+  teamName,
 }: {
   workspace: Workspace;
+  teamName: string;
 }): React.JSX.Element {
   return (
     <SettingsSection {...settingsSectionHead(SECTION.SLACK_CONFIG_TOKENS)}>
-      <WorkspaceTokenRow workspace={workspace} />
+      <WorkspaceTokenRow workspace={workspace} teamName={teamName} />
     </SettingsSection>
   );
 }

@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
 import { Effect, Option } from "effect";
+import { memberDb } from "../../core/scoped-db.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
 import { queueAgentMessage } from "../agent-queue-store.js";
@@ -22,21 +23,23 @@ const PREVIEW = {
 } as const;
 
 const chatLine = (userId: string, agentId: string, id: string) =>
-  writeManagerChatMessage(userId, {
-    agentId,
-    id,
-    clientKey: randomUUID(),
-    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-    authorUserId: userId,
-    authorName: "Dana",
-    text: "See this",
-    attachments: [],
-    inReplyTo: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    now: SENT,
-  });
+  Effect.flatMap(memberDb(userId), (db) =>
+    writeManagerChatMessage(db, {
+      agentId,
+      id,
+      clientKey: randomUUID(),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: userId,
+      authorName: "Dana",
+      text: "See this",
+      attachments: [],
+      inReplyTo: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      now: SENT,
+    }),
+  );
 
 it.layer(getTestDB())("a message quote", (it) => {
   it.effect("reads to whoever reads its holder, to no one else, and goes with its holder", () =>
@@ -55,7 +58,7 @@ it.layer(getTestDB())("a message quote", (it) => {
         stranger: yield* readMessageQuote(stranger, quote),
       };
 
-      yield* deleteOwnManagerChatThread(owner, manager.id, "a1b2c3d4");
+      yield* deleteOwnManagerChatThread(yield* memberDb(owner), manager.id, "a1b2c3d4");
       yield* chatLine(owner, manager.id, "a1b2c3d4");
 
       assert.deepEqual(

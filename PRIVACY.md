@@ -1,6 +1,6 @@
 # Privacy
 
-Effective date: December 19, 2026
+Effective date: December 26, 2026
 
 ## 1\. Introduction
 
@@ -27,12 +27,11 @@ We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
 attachments, and saved memories. Members of a workspace can see its content
 and who has its agents open, except tasks on repositories their GitHub access
-doesn't reach and other members' private agents. Your drafts sync to your other devices and are
-visible only to you. A message that links to another Vespin message keeps a
-copy of it for anyone who can read yours. Content is not end-to-end
-encrypted. No one at Vespin reads it except to run and secure the Service, at
-your request, or where the law requires; signing in as you requires the
-support access in section 4.
+doesn't reach and other members' private agents. Drafts, visible only to
+you, stay on your device; earlier versions sync them. A message that links to
+another Vespin message keeps a copy of it for anyone who can read yours. Content
+is not end-to-end encrypted. No one at Vespin reads it except to run and secure
+the Service, at your request, or where the law requires.
 
 ### Agent conversations
 
@@ -146,7 +145,6 @@ laws:
   unsubscribe from at any time
 - Analyze usage to improve the Service
 - Detect and address technical issues and security threats
-- Comply with legal obligations
 
 A maintainer may sign in as your account only while you have granted support
 access in Settings, which lasts seven days and which you can revoke at any time.
@@ -158,8 +156,8 @@ We do not use your code or conversations to train AI models.
 We do not sell your personal information or use it for advertising. We share
 data with:
 
-- **AI providers:** Anthropic, OpenAI, Google, and Cursor run your agents on
-  the keys or plans you saved. Our own keys run titles (Anthropic) and
+- **AI providers:** Anthropic, OpenAI, Google, and Grok Build run your agents
+  on your saved keys or plans. Our own keys run titles (Anthropic) and
   calls and dictation (OpenAI).
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
@@ -168,14 +166,12 @@ data with:
   replays), Sentry (error monitoring), Resend (email), Metronome and Stripe
   (billing), and Slack.
 - **Integrations you connect:** they receive what your agents send them.
-- **Workspace members:** content in a workspace is visible to its members.
 - **Legal requirements:** where required by law, regulation, or legal process.
 
 ## 6\. Data storage and security
 
-Your data is stored with the infrastructure providers listed above. We
-use TLS in transit and encrypt saved credentials at rest. No method of storage
-or transmission is completely secure; we will notify affected users and
+We use TLS in transit and encrypt saved credentials at rest. No method of
+storage or transmission is completely secure; we will notify affected users and
 authorities of a breach as required by law.
 
 ## 7\. Data retention
@@ -183,9 +179,12 @@ authorities of a breach as required by law.
 We retain your data while your account is active. Deleting a task, agent, or
 conversation deletes its content at once, and its attachments are purged from
 storage shortly after. Sandboxes are deleted shortly after an agent is
-archived, or after at most 7 days of inactivity, sandbox snapshots when they expire or
-the agent is deleted, and drives at the latest when their workspace is
-deleted; if a cleanup fails, a copy may remain.
+archived, or after at most 7 days of inactivity. A saved copy of an inactive
+agent's sandbox is kept for up to 30 days of inactivity, and deleted shortly
+after the agent is archived. A copy that another agent was forked from is kept
+until that agent no longer needs it. Other sandbox snapshots are deleted when
+they expire or the agent is deleted, and drives at the latest when their
+workspace is deleted; if a cleanup fails, a copy may remain.
 
 When you delete your account, we delete your account data and your personal
 workspaces and their content, and ask GitHub, Google, and your integrations to
@@ -211,9 +210,8 @@ in. Our PostHog project discards IP addresses.
 
 ## 10\. Third-party services
 
-The Service connects to third-party services you choose, including GitHub,
-your model providers, and your integrations. Their privacy practices are
-governed by their own policies.
+The privacy practices of services you choose, including GitHub, model
+providers, and integrations, follow their own policies.
 
 ## 11\. Children's privacy
 

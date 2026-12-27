@@ -8,8 +8,6 @@ import { isLucideModule } from "./lucide-guard.ts";
 import { PLUGIN_DIRECTORY } from "./repository-path.ts";
 import { scanCss } from "./style-guard.ts";
 
-export const RETIRED_GUARD_RULE = "vespin/retired";
-
 export const RETIRED_KIND = {
   CLASS: "class",
   GLYPH: "glyph",
@@ -104,14 +102,12 @@ function parseRetiredFile(file: string, text: string): readonly Retirement[] {
   ];
 }
 
-function readRetired(directory: string = RETIRED_DIRECTORY): readonly Retirement[] {
-  return readdirSync(directory)
-    .filter((name) => name.endsWith(".json"))
-    .sort()
-    .flatMap((name) => parseRetiredFile(name, readFileSync(path.join(directory, name), "utf8")));
-}
-
-export const RETIRED: readonly Retirement[] = readRetired();
+export const RETIRED: readonly Retirement[] = readdirSync(RETIRED_DIRECTORY)
+  .filter((name) => name.endsWith(".json"))
+  .sort()
+  .flatMap((name) =>
+    parseRetiredFile(name, readFileSync(path.join(RETIRED_DIRECTORY, name), "utf8")),
+  );
 
 export function isAllowed(retirement: Retirement, file: string): boolean {
   return retirement.allow.some((prefix) => file.startsWith(prefix));
@@ -155,31 +151,6 @@ export function matchesModule(retirement: Retirement, specifier: string, file: s
   return names(specifier) || names(reached);
 }
 
-export function namesRetired(text: string, retirements: readonly Retirement[] = RETIRED): boolean {
-  return retirements.some((retirement) => {
-    const name = retirement.name.endsWith(PREFIX_MARK)
-      ? retirement.name.slice(0, -PREFIX_MARK.length)
-      : retirement.name;
-    if (retirement.kind === RETIRED_KIND.IMPORT && retirement.names.length > 0) {
-      return retirement.names.some((imported) => text.includes(imported));
-    }
-    if (retirement.kind === RETIRED_KIND.GLYPH) return spellsGlyph(text, name);
-    return text.includes(name);
-  });
-}
-
-function spellsGlyph(text: string, name: string): boolean {
-  if (name.startsWith(`${GLYPH_REGISTRY}.`)) {
-    const key = name.slice(GLYPH_REGISTRY.length + 1);
-    const aliases = [
-      ...text.matchAll(new RegExp(`\\b${GLYPH_REGISTRY}\\s+as\\s+(\\w+)`, "gu")),
-    ].map((match) => match[1] ?? GLYPH_REGISTRY);
-    const receivers = [GLYPH_REGISTRY, ...aliases].join("|");
-    return new RegExp(`\\b(?:${receivers})\\s*\\??\\.\\s*${key}\\b`, "u").test(text);
-  }
-  return new RegExp(`\\b(?:Lucide)?${bareGlyph(name)}(?:Icon)?\\b`, "u").test(text);
-}
-
 function selectorClasses(selector: string): readonly string[] {
   const bare = selector
     .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/gu, '""')
@@ -195,13 +166,9 @@ export interface RetiredPlace {
   readonly excerpt: string;
 }
 
-export function retiredCssPlaces(
-  file: string,
-  text: string,
-  retirements: readonly Retirement[] = RETIRED,
-): readonly RetiredPlace[] {
+export function retiredCssPlaces(file: string, text: string): readonly RetiredPlace[] {
   const places: RetiredPlace[] = [];
-  const classes = retirements.filter(
+  const classes = RETIRED.filter(
     (retirement) => retirement.kind === RETIRED_KIND.CLASS && !isAllowed(retirement, file),
   );
   if (classes.length === 0) return places;

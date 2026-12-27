@@ -1,8 +1,8 @@
 import { FEED_BADGE, type FeedBadge } from "@repo/features/inbox-feed-model";
 import type { AgentNoticeDoorsSurface } from "@repo/host/agent-notices";
 import { linkClientNotices } from "@repo/host/client";
+import { playCompletionSound } from "@repo/panel/completion-sound";
 import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/settings-controls";
-import { playCompletionSound } from "@repo/ui/completion-sound";
 
 const INSTALLED_DISPLAY = "(display-mode: standalone)";
 
@@ -136,6 +136,7 @@ export function webNoticeDoors(): WebNoticeDoors {
   return {
     post: postNotice,
     badge: badge.set,
+    waitingCount: () => undefined,
     chime: playCompletionSound,
     close: badge.close,
   };

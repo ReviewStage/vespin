@@ -490,7 +490,11 @@ const DEVICE_KEPT_DRIVER = Layer.effect(
 ).pipe(Layer.provide(nodeSqliteDriverLayer));
 
 it.effect.each([
-  ["deletes the Inbox's words store with the messages switch off", {}, false],
+  [
+    "deletes the Inbox's words store with the messages switch off",
+    { [SYNC_FAMILY.MESSAGES.switch]: false },
+    false,
+  ],
   [
     "keeps the Inbox's words store with the messages switch on",
     { [SYNC_FAMILY.MESSAGES.switch]: true },

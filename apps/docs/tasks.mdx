@@ -25,11 +25,13 @@ Select text and press <kbd>⇧⌘M</kbd> to **Comment** on it. A comment goes to
 
 ## Sub-tasks and relations
 
-A sub-task is a full task that works in its parent's repository. A task can be blocked by another, but agents on a blocked task can still start.
+A sub-task is a full task with a parent, and the two can change different repositories. A task can be blocked by another, but agents on a blocked task can still start.
 
 ## Agents
 
-Every agent on a task works in the task's repository. Press <kbd>⌘T</kbd> (<kbd>⌥⌘T</kbd> in a browser) outside the side panel to start another. Each cloud agent gets its own sandbox, set up in [Cloud environment](/cloud-environment), and asks before acting according to its [permissions](/permissions).
+A task has no repository of its own. Its agents work across every repository the workspace connects, and open one pull request in each repository they change. Press <kbd>⌘T</kbd> (<kbd>⌥⌘T</kbd> in a browser) outside the side panel to start another. Each cloud agent gets its own sandbox, set up in [Cloud environment](/cloud-environment), and asks before acting according to its [permissions](/permissions).
+
+A cloud agent's sandbox holds each repository at `/workspace/<owner>/<name>`, in lowercase. If the workspace connects one repository, the agent starts in that folder. If it connects more, the agent starts in `/workspace` and reads a repository's `AGENTS.md` or `CLAUDE.md` before working in it.
 
 ## Pages
 

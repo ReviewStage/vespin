@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Predicate } from "effect";
 import { type KeptSqliteStore, keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
+import { portedKeptStore } from "./kept-sqlite-remote.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
+import { inProcessOver } from "./testing/in-process-kept-store.js";
 
 interface Row {
   readonly id: string;
@@ -264,6 +266,39 @@ const opened = (file: string, budgetBytes: number) =>
     (database) => Effect.promise(() => database.close()),
   );
 
+const storeAt = (file: string) =>
+  Effect.acquireRelease(
+    Effect.promise(() => keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED })),
+    (store) => Effect.promise(() => store.close()),
+  );
+
+const countingStore = (file: string) =>
+  Effect.gen(function* () {
+    const read = { rows: 0 };
+    const primitives = nodeSqlitePrimitives(file);
+
+    const store = yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        keptSqliteStore(
+          {
+            ...primitives,
+            all: async (sql, params) => {
+              const rows = await primitives.all(sql, params);
+
+              read.rows += rows.filter((row) => "value" in row).length;
+
+              return rows;
+            },
+          },
+          { budgetBytes: UNBOUNDED },
+        ),
+      ),
+      (made) => Effect.promise(() => made.close()),
+    );
+
+    return { store, primitives, read };
+  });
+
 const keptCount = (file: string, budgetBytes: number, kind: StoredKind) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -324,7 +359,10 @@ it.effect(
       failing.armed = true;
 
       yield* Effect.promise(async () => {
-        await store.adapter.claimCacheGeneration?.("a").catch(() => undefined);
+        await store
+          .adapterAt(1)
+          .claimCacheGeneration?.("a")
+          .catch(() => undefined);
         await failing.closing;
       });
 
@@ -436,27 +474,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
-      const read = { rows: 0 };
-      const primitives = nodeSqlitePrimitives(file);
-
-      const store = yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          keptSqliteStore(
-            {
-              ...primitives,
-              all: async (sql, params) => {
-                const rows = await primitives.all(sql, params);
-
-                read.rows += rows.filter((row) => "value" in row).length;
-
-                return rows;
-              },
-            },
-            { budgetBytes: UNBOUNDED },
-          ),
-        ),
-        (opened) => Effect.promise(() => opened.close()),
-      );
+      const { store, read } = yield* countingStore(file);
 
       const database = keptCollectionsOver(store);
       const answers = [];
@@ -468,7 +486,7 @@ it.effect(
         yield* Effect.promise(() => synced.collection.stateWhenReady());
 
         const claim = yield* Effect.promise(async () =>
-          store.adapter.claimCacheGeneration?.(kind.name),
+          store.adapterAt(1).claimCacheGeneration?.(kind.name),
         );
 
         assert.ok(claim);
@@ -479,11 +497,14 @@ it.effect(
           read.rows = 0;
 
           const answered = yield* Effect.promise(() =>
-            store.adapter.loadSubset(target, asked, ctx),
+            store.adapterAt(1).loadSubset(target, asked, ctx),
           );
 
           const readForAsk = read.rows;
-          const full = yield* Effect.promise(() => store.adapter.loadSubset(target, whole, ctx));
+
+          const full = yield* Effect.promise(() =>
+            store.adapterAt(1).loadSubset(target, whole, ctx),
+          );
 
           answers.push({
             kind: kind.name,
@@ -510,12 +531,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
 
-      const store = yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED }),
-        ),
-        (opened) => Effect.promise(() => opened.close()),
-      );
+      const store = yield* storeAt(file);
 
       const kind = { name: "turns-mixed", version: 1 };
 
@@ -525,7 +541,7 @@ it.effect(
       );
 
       const claim = yield* Effect.promise(async () =>
-        store.adapter.claimCacheGeneration?.(kind.name),
+        store.adapterAt(1).claimCacheGeneration?.(kind.name),
       );
 
       assert.ok(claim);
@@ -537,7 +553,7 @@ it.effect(
 
       const keysOf = (asked: typeof window.asked | typeof window.whole) =>
         Effect.promise(async () =>
-          (await store.adapter.loadSubset(target, asked, ctx)).map((row) => row.key).join(),
+          (await store.adapterAt(1).loadSubset(target, asked, ctx)).map((row) => row.key).join(),
         );
 
       synced.take(ranked([5, 3, 9, 1, 7, 2]));
@@ -608,27 +624,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
-      const read = { rows: 0 };
-      const primitives = nodeSqlitePrimitives(file);
-
-      const store = yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          keptSqliteStore(
-            {
-              ...primitives,
-              all: async (sql, params) => {
-                const rows = await primitives.all(sql, params);
-
-                read.rows += rows.filter((row) => "value" in row).length;
-
-                return rows;
-              },
-            },
-            { budgetBytes: UNBOUNDED },
-          ),
-        ),
-        (opened) => Effect.promise(() => opened.close()),
-      );
+      const { store, primitives, read } = yield* countingStore(file);
 
       const kind = { name: "owned", version: 1 };
 
@@ -647,7 +643,7 @@ it.effect(
       yield* Effect.promise(() => synced.collection.stateWhenReady());
 
       const claim = yield* Effect.promise(async () =>
-        store.adapter.claimCacheGeneration?.(kind.name),
+        store.adapterAt(1).claimCacheGeneration?.(kind.name),
       );
 
       assert.ok(claim);
@@ -668,18 +664,20 @@ it.effect(
           read.rows = 0;
 
           const answered = yield* Effect.promise(() =>
-            store.adapter.loadSubset(target, { ...paged, where: selection.where }, ctx),
+            store.adapterAt(1).loadSubset(target, { ...paged, where: selection.where }, ctx),
           );
 
           const readForAsk = read.rows;
           read.rows = 0;
 
           const full = yield* Effect.promise(() =>
-            store.adapter.loadSubset(
-              target,
-              { ...paged, where: new IR.Func("and", [selection.where, EVERY_ROW]) },
-              ctx,
-            ),
+            store
+              .adapterAt(1)
+              .loadSubset(
+                target,
+                { ...paged, where: new IR.Func("and", [selection.where, EVERY_ROW]) },
+                ctx,
+              ),
           );
 
           answers.push({
@@ -727,14 +725,7 @@ it.effect("a reopened store creates again a persisted index missing from its fil
     const created = (rows: ReadonlyMap<string, Row>) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const database = yield* Effect.acquireRelease(
-            Effect.promise(async () =>
-              keptCollectionsOver(
-                await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED }),
-              ),
-            ),
-            (opened) => Effect.promise(() => opened.close()),
-          );
+          const database = yield* opened(file, UNBOUNDED);
 
           const synced = yield* syncedCollection((row: Row) => row.id, database.keep(kind));
 
@@ -773,12 +764,6 @@ it.effect("a reopened store creates again a persisted index missing from its fil
 
 const DRAWN: StoredKind = { name: "drawn", version: 1 };
 const LATER: StoredKind = { name: "later", version: 1 };
-
-const storeAt = (file: string) =>
-  Effect.acquireRelease(
-    Effect.promise(() => keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED })),
-    (store) => Effect.promise(() => store.close()),
-  );
 
 const drawnFrom = (store: KeptSqliteStore, kind: StoredKind, rows?: ReadonlyMap<string, Row>) =>
   Effect.gen(function* () {
@@ -837,7 +822,7 @@ it.effect(
       const drawn = yield* drawnFrom(store, DRAWN);
       const afterDraw = yield* committed();
 
-      yield* Effect.promise(async () => store.adapter.settleCacheClaims?.());
+      yield* Effect.promise(async () => store.generations.settleCacheClaims?.());
       const afterSettle = yield* committed();
       const drawnLater = yield* drawnFrom(store, LATER);
 
@@ -871,28 +856,31 @@ it.effect("a window whose unwritten claim another window rotated away refuses it
     const second = yield* storeAt(file);
 
     const read = yield* Effect.promise(async () => {
-      const claim = await first.adapter.claimCacheGeneration?.(DRAWN.name);
+      const claim = await first.adapterAt(1).claimCacheGeneration?.(DRAWN.name);
 
       assert.ok(claim);
       const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
 
       return () =>
-        first.adapter.loadSubset(target, {}, { cacheGenerationClaimId: claim.claimId }).then(
-          (loaded) => loaded.map((row) => String(row.key)).sort(),
-          (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
-        );
+        first
+          .adapterAt(1)
+          .loadSubset(target, {}, { cacheGenerationClaimId: claim.claimId })
+          .then(
+            (loaded) => loaded.map((row) => String(row.key)).sort(),
+            (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+          );
     });
 
     const beforeRotation = yield* Effect.promise(read);
 
     yield* Effect.promise(async () => {
-      const claim = await second.adapter.claimCacheGeneration?.(DRAWN.name);
+      const claim = await second.adapterAt(1).claimCacheGeneration?.(DRAWN.name);
 
       assert.ok(claim);
-      const rotated = await second.adapter.rotateCacheGeneration?.(DRAWN.name, claim.claimId);
+      const rotated = await second.adapterAt(1).rotateCacheGeneration?.(DRAWN.name, claim.claimId);
 
       assert.ok(rotated);
-      await second.adapter.releaseCacheGenerationClaim?.(rotated.claimId);
+      await second.adapterAt(1).releaseCacheGenerationClaim?.(rotated.claimId);
     });
 
     const afterRotation = yield* Effect.promise(read);
@@ -923,38 +911,39 @@ it.effect(
       const second = yield* storeAt(file);
 
       const renewals = yield* Effect.promise(async () => {
-        const claim = await first.adapter.claimCacheGeneration?.(DRAWN.name);
+        const claim = await first.adapterAt(1).claimCacheGeneration?.(DRAWN.name);
 
         assert.ok(claim);
-        const lapsed = () => first.adapter.releaseCacheGenerationClaim?.(claim.claimId);
+        const lapsed = () => first.adapterAt(1).releaseCacheGenerationClaim?.(claim.claimId);
 
         const renewed = () =>
-          first.adapter.renewCacheGenerationClaim?.(claim.storageCollectionId, claim.claimId);
+          first.adapterAt(1).renewCacheGenerationClaim?.(claim.storageCollectionId, claim.claimId);
 
         await lapsed();
         const current = await renewed();
         await lapsed();
-        const other = await second.adapter.claimCacheGeneration?.(DRAWN.name);
+        const other = await second.adapterAt(1).claimCacheGeneration?.(DRAWN.name);
 
         assert.ok(other);
-        const rotated = await second.adapter.rotateCacheGeneration?.(DRAWN.name, other.claimId);
+
+        const rotated = await second
+          .adapterAt(1)
+          .rotateCacheGeneration?.(DRAWN.name, other.claimId);
 
         assert.ok(rotated);
-        const elsewhere = await second.adapter.claimCacheGeneration?.(LATER.name);
+        const elsewhere = await second.adapterAt(1).claimCacheGeneration?.(LATER.name);
 
         assert.ok(elsewhere);
 
-        const moved = await first.adapter.renewCacheGenerationClaim?.(
-          elsewhere.storageCollectionId,
-          rotated.claimId,
-        );
+        const moved = await first
+          .adapterAt(1)
+          .renewCacheGenerationClaim?.(elsewhere.storageCollectionId, rotated.claimId);
 
-        const held = await second.adapter.renewCacheGenerationClaim?.(
-          rotated.storageCollectionId,
-          rotated.claimId,
-        );
+        const held = await second
+          .adapterAt(1)
+          .renewCacheGenerationClaim?.(rotated.storageCollectionId, rotated.claimId);
 
-        await second.adapter.releaseCacheGenerationClaim?.(rotated.claimId);
+        await second.adapterAt(1).releaseCacheGenerationClaim?.(rotated.claimId);
 
         return {
           retaken: current !== undefined,
@@ -971,4 +960,97 @@ it.effect(
         rotatedAway: undefined,
       });
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "a collection written more than 1,000 times keeps its newest 1,000 log rows and every kept row",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+      const rows = rowsOf(DRAWN, 1_005, 8);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* storeAt(file);
+
+          const synced = yield* syncedCollection(
+            (row: Row) => row.id,
+            keptCollectionsOver(store).keep(DRAWN),
+          );
+
+          for (const [id, row] of rows) synced.patch(new Map([[id, row]]), []);
+          yield* Effect.promise(() => synced.collection.stateWhenReady());
+        }),
+      );
+
+      const logged = yield* Effect.promise(async () => {
+        const raw = nodeSqlitePrimitives(file);
+        const [log] = await raw.all("SELECT COUNT(*) AS count FROM applied_tx", []);
+        await raw.close();
+
+        return log?.count;
+      });
+
+      const reopened = yield* storeAt(file);
+
+      expect({ logged, kept: yield* drawnFrom(reopened, DRAWN) }).toEqual({
+        logged: 1_000,
+        kept: [...rows.keys()].sort(),
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+const STORES = [
+  ["in its own process", storeAt],
+  [
+    "through the port",
+    (file: string) =>
+      Effect.acquireRelease(
+        Effect.promise(() => portedKeptStore(inProcessOver(nodeSqlitePrimitives), file, UNBOUNDED)),
+        (store) => Effect.promise(() => store.close()),
+      ),
+  ],
+] as const;
+
+it.effect.each(STORES)(
+  "a kind whose version moved opens with none of its rows nor its cursor, and one whose version stands keeps both, %s",
+  ([, storeIn]) =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+
+      const launched = (kind: StoredKind, rows?: ReadonlyMap<string, Row>) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const synced = yield* syncedCollection(
+              (row: Row) => row.id,
+              keptCollectionsOver(yield* storeIn(file)).keep(kind),
+            );
+
+            if (rows !== undefined) synced.take(rows, [{ name: "cursor", value: "7" }]);
+            yield* synced.accepted();
+            const held = yield* synced.read({});
+
+            return { ids: [...(held?.keys() ?? [])].sort(), cursor: synced.mark("cursor")?.value };
+          }),
+        );
+
+      const drawn = rowsOf(DRAWN, 2, 8);
+      const later = rowsOf(LATER, 2, 8);
+      yield* launched(DRAWN, drawn);
+      yield* launched(LATER, later);
+      const moved: StoredKind = { ...DRAWN, version: 2 };
+
+      assert.deepEqual(
+        {
+          moved: yield* launched(moved),
+          standing: yield* launched(LATER),
+          refilled: yield* Effect.andThen(launched(moved, drawn), launched(moved)),
+        },
+        {
+          moved: { ids: [], cursor: undefined },
+          standing: { ids: [...later.keys()].sort(), cursor: "7" },
+          refilled: { ids: [...drawn.keys()].sort(), cursor: "7" },
+        },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

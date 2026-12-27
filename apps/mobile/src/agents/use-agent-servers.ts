@@ -9,8 +9,8 @@ import { BUZZ, buzz } from "@repo/ui-native";
 import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useIntegrationsRead } from "../integrations/signed-in-workspace.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
-import { useFollowedAgent } from "./use-agent.js";
 
 const SWITCH_FAILED = "The agent's MCP servers could not be switched.";
 
@@ -26,7 +26,7 @@ export interface AgentServers {
 export function useAgentServers(agentId: string, shown?: FollowedAgent | undefined): AgentServers {
   const acts = useHostActs();
   const send = useWrite();
-  const followed = useFollowedAgent(agentId);
+  const followed = useAgentRow(agentId);
   const agent = followed ?? shown;
   const answer = useIntegrationsRead().held?.rows;
   const [note, setNote] = useState<string | undefined>(undefined);

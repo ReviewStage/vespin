@@ -1,6 +1,6 @@
 import { AGENT_KIND, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { TASK_SETTLED } from "@repo/features/task-wire";
-import { TURN_OPEN } from "@repo/wire";
+import { TURN_UNFINISHED } from "@repo/wire";
 import { and, desc, eq, exists, inArray, isNull, lt, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
@@ -42,7 +42,7 @@ const SIBLING_AT_WORK = or(
       .where(
         and(
           eq(turns.conversationId, siblingAgent.conversationId),
-          inArray(turns.status, [...TURN_OPEN]),
+          inArray(turns.status, [...TURN_UNFINISHED]),
         ),
       ),
   ),

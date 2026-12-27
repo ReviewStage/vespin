@@ -61,6 +61,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
 import { useRecentTasks } from "./task-windows.js";
 import { useTasksWorkspace } from "./tasks-workspace.js";
@@ -91,10 +92,6 @@ export interface ModelPick {
 }
 
 const MODELS_READ_FAILED = readFailedWords("the models");
-
-function retryRefused(what: string): (cause: unknown) => void {
-  return (cause) => console.error(`Reading ${what} again did not land.`, cause);
-}
 
 export function modelOptions(
   catalog: readonly CatalogModel[],
@@ -195,7 +192,7 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
     ),
     failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
-      acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));
+      acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(logRefused("Reading the models again"));
     },
   };
 }
@@ -258,7 +255,7 @@ export function useWorkspaceRepositories(workspaceId: string | undefined): Works
       retry: () => {
         if (workspaceId === undefined) return;
         acts[ACT_KIND.TASKS_REPOSITORIES_RETRY]({ workspaceId }).catch(
-          retryRefused("the repositories"),
+          logRefused("Reading the repositories again"),
         );
       },
     }),

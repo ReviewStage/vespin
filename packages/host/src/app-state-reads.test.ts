@@ -1,27 +1,36 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
+import {
+  APP_SETTING_DEFAULTS,
+  NO_EXPERIMENTS,
+  PULL_REQUEST_OPEN,
+  type PullRequestOpen,
+} from "@repo/settings";
 import { expect } from "vitest";
-import { type AppState, NO_MESSAGE_SENDS, QUEUED_MESSAGE_SEND_KIND } from "./app-state.js";
+import type { AppState, AppStateSnapshot } from "./app-state.js";
 import {
   answerKeeper,
   inboxAttentionSelect,
+  inboxItemAt,
+  inboxItemsIn,
+  openThreadAskIn,
   selectItemMarks,
-  selectMessageSends,
-  selectQueuedMessageSends,
-  selectRefusedMessageSends,
+  selectMessageSlice,
+  selectPullRequestsOnGitHub,
 } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { placedRow } from "./inbox-collections.js";
 import type { PooledMessage } from "./messages-pool.js";
 import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "./pool-rows.js";
-import { runModeFor } from "./run-mode.js";
 import { ITEM } from "./testing/agents-subject.js";
+import { TEST_RUN } from "./testing/app-state.js";
+import { messageRow } from "./testing/message-row.js";
 
 function listed(holder: string, id: string) {
   return { holder: { id: holder, labels: ["shared"] }, item: { id, words: ["shared"] } };
@@ -53,20 +62,12 @@ it("an answer for another record keeps the very record it was handed, borrowing 
   assert.equal(keep(seats).rows.task, seats.rows.task);
 });
 
-const RUN = {
-  launch: { captureOutput: undefined, profile: "idle", captureMode: false, fixtureMode: false },
-  runMode: runModeFor({ capture: false, fixture: false }),
-  appVersion: "1.2.3",
-  packaged: true,
-  platform: "darwin",
-} as const;
-
 function signedInWithAttention(stored: boolean): AppState {
   const thread = (id: string, agentId: string, taskId: string | null) =>
     placedRow({ ...ITEM, id, key: id, agentId }, taskId);
 
   return {
-    ...initialAppState(RUN, true, []),
+    ...initialAppState(TEST_RUN, true, []),
     version: 1,
     account: {
       status: ACCOUNT_STATUS.SIGNED_IN,
@@ -162,47 +163,27 @@ it("the account's attention goes on counting the threads it last answered while 
 
 function itemRow(id: string, seq: number, clientKey: string | null): PooledMessage {
   return {
-    id,
-    itemId: ITEM.id,
-    agentId: null,
-    chatId: null,
-    seq,
-    clientKey,
-    author: INBOX_MESSAGE_AUTHOR.MEMBER,
-    userId: "user-a",
-    name: "Ada",
-    text: "Ship it.",
-    ask: null,
-    answers: null,
-    addresseeId: null,
-    addresseeName: null,
-    attachments: [],
-    threadRoot: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    growing: false,
-    createdAt: seq,
-    editedAt: null,
-    reactionKinds: [MANAGER_CHAT_REACTION.THUMBS_UP],
-    reactionCounts: [1],
-    reactionsReacted: [false],
-    reactionEmoji: ["👍"],
-    reactorKinds: [MANAGER_CHAT_REACTION.THUMBS_UP],
-    reactorNames: ["Grace"],
-    reactorUserIds: ["user-g"],
-    pinnedAt: null,
-    pinnedByName: null,
+    ...messageRow(id, seq, {
+      itemId: ITEM.id,
+      agentId: null,
+      chatId: null,
+      clientKey,
+      reactionKinds: [MANAGER_CHAT_REACTION.THUMBS_UP],
+      reactionCounts: [1],
+      reactionsReacted: [false],
+      reactionEmoji: ["👍"],
+      reactorKinds: [MANAGER_CHAT_REACTION.THUMBS_UP],
+      reactorNames: ["Grace"],
+      reactorUserIds: ["user-g"],
+    }),
     pinnedById: null,
-    thread: null,
-    slackMirrored: false,
     files: [],
     topLevel: true,
   };
 }
 
 function withItemRows(applied: boolean): AppState {
-  const state = initialAppState(RUN, true, []);
+  const state = initialAppState(TEST_RUN, true, []);
 
   return {
     ...state,
@@ -241,37 +222,129 @@ it("an Inbox item's marks are read only from its sequenced rows, and only once t
   );
 });
 
-it("selectMessageSends returns empty defaults when unset and exposes queued and refused sends when present", () => {
-  const empty = { ...initialAppState(RUN, true, []), version: 1, window: { fullScreen: false } };
+it("an inbox item is found where its place says, then anywhere the feed holds it", () => {
+  const onTask = { ...ITEM, id: "on-task", agentId: "agent-1" };
+  const onAgent = { ...ITEM, id: "on-agent", agentId: "agent-2" };
+  const moved = { ...onTask, title: "Moved" };
 
-  expect(selectMessageSends(empty)).toBe(NO_MESSAGE_SENDS);
-  expect(selectQueuedMessageSends(empty)).toEqual([]);
-  expect(selectRefusedMessageSends(empty)).toEqual([]);
+  const items = {
+    [INBOX_SCOPE_KIND.TASK]: { "task-1": [onTask], "task-2": [moved] },
+    agents: { "agent-2": [onAgent] },
+  };
 
-  const queued = [
-    {
-      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
-      key: "k-1",
-      itemId: ITEM.id,
-      taskId: null,
-      text: "On the subway",
-      at: 1_000,
+  expect(inboxItemsIn(items)).toEqual([onTask, moved, onAgent]);
+  expect(inboxItemsIn(undefined)).toEqual([]);
+
+  expect(inboxItemAt(items, { itemId: "on-task", taskId: "task-2" })).toBe(moved);
+  expect(inboxItemAt(items, { itemId: "on-task", taskId: "task-gone" })).toBe(onTask);
+  expect(inboxItemAt(items, { itemId: "on-agent", agentId: "agent-2", taskId: null })).toBe(
+    onAgent,
+  );
+  expect(inboxItemAt(items, { itemId: "on-agent", taskId: null })).toBe(onAgent);
+  expect(inboxItemAt(items, { itemId: "gone", taskId: null })).toBeUndefined();
+  expect(inboxItemAt(undefined, { itemId: "on-task", taskId: "task-1" })).toBeUndefined();
+});
+
+it("a chat thread's ask is found only while it is open, on its own agent", () => {
+  const closed = {
+    ...ITEM,
+    id: "closed",
+    agentId: "agent-1",
+    chatThread: "root",
+    status: INBOX_STATUS.CLOSED,
+  };
+
+  const open = { ...closed, id: "open", status: INBOX_STATUS.OPEN };
+  const items = { [INBOX_SCOPE_KIND.TASK]: { "task-1": [closed] }, agents: { "agent-1": [open] } };
+
+  expect(openThreadAskIn(items, "agent-1", "root")).toBe(open);
+  expect(openThreadAskIn(items, "agent-2", "root")).toBeUndefined();
+  expect(openThreadAskIn(items, "agent-1", "other")).toBeUndefined();
+});
+
+const MANAGER = "manager-a";
+
+function pooledRow(id: string, seq: number, fields: Partial<PooledMessage> = {}): PooledMessage {
+  const row = { ...messageRow(id, seq), ...fields };
+
+  return { ...row, files: [], topLevel: row.threadRoot === null };
+}
+
+function withThread(rows: readonly PooledMessage[], kept: boolean): AppState {
+  return {
+    ...initialAppState(TEST_RUN, true, []),
+    version: 1,
+    [LIVE_READ.POOL_THREAD]: {
+      [MANAGER]: { "chat-root": kept ? { rows, kept: true } : { rows } },
     },
-  ] as const;
+  };
+}
 
-  const refused = [
-    {
-      kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
-      key: "k-2",
-      agentId: "agent-1",
-      text: "Blocked",
-      at: 2_000,
-      failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+it("a thread's slice is its newest replies over its root, with its asks and its standing apart, and keeps its items while only its standing moves", () => {
+  const thread = { count: 3, lastAt: 4, repliers: [], asked: [] };
+  const replies = [4, 3, 2].map((seq) => pooledRow(`m-${seq}`, seq, { threadRoot: "chat-root" }));
+  const ask = pooledRow("ask", 9, { agentId: null, chatId: null, itemId: "item-a" });
+  const rows = [...replies, pooledRow("root", 1, { thread }), ask];
+  const select = selectMessageSlice({ agentId: MANAGER, root: "chat-root" }, 2);
+  const kept = withThread(rows, true);
+  const first = select(kept);
+
+  assert.deepEqual(
+    first.items.map(({ id }) => id),
+    ["m-4", "m-3", "root"],
+  );
+  assert.deepEqual(first.asks, [ask]);
+  assert.equal(first.before, 3);
+  assert.deepEqual([first.hasOlder, first.backfilling, first.synced], [true, true, false]);
+  assert.equal(select({ ...kept }), first);
+
+  const live = select(withThread(rows, false));
+  assert.equal(live.items, first.items);
+  assert.deepEqual([live.backfilling, live.synced], [false, true]);
+
+  const whole = selectMessageSlice({ agentId: MANAGER, root: "chat-root" })(kept);
+  assert.deepEqual([whole.items.length, whole.hasOlder, whole.before], [4, false, undefined]);
+});
+
+it("a chat's slice has older messages past one page, and an unread chat's is empty and backfilling", () => {
+  const select = selectMessageSlice({ agentId: MANAGER });
+  const unread = select({ ...initialAppState(TEST_RUN, true, []), version: 1 });
+  assert.deepEqual([unread.items, unread.hasOlder, unread.backfilling], [[], false, true]);
+
+  const rows = Array.from({ length: 51 }, (_, at) => pooledRow(`m-${51 - at}`, 51 - at));
+
+  const paged = select({
+    ...initialAppState(TEST_RUN, true, []),
+    version: 1,
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows } } },
     },
-  ] as const;
+  });
 
-  const populated = { ...empty, messageSends: { queued, refused } };
+  assert.deepEqual(
+    [paged.items.length, paged.hasOlder, paged.before, paged.synced],
+    [50, true, 2, true],
+  );
+});
 
-  expect(selectQueuedMessageSends(populated)).toEqual(queued);
-  expect(selectRefusedMessageSends(populated)).toEqual(refused);
+it("pull requests open on GitHub only for a signed-in account that chose it", () => {
+  const signedIn = signedInWithAttention(false);
+
+  const choosing = (state: AppState, pullRequestOpen?: PullRequestOpen): AppStateSnapshot => ({
+    ...state,
+    window: { fullScreen: false },
+    settings: {
+      stored: { ...APP_SETTING_DEFAULTS, ...(pullRequestOpen && { pullRequestOpen }) },
+      experiments: NO_EXPERIMENTS,
+      accountRead: true,
+    },
+  });
+
+  expect({
+    chosen: selectPullRequestsOnGitHub(choosing(signedIn, PULL_REQUEST_OPEN.GITHUB)),
+    untouched: selectPullRequestsOnGitHub(choosing(signedIn)),
+    signedOut: selectPullRequestsOnGitHub(
+      choosing({ ...initialAppState(TEST_RUN, true, []), version: 1 }, PULL_REQUEST_OPEN.GITHUB),
+    ),
+  }).toEqual({ chosen: true, untouched: false, signedOut: false });
 });

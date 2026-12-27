@@ -1,16 +1,10 @@
-import { Database, queryBuilder } from "@repo/database/core/query";
+import { Database } from "@repo/database/core/query";
 import type { WorkspaceStoreEffect } from "@repo/database/models/workspace-store";
-import { agentTable } from "@repo/database/schemas/agent";
 import { member, user } from "@repo/database/schemas/auth";
-import { automation } from "@repo/database/schemas/automation";
-import { descriptionRevision } from "@repo/database/schemas/description-revision";
-import { inboxItem } from "@repo/database/schemas/inbox";
-import { task } from "@repo/database/schemas/task";
 import { pictureOf } from "@repo/features/account-picture";
-import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
-import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
+import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { ROLE_ORDER, roleOf } from "@repo/features/workspace-wire";
-import { and, asc, eq, inArray, isNotNull, notInArray, or, type SQL } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 
@@ -43,93 +37,6 @@ const findMembers = SqlSchema.findAll({
     ),
 });
 
-export function formerOf(organizationId: string): SQL | undefined {
-  const tasks = queryBuilder
-    .select({ id: task.id })
-    .from(task)
-    .where(eq(task.organizationId, organizationId));
-
-  return and(
-    or(
-      inArray(
-        user.id,
-        queryBuilder
-          .select({ id: task.userId })
-          .from(task)
-          .where(eq(task.organizationId, organizationId)),
-      ),
-      inArray(
-        user.id,
-        queryBuilder
-          .select({ id: task.assigneeId })
-          .from(task)
-          .where(and(eq(task.organizationId, organizationId), isNotNull(task.assigneeId))),
-      ),
-      inArray(
-        user.id,
-        queryBuilder
-          .select({ id: agentTable.userId })
-          .from(agentTable)
-          .where(eq(agentTable.organizationId, organizationId)),
-      ),
-      inArray(
-        user.id,
-        queryBuilder
-          .select({ id: automation.userId })
-          .from(automation)
-          .where(
-            and(
-              eq(automation.organizationId, organizationId),
-              eq(automation.scope, AUTOMATION_SCOPE.WORKSPACE),
-            ),
-          ),
-      ),
-      inArray(
-        user.id,
-        queryBuilder
-          .select({ id: descriptionRevision.userId })
-          .from(descriptionRevision)
-          .where(
-            and(inArray(descriptionRevision.taskId, tasks), isNotNull(descriptionRevision.userId)),
-          ),
-      ),
-      inArray(
-        user.id,
-        queryBuilder
-          .select({ id: inboxItem.answeredBy })
-          .from(inboxItem)
-          .where(
-            and(eq(inboxItem.organizationId, organizationId), isNotNull(inboxItem.answeredBy)),
-          ),
-      ),
-    ),
-    notInArray(
-      user.id,
-      queryBuilder
-        .select({ id: member.userId })
-        .from(member)
-        .where(eq(member.organizationId, organizationId)),
-    ),
-  );
-}
-
-const findFormer = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: Schema.Struct({
-    userId: Schema.String,
-    name: Schema.String,
-    image: Schema.NullOr(Schema.String),
-  }),
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({ userId: user.id, name: user.name, image: user.image })
-        .from(user)
-        .where(formerOf(organizationId))
-        .orderBy(asc(user.name), asc(user.id)),
-    ),
-});
-
 export function listMembers(
   organizationId: string,
 ): WorkspaceStoreEffect<readonly WorkspaceMember[]> {
@@ -144,12 +51,4 @@ export function listMembers(
 
     return ROLE_ORDER.flatMap((role) => members.filter((one) => one.role === role));
   });
-}
-
-export function listFormerMembers(
-  organizationId: string,
-): WorkspaceStoreEffect<readonly FormerMember[]> {
-  return Effect.map(findFormer(organizationId), (rows) =>
-    rows.map(({ image, ...row }): FormerMember => ({ ...row, ...pictureOf(image) })),
-  );
 }

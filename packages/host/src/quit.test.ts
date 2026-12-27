@@ -17,7 +17,7 @@ interface Asked {
   readonly answer: (leave: boolean) => void;
 }
 
-function composedQuit(holdFirst?: () => boolean) {
+function composedQuit() {
   const panel = Symbol("panel");
   const unsavedWork = unsavedWorkHolders<symbol>(() => false);
   const atStake = () => ({ unsavedWork: unsavedWork.holding() });
@@ -32,8 +32,6 @@ function composedQuit(holdFirst?: () => boolean) {
   });
 
   const quit = desktopQuit();
-
-  if (holdFirst) quit.holdWhile(holdFirst);
   let quitAgain = 0;
   quit.holdWhile(
     confirmingHold({

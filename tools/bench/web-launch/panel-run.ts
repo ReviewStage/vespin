@@ -1,13 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -16,8 +8,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { Array as Arr } from "effect";
-
-const LABEL = /^[\w-]+$/;
+import { CONTENT_TYPES, labeled, percentile, say, servedFile } from "./shared.ts";
 
 const LONG_FRAME_MS = 50;
 
@@ -32,16 +23,6 @@ const REPORT_PATH = "/__panel-launch";
 const QUIET_MS = 2_000;
 
 const SETTLE_DEADLINE_MS = 15_000;
-
-const CONTENT_TYPES = new Map([
-  [".html", "text/html"],
-  [".js", "text/javascript"],
-  [".css", "text/css"],
-  [".wasm", "application/wasm"],
-  [".json", "application/json"],
-  [".svg", "image/svg+xml"],
-  [".woff2", "font/woff2"],
-]);
 
 const REPORTER = `<script>(() => {
   const frames = [];
@@ -102,27 +83,6 @@ const { values } = parseArgs({
     "build-only": { type: "string", multiple: true },
   },
 });
-
-function say(line: string): void {
-  process.stdout.write(`${line}\n`);
-}
-
-function labeled(flags: readonly string[]): Map<string, string> {
-  return new Map(
-    flags.map((flag) => {
-      const at = flag.indexOf("=");
-      const label = flag.slice(0, at);
-
-      if (at < 1 || !LABEL.test(label)) {
-        throw new Error(
-          `expected label=checkout with a label of letters, digits, _ and -, got ${flag}`,
-        );
-      }
-
-      return [label, path.resolve(repositoryRoot, flag.slice(at + 1))];
-    }),
-  );
-}
 
 function chromePath(): string {
   const require = createRequire(import.meta.url);
@@ -203,19 +163,6 @@ function launchOf(text: string): Launch | undefined {
   }
 }
 
-function servedFile(dist: string, asked: string, navigation: boolean): string | undefined {
-  const file = path.join(dist, asked);
-
-  const found =
-    existsSync(file) &&
-    statSync(file).isFile() &&
-    realpathSync(file).startsWith(`${realpathSync(dist)}${path.sep}`);
-
-  if (found) return file;
-
-  return navigation ? path.join(dist, "app.html") : undefined;
-}
-
 function body(request: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
     let text = "";
@@ -239,11 +186,10 @@ function served(build: Build): Promise<Server> {
       return;
     }
 
-    const file = servedFile(
-      build.dist,
-      asked,
-      request.headers.accept?.includes("text/html") === true,
-    );
+    const navigation = request.headers.accept?.includes("text/html") === true;
+
+    const file =
+      servedFile(build.dist, asked) ?? (navigation ? path.join(build.dist, "app.html") : undefined);
 
     if (file === undefined) {
       response.writeHead(404).end();
@@ -323,12 +269,6 @@ async function launched(chrome: string, build: Build, profileDir: string): Promi
     build.waiting = undefined;
     await closed(browser);
   }
-}
-
-function percentile(numbers: readonly number[], fraction: number): number {
-  const sorted = [...numbers].sort((left, right) => left - right);
-
-  return sorted[Math.max(0, Math.ceil(sorted.length * fraction) - 1)] ?? Number.NaN;
 }
 
 function column(name: string, numbers: readonly (number | null)[]): string {
@@ -437,9 +377,9 @@ async function main(): Promise<void> {
   const servers: Server[] = [];
 
   try {
-    const builds: Build[] = [...checkouts].map(([label, root]) => ({
+    const builds: Build[] = [...checkouts].map(([label, checkout]) => ({
       label,
-      root,
+      root: path.resolve(repositoryRoot, checkout),
       dist: path.join(work, label, "dist"),
       launches: [],
       origin: "",

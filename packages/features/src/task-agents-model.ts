@@ -338,6 +338,18 @@ export const RUNS_ON_WORDS = {
   NO_MATCH: "No devices match",
 } as const;
 
+export const SANDBOX_RESET_WORDS = {
+  TITLE: "Reset sandbox?",
+  BODY: "Any running turn stops, and files not pushed to GitHub are deleted. The chat is kept, and the next message opens a new sandbox.",
+  VERB: "Reset sandbox",
+  RUNNING: "Resetting",
+  DONE: "Sandbox reset",
+} as const;
+
+export function offersSandboxReset(agent: Pick<AgentSummary, "machine" | "archivedAt">): boolean {
+  return agent.machine !== AGENT_MACHINE.DEVICE && agent.archivedAt === undefined;
+}
+
 type RunsOnMac = NonNullable<AgentSummary["mac"]>;
 
 export function agentRunsOnWords(

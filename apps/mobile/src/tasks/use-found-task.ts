@@ -1,11 +1,10 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccountId, selectWorkspaces } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { HELD_STANDING, type HeldStanding, taskListStanding } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
@@ -15,6 +14,7 @@ import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
+import { logRefused } from "../log-refused.js";
 import { useTaskRow, useTaskWindowRead } from "./task-windows.js";
 
 const TASK_BY_NUMBER_QUERY = "task-by-number";
@@ -45,14 +45,6 @@ export interface HeldTaskNamed {
 
 const NONE_NAMED: readonly HeldTaskNamed[] = [];
 
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
-}
-
-function retryLost(cause: unknown): void {
-  console.error("Failed to refetch the task.", cause);
-}
-
 function unlistedFound(
   taskId: string,
   own: HeldStanding | undefined,
@@ -64,7 +56,7 @@ function unlistedFound(
       taskId,
       standing: HELD_STANDING.NEVER_FAILED,
       retry: () => {
-        acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId }).catch(retryLost);
+        acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId }).catch(logRefused("Reading the task again"));
       },
     };
   }
@@ -76,7 +68,7 @@ function unlistedFound(
       taskId,
       standing: HELD_STANDING.NEVER_FAILED,
       retry: () => {
-        acts[ACT_KIND.TASKS_REFRESH]().catch(retryLost);
+        acts[ACT_KIND.TASKS_REFRESH]().catch(logRefused("Reading the task list again"));
       },
     };
   }

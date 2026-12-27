@@ -26,7 +26,7 @@ export class PublisherRefused extends Data.TaggedError("PublisherRefused")<{
   readonly reason: PublisherRefusalReason;
 }> {}
 
-export class PublisherKeysUnavailable extends Data.TaggedError("PublisherKeysUnavailable")<{
+class PublisherKeysUnavailable extends Data.TaggedError("PublisherKeysUnavailable")<{
   readonly cause?: unknown;
 }> {}
 
@@ -35,9 +35,6 @@ export type PublisherKeys<R = never> = (
 ) => Effect.Effect<Option.Option<KeyObject>, PublisherKeysUnavailable, R>;
 
 export interface Publisher {
-  readonly repository: string;
-  readonly ref: string;
-  readonly jobWorkflowRef: string;
   readonly sha: string | undefined;
   readonly runId: string | undefined;
 }
@@ -273,11 +270,5 @@ export const verifyPublisher = /* @__PURE__ */ Effect.fnUntraced(function* <R>(
 
   if (refusal !== undefined) return yield* refusal;
 
-  return {
-    repository: claims.repository,
-    ref: claims.ref,
-    jobWorkflowRef: claims.job_workflow_ref,
-    sha: claims.sha,
-    runId: claims.run_id,
-  };
+  return { sha: claims.sha, runId: claims.run_id };
 });

@@ -1,10 +1,9 @@
-import { rankedBySearch, type SearchSubject, searchHit } from "@repo/features/search-score";
-import { APP_SHORTCUTS, type KeyedCommand } from "@repo/settings/shortcuts";
 import { Predicate } from "effect";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { ICON_SIZE } from "../../icons/icon-size.js";
-import { REPLAY_MASKED, ReplayWords } from "../../session-replay-marks.js";
+import { ReplayWords } from "../../session-replay-marks.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import {
   AnchoredPopover,
   POPOVER_BOUNDS,
@@ -16,7 +15,7 @@ import {
   roomAround,
 } from "../anchored-popover/anchored-popover.js";
 import { clipsAround } from "../anchored-popover/clip-room.js";
-import { BackButton, NO_BACK_KEY } from "../back-button/back-button.js";
+import { BackButton } from "../back-button/back-button.js";
 import {
   COMBOBOX_LEAD,
   type ComboboxGroup,
@@ -26,9 +25,7 @@ import {
 } from "../combobox/combobox.js";
 import { useComboboxField } from "../combobox/use-combobox-field.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { LIST_DENSITY, List, ListRow } from "../list-row/list-row.js";
 import { MENU_ITEM_MARK, MenuItem } from "../menu/menu.js";
-import { MenuReplayUnmasked } from "../menu/menu-replay.js";
 import { inNarrowRoom, MenuSheetFrame, type SheetBack } from "../menu/menu-sheet.js";
 import { MENU_SURFACE_INSET, MenuSurface } from "../menu/menu-surface.js";
 import { useSubmenuAim } from "../menu/submenu-aim.js";
@@ -37,7 +34,7 @@ import { SEARCH_FIELD_LOOK, SearchField } from "../search-field/search-field.js"
 import { SearchMatch } from "../search-match/search-match.js";
 import { Shortcut } from "../shortcut/shortcut.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { RowHint, RowHintOptions, Tooltip } from "../tooltip/hint.js";
+import { Tooltip } from "../tooltip/hint.js";
 
 export const SEARCHABLE_MENU_LAYER = {
   ANCHORED: "anchored",
@@ -74,7 +71,7 @@ export interface MenuRow {
   detail?: React.ReactNode;
   detailUnder?: boolean | undefined;
   section?: string | undefined;
-  command?: KeyedCommand | undefined;
+  keys?: ShortcutKeys | undefined;
   disabled?: string | undefined;
   why?: MenuRowWhy | undefined;
   searchOnly?: boolean | undefined;
@@ -83,6 +80,23 @@ export interface MenuRow {
   card?: React.ReactNode;
   end?: React.ReactNode;
   replayMasked?: boolean | undefined;
+}
+
+export interface RowWords {
+  readonly label: string;
+  readonly keywords: readonly string[];
+}
+
+export interface RowSearch {
+  readonly ranked: <Row extends MenuRow>(
+    rows: readonly Row[],
+    query: string,
+    wordsOf: (row: Row) => RowWords,
+  ) => readonly Row[];
+  readonly hit: (
+    words: RowWords,
+    query: string,
+  ) => { readonly label: readonly { readonly start: number; readonly end: number }[] } | undefined;
 }
 
 interface Section<Row extends MenuRow> {
@@ -185,6 +199,18 @@ interface SheetPage {
   readonly id: string;
 }
 
+type RowAt =
+  | {
+      readonly pinned: false;
+      readonly row: MenuRow | undefined;
+      readonly footIndex: undefined;
+    }
+  | {
+      readonly pinned: true;
+      readonly row: FootRow | undefined;
+      readonly footIndex: number;
+    };
+
 const SUBMENU_GAP = 9;
 
 const MENU =
@@ -202,7 +228,7 @@ const LAST_LINE =
   "ui-searchable-menu-last-line block flex-none border-t border-border p-menu-inset";
 
 const LAST_LINE_BODY =
-  "ui-searchable-menu-last-line-body flex items-center justify-between gap-ui-8 px-row-inset";
+  "ui-searchable-menu-last-line-body flex flex-wrap items-center justify-between gap-x-ui-8 gap-y-ui-4 px-row-inset";
 
 const LAST_LINE_END = "ui-searchable-menu-last-line-end flex-none whitespace-nowrap";
 
@@ -213,8 +239,6 @@ const LAST_LINE_WORDS =
 
 const HEAD =
   "ui-searchable-menu-head flex min-h-control flex-none items-center gap-icon-gap border-b border-border px-row-inset has-[.ui-folding-button]:pl-menu-inset [--ui-fold:folded]";
-
-const HEADING = "ui-searchable-menu-heading px-row-inset pt-ui-8 pb-ui-4";
 
 const SUBMENU =
   "ui-searchable-menu-submenu absolute top-0 left-submenu-reach z-1 w-submenu data-[wide]:w-submenu-wide data-[hinted]:w-submenu-hinted data-[side=left]:right-submenu-reach data-[side=left]:left-auto data-[stand=up]:top-auto data-[stand=up]:bottom-0";
@@ -236,11 +260,11 @@ function sectionsOf<Row extends MenuRow>(rows: readonly Row[]): Section<Row>[] {
   return sections;
 }
 
-function firstOpen(rows: readonly MenuRow[]): number {
+export function firstOpen(rows: readonly MenuRow[]): number {
   return rows.findIndex((row) => row.disabled === undefined);
 }
 
-function rowSubject(row: MenuRow): SearchSubject {
+function rowWordsSearched(row: MenuRow): RowWords {
   return {
     label: row.label,
     keywords: [
@@ -254,12 +278,13 @@ function rowSubject(row: MenuRow): SearchSubject {
 export function matchingRows<Row extends MenuRow>(
   rows: readonly Row[],
   query: string,
+  search: RowSearch,
 ): readonly Row[] {
-  return rankedBySearch(rows, query, rowSubject);
+  return search.ranked(rows, query, rowWordsSearched);
 }
 
-function markedLabel(row: MenuRow, query: string): React.ReactNode {
-  const ranges = searchHit(rowSubject(row), query)?.label ?? [];
+function markedLabel(row: MenuRow, query: string, search: RowSearch): React.ReactNode {
+  const ranges = search.hit(rowWordsSearched(row), query)?.label ?? [];
 
   if (ranges.length === 0) return row.label;
   const parts: React.ReactNode[] = [];
@@ -313,9 +338,7 @@ function ledLabel(row: MenuRow, label: React.ReactNode): React.ReactNode {
 function rowHint(row: MenuRow): React.ReactNode {
   const why = row.why === MENU_ROW_WHY.MARK ? undefined : row.disabled;
 
-  const said =
-    why ??
-    (row.command === undefined ? undefined : <Shortcut chord={APP_SHORTCUTS[row.command].chord} />);
+  const said = why ?? (row.keys === undefined ? undefined : <Shortcut keys={row.keys} />);
 
   if (row.end === undefined || row.end === null) return said;
 
@@ -327,20 +350,22 @@ function rowHint(row: MenuRow): React.ReactNode {
   );
 }
 
-function optionGroups(
+export function menuOptionGroups(
   rows: readonly MenuRow[],
   value: string | undefined,
   checked: ReadonlySet<string> | undefined,
+  checkboxes: boolean,
   query: string,
+  search: RowSearch,
   unmasked: boolean,
   more: { expanded: number | undefined; onPress: (index: number) => void },
 ): ComboboxGroup[] {
   return sectionsOf(rows).map((section) => ({
     label: section.heading,
-    replayUnmasked: unmasked,
+    labelReplayMasked: !unmasked,
     options: section.rows.map(({ row, index }) => ({
       id: row.id,
-      label: ledLabel(row, rowWords(row, unmasked, markedLabel(row, query))),
+      label: ledLabel(row, rowWords(row, unmasked, markedLabel(row, query, search))),
       words: row.label,
       ...(row.faces === undefined
         ? { icon: row.icon }
@@ -353,9 +378,10 @@ function optionGroups(
       disabled: row.disabled !== undefined,
       opens: row.submenu !== undefined,
       current:
-        value === undefined && checked === undefined
+        checkboxes || (value === undefined && checked === undefined)
           ? undefined
           : row.id === value || checked?.has(row.id) === true,
+      checked: checkboxes ? checked?.has(row.id) === true : undefined,
       card: row.card,
       more:
         row.actions === undefined
@@ -370,15 +396,9 @@ function optionGroups(
 }
 
 function rowWords(row: MenuRow, unmasked: boolean, words: React.ReactNode): React.ReactNode {
-  if (words === undefined || words === null || (!unmasked && row.replayMasked !== true)) {
-    return words;
-  }
+  if (words === undefined || words === null) return words;
 
-  return (
-    <ReplayWords unmasked={unmasked} masked={row.replayMasked}>
-      {words}
-    </ReplayWords>
-  );
+  return <ReplayWords masked={!unmasked || row.replayMasked}>{words}</ReplayWords>;
 }
 
 function submenuOptions(open: Submenu, unmasked: boolean): ComboboxOption[] {
@@ -404,14 +424,14 @@ function Head({ head, unmasked }: { head: MenuHead; unmasked: boolean }): React.
         <BackButton
           label={head.back.label}
           place={head.back.label}
-          command={NO_BACK_KEY}
+          keys={undefined}
           keepFocus
           tabbable={false}
           onBack={head.back.onBack}
         />
       )}
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
-        <ReplayWords unmasked={unmasked}>{head.words}</ReplayWords>
+        <ReplayWords masked={!unmasked}>{head.words}</ReplayWords>
       </Text>
     </div>
   );
@@ -427,7 +447,13 @@ function FootNote({ words }: { words: React.ReactNode }): React.JSX.Element {
   );
 }
 
-function LastLine({ line }: { line: MenuLastLine }): React.JSX.Element {
+function LastLine({
+  line,
+  unmasked,
+}: {
+  line: MenuLastLine;
+  unmasked: boolean;
+}): React.JSX.Element {
   return (
     <div className={LAST_LINE}>
       <div className={LAST_LINE_BODY}>
@@ -438,7 +464,7 @@ function LastLine({ line }: { line: MenuLastLine }): React.JSX.Element {
             </GlyphSlot>
           )}
           <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {line.masked === true ? <ReplayWords masked>{line.words}</ReplayWords> : line.words}
+            <ReplayWords masked={!unmasked || line.masked}>{line.words}</ReplayWords>
           </Text>
         </span>
         {line.end === undefined ? null : (
@@ -454,105 +480,16 @@ function LastLine({ line }: { line: MenuLastLine }): React.JSX.Element {
   );
 }
 
-function PlacedRow({
-  row,
-  title,
-  titleMasked,
-  description,
-  disabled,
-  onPress,
-}: {
-  row: MenuRow;
-  title: string;
-  titleMasked: boolean | undefined;
-  description: React.ReactNode;
-  disabled: boolean;
-  onPress: () => void;
-}): React.JSX.Element {
-  return (
-    <RowHintOptions card={row.card}>
-      <ListRow
-        leading={row.faces ?? row.icon}
-        title={titleMasked === true ? <ReplayWords masked>{title}</ReplayWords> : title}
-        description={rowWords(row, false, description)}
-        meta={rowHint(row)}
-        hint={row.card === undefined ? undefined : { Hint: RowHint, label: title }}
-        disabled={disabled}
-        onPress={onPress}
-      />
-    </RowHintOptions>
-  );
-}
-
-function submenuRows(row: MenuRow, submenu: Submenu): React.JSX.Element[] {
-  return submenu.rows.map((choice) => (
-    <PlacedRow
-      key={choice.id}
-      row={choice}
-      title={row.label}
-      titleMasked={row.replayMasked}
-      description={choice.label}
-      disabled={row.disabled !== undefined}
-      onPress={() => submenu.onPick(choice.id)}
-    />
-  ));
-}
-
-export function MenuRowList({
-  label,
-  rows,
-  onPick,
-}: {
-  label: string;
-  rows: readonly MenuRow[];
-  onPick: (id: string) => void;
-}): React.JSX.Element {
-  return (
-    <>
-      {sectionsOf(rows).map((section) => {
-        const first = section.rows[0]?.row.id;
-
-        return (
-          <Fragment key={first}>
-            {section.heading === undefined ? null : (
-              <div className={HEADING} aria-hidden="true">
-                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
-                  {section.heading}
-                </Text>
-              </div>
-            )}
-            <List label={section.heading ?? label} density={LIST_DENSITY.DENSE}>
-              {section.rows.flatMap(({ row }) =>
-                row.submenu === undefined
-                  ? [
-                      <PlacedRow
-                        key={row.id}
-                        row={row}
-                        title={row.label}
-                        titleMasked={row.replayMasked}
-                        description={row.detail}
-                        disabled={row.disabled !== undefined}
-                        onPress={() => onPick(row.id)}
-                      />,
-                    ]
-                  : submenuRows(row, row.submenu),
-              )}
-            </List>
-          </Fragment>
-        );
-      })}
-    </>
-  );
-}
-
 export function SearchableMenu(
   props: {
     id: string;
     label: string;
     placeholder?: string | undefined;
     rows: readonly MenuRow[];
+    search: RowSearch;
     value: string | undefined;
     checked?: ReadonlySet<string> | undefined;
+    checkboxes?: boolean | undefined;
     note?: React.ReactNode;
     noMatch: string;
     onSearch?: ((query: string) => void) | undefined;
@@ -576,7 +513,7 @@ export function SearchableMenu(
   const [sheet, setSheet] = useState(sheeted);
   const [query, setQuery] = useState("");
   const answered = props.onSearch !== undefined;
-  const matches = answered ? rows : matchingRows(rows, query);
+  const matches = answered ? rows : matchingRows(rows, query, props.search);
   const foot = props.foot ?? [];
   const [highlight, setHighlightAt] = useState<{ index: number; id: string | undefined }>();
 
@@ -588,8 +525,15 @@ export function SearchableMenu(
 
   const chosen = matches.findIndex((row) => row.id === value);
 
-  const blocked = (index: number) =>
-    (matches[index] ?? foot[index - matches.length])?.disabled !== undefined;
+  const rowAt = (index: number): RowAt => {
+    const footIndex = index - matches.length;
+
+    return footIndex >= 0
+      ? { pinned: true, row: foot[footIndex], footIndex }
+      : { pinned: false, row: matches[index], footIndex: undefined };
+  };
+
+  const blocked = (index: number) => rowAt(index).row?.disabled !== undefined;
 
   const at = highlightOver({
     moved: movedRow >= 0 ? movedRow : highlight?.index,
@@ -599,8 +543,8 @@ export function SearchableMenu(
     blocked,
   });
 
-  const footAt = at - matches.length;
-  const branch = footAt >= 0 ? foot[footAt]?.submenu : besideOf(matches[at]);
+  const lit = rowAt(at);
+  const branch = lit.pinned ? lit.row?.submenu : besideOf(lit.row);
   const [submenu, setSubmenu] = useState<{ moved: number | undefined } | undefined>(undefined);
   const [place, setPlace] = useState<SubmenuPlace>(SUBMENU_FIRST_PLACE);
   const [page, setPage] = useState<SheetPage | undefined>(undefined);
@@ -664,7 +608,7 @@ export function SearchableMenu(
   }, [leaving, sheet, page]);
 
   const openAt = sheet || open === undefined ? undefined : at;
-  const listedAt = !sheet && open !== undefined && footAt < 0 ? at : undefined;
+  const listedAt = !sheet && open !== undefined && !lit.pinned ? at : undefined;
   useLayoutEffect(() => {
     if (listedAt === undefined) return setRowBox(undefined);
 
@@ -717,8 +661,7 @@ export function SearchableMenu(
   const openSubmenu = (index: number) => {
     if (openAt !== index) setPlace(SUBMENU_FIRST_PLACE);
     setSubmenu({ moved: undefined });
-    const pinned = index >= matches.length;
-    const row = pinned ? foot[index - matches.length] : matches[index];
+    const { pinned, row } = rowAt(index);
 
     if (sheet && row !== undefined) setPage({ pinned, id: row.id });
   };
@@ -769,8 +712,8 @@ export function SearchableMenu(
   const optionId = (index: number) => comboboxOptionId(listId, index);
   const footRowId = (index: number) => `${footId}-row-${index}`;
   const subOptionId = (index: number) => comboboxOptionId(submenuId, index);
-  const listActive = at >= 0 && at < matches.length ? optionId(at) : undefined;
-  const footActive = footAt >= 0 && footAt < foot.length ? footRowId(footAt) : undefined;
+  const listActive = !lit.pinned && lit.row !== undefined ? optionId(at) : undefined;
+  const footActive = lit.pinned && lit.row !== undefined ? footRowId(lit.footIndex) : undefined;
   const subActive = open !== undefined && subAt >= 0 ? subOptionId(subAt) : undefined;
 
   const pick = (index: number) => {
@@ -782,11 +725,12 @@ export function SearchableMenu(
       return;
     }
 
-    const row = index >= 0 ? matches[index] : undefined;
-    const pinned = index >= matches.length ? foot[index - matches.length] : undefined;
+    const { pinned, row, footIndex } = rowAt(index);
 
-    if (row !== undefined) chooseRow(row, index);
-    else if (pinned !== undefined) pressFoot(pinned, index - matches.length);
+    if (row === undefined) return;
+
+    if (pinned) pressFoot(row, footIndex);
+    else chooseRow(row, index);
   };
 
   const steered = open === undefined ? at : subAt;
@@ -842,7 +786,8 @@ export function SearchableMenu(
   };
 
   const hoverFoot = (row: FootRow, index: number) => {
-    if (index === footAt && (sheet || open !== undefined || row.submenu === undefined)) return;
+    if (index === lit.footIndex && (sheet || open !== undefined || row.submenu === undefined))
+      return;
     setHighlight(matches.length + index);
 
     if (sheet || row.submenu === undefined) setSubmenu(undefined);
@@ -872,7 +817,7 @@ export function SearchableMenu(
         groups={[
           {
             label: shown.heading,
-            replayUnmasked: unmasked,
+            labelReplayMasked: !unmasked,
             options: submenuOptions(shown, unmasked),
           },
         ]}
@@ -882,7 +827,7 @@ export function SearchableMenu(
         steer={sheet ? keys : undefined}
       />
       {shown.note === undefined ? null : (
-        <FootNote words={<ReplayWords unmasked={unmasked}>{shown.note}</ReplayWords>} />
+        <FootNote words={<ReplayWords masked={!unmasked}>{shown.note}</ReplayWords>} />
       )}
     </>
   );
@@ -915,7 +860,7 @@ export function SearchableMenu(
         setQuery(typed);
         props.onSearch?.(typed);
         props.onQuery?.(typed);
-        const first = answered ? NOWHERE : firstOpen(matchingRows(rows, typed));
+        const first = answered ? NOWHERE : firstOpen(matchingRows(rows, typed, props.search));
         moveTo(first === NOWHERE ? undefined : first);
       }}
     />
@@ -926,10 +871,19 @@ export function SearchableMenu(
       ref={list}
       id={listId}
       label={props.label}
-      groups={optionGroups(matches, value, props.checked, answered ? "" : query, unmasked, {
-        expanded: listedAt,
-        onPress: pressMore,
-      })}
+      groups={menuOptionGroups(
+        matches,
+        value,
+        props.checked,
+        props.checkboxes === true,
+        answered ? "" : query,
+        props.search,
+        unmasked,
+        {
+          expanded: listedAt,
+          onPress: pressMore,
+        },
+      )}
       active={at}
       onActiveChange={(index) => aim(() => hoverRow(index))}
       onChoose={(index) => {
@@ -954,12 +908,10 @@ export function SearchableMenu(
           <MenuItem
             action={{
               label: row.label,
+              replayMasked: !unmasked,
               ...(row.icon === undefined ? undefined : { icon: row.icon }),
               tag: row.tag,
-              hint:
-                row.detail === undefined ? undefined : (
-                  <ReplayWords unmasked={unmasked}>{row.detail}</ReplayWords>
-                ),
+              hint: row.detail === undefined ? undefined : row.detail,
               onSelect: () => pressFoot(row, index),
               disabled: row.disabled !== undefined,
               checked: row.toggle?.on,
@@ -968,8 +920,8 @@ export function SearchableMenu(
             }}
             steered={{
               id: footRowId(index),
-              highlighted: index === footAt,
-              expanded: index === footAt && beside !== undefined,
+              highlighted: index === lit.footIndex,
+              expanded: index === lit.footIndex && beside !== undefined,
               onHover: () => aim(() => hoverFoot(row, index)),
             }}
             onChoose={() => pressFoot(row, index)}
@@ -979,7 +931,7 @@ export function SearchableMenu(
         const branch = (
           <div className={BRANCH}>
             {item}
-            {index === footAt && beside !== undefined ? submenuSurface(beside) : null}
+            {index === lit.footIndex && beside !== undefined ? submenuSurface(beside) : null}
           </div>
         );
 
@@ -996,8 +948,8 @@ export function SearchableMenu(
 
   const footRows = (
     <>
-      <MenuReplayUnmasked value={unmasked}>{pinnedRows}</MenuReplayUnmasked>
-      {props.lastLine === undefined ? null : <LastLine line={props.lastLine} />}
+      {pinnedRows}
+      {props.lastLine === undefined ? null : <LastLine line={props.lastLine} unmasked={unmasked} />}
     </>
   );
 
@@ -1037,7 +989,6 @@ export function SearchableMenu(
       inset={MENU_SURFACE_INSET.NONE}
       role="dialog"
       aria-label={props.label}
-      {...REPLAY_MASKED}
       leaving={leaving}
       onKeyDown={onKey}
       onMouseMove={hoverOff}
@@ -1047,7 +998,7 @@ export function SearchableMenu(
       {lead}
       {searchField}
       {rowList}
-      {open === undefined || footAt >= 0 || rowBox === undefined ? null : (
+      {open === undefined || lit.pinned || rowBox === undefined ? null : (
         <div className={ROW_BRANCH} style={{ top: rowBox.top, height: rowBox.height }}>
           {submenuSurface(open)}
         </div>

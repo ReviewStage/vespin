@@ -14,11 +14,9 @@ import { useLayoutEffect, useState } from "react";
 import { AppState } from "react-native";
 import type { AgentBodyAtFirst } from "./agents/use-agent.js";
 import { useHostCount } from "./host/host-provider.js";
-import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
+import { APP_BUILD } from "./installed-build.js";
 import { picksBetween } from "./row-picks.js";
 import { lastTouchBetween } from "./taps.js";
-
-const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 const openedKinds = new Set<ProductSurface>();
 
@@ -123,7 +121,7 @@ export function useOpenDrawnCount(
         page_data: heldAtFirst ? PRODUCT_PAGE_DATA.HELD : PRODUCT_PAGE_DATA.READ,
         ...(bodyAtFirst === undefined ? undefined : bodyCounted(bodyAtFirst)),
         ...openLed(ledWindow),
-        ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
+        ...APP_BUILD,
       });
     });
 
