@@ -1945,7 +1945,10 @@ function AgentMessage({
 }
 
 function sameSources(a: readonly WebSource[], b: readonly WebSource[]): boolean {
-  return a.length === b.length && a.every((source, index) => source.url === b[index]?.url);
+  return (
+    a.length === b.length &&
+    a.every((source, index) => source.url === b[index]?.url && source.title === b[index]?.title)
+  );
 }
 
 export function TurnWorkRows({
