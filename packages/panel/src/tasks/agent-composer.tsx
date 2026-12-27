@@ -50,7 +50,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { AgentModeControl } from "./agent-approvals.js";
 import type { AgentSpender } from "./agent-box.js";
-import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
+import { AgentContextRing, ContextRingIcon, usageMenuPanel } from "./agent-context.js";
 import { type ConnectFailure, noteWhileOffline, providerOf } from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
@@ -183,8 +183,10 @@ export function AgentComposer({
   over,
   maxLength = AGENT_BOUNDS.MAX_MESSAGE_CHARS,
   tools,
+  toolRows,
   actions,
   beforeSend,
+  idle,
   sendable = true,
   unpaid,
   onKey,
@@ -239,7 +241,9 @@ export function AgentComposer({
   maxLength?: number;
   tools?: ((narrow: boolean) => ReactNode) | undefined;
   actions?: ((narrow: boolean) => ReactNode) | undefined;
+  toolRows?: readonly MenuEntry[] | undefined;
   beforeSend?: ((narrow: boolean) => ReactNode) | undefined;
+  idle?: ReactNode;
   sendable?: boolean;
   unpaid?: ConnectFailure | undefined;
   onKey?: ((event: KeyboardEvent) => boolean) | undefined;
@@ -575,8 +579,14 @@ export function AgentComposer({
           : undefined;
 
   const narrowTools = box.folds(FOLD_WIDTH.TOOLS);
-  const toolsDrawn = useMemo(() => tools?.(narrowTools), [tools, narrowTools]);
-  const narrowModel = pill || box.folds(FOLD_WIDTH.MODEL);
+  const tucksTools = pill && toolRows !== undefined;
+
+  const toolsDrawn = useMemo(
+    () => (tucksTools ? undefined : tools?.(narrowTools)),
+    [tucksTools, tools, narrowTools],
+  );
+
+  const narrowModel = box.folds(FOLD_WIDTH.MODEL);
 
   const modelChip = useMemo(
     () =>
@@ -610,9 +620,19 @@ export function AgentComposer({
     ],
   );
 
+  const spending = useMemo(
+    () => ({ usage, payer, payerSubscriptionId, spender, owner }),
+    [usage, payer, payerSubscriptionId, spender, owner],
+  );
+
   const plusRows: readonly MenuEntry[] = useMemo(
-    () => [...(servers === undefined ? [] : [serversMenuPanel(servers, statuses)]), ...plus],
-    [servers, statuses, plus],
+    () => [
+      ...(servers === undefined ? [] : [serversMenuPanel(servers, statuses)]),
+      ...plus,
+      ...(pill ? (toolRows ?? []) : []),
+      ...(pill && context !== undefined ? [usageMenuPanel(context, brief, spending)] : []),
+    ],
+    [servers, statuses, plus, pill, toolRows, context, brief, spending],
   );
 
   return (
@@ -640,13 +660,15 @@ export function AgentComposer({
           <>
             {actions?.(box.folds(FOLD_WIDTH.ACTIONS))}
             {modelChip}
-            <AgentContextRing
-              context={context}
-              brief={brief}
-              spending={{ usage, payer, payerSubscriptionId, spender, owner }}
-              open={contextOpen}
-              onOpenChange={box.handBack(setContextOpen)}
-            />
+            {pill ? null : (
+              <AgentContextRing
+                context={context}
+                brief={brief}
+                spending={spending}
+                open={contextOpen}
+                onOpenChange={box.handBack(setContextOpen)}
+              />
+            )}
           </>
         }
         more={[
@@ -690,6 +712,7 @@ export function AgentComposer({
             ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
             : undefined
         }
+        idle={idle}
         notes={[answer?.note, unpaidNote, boxNote]}
       />
     </ComposerCard>

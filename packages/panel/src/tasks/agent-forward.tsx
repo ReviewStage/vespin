@@ -7,7 +7,12 @@ import {
   type SharedPort,
 } from "@repo/features/agent-ports-model";
 import { turnUnderWay } from "@repo/features/agent-status";
-import { AGENT_KIND, AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  AGENT_STATUS,
+  type AgentSummary,
+} from "@repo/features/agent-wire";
 import {
   type AgentSharedPortAnswerView,
   PORT_FORWARD_STATE,
@@ -27,6 +32,7 @@ import {
   Chip,
   ChipName,
   IconButton,
+  type MenuPanelDoors,
   MenuSection,
   POPOVER_ALIGN,
   POPOVER_PANEL_LOOK,
@@ -50,10 +56,19 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { askAct, pressAct, toastActFailure, toastFailure } from "../act.js";
 import { appPlatform } from "../app-platform.js";
 import { useCopyToast } from "../copy-feedback.js";
+import type { MenuEntry } from "../desktop/action-menu.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { showToast, useToast } from "../toast.js";
 import { selectCapability, selectPortForwarding, useAppStateSlice } from "../use-app-state.js";
@@ -450,22 +465,30 @@ function shareHint(port: number, shared: SharedPort | undefined): string {
   return `Share ${port} instead of ${shared.port}. The link moves, and is copied.`;
 }
 
-function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | null {
-  const [open, setOpen] = useState(false);
+const PORTS_BODY = "agent-forward-ports max-w-popover-wide p-menu-inset";
+
+function portRows({ ports, shared }: PlugPorts): readonly PlugPort[] {
+  if (shared === undefined || ports.some(({ port }) => port === shared.port)) return ports;
+
+  return [
+    ...ports,
+    { port: shared.port, localPort: undefined, label: undefined, unavailable: false },
+  ];
+}
+
+function PortsBody({
+  agentId,
+  offered,
+  view,
+}: {
+  agentId: string;
+  offered: boolean;
+  view: PlugPorts;
+}): React.JSX.Element {
   const [pending, setPending] = useState<readonly Pending[]>([]);
-  const { cloud, offered, forwarded, view } = usePlugPorts(agent, open, true);
-  const [kept, setKept] = useState(false);
-  const shown = portsChipShown({ manager: agent.kind === AGENT_KIND.MANAGER, open, view });
-
-  if (shown && !kept) setKept(true);
   const copy = useCopyToast();
-  const popoverId = useId();
-  const root = useRef<HTMLSpanElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  if (!cloud) return null;
-
-  if (!shown && !kept) return null;
+  const { shared } = view;
+  const rows = portRows(view);
 
   const isPending = (port: number, place: Place) =>
     pending.some((each) => each.port === port && each.place === place);
@@ -477,11 +500,9 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
   };
 
   const forwardPort = (port: number) =>
-    void pressing(port, PLACE.MAC, () => forwardAndOpen(agent.id, port));
+    void pressing(port, PLACE.MAC, () => forwardAndOpen(agentId, port));
 
   const sharePort = (port: number) => {
-    const { shared } = view;
-
     if (shared?.port === port) return copy(shared.url, WORDS.LINK_COPIED);
     void pressing(port, PLACE.TEAM, async () => {
       const url = await view.share(port);
@@ -492,35 +513,10 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
 
   const stopForwarding = (port: number) =>
     void pressing(port, PLACE.MAC, () =>
-      pressAct(ACT_KIND.PORT_FORWARD_SET, { agentId: agent.id, port, on: false }),
+      pressAct(ACT_KIND.PORT_FORWARD_SET, { agentId, port, on: false }),
     );
 
   const stopSharing = (port: number) => void pressing(port, PLACE.TEAM, view.unshare);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-
-  const { shared } = view;
-
-  const rows: readonly PlugPort[] =
-    shared === undefined || view.ports.some(({ port }) => port === shared.port)
-      ? view.ports
-      : [
-          ...view.ports,
-          { port: shared.port, localPort: undefined, label: undefined, unavailable: false },
-        ];
-
-  const first = view.ports.find((each) => each.localPort !== undefined);
-  const lit = forwarded || shared !== undefined;
-
-  const words =
-    forwarded && first?.localPort !== undefined
-      ? `${WORDS.FORWARDING_TO} ${served(localAddress(first.localPort), first.label)}`
-      : shared !== undefined
-        ? `${WORDS.SHARING} ${served(String(shared.port), rows.find((each) => each.port === shared.port)?.label)}`
-        : WORDS.PORTS;
 
   const macCell = (port: PlugPort) => {
     const { localPort } = port;
@@ -622,6 +618,56 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
     );
   };
 
+  return (
+    <PortTable
+      label={WORDS.PORTS}
+      portLabel={WORDS.PORT}
+      columns={[...(offered ? [MAC_COLUMN] : []), ...(view.shareable ? [TEAM_COLUMN] : [])]}
+      empty={rows.length === 0 ? view.none : undefined}
+    >
+      {rows.map((port) => (
+        <PortTableRow key={port.port} port={port.port} detail={port.label}>
+          {offered ? macCell(port) : null}
+          {view.shareable ? teamCell(port) : null}
+        </PortTableRow>
+      ))}
+    </PortTable>
+  );
+}
+
+function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  const { cloud, offered, forwarded, view } = usePlugPorts(agent, open, true);
+  const [kept, setKept] = useState(false);
+  const shown = portsChipShown({ manager: agent.kind === AGENT_KIND.MANAGER, open, view });
+
+  if (shown && !kept) setKept(true);
+  const popoverId = useId();
+  const root = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  if (!cloud) return null;
+
+  if (!shown && !kept) return null;
+
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
+  const { shared } = view;
+
+  const rows = portRows(view);
+  const first = view.ports.find((each) => each.localPort !== undefined);
+  const lit = forwarded || shared !== undefined;
+
+  const words =
+    forwarded && first?.localPort !== undefined
+      ? `${WORDS.FORWARDING_TO} ${served(localAddress(first.localPort), first.label)}`
+      : shared !== undefined
+        ? `${WORDS.SHARING} ${served(String(shared.port), rows.find((each) => each.port === shared.port)?.label)}`
+        : WORDS.PORTS;
+
   const chip = (
     <Chip
       ref={trigger}
@@ -664,24 +710,9 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
             if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
           }}
         >
-          <div className="agent-forward-ports max-w-popover-wide p-menu-inset">
+          <div className={PORTS_BODY}>
             <MenuSection heading={WORDS.PORTS}>
-              <PortTable
-                label={WORDS.PORTS}
-                portLabel={WORDS.PORT}
-                columns={[
-                  ...(offered ? [MAC_COLUMN] : []),
-                  ...(view.shareable ? [TEAM_COLUMN] : []),
-                ]}
-                empty={rows.length === 0 ? view.none : undefined}
-              >
-                {rows.map((port) => (
-                  <PortTableRow key={port.port} port={port.port} detail={port.label}>
-                    {offered ? macCell(port) : null}
-                    {view.shareable ? teamCell(port) : null}
-                  </PortTableRow>
-                ))}
-              </PortTable>
+              <PortsBody agentId={agent.id} offered={offered} view={view} />
             </MenuSection>
           </div>
         </PopoverPanel>
@@ -715,4 +746,70 @@ export function ForwardChip({
   }
 
   return <CloudForwardChip agent={agent} />;
+}
+
+function PortsMenuPanel({
+  agent,
+  onBack,
+}: {
+  agent: PlugAgent;
+  onBack: () => void;
+}): React.JSX.Element {
+  const { offered, view } = usePlugPorts(agent, true, true);
+
+  return (
+    <PopoverPanel
+      open
+      id={useId()}
+      look={POPOVER_PANEL_LOOK.MENU}
+      title={WORDS.PORTS}
+      replayUnmasked
+      onDismiss={onBack}
+      onLeave={() => undefined}
+    >
+      <div className={PORTS_BODY}>
+        <PortsBody agentId={agent.id} offered={offered} view={view} />
+      </div>
+    </PopoverPanel>
+  );
+}
+
+const NO_PORTS_AGENT: PlugAgent = {
+  id: "",
+  machine: AGENT_MACHINE.DEVICE,
+  status: AGENT_STATUS.COMPLETED,
+  stoppable: false,
+};
+
+export function usePortsMenuEntry(
+  agent: ForwardAgent | undefined,
+  own: boolean,
+): MenuEntry | undefined {
+  const unavailable = agent?.portsUnavailable === true;
+  const read = agent === undefined || unavailable ? NO_PORTS_AGENT : agent;
+  const { cloud, view } = usePlugPorts(read, false, true);
+  const manager = agent?.kind === AGENT_KIND.MANAGER;
+  const shown = cloud && portsChipShown({ manager, open: false, view });
+  const macName = own ? agent?.mac?.name : undefined;
+
+  return useMemo(() => {
+    const row = { label: WORDS.PORTS, icon: <PlugIcon /> };
+
+    if (unavailable && !manager) {
+      return {
+        ...row,
+        detail: notOnHostYetWords(macName),
+        detailMasked: true,
+        disabled: true,
+        onSelect: () => undefined,
+      };
+    }
+
+    if (!shown) return undefined;
+
+    return {
+      ...row,
+      panel: ({ back }: MenuPanelDoors) => <PortsMenuPanel agent={read} onBack={back} />,
+    };
+  }, [unavailable, manager, macName, shown, read]);
 }

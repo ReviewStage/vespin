@@ -15,6 +15,7 @@ import {
   type MenuLastLine,
   type MenuRow,
   type RowSearch,
+  SEARCHABLE_MENU_LAYER,
   SearchableMenu,
 } from "../searchable-menu/searchable-menu.js";
 
@@ -89,6 +90,47 @@ function PopoverFacts({ facts }: { facts: readonly ChipPopoverFact[] }): React.J
         </Fact>
       ))}
     </Facts>
+  );
+}
+
+function bodyRows(menu: ChipPopoverMenu, close: () => void): readonly MenuRow[] {
+  return menu.rows.map((row) => ({
+    ...row,
+    section: menu.heading ?? row.section,
+    submenu: row.submenu === undefined ? undefined : closingOnPick(row.submenu, close),
+  }));
+}
+
+export function ChipPopoverMenuPanel({
+  title,
+  facts,
+  menu,
+  onBack,
+}: {
+  title: string;
+  facts: readonly ChipPopoverFact[];
+  menu: ChipPopoverMenu;
+  onBack: () => void;
+}): React.JSX.Element {
+  return (
+    <SearchableMenu
+      layer={SEARCHABLE_MENU_LAYER.EMBEDDED}
+      id={useId()}
+      label={title}
+      lead={facts.length === 0 ? undefined : <PopoverFacts facts={facts} />}
+      rows={bodyRows(menu, () => undefined)}
+      search={menu.search}
+      value={menu.value}
+      checked={menu.checked}
+      placeholder={menu.placeholder}
+      noMatch={menu.noMatch}
+      foot={menu.foot}
+      lastLine={menu.lastLine}
+      replayUnmasked
+      onPick={(id) => menu.onPick?.(id)}
+      onClose={onBack}
+      onLeave={() => undefined}
+    />
   );
 }
 
@@ -191,11 +233,7 @@ export function ChipPopover({
               </>
             )
           }
-          rows={menu.rows.map((row) => ({
-            ...row,
-            section: menu.heading ?? row.section,
-            submenu: row.submenu === undefined ? undefined : closingOnPick(row.submenu, close),
-          }))}
+          rows={bodyRows(menu, close)}
           search={menu.search}
           value={menu.value}
           checked={menu.checked}

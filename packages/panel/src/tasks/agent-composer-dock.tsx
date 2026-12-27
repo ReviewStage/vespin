@@ -19,7 +19,7 @@ import {
   AgentPicturesProvider,
   ComputerAppsProvider,
 } from "./agent-pictures.js";
-import { type CallableAgents, ListedAgentCallButton } from "./agent-talk.js";
+import { agentCallable, type CallableAgents, ListedAgentCallButton } from "./agent-talk.js";
 import { ArchivedDock, type SharedUnarchive, useSharedUnarchive } from "./archived-dock.js";
 import type { SkillSource } from "./skill-picker.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
@@ -144,10 +144,10 @@ function DrawnComposerDock({
           <AgentComposer
             {...box}
             modelAsked={modelAsked}
-            beforeSend={
-              phone && calls !== undefined
-                ? () => <ListedAgentCallButton agent={agent} control={calls} />
-                : undefined
+            idle={
+              phone && calls !== undefined && agentCallable(agent, calls) ? (
+                <ListedAgentCallButton agent={agent} control={calls} inSendPlace />
+              ) : undefined
             }
             uploadsMedia
             takesFocus={takesFocus}

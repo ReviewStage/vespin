@@ -665,6 +665,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   more = NO_OFFERS,
   send,
   stop,
+  idle,
   notes,
   ...frame
 }: Omit<HTMLAttributes<HTMLFormElement>, "onSubmit" | "className" | "children"> & {
@@ -679,6 +680,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   more?: readonly OverflowOffer[] | undefined;
   send: ComposerSend;
   stop?: ComposerStop | undefined;
+  idle?: ReactNode;
   notes?: readonly (ComposerNote | undefined)[] | undefined;
 }): React.JSX.Element {
   const { options, words, module, inWords } = box[DRAWN];
@@ -773,13 +775,14 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
           <ComposerActions>
             {actions}
             <DictateButton onStart={dictateStart} disabled={held || module === undefined} />
-            <BoxMore card={box.frame} offers={offers} />
+            {options.pill === true ? null : <BoxMore card={box.frame} offers={offers} />}
             {beforeSend}
           </ComposerActions>
         }
         strip={box.dictating ? <DictationStrip dictation={dictation} /> : undefined}
         send={steady.send}
         stop={steady.stop}
+        idle={idle}
         notes={notes?.some((note) => note !== undefined) === true ? notes : [box.note?.note]}
       />
     </PromptInput>

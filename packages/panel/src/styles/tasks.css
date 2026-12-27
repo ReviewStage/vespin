@@ -1694,24 +1694,8 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
 }
 
 .prompt-input[data-resting] .ui-composer-foot-tools > :not(.message-box-attach),
-.prompt-input[data-resting]
-  .message-box-actions
-  > :is(.agent-model-chip, .agent-context, .message-box-more) {
+.prompt-input[data-resting] .message-box-actions > .agent-model-chip {
   display: none;
-}
-
-.prompt-input[data-resting] .message-box-actions .dictate-button {
-  display: flex;
-}
-
-@container composer (width < 346px) {
-  .prompt-input[data-pill]:not([data-resting]) :is(.message-box-attach, .dictate-button) {
-    display: none;
-  }
-
-  .prompt-input[data-pill]:not([data-resting]) .message-box-more {
-    display: inline-flex;
-  }
 }
 
 .ui-composer-foot-bar:has(> .ui-composer-foot-strip + .ui-composer-foot-call) {

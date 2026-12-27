@@ -231,10 +231,10 @@ export function DraftAgentTab({
             onOpenSettings: control.onOpenIntegrations,
           }}
           onStop={NOTHING_TO_STOP}
-          beforeSend={
-            phone && talks
-              ? () => <AgentCallButton into={{ start: talk, held: talkHeld }} />
-              : undefined
+          idle={
+            phone && talks ? (
+              <AgentCallButton into={{ start: talk, held: talkHeld }} inSendPlace />
+            ) : undefined
           }
           followsUp={false}
           keywords={control.keywords}

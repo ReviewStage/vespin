@@ -236,3 +236,55 @@ test("a phone's box rests on one line until its field is focused, and again once
   press(document.body);
   expect(resting()).toBe(false);
 });
+
+test("a phone's box draws Call where Send goes until words are typed, and holds its machine and usage in +", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(
+          ShellRoomContext,
+          { value: SHELL_ROOM.NARROW },
+          createElement(Composer, {
+            idle: createElement("button", { type: "button", "aria-label": "Call" }),
+            tools: () =>
+              createElement("button", { type: "button", "aria-label": "Machine: Cloud" }),
+            toolRows: [{ label: "Machine", onSelect: () => undefined }],
+            context: {
+              windowTokens: 200_000,
+              compactionThresholdTokens: 160_000,
+              inputTokens: 84_000,
+              outputTokens: 1_240,
+              estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
+              measuredAt: 0,
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const controls = () =>
+    [...container.querySelectorAll("form button")].map((each) => each.getAttribute("aria-label"));
+
+  expect(controls()).toEqual(["Add files and more", "Dictate", "Call"]);
+
+  typeInComposer(container, "Hold");
+  expect(controls()).toEqual(["Add files and more", "Dictate", "Send"]);
+
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button[aria-label="Add files and more"]')?.click();
+  });
+
+  const row = (label: string) =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((each) =>
+      each.textContent?.includes(label),
+    );
+
+  expect(row("Machine")).toBeDefined();
+
+  await act(async () => row("Usage")?.click());
+  expect(document.body.textContent).toContain("Context 42% full");
+});

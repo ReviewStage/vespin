@@ -31,7 +31,13 @@ export interface NewAgentTalk {
   readonly held: boolean;
 }
 
-export function AgentCallButton({ into }: { into: TalkInto | NewAgentTalk }): React.JSX.Element {
+export function AgentCallButton({
+  into,
+  inSendPlace,
+}: {
+  into: TalkInto | NewAgentTalk;
+  inSendPlace?: boolean | undefined;
+}): React.JSX.Element {
   const { call, start: startCall, startWhenStarted } = useVoiceCall();
   const dictating = useDictating();
   const starts = "start" in into;
@@ -51,6 +57,7 @@ export function AgentCallButton({ into }: { into: TalkInto | NewAgentTalk }): Re
   return (
     <>
       <CallButton
+        inSendPlace={inSendPlace}
         disabled={onCall || dictating || (starts && into.held)}
         onPress={() => (call === undefined ? start() : switching.ask())}
       />
@@ -65,21 +72,25 @@ export function useCallableAgents({ agents, archived, me }: CallableAgents): Cal
   return useMemo(() => ({ agents, archived, me }), [agents, archived, me]);
 }
 
+export function agentCallable(agent: AgentSummary, control: CallableAgents): boolean {
+  return (
+    agent.archivedAt === undefined &&
+    continuedByIds(agent, control.agents, control.archived).length === 0
+  );
+}
+
 export function ListedAgentCallButton({
   agent,
   control,
+  inSendPlace,
 }: {
   agent: AgentSummary;
   control: CallableAgents;
+  inSendPlace?: boolean | undefined;
 }): React.JSX.Element | null {
   const { members, former } = useMemberDirectory();
 
-  if (
-    agent.archivedAt !== undefined ||
-    continuedByIds(agent, control.agents, control.archived).length > 0
-  ) {
-    return null;
-  }
+  if (!agentCallable(agent, control)) return null;
 
   const owner =
     agent.kind === AGENT_KIND.MANAGER
@@ -88,6 +99,7 @@ export function ListedAgentCallButton({
 
   return (
     <AgentCallButton
+      inSendPlace={inSendPlace}
       into={{
         agentId: agent.id,
         taskId: agent.taskId,
