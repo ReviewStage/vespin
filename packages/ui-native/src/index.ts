@@ -411,7 +411,6 @@ export {
   type MarkdownFile,
   type MarkdownVideo,
   type MarkdownWordPicture,
-  Picture,
 } from "./markdown.js";
 
 export {
@@ -500,6 +499,8 @@ export {
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
 export { PersonHead } from "./person-head.js";
+
+export { Picture } from "./picture.js";
 
 export { PictureSet, type SetPicture } from "./picture-set.js";
 

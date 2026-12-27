@@ -5,9 +5,9 @@ import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
-import { PictureSetProvider } from "./held-menu.js";
-import { Picture } from "./markdown.js";
+import { PictureOriginProvider } from "./held-menu.js";
 import { NativeText as Text } from "./native-text.js";
+import { Picture } from "./picture.js";
 import type { PictureRef } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
@@ -131,14 +131,20 @@ function ChoiceMediaTile({ piece }: { readonly piece: ChoiceMedia }) {
   );
 }
 
-export function ChoiceMediaTiles({ media }: { readonly media: readonly ChoiceMedia[] }) {
+export function ChoiceMediaTiles({
+  option,
+  media,
+}: {
+  readonly option: string;
+  readonly media: readonly ChoiceMedia[];
+}) {
   return (
-    <PictureSetProvider apart>
+    <PictureOriginProvider origin={{ by: option }}>
       <View style={styles.tiles}>
         {media.map((piece, index) => (
           <ChoiceMediaTile key={index} piece={piece} />
         ))}
       </View>
-    </PictureSetProvider>
+    </PictureOriginProvider>
   );
 }

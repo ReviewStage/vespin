@@ -106,15 +106,16 @@ import {
   Markdown,
   type MarkdownVideo,
   type MarkdownWordPicture,
-  Picture,
 } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import type { MediaSize } from "./media-frame.js";
+import { mediaRuns } from "./media-grid-model.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import { MESSAGE_SEAT } from "./message-row.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText } from "./native-text.js";
+import { Picture } from "./picture.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
@@ -156,7 +157,7 @@ import { ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 import { UndeliveredMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
 import { ViaMark } from "./via-mark.js";
-import { Video } from "./video.js";
+import { standsAlone, Video } from "./video.js";
 
 const EDITED_WORDS = "edited";
 
@@ -526,18 +527,11 @@ function ThreadHead({
   );
 }
 
-function mediaRuns(media: readonly ThreadMedia[]): readonly (readonly ThreadMedia[])[] {
-  const runs: ThreadMedia[][] = [];
-
-  for (const each of media) {
-    const last = runs.at(-1);
-    const joins = each.kind === THREAD_MEDIA.PICTURE && last?.[0]?.kind === THREAD_MEDIA.PICTURE;
-
-    if (joins) last.push(each);
-    else runs.push([each]);
-  }
-
-  return runs;
+function joinsGrid(media: ThreadMedia): boolean {
+  return (
+    media.kind === THREAD_MEDIA.PICTURE ||
+    (media.kind === THREAD_MEDIA.VIDEO && !standsAlone(media.marks))
+  );
 }
 
 function captionOf(media: ThreadMedia): string | undefined {
@@ -548,19 +542,35 @@ function placeOf(media: ThreadMedia): number | undefined {
   return media.kind === THREAD_MEDIA.PICTURE ? media.at : undefined;
 }
 
-function CaptionedMedia({ media }: { readonly media: readonly ThreadMedia[] }) {
-  return media.map((each) => (
-    <View key={each.key} style={styles.captioned}>
-      <MediaView media={each} />
-      <MediaCaption caption={captionOf(each)} />
+function CaptionedMedia({ media }: { readonly media: ThreadMedia }) {
+  return (
+    <View style={styles.captioned}>
+      <MediaView media={media} />
+      <MediaCaption caption={captionOf(media)} />
     </View>
-  ));
+  );
 }
 
 function setPicture(media: ThreadMedia): readonly SetPicture[] {
-  return media.kind === THREAD_MEDIA.PICTURE
-    ? [{ key: media.key, source: media.source, alt: media.alt, onRetry: media.onRetry }]
-    : [];
+  const { key, onRetry } = media;
+
+  switch (media.kind) {
+    case THREAD_MEDIA.PICTURE:
+      return [{ key, source: media.source, alt: media.alt, caption: media.caption, onRetry }];
+    case THREAD_MEDIA.VIDEO:
+      return [
+        {
+          key,
+          source: media.source,
+          alt: media.label,
+          video: { onOpenElsewhere: media.onOpenElsewhere },
+          onRetry,
+        },
+      ];
+    case THREAD_MEDIA.AUDIO:
+    case THREAD_MEDIA.FILE:
+      return [];
+  }
 }
 
 function MediaView({ media }: { readonly media: ThreadMedia }) {
@@ -1015,14 +1025,19 @@ export function MessageBody({
         { kind: CHAT_PIECE.WORDS, text: message.words },
       ];
 
-  const drawRun = (run: readonly ThreadMedia[]) =>
-    placed && run.some((each) => captionOf(each) !== undefined) ? (
-      <CaptionedMedia key={run[0]?.key} media={run} />
-    ) : run.length === 1 && run[0] !== undefined ? (
-      <MediaView key={run[0].key} media={run[0]} />
+  const drawRun = (run: readonly ThreadMedia[]) => {
+    const [first] = run;
+
+    if (first === undefined) return null;
+
+    if (run.length > 1) return <PictureSet key={first.key} pictures={run.flatMap(setPicture)} />;
+
+    return placed && captionOf(first) !== undefined ? (
+      <CaptionedMedia key={first.key} media={first} />
     ) : (
-      <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
+      <MediaView key={first.key} media={first} />
     );
+  };
 
   const drawWords = (text: string, index: number) =>
     text.trim() === "" ? null : (
@@ -1052,7 +1067,7 @@ export function MessageBody({
       {pieces.map((piece, index) =>
         piece.kind === CHAT_PIECE.WORDS
           ? drawWords(piece.text, index)
-          : mediaRuns(piece.pictures).map(drawRun),
+          : mediaRuns(piece.pictures, joinsGrid).map(drawRun),
       )}
     </View>,
   );

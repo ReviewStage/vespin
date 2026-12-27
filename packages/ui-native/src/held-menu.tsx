@@ -28,6 +28,7 @@ import {
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
 import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js";
+import { byReadingOrder } from "./media-grid-model.js";
 import { MenuButton } from "./menu-button.js";
 import { NativeText as Text } from "./native-text.js";
 import { OwnPresses, Press } from "./press.js";
@@ -114,6 +115,7 @@ export interface ThumbnailRef {
 interface SetMember {
   readonly picture: Omit<ViewedPicture, "place">;
   readonly drawn: ThumbnailRef;
+  readonly behind: number;
 }
 
 const SetDoor = createContext<Set<SetMember> | undefined>(undefined);
@@ -203,6 +205,8 @@ function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {
   });
 }
 
+const NO_PLACE: PicturePlace = { x: 0, y: 0, width: 0, height: 0 };
+
 async function viewAmong(
   keeping: Keeping,
   members: readonly SetMember[],
@@ -214,11 +218,14 @@ async function viewAmong(
 
   const inOrder = placed
     .filter((each) => each.place !== undefined || each.member === pressed)
-    .map((each) => ({ ...each, place: each.place ?? { x: 0, y: 0, width: 0, height: 0 } }))
-    .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x);
+    .map(({ member, place }) => ({ member, behind: member.behind, place: place ?? NO_PLACE }))
+    .sort(byReadingOrder);
 
   keeping.view(
-    inOrder.map(({ member, place }) => ({ ...member.picture, place })),
+    inOrder.map(({ member, place }) => ({
+      ...member.picture,
+      place: member.behind === 0 ? place : NO_PLACE,
+    })),
     inOrder.findIndex((each) => each.member === pressed),
   );
 }
@@ -234,13 +241,14 @@ export function usePictureView(
   name: string,
   drawn: ThumbnailRef,
   caption?: string | undefined,
+  behind = 0,
 ): (() => void) | undefined {
   const viewed = useMemo(
     () => (source == null ? undefined : { kind: VIEWED_KIND.PICTURE, source, headers: undefined }),
     [source],
   );
 
-  return useMediaView(viewed, name, drawn, caption);
+  return useMediaView(viewed, name, drawn, caption, behind);
 }
 
 export function useMediaView(
@@ -248,6 +256,7 @@ export function useMediaView(
   name: string,
   drawn: ThumbnailRef,
   caption?: string | undefined,
+  behind = 0,
 ): (() => void) | undefined {
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
@@ -297,13 +306,19 @@ export function useMediaView(
 
   useEffect(() => {
     if (set === undefined || viewed === undefined) return;
-    const standing: SetMember = { picture: { ...viewed, title, subtitle, caption, mark }, drawn };
+
+    const standing: SetMember = {
+      picture: { ...viewed, title, subtitle, caption, mark },
+      drawn,
+      behind,
+    };
+
     set.add(standing);
 
     return () => {
       set.delete(standing);
     };
-  }, [set, viewed, title, subtitle, caption, mark, drawn]);
+  }, [set, viewed, title, subtitle, caption, mark, drawn, behind]);
 
   if (keeping === undefined || viewed === undefined) return undefined;
 
@@ -313,13 +328,12 @@ export function useMediaView(
     const pressed = members.find((each) => each.drawn === drawn) ?? {
       picture: { ...viewed, title, subtitle, caption, mark },
       drawn,
+      behind,
     };
 
     void viewAmong(keeping, members.includes(pressed) ? members : [pressed], pressed);
   };
 }
-
-const NO_PLACE: PicturePlace = { x: 0, y: 0, width: 0, height: 0 };
 
 export function usePicturesView():
   | ((

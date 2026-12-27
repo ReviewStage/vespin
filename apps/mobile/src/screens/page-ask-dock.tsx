@@ -112,6 +112,7 @@ function ManagerAskContext({
                   key: each.id,
                   source: pictures.refOf(each.id),
                   alt: each.caption ?? each.name ?? "",
+                  caption: each.caption,
                   size:
                     each.width !== undefined && each.height !== undefined
                       ? { width: each.width, height: each.height }
