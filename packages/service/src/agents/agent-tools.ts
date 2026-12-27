@@ -911,7 +911,7 @@ const START_AGENT_CALL = Schema.Struct({
   taskId: Schema.optionalKey(START_AGENT_INPUT.fields.taskId),
 });
 
-const RETIRED_START_KEYS = [
+export const RETIRED_START_KEYS = [
   { key: "task", refusal: START_AGENT_REFUSAL.TASK_KEY },
   { key: "newTask", refusal: START_AGENT_REFUSAL.NEW_TASK },
 ] as const;

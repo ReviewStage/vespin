@@ -135,7 +135,7 @@ export const openedLine = <R = never>(
     const { content } = sent.line;
 
     const turn = {
-      turnId: Option.getOrUndefined(awaited),
+      turnId: sent.turnId ?? Option.getOrUndefined(awaited),
       spoken: sent.spoken,
       words: textOf(content),
       fresh: fresh && Option.isNone(pending),

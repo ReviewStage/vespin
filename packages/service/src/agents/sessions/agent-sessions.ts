@@ -103,6 +103,7 @@ export interface SessionMessage {
   readonly message: string | UserContent;
   readonly timeZone?: string;
   readonly lineId?: string;
+  readonly turnId?: string;
 }
 
 export const MACHINE_UP = {
