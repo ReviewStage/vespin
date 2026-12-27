@@ -161,10 +161,12 @@ it.effect(
       };
 
       const large = "x".repeat(RUNNER_EVENTS_MAX_BYTES / 3);
-      const { applied } = yield* posted([beside("done"), beside(large)]);
+      const escaped = "\u001b[m".repeat(270_000);
+      const { applied } = yield* posted([beside("done"), beside(large), beside(escaped)]);
 
       assert.deepEqual(applied[0]?.message, beside("done"));
       assert.deepEqual(applied[1]?.message, toolAnswer("toolu_bash", large, []));
+      assert.deepEqual(applied[2]?.message, toolAnswer("toolu_bash", escaped, []));
     }),
 );
 

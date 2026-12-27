@@ -152,6 +152,8 @@ export const CURSOR_TOOL = {
   MCP: "cursorMcp",
 } as const;
 
+export const GEMINI_OFFLOADED_NOTES = /(?:\n\[Resource offloaded to file:\/\/[^\n]*\])+$/;
+
 export const GEMINI_TOOL = {
   COMMAND: "geminiCommand",
   READ: "geminiRead",

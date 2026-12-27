@@ -568,10 +568,13 @@ it.layer(SUITE)("the runner events route", (it) => {
       const write = { tool: CANONICAL_TOOL.WRITE_FILE, input, traits: { name: "Write" } };
       const written = { ...write, output: "File created" };
 
+      const wake = { tool: CANONICAL_TOOL.OTHER, input: {}, traits: { name: "ScheduleWakeup" } };
+
       const calls = new Map<number, WireValue>([
         [2, { toolu_Write: write }],
         [3, { toolu_Write: written }],
         [6, { toolu_Bash: { tool: "a tool named later", input: {}, traits: { name: "Bash" } } }],
+        [7, { toolu_wake: wake }],
       ]);
 
       const events = workflowTurn(agent.lineId).map((event) => ({
@@ -597,6 +600,8 @@ it.layer(SUITE)("the runner events route", (it) => {
       const running = yield* canonicalOf;
       yield* post(agent.bearer, events.slice(3, 7));
       const settled = yield* canonicalOf;
+      yield* post(agent.bearer, events.slice(7));
+      const ended = yield* canonicalOf;
 
       assert.deepEqual(running.get("toolu_Write"), write);
       assert.deepEqual(settled.get("toolu_Write"), written);
@@ -606,6 +611,7 @@ it.layer(SUITE)("the runner events route", (it) => {
         input: {},
         traits: { name: "Bash" },
       });
+      assert.deepEqual(ended.get("toolu_wake"), wake);
     }),
   );
 

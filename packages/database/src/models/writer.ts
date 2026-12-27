@@ -985,13 +985,19 @@ const UNANSWERED_REASON = {
 
 type UnansweredReason = (typeof UNANSWERED_REASON)[keyof typeof UNANSWERED_REASON];
 
-function unansweredToolPart(part: StoredToolPart, reason: UnansweredReason): ToolPart {
+function unansweredToolPart(
+  part: StoredToolPart & CanonicalPartField,
+  reason: UnansweredReason,
+): ToolPart & CanonicalPartField {
+  const { canonical } = part;
+
   return {
     type: part.type,
     toolCallId: part.toolCallId,
     state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input: part.input,
     output: unknownOutcome(reason),
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 }
 

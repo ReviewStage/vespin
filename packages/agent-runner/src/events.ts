@@ -221,10 +221,11 @@ const firstBodyWithin = Effect.fnUntraced(function* (
   maxBytes: number,
 ): Effect.fn.Return<FirstBody> {
   const held: string[] = [];
-  let bytes = Buffer.byteLength(bodyOf(handshake, []));
+  const envelopeBytes = Buffer.byteLength(bodyOf(handshake, []));
+  let bytes = envelopeBytes;
 
   for (const event of events) {
-    const text = yield* eventText(event, secrets, keep);
+    const text = yield* eventText(event, secrets, keep, maxBytes - envelopeBytes);
     const size = Buffer.byteLength(text) + 1;
 
     if (held.length > 0 && bytes + size > maxBytes) break;
@@ -245,6 +246,7 @@ const eventText = Effect.fnUntraced(function* (
   event: RunnerEvent,
   secrets: readonly Redacted.Redacted[],
   keep: KeepPicture,
+  maxBytes: number,
 ): Effect.fn.Return<string> {
   const values = longestFirst(secrets.map((secret) => Redacted.value(secret)));
 
@@ -262,13 +264,16 @@ const eventText = Effect.fnUntraced(function* (
   const canonical =
     canonicalCalls === undefined ? undefined : yield* boundedJson(canonicalCalls, walk);
 
-  return JSON.stringify({
+  const native = JSON.stringify({ sequence: event.sequence, message: bounded });
+
+  if (canonical === undefined || walk.cut || !isJsonObject(bounded)) return native;
+
+  const both = JSON.stringify({
     sequence: event.sequence,
-    message:
-      canonical === undefined || walk.cut || !isJsonObject(bounded)
-        ? bounded
-        : { ...bounded, [CANONICAL_CALLS_KEY]: canonical },
+    message: { ...bounded, [CANONICAL_CALLS_KEY]: canonical },
   });
+
+  return Buffer.byteLength(both) <= maxBytes ? both : native;
 });
 
 const decodePictureAnswer = Schema.decodeUnknownOption(Schema.Struct({ picture: WireValueSchema }));

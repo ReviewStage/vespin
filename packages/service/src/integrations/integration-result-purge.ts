@@ -63,14 +63,14 @@ function purgedPartOf(provider: IntegrationProvider, connection: string, on: Res
     const field = part.state === TOOL_PART_STATE.OUTPUT_ERROR ? "errorText" : "output";
     const answered = part[field];
 
-    if (answered === undefined || (isWireString(answered) && purged.has(answered))) {
-      return undefined;
-    }
+    const cleared = isWireString(answered) && purged.has(answered);
+
+    if (answered === undefined || (cleared && part.canonical === undefined)) return undefined;
 
     if (connectionOfPart(part, provider) !== connection) return undefined;
     const { resultProviderMetadata: _pictures, canonical: _canonical, ...kept } = part;
 
-    return { ...kept, [field]: words };
+    return { ...kept, [field]: cleared ? answered : words };
   };
 }
 

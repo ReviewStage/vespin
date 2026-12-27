@@ -278,8 +278,17 @@ describe("a Codex call's canonical shape", () => {
       },
       {
         tool: CANONICAL_TOOL.OTHER,
-        input: { prompt: "", description: "Wait for subagents" },
-        output: "Found it",
+        input: {
+          tool: "wait",
+          prompt: null,
+          model: null,
+          effort: null,
+          receiverThreadIds: ["thread-2"],
+        },
+        output: {
+          status: "completed",
+          agentsStates: { "thread-2": { status: "completed", message: "Found it" } },
+        },
         traits: { name: "wait" },
       },
     ],
@@ -599,6 +608,26 @@ describe("a Gemini call's canonical shape", () => {
     expect(progressed?.size).toBe(0);
     expect(settled?.get(ID)).toEqual(expected);
     expect(failed?.get(ID)).toEqual(running);
+  });
+
+  it.each([
+    ["team", "ok"],
+    ["my_server", "ok\n[Resource offloaded to file:///home/agent/media_0.jpg]"],
+  ])("an offloaded resource's note in what %s answered", (server, output) => {
+    const text = "ok\n[Resource offloaded to file:///home/agent/media_0.jpg]";
+
+    const [settled] = canonicalOf(geminiCanonicalizer(["my_server"]), [
+      geminiUpdate({
+        sessionUpdate: "tool_call",
+        toolCallId: ID,
+        kind: "other",
+        status: "completed",
+        name: `mcp_${server}_look`,
+        content: [{ type: "content", content: { type: "text", text } }],
+      }),
+    ]);
+
+    expect(settled?.get(ID)?.output).toBe(output);
   });
 
   it("reads a plan as todos, under the plan's own name", () => {

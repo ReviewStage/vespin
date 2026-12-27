@@ -82,7 +82,7 @@ const PARTS = [
   remotePart("linear_remote", "STAG-1: fix the build"),
 ];
 
-const resultsIn = (userId: string, conversationId: string) =>
+const resultsIn = (userId: string, conversationId: string, parts = PARTS) =>
   Effect.flatMap(Database, (db) =>
     db.insert(messages).values({
       userId,
@@ -90,7 +90,7 @@ const resultsIn = (userId: string, conversationId: string) =>
       seq: 1,
       clientId: randomUUID(),
       role: MESSAGE_ROLE.ASSISTANT,
-      parts: PARTS,
+      parts,
       placedAt: new Date(),
     }),
   );
@@ -207,6 +207,23 @@ it.layer(
           ...UNTOUCHED_OUTPUTS,
         ]);
       }),
+  );
+
+  it.effect("a disconnect deletes the canonical copy beside a result that is already deleted", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* connectedGmailWithResults;
+      const conversationId = yield* openAgentConversation(owner.userId, owner.organizationId);
+      const deleted = "Deleted when access to this Gmail account ended.";
+      yield* resultsIn(owner.userId, conversationId, [remotePart("gmail_remote", deleted)]);
+
+      yield* disconnectAccount(integrationAccountSeams(), owner, {
+        provider: GMAIL,
+        connectionName: GMAIL,
+      });
+
+      assert.deepEqual(yield* outputsOf(conversationId), [deleted]);
+      assert.deepEqual(yield* canonicalOutputsOf(conversationId), []);
+    }),
   );
 
   it.effect("a grant Google refuses deletes what that Gmail account answered", () =>

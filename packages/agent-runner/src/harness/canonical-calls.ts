@@ -22,6 +22,7 @@ import {
   CURSOR_TASK_ANSWER_KEYS,
   CURSOR_TOOL,
   CURSOR_TOOL_OF,
+  GEMINI_OFFLOADED_NOTES,
   GEMINI_TOOL,
   parseMcpToolName,
   type RunnerMessage,
@@ -77,16 +78,14 @@ function canonicalCall(call: NativeCall, output?: WireValue): CanonicalToolCall 
     return { tool: CANONICAL_TOOL.MCP, input, ...answered, traits: { name, server } };
   }
 
-  const native = { tool: call.reading, input: call.input, output };
-  const drawn = drawnCall(native);
+  const drawn = drawnCall({ tool: call.reading, input: call.input, output });
+  const tool = toolOf(drawn.tool);
   const traits = { name: call.name };
 
-  if (drawn === native) {
-    return { tool: CANONICAL_TOOL.OTHER, input: call.input, ...answered, traits };
-  }
+  if (tool === CANONICAL_TOOL.OTHER) return { tool, input: call.input, ...answered, traits };
 
   return {
-    tool: toolOf(drawn.tool),
+    tool,
     input: drawn.input ?? {},
     ...(drawn.output === undefined ? undefined : { output: drawn.output }),
     traits,
@@ -225,7 +224,13 @@ function codexCall(item: WireValue): NativeCall | undefined {
       return {
         name: wordsAt(item, "tool") ?? type,
         reading: CODEX_TOOL.SUBAGENT,
-        input: isRecord(item) ? { ...item, effort: item.reasoningEffort ?? null } : item,
+        input: {
+          tool: at(item, "tool") ?? null,
+          prompt: at(item, "prompt") ?? null,
+          model: at(item, "model") ?? null,
+          effort: at(item, "reasoningEffort") ?? null,
+          receiverThreadIds: at(item, "receiverThreadIds") ?? [],
+        },
       };
     default:
       return undefined;
@@ -249,6 +254,11 @@ function codexOutput(item: WireValue): WireValue | undefined {
       return PICTURE_STAND_IN;
     case "mcpToolCall":
       return blocksText(at(item, "result", "content"));
+    case "collabAgentToolCall":
+      return {
+        status: at(item, "status") ?? null,
+        agentsStates: at(item, "agentsStates") ?? {},
+      };
     default:
       return item;
   }
@@ -434,24 +444,30 @@ function geminiCall(update: WireValue, servers: ReadonlySet<string>): NativeCall
     }
 
     default:
-      return { name, reading: GEMINI_TOOL.TOOL, input: { name, input: rawInput ?? {} } };
+      return { name, reading: GEMINI_TOOL.TOOL, input: rawInput ?? {} };
   }
 }
 
-function geminiOutput(update: WireValue): WireValue {
+const WORKSPACE_SERVERS: ReadonlySet<string> = new Set(WORKSPACE_MCP_SERVER_NAMES);
+
+function geminiOutput(call: NativeCall, update: WireValue): WireValue {
   const output = wordsAt(update, "rawOutput", "output");
 
   if (output !== undefined) {
     return { output, exitCode: at(update, "rawOutput", "exit_code") ?? 0 };
   }
 
-  return blocksText(
+  const text = blocksText(
     listAt(update, "content").flatMap((block) => {
       const content = wordsAt(block, "type") === "content" ? at(block, "content") : undefined;
 
       return content === undefined ? [] : [content];
     }),
   );
+
+  return "server" in call && WORKSPACE_SERVERS.has(call.server)
+    ? text.replace(GEMINI_OFFLOADED_NOTES, "")
+    : text;
 }
 
 export function geminiCanonicalizer(serverNames: readonly string[]): Canonicalizer {
@@ -482,7 +498,10 @@ export function geminiCanonicalizer(serverNames: readonly string[]): Canonicaliz
       open.delete(callId);
 
       return [
-        [callId, canonicalCall(call, status === "completed" ? geminiOutput(update) : undefined)],
+        [
+          callId,
+          canonicalCall(call, status === "completed" ? geminiOutput(call, update) : undefined),
+        ],
       ];
     }
 
