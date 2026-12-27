@@ -190,6 +190,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
   const closed = send({ type: LIVE_SIDEBAND_EVENT.CLOSE }).pipe(
     Effect.andThen(Effect.sleep(VOICE_CALL_LIMIT.CLOSE_WAIT)),
+    Effect.timeoutOption(VOICE_CALL_LIMIT.CLOSE_WITHIN),
     Effect.as(Option.none<number>()),
   );
 

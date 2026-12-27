@@ -215,7 +215,7 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
           yield* session.say(LIVE_SIDEBAND_EVENT.PAUSED);
           yield* Queue.take(heard);
           yield* TestClock.adjust(Duration.subtract(VOICE_CALL_LIMIT.IDLE, Duration.seconds(1)));
-          session.refusals.push(...Array.from({ length: 30 }, () => HTTP_STATUS.TOO_MANY_REQUESTS));
+          session.refusals.push(...Array.from({ length: 15 }, () => HTTP_STATUS.TOO_MANY_REQUESTS));
           yield* session.drop;
           yield* TestClock.adjust(Duration.seconds(40));
           yield* Fiber.join(holding);
@@ -224,6 +224,27 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
         expect(session.sent).toEqual([LIVE_SIDEBAND_EVENT.CLOSE]);
         expect(yield* metered(callerId)).toEqual([{ voiceSeconds: 330 }]);
       }),
+  );
+
+  it.effect("a call at its longest whose sideband stays down ends before its function does", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openVoiceCall;
+      const session = fakeLiveSession(undefined);
+      const { heard, observe } = yield* hearing;
+
+      yield* Effect.gen(function* () {
+        const holding = yield* Effect.forkChild(holdVoiceCall(call, KEY, observe));
+        yield* session.say(SPOKEN);
+        yield* Queue.take(heard);
+        yield* TestClock.adjust(Duration.subtract(VOICE_CALL_LIMIT.LONGEST, Duration.seconds(1)));
+        session.refusals.push(...Array.from({ length: 60 }, () => HTTP_STATUS.TOO_MANY_REQUESTS));
+        yield* session.drop;
+        yield* TestClock.adjust(Duration.sum(Duration.seconds(1), VOICE_CALL_LIMIT.CLOSE_WITHIN));
+        yield* Fiber.join(holding);
+      }).pipe(Effect.provide(world(session)));
+
+      expect(yield* standingCalls(call.id)).toEqual([]);
+    }),
   );
 
   it.effect("a call whose delegation loop fails is closed rather than left unheard", () =>
@@ -306,7 +327,7 @@ it.layer(SUITE)("a voice call held by one function", (it) => {
           Duration.toSeconds(
             Duration.sum(
               VOICE_CALL_LIMIT.LONGEST,
-              Duration.sum(VOICE_CALL_LIMIT.CLOSE_WAIT, VOICE_CALL_LIMIT.DRAIN_WAIT),
+              Duration.sum(VOICE_CALL_LIMIT.CLOSE_WITHIN, VOICE_CALL_LIMIT.DRAIN_WAIT),
             ),
           ),
         ).toBeLessThan(Duration.toSeconds(VOICE_CALL_LIMIT.FUNCTION));
