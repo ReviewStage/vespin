@@ -2695,7 +2695,7 @@ function AgentTranscriptView({
           {!working ? null : persists ? (
             <PersistentLine startedAt={startedAt} sleeping={sleepsNow(messages)} />
           ) : (
-            <WorkingLine startedAt={startedAt} words={workingWords} />
+            <WorkingLine startedAt={startedAt} words={workingWords} waiting={waitsOnYou} />
           )}
           {limitNotice}
           {ended === undefined ? null : (
@@ -2858,17 +2858,18 @@ function AgentTranscriptView({
   if (reading && ended === undefined) return null;
 
   if (ended === undefined && boot === undefined) {
-    const leadLine =
-      brief === AGENT_BRIEF.BLANK && origin === undefined
-        ? blankAgentLine(
-            standingCalls.length > 0,
-            ownCall?.agentId === agentId ? ownCall?.stage : undefined,
-          )
-        : lead.startingLine;
+    const blank = brief === AGENT_BRIEF.BLANK && origin === undefined;
+
+    const leadLine = blank
+      ? blankAgentLine(
+          standingCalls.length > 0,
+          ownCall?.agentId === agentId ? ownCall?.stage : undefined,
+        )
+      : lead.startingLine;
 
     return (
       <ConversationLead>
-        {starting ?? <WorkingLine startedAt={undefined} words={leadLine} />}
+        {starting ?? <WorkingLine startedAt={undefined} words={leadLine} waiting={blank} />}
       </ConversationLead>
     );
   }

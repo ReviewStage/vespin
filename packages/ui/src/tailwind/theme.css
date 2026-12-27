@@ -1,3 +1,5 @@
+@import "../shadcn/shimmer.css";
+
 @theme inline {
   --spacing: var(--ui-space-4);
   --font-mono: var(--ui-font-mono);
