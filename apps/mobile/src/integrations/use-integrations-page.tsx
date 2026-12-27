@@ -355,6 +355,7 @@ export function appLines(
   provider: IntegrationProvider,
   rows: readonly ServerRow[],
   statuses: IntegrationStatuses,
+  refusals: ReadonlyMap<string, string>,
 ): readonly ConnectionLine[] {
   const held = heldRows(rows, statuses);
   const names = held.flatMap((row) => row.accountName ?? []);
@@ -378,7 +379,13 @@ export function appLines(
           at === 0 && owner !== undefined ? { ...line, text: `${owner}: ${line.text}` } : line,
         );
 
-  return [...(names.length === 0 ? [] : [{ text: andList(names) }]), ...standing];
+  const refused = rows.flatMap((row) => {
+    const text = refusals.get(row.connection);
+
+    return text === undefined ? [] : [{ text, problem: true }];
+  });
+
+  return [...(names.length === 0 ? [] : [{ text: andList(names) }]), ...standing, ...refused];
 }
 
 export function disconnectAsked(asked: ServerRow | undefined) {

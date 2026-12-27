@@ -129,7 +129,7 @@ export default function IntegrationsScreen() {
                   key={provider}
                   name={INTEGRATION_NAME[provider]}
                   mark={INTEGRATION_MARK_ASSET[provider]}
-                  lines={appLines(provider, own, statuses)}
+                  lines={appLines(provider, own, statuses, page.refusals)}
                   onOpen={() => open(provider)}
                 />
               ) : (
