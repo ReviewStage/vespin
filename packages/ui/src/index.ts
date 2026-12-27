@@ -106,7 +106,7 @@ export * from "./components/comment/comment-quote.js";
 
 export * from "./components/comment/media-comment-surface.js";
 
-export * from "./components/comment/media-comment-thumb.js";
+export { MediaCommentThumb } from "./components/comment/media-comment-thumb.js";
 
 export * from "./components/comment-thread/comment-thread.js";
 
