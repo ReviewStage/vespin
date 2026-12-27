@@ -24,6 +24,7 @@ import {
   listRowBackground,
   menuIndicator,
   pickerStyle,
+  textContentType,
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
@@ -43,6 +44,8 @@ import { toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+
+const NOT_A_PASSWORD = textContentType("oneTimeCode");
 
 const WORDS_LINES = { min: 4, max: 12 } as const;
 
@@ -114,7 +117,7 @@ export function WordsField({
         placeholder={placeholder}
         autoFocus={autoFocus}
         onTextChange={type}
-        modifiers={[replayPrivate(), ...marks, listRowBackground(colors.RAISED)]}
+        modifiers={[replayPrivate(), ...marks, NOT_A_PASSWORD, listRowBackground(colors.RAISED)]}
       />
     );
   }

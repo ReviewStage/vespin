@@ -173,6 +173,9 @@ function VariableForm({
 
   const detail = kind === VARIABLE_KIND.SECRET ? words.secretDetail : words.configDetail;
   const note = setByVespinNote(name);
+  const configLook = savedValue?.includes("\n") === true ? WORDS_LOOK.ROW : WORDS_LOOK.LINE;
+
+  const valueLook = (savedKind ?? kind) === VARIABLE_KIND.SECRET ? WORDS_LOOK.SECRET : configLook;
 
   return (
     <>
@@ -207,9 +210,7 @@ function VariableForm({
         >
           {edits ? (
             <WordsField
-              look={
-                (savedKind ?? kind) === VARIABLE_KIND.SECRET ? WORDS_LOOK.SECRET : WORDS_LOOK.ROW
-              }
+              look={valueLook}
               placeholder={savedKind === VARIABLE_KIND.SECRET ? SAVED_MASK : VARIABLE_WORDS.VALUE}
               label={VARIABLE_WORDS.VALUE}
               words={typedValue === undefined ? savedValue : undefined}

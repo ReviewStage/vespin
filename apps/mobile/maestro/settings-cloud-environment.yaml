@@ -73,6 +73,7 @@ env:
 - tapOn: "Discard changes"
 - waitForAnimationToEnd
 - assertVisible: "Environment variables"
+- assertNotVisible: "Save Password?"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
