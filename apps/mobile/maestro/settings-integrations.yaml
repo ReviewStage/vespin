@@ -45,8 +45,11 @@ tags: [integrations]
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Gmail"
+- swipe:
+    start: "50%, 70%"
+    end: "50%, 40%"
+    duration: 600
+- waitForAnimationToEnd
 - tapOn: "Gmail"
 - waitForAnimationToEnd
 - assertVisible: "Read mail and write drafts"
