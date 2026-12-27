@@ -1,4 +1,4 @@
-export const GRID_TILES = 4;
+const GRID_TILES = 4;
 
 const GRID_COLUMNS = 2;
 
