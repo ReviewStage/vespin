@@ -350,6 +350,8 @@ export * from "./components/prose/prose.js";
 
 export * from "./components/provider-button/provider-button.js";
 
+export * from "./components/qr-code/qr-code.js";
+
 export * from "./components/quiet-words/quiet-words.js";
 
 export * from "./components/reaction-chip/reaction-chip.js";
