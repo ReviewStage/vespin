@@ -5,7 +5,7 @@ import {
   type DeviceArch,
 } from "@repo/features/device-agent-wire";
 import { readingUnknownAs, SANDBOX_PROVIDER } from "@repo/wire";
-import { and, eq, inArray, isNotNull, isNull, lt, ne, not, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, not, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { DeviceDatabaseSchema } from "../core/member-database.js";
@@ -307,17 +307,21 @@ const setUsed = SqlSchema.findAll({
 });
 
 const findIdle = SqlSchema.findAll({
-  Request: Schema.Struct({ before: Schema.Date, limit: Schema.Number }),
+  Request: Schema.Struct({ before: Schema.Date, seenSince: Schema.Date, limit: Schema.Number }),
   Result: HostSandboxSchema,
-  execute: ({ before, limit }) =>
+  execute: ({ before, seenSince, limit }) =>
     Database.use((db) =>
       db
         .select(HOST_SANDBOX_COLUMNS)
         .from(hostSandboxTable)
+        .innerJoin(device, eq(device.id, hostSandboxTable.deviceId))
         .where(
           and(
             eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
             lt(hostSandboxTable.lastUsedAt, before),
+            isNull(device.removedAt),
+            gte(device.lastSeenAt, seenSince),
+            deviceTakesVmRequests,
           ),
         )
         .orderBy(hostSandboxTable.lastUsedAt)
@@ -532,9 +536,10 @@ export function beginHostSandboxRun(name: string, at: Date): HostSandboxEffect<v
 
 export function idleHostSandboxes(
   before: Date,
+  seenSince: Date,
   limit: number,
 ): HostSandboxEffect<readonly HostSandbox[]> {
-  return findIdle({ before, limit });
+  return findIdle({ before, seenSince, limit });
 }
 
 export function hostSandboxesWantedOn(
