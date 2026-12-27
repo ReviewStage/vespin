@@ -18,10 +18,15 @@ import {
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
-import { markThreadRead, readThreadMarks } from "@repo/database/models/thread-reads";
+import {
+  markThreadRead,
+  markThreadUnread,
+  readThreadMarks,
+} from "@repo/database/models/thread-reads";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
@@ -58,8 +63,10 @@ import {
   markInboxItemSeen,
   markInboxItemUnread,
   markInboxItemUnreadFrom,
+  memberAgentInboxItems,
   postInboxThread,
 } from "../../inbox/inbox-store.js";
+import { markInboxAndThreadsRead } from "../../inbox/manager-threads.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { mostLoopsOf, runLive } from "../../testing/live-statement.js";
@@ -1062,12 +1069,31 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         assert.deepEqual(yield* markOf(outsider), [null, false, null]);
 
         const db = yield* memberDb(reader);
+
+        const itemOf = (userId: string) =>
+          Effect.flatMap(memberDb(userId), (reading) =>
+            Effect.map(memberAgentInboxItems(reading, manager), (items) => {
+              const item = items.find(({ id }) => id === markedAsk.id);
+
+              return [item?.unread, item?.readThrough];
+            }),
+          );
+
+        const markedThread = {
+          agentId: manager,
+          kind: THREAD_KIND.MANAGER_CHAT,
+          threadId: marked,
+        };
+
+        assert.equal((yield* itemOf(reader))[0], true);
         yield* markInboxItemSeen(db, markedAsk.id);
         assert.deepEqual(yield* markOf(reader), [at(22), false, null]);
+        assert.deepEqual(yield* itemOf(reader), [false, at(22).getTime()]);
         yield* markInboxItemUnread(db, markedAsk.id);
         assert.deepEqual(yield* markOf(reader), [at(22), true, null]);
         yield* markInboxItemSeen(db, markedAsk.id);
         assert.deepEqual(yield* markOf(reader), [at(22), true, null], "a glance keeps it unread");
+        assert.deepEqual(yield* itemOf(reader), [true, at(22).getTime()]);
         yield* markInboxItemRead(db, markedAsk.id);
         assert.deepEqual(yield* markOf(reader), [at(22), false, null]);
         yield* markInboxItemUnreadFrom(db, markedAsk.id, askMessage);
@@ -1077,6 +1103,26 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           null,
         ]);
         assert.deepEqual(yield* markOf(owner), [null, false, null]);
+
+        yield* markThreadRead(reader, markedThread, at(23));
+        assert.deepEqual(yield* itemOf(reader), [false, at(23).getTime()], "the thread's own mark");
+        assert.deepEqual((yield* itemOf(owner))[0], true, "a teammate's read is their own");
+
+        assert.deepEqual(yield* markInboxItemRead(db, markedAsk.id), {}, "nothing moved");
+        yield* markThreadUnread(reader, markedThread, at(21));
+        const { marked: threads } = yield* markInboxAndThreadsRead(db, workspace);
+        assert.equal(threads, 3, "the two threads replied in and this one");
+        assert.equal((yield* itemOf(reader))[0], false);
+        yield* markInboxAndThreadsRead(yield* memberDb(outsider), undefined);
+        assert.equal((yield* itemOf(owner))[0], true);
+        yield* markInboxAndThreadsRead(yield* memberDb(owner), workspace);
+        assert.equal((yield* itemOf(owner))[0], false, "a thread they are not in");
+
+        const itemMarks = yield* (yield* Database).select().from(inboxItemRead);
+        assert.deepEqual(
+          itemMarks.filter(({ itemId }) => itemId === markedAsk.id),
+          [],
+        );
       }).pipe(Effect.provide(memoryBlobStore().layer)),
   );
 
