@@ -72,6 +72,7 @@ import {
   agentDefaultAppState,
   automationSwitchOf,
   chosenTasksView,
+  defaultMachineAppState,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
@@ -315,6 +316,8 @@ const SETUP_START = setupPlaceStored({ audience: SETUP_AUDIENCE.ME, at: 0 });
 const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
+
+const DEFAULT_MACHINE = new WeakMap<object, string>();
 
 const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
 
@@ -1080,9 +1083,14 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     landedRows,
   );
 
+  const defaultMachine = DEFAULT_MACHINE.get(state);
+
+  const machined =
+    defaultMachine === undefined ? switched : defaultMachineAppState(switched, defaultMachine);
+
   const reminded = MACHINE_ASKED.has(state)
-    ? machineAskAppState(switched, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
-    : switched;
+    ? machineAskAppState(machined, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
+    : machined;
 
   const reading = TASKS_READ_HELD.get(state);
 
@@ -1624,6 +1632,12 @@ function keepInboxReadMark(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
+function keepDefaultMachine(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.MACHINES_CHANGE || act.payload.makeDefault !== true) return;
+  DEFAULT_MACHINE.set(state, act.payload.id);
+  stageFixture(state);
+}
+
 function keepMachineAnswer(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.MACHINE_ASK_ANSWER) return;
   const { id } = act.payload;
@@ -1966,6 +1980,7 @@ export function fixtureActs(
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);
+        keepDefaultMachine(state, act);
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);

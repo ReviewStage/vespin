@@ -76,6 +76,7 @@ import {
   FailedMark,
   HarnessMark,
   MANAGER_FACE_SEAT,
+  MachineMark,
   ManagerFace,
   RepositoryPicture,
   WorkingMark,
@@ -89,7 +90,7 @@ import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
 import { useSheetFit } from "./sheet-fit.js";
 import { Text } from "./text.js";
-import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
+import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   LEAD_COLUMN,
@@ -1274,11 +1275,14 @@ const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
 
 type NoteAct = { readonly label: string; readonly onPress: () => void };
 
+type NoteStatus = { readonly tone: StatusTone; readonly words: string };
+
 type NoteRowAct = Omit<RowAction, "tone">;
 
 type NoteRowProps = {
   readonly code?: boolean;
   readonly symbol?: Glyph | undefined;
+  readonly status?: NoteStatus | undefined;
   readonly harness?: ModelProvider | undefined;
   readonly mark?: IntegrationMarkAsset | undefined;
   readonly words: string;
@@ -1295,6 +1299,7 @@ const NO_NOTE_ACTS: readonly NoteRowAct[] = [];
 export function NoteRow({
   code = false,
   symbol,
+  status,
   harness,
   mark,
   words,
@@ -1313,8 +1318,10 @@ export function NoteRow({
       <HarnessMark provider={harness} size={leadSize} />
     ) : mark !== undefined ? (
       <ProviderLead mark={mark} size={leadSize} />
-    ) : symbol === undefined ? null : (
+    ) : symbol === undefined ? null : status === undefined ? (
       <Image {...glyphImage(symbol)} size={leadSize} color={colors.TEXT_MUTED} />
+    ) : (
+      <MachineMark glyph={symbol} tone={status.tone} size={leadSize} />
     );
 
   const lines = (
@@ -1370,7 +1377,9 @@ export function NoteRow({
     listRowBackground(colors.RAISED),
     accessibilityElement("combine"),
     accessibilityLabel(words),
-    accessibilityValue([detail, line].filter((part) => part !== undefined).join(", ")),
+    accessibilityValue(
+      [detail, line ?? status?.words].filter((part) => part !== undefined).join(", "),
+    ),
   ];
 
   if (edit === undefined && remove === undefined && acts.length === 0) {
