@@ -548,19 +548,23 @@ function writesAnswered(
 
         return answer;
       }),
-    tokenWritten: (answer: GitHubTokenAnswerView) =>
-      Effect.as(
-        Effect.suspend(() => {
-          if ("failure" in answer) return Effect.void;
-          const userId = dependencies.accountId();
+    tokenWritten: (write: Effect.Effect<GitHubTokenAnswerView>) =>
+      Effect.gen(function* () {
+        const sentFor = dependencies.accountId();
 
-          return Effect.andThen(
-            dependencies.repositoriesMoved,
-            userId === undefined ? Effect.void : token.answered(userId, { token: answer.token }),
-          );
-        }),
-        answer,
-      ),
+        if (sentFor === undefined) return SIGNED_OUT_SINCE;
+
+        const answer = yield* write;
+
+        if (dependencies.accountId() !== sentFor) return SIGNED_OUT_SINCE;
+
+        if (!("failure" in answer)) {
+          yield* dependencies.repositoriesMoved;
+          yield* token.answered(sentFor, { token: answer.token });
+        }
+
+        return answer;
+      }),
   };
 }
 
@@ -668,9 +672,9 @@ function actsOf(
     keysWritten(label, (sent) => asked(client.renameSubscription(sent)));
 
   const tokenSave = (save: GitHubTokenSaveParams) =>
-    Effect.flatMap(asked(client.saveGitHubToken(save)), tokenWritten);
+    tokenWritten(asked(client.saveGitHubToken(save)));
 
-  const tokenRemove = () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten);
+  const tokenRemove = () => tokenWritten(asked(client.removeGitHubToken()));
 
   const soundAddNow = instantly(
     soundAdded((sent) => asked(client.addSound(sent)), dependencies.preferenceRows),
