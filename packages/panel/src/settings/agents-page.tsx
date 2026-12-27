@@ -168,8 +168,7 @@ function DefaultRows({
   const read = readModelChoice(models ?? [], choice.model);
   const base = offeredModels(models ?? []).find((each) => each.model.id === read.base);
 
-  const fastNote =
-    base === undefined ? undefined : fastRestingNote(base.model.id, base, models ?? []);
+  const fastNote = fastRestingNote(base);
 
   const fastAskable = base?.model.fastNotEnabled === true && ownKeys.has(MODEL_PROVIDER.ANTHROPIC);
   const openLink = useOpenLink();
@@ -236,7 +235,7 @@ function DefaultRows({
             />
           )}
         </SettingsRow>
-      ) : (
+      ) : base?.fast === undefined && fastNote === undefined ? null : (
         <SwitchRow
           label={FAST_WORD}
           detail={

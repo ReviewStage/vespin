@@ -217,31 +217,20 @@ export function speedOffer(
 
 const FAST_NOT_ENABLED_NOTE = "Fast isn't enabled for this key's Anthropic organization";
 
-export function fastRestingNote(
-  baseId: string,
-  offered: OfferedModel | undefined,
-  models: readonly CatalogModel[],
-): string | undefined {
-  if (offered?.fast !== undefined) return undefined;
-
-  if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
-
-  return `No fast version of ${modelLabel(baseId, models)}`;
+export function fastRestingNote(offered: OfferedModel | undefined): string | undefined {
+  return offered?.fast === undefined && offered?.model.fastNotEnabled === true
+    ? FAST_NOT_ENABLED_NOTE
+    : undefined;
 }
 
 type SpeedRead = SpeedOffer | { readonly resting: string };
 
 export function speedRead(models: readonly CatalogModel[], modelId: string): SpeedRead | undefined {
-  if (models.length === 0) return undefined;
   const offer = speedOffer(models, modelId);
 
   if (offer !== undefined) return offer;
 
-  const resting = fastRestingNote(
-    readModelChoice(models, modelId).base,
-    offeredModelOf(models, modelId),
-    models,
-  );
+  const resting = fastRestingNote(offeredModelOf(models, modelId));
 
   return resting === undefined ? undefined : { resting };
 }

@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
-import { modelSearchRows, unlistedModel } from "./model-search.js";
-import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "./models-wire.js";
+import { modelSearchRows, speedRead, unlistedModel } from "./model-search.js";
+import {
+  type CatalogModel,
+  MODEL_PROVIDER,
+  MODEL_SPEED,
+  type ModelProvider,
+} from "./models-wire.js";
 
 function model(id: string, provider: ModelProvider, featured = false): CatalogModel {
   return { id, name: id, provider, efforts: ["medium"], ...(featured ? { featured } : undefined) };
@@ -41,4 +46,15 @@ it("a saved model the list does not hold is still named, and a listed one is lef
     provider: undefined,
   });
   expect(unlistedModel([OPUS], OPUS.id)).toBeUndefined();
+});
+
+it("a model with no fast version has no speed to draw, and one whose fast version isn't enabled says so", () => {
+  const fast = model(`${OPUS.id}-fast`, MODEL_PROVIDER.ANTHROPIC);
+
+  expect(speedRead([OPUS, HAIKU, fast], HAIKU.id)).toBeUndefined();
+  expect(speedRead([OPUS], "cursor/composer-2.5")).toBeUndefined();
+  expect(speedRead([OPUS, fast], fast.id)).toMatchObject({ speed: MODEL_SPEED.FAST });
+  expect(speedRead([{ ...OPUS, fastNotEnabled: true }], OPUS.id)).toEqual({
+    resting: "Fast isn't enabled for this key's Anthropic organization",
+  });
 });

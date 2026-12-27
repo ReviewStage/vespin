@@ -266,6 +266,9 @@ export function ModelMenu(props: {
       ];
     }
 
+    const resting = fastRestingNote(offered);
+
+    if (offered?.fast === undefined && resting === undefined) return [];
     const fast = read.speed === MODEL_SPEED.FAST;
 
     return [
@@ -277,7 +280,7 @@ export function ModelMenu(props: {
           onToggle: () =>
             chooseSpeed(fast ? MODEL_SPEED.STANDARD : MODEL_SPEED.FAST, chosen.effort),
         },
-        disabled: fastRestingNote(read.base, offered, models),
+        disabled: resting,
       },
     ];
   };
