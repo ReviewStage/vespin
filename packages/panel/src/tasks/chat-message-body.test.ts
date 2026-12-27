@@ -85,7 +85,7 @@ async function drawReply(
   onOpenLink: (link: ReadLink) => void = () => undefined,
 ) {
   const readPicture = vi.fn(() =>
-    Promise.resolve({ contentType: "image/png", base64: "iVBORw0KGgo=" }),
+    Promise.resolve({ contentType: "image/png", base64: "iVBORw0KGgo=" } as const),
   );
 
   fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_PICTURE]: readPicture });
@@ -161,10 +161,10 @@ test("a Manager's reply on a boxed comment names the picture and draws the box c
 });
 
 test.each([
-  { on: "a point", region: { x: 0.4, y: 0.6, width: 0, height: 0 }, points: 1 },
-  { on: "the whole picture", region: undefined, points: 0 },
-])("a Manager's reply on $on draws the whole picture", async ({ region, points }) => {
-  const { container } = await drawReply([threadOn({ region })]);
+  { on: "a point", media: { region: { x: 0.4, y: 0.6, width: 0, height: 0 } }, points: 1 },
+  { on: "the whole picture", media: {}, points: 0 },
+])("a Manager's reply on $on draws the whole picture", async ({ media, points }) => {
+  const { container } = await drawReply([threadOn(media)]);
   const thumb = thumbOf(container);
 
   expect(thumb?.style.width).toBe("141px");
