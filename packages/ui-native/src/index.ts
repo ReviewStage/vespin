@@ -669,6 +669,7 @@ export {
   ActionRow,
   AUTOMATION_ROW_LOOK,
   AutomationRow,
+  ButtonsRow,
   CodeRow,
   type ConnectionLine,
   ConnectionRow,

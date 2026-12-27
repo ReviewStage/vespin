@@ -30,6 +30,7 @@ import {
   frame,
   lineLimit,
   listRowBackground,
+  listRowInsets,
   listRowSeparator,
   listSectionSpacing,
   menuIndicator,
@@ -924,6 +925,21 @@ export function ActionRow({
         </VStack>
       </HStack>
     </SwiftUIButton>
+  );
+}
+
+export function ButtonsRow({ children }: { readonly children: ReactNode }) {
+  return (
+    <VStack
+      spacing={SPACE_OFF_GRID.S2_5}
+      modifiers={[
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+      ]}
+    >
+      {children}
+    </VStack>
   );
 }
 

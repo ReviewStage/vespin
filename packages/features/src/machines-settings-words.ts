@@ -21,6 +21,14 @@ export const MACHINES_WORDS = {
   UNINSTALL_FIELD: "Uninstall command",
 } as const;
 
+export const ADD_MACHINE_WORDS = {
+  TITLE: "Add a machine",
+  INSTALL: "Run this on a Mac or Linux server",
+  APPROVE: "Open the link it prints, and approve its code",
+  WAITING: "Waiting for a machine to connect",
+  CONNECTED: "is connected.",
+} as const;
+
 export const MACHINE_SETTINGS_WORDS = {
   TITLE: "What agents may do",
   CAPTION:

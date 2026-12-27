@@ -7,6 +7,7 @@ import { HOST_UNINSTALL_COMMAND, hostInstallCommand } from "@repo/features/host-
 import type { MachineLine } from "@repo/features/machine-live";
 import { isThisMac, listedMachineOf, machineName, THIS_MAC } from "@repo/features/machine-name";
 import {
+  ADD_MACHINE_WORDS,
   type HostStanding,
   MACHINE_SETTINGS_WORDS,
   MACHINE_STANDING_WORDS,
@@ -94,11 +95,7 @@ import { SwitchRow } from "./switch-row.js";
 
 const WORDS = {
   NONE: MACHINES_WORDS.NONE,
-  INSTALL_LABEL: "Run this on a Mac or Linux server",
-  APPROVE: "Open the link it prints, and approve its code",
   INSTALL_FIELD: "Install command",
-  WAITING: "Waiting for a machine to connect",
-  CONNECTED: "is connected.",
 } as const;
 
 const HOSTS_SKELETON: readonly SettingsRowSkeletonLayout[] = [
@@ -413,13 +410,16 @@ function AddHostSection({
   installScriptUrl: string;
   joined: string | undefined;
 }): React.JSX.Element {
-  useAnnounce(ANNOUNCE.POLITE, joined === undefined ? "" : `${joined} ${WORDS.CONNECTED}`);
+  useAnnounce(
+    ANNOUNCE.POLITE,
+    joined === undefined ? "" : `${joined} ${ADD_MACHINE_WORDS.CONNECTED}`,
+  );
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION.ADD_HOSTS)}>
       <SettingsBlock>
-        <OutsideSteps waiting={joined === undefined ? WORDS.WAITING : undefined}>
-          <Step number={1} title={WORDS.INSTALL_LABEL} state={STEP_STATE.CURRENT}>
+        <OutsideSteps waiting={joined === undefined ? ADD_MACHINE_WORDS.WAITING : undefined}>
+          <Step number={1} title={ADD_MACHINE_WORDS.INSTALL} state={STEP_STATE.CURRENT}>
             <CopyField
               label={WORDS.INSTALL_FIELD}
               value={hostInstallCommand(installScriptUrl)}
@@ -429,13 +429,13 @@ function AddHostSection({
               prompt={COPY_FIELD_PROMPT.SHELL}
             />
           </Step>
-          <Step number={2} title={WORDS.APPROVE} state={STEP_STATE.CURRENT} />
+          <Step number={2} title={ADD_MACHINE_WORDS.APPROVE} state={STEP_STATE.CURRENT} />
         </OutsideSteps>
       </SettingsBlock>
       {joined === undefined ? null : (
         <SettingsLine>
           <SettingsRowStateLine state={SETTINGS_ROW_STATE.PLAIN}>
-            <ReplayPrivate>{joined}</ReplayPrivate> {WORDS.CONNECTED}
+            <ReplayPrivate>{joined}</ReplayPrivate> {ADD_MACHINE_WORDS.CONNECTED}
           </SettingsRowStateLine>
         </SettingsLine>
       )}

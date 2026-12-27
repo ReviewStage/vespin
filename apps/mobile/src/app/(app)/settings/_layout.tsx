@@ -1,5 +1,6 @@
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
 import { HOST_CONNECT_WORDS } from "@repo/features/host-connect-words";
+import { ADD_MACHINE_WORDS } from "@repo/features/machines-settings-words";
 import { PUSH_NOTIFICATIONS_TITLE } from "@repo/features/push-device-model";
 import { WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { SETTINGS_PAGE_TITLE, SETTINGS_VIEW } from "@repo/settings/settings-views";
@@ -165,6 +166,7 @@ export default function SettingsLayout() {
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.HOSTS] }}
           />
           <Stack.Screen name="machine" />
+          <Stack.Screen name="machine-add" options={{ title: ADD_MACHINE_WORDS.TITLE }} />
           <Stack.Screen name="machine-connect" options={{ title: HOST_CONNECT_WORDS.TITLE }} />
           <Stack.Screen
             name="skills"
