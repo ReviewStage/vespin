@@ -1,6 +1,6 @@
 # Privacy
 
-Effective date: December 19, 2026
+Effective date: December 26, 2026
 
 ## 1\. Introduction
 
@@ -183,9 +183,11 @@ authorities of a breach as required by law.
 We retain your data while your account is active. Deleting a task, agent, or
 conversation deletes its content at once, and its attachments are purged from
 storage shortly after. Sandboxes are deleted shortly after an agent is
-archived, or after at most 7 days of inactivity, sandbox snapshots when they expire or
-the agent is deleted, and drives at the latest when their workspace is
-deleted; if a cleanup fails, a copy may remain.
+archived, or after at most 7 days of inactivity. A saved copy of an inactive
+agent's sandbox is kept for up to 30 days of inactivity, and deleted shortly
+after the agent is archived. Other sandbox snapshots are deleted when they
+expire or the agent is deleted, and drives at the latest when their workspace
+is deleted; if a cleanup fails, a copy may remain.
 
 When you delete your account, we delete your account data and your personal
 workspaces and their content, and ask GitHub, Google, and your integrations to

@@ -17,6 +17,7 @@ import {
   isNull,
   lt,
   lte,
+  not,
   notExists,
   or,
   type SQL,
@@ -77,9 +78,24 @@ function unusedBy(usedBy: Date) {
   return and(lte(agentSandboxTable.usedAt, usedBy), notBootingSince(usedBy));
 }
 
+const savedAndDeleted = exists(
+  queryBuilder
+    .select({ sessionId: agentSessionSandboxTable.sessionId })
+    .from(agentSessionSandboxTable)
+    .where(
+      and(
+        eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
+        eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+        isNotNull(agentSessionSandboxTable.instanceDeletedAt),
+        isNotNull(agentSessionSandboxTable.snapshotId),
+      ),
+    ),
+);
+
 function releaseDue(bounds: AgentSandboxReleaseBounds) {
   return or(
-    unusedBy(bounds.usedBy),
+    and(unusedBy(bounds.usedBy), not(savedAndDeleted)),
+    unusedBy(bounds.savedUsedBy),
     and(
       unusedBy(bounds.archivedBy),
       exists(
@@ -99,10 +115,15 @@ function releaseDue(bounds: AgentSandboxReleaseBounds) {
 
 export interface AgentSandboxReleaseBounds {
   readonly usedBy: Date;
+  readonly savedUsedBy: Date;
   readonly archivedBy: Date;
 }
 
-const BoundsSchema = Schema.Struct({ usedBy: Schema.Date, archivedBy: Schema.Date });
+const BoundsSchema = Schema.Struct({
+  usedBy: Schema.Date,
+  savedUsedBy: Schema.Date,
+  archivedBy: Schema.Date,
+});
 
 const UseSchema = Schema.Struct({
   sandboxName: Schema.String,
@@ -329,6 +350,7 @@ const findRelease = findRowOption({
           usedAt: agentSandboxTable.usedAt,
           archivedAt: agentTable.archivedAt,
           state: agentSandboxTable.state,
+          saved: sql<boolean>`${savedAndDeleted}`,
         })
         .from(agentSandboxTable)
         .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))

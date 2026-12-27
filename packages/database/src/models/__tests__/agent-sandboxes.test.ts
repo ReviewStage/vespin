@@ -35,7 +35,7 @@ const USED = new Date("2026-12-08T18:00:00Z");
 
 const DUE_AT = new Date("2026-12-08T19:00:00Z");
 
-const DUE = { usedBy: DUE_AT, archivedBy: DUE_AT } as const;
+const DUE = { usedBy: DUE_AT, savedUsedBy: DUE_AT, archivedBy: DUE_AT } as const;
 
 const SEEN_SINCE = new Date(0);
 
@@ -151,7 +151,8 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
         const agentId = yield* openAgentOnOwnTask(owner, host.organizationId);
         const row = hostSandboxOn(host, { agentId });
         const archivedAt = new Date("2026-12-08T18:30:00Z");
-        const bounds = { usedBy: new Date("2026-12-01T00:00:00Z"), archivedBy: DUE_AT };
+        const usedBy = new Date("2026-12-01T00:00:00Z");
+        const bounds = { usedBy, savedUsedBy: usedBy, archivedBy: DUE_AT };
         const seenSince = new Date("2026-12-08T18:55:00Z");
         yield* recordHostSandbox(row);
         yield* recordAgentSandboxOpen(agentId, {
