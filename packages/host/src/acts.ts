@@ -58,9 +58,6 @@ export const WORKSPACE_SLUG_REFUSAL = {
 export const GITHUB_LAST_SIGN_IN_REFUSAL =
   `GitHub is the only way you sign in to this ${PRODUCT_NAME} account, so it cannot be disconnected.` as const;
 
-export const ALREADY_INVITED_REFUSAL =
-  "That address is already in this workspace or invited." as const;
-
 function exactText(max: number): EffectSchema.Codec<string, string> {
   return EffectSchema.String.check(
     EffectSchema.makeFilter((value) => value.trim().length > 0),

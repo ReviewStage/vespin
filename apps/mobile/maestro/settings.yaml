@@ -197,6 +197,7 @@ env:
           duration: 600
       - waitForAnimationToEnd
 - waitForAnimationToEnd
+- assertVisible: "Invited as Member, expires .*"
 - takeScreenshot: settings-workspace-invitations
 - tapOn: "katherine@example.com"
 - waitForAnimationToEnd
@@ -209,9 +210,20 @@ env:
 - tapOn: "Invite people"
 - waitForAnimationToEnd
 - assertVisible: "Invite to Stage"
+- assertVisible: "Admin"
+- tapOn:
+    id: "invite-emails"
+- inputText: "ada@example.com grace@example.com nobody"
+- waitForAnimationToEnd
 - takeScreenshot: settings-workspace-invite
+- tapOn: "Invite"
+- assertVisible: "nobody: Not an email address"
+- takeScreenshot: settings-workspace-invite-refused
 - tapOn: "Cancel"
 - waitForAnimationToEnd
+- tapOn: "Discard draft"
+- waitForAnimationToEnd
+- assertVisible: "Invite people"
 - launchApp:
     stopApp: true
     arguments:
