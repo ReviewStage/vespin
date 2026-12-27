@@ -490,17 +490,19 @@ export function showWaitingCall({
   asks,
   log,
   rows,
+  rowOf,
 }: {
   asks: readonly ApprovalView[];
   log: HTMLElement | null;
   rows: VirtualRowsHandle | null;
+  rowOf?: ((callId: string) => string | undefined) | undefined;
 }): void {
   const callId = asks.find((ask) => ask.settled === undefined)?.approval.toolUseId;
 
   if (callId === undefined || showCall(log, callId)) return;
-  const last = rows?.keys().at(-1);
+  const row = rowOf?.(callId) ?? rows?.keys().at(-1);
 
-  if (last !== undefined) rows?.bringIn(last, () => void showCall(log, callId));
+  if (row !== undefined) rows?.bringIn(row, () => void showCall(log, callId));
 }
 
 export function useTurnAsks(

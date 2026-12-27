@@ -422,7 +422,14 @@ import {
   TranscriptWords,
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
-import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
+import {
+  keptPieces,
+  PIECE_ROWS,
+  pieceHoldsCall,
+  pieceKey,
+  type TurnPiece,
+  turnPieces,
+} from "./turn-pieces.js";
 import {
   NotSentLine,
   UndeliveredLines,
@@ -2148,6 +2155,12 @@ function entryDraws(entry: LogEntry, messageId: string): boolean {
   return holds || (piece.first && drawsMessage(row, messageId) && !heldElsewhere(row, messageId));
 }
 
+function entryHoldsCall({ piece, row }: LogEntry, callId: string): boolean {
+  return piece === undefined
+    ? transcriptCallIds([row.message]).has(callId)
+    : pieceHoldsCall(piece, callId);
+}
+
 function heldElsewhere(row: PlacedRow, messageId: string): boolean {
   return row.arrived.some((line) => line.id === messageId);
 }
@@ -2695,7 +2708,12 @@ function AgentTranscriptView({
   useLayoutEffect(() => {
     if (showApproval === undefined || approvals === undefined) return;
     showApproval.current = () =>
-      showWaitingCall({ asks: approvals.asks, log: log.current, rows: rowsHandle.current });
+      showWaitingCall({
+        asks: approvals.asks,
+        log: log.current,
+        rows: rowsHandle.current,
+        rowOf: (callId) => entries.find((entry) => entryHoldsCall(entry, callId))?.key,
+      });
   });
 
   const readRailLines = useMemo(() => {
