@@ -1,13 +1,14 @@
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { LinkedMessageKey } from "@repo/features/message-preview-wire";
 import { shortcutMatches } from "@repo/settings/shortcuts";
+import { BUTTON_SIZE, MoreButton, moreLabel, useMenu } from "@repo/ui";
 import { ForwardIcon } from "@repo/ui/icons";
 import { isTypingKey } from "@repo/ui/typing-target";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { MessageAction } from "../ai-elements/message.js";
 import { overlayHoldsKeyboard } from "../app-commands.js";
 import { useLinkWorkspace } from "../copy-link-item.js";
-import type { MenuAction } from "../desktop/action-menu.js";
+import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useFeatureFlag } from "../feature-flags.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
 import { ForwardDialog, type Forwarding } from "./forward-dialog.js";
@@ -18,6 +19,10 @@ const FORWARD = "Forward";
 const FORWARD_ATTRIBUTE = "data-forward-message";
 
 const MESSAGE = ".ui-message";
+
+const THING = "Message";
+
+const marked = new WeakMap<Element, () => void>();
 
 const ForwardContext = createContext<((forwarding: Forwarding) => void) | undefined>(undefined);
 
@@ -41,11 +46,12 @@ function useForwardKey(): void {
 
       if (!shortcutMatches(MESSAGE_MENU_CHORD.FORWARD, event) || overlayHoldsKeyboard()) return;
       const message = messageAt(event.target) ?? messageAt(pointed.current);
-      const button = message?.querySelector<HTMLElement>(`[${FORWARD_ATTRIBUTE}] button`);
+      const mark = message?.querySelector(`[${FORWARD_ATTRIBUTE}]`);
+      const forward = mark == null ? undefined : marked.get(mark);
 
-      if (button === null || button === undefined) return;
+      if (forward === undefined) return;
       event.preventDefault();
-      button.click();
+      forward();
     };
 
     document.addEventListener("pointerover", point);
@@ -111,14 +117,35 @@ export function forwardItem(forward: (() => void) | undefined): MenuAction | und
       };
 }
 
-export function ForwardAction({ forward }: { forward: (() => void) | undefined }): ReactNode {
-  if (forward === undefined) return null;
+export function ForwardMark({ forward }: { forward: (() => void) | undefined }): ReactNode {
+  const mark = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (mark.current !== null && forward !== undefined) marked.set(mark.current, forward);
+  }, [forward]);
+
+  return forward === undefined ? null : <span ref={mark} hidden {...{ [FORWARD_ATTRIBUTE]: "" }} />;
+}
+
+export function ForwardMenuAction({ forward }: { forward: (() => void) | undefined }): ReactNode {
+  const more = useMenu(true);
+  const item = forwardItem(forward);
+
+  if (item === undefined) return null;
 
   return (
-    <span className="contents" {...{ [FORWARD_ATTRIBUTE]: "" }}>
-      <MessageAction label={FORWARD} onClick={forward}>
-        <ForwardIcon />
-      </MessageAction>
-    </span>
+    <>
+      <ForwardMark forward={forward} />
+      <MessageAction
+        render={<MoreButton thing={THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />}
+      />
+      {more.drawn === undefined ? null : (
+        <ActionMenu
+          label={moreLabel(THING)}
+          menu={more.drawn}
+          groups={[[item]]}
+          onClose={more.close}
+        />
+      )}
+    </>
   );
 }

@@ -787,7 +787,7 @@ test("a message from another agent draws the reaction this agent gave it", async
   expect(reactions?.textContent).toBe("👍1");
 });
 
-test("the agent's reply and a member's message forward from the hover bar, the right-click menu, and F, and a line the app wrote does not", async () => {
+test("the agent's reply and a member's message forward from the ⋯ menu, the right-click menu, and F, and a line the app wrote does not", async () => {
   const typed: AgentTranscriptMessage = {
     id: "row-typed",
     role: MESSAGE_ROLE.USER,
@@ -841,7 +841,9 @@ test("the agent's reply and a member's message forward from the hover bar, the r
   const bar = async (id: string) => {
     await hover(id);
 
-    return line(id).querySelector<HTMLElement>("[data-forward-message] button") ?? undefined;
+    expect(line(id).querySelector('button[aria-label="Forward"]')).toBeNull();
+
+    return line(id).querySelector<HTMLElement>('button[aria-label="Message actions"]') ?? undefined;
   };
 
   const rightClick = async (id: string) => {
@@ -868,8 +870,9 @@ test("the agent's reply and a member's message forward from the hover bar, the r
 
   for (const id of ["turn-1", "row-typed"]) {
     previewed.length = 0;
-    const button = (await bar(id)) ?? assert.fail(`${id} offers Forward`);
+    const button = (await bar(id)) ?? assert.fail(`${id} has a ⋯ menu`);
     await act(async () => button.click());
+    await act(async () => menuItem("Forward").click());
     await settle();
     expect({ open: dialogOpen(), previewed }).toEqual({ open: true, previewed: [id] });
     await dismissed();

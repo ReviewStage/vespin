@@ -27,7 +27,7 @@ import { handState, writeExperiments } from "../testing/app-state.js";
 import { settle, settledWrites, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { forgetToasts } from "../toast.js";
-import { ForwardAction, ForwardProvider, useForward } from "./forward-message.js";
+import { ForwardMenuAction, ForwardProvider, useForward } from "./forward-message.js";
 
 const WORKSPACE_ID = "workspace-acme";
 
@@ -111,7 +111,7 @@ function Message({ linked }: { linked: LinkedMessageKey }): React.JSX.Element {
     MessageFrame,
     null,
     createElement("p", null, WORDS),
-    createElement(ForwardAction, { forward }),
+    createElement(ForwardMenuAction, { forward }),
   );
 }
 

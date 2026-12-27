@@ -13,7 +13,7 @@ import { copiedFileOf } from "../description-editor/copied-files.js";
 import { messageFormatted } from "../message-clipboard.js";
 import { type WordFiles, WordFilesContext } from "./file-chips.js";
 import { ForkMessageAction } from "./fork-action.js";
-import { ForwardAction, useForward } from "./forward-message.js";
+import { ForwardMenuAction, useForward } from "./forward-message.js";
 import { useMessagePlace } from "./message-links.js";
 import { EditMessageAction, RevertMessageAction } from "./rewind-action.js";
 
@@ -83,7 +83,6 @@ export function CopyMessageAction({
           <LinkIcon />
         </MessageAction>
       )}
-      <ForwardAction forward={forward} />
       {!forkable || messageId === undefined ? null : (
         <ForkMessageAction messageId={messageId} words={words} />
       )}
@@ -92,6 +91,7 @@ export function CopyMessageAction({
       ) : (
         <EditMessageAction messageId={messageId} />
       )}
+      <ForwardMenuAction forward={forward} />
     </MessageActions>
   );
 }
