@@ -121,7 +121,7 @@ const SEND_TO_USER_REFUSAL = {
   UNREADABLE: "Not sent: pass text, the message's words in Markdown; nothing else is read.",
   TOO_LONG: (length: number) =>
     `Not sent: text is ${length} characters, over the ${SEND_TO_USER_CHARS} one message may spell; say it shorter, or in two messages.`,
-  RENAMED_PLACE: `thread_ts is now thread: pass the same value, a parent message's id or "${NEW_THREAD}", as thread, and leave thread_ts out.`,
+  TWO_PLACES: `thread_ts is the old name of thread: pass thread alone, a parent message's id or "${NEW_THREAD}", and leave thread_ts out.`,
   NO_PLACE: `thread is required: pass "<parent_message_id>" to reply in that message's thread, or "${NEW_THREAD}" to start a new topic at the top of your chat.`,
   NO_INTENT: `intent is required without an ask: pass one of ${UNASKED_INTENTS.map((intent) => `"${intent}"`).join(", ")}.`,
   NO_ADDRESSEE: `to is required unless intent is "${MANAGER_CHAT_INTENT.QUIET}": pass the member the message is for by their mention link, [@Name](link), as the line they sent you, your instructions, or ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} writes it.`,
@@ -221,16 +221,24 @@ function isFilled(value: WireRecord[string] | undefined): boolean {
   return Predicate.isString(value) && value.trim() !== "";
 }
 
+/** A session opened before `thread_ts` became `thread` still holds the old schema, so its lone `thread_ts` is read as `thread`. */
+export function withThreadNamed(input: UnparsedWireValue): UnparsedWireValue {
+  if (!isRecord(input) || input.thread !== undefined || input.thread_ts === undefined) return input;
+  const { thread_ts: thread, ...rest } = input;
+
+  return { ...rest, thread };
+}
+
 function misfitsOf(input: WireRecord): readonly string[] {
   const { thread, intent, ask, to, title } = input;
   const quiet = ask === undefined && intent === MANAGER_CHAT_INTENT.QUIET;
   const meant = ask !== undefined || UNASKED_INTENTS.some((each) => each === intent);
 
-  const renamed = RETIRED_SEND_KEYS.some((key) => input[key] !== undefined);
+  const placedTwice = RETIRED_SEND_KEYS.some((key) => input[key] !== undefined);
   const unplaced = isFilled(thread) ? [] : [SEND_TO_USER_REFUSAL.NO_PLACE];
 
   return [
-    ...(renamed ? [SEND_TO_USER_REFUSAL.RENAMED_PLACE] : unplaced),
+    ...(placedTwice ? [SEND_TO_USER_REFUSAL.TWO_PLACES] : unplaced),
     ...(meant ? [] : [SEND_TO_USER_REFUSAL.NO_INTENT]),
     ...(quiet || isFilled(to) ? [] : [SEND_TO_USER_REFUSAL.NO_ADDRESSEE]),
     ...(quiet && to !== undefined ? [SEND_TO_USER_REFUSAL.QUIET_ADDRESSEE] : []),
