@@ -663,6 +663,7 @@ export const GeminiConfigSchema = Schema.Struct({
   warmForMs: Schema.optionalKey(Schema.Number),
   permissionMode: Schema.optionalKey(PermissionModeSchema),
   allowedCommands: Schema.optionalKey(AllowedCommandsSchema),
+  parallelTurns: Schema.optionalKey(Schema.Literal(true)),
   plan: Schema.optionalKey(Schema.Literal(true)),
 });
 

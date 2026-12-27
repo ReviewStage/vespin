@@ -22,6 +22,7 @@ import { afterEach, expect, vi } from "vitest";
 import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
+import { GEMINI_BASE_URL } from "./agy-session-proxy.js";
 import { withInstructions } from "./launch-loop.js";
 import { AGY_PIN } from "./pins.js";
 import {
@@ -393,6 +394,24 @@ it.effect(
       ]);
       assert.ok(!service.bodies.join("").includes(GEMINI_KEY));
     }),
+);
+
+it.effect.each<{ name: string; config: Partial<GeminiConfig>; proxied: boolean }>([
+  { name: "on a key", config: { parallelTurns: true }, proxied: true },
+  { name: "on a plan", config: { parallelTurns: true, plan: true }, proxied: false },
+  { name: "with parallel turns off", config: {}, proxied: false },
+])("points a Manager's agy at the session proxy only $name", ({ config, proxied }) =>
+  Effect.gen(function* () {
+    const env = { ...sandboxEnv(), [RUNNER_ENV.AGY_TOKEN]: "plan-token-fixture" };
+    const ran = yield* launch([{ prompts: [{}] }], fakeService(), env);
+    yield* ran.write({ ...CONFIG, manager: true, ...config });
+    yield* ran.write(message("Go on.", LINE.FIRST));
+
+    expect(yield* Fiber.join(ran.run)).toBe(RUNNER_END.TURN_ENDED);
+    expect(ran.agy.spawned[0]?.env[GEMINI_BASE_URL] ?? "none").toMatch(
+      proxied ? /^http:\/\/127\.0\.0\.1:\d+$/u : /^none$/u,
+    );
+  }),
 );
 
 it.effect(

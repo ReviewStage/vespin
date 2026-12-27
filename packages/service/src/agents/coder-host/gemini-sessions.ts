@@ -8,10 +8,12 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { Effect, Option, type Redacted } from "effect";
 import { openGeminiPlan } from "../../accounts/gemini-plan-credential.js";
+import { featureEnabled } from "../../providers/feature-flags.js";
 import { geminiLaunchEffort } from "../../providers/gemini-models.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import {
@@ -134,6 +136,17 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const allowed = yield* launchAllowedCommands(agent, mode);
       const { payer } = yield* recordedPayer(userId, agent.id);
       const onPlan = payer === AGENT_PAYER.GEMINI_SUBSCRIPTION;
+
+      const parallelTurns =
+        agent.kind === AGENT_KIND.MANAGER &&
+        runsInSandbox(agent) &&
+        !onPlan &&
+        (yield* featureEnabled(
+          FEATURE_FLAG.PARALLEL_MANAGER_TURNS,
+          agent.userId,
+          agent.organizationId,
+        ));
+
       const integrations = yield* options.integrations(agent);
 
       const instructions = yield* options.instructions(agent, layout);
@@ -156,6 +169,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         ...mode,
         ...allowed,
         ...(onPlan ? { plan: true } : undefined),
+        ...(parallelTurns ? { parallelTurns: true } : undefined),
       };
 
       const launched: LaunchConfig = { config: written, held: instructions.held };

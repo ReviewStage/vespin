@@ -40,7 +40,13 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, deviceDb, getTestDB, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  deviceDb,
+  getTestDB,
+  madeManagerInPlace,
+  startTask,
+} from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, AGENT_PAYER, LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
 import {
@@ -48,6 +54,7 @@ import {
   DEVICE_CAPABILITY,
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -68,6 +75,7 @@ import { localAgentRefused } from "../../http/http-effect.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
+import { posthogConfigured, posthogServing } from "../../testing/posthog-flags.js";
 import { instructionsHolding } from "../../testing/runner-rig.js";
 import {
   launchRead,
@@ -92,6 +100,8 @@ import {
 import { failedCallRefusal, TURN_HANDOVER } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
+
+const parallelTurned = posthogServing(FEATURE_FLAG.PARALLEL_MANAGER_TURNS);
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -600,6 +610,43 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           config: false,
           elsewhere: false,
         });
+      }),
+  );
+
+  it.effect.each<{
+    name: string;
+    credentials?: Credentials;
+    manager?: boolean;
+    flag?: boolean;
+    configured?: boolean;
+    parallel?: true;
+  }>([
+    { name: "a Manager on a key with the flag on", parallel: true },
+    { name: "a Manager on a key with the flag off", flag: false },
+    { name: "a Manager where PostHog is not configured", configured: false },
+    { name: "a Manager on a plan with the flag on", credentials: { plan: "standing" } },
+    { name: "a coding agent with the flag on", manager: false },
+  ])(
+    "only a Manager on a key whose starter has the flag launches with parallel turns: $name",
+    ({ credentials, manager = true, flag = true, configured = true, parallel }) =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* openAgent(credentials);
+
+        if (manager) yield* madeManagerInPlace(agent.id);
+        parallelTurned(userId, flag);
+        const api = runnerSandboxApi();
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Plan the release."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const delivered = sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* configured ? Effect.provide(delivered, posthogConfigured) : delivered;
+
+        const { config } = yield* launchRead(api.commands[0], readGeminiConfig);
+        expect(config.parallelTurns).toBe(parallel);
       }),
   );
 
