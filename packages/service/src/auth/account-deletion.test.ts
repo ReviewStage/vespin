@@ -410,6 +410,10 @@ it.effect(
           recordedAt: new Date("2099-01-01T00:00:00.000Z"),
         });
 
+        const theirs = yield* openPrivateManager(grace.id, shared);
+        const theirTask = yield* openPrivateTask(grace.id, shared, theirs.id, "Their work");
+        const theirAgent = yield* openTaskAgent(grace.id, shared, theirTask.id);
+
         const chief = yield* openChiefOfStaff(ada.id, shared);
         const alone = yield* openPrivateManager(ada.id, shared);
         const secret = yield* openPrivateTask(ada.id, shared, alone.id, "Private work");
@@ -472,6 +476,20 @@ it.effect(
         assert.deepEqual(
           yield* db.select({ id: task.id }).from(task).where(eq(task.id, secret.id)),
           [],
+        );
+        assert.deepEqual(
+          yield* db
+            .select({ owner: agentTable.userId, task: agentTable.taskId })
+            .from(agentTable)
+            .where(eq(agentTable.id, theirAgent)),
+          [{ owner: grace.id, task: theirTask.id }],
+        );
+        assert.deepEqual(
+          yield* db
+            .select({ owner: agentTable.userId })
+            .from(agentTable)
+            .where(eq(agentTable.id, theirs.id)),
+          [{ owner: grace.id }],
         );
       }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
     }),
