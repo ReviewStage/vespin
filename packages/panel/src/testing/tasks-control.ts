@@ -446,6 +446,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
       locals: [],
       pullRequestViews: new Map(),
       onPullRequestView: () => undefined,
+      onPullRequestUp: ignore,
       strip: DRAWN_KINDS,
       tab: undefined,
       width: SIDE_PANEL_WIDTH.DEFAULT,
