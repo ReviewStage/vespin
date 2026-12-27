@@ -1260,7 +1260,7 @@ function writtenLinksIn(text: string, labeled: boolean): readonly MentionLink[] 
     const picture = opensPicture(text, at);
     taken.push({ start: picture ? at - 1 : at, end: link.end + 1 });
 
-    if (close - at > MENTION_BOUNDS.MAX_LABEL_CHARS) continue;
+    if (close - at - 1 > MENTION_BOUNDS.MAX_LABEL_CHARS) continue;
     const label = readLabel(text.slice(at + 1, close));
 
     if (picture) continue;
