@@ -65,6 +65,7 @@ import {
   ToneGlyph,
   UnassignedMark,
 } from "./marks.js";
+import { useMenuItems } from "./menu-items.js";
 import { ROW_ACTION_TONE } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, clearOf, type StatusTone, useColors } from "./tokens/colors.js";
@@ -755,10 +756,13 @@ function systemCapsule(colors: BrandColors) {
   ];
 }
 
-function fieldMenuItems(menu: FieldMenu, colors: BrandColors): ReactNode {
+function FieldMenuItems({ menu }: { readonly menu: FieldMenu }) {
+  const colors = useColors();
+  const drawn = useMenuItems();
+
   return (
     <>
-      {menu.choices.map((choice, at) => (
+      {drawn(menu.choices).map((choice, at) => (
         <Toggle
           key={at}
           {...choiceContent(choice, colors)}
@@ -766,7 +770,7 @@ function fieldMenuItems(menu: FieldMenu, colors: BrandColors): ReactNode {
           onIsOnChange={() => choice.onPress()}
         />
       ))}
-      {(menu.actions ?? []).map((act) => (
+      {drawn(menu.actions ?? []).map((act) => (
         <SwiftUIButton
           key={act.label}
           {...actContent(act.label, act.symbol)}
@@ -800,7 +804,7 @@ function FieldValuesMenu({
         accessibilityLabel(`${menu.label}, ${label}`),
       ]}
     >
-      {fieldMenuItems(menu, colors)}
+      <FieldMenuItems menu={menu} />
     </Menu>
   );
 }
@@ -843,7 +847,7 @@ export function FilterChip({
         ...(set ? [accessibilityAddTraits(["isSelected"])] : []),
       ]}
     >
-      {fieldMenuItems(menu, colors)}
+      <FieldMenuItems menu={menu} />
     </Menu>
   );
 }
@@ -877,7 +881,7 @@ export function TextMenu({ label, menu }: { readonly label: string; readonly men
         accessibilityLabel(`${menu.label}, ${label}`),
       ]}
     >
-      {fieldMenuItems(menu, colors)}
+      <FieldMenuItems menu={menu} />
     </Menu>
   );
 }

@@ -5,6 +5,7 @@ import {
   type BarAction,
   glyphSymbol,
   MarksInFront,
+  MenusWait,
   StackSideInset,
   StackSubtitle,
   useBarScheme,
@@ -16,6 +17,7 @@ import { Stack, useIsFocused } from "expo-router";
 import type { ReactElement, ReactNode } from "react";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
+import { useAfterPushTransition } from "./push-stood.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
 import { useAppSidebar } from "./sidebar-shown.js";
@@ -81,25 +83,38 @@ function leadingItem(act: BarAction, tint: string) {
 }
 
 type ScreenLayoutProps = {
+  readonly route: { readonly name: string };
   readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
   readonly children: ReactElement;
 };
 
-function TabScreen({ children }: { readonly children: ReactNode }): ReactElement {
+function PushedScreen({ children }: { readonly children: ReactNode }): ReactElement {
+  return <MenusWait waiting={!useAfterPushTransition()}>{children}</MenusWait>;
+}
+
+function TabScreen({
+  routeName,
+  children,
+}: {
+  readonly routeName: string;
+  readonly children: ReactNode;
+}): ReactElement {
   return (
     <MarksInFront inFront={useIsFocused()}>
-      <StackSideInset>{children}</StackSideInset>
+      <StackSideInset>
+        {ROOT_TITLES.has(routeName) ? children : <PushedScreen>{children}</PushedScreen>}
+      </StackSideInset>
     </MarksInFront>
   );
 }
 
-function insetLayout({ children }: ScreenLayoutProps): ReactElement {
-  return <TabScreen>{children}</TabScreen>;
+function insetLayout({ route, children }: ScreenLayoutProps): ReactElement {
+  return <TabScreen routeName={route.name}>{children}</TabScreen>;
 }
 
-function leadingTitleLayout({ options, children }: ScreenLayoutProps): ReactElement {
+function leadingTitleLayout({ route, options, children }: ScreenLayoutProps): ReactElement {
   return (
-    <TabScreen>
+    <TabScreen routeName={route.name}>
       {options.headerLargeTitleEnabled === true ? null : <StackSubtitle words="" leading />}
       {children}
     </TabScreen>

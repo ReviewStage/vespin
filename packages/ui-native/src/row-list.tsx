@@ -94,6 +94,7 @@ import {
 import { useRowInset } from "./layout-margin.js";
 import { type LongPressGroup, ROW_HEAD_LOOK, TaskRowLookContext } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
+import { useMenuItems } from "./menu-items.js";
 import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
@@ -1018,6 +1019,7 @@ function SectionAddButton({
 }) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.GLYPH);
+  const drawn = useMenuItems();
   const [only, ...rest] = add.acts;
 
   if (only === undefined) return null;
@@ -1050,7 +1052,7 @@ function SectionAddButton({
 
   return (
     <Menu label={glyph} modifiers={[...target, accessibilityLabel(add.label)]}>
-      {add.acts.map((act) => (
+      {drawn(add.acts).map((act) => (
         <Button key={act.label} {...actContent(act.label, act.symbol)} onPress={act.onPress} />
       ))}
     </Menu>

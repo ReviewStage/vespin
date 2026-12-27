@@ -110,6 +110,7 @@ import {
   UnreadDot,
   WorkingMark,
 } from "./marks.js";
+import { useMenuItems } from "./menu-items.js";
 import { useAgeWhile, useMinuteWhile } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
@@ -1728,6 +1729,7 @@ export function StatusRing({
 }) {
   const colors = useColors();
   const choosing = useContext(RowChoosingContext);
+  const drawn = useMenuItems();
   const lead = useScaledSize(look.column.width);
   const target = Math.max(FOLD_TARGET, lead);
   const mark = <TaskStatusMark status={status} size={look.mark} />;
@@ -1767,7 +1769,7 @@ export function StatusRing({
         zIndex(1),
       ]}
     >
-      {menu.choices.map((choice) => (
+      {drawn(menu.choices).map((choice) => (
         <Toggle
           key={choice.label}
           {...choiceContent(choice, colors)}
