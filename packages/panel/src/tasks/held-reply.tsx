@@ -18,8 +18,10 @@ import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { failureShown } from "../failure-report.js";
 import { usePerson } from "../member-directory.js";
 import { Time } from "../time.js";
+import { attachmentChips } from "./attached-file-chips.js";
 import { ChannelMessage } from "./channel-message.js";
 import { type MessageOffers, useMessageActions } from "./chat-message-actions.js";
+import { filesByName, markedPictureFiles } from "./file-chips.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { SendingReplyWords, useReader } from "./inbox-message.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
@@ -140,7 +142,13 @@ export function HeldReplyMessage({
 }): React.JSX.Element {
   const { reply, sending } = held;
   const remedies = useReplyRemedies(held, item, inbox);
-  const actions = useMessageActions({ words: reply.text, ...remedies });
+  const marked = markedPictureFiles(reply.text, attachmentChips(reply.attachments));
+
+  const actions = useMessageActions({
+    words: marked.words,
+    files: filesByName(marked.files),
+    ...remedies,
+  });
 
   const words = (
     <SendingReplyWords text={reply.text} attachments={reply.attachments} uploading={sending} />

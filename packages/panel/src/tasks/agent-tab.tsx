@@ -1685,6 +1685,7 @@ function NotSentMessage({
         <NotSentLine messageId={message.id} />
         <MessageLine
           align={MESSAGE_LINE_ALIGN.END}
+          sender={viaMarkOf(message.sentBy?.via)}
           time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
           actions={<MessageActions held={actions.held}>{actions.bar}</MessageActions>}
         />
