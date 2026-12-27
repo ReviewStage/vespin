@@ -6,16 +6,28 @@ tags: [settings]
     element: "Your machines"
 - tapOn: "Your machines"
 - waitForAnimationToEnd
+- assertVisible: "Commands run on.*"
 - assertVisible: "Dean's MacBook Pro"
 - assertVisible: "build-box"
+- assertVisible: "MacBook Air"
 - takeScreenshot: settings-machines
-- longPressOn: "build-box"
-- tapOn: "Remove"
+- tapOn: "Commands run on.*"
+- waitForAnimationToEnd
+- takeScreenshot: settings-machines-default-menu
+- tapOn: "MacBook Air"
+- waitForAnimationToEnd
+- assertVisible: "Commands run on, MacBook Air"
+- takeScreenshot: settings-machines-default-picked
+- tapOn: "build-box"
+- waitForAnimationToEnd
+- assertVisible: "Status, Offline"
+- takeScreenshot: settings-machine
+- tapOn: "Remove this machine"
 - assertVisible: "Remove build-box?"
 - waitForAnimationToEnd
-- takeScreenshot: settings-machines-remove
+- takeScreenshot: settings-machine-remove
 - runFlow:
     file: subflows/dismiss-ask.yaml
     env:
       QUESTION: "Remove build-box?"
-- assertVisible: "build-box"
+- assertVisible: "Remove this machine"

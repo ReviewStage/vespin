@@ -148,9 +148,6 @@ const IOS = {
     "iOS writes the contact mail itself through openURL (Settings › About › Email us)",
   ),
   LINKS: byDesign("iOS opens a link through the system itself (openURL)"),
-  MACHINE_SETTINGS: notYet(
-    "iOS's Machines page lists the hosts; each machine's own settings for agents' commands and apps are the desktop's and the web's for now",
-  ),
   HOSTS_STANDING: byDesign(
     "iOS reads where a machine stands from the hosts read (hostStanding), as the panel's Machines page does",
   ),
@@ -158,7 +155,7 @@ const IOS = {
     "iOS follows the account's view choices, but doesn't read them again after a failed read yet; a sort stands at its default meanwhile",
   ),
   MACHINE_ASKS_RETRY: notYet(
-    "iOS follows a machine's asks and the machines that name them, but doesn't read either again after a failed read yet",
+    "iOS follows a machine's asks, but doesn't read them again after a failed read yet",
   ),
   HOVER: byDesign("A finger has no pointer to rest on a link, so no card hangs from one"),
   HANDOFF: byDesign("iOS advertises each screen's activity itself (use-system-activity.ts)"),
@@ -327,9 +324,9 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.HOSTS_PRESENCE_REFRESH]: panel(IOS.HOSTS_STANDING),
   [PORT_ACT_KIND.HOSTS_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINES_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.MACHINES_RETRY]: panel(IOS.MACHINE_ASKS_RETRY),
-  [PORT_ACT_KIND.MACHINES_CHANGE]: panel(IOS.MACHINE_SETTINGS),
-  [PORT_ACT_KIND.MACHINES_REMOVE]: panel(IOS.MACHINE_SETTINGS),
+  [PORT_ACT_KIND.MACHINES_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.MACHINES_CHANGE]: EVERYWHERE,
+  [PORT_ACT_KIND.MACHINES_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASKS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASKS_RETRY]: panel(IOS.MACHINE_ASKS_RETRY),
   [PORT_ACT_KIND.VIEW_CHOICES_FOLLOW]: EVERYWHERE,
