@@ -62,7 +62,12 @@ import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { SESSION_CLAIM, withSessionClaim } from "@repo/database/models/session-claims";
-import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
+import {
+  holdQueuedTurns,
+  holdTurn,
+  releaseWaitedTurn,
+  turnsWaitingOnDevice,
+} from "@repo/database/models/turn-state";
 import {
   setInstallScript,
   setRepositorySetup,
@@ -3440,6 +3445,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           true,
         );
 
+        yield* TestClock.adjust(Duration.minutes(4));
+        const after = keptAfterResponse();
+        yield* Effect.andThen(putAwayIdleSandboxes(yield* Clock.currentTimeMillis), after.run).pipe(
+          Effect.provide(Layer.merge(api.layer, after.layer)),
+        );
+
         const stoppedAtIdle = api.memory.state.stopped.length;
 
         const ended = yield* runnerEnded({
@@ -5712,6 +5723,89 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           },
           { snapshots: 0, up: true },
         );
+      }),
+  );
+
+  it.effect.each(
+    [true, false].flatMap((pauseKeepsMemory) =>
+      [true, false].map((started) => ({
+        pauseKeepsMemory,
+        started,
+        name: `a ${started ? "started" : "queued"} turn, its runner ${pauseKeepsMemory ? "frozen" : "ended"} with the sandbox`,
+      })),
+    ),
+  )(
+    "the sweep pauses a sandbox whose agent waits on a usage limit, and its reset brings both back: $name",
+    ({ pauseKeepsMemory, started }) =>
+      Effect.gen(function* () {
+        const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory });
+
+        const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+          ...memorySandboxEntry(SANDBOX_PROVIDER.INSTABOX, placed.memory, true),
+          sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+        });
+
+        const { userId, agent } = yield* openAgent;
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.INSTABOX);
+        const provided = services(placed, sandboxes);
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(provided));
+        const line = yield* writtenLine(agent, "Fix the invitations.");
+        const opened = yield* deliveredOpen(sessions, line);
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const target = { userId, conversationId: agent.conversationId };
+        const until = new Date((yield* Clock.currentTimeMillis) + 5 * 60 * 60 * 1000);
+        const latest = yield* latestTurnsOfReached([agent.conversationId]);
+        const turnId = latest.get(agent.conversationId)?.id;
+        assert.ok(turnId !== undefined);
+
+        if (started) {
+          yield* runnerTook(agent.id);
+          const attempt = yield* runnerLaunchOf(agent.id);
+          const startedAt = new Date(yield* Clock.currentTimeMillis);
+          yield* Database.use((db) =>
+            db
+              .update(turns)
+              .set({ status: TURN_STATUS.RUNNING, attempt, startedAt })
+              .where(eq(turns.id, turnId)),
+          );
+          assert.equal(yield* holdTurn(target, { turnId, until }), true);
+        } else {
+          assert.deepEqual(yield* holdQueuedTurns(target, until, 60_000, true), [turnId]);
+        }
+
+        const swept = Effect.gen(function* () {
+          const after = keptAfterResponse();
+          yield* Effect.andThen(
+            putAwayIdleSandboxesOfEachProvider(yield* Clock.currentTimeMillis),
+            after.run,
+          ).pipe(Effect.provide(Layer.merge(provided, after.layer)));
+        });
+
+        const standing = () => placed.sandboxes.map((each) => each.status);
+        const alive = () => placed.commands.filter((command) => command.exitCode === null).length;
+
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.seconds(1)));
+        yield* swept;
+        assert.deepEqual(
+          [standing(), alive()],
+          [[SANDBOX_STATUS.STOPPED], pauseKeepsMemory ? 1 : 0],
+        );
+        assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.PAUSED);
+
+        yield* TestClock.setTime(until.getTime());
+        const released = Option.getOrThrow(yield* releaseWaitedTurn(turnId, until, true));
+        assert.equal(released.status, started ? TURN_STATUS.RUNNING : TURN_STATUS.QUEUED);
+
+        if (started) {
+          const retried = yield* sessions.retry(opened.sessionId, line);
+          assert.equal(retried.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        } else {
+          yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        }
+
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+        yield* swept;
+        assert.deepEqual([standing(), alive()], [[SANDBOX_STATUS.RUNNING], 1]);
       }),
   );
 

@@ -26,7 +26,7 @@ import {
   retireIdleRunner,
   runnerLineWaitingSince,
 } from "@repo/database/models/runner-line-store";
-import { hasOpenTurn } from "@repo/database/models/turn-state";
+import { hasOpenTurn, hasTurnAtWork } from "@repo/database/models/turn-state";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   AGENT_SANDBOX_BEAT_KIND,
@@ -34,7 +34,7 @@ import {
 } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
-import { Sandbox } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL, Sandbox } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Clock, Duration, Effect, Exit, Option, Schedule } from "effect";
 import { afterResponse } from "../../http/after-response.js";
@@ -126,6 +126,11 @@ const runnerMayBeAtWork = (agentId: string) =>
 
     return yield* hasOpenTurn(standing.value.conversationId);
   });
+
+const turnCameToWork = (agentId: string) =>
+  Effect.flatMap(readNativeRunStanding(agentId), (standing) =>
+    Option.isNone(standing) ? Effect.succeed(false) : hasTurnAtWork(standing.value.conversationId),
+  );
 
 interface WarmRunner {
   readonly sessionId: string;
@@ -309,7 +314,7 @@ const stoppedHolding = (
         if (freezes) {
           yield* interruptible(machine.stop(running));
 
-          if (!(yield* runnerMayBeAtWork(agentId))) return true;
+          if (!(yield* turnCameToWork(agentId))) return true;
 
           yield* foundAwake(machine, userId, sessionId, Effect.void);
 
@@ -529,8 +534,10 @@ const keptWarmForMember = Effect.fn("web/keptWarmForMember")(function* (
 
   const kept = Effect.gen(function* () {
     const sandbox = yield* Sandbox;
-    yield* sandbox.touch(sandboxName, { until: now + Duration.toMillis(CODER.MANAGER_WARM) });
-    yield* recordAgentSandboxUse({ sandboxName, at: new Date(now), writtenBefore: new Date(now) });
+    const until = now + Duration.toMillis(CODER.MANAGER_WARM);
+    const at = new Date(until - Duration.toMillis(SANDBOX_LEASE_TTL));
+    yield* sandbox.touch(sandboxName, { until });
+    yield* recordAgentSandboxUse({ sandboxName, at, writtenBefore: at });
   });
 
   return yield* onSessionSandbox(sessionId, kept).pipe(
