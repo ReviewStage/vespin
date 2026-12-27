@@ -36,7 +36,6 @@ export interface InboxDeckHostProps {
   readonly shown: boolean;
   readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly managerId?: string | undefined;
-  readonly quietPinned?: boolean;
 }
 
 export interface InboxDeckHost {
@@ -75,7 +74,6 @@ export function useInboxDeckHost({
   shown,
   onViewThread,
   managerId,
-  quietPinned = false,
 }: InboxDeckHostProps): InboxDeckHost {
   const frame = useRef<HTMLDivElement | null>(null);
   const readerId = tasks.me;
@@ -101,11 +99,10 @@ export function useInboxDeckHost({
             readerId,
             now,
             managerId,
-            quietPinned,
           }),
         ),
       ),
-    [groups, threads, readerId, now, managerId, quietPinned],
+    [groups, threads, readerId, now, managerId],
   );
 
   const hadCards = cardsHeld(cards.length, tasks.workspace?.id, readerId);

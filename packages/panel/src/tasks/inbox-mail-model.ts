@@ -1,19 +1,8 @@
-import { cardPutOff, type DeckCard, type DeckView } from "@repo/features/inbox-deck-model";
+import type { DeckCard, DeckView } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
-import { FEED_ENTRY, type FeedManagerThread } from "@repo/features/inbox-feed-model";
-import {
-  holderTask,
-  INBOX_RUN,
-  INBOX_RUNS,
-  type InboxAnyHolder,
-  type InboxRun,
-} from "@repo/features/inbox-list-model";
+import type { FeedManagerThread } from "@repo/features/inbox-feed-model";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import {
-  type ManagerThreadMessage,
-  type ManagerThreadView,
-  threadPinned,
-} from "@repo/features/manager-threads-live";
+import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import { writeViaOf, writeViaWords } from "@repo/features/write-via";
 
 export interface MailPick {
@@ -176,77 +165,11 @@ export function mailChatWriter(
   return `${name}${writeViaWords(writeViaOf(message))}`;
 }
 
-type MailRunCard = Keyed &
-  (
-    | { readonly kind: typeof FEED_ENTRY.TASK_THREAD; readonly holder: InboxAnyHolder }
-    | {
-        readonly kind: typeof FEED_ENTRY.MANAGER_THREAD;
-        readonly thread: Pick<ManagerThreadView, "pinned" | "root" | "askedEarlier" | "replies">;
-        readonly asks: readonly { readonly holder: InboxAnyHolder }[];
-      }
-  );
-
-function taskPinned(holder: InboxAnyHolder): boolean {
-  return holderTask(holder)?.pinnedAt !== undefined;
-}
-
-function cardPinned(card: MailRunCard): boolean {
-  if (card.kind === FEED_ENTRY.TASK_THREAD) return taskPinned(card.holder);
-
-  return threadPinned(card.thread) || card.asks.some((ask) => taskPinned(ask.holder));
-}
-
-export function mailListed<Item extends InboxRow>(
-  cards: readonly DeckCard<InboxAnyHolder, Item>[],
-  { remaining }: Pick<DeckView<InboxAnyHolder, Item>, "remaining">,
-  now: number,
-): readonly DeckCard<InboxAnyHolder, Item>[] {
+export function mailListed<Holder, Item extends InboxRow>(
+  cards: readonly DeckCard<Holder, Item>[],
+  { remaining }: Pick<DeckView<Holder, Item>, "remaining">,
+): readonly DeckCard<Holder, Item>[] {
   const left = new Set(remaining.map((card) => card.key));
 
-  return cards.filter((card) => left.has(card.key) || (cardPinned(card) && !cardPutOff(card, now)));
-}
-
-interface MailRun<Card> {
-  readonly run: InboxRun;
-  readonly cards: readonly Card[];
-  readonly count: number;
-  readonly folded: boolean;
-}
-
-export interface MailRuns<Card> {
-  readonly runs: readonly MailRun<Card>[] | undefined;
-  readonly shown: readonly Card[];
-}
-
-export function mailRuns<Card extends MailRunCard>(
-  cards: readonly Card[],
-  folded: readonly InboxRun[],
-  kept: string | undefined,
-): MailRuns<Card> {
-  const pinned = cards.filter((card) => cardPinned(card));
-
-  if (pinned.length === 0) return { runs: undefined, shown: cards };
-
-  const of = {
-    [INBOX_RUN.PINNED]: pinned,
-    [INBOX_RUN.REST]: cards.filter((card) => !cardPinned(card)),
-  };
-
-  const runs = INBOX_RUNS.flatMap((run) => {
-    const each = of[run];
-
-    if (each.length === 0) return [];
-    const shut = folded.includes(run);
-
-    return [
-      {
-        run,
-        cards: shut ? each.filter((card) => card.key === kept) : each,
-        count: each.length,
-        folded: shut,
-      },
-    ];
-  });
-
-  return { runs, shown: runs.flatMap((run) => run.cards) };
+  return cards.filter((card) => left.has(card.key));
 }
