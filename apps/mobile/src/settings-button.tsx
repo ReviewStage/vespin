@@ -25,7 +25,7 @@ export const SETTINGS_ROUTE = {
   AGENTS: "/settings/agents",
   BILLING: "/settings/billing",
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
-  VARIABLE_VALUE: "/variable-value",
+  VARIABLE: "/settings/variable",
   GITHUB: "/settings/github",
   CONNECTED_ACCOUNTS: "/settings/connected-accounts",
   INTEGRATION: "/settings/integration",

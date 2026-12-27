@@ -170,9 +170,8 @@ data with:
 
 ## 6\. Data storage and security
 
-Your data is stored with the infrastructure providers listed above. We
-use TLS in transit and encrypt saved credentials at rest. No method of storage
-or transmission is completely secure; we will notify affected users and
+We use TLS in transit and encrypt saved credentials at rest. No method of
+storage or transmission is completely secure; we will notify affected users and
 authorities of a breach as required by law.
 
 ## 7\. Data retention
@@ -182,9 +181,10 @@ conversation deletes its content at once, and its attachments are purged from
 storage shortly after. Sandboxes are deleted shortly after an agent is
 archived, or after at most 7 days of inactivity. A saved copy of an inactive
 agent's sandbox is kept for up to 30 days of inactivity, and deleted shortly
-after the agent is archived. Other sandbox snapshots are deleted when they
-expire or the agent is deleted, and drives at the latest when their workspace
-is deleted; if a cleanup fails, a copy may remain.
+after the agent is archived. A copy that another agent was forked from is kept
+until that agent no longer needs it. Other sandbox snapshots are deleted when
+they expire or the agent is deleted, and drives at the latest when their
+workspace is deleted; if a cleanup fails, a copy may remain.
 
 When you delete your account, we delete your account data and your personal
 workspaces and their content, and ask GitHub, Google, and your integrations to
@@ -210,9 +210,8 @@ in. Our PostHog project discards IP addresses.
 
 ## 10\. Third-party services
 
-The Service connects to third-party services you choose, including GitHub,
-your model providers, and your integrations. Their privacy practices are
-governed by their own policies.
+The privacy practices of services you choose, including GitHub, model
+providers, and integrations, follow their own policies.
 
 ## 11\. Children's privacy
 

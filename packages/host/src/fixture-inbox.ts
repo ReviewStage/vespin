@@ -202,9 +202,11 @@ import { modelLabel, providerOf } from "@repo/features/model-label";
 import {
   AGENT_FALLBACK_CHOICE,
   type CatalogModel,
+  type ContextWindows,
   MODEL_PROVIDER,
   MODEL_SPEED,
   MODEL_SPEED_SUFFIX,
+  type ModelChoice,
   type ModelsAnswer,
 } from "@repo/features/models-wire";
 import { PAGE_OWNER, PAGE_SHOWER, type PageLine } from "@repo/features/page-wire";
@@ -399,7 +401,7 @@ import {
 } from "./fixture-worker-agent.js";
 import { threadMarkChange } from "./manager-threads-follow.js";
 
-export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
+export { FIXTURE_RECORDING_ID, fixtureManagerPlan } from "./fixture-agent-transcript.js";
 
 export {
   type PostedComments,
@@ -2298,6 +2300,7 @@ const MEMORIES: readonly MemorySummary[] = [
     source: null,
     recalls30d: 14,
     lastRecalledAt: LANDED - 2 * HOUR,
+    pinned: true,
   },
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a62",
@@ -2306,7 +2309,12 @@ const MEMORIES: readonly MemorySummary[] = [
     forgettable: true,
     createdAt: LANDED - 2 * DAY,
     updatedAt: LANDED - 2 * DAY,
-    source: null,
+    source: {
+      agentId: AGENT.INVITES,
+      messageId: null,
+      taskId: TASK.INVITES,
+      taskName: FIXTURE_TASK_NAME,
+    },
     recalls30d: 3,
     lastRecalledAt: LANDED - DAY,
   },
@@ -4056,12 +4064,18 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
   { ago: 9 * HOUR, text: "A new address needs its own DNS records. The one we have does not." },
   { by: DEAN, ago: 8 * HOUR, text: "Set both up, then we can pick." },
   { ago: 7 * HOUR, text: "The records for the new address are in. They take an hour to settle." },
+  {
+    by: DEAN,
+    ago: 5.5 * HOUR,
+    text: "Do both addresses reach the inbox, or does one land in spam?",
+    settlesAsk: true,
+  },
   { ago: 5 * HOUR, text: "A test digest from each address reached the inbox, not spam." },
   {
     ago: 4 * HOUR,
     text: "Both addresses pass the mail provider's checks. Which one should send the digest?",
   },
-].map(({ by, ago, text }, index, { length }) => {
+].map(({ by, ago, text, settlesAsk }, index, { length }) => {
   const id =
     index === 0 ? DIGEST_SENDER.ROOT : index === length - 1 ? DIGEST_SENDER.ASK : `5f1c8a3${index}`;
 
@@ -4079,6 +4093,7 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
     broadcast: false,
     turnId: null,
     lineId: null,
+    ...(settlesAsk === undefined ? undefined : { settlesAsk }),
     createdAt: LANDED - ago,
     editedAt: null,
   };
@@ -4093,7 +4108,8 @@ function digestSenderRead(): AppManagerChatThreads[string] {
 }
 
 function digestSenderThread(): ManagerThreadView {
-  const [root, ...replies] = DIGEST_SENDER_MESSAGES;
+  const [root, ...held] = DIGEST_SENDER_MESSAGES;
+  const replies = held.filter((message) => message.settlesAsk !== true);
   const [staged] = MANAGER_THREADS.threads;
 
   if (root === undefined || staged === undefined) throw new Error("No thread is staged.");
@@ -4102,7 +4118,7 @@ function digestSenderThread(): ManagerThreadView {
     ...staged,
     rootId: root.id,
     rootSeq: root.seq,
-    latestSeq: root.seq + replies.length,
+    latestSeq: root.seq + held.length,
     replyCount: replies.length,
     lastActivityAt: LANDED - 4 * HOUR,
     unread: true,
@@ -4814,6 +4830,13 @@ function listedModel(id: string, name: string, listed: Partial<CatalogModel> = {
   };
 }
 
+const CODEX_WINDOWS: ContextWindows = {
+  standardTokens: 272_000,
+  longTokens: 1_050_000,
+  longInputPriceFactor: 2,
+  longOutputPriceFactor: 1.5,
+};
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -4849,18 +4872,21 @@ const MODELS: ModelsAnswer = {
       provider: MODEL_PROVIDER.OPENAI,
       featured: true,
       efforts: ["low", "medium", "high", "xhigh"],
+      contextWindows: CODEX_WINDOWS,
     },
     {
       id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
       name: "GPT-6.1 Sol Fast",
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
+      contextWindows: CODEX_WINDOWS,
     },
     {
       id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.ULTRAFAST]}`,
       name: "GPT-6.1 Sol Ultrafast",
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
+      contextWindows: CODEX_WINDOWS,
     },
     listedModel("anthropic/claude-fable-5.2", "Claude Fable 5.2", { featured: true }),
     listedModel("anthropic/claude-opus-5.5", "Claude Opus 5.5"),
@@ -4909,6 +4935,7 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
       status: INTEGRATION_STATUS.EXPIRED,
     },
   ],
+  addable: [INTEGRATION_PROVIDER.LINEAR, INTEGRATION_PROVIDER.NOTION],
 };
 
 const WORKSPACE_INTEGRATION_TOOLS = {
@@ -5441,6 +5468,29 @@ export function viewChoicesAppState(
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
 }
 
+export function agentDefaultAppState(
+  state: AppStateSnapshot,
+  agent: ModelChoice | undefined,
+): AppStateSnapshot {
+  const accountId = signedInAccountId(state.account);
+
+  if (accountId === undefined || agent === undefined) return state;
+  const held = state[LIVE_READ.ACCOUNT_PREFERENCES];
+
+  return {
+    ...state,
+    [LIVE_READ.ACCOUNT_PREFERENCES]: {
+      ...held,
+      [accountId]: Object.fromEntries(
+        Object.entries(held[accountId] ?? {}).map(([workspaceId, read]) => [
+          workspaceId,
+          read.rows === undefined ? read : { ...read, rows: { ...read.rows, agent } },
+        ]),
+      ),
+    },
+  };
+}
+
 export type KeptLater = readonly LaterLiveRow[];
 
 const LATER_AGENT_NAME = "Build teammate invitations";
@@ -5801,7 +5851,12 @@ export function threadMarksAppState(state: AppStateSnapshot, marks: ThreadMarks)
   return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
 }
 
-export type SavedMemoryWords = ReadonlyMap<string, string>;
+interface SavedMemoryWrite {
+  readonly text: string;
+  readonly pinned?: boolean | undefined;
+}
+
+export type SavedMemories = ReadonlyMap<string, SavedMemoryWrite>;
 
 export function machineAskAppState(
   state: AppStateSnapshot,
@@ -5819,26 +5874,31 @@ export function machineAskAppState(
 
 export function savedMemoriesAppState(
   state: AppStateSnapshot,
-  words: SavedMemoryWords,
+  writes: SavedMemories,
 ): AppStateSnapshot {
   const workspace = state[LIVE_READ.MEMORIES][FIXTURE_IDS.WORKSPACE];
   const held = workspace?.[WORKSPACE_OWN_MEMORIES];
   const rows = held?.rows;
 
-  if (words.size === 0 || held === undefined || rows === undefined) return state;
+  if (writes.size === 0 || held === undefined || rows === undefined) return state;
 
   const corrected = rows.map((memory) => {
-    const text = words.get(memory.id);
+    const write = writes.get(memory.id);
 
-    return text === undefined ? memory : { ...memory, text, updatedAt: LANDED };
+    if (write === undefined) return memory;
+    const pinned = write.pinned ?? memory.pinned === true;
+
+    return write.text === memory.text
+      ? { ...memory, pinned }
+      : savedMemory(write.text, memory, pinned);
   });
 
-  const added = words.get(NEW_MEMORY_ID);
+  const added = writes.get(NEW_MEMORY_ID);
 
   const saved =
     added === undefined || rows.some((memory) => memory.id === NEW_MEMORY_ID)
       ? corrected
-      : [savedMemory(added, undefined), ...corrected];
+      : [savedMemory(added.text, undefined, added.pinned), ...corrected];
 
   return {
     ...state,
@@ -7283,6 +7343,7 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, status: AGENT_STATUS.CANCELED } };
   },
+  [ACT_KIND.AGENTS_DEFAULT_WRITE]: (choice) => ({ choice }),
   [ACT_KIND.AGENTS_CHOOSE]: ({ agentId, model, effort }) => {
     const held = stagedAgent(agentId);
 

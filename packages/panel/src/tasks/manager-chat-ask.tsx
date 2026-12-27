@@ -110,8 +110,12 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
-function askWithRead(listed: InboxItem | undefined, read: InboxItem): InboxItem | undefined {
-  if (listed === undefined || listed.revision < read.revision) return read;
+function askWithRead(
+  listed: InboxItem | undefined,
+  read: InboxItem,
+  sentOn: TaskInboxControl["sentOn"],
+): InboxItem | undefined {
+  if (listed === undefined || listed.revision < read.revision) return sentOn(read);
 
   if (listed.thread !== undefined || read.thread === undefined) return undefined;
   const { digest } = inboxRowOf(listed);
@@ -131,9 +135,9 @@ function asksWithRead(
   sentOn: TaskInboxControl["sentOn"],
 ): ReadonlyMap<string, InboxItem> {
   const taken = [...(read ?? [])].flatMap(([message, item]) => {
-    const drawn = askWithRead(listed.get(message), item);
+    const drawn = askWithRead(listed.get(message), item, sentOn);
 
-    return drawn === undefined ? [] : [[message, sentOn(drawn)] as const];
+    return drawn === undefined ? [] : [[message, drawn] as const];
   });
 
   return taken.length === 0 ? listed : new Map([...listed, ...taken]);

@@ -2,6 +2,7 @@ import { DENIES_WAITING } from "@repo/features/agent-approval-model";
 import { runsGoal } from "@repo/features/agent-goal-model";
 import { SERVER_HANDED } from "@repo/features/agent-servers-model";
 import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
+import { USAGE_WORDS } from "@repo/features/agent-usage-model";
 import {
   AGENT_BOUNDS,
   AGENT_STATUS,
@@ -48,7 +49,7 @@ import { PANEL_SPAN } from "../panel-spans.js";
 import { useSteadyDoor } from "../steady-door.js";
 import type { AgentModeControl } from "./agent-approvals.js";
 import type { AgentSpender } from "./agent-box.js";
-import { AgentContextRing, ContextRingIcon, USAGE_LABEL } from "./agent-context.js";
+import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
 import { type ConnectFailure, noteWhileOffline, providerOf } from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
@@ -649,7 +650,7 @@ export function AgentComposer({
                   press: OVERFLOW_PRESS.CONTEXT,
                   entries: [
                     {
-                      label: USAGE_LABEL,
+                      label: USAGE_WORDS.USAGE,
                       icon: <ContextRingIcon context={context} />,
                       onSelect: () => setContextOpen(true),
                     },

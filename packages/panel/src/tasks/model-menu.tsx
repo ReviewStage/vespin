@@ -2,6 +2,7 @@ import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
+  CONTEXT_WORD,
   choiceAtModel,
   choiceOn,
   contextWindowsOf,
@@ -9,8 +10,10 @@ import {
   effortLabel,
   effortsOf,
   FAST_WORD,
+  longWindowNote,
   SPEED_LABEL,
   SPEED_WORD,
+  windowLabel,
   windowOf,
 } from "@repo/features/model-effort";
 import {
@@ -54,15 +57,12 @@ import {
   modeMenuRows,
 } from "./agent-approvals.js";
 import {
-  CONTEXT_WORD,
   type ConnectFailure,
   choiceWords,
-  longWindowNote,
   MODELS_READ_FAILED,
   modelConnectFailure,
   modelConnectWords,
   unrunnableChoice,
-  windowLabel,
 } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 

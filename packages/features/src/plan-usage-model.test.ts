@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MODEL_PROVIDER } from "./models-wire.js";
-import { planUsageMeters } from "./plan-usage-model.js";
+import { fullestLimitWords, planUsageMeters } from "./plan-usage-model.js";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_STATUS,
@@ -40,5 +40,15 @@ describe("planUsageMeters", () => {
       { label: "Weekly", stopAtPercent: 80, full: true },
       { label: "Weekly (Opus)", stopAtPercent: undefined, full: false },
     ]);
+  });
+});
+
+describe("fullestLimitWords", () => {
+  it("names the window nearest its limit, and says nothing of a plan not yet read", () => {
+    expect(fullestLimitWords(PLAN)).toBe("90% of weekly Opus limit");
+    expect(fullestLimitWords({ ...PLAN, usageWindows: [{ usedPercent: 12.4 }] })).toBe(
+      "12% of limit",
+    );
+    expect(fullestLimitWords({ ...PLAN, usageWindows: [] })).toBeUndefined();
   });
 });

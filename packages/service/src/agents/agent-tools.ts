@@ -261,6 +261,8 @@ import {
 } from "./workspace-agents.js";
 import { workspaceNamingOf } from "./written-mentions.js";
 
+export const NEW_THREAD = "new";
+
 export const TASKS_LIST_LIMIT = 50;
 
 export const AGENT_TOOL_BOUNDS = {
@@ -911,7 +913,7 @@ const START_AGENT_CALL = Schema.Struct({
   taskId: Schema.optionalKey(START_AGENT_INPUT.fields.taskId),
 });
 
-const RETIRED_START_KEYS = [
+export const RETIRED_START_KEYS = [
   { key: "task", refusal: START_AGENT_REFUSAL.TASK_KEY },
   { key: "newTask", refusal: START_AGENT_REFUSAL.NEW_TASK },
 ] as const;

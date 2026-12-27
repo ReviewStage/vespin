@@ -8,7 +8,7 @@ tags: [integrations]
 - waitForAnimationToEnd
 - assertVisible: "Connected"
 - assertVisible: "Not connected"
-- assertVisible: "Notion · Relay"
+- assertVisible: "Relay and Personal, Personal: Couldn't load the tools."
 - takeScreenshot: settings-integrations
 - tapOn: "Sentry"
 - waitForAnimationToEnd
@@ -21,6 +21,7 @@ tags: [integrations]
 - tapOn: "Linear"
 - waitForAnimationToEnd
 - assertVisible: "Connected"
+- assertVisible: "Issues, projects, and cycles"
 - scrollUntilVisible:
     element: "Disconnect"
 - tapOn: "Disconnect"
@@ -31,3 +32,11 @@ tags: [integrations]
     file: subflows/dismiss-ask.yaml
     env:
       QUESTION: "Disconnect Linear?"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- tapOn: "Gmail"
+- waitForAnimationToEnd
+- assertVisible: "Read mail and write drafts"
+- assertVisible: "Connect"
+- takeScreenshot: settings-integration-connect

@@ -155,6 +155,7 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["agentTools.post_pull_request_evidence.id", [PICTURES]],
   ["agentTools.post_pull_request_evidence.before_id", [PICTURES]],
   ["agentTools.workspace_setup.id", [RUN_ACTIONS, MCP_SERVERS]],
+  ["agentTools.chat_send.thread", [CHATS]],
   ["agentTools.inbox_read_thread.threadId", [ITEMS, CHATS]],
   ["agentTools.inbox_withdraw_ask.key", [["inbox_item", "key"]]],
   ["agentTools.message_id", [CHATS]],

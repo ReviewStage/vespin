@@ -39,7 +39,7 @@ function managerIntroduction(
   return [
     "Send exactly these as separate messages in your chat, filling in the braces:",
     ...(instructed ? [greeting, CHARGE_LINE] : [greeting]),
-    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with \`thread_ts\` "new", \`intent\` \`${MANAGER_CHAT_INTENT.QUIET}\`, and no ask.`,
+    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with \`thread\` "new", \`intent\` \`${MANAGER_CHAT_INTENT.QUIET}\`, and no ask.`,
   ].join("\n");
 }
 

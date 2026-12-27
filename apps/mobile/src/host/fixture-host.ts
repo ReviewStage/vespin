@@ -24,6 +24,7 @@ import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
@@ -63,12 +64,14 @@ import {
   type AgentChoices,
   type AutomationSwitches,
   agentChangeOf,
+  agentDefaultAppState,
   automationSwitchOf,
   chosenTasksView,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  fixtureManagerPlan,
   fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
@@ -108,7 +111,7 @@ import {
   pullRequestPartsAppState,
   queueAfter,
   queuedAppState,
-  type SavedMemoryWords,
+  type SavedMemories,
   STREAMED_AGENT_CHANGE,
   STREAMED_AGENT_ID,
   type StagedThreadMark,
@@ -308,9 +311,9 @@ const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
 
-const MEMORY_WORDS = new WeakMap<object, SavedMemoryWords>();
+const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
 
-const NO_MEMORY_WORDS: SavedMemoryWords = new Map();
+const NO_SAVED_MEMORIES: SavedMemories = new Map();
 
 const SWITCHES = new WeakMap<object, AutomationSwitches>();
 
@@ -323,6 +326,8 @@ const NO_CHOICES: AgentChoices = new Map();
 const QUEUES = new WeakMap<object, KeptQueues>();
 
 const NO_QUEUES: KeptQueues = new Map();
+
+const AGENT_DEFAULTS = new WeakMap<object, ModelChoice>();
 
 const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
 
@@ -641,15 +646,22 @@ function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateS
   return { ...held.network, updateNeeded: true };
 }
 
+const MANAGER_PLAN = fixtureManagerPlan(Date.now());
+
 function stagedKeys(
   held: AppStateSnapshot,
-  resetCredits: boolean,
+  { resetCredits, setupOwed }: { readonly resetCredits: boolean; readonly setupOwed: boolean },
 ): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
   if (accountId === undefined) return keys;
-  const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
+
+  const subscriptions = [
+    ...(setupOwed ? [] : [MANAGER_PLAN]),
+    ...(resetCredits ? [fixtureResetPlan(Date.now())] : []),
+  ];
+
   const kept = keys[accountId] ?? {};
 
   return {
@@ -989,7 +1001,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       ),
       INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS,
     ),
-    MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
+    SAVED_MEMORIES.get(state) ?? NO_SAVED_MEMORIES,
   );
 
   const sendsKept = threadRemindersAppState(
@@ -1037,7 +1049,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const chosen = laterAppState(
-    viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES),
+    viewChoicesAppState(
+      agentDefaultAppState(reminded, AGENT_DEFAULTS.get(state)),
+      VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES,
+    ),
     LATER.get(state) ?? FIXTURE_LATER,
   );
 
@@ -1054,7 +1069,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       : chosen[LIVE_READ.MANAGER_CHAT],
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
-    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
+    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, {
+      resetCredits: RESET_CREDITS.has(state),
+      setupOwed: SETUP_OWED.has(state),
+    }),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
 
@@ -1569,10 +1587,12 @@ function keepMachineAnswer(state: FixtureState, act: PortActCall): void {
 
 function keepMemory(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.MEMORIES_SAVE) return;
-  const { text, replaces } = act.payload;
+  const { text, replaces, pinned } = act.payload;
 
   const id = replaces ?? NEW_MEMORY_ID;
-  MEMORY_WORDS.set(state, new Map(MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS).set(id, text));
+  const saved = SAVED_MEMORIES.get(state) ?? NO_SAVED_MEMORIES;
+  const write = { text, pinned: pinned ?? saved.get(id)?.pinned };
+  SAVED_MEMORIES.set(state, new Map(saved).set(id, write));
   stageFixture(state);
 }
 
@@ -1592,6 +1612,12 @@ function keepChoice(state: FixtureState, act: PortActCall): void {
   const held = CHOICES.get(state) ?? NO_CHOICES;
   const change = { ...held.get(changed.agentId), ...changed.change };
   CHOICES.set(state, new Map(held).set(changed.agentId, change));
+  stageFixture(state);
+}
+
+function keepAgentDefault(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.AGENTS_DEFAULT_WRITE) return;
+  AGENT_DEFAULTS.set(state, act.payload);
   stageFixture(state);
 }
 
@@ -1783,6 +1809,7 @@ const REFUSED_WRITES: ReadonlyMap<
   [ACT_KIND.TASKS_SET_STANDING, () => false],
   [ACT_KIND.TASKS_PIN, () => false],
   [ACT_KIND.AGENTS_START, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
+  [ACT_KIND.AGENTS_MANAGER_CHANGE, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.TASKS_ADD_FOLLOWER, () => ({ failure: FOLLOWER_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.MEMORIES_FORGET, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
   [ACT_KIND.AGENTS_INBOX_REMIND, () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })],
@@ -1883,6 +1910,7 @@ export function fixtureActs(
         keepThreadMark(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
+        keepAgentDefault(state, act);
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);
