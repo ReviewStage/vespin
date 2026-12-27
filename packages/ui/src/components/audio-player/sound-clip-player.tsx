@@ -17,6 +17,8 @@ import {
 
 const WHERE_WIDE = "hidden flex-none items-stretch @min-[400px]/audio-player:flex";
 
+const WHERE_SEEKS_FIT = "hidden flex-none items-stretch @min-[320px]/audio-player:flex";
+
 export function InlineSoundClip({
   dataUrl,
   label,
@@ -66,8 +68,10 @@ export function ViewerSoundClip({
       <span className="mx-auto max-w-full">
         <AudioPlayerControlBar>
           <AudioPlayerPlayButton />
-          <AudioPlayerSeekBackwardButton />
-          <AudioPlayerSeekForwardButton />
+          <span className={WHERE_SEEKS_FIT}>
+            <AudioPlayerSeekBackwardButton />
+            <AudioPlayerSeekForwardButton />
+          </span>
           <AudioPlayerTimeDisplay />
           <AudioPlayerDurationDisplay />
           <AudioPlayerMuteButton />
