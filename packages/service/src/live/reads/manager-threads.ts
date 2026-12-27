@@ -245,7 +245,10 @@ function pinnedMessagesStatement(userId: string, agentId: string) {
 function topicsOf(userId: string) {
   return Effect.map(memberWorkspaceIds(userId), (workspaceIds): readonly SyncTopic[] => [
     [TOPIC.ACCOUNT, userId],
-    ...workspaceIds.map((workspaceId): SyncTopic => [TOPIC.WORKSPACE_MANAGER_CHATS, workspaceId]),
+    ...workspaceIds.flatMap((workspaceId): readonly SyncTopic[] => [
+      [TOPIC.WORKSPACE_MANAGER_CHATS, workspaceId],
+      [TOPIC.WORKSPACE_PEOPLE, workspaceId],
+    ]),
   ]);
 }
 
