@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   claimDeviceAgentRequest,
@@ -153,17 +153,22 @@ it.layer(services)("the bytes a Mac answers a queued row with", (it) => {
     }),
   );
 
-  it.effect(
-    "a recording for a command already withdrawn is refused and its object tombstoned",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const id = randomUUID();
+  it.effect("bytes for a row that is not the caller's, or not waiting, are never uploaded", () =>
+    Effect.gen(function* () {
+      const { host, id } = yield* claimedRequest;
+      const other = yield* claimedRequest;
+      const commandId = yield* claimedCommand(host.userId);
+      const stranger = yield* memberDb(other.userId);
 
-        expect(yield* storeMachineCommandRecording(yield* memberDb(owner), id, MP4)).toBe(false);
-        expect(objectsOf(id)).toHaveLength(1);
-        expect(yield* tombstonedKeys).toEqual(expect.arrayContaining(objectsOf(id)));
-      }),
+      expect(yield* storeDeviceAgentAnswer(other.host, id, FILE_ANSWER)).toBe(false);
+      expect(yield* storeMachineCommandRecording(stranger, commandId, MP4)).toBe(false);
+      expect([...objectsOf(id), ...objectsOf(commandId)]).toEqual([]);
+
+      yield* storeDeviceAgentAnswer(host, id, FILE_ANSWER);
+
+      expect(yield* storeDeviceAgentAnswer(host, id, FILE_ANSWER)).toBe(false);
+      expect(objectsOf(id)).toHaveLength(1);
+    }),
   );
 
   it.effect("a recording whose object cannot be read is absent, not a failed command", () =>
@@ -178,34 +183,62 @@ it.layer(services)("the bytes a Mac answers a queued row with", (it) => {
     }),
   );
 
-  it.effect("a refused second write leaves the accepted bytes and tombstones only its own", () =>
-    Effect.gen(function* () {
-      const { userId, host, id } = yield* claimedRequest;
-      const commandId = yield* claimedCommand(userId);
-      const late = new Uint8Array([9]);
-      yield* storeDeviceAgentAnswer(host, id, FILE_ANSWER);
-      yield* storeMachineCommandRecording(yield* memberDb(userId), commandId, MP4);
-      const accepted = [...objectsOf(id), ...objectsOf(commandId)];
+  it.effect(
+    "a write that loses the race leaves the accepted bytes and tombstones only its own",
+    () =>
+      Effect.gen(function* () {
+        const { userId, host, id } = yield* claimedRequest;
+        const commandId = yield* claimedCommand(userId);
+        const member = yield* memberDb(userId);
+        const store = yield* BlobStore;
+        const context = yield* Effect.context<DatabaseServices>();
+        const late = new Uint8Array([9]);
 
-      const second = [
-        yield* storeDeviceAgentAnswer(host, id, { ...FILE_ANSWER, bytes: late }),
-        yield* storeMachineCommandRecording(yield* memberDb(userId), commandId, late),
-      ];
+        const beatenBy = (first: ReturnType<typeof storeDeviceAgentAnswer>) => ({
+          ...store,
+          put: (...put: Parameters<typeof store.put>) =>
+            Effect.andThen(
+              store.put(...put),
+              first.pipe(Effect.provideContext(context), Effect.orDie, Effect.asVoid),
+            ),
+        });
 
-      const refused = [...objectsOf(id), ...objectsOf(commandId)].filter(
-        (key) => !accepted.includes(key),
-      );
+        const answered = yield* Effect.provideService(
+          storeDeviceAgentAnswer(host, id, { ...FILE_ANSWER, bytes: late }),
+          BlobStore,
+          beatenBy(
+            Effect.provideService(storeDeviceAgentAnswer(host, id, FILE_ANSWER), BlobStore, store),
+          ),
+        );
 
-      const tombstoned = yield* tombstonedKeys;
-      const stored = Option.getOrThrow(yield* deviceAgentRequestAnswer(userId, id));
+        const recorded = yield* Effect.provideService(
+          storeMachineCommandRecording(member, commandId, late),
+          BlobStore,
+          beatenBy(
+            Effect.provideService(
+              storeMachineCommandRecording(member, commandId, MP4),
+              BlobStore,
+              store,
+            ),
+          ),
+        );
 
-      expect(second).toEqual([false, false]);
-      expect(refused).toHaveLength(2);
-      expect(tombstoned).toEqual(expect.arrayContaining(refused));
-      expect(tombstoned.filter((key) => accepted.includes(key))).toEqual([]);
-      expect(yield* readDeviceAgentAnswer(stored)).toEqual(FILE_ANSWER);
-      expect(yield* readMachineCommandRecording(userId, commandId)).toEqual(MP4);
-    }),
+        const tombstoned = yield* tombstonedKeys;
+        const stored = Option.getOrThrow(yield* deviceAgentRequestAnswer(userId, id));
+
+        const accepted = (key: string) =>
+          blobs.objects.get(key)?.bytes.byteLength !== late.byteLength;
+
+        const written = [...objectsOf(id), ...objectsOf(commandId)];
+
+        expect([answered, recorded]).toEqual([false, false]);
+        expect(written).toHaveLength(4);
+        expect(written.filter((key) => !tombstoned.includes(key))).toEqual(
+          written.filter(accepted),
+        );
+        expect(yield* readDeviceAgentAnswer(stored)).toEqual(FILE_ANSWER);
+        expect(yield* readMachineCommandRecording(userId, commandId)).toEqual(MP4);
+      }),
   );
 
   it.effect("deleting the account tombstones every object its rows name", () =>

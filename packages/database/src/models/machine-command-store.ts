@@ -289,6 +289,15 @@ const writeResult = SqlSchema.findAll({
       .returning({ id: machineCommand.id }),
 });
 
+const awaitingRecording = (id: string) =>
+  and(
+    eq(machineCommand.id, id),
+    eq(machineCommand.kind, MACHINE_COMMAND_KIND.COMPUTER),
+    isNull(machineCommand.recordingBlobKey),
+    isNotNull(machineCommand.claimedAt),
+    isNull(machineCommand.result),
+  );
+
 const writeRecording = SqlSchema.findAll({
   Request: Schema.Struct({
     ...OwnCommandKeySchema.fields,
@@ -300,13 +309,7 @@ const writeRecording = SqlSchema.findAll({
     db
       .updateMachineCommands(
         { recordingBlobKey: blobKey, recordingBytes: byteCount },
-        and(
-          eq(machineCommand.id, id),
-          eq(machineCommand.kind, MACHINE_COMMAND_KIND.COMPUTER),
-          isNull(machineCommand.recordingBlobKey),
-          isNotNull(machineCommand.claimedAt),
-          isNull(machineCommand.result),
-        ),
+        awaitingRecording(id),
       )
       .returning({ id: machineCommand.id }),
 });
@@ -737,6 +740,16 @@ export function settleMachineCommand(
   result: MachineCommandResult,
 ): TaskStoreEffect<boolean> {
   return Effect.map(writeResult({ db, id, result }), (rows) => rows.length > 0);
+}
+
+export function machineCommandAwaitsRecording(
+  db: MemberDatabase,
+  id: string,
+): TaskStoreEffect<boolean> {
+  return Effect.map(
+    db.selectMachineCommands({ id: machineCommand.id }, awaitingRecording(id)),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function keepMachineCommandRecording(

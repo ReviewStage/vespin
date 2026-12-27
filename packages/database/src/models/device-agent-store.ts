@@ -675,6 +675,13 @@ const findWaitingRequests = SqlSchema.findAll({
 
 const decodeWaitingRequests = Schema.decodeUnknownEffect(Schema.Array(WaitingRequestSchema));
 
+const awaitingAnswer = (id: string) =>
+  and(
+    eq(deviceAgentRequest.id, id),
+    isNotNull(deviceAgentRequest.claimedAt),
+    isNull(deviceAgentRequest.settledAt),
+  );
+
 const writeAnswer = SqlSchema.findAll({
   Request: Schema.Struct({
     ...DeviceRowKeySchema.fields,
@@ -687,11 +694,7 @@ const writeAnswer = SqlSchema.findAll({
     db
       .updateDeviceRequests(
         { settledAt: now, bytesBlobKey: blobKey, byteCount },
-        and(
-          eq(deviceAgentRequest.id, id),
-          isNotNull(deviceAgentRequest.claimedAt),
-          isNull(deviceAgentRequest.settledAt),
-        ),
+        awaitingAnswer(id),
       )
       .returning({ id: deviceAgentRequest.id }),
 });
@@ -1124,6 +1127,16 @@ export function claimDeviceAgentRequest(
 
     return Arr.head(yield* decodeWaitingRequests(claimed));
   });
+}
+
+export function deviceAgentRequestAwaitsAnswer(
+  db: DeviceDatabase,
+  id: string,
+): DeviceAgentEffect<boolean> {
+  return Effect.map(
+    db.selectDeviceRequests({ id: deviceAgentRequest.id }, awaitingAnswer(id)),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function answerDeviceAgentRequest(

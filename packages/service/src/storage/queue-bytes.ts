@@ -5,10 +5,12 @@ import {
   answerDeviceAgentRequest,
   deviceAgentAnswerBytes,
   deviceAgentAnswerOf,
+  deviceAgentRequestAwaitsAnswer,
   type StoredDeviceAgentAnswer,
 } from "@repo/database/models/device-agent-store";
 import {
   keepMachineCommandRecording,
+  machineCommandAwaitsRecording,
   machineCommandRecording,
 } from "@repo/database/models/machine-command-store";
 import type { DeviceAgentAnswer } from "@repo/features/device-agent-wire";
@@ -38,6 +40,7 @@ interface StoredBytes {
 }
 
 function putThenNamed(
+  awaited: QueueBytesEffect<boolean>,
   object: { readonly id: string; readonly folder: string; readonly contentType: string },
   bytes: Uint8Array,
   name: (stored: StoredObject) => QueueBytesEffect<boolean>,
@@ -45,12 +48,14 @@ function putThenNamed(
   const { id, folder, contentType } = object;
   const blobKey = `${folder}/${randomUUID()}`;
 
-  return Effect.flatMap(BlobStore, (store) => store.put(blobKey, bytes, contentType)).pipe(
+  const kept = Effect.flatMap(BlobStore, (store) => store.put(blobKey, bytes, contentType)).pipe(
     Effect.andThen(name({ blobKey, byteCount: bytes.byteLength })),
     Effect.onExit((exit) =>
       Exit.isSuccess(exit) && exit.value ? Effect.void : settleUploads([{ id, keys: [blobKey] }]),
     ),
   );
+
+  return Effect.flatMap(awaited, (waits) => (waits ? kept : Effect.succeed(false)));
 }
 
 function bytesOf({
@@ -78,6 +83,7 @@ export function storeMachineCommandRecording(
   mp4: Uint8Array,
 ): QueueBytesEffect<boolean> {
   return putThenNamed(
+    machineCommandAwaitsRecording(db, id),
     { id, folder: `machine-command/${db.userId}/${id}/recording`, contentType: MP4_TYPE },
     mp4,
     (stored) => keepMachineCommandRecording(db, id, stored),
@@ -108,6 +114,7 @@ export function storeDeviceAgentAnswer(
   if (bytes === null) return answerDeviceAgentRequest(db, id, null);
 
   return putThenNamed(
+    deviceAgentRequestAwaitsAnswer(db, id),
     { id, folder: `device-agent-request/${db.userId}/${id}/bytes`, contentType: ANSWER_TYPE },
     bytes,
     (stored) => answerDeviceAgentRequest(db, id, stored),
