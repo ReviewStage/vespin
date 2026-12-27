@@ -17,6 +17,7 @@ import {
 } from "@repo/database/models/task-stalls";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { APP_LINE, storeWriter } from "@repo/database/models/writer";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { agentName } from "@repo/features/model-label";
 import { Clock, Duration, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -29,10 +30,12 @@ import {
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
 import { type LateCatches, lateAmong } from "../maintenance/late-catch.js";
+import { featureEnabled } from "../providers/feature-flags.js";
 
 const QUIET_TASK = {
   ...QUIET_TASK_WINDOW,
   EACH_SWEEP: 20,
+  READ_AT_MOST: 500,
 } as const;
 
 const UNNAMED_OWNER = "its agent";
@@ -135,6 +138,22 @@ const escalated = (stall: UnansweredStall, at: Date) =>
     });
   });
 
+type NudgedFor = Pick<QuietTask, "assigneeId" | "organizationId">;
+
+const nudgesOn = ({ assigneeId, organizationId }: NudgedFor) =>
+  featureEnabled(FEATURE_FLAG.QUIET_TASK_NUDGES, assigneeId, organizationId);
+
+const withNudgesOn = <Stalled extends NudgedFor>(stalled: readonly Stalled[], limit: number) =>
+  Effect.gen(function* () {
+    const memberOf = (each: NudgedFor) => `${each.organizationId}/${each.assigneeId}`;
+    const members = new Map(stalled.map((each) => [memberOf(each), each]));
+    const on = new Set<string>();
+
+    for (const [member, each] of members) if (yield* nudgesOn(each)) on.add(member);
+
+    return stalled.filter((each) => on.has(memberOf(each))).slice(0, limit);
+  });
+
 const quietTaskChecked = (taskId: string) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -144,6 +163,8 @@ const quietTaskChecked = (taskId: string) =>
       const due = quietTaskNudgeDue(quiet.value);
 
       if (due > now) return dueCheckMoved(due);
+
+      if (!(yield* nudgesOn(quiet.value))) return DUE_CHECK_SETTLED;
       yield* nudged(quiet.value, new Date(now));
 
       const recheck = Math.min(
@@ -160,6 +181,8 @@ const quietTaskChecked = (taskId: string) =>
     const due = quietTaskEscalationDue(stall.value);
 
     if (due > now) return dueCheckMoved(due);
+
+    if (!(yield* nudgesOn(stall.value))) return DUE_CHECK_SETTLED;
     yield* escalated(stall.value, new Date(now));
 
     return DUE_CHECK_ACTED;
@@ -168,11 +191,18 @@ const quietTaskChecked = (taskId: string) =>
 const overdueQuietTasks = (now: number, graceMs: number, limit: number) =>
   Effect.gen(function* () {
     const quietBefore = new Date(now - graceMs - Duration.toMillis(QUIET_TASK.QUIET_FOR));
-    const quiet = yield* quietTasks(new Date(now - graceMs), limit);
 
-    const unanswered = yield* unansweredStalls(
-      new Date(now - graceMs - Duration.toMillis(QUIET_TASK.UNANSWERED_FOR)),
-      quietBefore,
+    const quiet = yield* withNudgesOn(
+      yield* quietTasks(new Date(now - graceMs), QUIET_TASK.READ_AT_MOST),
+      limit,
+    );
+
+    const unanswered = yield* withNudgesOn(
+      yield* unansweredStalls(
+        new Date(now - graceMs - Duration.toMillis(QUIET_TASK.UNANSWERED_FOR)),
+        quietBefore,
+        QUIET_TASK.READ_AT_MOST,
+      ),
       limit,
     );
 
@@ -197,11 +227,17 @@ export const nudgeQuietTasks = /* @__PURE__ */ Effect.fn("web/nudgeQuietTasks")(
   const quietBefore = new Date(now - Duration.toMillis(QUIET_TASK.QUIET_FOR));
   const read = yield* Clock.currentTimeMillis;
 
-  const quiet = yield* quietTasks(at, QUIET_TASK.EACH_SWEEP);
+  const quiet = yield* withNudgesOn(
+    yield* quietTasks(at, QUIET_TASK.READ_AT_MOST),
+    QUIET_TASK.EACH_SWEEP,
+  );
 
-  const unanswered = yield* unansweredStalls(
-    new Date(now - Duration.toMillis(QUIET_TASK.UNANSWERED_FOR)),
-    quietBefore,
+  const unanswered = yield* withNudgesOn(
+    yield* unansweredStalls(
+      new Date(now - Duration.toMillis(QUIET_TASK.UNANSWERED_FOR)),
+      quietBefore,
+      QUIET_TASK.READ_AT_MOST,
+    ),
     QUIET_TASK.EACH_SWEEP,
   );
 

@@ -131,8 +131,8 @@ test("a recording shows every word but those under the private mark, in code, ty
   });
 
   const signedIn = { appVersion: "0.0.0", packaged: true, accountId: "user-1" };
-  stops.push(() => applyReplay({ ...signedIn, permitted: false }));
-  applyReplay({ ...signedIn, permitted: true });
+  stops.push(() => applyReplay({ ...signedIn, permitted: false, flags: false }));
+  applyReplay({ ...signedIn, permitted: true, flags: true });
   await vi.waitFor(() => expect(posthog.sessionRecordingStarted()).toBe(true));
 
   const sent: CaptureResult[] = [];

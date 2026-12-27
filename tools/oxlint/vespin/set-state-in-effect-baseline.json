@@ -4,7 +4,6 @@
   "apps/mobile/src/agents/use-agent-composer.ts": 3,
   "apps/mobile/src/agents/use-agent.ts": 2,
   "apps/mobile/src/app-ready.ts": 2,
-  "apps/mobile/src/app/(app)/settings/experimental.tsx": 1,
   "apps/mobile/src/app/(app)/settings/mcp.tsx": 1,
   "apps/mobile/src/host/host-provider.tsx": 2,
   "apps/mobile/src/inbox/inbox-rows.ts": 1,

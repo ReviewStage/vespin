@@ -1,6 +1,6 @@
 # Privacy
 
-Effective date: December 26, 2026
+Effective date: December 27, 2026
 
 ## 1\. Introduction
 
@@ -86,15 +86,14 @@ act with everything that sign-in can reach.
 
 ### Usage data and session replays
 
-The apps send counts of the features you use, under your account, never
-including what you type, titles, file paths, or prompts. Session replays
-record app UI and navigation to help us diagnose bugs. Text you type, secrets,
-and your workspace content (tasks, messages, transcripts, code, terminal
-output, and connected tool data) are masked before a recording leaves your
-device. Replays go to PostHog, from Mac and web under your account's id, name,
-and email, and from iOS under your account's id. Turning off Settings ›
-Account › "Share usage data" stops that device's counts, replays, and error
-reports.
+The apps send counts of the features you use, under your account, never what
+you type, titles, file paths, or prompts. Session replays record app UI and
+navigation to diagnose bugs. Text you type, secrets, and your workspace content
+(tasks, messages, transcripts, code, terminal output, and connected tool data)
+are masked on your device. Replays go to PostHog under your account's id and,
+from Mac and web, your name and email. Turning off Settings › Account › "Share
+usage data" stops that device's counts, replays, and error reports. Feature
+flags and beta opt-ins still sync with PostHog under your account.
 
 ### Error and performance data
 

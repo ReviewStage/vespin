@@ -5,7 +5,6 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { followAgent } from "@repo/database/models/agent-follower-store";
 import {
@@ -73,6 +72,7 @@ import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
 } from "@repo/features/description-comment-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { TASK_INBOX_READ } from "@repo/features/inbox-live";
 import {
@@ -99,7 +99,6 @@ import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { MockLanguageModelV4 } from "ai/test";
 import { and, eq } from "drizzle-orm";
@@ -149,6 +148,10 @@ import {
   openUser,
 } from "../testing/live-asks.js";
 import { mostLoopsOf } from "../testing/live-statement.js";
+import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
+
+const turnSuggestions = posthogServing(FEATURE_FLAG.SUGGESTED_REPLIES);
+
 import { liveProcedures } from "./live-procedures.js";
 import { rowsSql } from "./poll-sealer.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
@@ -634,6 +637,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
               ...CHAPTERS_ENVIRONMENT,
               suggestionsOpenAiApiKey: Redacted.make("suggestions-test-key"),
             }),
+            Effect.provide(posthogConfigured),
           );
 
         const open = (userId: string, root: string) =>
@@ -645,9 +649,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         expect(yield* open(dana, "root0001")).toBe(false);
         expect(prompts).toHaveLength(0);
 
-        yield* writeAccountPreferences(yield* memberDb(dana), {
-          experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
-        });
+        turnSuggestions(dana, true);
 
         expect(yield* open(dana, "reply001")).toBe(false);
         expect(prompts).toHaveLength(0);

@@ -30,21 +30,14 @@ import type { TaskListParts } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
 import {
-  type AccountExperiment,
-  type AccountExperimentChoices,
-  accountExperimentChoices,
-  type ExperimentChoices,
   experimentOn,
-  experimentSwitchOn,
   type HostCapability,
-  NO_EXPERIMENTS,
   NO_WORKSPACE_EXPERIMENTS,
   PULL_REQUEST_OPEN,
   type WorkspaceExperiment,
   type WorkspaceExperimentChoices,
   workspaceExperimentChoicesFrom,
 } from "@repo/settings";
-import { type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
 import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
 import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
@@ -325,14 +318,6 @@ export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
 
-const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
-  state.settings?.experiments ?? NO_EXPERIMENTS;
-
-const selectExperimentChoices = memoizedSelect(
-  (state: AppState) => [selectStoredExperimentChoices(state)],
-  (choices: ExperimentChoices): AccountExperimentChoices => accountExperimentChoices(choices),
-);
-
 export const selectAdminAccess = (state: AppStateSnapshot): boolean => state.access.admin === true;
 
 export const selectAdminAccessPending = (state: AppStateSnapshot): boolean =>
@@ -417,19 +402,6 @@ export function selectItemMarks(itemIds: readonly string[]): (state: AppState) =
 export function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
 }
-
-export const selectExperiment = keyedSelect(
-  (experiment: AccountExperiment) => (state: AppState) =>
-    experimentOn(selectExperimentChoices(state), experiment),
-);
-
-export const selectExperimentSwitch = keyedSelect(
-  (experiment: AccountExperiment) => (state: AppState) =>
-    experimentSwitchOn(selectExperimentChoices(state), experiment),
-);
-
-export const selectShownInboxViews = (state: AppState): readonly InboxView[] =>
-  shownInboxViews(selectExperimentChoices(state));
 
 export const selectCapability = keyedSelect(
   (capability: HostCapability) => (state: AppStateSnapshot) =>

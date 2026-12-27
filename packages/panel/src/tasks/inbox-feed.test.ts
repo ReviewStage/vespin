@@ -11,6 +11,7 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -47,7 +48,6 @@ import {
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT, type ExperimentChoices } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
 import { Effect } from "effect";
@@ -55,6 +55,8 @@ import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { prefetchAgentPlaces } from "../desktop/pages-on-demand.js";
+import { installFlagClient } from "../feature-flags.js";
+import { fixtureFlagClient } from "../feature-flags-fixture.js";
 import type { PanelSpan } from "../panel-spans.js";
 import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort } from "../testing/app-bridge.js";
@@ -284,28 +286,34 @@ function handInbox(
   landed = true,
   tasks: ListedTasksView = TASKS,
   chat: readonly ManagerChatLiveMessage[] = [],
-  experiments: ExperimentChoices = {},
 ): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
-  handState(experiments, {
-    account,
-    tasks,
-    inbox: {
-      waiting: [],
-      tasks: [
-        {
-          taskId: TASK_ID,
-          items: items.length,
-          updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
-        },
-      ],
-      failedRuns: [],
+  handState(
+    {},
+    {
+      account,
+      tasks,
+      inbox: {
+        waiting: [],
+        tasks: [
+          {
+            taskId: TASK_ID,
+            items: items.length,
+            updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
+          },
+        ],
+        failedRuns: [],
+      },
+      ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
+      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
+      [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
     },
-    ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
-    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
-    [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
-  });
+  );
+}
+
+function showMail(): void {
+  onTestFinished(installFlagClient(fixtureFlagClient([FEATURE_FLAG.INBOX_VIEWS])));
 }
 
 function selectWords(within: HTMLElement, words: string): void {
@@ -449,7 +457,8 @@ test("Focus reads the card on show only while the window is focused", async () =
 });
 
 test("Mail opens no thread on its own and reads each thread the reader opens, taking its row's unread dot", async () => {
-  handInbox([SUBJECT, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  handInbox([SUBJECT, BUTTON], [], true, TASKS);
+  showMail();
   const read: string[] = [];
 
   fakeActPort({
@@ -540,9 +549,8 @@ test("Mail rows draw a pull request's state in their previews, as the thread doe
     workspaces: [{ ...ACME, github: { login: "acme", active: true } }],
   };
 
-  handInbox([merged], [managerThread(1, shipped, APART)], true, connected, [], {
-    [EXPERIMENT.INBOX_VIEWS]: true,
-  });
+  handInbox([merged], [managerThread(1, shipped, APART)], true, connected);
+  showMail();
 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
@@ -630,9 +638,8 @@ test("Mail rows draw a video's still beside its name in their previews, from a t
     ],
     true,
     TASKS,
-    [],
-    { [EXPERIMENT.INBOX_VIEWS]: true },
   );
+  showMail();
 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
@@ -656,7 +663,8 @@ test("Mail rows draw a video's still beside its name in their previews, from a t
 });
 
 test("Mail lists a read thread with no open ask only until the reader moves off it", async () => {
-  handInbox([SUBJECT, BUTTON, SENDER], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  handInbox([SUBJECT, BUTTON, SENDER], [], true, TASKS);
+  showMail();
   const read: string[] = [];
 
   fakeActPort({
@@ -748,7 +756,8 @@ test("Mail keeps an answered thread open and in place until the reader steps off
     updatedAt: 9_000,
   };
 
-  handInbox([scheduled, SENDER, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  handInbox([scheduled, SENDER, BUTTON], [], true, TASKS);
+  showMail();
   fakeActPort({
     [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
   });
@@ -886,9 +895,8 @@ test("Mail on a Manager's Inbox tab opens one of its threads and steps to the ne
     [managerThread(1, first, APART), { ...managerThread(2, second, APART), lastActivityAt: 8_000 }],
     true,
     { ...TASKS, taskAgents: [AGENT, manager] },
-    [],
-    { [EXPERIMENT.INBOX_VIEWS]: true },
   );
+  showMail();
 
   await prefetchAgentPlaces();
   const visit = await drawAppWindow();

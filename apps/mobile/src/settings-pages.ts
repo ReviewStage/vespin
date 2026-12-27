@@ -205,7 +205,6 @@ const SECTION_ON_PHONE = {
   [SECTION.CLI_SIGN_IN]: true,
   [SECTION.SKILLS_FIRST]: true,
   [SECTION.SKILLS_PERSONAL]: true,
-  [SECTION.EXPERIMENTS_WORKSPACE]: true,
   [SECTION.EXPERIMENTS_ACCOUNT]: true,
 } as const satisfies Record<FoundSectionKey, boolean>;
 

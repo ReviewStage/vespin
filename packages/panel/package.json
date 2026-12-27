@@ -31,6 +31,8 @@
     "./demo-run": "./src/demo-run.js",
     "./desktop/tasks-page-options": "./src/desktop/tasks-page-options.js",
     "./entities/entity-glyph": "./src/entities/entity-glyph.js",
+    "./feature-flags": "./src/feature-flags.js",
+    "./feature-flags-fixture": "./src/feature-flags-fixture.js",
     "./feed-card": "./src/feed-card.js",
     "./failure-report": "./src/failure-report.js",
     "./last-sign-in": "./src/last-sign-in.js",
