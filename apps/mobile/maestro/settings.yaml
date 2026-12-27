@@ -78,7 +78,15 @@ env:
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
-    centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 40%"
+          duration: 800
+      - waitForAnimationToEnd
 - assertVisible:
     id: "settings-notifications"
     text: "Notifications.*"
