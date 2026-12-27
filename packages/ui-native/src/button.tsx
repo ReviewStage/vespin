@@ -168,6 +168,10 @@ function lookModifiers(
 ) {
   if (look === BUTTON_LOOK.OUTLINED) return outlinedModifiers(colors, accent);
 
+  if (look === BUTTON_LOOK.BORDERED && !accent) {
+    return [buttonStyle(look), tint(colors.DANGER_TEXT)];
+  }
+
   return [
     buttonStyle(look),
     ...(accent ? [tint(filled ? (custom?.fill ?? colors.ACCENT) : colors.TEXT)] : []),
