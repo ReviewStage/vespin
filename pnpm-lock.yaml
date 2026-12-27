@@ -745,8 +745,8 @@ importers:
         specifier: 'catalog:'
         version: 2.0.0-beta.44
       '@posthog/react-native-plugin':
-        specifier: 3.0.2
-        version: 3.0.2(react-native@0.88.1)(react@19.3.0)
+        specifier: 3.2.0
+        version: 3.2.0(react-native@0.88.1)(react@19.3.0)
       '@react-native-community/netinfo':
         specifier: 12.0.1
         version: 12.0.1(react-native@0.88.1)(react@19.3.0)
@@ -860,7 +860,7 @@ importers:
         version: 58.0.7(expo@58.0.23)(react-native@0.88.1)
       posthog-react-native:
         specifier: 5.4.5
-        version: 5.4.5(@posthog/react-native-plugin@3.0.2)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0)
+        version: 5.4.5(@posthog/react-native-plugin@3.2.0)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0)
       react:
         specifier: catalog:mobile
         version: 19.3.0
@@ -2192,7 +2192,7 @@ importers:
         version: 11.17.2
       posthog-react-native:
         specifier: 5.4.5
-        version: 5.4.5(@posthog/react-native-plugin@3.0.2)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0)
+        version: 5.4.5(@posthog/react-native-plugin@3.2.0)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0)
       react:
         specifier: catalog:mobile
         version: 19.3.0
@@ -5091,8 +5091,8 @@ packages:
       react:
         optional: true
 
-  '@posthog/react-native-plugin@3.0.2':
-    resolution: {integrity: sha512-2q37PyNBAegE1xjta/pcZEXLG9l0OiEzEmmYunsZkVL7yQAAHcV4qV2g+IKkgaIXIJ2+ZDroc9eVzjSIYFGDQw==}
+  '@posthog/react-native-plugin@3.2.0':
+    resolution: {integrity: sha512-qTZ/DTU3qSt03TQnoQgtFiqEwSfOzKTYISDdaxQUqtzAmD13dzGa5/9eNJo+N7WDznHii6vfKp0L7K9LHlzXZw==}
     peerDependencies:
       react: '*'
       react-native: '>=0.75'
@@ -15108,7 +15108,7 @@ snapshots:
     transitivePeerDependencies:
       - preact-render-to-string
 
-  '@posthog/react-native-plugin@3.0.2(react-native@0.88.1)(react@19.3.0)':
+  '@posthog/react-native-plugin@3.2.0(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
@@ -21536,7 +21536,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
 
-  posthog-react-native@5.4.5(@posthog/react-native-plugin@3.0.2)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0):
+  posthog-react-native@5.4.5(@posthog/react-native-plugin@3.2.0)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0):
     dependencies:
       '@babel/runtime': 7.29.10
       '@posthog/core': 1.74.0
@@ -21544,7 +21544,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
     optionalDependencies:
-      '@posthog/react-native-plugin': 3.0.2(react-native@0.88.1)(react@19.3.0)
+      '@posthog/react-native-plugin': 3.2.0(react-native@0.88.1)(react@19.3.0)
       expo-application: 58.1.2(expo@58.0.23)
       expo-file-system: 58.0.13(expo@58.0.23)(react-native@0.88.1)
       expo-localization: 58.0.5(expo@58.0.23)(react@19.3.0)
