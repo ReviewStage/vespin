@@ -1035,7 +1035,7 @@ function SearchStackScreen(words: SearchWords) {
           onCancelButtonPress={() => setQuery("")}
         />
       </Stack.Screen>
-      {pushed || appSidebar ? null : <SwitcherBarLead switcher={switcher} />}
+      {pushed ? null : <SwitcherBarLead switcher={switcher} />}
       <Stack.Toolbar placement="right">
         {railSwitcher}
         {pushed || appSidebar ? null : account}
