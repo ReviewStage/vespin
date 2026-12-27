@@ -5318,8 +5318,9 @@ function stagedInboxAppState(
     },
     [LIVE_READ.AGENT_FOLLOWERS]: {
       [FIXTURE_IDS.WORKSPACE]: {
-        [AGENT.MANAGER]: { rows: managerFollowers },
-        [AGENT.DOCS_MANAGER]: { rows: managerFollowers },
+        ...Object.fromEntries(
+          [...followersOfManager].map(([agentId, rows]) => [agentId, { rows }]),
+        ),
       },
     },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
@@ -5992,6 +5993,7 @@ export interface AgentChange {
   readonly face?: ManagerFace;
   readonly archived?: boolean;
   readonly status?: AgentStatus;
+  readonly isPrivate?: boolean;
 }
 
 export type AgentChoices = ReadonlyMap<string, AgentChange>;
@@ -6048,6 +6050,12 @@ export function agentChangeOf(
       return { agentId, change: { archived } };
     }
 
+    case ACT_KIND.AGENTS_MAKE_PRIVATE:
+      return { agentId: act.payload.agentId, change: { isPrivate: true } };
+
+    case ACT_KIND.AGENTS_MAKE_PUBLIC:
+      return { agentId: act.payload.agentId, change: { isPrivate: false } };
+
     default:
       return undefined;
   }
@@ -6074,6 +6082,7 @@ const CHANGED_FIELDS = [
   "disabledServers",
   "title",
   "status",
+  "isPrivate",
 ] as const satisfies readonly Exclude<keyof AgentChange, "pinned" | "face" | "archived">[];
 
 function standsOn(agent: AgentSummary, change: AgentChange): boolean {
@@ -6452,19 +6461,30 @@ export function automationSwitchOf(
   return change.enabled === undefined ? undefined : { automationId, enabled: change.enabled };
 }
 
-let managerFollowers: readonly AgentFollowerWire[] = [
-  { userId: DEAN.userId, owner: true, machines: true },
-  { userId: CHARLES.userId, owner: false, machines: true },
-];
+const followersOfManager = new Map<string, readonly AgentFollowerWire[]>([
+  ...[AGENT.MANAGER, AGENT.DOCS_MANAGER, AGENT.TRIAGE_MANAGER].map(
+    (agentId): [string, readonly AgentFollowerWire[]] => [
+      agentId,
+      [
+        { userId: DEAN.userId, owner: true, machines: true },
+        { userId: CHARLES.userId, owner: false, machines: true },
+      ],
+    ],
+  ),
+  [AGENT.ALERTS_MANAGER, [{ userId: CHARLES.userId, owner: true, machines: true }]],
+]);
 
 function followersMoved(
   agentId: string,
   move: (followers: readonly AgentFollowerWire[]) => readonly AgentFollowerWire[],
 ): AgentFollowersAnswerView {
-  if (agentId !== AGENT.MANAGER) return { failure: AGENT_FOLLOWER_FAILURE.NOT_FOUND };
-  managerFollowers = move(managerFollowers);
+  const held = followersOfManager.get(agentId);
 
-  return { agentId, followers: managerFollowers };
+  if (held === undefined) return { failure: AGENT_FOLLOWER_FAILURE.NOT_FOUND };
+  const followers = move(held);
+  followersOfManager.set(agentId, followers);
+
+  return { agentId, followers };
 }
 
 const managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
@@ -7284,10 +7304,19 @@ const ANSWERS: StagedAnswers = {
 
     return membersMoved(agentId, (members) => members);
   },
-  [ACT_KIND.AGENTS_HAND_OVER]: ({ agentId, userId }) =>
-    membersMoved(agentId, (members) =>
+  [ACT_KIND.AGENTS_HAND_OVER]: ({ agentId, userId }) => {
+    followersMoved(agentId, (followers) =>
+      followerAdded(userId)(followers).map((each) =>
+        each.userId === userId
+          ? { ...each, owner: true, machines: true }
+          : { ...each, owner: false },
+      ),
+    );
+
+    return membersMoved(agentId, (members) =>
       members.map((each) => ({ ...each, owner: each.userId === userId })),
-    ),
+    );
+  },
   [ACT_KIND.AGENTS_REMOVE_MEMBER]: ({ agentId, userId }) =>
     membersMoved(agentId, (members) => members.filter((each) => each.userId !== userId)),
   [ACT_KIND.AGENTS_ALLOWED_SERVERS]: ({ agentId }) => serversAllowed(agentId),

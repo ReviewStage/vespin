@@ -22,7 +22,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { type ComponentProps, useMemo } from "react";
+import { type ComponentProps, useCallback, useMemo } from "react";
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useInboxWaitingIn } from "./inbox/inbox-groups.js";
@@ -69,6 +69,12 @@ export function switcherWorkspace(
     menuPhotoComing,
     waiting: waiting > 0,
   };
+}
+
+export function useWorkspaceMark(): (workspace: Workspace) => SwitcherWorkspace {
+  const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
+
+  return useCallback((workspace) => switcherWorkspace(workspace, false, photos), [photos]);
 }
 
 function menuPictureAddress(photo: string | undefined, picture: string | undefined) {

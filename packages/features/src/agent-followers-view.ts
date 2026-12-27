@@ -29,7 +29,6 @@ export const agentFollowersAnswerViewSchema = answerView(
 export type AgentFollowersAnswerView = typeof agentFollowersAnswerViewSchema.Type;
 
 export const MANAGER_PEOPLE_WORDS = {
-  ADD: "Add person",
   OWNER_MACHINES: "Always on for the Manager's owner",
   MACHINES_UNREAD: "Couldn't load whether agents here may use your machines.",
 } as const;

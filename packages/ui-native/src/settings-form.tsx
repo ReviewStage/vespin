@@ -989,6 +989,7 @@ export type PersonPickOption = {
   readonly id: string;
   readonly name: string;
   readonly picture?: string | undefined;
+  readonly workspace?: SwitcherWorkspace | undefined;
   readonly line: string | undefined;
   readonly disabled: boolean;
 };
@@ -1004,7 +1005,7 @@ export function PersonPickRows({ options, onPick }: PersonPickRowsProps) {
 
   return (
     <>
-      {options.map(({ id, name, picture, line, disabled: off }) => (
+      {options.map(({ id, name, picture, workspace, line, disabled: off }) => (
         <SwiftUIButton
           key={id}
           onPress={() => {
@@ -1022,7 +1023,11 @@ export function PersonPickRows({ options, onPick }: PersonPickRowsProps) {
             spacing={SPACE_OFF_GRID.S2_5}
             modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
           >
-            <Avatar name={name} id={id} picture={picture} size={faceSize} />
+            {workspace === undefined ? (
+              <Avatar name={name} id={id} picture={picture} size={faceSize} />
+            ) : (
+              <WorkspaceTile workspace={workspace} size={faceSize} />
+            )}
             <VStack alignment="leading" spacing={0}>
               <Text modifiers={[foregroundStyle(off ? colors.TEXT_MUTED : colors.TEXT)]}>
                 {name}
@@ -1197,20 +1202,34 @@ type MenuRowProps = {
   readonly symbol?: Glyph | undefined;
   readonly lead?: ChoiceMark | undefined;
   readonly person?: { readonly id: string; readonly picture: string | undefined } | undefined;
+  readonly workspace?: SwitcherWorkspace | undefined;
   readonly detail?: string | undefined;
   readonly value?: string | undefined;
   readonly acts: readonly MenuRowAct[];
 };
 
-export function MenuRow({ label, symbol, lead, person, detail, value, acts }: MenuRowProps) {
+export function MenuRow({
+  label,
+  symbol,
+  lead,
+  person,
+  workspace,
+  detail,
+  value,
+  acts,
+}: MenuRowProps) {
   const colors = useColors();
   const glyphSize = useScaledSize(GLYPH_SIZE);
   const personSize = useScaledSize(ACCOUNT_FACE_SIZE);
+
+  const faced = person !== undefined || workspace !== undefined;
 
   const face = (
     <HStack spacing={SPACE_OFF_GRID.S2_5}>
       {person !== undefined ? (
         <Avatar name={label} id={person.id} picture={person.picture} size={personSize} />
+      ) : workspace !== undefined ? (
+        <WorkspaceTile workspace={workspace} size={personSize} />
       ) : lead !== undefined ? (
         <RowLead>
           <LeadMark lead={lead} />
@@ -1222,11 +1241,11 @@ export function MenuRow({ label, symbol, lead, person, detail, value, acts }: Me
       ) : null}
       <WordsAndEnd
         words={
-          <VStack alignment="leading" spacing={person === undefined ? 0 : SPACE.S1}>
+          <VStack alignment="leading" spacing={faced ? SPACE.S1 : 0}>
             <Text
               modifiers={[
                 foregroundStyle(colors.TEXT),
-                ...(person === undefined ? [] : [alignmentGuide("listRowSeparatorLeading", 0)]),
+                ...(faced ? [alignmentGuide("listRowSeparatorLeading", 0)] : []),
               ]}
             >
               {label}
@@ -1238,7 +1257,7 @@ export function MenuRow({ label, symbol, lead, person, detail, value, acts }: Me
                   foregroundStyle(colors.TEXT_MUTED),
                 ]}
               >
-                {detail}
+                {person === undefined ? detail : addressWords(detail)}
               </Text>
             )}
           </VStack>
@@ -1247,7 +1266,7 @@ export function MenuRow({ label, symbol, lead, person, detail, value, acts }: Me
           value === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{value}</Text>
         }
       />
-      {person === undefined || acts.length === 0 ? null : (
+      {!faced || acts.length === 0 ? null : (
         <Image
           {...glyphImage(GLYPH.MORE)}
           modifiers={[foregroundStyle(VALUE_INK), accessibilityHidden()]}
