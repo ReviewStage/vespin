@@ -45,10 +45,11 @@ export function installFlagClient(posthog: FlagClient): () => void {
   };
 }
 
-export function useFeatureFlag(flag: FeatureFlag | EarlyAccessFeature["flagKey"]): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => flag !== null && client?.isFeatureEnabled(flag, { send_event: false }) === true,
+export function useFeatureFlag(
+  flag: FeatureFlag | EarlyAccessFeature["flagKey"],
+): boolean | undefined {
+  return useSyncExternalStore(subscribe, () =>
+    flag === null ? undefined : client?.isFeatureEnabled(flag, { send_event: false }),
   );
 }
 

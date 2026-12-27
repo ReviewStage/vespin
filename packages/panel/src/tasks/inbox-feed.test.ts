@@ -48,6 +48,7 @@ import {
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { INBOX_VIEW } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
 import { Effect } from "effect";
@@ -454,6 +455,30 @@ test("Focus reads the card on show only while the window is focused", async () =
   await settleWindow();
 
   expect(read).toEqual([shown.id]);
+});
+
+test("an inbox left on Mail reads nothing while the flags load, and falls back to Focus once Mail is off", async () => {
+  handInbox([SUBJECT, BUTTON]);
+  window.localStorage.setItem("app.inboxView", JSON.stringify(INBOX_VIEW.MAIL));
+  const read: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      read.push(itemId);
+
+      return { id: itemId, unread };
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  expect(document.querySelector('[aria-label="Inbox threads"]')).not.toBeNull();
+  expect(read).toEqual([]);
+
+  act(() => onTestFinished(installFlagClient(fixtureFlagClient())));
+  await settleWindow();
+  expect(document.querySelector('[aria-roledescription="card stack"]')).not.toBeNull();
 });
 
 test("Mail opens no thread on its own and reads each thread the reader opens, taking its row's unread dot", async () => {

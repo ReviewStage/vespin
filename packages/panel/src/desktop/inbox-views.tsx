@@ -91,8 +91,10 @@ export function useInboxView(
   chosenId: string | undefined,
   mailThread: string | undefined,
 ): InboxViewChoice {
-  const shown = shownInboxViews(useFeatureFlag(FEATURE_FLAG.INBOX_VIEWS));
+  const mailAllowed = useFeatureFlag(FEATURE_FLAG.INBOX_VIEWS);
   const [keptView, keepView] = useKept(KEPT_VIEW, INBOX_VIEW.FOCUS);
+  const wantsMail = keptView === INBOX_VIEW.MAIL || mailThread !== undefined;
+  const shown = shownInboxViews(mailAllowed ?? wantsMail);
 
   const mailOn = mailThread === undefined ? undefined : INBOX_HEAD_VIEW.MAIL;
 

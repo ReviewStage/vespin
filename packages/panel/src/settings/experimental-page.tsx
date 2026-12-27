@@ -33,7 +33,7 @@ function FeatureRow({
   feature: EarlyAccessFeature;
   flag: string;
 }): React.JSX.Element {
-  const on = useFeatureFlag(flag);
+  const on = useFeatureFlag(flag) === true;
   const openFeedback = useOpenFeedback();
   const experiment = isExperiment(flag) ? flag : undefined;
 

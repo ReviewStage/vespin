@@ -28,7 +28,7 @@ export function useThreadSuggestAsk(
   newest: string | undefined,
   shown: boolean,
 ): void {
-  const suggestsReplies = useFeatureFlag(FEATURE_FLAG.SUGGESTED_REPLIES);
+  const suggestsReplies = useFeatureFlag(FEATURE_FLAG.SUGGESTED_REPLIES) === true;
   const { mutate: askSuggestion } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SUGGEST));
 
   useEffect(() => {

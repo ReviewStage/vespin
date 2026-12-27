@@ -110,7 +110,7 @@ function DrawnComposerDock({
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
 
-  const suggestsReplies = useFeatureFlag(FEATURE_FLAG.SUGGESTED_REPLIES);
+  const suggestsReplies = useFeatureFlag(FEATURE_FLAG.SUGGESTED_REPLIES) === true;
 
   const followsSuggestion =
     suggestsReplies &&
