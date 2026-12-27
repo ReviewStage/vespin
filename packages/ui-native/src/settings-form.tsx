@@ -28,6 +28,7 @@ import {
   fixedSize,
   foregroundStyle,
   frame,
+  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowSeparator,
@@ -1649,6 +1650,7 @@ export function ConnectionBody({
   end,
   muted = false,
   wrapsName = false,
+  fillsWords = false,
 }: {
   readonly lead: ReactNode;
   readonly name: string;
@@ -1656,6 +1658,7 @@ export function ConnectionBody({
   readonly end: ReactNode;
   readonly muted?: boolean | undefined;
   readonly wrapsName?: boolean | undefined;
+  readonly fillsWords?: boolean | undefined;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
@@ -1677,7 +1680,11 @@ export function ConnectionBody({
       {lead}
       <WordsAndEnd
         words={
-          <VStack alignment="leading" spacing={SPACE.S1}>
+          <VStack
+            alignment="leading"
+            spacing={SPACE.S1}
+            modifiers={fillsWords ? [layoutPriority(1)] : []}
+          >
             <Text modifiers={nameLook}>{name}</Text>
             {lines.map((line) =>
               line.problem === true ? (
@@ -1744,6 +1751,7 @@ export function ConnectionRow({
       }
       name={name}
       lines={lines}
+      fillsWords={act !== undefined && !large}
       end={
         onOpen !== undefined ? (
           <HStack spacing={SPACE_OFF_GRID.S2_5}>
