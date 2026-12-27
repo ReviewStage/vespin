@@ -20,6 +20,7 @@ export const TIP_ACTION = {
   WORKING_STYLE: "working-style",
   AUTOMATIONS: "automations",
   SLACK: "slack",
+  IOS_APP: "ios-app",
 } as const;
 
 export type TipActionKind = (typeof TIP_ACTION)[keyof typeof TIP_ACTION];
@@ -80,6 +81,7 @@ export const TIP_WORDS: Readonly<Record<Tip, TipWords>> = {
   [TIP.IPHONE]: {
     title: () => `${PRODUCT_NAME} on your iPhone`,
     line: () => "Catch up and answer agents from the iOS app.",
+    action: { label: "Open TestFlight", kind: TIP_ACTION.IOS_APP },
   },
 };
 
