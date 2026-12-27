@@ -32,6 +32,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { type ProviderKeysAnswer, RESET_CREDIT_OUTCOME } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
@@ -79,9 +80,12 @@ import {
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  fixtureCapSet,
   fixtureManagerPlan,
   fixtureProviderAccounts,
   fixtureResetPlan,
+  fixtureResetSpent,
+  fixtureUsageHeard,
   type InboxReadMarks,
   type InboxReminders,
   type InboxSentReplies,
@@ -693,27 +697,42 @@ function stagedKeys(
   };
 }
 
+function providerAccountsAfter(
+  accounts: AppProviderKeyList,
+  act: PortActCall,
+): AppProviderKeyList | undefined {
+  switch (act.kind) {
+    case ACT_KIND.SUBSCRIPTION_RENAME:
+      return renamedOver(act.payload)(accounts);
+    case ACT_KIND.SUBSCRIPTIONS_REORDER:
+      return reorderedOver(act.payload)(accounts);
+    case ACT_KIND.SUBSCRIPTION_STOP_AT:
+      return fixtureCapSet(accounts, act.payload);
+    case ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE:
+      return fixtureUsageHeard(accounts, act.payload.subscriptionId, Date.now());
+    case ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT:
+      return fixtureResetSpent(accounts, act.payload.subscriptionId, Date.now());
+    default:
+      return undefined;
+  }
+}
+
 function keepProviderAccounts(
   state: FixtureState,
   act: PortActCall,
-): AppProviderKeyList | undefined {
+): (AppProviderKeyList & Pick<ProviderKeysAnswer, "resetCredit">) | undefined {
   const accounts = PROVIDER_ACCOUNTS.get(state);
 
   if (accounts === undefined) return undefined;
+  const changed = providerAccountsAfter(accounts, act);
 
-  const change =
-    act.kind === ACT_KIND.SUBSCRIPTION_RENAME
-      ? renamedOver(act.payload)
-      : act.kind === ACT_KIND.SUBSCRIPTIONS_REORDER
-        ? reorderedOver(act.payload)
-        : undefined;
-
-  if (change === undefined) return undefined;
-  const changed = change(accounts);
+  if (changed === undefined) return undefined;
   PROVIDER_ACCOUNTS.set(state, changed);
   stageFixture(state);
 
-  return changed;
+  return act.kind === ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT
+    ? { ...changed, resetCredit: RESET_CREDIT_OUTCOME.RESET }
+    : changed;
 }
 
 const GITHUB_TOKENS = new WeakMap<object, GitHubTokenSummary>();

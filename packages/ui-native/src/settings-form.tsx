@@ -1,11 +1,14 @@
 import {
+  Capsule,
   Form,
   HStack,
   Image,
   LabeledContent,
   Menu,
+  Overlay,
   ProgressView,
   Spacer,
+  Stepper,
   Button as SwiftUIButton,
   SwipeActions,
   Toggle,
@@ -36,6 +39,8 @@ import {
   menuIndicator,
   menuStyle,
   monospacedDigit,
+  offset,
+  onGeometryChange,
   padding,
   progressViewStyle,
   resizable,
@@ -51,7 +56,7 @@ import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-fac
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ConnectAgent } from "@repo/features/write-via";
 import { Array as Arr } from "effect";
-import { type ReactElement, type ReactNode, useContext } from "react";
+import { type ReactElement, type ReactNode, useContext, useState } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
@@ -227,7 +232,9 @@ function PressedRow({
   testId,
   selected = false,
   disabled: off = false,
+  ground = ROW_GROUND.RAISED,
 }: {
+  readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly value?: readonly (string | undefined)[] | undefined;
   readonly onPress: () => void;
@@ -245,7 +252,7 @@ function PressedRow({
         accessibilityLabel(label),
         ...spokenValue(...(value ?? [])),
         ...(selected ? [accessibilityAddTraits(["isSelected"])] : []),
-        listRowBackground(colors.RAISED),
+        ...rowGround(ground, colors),
         disabled(off),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
@@ -439,6 +446,7 @@ export function WorkspaceRow({
 }
 
 type PushRowProps = {
+  readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly detail?: string | undefined;
@@ -447,12 +455,12 @@ type PushRowProps = {
   readonly testId?: string | undefined;
 };
 
-export function PushRow({ label, symbol, detail, goes, onPress, testId }: PushRowProps) {
+export function PushRow({ ground, label, symbol, detail, goes, onPress, testId }: PushRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   return (
-    <PressedRow label={label} value={[detail]} onPress={onPress} testId={testId}>
+    <PressedRow ground={ground} label={label} value={[detail]} onPress={onPress} testId={testId}>
       <HStack
         spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
@@ -602,6 +610,40 @@ export function ToggleRow({
   );
 }
 
+export function StepperRow({
+  label,
+  value,
+  step,
+  min,
+  max,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: number;
+  readonly step: number;
+  readonly min: number;
+  readonly max: number;
+  readonly onChange: (value: number) => void;
+}) {
+  const colors = useColors();
+
+  return (
+    <Stepper
+      label={label}
+      value={value}
+      step={step}
+      min={min}
+      max={max}
+      onValueChange={onChange}
+      modifiers={[
+        listRowBackground(colors.RAISED),
+        foregroundStyle(colors.TEXT),
+        monospacedDigit(),
+      ]}
+    />
+  );
+}
+
 export const LOADING_ROW_LOOK = {
   BARE: "bare",
   SAID: "said",
@@ -613,7 +655,9 @@ type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
 export function LoadingRow({
   words,
   look = LOADING_ROW_LOOK.BARE,
+  ground = ROW_GROUND.RAISED,
 }: {
+  readonly ground?: RowGround | undefined;
   readonly words: string;
   readonly look?: LoadingRowLook | undefined;
 }) {
@@ -640,7 +684,7 @@ export function LoadingRow({
           frame({ maxWidth: Number.POSITIVE_INFINITY }),
           tint(colors.TEXT_MUTED),
           accessibilityLabel(words),
-          listRowBackground(colors.RAISED),
+          ...rowGround(ground, colors),
         ]}
       />
     );
@@ -664,30 +708,52 @@ export function ValueRow({ label, value }: { readonly label: string; readonly va
   );
 }
 
+const METER_MARK = { WIDTH: SPACE_OFF_GRID.S0_5, HEIGHT: SPACE_OFF_GRID.S2_5 } as const;
+
+function MeterMark({ share, room }: { readonly share: number; readonly room: number }) {
+  const colors = useColors();
+  const furthest = room - METER_MARK.WIDTH;
+
+  return (
+    <Capsule
+      modifiers={[
+        foregroundStyle(colors.TEXT_MUTED),
+        frame({ width: METER_MARK.WIDTH, height: METER_MARK.HEIGHT }),
+        offset({ x: Math.min(share * room, furthest) }),
+      ]}
+    />
+  );
+}
+
 export function MeterRow({
+  ground = ROW_GROUND.RAISED,
   label,
   value,
   share,
   full,
+  mark,
   line,
 }: {
+  readonly ground?: RowGround | undefined;
   readonly label: string;
   readonly value: string;
   readonly share: number;
   readonly full: boolean;
+  readonly mark?: { readonly share: number; readonly heard: string } | undefined;
   readonly line?: string | undefined;
 }) {
   const colors = useColors();
+  const [room, setRoom] = useState<number | undefined>(undefined);
 
   return (
     <VStack
       alignment="leading"
       spacing={SPACE_OFF_GRID.S1_5}
       modifiers={[
-        listRowBackground(colors.RAISED),
+        ...rowGround(ground, colors),
         accessibilityElement("ignore"),
         accessibilityLabel(label),
-        ...spokenValue(value, line),
+        ...spokenValue(value, line, mark?.heard),
       ]}
     >
       <HStack>
@@ -695,10 +761,21 @@ export function MeterRow({
         <Spacer />
         <Text modifiers={[foregroundStyle(VALUE_INK), monospacedDigit()]}>{value}</Text>
       </HStack>
-      <ProgressView
-        value={Math.min(share, 1)}
-        modifiers={[progressViewStyle("linear"), tint(full ? colors.ATTENTION : colors.WORKING)]}
-      />
+      <Overlay alignment="leading">
+        <ProgressView
+          value={Math.min(share, 1)}
+          modifiers={[
+            progressViewStyle("linear"),
+            tint(full ? colors.ATTENTION : colors.WORKING),
+            onGeometryChange(({ width }) => setRoom(width)),
+          ]}
+        />
+        <Overlay.Content>
+          {mark === undefined || room === undefined ? null : (
+            <MeterMark share={mark.share} room={room} />
+          )}
+        </Overlay.Content>
+      </Overlay>
       {line === undefined ? null : (
         <Text
           modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}

@@ -82,6 +82,7 @@ const SHEET_ROUTE = {
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
   CLAUDE_SIGN_IN: "claude-sign-in",
   GEMINI_SIGN_IN: "gemini-sign-in",
+  USAGE_CAP: "usage-cap",
   GITHUB_TOKEN: "github-token",
   INVITE_PEOPLE: "invite-people",
   AUTOMATION_EDITOR: "automation-editor",
@@ -327,6 +328,10 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.GEMINI_SIGN_IN}
             options={{ presentation: sheetPresentation, title: "Google AI plan" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.USAGE_CAP}
+            options={{ presentation: sheetPresentation, title: "Usage cap" }}
           />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn && !updateNeeded}>

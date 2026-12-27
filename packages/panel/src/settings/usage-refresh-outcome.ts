@@ -1,4 +1,5 @@
 import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
+import { usageHeardSince } from "@repo/features/plan-usage-model";
 import type { SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -26,15 +27,6 @@ function failedWith(failure: Omit<ShownFailure, "surface" | "act">): ToastNotice
   };
 }
 
-function heardSince(
-  answer: Exclude<UsageRefreshAnswer, { readonly failure: unknown }>,
-  plan: SubscriptionKeySummary,
-): boolean {
-  const heardAt = answer.subscriptions?.find((one) => one.id === plan.id)?.usageHeardAt;
-
-  return heardAt !== undefined && heardAt > (plan.usageHeardAt ?? Number.NEGATIVE_INFINITY);
-}
-
 export function usageRefreshFailed(cause: unknown): ToastNotice {
   return failedWith({ cause });
 }
@@ -45,7 +37,7 @@ export function usageRefreshAnswered(
 ): ToastNotice {
   if ("failure" in answer) return usageRefreshFailed(answer);
 
-  if (heardSince(answer, plan)) return REFRESHED;
+  if (usageHeardSince(answer, plan)) return REFRESHED;
 
   return failedWith({ cause: FAILURE_CONDITION.REFUSED, refused: true });
 }
