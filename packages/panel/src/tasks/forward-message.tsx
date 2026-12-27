@@ -78,7 +78,7 @@ export function ForwardProvider({
           forwarding={held}
           readerId={readerId}
           open={forwarding !== undefined}
-          onClose={() => setForwarding(undefined)}
+          onClose={() => setForwarding((now) => (now === held ? undefined : now))}
           onExited={onExited}
         />
       )}

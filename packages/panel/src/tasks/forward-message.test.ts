@@ -72,6 +72,8 @@ const AGENTS = [RELEASES, PRODUCT, CHIEF, PRIVATE, WORKER];
 
 const CHAT_MESSAGE = "11111111";
 
+const NEXT_MESSAGE = "22222222";
+
 const THREAD_MESSAGE = "5d0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
 const roots: Root[] = [];
@@ -100,7 +102,7 @@ function Message({ linked }: { linked: LinkedMessageKey }): React.JSX.Element {
 
 async function draw(
   linked: LinkedMessageKey = { agentId: RELEASES.id, messageId: CHAT_MESSAGE },
-  refused = false,
+  answered: Promise<unknown> = Promise.resolve(),
 ): Promise<AnyAct[]> {
   const sent: AnyAct[] = [];
 
@@ -139,9 +141,7 @@ async function draw(
     [ACT_KIND.AGENTS_CHAT_SEND]: (payload) => {
       sent.push({ kind: ACT_KIND.AGENTS_CHAT_SEND, payload });
 
-      return refused
-        ? Promise.reject(new Error("offline"))
-        : Promise.resolve({ agent: PRODUCT, messageId: "55555555" });
+      return answered.then(() => ({ agent: PRODUCT, messageId: "55555555" }));
     },
     [ACT_KIND.AGENTS_MESSAGE]: (payload) => {
       sent.push({ kind: ACT_KIND.AGENTS_MESSAGE, payload });
@@ -166,6 +166,10 @@ async function draw(
               readerId: "user-dean",
               children: [
                 createElement(Message, { key: "message", linked }),
+                createElement(Message, {
+                  key: "next",
+                  linked: { agentId: RELEASES.id, messageId: NEXT_MESSAGE },
+                }),
                 createElement("input", { key: "input" }),
               ],
             }),
@@ -192,11 +196,11 @@ async function pressF(on: Element = document.body): Promise<void> {
   await settle();
 }
 
-async function hoverMessage(): Promise<void> {
+async function hoverMessage(at = 0): Promise<void> {
   await act(async () => {
     document
-      .querySelector(".ui-message p")
-      ?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+      .querySelectorAll(".ui-message p")
+      [at]?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
   });
 }
 
@@ -210,7 +214,7 @@ function buttonNamed(name: RegExp): HTMLButtonElement {
   return found;
 }
 
-async function forwardTo(agent: ListedAgent, note: string): Promise<void> {
+async function pressForwardTo(agent: ListedAgent, note: string): Promise<void> {
   await hoverMessage();
   await pressF();
   await act(async () => buttonNamed(/^To:/u).click());
@@ -230,8 +234,16 @@ async function forwardTo(agent: ListedAgent, note: string): Promise<void> {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => buttonNamed(/^Forward$/u).click());
+}
+
+async function sendSettled(): Promise<void> {
   await act(settledWrites);
   await settle();
+}
+
+async function forwardTo(agent: ListedAgent, note: string): Promise<void> {
+  await pressForwardTo(agent, note);
+  await sendSettled();
 }
 
 const linkTo = (agentId: string, messageId: string) =>
@@ -305,7 +317,9 @@ test.each([
 });
 
 test("a forward that does not go through keeps the dialog and its note, and goes again as the same send", async () => {
-  const sent = await draw(undefined, true);
+  const offline = Promise.reject(new Error("offline"));
+  offline.catch(() => undefined);
+  const sent = await draw(undefined, offline);
   await forwardTo(PRODUCT, NOTE);
 
   expect(dialog()?.querySelector("textarea")?.value).toBe(NOTE);
@@ -320,4 +334,24 @@ test("a forward that does not go through keeps the dialog and its note, and goes
 
   expect(keys).toHaveLength(2);
   expect(new Set(keys).size).toBe(1);
+});
+
+test("a send that lands after its dialog was dismissed leaves the next message's dialog open", async () => {
+  const answer = Promise.withResolvers<void>();
+  await draw(undefined, answer.promise);
+  await pressForwardTo(PRODUCT, NOTE);
+  await act(async () => {
+    dialog()?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  await settle();
+
+  await hoverMessage(1);
+  await pressF();
+  expect(dialog()?.querySelector("textarea")?.value).toBe("");
+
+  answer.resolve();
+  await sendSettled();
+  expect(dialog()?.querySelector("textarea")?.value).toBe("");
 });
