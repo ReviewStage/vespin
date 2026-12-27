@@ -16,6 +16,7 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { HOME_WORDS } from "../history-titles.js";
 import type { AwayStep } from "../places/window-steps.js";
 import { isOverviewTab } from "../tasks/task-tab-model.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
@@ -30,7 +31,7 @@ export const TASK_PANE = {
 
 export type TaskPane = (typeof TASK_PANE)[keyof typeof TASK_PANE];
 
-export const HOME_BACK = "Chief of Staff";
+export const HOME_BACK = HOME_WORDS;
 
 const BACK = "Back";
 

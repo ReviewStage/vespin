@@ -299,7 +299,6 @@ function OwnAgentHead({
   agent,
   label,
   away,
-  phoneStart,
   instructions,
 }: {
   tasks: TasksControl;
@@ -307,12 +306,10 @@ function OwnAgentHead({
   agent: ListedAgent;
   label: string;
   away: TaskHeadBack | undefined;
-  phoneStart: React.ReactNode;
   instructions: RefObject<(() => void) | undefined>;
 }): React.JSX.Element {
   const { shown } = tasks;
   const titleMenu = useMenu(shown);
-  const ownChief = isOwnChiefOfStaff(agent, tasks.me);
 
   const actions = useAgentActions(agent, agents, {
     label,
@@ -436,7 +433,7 @@ function OwnAgentHead({
       ) : (
         <PhoneHead
           place={PHONE_PLACE}
-          start={ownChief ? phoneStart : <PhoneBack back={away} />}
+          start={<PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
           titleReplayMasked
           titleEdit={titleEdit}
@@ -499,14 +496,12 @@ function OwnAgentPage({
   away,
   staged,
   held,
-  phoneStart,
 }: {
   tasks: TasksControl;
   agent: ListedAgent;
   away: TaskHeadBack | undefined;
   staged: boolean;
   held: ManagerPageHeld;
-  phoneStart: React.ReactNode;
 }): React.JSX.Element {
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
@@ -983,7 +978,6 @@ function OwnAgentPage({
                   agent={agent}
                   label={label}
                   away={away}
-                  phoneStart={phoneStart}
                   instructions={instructions}
                 />
                 {split.crowded ? viewTabs : null}
@@ -1130,14 +1124,12 @@ export const AgentRoutePage = memo(function AgentRoutePage({
   held,
   away,
   staged = false,
-  phoneStart = null,
 }: {
   agentId: string;
   tasks: TasksControl;
   held: ManagerPagesHeld;
   away?: TaskHeadBack | undefined;
   staged?: boolean | undefined;
-  phoneStart?: React.ReactNode;
 }): React.JSX.Element {
   const found = useAgentFound(tasks, agentId);
   const taskId = "taskId" in found ? found.taskId : undefined;
@@ -1173,7 +1165,6 @@ export const AgentRoutePage = memo(function AgentRoutePage({
         away={away}
         staged={staged}
         held={held.of(agentId)}
-        phoneStart={phoneStart}
       />
     );
 
