@@ -423,42 +423,40 @@ const IS_ASKED = sql`${ASKED.agentId} = ${qualified(inboxItem, inboxItem.agentId
 
 const IN_THREAD = sql<boolean>`exists (select 1 from ${FROM_ASKED} where ${IS_ASKED})`;
 
-const NEW_AT = sql`coalesce((select ${ASKED.createdAt} from ${FROM_ASKED} where ${IS_ASKED}), ${ITEM_UPDATED_AT})`;
-
 const OWN = {
+  newAt: sql`own_mark.new_at`,
   readThrough: sql`own_mark.read_through`,
   markedUnread: sql`own_mark.marked_unread`,
 };
 
 function ownMark(readerId: string): SQL {
   return sql`(
-    select ${READ.readThrough} as read_through, ${READ.markedUnread} as marked_unread
-    from ${inboxItemRead}
-    where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and not ${IN_THREAD}
-    union all
-    select ${THREAD_MARK.readThrough}, ${THREAD_MARK.markedUnread}
-    from ${threadRead}
-    where ${THREAD_MARK.userId} = ${readerId}
-      and ${THREAD_MARK.agentId} = ${qualified(inboxItem, inboxItem.agentId)}
+    select
+      coalesce(${ASKED.createdAt}, ${ITEM_UPDATED_AT}) as new_at,
+      coalesce(${THREAD_MARK.readThrough}, ${READ.readThrough}) as read_through,
+      coalesce(${THREAD_MARK.markedUnread}, ${READ.markedUnread}, false) as marked_unread
+    from (select 1) as item
+    left join ${FROM_ASKED} on ${IS_ASKED}
+    left join ${threadRead} on ${THREAD_MARK.userId} = ${readerId}
+      and ${THREAD_MARK.agentId} = ${ASKED.agentId}
       and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
-      and ${THREAD_MARK.threadId} = (select coalesce(${ASKED.threadRoot}, ${ASKED.id}) from ${FROM_ASKED} where ${IS_ASKED})
+      and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+    left join ${inboxItemRead} on ${ASKED.id} is null
+      and ${READ.itemId} = ${ITEM_ID}
+      and ${READ.userId} = ${readerId}
   ) as own_mark`;
 }
 
 function unreadFor(readerId: string): SQL<boolean> {
-  const noMarker = sql`${NEW_AT} > coalesce(${ITEM_READ_THROUGH}, '-infinity'::timestamptz)`;
-
-  return sql<boolean>`coalesce((select ${OWN.markedUnread} or ${NEW_AT} > coalesce(greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz) from ${ownMark(readerId)}), ${noMarker})`;
+  return sql<boolean>`(select ${OWN.markedUnread} or ${OWN.newAt} > coalesce(greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz) from ${ownMark(readerId)})`;
 }
 
 function markedUnreadFor(readerId: string): SQL<boolean> {
-  return sql<boolean>`coalesce((select ${OWN.markedUnread} from ${ownMark(readerId)}), false)`;
+  return sql<boolean>`(select ${OWN.markedUnread} from ${ownMark(readerId)})`;
 }
 
 function readThroughFor(readerId: string): SQL<Date | null> {
-  const own = sql`from ${ownMark(readerId)}`;
-
-  return sql<Date | null>`case when exists (select 1 ${own}) then (select case when ${OWN.markedUnread} then ${OWN.readThrough} else greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}) end ${own}) else ${ITEM_READ_THROUGH} end`;
+  return sql<Date | null>`(select case when ${OWN.markedUnread} then ${OWN.readThrough} else greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}) end from ${ownMark(readerId)})`;
 }
 
 function readThroughMillisFor(readerId: string): SQL<number | null> {
