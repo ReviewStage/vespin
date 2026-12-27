@@ -2296,6 +2296,7 @@ const MEMORIES: readonly MemorySummary[] = [
     source: null,
     recalls30d: 14,
     lastRecalledAt: LANDED - 2 * HOUR,
+    pinned: true,
   },
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a62",
@@ -2304,7 +2305,12 @@ const MEMORIES: readonly MemorySummary[] = [
     forgettable: true,
     createdAt: LANDED - 2 * DAY,
     updatedAt: LANDED - 2 * DAY,
-    source: null,
+    source: {
+      agentId: AGENT.INVITES,
+      messageId: null,
+      taskId: TASK.INVITES,
+      taskName: FIXTURE_TASK_NAME,
+    },
     recalls30d: 3,
     lastRecalledAt: LANDED - DAY,
   },
@@ -5775,7 +5781,12 @@ export function threadMarksAppState(state: AppStateSnapshot, marks: ThreadMarks)
   return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
 }
 
-export type SavedMemoryWords = ReadonlyMap<string, string>;
+interface SavedMemoryWrite {
+  readonly text: string;
+  readonly pinned?: boolean | undefined;
+}
+
+export type SavedMemories = ReadonlyMap<string, SavedMemoryWrite>;
 
 export function machineAskAppState(
   state: AppStateSnapshot,
@@ -5793,26 +5804,31 @@ export function machineAskAppState(
 
 export function savedMemoriesAppState(
   state: AppStateSnapshot,
-  words: SavedMemoryWords,
+  writes: SavedMemories,
 ): AppStateSnapshot {
   const workspace = state[LIVE_READ.MEMORIES][FIXTURE_IDS.WORKSPACE];
   const held = workspace?.[WORKSPACE_OWN_MEMORIES];
   const rows = held?.rows;
 
-  if (words.size === 0 || held === undefined || rows === undefined) return state;
+  if (writes.size === 0 || held === undefined || rows === undefined) return state;
 
   const corrected = rows.map((memory) => {
-    const text = words.get(memory.id);
+    const write = writes.get(memory.id);
 
-    return text === undefined ? memory : { ...memory, text, updatedAt: LANDED };
+    if (write === undefined) return memory;
+    const pinned = write.pinned ?? memory.pinned === true;
+
+    return write.text === memory.text
+      ? { ...memory, pinned }
+      : { ...memory, pinned, text: write.text, updatedAt: LANDED };
   });
 
-  const added = words.get(NEW_MEMORY_ID);
+  const added = writes.get(NEW_MEMORY_ID);
 
   const saved =
     added === undefined || rows.some((memory) => memory.id === NEW_MEMORY_ID)
       ? corrected
-      : [savedMemory(added, undefined), ...corrected];
+      : [savedMemory(added.text, undefined, added.pinned), ...corrected];
 
   return {
     ...state,

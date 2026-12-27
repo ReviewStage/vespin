@@ -107,7 +107,7 @@ import {
   pullRequestPartsAppState,
   queueAfter,
   queuedAppState,
-  type SavedMemoryWords,
+  type SavedMemories,
   STREAMED_AGENT_CHANGE,
   STREAMED_AGENT_ID,
   type StagedThreadMark,
@@ -307,9 +307,9 @@ const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
 
-const MEMORY_WORDS = new WeakMap<object, SavedMemoryWords>();
+const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
 
-const NO_MEMORY_WORDS: SavedMemoryWords = new Map();
+const NO_SAVED_MEMORIES: SavedMemories = new Map();
 
 const SWITCHES = new WeakMap<object, AutomationSwitches>();
 
@@ -938,7 +938,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       ),
       INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS,
     ),
-    MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
+    SAVED_MEMORIES.get(state) ?? NO_SAVED_MEMORIES,
   );
 
   const sendsKept = threadRemindersAppState(
@@ -1515,10 +1515,12 @@ function keepMachineAnswer(state: FixtureState, act: PortActCall): void {
 
 function keepMemory(state: FixtureState, act: PortActCall): void {
   if (act.kind !== ACT_KIND.MEMORIES_SAVE) return;
-  const { text, replaces } = act.payload;
+  const { text, replaces, pinned } = act.payload;
 
   const id = replaces ?? NEW_MEMORY_ID;
-  MEMORY_WORDS.set(state, new Map(MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS).set(id, text));
+  const saved = SAVED_MEMORIES.get(state) ?? NO_SAVED_MEMORIES;
+  const write = { text, pinned: pinned ?? saved.get(id)?.pinned };
+  SAVED_MEMORIES.set(state, new Map(saved).set(id, write));
   stageFixture(state);
 }
 
