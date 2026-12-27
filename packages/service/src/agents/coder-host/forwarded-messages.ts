@@ -1,14 +1,9 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
+import { LINK_DESTINATION, readLink, readMarkdownLink } from "@repo/features/link-grammar";
 import {
-  LINK_DESTINATION,
-  linkOf,
-  mentionMarkdownLink,
-  readLink,
-  readMarkdownLink,
-} from "@repo/features/link-grammar";
-import {
+  forwardedMessageLine,
   type LinkedMessageKey,
   MESSAGE_PREVIEW_BOUNDS,
   messageLinksIn,
@@ -20,8 +15,6 @@ import { featureEnabled } from "../../providers/feature-flags.js";
 import { agentViewer } from "../answer-reach.js";
 import { type MessageRead, readMessageAs } from "../message-quotes.js";
 import { workspaceStepOf } from "../written-mentions.js";
-
-const FORWARDED_LABEL = "Forwarded message";
 
 export const FORWARD_REFUSAL = {
   OFF: "Not sent: forwarding is not on for this account. Send it again without forward, with the message's link in your text.",
@@ -105,9 +98,7 @@ export const withForwards = Effect.fnUntraced(function* (
   if (added.length === 0) return text;
   const step = yield* workspaceStepOf(sender.userId, sender.organizationId);
 
-  const lines = added.map(({ key }) =>
-    mentionMarkdownLink(FORWARDED_LABEL, linkOf({ kind: LINK_DESTINATION.MESSAGE, ...key }, step)),
-  );
+  const lines = added.map(({ key }) => forwardedMessageLine(key, step));
 
   return `${text}\n\n${lines.join("\n")}`;
 });

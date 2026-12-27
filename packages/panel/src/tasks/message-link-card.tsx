@@ -12,6 +12,7 @@ import {
 } from "@repo/features/message-preview-wire";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { MessageQuoteCard, MessageQuoteCardSkeleton } from "@repo/ui";
+import { isUuid } from "@repo/wire";
 import type { ReactNode } from "react";
 import { WorkspaceRef } from "../desktop/workspace-ref.js";
 import { Time } from "../time.js";
@@ -75,6 +76,15 @@ function placeLine(
       );
 }
 
+function originalLink(target: string, linked: LinkedMessageKey, preview: MessagePreview): string {
+  const workspace = readLink(target)?.workspace;
+  const { itemId } = preview;
+
+  if (workspace === undefined || itemId === undefined || !isUuid(linked.messageId)) return target;
+
+  return linkOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId, ...linked }, workspace);
+}
+
 type Elsewhere = ReturnType<typeof useElsewhere>;
 
 function sourceLine(
@@ -126,7 +136,7 @@ function LinkedQuote({
       time={<Time at={preview.at} look={TIME_LOOK.DAY} />}
       source={sourceLine(target, linked, preview, drawing.chip, elsewhere)}
       words={preview.text}
-      onOpen={() => openLink(target)}
+      onOpen={() => openLink(originalLink(target, linked, preview))}
       onAuthor={author.open}
     >
       {files.length === 0 || drawPictured === undefined

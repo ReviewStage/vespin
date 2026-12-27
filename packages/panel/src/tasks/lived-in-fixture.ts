@@ -25,6 +25,8 @@ import type { IntegrationStatusesAnswer } from "@repo/features/integration-live"
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
+import { agentName } from "@repo/features/model-label";
 import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -437,6 +439,26 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
   return laid;
 }
 
+function chatPreview(agentId: string, messageId: string): MessagePreview | undefined {
+  const agent = LIVED_IN_AGENTS.find((each) => each.id === agentId);
+  const chat = livedInManagerChats(playedChatLines())[agentId];
+  const message = chat?.messages.find((each) => each.id === messageId);
+
+  if (agent === undefined || message === undefined) return undefined;
+  const name = agentName(agent);
+
+  return {
+    authorKind: message.authorKind,
+    ...(message.authorUserId === null ? undefined : { authorUserId: message.authorUserId }),
+    authorName: message.authorName,
+    at: message.createdAt,
+    sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+    sourceName: name,
+    agentName: name,
+    text: message.text,
+  };
+}
+
 export function livedInActAnswer(
   profile: string,
   kind: PortActKind,
@@ -485,6 +507,12 @@ export function livedInActAnswer(
     const file = playedPicture(attachmentId);
 
     return file === undefined ? undefined : { answer: file };
+  }
+
+  if (act.kind === ACT_KIND.AGENTS_MESSAGE_PREVIEW) {
+    const preview = chatPreview(act.payload.agentId, act.payload.messageId);
+
+    return preview === undefined ? undefined : { answer: { preview } };
   }
 
   if (act.kind === ACT_KIND.AGENTS_CHAT_SEND) {

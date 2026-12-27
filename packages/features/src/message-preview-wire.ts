@@ -1,7 +1,7 @@
 import { isUuid } from "@repo/wire";
 import type { MessagePreview, MessagePreviewPicture } from "@repo/wire/messages";
 import { AGENT_BOUNDS } from "./agent-wire.js";
-import { LINK_DESTINATION, readLink } from "./link-grammar.js";
+import { LINK_DESTINATION, linkOf, mentionMarkdownLink, readLink } from "./link-grammar.js";
 import type { MessageFileChip } from "./message-files.js";
 
 export {
@@ -47,6 +47,17 @@ export function linkedMessageOf(target: string): LinkedMessageKey | undefined {
   return place?.kind === LINK_DESTINATION.MESSAGE && place.taskId === undefined
     ? { agentId: place.agentId, messageId: place.messageId }
     : undefined;
+}
+
+const FORWARDED_LABEL = "Forwarded message";
+
+export function forwardedMessageLine(linked: LinkedMessageKey, workspace: string): string {
+  const { agentId, messageId } = linked;
+
+  return mentionMarkdownLink(
+    FORWARDED_LABEL,
+    linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId, messageId }, workspace),
+  );
 }
 
 export interface MessageLinkTarget {
