@@ -42,7 +42,7 @@ import {
 } from "./link-grammar.js";
 import { isLinkHome } from "./link-home.js";
 import { LINK_SITE_LIST, linkSiteName, linkSiteOf } from "./link-site.js";
-import { lineInFence } from "./markdown-fence.js";
+import { fenceAfter, fenceOpened } from "./markdown-fence.js";
 import { parsedUrl } from "./parsed-url.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { headingAnchor } from "./section-anchor.js";
@@ -74,6 +74,7 @@ const MENTION_BOUNDS = {
   MAX_TASK_ID_CHARS: 200,
   MAX_PATH_CHARS: 1_000,
   MAX_URL_CHARS: 2_000,
+  MAX_LABEL_CHARS: 2_000,
   MAX_LINK_NAME_CHARS: 60,
   MAX_APP_CHARS: 255,
   MAX_MENTIONS: 20,
@@ -559,98 +560,105 @@ interface TextStretch {
   readonly end: number;
 }
 
-function paragraphAt(text: string, at: number): TextStretch {
-  let start = 0;
-  let end = text.length;
-  let lineStart = 0;
-  let depth = 0;
-
-  for (const line of text.split("\n")) {
-    const lineEnd = lineStart + line.length;
-    const markers = QUOTE_MARKERS.exec(line)?.[0] ?? "";
-    const inner = line.slice(markers.length);
-    const lineDepth = [...markers].filter((character) => character === ">").length;
-    const blank = inner.trim() === "";
-    const opens = BLOCK_START_LINE.test(inner) || lineDepth !== depth;
-    depth = lineDepth;
-
-    if (lineStart <= at) {
-      if (blank) start = lineEnd + 1;
-      else if (opens) start = lineStart;
-    } else if (blank || opens) {
-      end = lineStart - 1;
-      break;
-    }
-
-    lineStart = lineEnd + 1;
-  }
-
-  return { start, end: Math.max(start, end) };
-}
-
-function insideSpan(text: string, at: number): boolean {
-  const paragraph = paragraphAt(text, at);
-  const words = text.slice(paragraph.start, paragraph.end);
-
-  const runs = [...words.matchAll(TICKS)].map((run) => ({
-    start: run.index,
-    end: run.index + run[0].length,
+function markSpans(text: string, code: Uint8Array, from: number, to: number): void {
+  const runs = [...text.slice(from, Math.max(from, to)).matchAll(TICKS)].map((run) => ({
+    start: from + run.index,
+    end: from + run.index + run[0].length,
   }));
-
-  const offset = at - paragraph.start;
 
   for (let index = 0; index < runs.length; index += 1) {
     const opening = runs[index];
 
     if (opening === undefined) continue;
     const length = opening.end - opening.start;
-    const closing = runs.findIndex((run, later) => later > index && run.end - run.start === length);
+    let closing = index + 1;
 
-    if (closing === -1) continue;
+    for (let run = runs[closing]; run !== undefined; run = runs[closing]) {
+      if (run.end - run.start === length) {
+        code.fill(1, opening.end, run.start);
+        index = closing;
+        break;
+      }
 
-    if (offset >= opening.end && offset < (runs[closing]?.start ?? 0)) return true;
-    index = closing;
+      closing += 1;
+    }
   }
-
-  return false;
 }
 
-function insideIndented(text: string, at: number): boolean {
-  const lines = text.split("\n");
-  let start = 0;
+function codeIn(text: string): Uint8Array {
+  const code = new Uint8Array(text.length + 1);
+  let fence: string | undefined;
   let open = true;
   let inList = false;
+  let depth = 0;
+  let paragraph = 0;
+  let start = 0;
 
-  for (const line of lines) {
+  for (const line of text.split("\n")) {
     const end = start + line.length;
+    const fenced = fence !== undefined || fenceOpened(line) !== undefined;
+    fence = fenceAfter(fence, line);
     const blank = line.trim() === "";
     const indented = !blank && INDENTED_LINE.test(line);
 
     if (!blank && !indented) inList = LIST_ITEM_LINE.test(line);
-    const code: boolean = indented && !inList && open;
+    const indentedCode: boolean = indented && !inList && open;
+    open = blank || indentedCode;
 
-    if (at >= start && at <= end) return code;
-    open = blank || code;
+    if (fenced || indentedCode) code.fill(1, start, end + 1);
+    const markers = QUOTE_MARKERS.exec(line)?.[0] ?? "";
+    const inner = line.slice(markers.length);
+    const lineDepth = [...markers].filter((character) => character === ">").length;
+    const empty = inner.trim() === "";
+
+    if (empty || BLOCK_START_LINE.test(inner) || lineDepth !== depth) {
+      markSpans(text, code, paragraph, start - 1);
+      paragraph = empty ? end + 1 : start;
+    }
+
+    depth = lineDepth;
     start = end + 1;
   }
 
-  return false;
+  markSpans(text, code, paragraph, text.length);
+
+  return code;
 }
 
 export function insideCode(text: string, at: number): boolean {
-  return lineInFence(text, at) || insideIndented(text, at) || insideSpan(text, at);
+  return codeIn(text)[at] === 1;
 }
 
-function labelEnd(text: string, open: number): number | undefined {
-  for (let at = open + 1; at < text.length; at += 1) {
-    const character = text[at];
+function labelEndsIn(text: string): (open: number) => number | undefined {
+  let stop = 0;
+  let closed = false;
 
-    if (character === "\\") at += 1;
-    else if (character === "]") return at;
-    else if (character === "\n") return undefined;
-  }
+  return (open) => {
+    if (open >= stop) {
+      stop = open + 1;
 
-  return undefined;
+      while (stop < text.length && text[stop] !== "]" && text[stop] !== "\n") {
+        stop += text[stop] === "\\" ? 2 : 1;
+      }
+
+      closed = text[stop] === "]";
+    }
+
+    return closed ? stop : undefined;
+  };
+}
+
+function firstFrom(text: string, pattern: RegExp): (from: number) => number {
+  let next = -1;
+
+  return (from) => {
+    if (next < from) {
+      pattern.lastIndex = from;
+      next = pattern.exec(text)?.index ?? text.length;
+    }
+
+    return next;
+  };
 }
 
 function repositoryTarget(
@@ -1023,18 +1031,23 @@ function opensPicture(text: string, at: number): boolean {
 export function mentionLinksIn(text: string): readonly MentionLink[] {
   const found: MentionLink[] = [];
   const opener = `[${MENTION_SIGIL}`;
+  const labelEnd = labelEndsIn(text);
+  const nextClose = firstFrom(text, /\)/gu);
+  const nextSpace = firstFrom(text, /\s/gu);
+  let code: Uint8Array | undefined;
 
   for (let at = text.indexOf(opener); at !== -1; at = text.indexOf(opener, at + 1)) {
     if (opensPicture(text, at)) continue;
-    const close = labelEnd(text, at);
+    const close = labelEnd(at);
 
-    if (close === undefined || text[close + 1] !== "(" || insideCode(text, at)) continue;
-    const targetEnd = text.indexOf(")", close + 2);
+    if (close === undefined || text[close + 1] !== "(") continue;
+    code ??= codeIn(text);
 
-    if (targetEnd === -1) continue;
+    if (code[at] === 1) continue;
+    const targetEnd = nextClose(close + 2);
+
+    if (targetEnd === text.length || nextSpace(close + 2) < targetEnd) continue;
     const written = text.slice(close + 2, targetEnd);
-
-    if (/\s/u.test(written)) continue;
     const angled = written.length > 2 && written.startsWith("<") && written.endsWith(">");
     const target = angled ? written.slice(1, -1) : written;
     const label = readLabel(text.slice(at + 1, close));
@@ -1132,11 +1145,48 @@ function bareDestination(words: string, open: number): DestinationRead {
   return depth > 0 ? { stop: at } : { target: words.slice(open, at), at };
 }
 
+function bareEndsIn(text: string): ReadonlyMap<number, number> {
+  const ends = new Map<number, number>();
+  let opens: number[] = [];
+
+  for (let at = 0; at <= text.length; at += 1) {
+    const character = text[at] ?? "\n";
+
+    if (character === "\\") at += 1;
+    else if (character === "(") opens.push(at + 1);
+    else if (character === ")" || /\s/u.test(character)) {
+      const open = opens.pop();
+
+      if (open !== undefined) ends.set(open, at);
+
+      if (character !== ")") opens = [];
+    }
+  }
+
+  return ends;
+}
+
+function pairedDestination(
+  words: string,
+  open: number,
+  ends: ReadonlyMap<number, number>,
+): DestinationRead {
+  const at = ends.get(open);
+
+  return at === undefined ? { stop: open } : { target: words.slice(open, at), at };
+}
+
 function destinationEnd(
   words: string,
   open: number,
+  bareEnds?: ReadonlyMap<number, number>,
 ): { readonly target: string; readonly end: number } | { readonly stop: number } {
-  const read = words[open] === "<" ? angledDestination(words, open) : bareDestination(words, open);
+  const read =
+    words[open] === "<"
+      ? angledDestination(words, open)
+      : bareEnds === undefined
+        ? bareDestination(words, open)
+        : pairedDestination(words, open, bareEnds);
 
   if ("stop" in read) return read;
   const { target, at } = read;
@@ -1195,17 +1245,22 @@ function linksIn(text: string): readonly MentionLink[] {
 function writtenLinksIn(text: string, labeled: boolean): readonly MentionLink[] {
   const found: MentionLink[] = [];
   const taken: TextStretch[] = [];
+  const labelEnd = labelEndsIn(text);
+  let bareEnds: ReadonlyMap<number, number> | undefined;
 
   for (let at = text.indexOf("["); at !== -1; at = text.indexOf("[", at + 1)) {
     if (escapedAt(text, at)) continue;
-    const close = labelEnd(text, at);
+    const close = labelEnd(at);
 
     if (close === undefined || text[close + 1] !== "(") continue;
-    const link = destinationEnd(text, close + 2);
+    bareEnds ??= bareEndsIn(text);
+    const link = destinationEnd(text, close + 2, bareEnds);
 
     if (!("end" in link)) continue;
     const picture = opensPicture(text, at);
     taken.push({ start: picture ? at - 1 : at, end: link.end + 1 });
+
+    if (close - at > MENTION_BOUNDS.MAX_LABEL_CHARS) continue;
     const label = readLabel(text.slice(at + 1, close));
 
     if (picture) continue;
@@ -1238,7 +1293,10 @@ function writtenLinksIn(text: string, labeled: boolean): readonly MentionLink[] 
     found.push({ start, end: start + target.length, label: target, target });
   }
 
-  return found.filter((link) => !insideCode(text, link.start));
+  if (found.length === 0) return found;
+  const code = codeIn(text);
+
+  return found.filter((link) => code[link.start] !== 1);
 }
 
 interface NumberedTask {
