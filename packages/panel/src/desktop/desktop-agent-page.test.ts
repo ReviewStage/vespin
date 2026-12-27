@@ -47,6 +47,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
 import { AgentRoutePage } from "./desktop-agent-page.js";
 import { ManagerPagesHeld } from "./manager-page-held.js";
+import type { TaskHeadBack } from "./phone-head.js";
 
 const ACME: Workspace = {
   id: "workspace-acme",
@@ -168,6 +169,7 @@ async function mountManagerPage(
   address = `/acme/agent/${MANAGER.id}`,
   agent: ListedAgent = MANAGER,
   room: ShellRoom = SHELL_ROOM.WIDE,
+  away?: TaskHeadBack,
 ) {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
@@ -206,7 +208,7 @@ async function mountManagerPage(
     component: function AgentRouted() {
       const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
 
-      return createElement(AgentRoutePage, { agentId, tasks: pageTasks, held });
+      return createElement(AgentRoutePage, { agentId, tasks: pageTasks, held, away });
     },
   });
 
@@ -265,7 +267,7 @@ async function mountManagerPage(
   await settleQueries();
   await settleFrames();
 
-  return { container, held, sidebarButton, draw };
+  return { container, held, history, sidebarButton, draw };
 }
 
 beforeAll(() => Effect.runPromise(editorBundleLanded));
@@ -390,6 +392,46 @@ test.each([
   expect(container.textContent?.includes("Private")).toBe(tagged);
 });
 
+test("on a phone, a Manager's Details menu opens its Overview and Inbox as pages that go back to the chat", async () => {
+  const { container } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    undefined,
+    MANAGER,
+    SHELL_ROOM.NARROW,
+    {
+      label: "Home",
+      onPress: () => undefined,
+    },
+  );
+
+  const press = async (element: HTMLElement | null | undefined) => {
+    expect(element).toBeTruthy();
+    act(() => element?.click());
+    await settleQueries();
+    await settleFrames();
+  };
+
+  const title = () => container.querySelector("h1")?.textContent;
+
+  for (const view of [MANAGER_VIEW.OVERVIEW, MANAGER_VIEW.INBOX]) {
+    await press(container.querySelector<HTMLElement>('[aria-label="Details"]'));
+
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+
+    expect(items.map((item) => item.textContent)).toEqual(["Overview", "Inbox"]);
+
+    await press(items.find((item) => item.textContent === MANAGER_VIEW_WORDS[view]));
+
+    expect(title()).toBe(MANAGER_VIEW_WORDS[view]);
+
+    await press(container.querySelector<HTMLElement>(".ui-toolbar button"));
+
+    expect(title()).toContain(MANAGER.title);
+  }
+});
+
 test("a Manager's address naming a Mail item opens on its Inbox tab", async () => {
   const { held } = await mountManagerPage(
     true,
@@ -399,6 +441,27 @@ test("a Manager's address naming a Mail item opens on its Inbox tab", async () =
   );
 
   expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.INBOX);
+});
+
+test("on a phone, an address naming a Mail item opens the Manager's Inbox, and Back leaves the chat's own address", async () => {
+  const { container, history } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    `/acme/agent/${MANAGER.id}?thread=item-key`,
+    MANAGER,
+    SHELL_ROOM.NARROW,
+    { label: "Home", onPress: () => undefined },
+  );
+
+  expect(container.querySelector("h1")?.textContent).toBe(MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX]);
+
+  act(() => container.querySelector<HTMLElement>(".ui-toolbar button")?.click());
+  await settleQueries();
+  await settleFrames();
+
+  expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
+  expect(history.location.href).toBe(`/acme/agent/${MANAGER.id}`);
 });
 
 test("closing one thread keeps the reveal asked for a message outside it", async () => {

@@ -1,10 +1,10 @@
 import { useRouter } from "@tanstack/react-router";
 import { useRoutedExits } from "./routed-exits.js";
 import { NARROW_BACK, type RoutedPlace } from "./routed-places.js";
-import type { SideStep, TaskStep } from "./task-step.js";
+import type { ManagerStep, SideStep, TaskStep } from "./task-step.js";
 
 export type BackStep =
-  | { readonly address: string; readonly side?: SideStep }
+  | { readonly address: string; readonly side?: SideStep; readonly manager?: ManagerStep }
   | { readonly task: TaskStep };
 
 export interface StepsBehind {
