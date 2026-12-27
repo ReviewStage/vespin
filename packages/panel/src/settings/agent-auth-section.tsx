@@ -116,6 +116,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextButton,
   TextField,
   Tooltip,
   useMenu,
@@ -153,6 +154,7 @@ import {
   useCopyConnections,
 } from "./carry-over-connections.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
+import { ClaudeLogin } from "./claude-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { KeysWorkspaceProvider, useKeysWorkspace } from "./keys-workspace.js";
@@ -1057,10 +1059,9 @@ function AddPress({
 
 function planFixWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
   switch (provider) {
-    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return WORDS.REPLACE_TOKEN;
     case PROVIDER_KEY_PROVIDER.OPENAI:
       return signInFix(plan);
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
     case PROVIDER_KEY_PROVIDER.GOOGLE:
       return WORDS.RECONNECT;
   }
@@ -1075,7 +1076,7 @@ interface PlanActs {
 const PLAN_ACTS = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     renamed: true,
-    replace: WORDS.REPLACE_TOKEN,
+    replace: WORDS.RECONNECT,
     chatGpt: false,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
@@ -1118,6 +1119,38 @@ function PlanFix({
   );
 }
 
+function ClaudePlanSteps({
+  placement,
+  held,
+  onDone,
+}: {
+  placement: PlanPlacement;
+  held: boolean;
+  onDone: () => void;
+}): React.JSX.Element {
+  const [pasting, setPasting] = useState(false);
+
+  return (
+    <Stack gap={GAP.CONTROL}>
+      {pasting ? (
+        <CredentialConnectForm
+          kind={setupTokenPaste(placement)}
+          held={held}
+          onKept={onDone}
+          onEscape={onDone}
+        />
+      ) : (
+        <ClaudeLogin landing={placement} onDone={onDone} />
+      )}
+      <Caption>
+        <TextButton onClick={() => setPasting(!pasting)}>
+          {pasting ? WORDS.OR_SIGN_IN_CLAUDE : WORDS.OR_PASTE_SETUP_TOKEN}
+        </TextButton>
+      </Caption>
+    </Stack>
+  );
+}
+
 function PlanSteps({
   provider,
   placement,
@@ -1131,14 +1164,7 @@ function PlanSteps({
 }): React.JSX.Element {
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return (
-        <CredentialConnectForm
-          kind={setupTokenPaste(placement)}
-          held={held}
-          onKept={onDone}
-          onEscape={onDone}
-        />
-      );
+      return <ClaudePlanSteps placement={placement} held={held} onDone={onDone} />;
     case PROVIDER_KEY_PROVIDER.OPENAI:
       return <ChatGptDeviceLogin add onConnected={onDone} />;
     case PROVIDER_KEY_PROVIDER.GOOGLE:

@@ -1,4 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import type { ClaudeLoginFinishAnswerView } from "./agent-view.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
@@ -6,6 +7,8 @@ import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wi
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   apiKeyName,
+  CLAUDE_LOGIN,
+  type ClaudeLoginOutcome,
   type DetectedPastedKey,
   type NamedPlan,
   PASTED_KEY_REJECTION,
@@ -160,7 +163,6 @@ export const CREDENTIAL_WORDS = {
   ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
-  SAVING_TOKEN: "Saving the token",
   CHECKING: "Checking",
   ACCEPTED: "Connected",
   DISCONNECT: "Disconnect",
@@ -168,13 +170,14 @@ export const CREDENTIAL_WORDS = {
   DELETE_KEY: "Delete key",
   DELETING: "Deleting",
   REPLACE_KEY: "Replace key",
-  REPLACE_TOKEN: "Replace token",
   RUN_SETUP_TOKEN: "Run this in a terminal",
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
   RUN_THEN_PASTE: "Run in a terminal, then paste the token",
   TOKEN: "Token",
+  OR_PASTE_SETUP_TOKEN: "Or paste a setup token",
+  OR_SIGN_IN_CLAUDE: "Or sign in with Claude",
   KEY: "Key",
   ANTHROPIC_KEY_CHECK: `${PRODUCT_NAME} sends Anthropic a small request to check the key.`,
   AUTH_TOKEN: "Auth token",
@@ -186,9 +189,9 @@ export const CREDENTIAL_WORDS = {
   SETUP_TOKEN_COMMAND: "claude setup-token",
   SETUP_TOKEN_COMMAND_LABEL: "Setup-token command",
   COMMAND: "command",
-  TOKEN_INVALID: "Anthropic rejected this token. Paste a new one.",
+  TOKEN_INVALID: "Anthropic no longer takes this sign-in. Sign in again.",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
-  TOKEN_UNREADABLE: "This token can no longer be read. Paste a new one.",
+  TOKEN_UNREADABLE: "This sign-in can no longer be read. Sign in again.",
   TOKEN_REFUSED_BY_ORG:
     "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
   CHATGPT_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
@@ -479,6 +482,43 @@ export function pastedKeyRejectionWords(
   return target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
     ? tokenRejectionWords(PROVIDER_KEY_REJECTION.INVALID)
     : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
+}
+
+export const CLAUDE_LOGIN_WORDS = {
+  STARTING: "Getting Claude's sign-in link",
+  SIGN_IN: "Sign in with Claude",
+  CODE: "Code",
+  SENDING: "Signing in",
+  START_FAILED: "Couldn't start Claude's sign-in. Try again.",
+  FINISH_FAILED: "Couldn't finish signing in. Try again.",
+} as const;
+
+const CLAUDE_LOGIN_REFUSAL_WORDS = {
+  [CLAUDE_LOGIN.EXPIRED]: "That sign-in lapsed. Sign in again for a new code.",
+  [CLAUDE_LOGIN.REFUSED]: "Claude didn't take this code. Sign in again for a new one.",
+  [CLAUDE_LOGIN.UNREACHABLE]: "Couldn't reach Claude. Try again.",
+} as const satisfies Record<Exclude<ClaudeLoginOutcome, typeof CLAUDE_LOGIN.CONNECTED>, string>;
+
+const FINISH_FAILED = "finish_failed";
+
+interface ClaudeLoginRefusal {
+  readonly words: string;
+  readonly reason: string;
+}
+
+export function claudeLoginRefusal(finish: {
+  readonly isError: boolean;
+  readonly data: ClaudeLoginFinishAnswerView | undefined;
+}): ClaudeLoginRefusal | undefined {
+  const { data } = finish;
+
+  if (finish.isError || (data !== undefined && "failure" in data)) {
+    return { words: CLAUDE_LOGIN_WORDS.FINISH_FAILED, reason: FINISH_FAILED };
+  }
+
+  return data === undefined || data.outcome === CLAUDE_LOGIN.CONNECTED
+    ? undefined
+    : { words: CLAUDE_LOGIN_REFUSAL_WORDS[data.outcome], reason: data.outcome };
 }
 
 export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";

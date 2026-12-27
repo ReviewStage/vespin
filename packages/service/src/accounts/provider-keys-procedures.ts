@@ -31,6 +31,7 @@ import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDeviceLoginOutcome,
   type ChatGptDevicePollAnswer,
+  CLAUDE_LOGIN,
   GEMINI_PLAN_LOGIN,
   GEMINI_PLAN_LOGIN_FAILURE_MESSAGE,
   type GeminiPlanLoginOutcome,
@@ -53,7 +54,7 @@ import {
   takesGatewayBaseUrl,
 } from "@repo/features/provider-key-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted, Result } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
@@ -79,6 +80,12 @@ import {
 import { pollChatGptDeviceLogin, startChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { spentResetCredit } from "./chatgpt-reset-credits.js";
 import { readChatGptUsage, rereadPlanUsage } from "./chatgpt-usage.js";
+import {
+  CLAUDE_SETUP_TOKEN_PREFIX,
+  exchangedClaudeCode,
+  openedClaudeLogin,
+  startClaudeLogin,
+} from "./claude-login.js";
 import { rereadClaudeUsage } from "./claude-usage.js";
 import {
   cancelGeminiPlanLogin,
@@ -114,8 +121,6 @@ export interface ProviderKeysProcedureSeams {
 const SUBSCRIPTION_KINDS = Object.values(PROVIDER_KEY_KIND).filter(
   (kind) => kind !== PROVIDER_KEY_KIND.API_KEY,
 );
-
-const CLAUDE_SETUP_TOKEN_PREFIX = "sk-ant-oat";
 
 function summaryOf(ring: KeyRing, userId: string, row: ProviderKeyRow, now: number) {
   const { status, limitResetsAt } = standingOf(ring, userId, row, now);
@@ -375,6 +380,54 @@ const rejectedKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* keysAnswer(reader, rejected.rejection);
 });
 
+interface PlanPlacement {
+  readonly add?: boolean;
+  readonly subscriptionId?: string;
+}
+
+function placementOf(asked: {
+  readonly add?: boolean | undefined;
+  readonly subscriptionId?: string | undefined;
+}): PlanPlacement {
+  return {
+    ...(asked.subscriptionId === undefined ? undefined : { subscriptionId: asked.subscriptionId }),
+    ...(asked.add === undefined ? undefined : { add: asked.add }),
+  };
+}
+
+const claudePlanSaved = /* @__PURE__ */ Effect.fnUntraced(function* (
+  { userId, workspaceId, ring }: KeysReader,
+  token: Redacted.Redacted<string>,
+  placement: PlanPlacement,
+) {
+  const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+  const kind = PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
+
+  const savedId = yield* hostedStoreOrUnavailable(
+    saveProviderKey({
+      userId,
+      workspaceId,
+      provider,
+      kind,
+      sealed: sealProviderKey(ring, { userId, provider, kind }, token),
+      hint: providerKeyHint(token),
+      fastAccess: null,
+      now: yield* DateTime.nowAsDate,
+      placement,
+    }),
+  );
+
+  yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
+  yield* settleProviderKeyAsks(userId, workspaceId, provider);
+
+  const plans = yield* hostedStoreOrUnavailable(listProviderKeyRows(userId, workspaceId, kind));
+
+  yield* refreshStalePlanUsage(
+    userId,
+    plans.filter((row) => row.id === savedId),
+  );
+});
+
 const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   polled: GeminiPlanPoll,
@@ -449,41 +502,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
             return yield* rejectedKey(reader, { provider, kind, rejection: refused });
           }
 
-          const now = yield* DateTime.nowAsDate;
-          const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
-
-          const placement = {
-            ...(input.subscriptionId === undefined
-              ? undefined
-              : { subscriptionId: input.subscriptionId }),
-            ...(input.add === undefined ? undefined : { add: input.add }),
-          };
-
-          const savedId = yield* hostedStoreOrUnavailable(
-            saveProviderKey({
-              userId,
-              workspaceId,
-              provider,
-              kind,
-              sealed,
-              hint: providerKeyHint(key),
-              fastAccess: null,
-              now,
-              placement,
-            }),
-          );
-
-          yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
-          yield* settleProviderKeyAsks(userId, workspaceId, provider);
-
-          const plans = yield* hostedStoreOrUnavailable(
-            listProviderKeyRows(userId, workspaceId, kind),
-          );
-
-          yield* refreshStalePlanUsage(
-            userId,
-            plans.filter((row) => row.id === savedId),
-          );
+          yield* claudePlanSaved(reader, key, placementOf(input));
 
           return yield* keysAnswer(reader);
         }
@@ -803,6 +822,40 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         yield* hostedStoreOrUnavailable(dropChatGptDeviceLogin({ userId, loginId: input.loginId }));
 
         return deviceAnswerOf(CHATGPT_DEVICE_LOGIN.CANCELED);
+      },
+    ),
+
+    startClaudeLogin: handle(
+      hostedOperations["account.startClaudeLogin"],
+      function* ({ input, db, userId }) {
+        const { workspaceId, ring } = yield* readerOf(db, input?.workspaceId);
+
+        return yield* startClaudeLogin(userId, ring, {
+          workspaceId,
+          placement: placementOf(input ?? {}),
+        });
+      },
+    ),
+
+    finishClaudeLogin: handle(
+      hostedOperations["account.finishClaudeLogin"],
+      function* ({ input, db, userId }) {
+        const opened = yield* openedClaudeLogin(userId, yield* hostedKeyRing, input.challengeToken);
+
+        if (Option.isNone(opened)) return { outcome: CLAUDE_LOGIN.EXPIRED };
+        const { workspaceId, placement } = opened.value;
+        const reader = yield* readerOf(db, workspaceId);
+
+        if (!(yield* brake.check(userId)))
+          return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+
+        const token = yield* exchangedClaudeCode(opened.value, input.code);
+
+        if (Result.isFailure(token)) return { outcome: token.failure };
+
+        yield* claudePlanSaved(reader, token.success, placement);
+
+        return { outcome: CLAUDE_LOGIN.CONNECTED, keys: yield* keysAnswer(reader) };
       },
     ),
 

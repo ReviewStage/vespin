@@ -2,6 +2,7 @@ import type { HostedAgentClient } from "@repo/features";
 import type {
   ChatGptDevicePollAnswerView,
   ChatGptDeviceStartAnswerView,
+  ClaudeLoginFinishAnswerView,
   GeminiPlanPollAnswerView,
   GeminiPlanStartAnswerView,
   GitHubTokenAnswerView,
@@ -135,6 +136,8 @@ export type AccountAsksClient = Pick<
   | "startChatGptDeviceLogin"
   | "pollChatGptDeviceLogin"
   | "cancelChatGptDeviceLogin"
+  | "startClaudeLogin"
+  | "finishClaudeLogin"
   | "startGeminiPlanLogin"
   | "pollGeminiPlanLogin"
   | "sendGeminiPlanLoginCode"
@@ -536,7 +539,12 @@ function writesAnswered(
 
         return dependencies.accountId() === sentFor ? answer : SIGNED_OUT_SINCE;
       }),
-    deviceAnswered: <A extends ChatGptDevicePollAnswerView | GeminiPlanPollAnswerView>(
+    deviceAnswered: <
+      A extends
+        | ChatGptDevicePollAnswerView
+        | ClaudeLoginFinishAnswerView
+        | GeminiPlanPollAnswerView,
+    >(
       workspaceId: string,
       answer: A,
     ) =>
@@ -710,6 +718,11 @@ function actsOf(
     CHATGPT_DEVICE_CANCEL: (login) =>
       Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), (answer) =>
         loginAnswered(login.loginId, answer),
+      ),
+    CLAUDE_LOGIN_START: (start) => asked(client.startClaudeLogin(start)),
+    CLAUDE_LOGIN_FINISH: (finish) =>
+      Effect.flatMap(asked(client.finishClaudeLogin(finish)), (answer) =>
+        deviceAnswered(finish.workspaceId, answer),
       ),
     GEMINI_PLAN_START: (start) =>
       Effect.tap(asked(client.startGeminiPlanLogin(start)), (answer) =>

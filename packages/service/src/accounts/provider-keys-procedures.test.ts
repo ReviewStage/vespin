@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
@@ -15,6 +15,7 @@ import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
   type ChatGptDeviceStartAnswer,
+  CLAUDE_LOGIN,
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
   PROVIDER_KEY_KIND,
@@ -48,6 +49,7 @@ import {
   Option,
   Redacted,
   Result,
+  Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -60,6 +62,7 @@ import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CODEX_DEVICE_OAUTH } from "./chatgpt-credentials.js";
 import { CHATGPT_USAGE_URL } from "./chatgpt-usage.js";
+import { CLAUDE_OAUTH } from "./claude-login.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -158,6 +161,7 @@ const openAccounts = (
     cursor?: Response;
     auth?: (request: RecordedRequest) => Response;
     usage?: (request: RecordedRequest) => Response;
+    claudeLogin?: () => Response;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -185,9 +189,11 @@ const openAccounts = (
           ? (options.usage?.(request) ?? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED))
           : request.url === CLAUDE_USAGE_URL
             ? (options.claudeUsage?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
-            : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
-              ? options.cursor.clone()
-              : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
+            : request.url === CLAUDE_OAUTH.TOKEN_URL && options.claudeLogin !== undefined
+              ? options.claudeLogin()
+              : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
+                ? options.cursor.clone()
+                : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
     );
 
     const logged: string[] = [];
@@ -429,6 +435,56 @@ function keysOf(answered: Answer): ProviderKeysAnswer {
 
   return read.success;
 }
+
+const CLAUDE_LOGIN_PATH = {
+  START: "/api/account/claude/login",
+  FINISH: "/api/account/claude/login/finish",
+} as const;
+
+const CLAUDE_CODE = "test-claude-authorization-code-0000000000cod";
+
+const claudeAnswers = (...answers: readonly (() => Response)[]) => {
+  const left = [...answers];
+
+  return () => (left.length > 1 ? left.shift() : left[0])?.() ?? jsonResponse({});
+};
+
+const claudeConnects = () =>
+  jsonResponse({ access_token: SETUP_TOKEN, token_type: "Bearer", expires_in: 31_536_000 });
+
+const claudeRefuses = () => jsonResponse({ error: "invalid_grant" }, HTTP_STATUS.BAD_REQUEST);
+
+const startClaude = (userId: string, body?: WireBoundaryInput) =>
+  request(userId, {
+    method: "POST",
+    path: CLAUDE_LOGIN_PATH.START,
+    ...(body === undefined ? undefined : { body }),
+  });
+
+const finishClaude = (userId: string, challengeToken: string, code: string) =>
+  request(userId, {
+    method: "POST",
+    path: CLAUDE_LOGIN_PATH.FINISH,
+    body: { challengeToken, code },
+  });
+
+function claudeStartOf(answered: Answer) {
+  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
+
+  const { authorizeUrl, challengeToken } = Schema.decodeUnknownSync(
+    Schema.Struct({ authorizeUrl: Schema.String, challengeToken: Schema.String }),
+  )(answered.body);
+
+  const address = new URL(authorizeUrl);
+
+  return { address, challengeToken, state: address.searchParams.get("state") ?? "" };
+}
+
+const claudeOutcomeOf = (answered: Answer) => {
+  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
+
+  return Schema.decodeUnknownSync(Schema.Struct({ outcome: Schema.String }))(answered.body).outcome;
+};
 
 const refusal = (status: number, error: string) => ({ status, body: { error } });
 
@@ -2141,5 +2197,213 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.equal(keysOf(ownerDelete).workspaceKeys, undefined);
         assert.ok(logged.every((line) => !line.includes(KEY.ANTHROPIC)));
       }),
+  );
+
+  it.effect("a Claude sign-in trades the pasted code for a token and seals it", () =>
+    Effect.gen(function* () {
+      const { owner, ownerWorkspace, ask, checks, logged } = yield* openAccounts({
+        ring: KEK.ONE,
+        claudeLogin: claudeConnects,
+      });
+
+      const started = yield* ask(startClaude(owner));
+      const { address, challengeToken, state } = claudeStartOf(started);
+      const { code_challenge: codeChallenge, ...asked } = Object.fromEntries(address.searchParams);
+
+      expect(`${address.origin}${address.pathname}`).toBe(CLAUDE_OAUTH.AUTHORIZE_URL);
+      expect(asked).toEqual({
+        code: "true",
+        client_id: CLAUDE_OAUTH.CLIENT_ID,
+        response_type: "code",
+        redirect_uri: CLAUDE_OAUTH.REDIRECT_URI,
+        scope: "user:inference",
+        code_challenge_method: "S256",
+        state,
+      });
+
+      const finished = yield* ask(
+        finishClaude(owner, challengeToken, ` ${CLAUDE_CODE}#\n${state} `),
+      );
+
+      assert.equal(claudeOutcomeOf(finished), CLAUDE_LOGIN.CONNECTED);
+
+      const exchange = checks.find((sent) => sent.url === CLAUDE_OAUTH.TOKEN_URL);
+      const sent = yield* Effect.promise(() => new Response(exchange?.init.body).json());
+      const verifier = String(sent.code_verifier);
+      expect(sent).toEqual({
+        grant_type: "authorization_code",
+        code: CLAUDE_CODE,
+        redirect_uri: CLAUDE_OAUTH.REDIRECT_URI,
+        client_id: CLAUDE_OAUTH.CLIENT_ID,
+        code_verifier: verifier,
+        state,
+        expires_in: 31_536_000,
+      });
+      expect(createHash("sha256").update(verifier).digest("base64url")).toBe(codeChallenge);
+
+      const db = yield* Database;
+
+      const [row] = yield* db
+        .select()
+        .from(accountProviderKey)
+        .where(eq(accountProviderKey.userId, owner));
+
+      assert(row !== undefined);
+      expect(row.organizationId).toBe(ownerWorkspace);
+      expect(row.kind).toBe(PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
+      const ring = Result.getOrThrow(parseKeyRing(Redacted.make(KEK.ONE)));
+
+      const opened = openProviderKey(
+        ring,
+        {
+          userId: owner,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        },
+        row,
+      );
+
+      expect(Redacted.value(Result.getOrThrow(opened))).toBe(SETUP_TOKEN);
+      expect(countedProviders(owner)).toEqual([{ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC }]);
+
+      const told = [started.text, finished.text, ...logged].join("\n");
+      expect(Buffer.from(challengeToken).toString()).not.toContain(verifier);
+
+      for (const secret of [verifier, SETUP_TOKEN, CLAUDE_CODE]) expect(told).not.toContain(secret);
+    }),
+  );
+
+  it.effect("a Claude sign-in adds a plan, and one naming a plan replaces that one", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts({ ring: KEK.ONE, claudeLogin: claudeConnects });
+      yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN));
+
+      const signIn = (landing: WireBoundaryInput) =>
+        Effect.gen(function* () {
+          const { challengeToken, state } = claudeStartOf(yield* ask(startClaude(owner, landing)));
+          yield* ask(finishClaude(owner, challengeToken, `${CLAUDE_CODE}#${state}`));
+
+          return (keysOf(yield* ask(request(owner))).subscriptions ?? []).map((plan) => plan.id);
+        });
+
+      const added = yield* signIn({ add: true });
+      assert.equal(added.length, 2);
+      expect(yield* signIn({ subscriptionId: added[1] ?? "" })).toEqual(added);
+    }),
+  );
+
+  it.effect("another member, a changed challenge, and a lapsed one finish no Claude sign-in", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask, checks } = yield* openAccounts({
+        ring: KEK.ONE,
+        claudeLogin: claudeConnects,
+      });
+
+      const { challengeToken, state } = claudeStartOf(yield* ask(startClaude(owner)));
+      const code = `${CLAUDE_CODE}#${state}`;
+      const changed = challengeToken.replace(/.(?="\}$)/u, (last) => (last === "A" ? "B" : "A"));
+
+      const outcomes = [
+        claudeOutcomeOf(yield* ask(finishClaude(other, challengeToken, code))),
+        claudeOutcomeOf(yield* ask(finishClaude(owner, "not-a-challenge", code))),
+        claudeOutcomeOf(yield* ask(finishClaude(owner, `${challengeToken} x`, code))),
+        claudeOutcomeOf(yield* ask(finishClaude(owner, changed, code))),
+      ];
+
+      yield* TestClock.adjust(Duration.minutes(31));
+      outcomes.push(claudeOutcomeOf(yield* ask(finishClaude(owner, challengeToken, code))));
+
+      expect(outcomes).toEqual(outcomes.map(() => CLAUDE_LOGIN.EXPIRED));
+      expect(checks.filter((sent) => sent.url === CLAUDE_OAUTH.TOKEN_URL)).toEqual([]);
+      expect(keysOf(yield* ask(request(other))).subscriptions).toBeUndefined();
+    }),
+  );
+
+  it.effect("a member who left the workspace finishes no Claude sign-in into it", () =>
+    Effect.gen(function* () {
+      const { other, ownerWorkspace, ask, checks } = yield* openAccounts({
+        ring: KEK.ONE,
+        claudeLogin: claudeConnects,
+      });
+
+      yield* joinWorkspace(ownerWorkspace, other, WORKSPACE_ROLE.MEMBER);
+
+      const { challengeToken, state } = claudeStartOf(
+        yield* ask(startClaude(other, { workspaceId: ownerWorkspace })),
+      );
+
+      const db = yield* Database;
+      yield* db
+        .delete(member)
+        .where(and(eq(member.organizationId, ownerWorkspace), eq(member.userId, other)));
+
+      const finished = yield* ask(finishClaude(other, challengeToken, `${CLAUDE_CODE}#${state}`));
+
+      assert.equal(finished.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+      expect(checks.filter((sent) => sent.url === CLAUDE_OAUTH.TOKEN_URL)).toEqual([]);
+    }),
+  );
+
+  it.effect("a code of another sign-in, or one without its state, is refused unsent", () =>
+    Effect.gen(function* () {
+      const { owner, ask, checks } = yield* openAccounts({
+        ring: KEK.ONE,
+        claudeLogin: claudeConnects,
+      });
+
+      const { challengeToken, state } = claudeStartOf(yield* ask(startClaude(owner)));
+      const another = claudeStartOf(yield* ask(startClaude(owner)));
+
+      for (const code of [
+        CLAUDE_CODE,
+        `#${state}`,
+        `${CLAUDE_CODE}#${another.state}`,
+        `${CLAUDE_CODE}#${state}#`,
+      ]) {
+        const finished = yield* ask(finishClaude(owner, challengeToken, code));
+        assert.equal(claudeOutcomeOf(finished), CLAUDE_LOGIN.REFUSED);
+      }
+
+      expect(checks.filter((sent) => sent.url === CLAUDE_OAUTH.TOKEN_URL)).toEqual([]);
+    }),
+  );
+
+  it.effect.each([
+    { named: "a refused code", answers: claudeRefuses, outcome: CLAUDE_LOGIN.REFUSED },
+    {
+      named: "a server error",
+      answers: () => jsonResponse({}, HTTP_STATUS.SERVER_ERROR),
+      outcome: CLAUDE_LOGIN.UNREACHABLE,
+    },
+    {
+      named: "a page in place of an answer",
+      answers: () => new Response("<html>", { status: HTTP_STATUS.FORBIDDEN }),
+      outcome: CLAUDE_LOGIN.UNREACHABLE,
+    },
+    {
+      named: "an answer with another token",
+      answers: () => jsonResponse({ access_token: "another-kind-of-token" }),
+      outcome: CLAUDE_LOGIN.UNREACHABLE,
+    },
+  ])("$named saves nothing, and the same sign-in can finish after", ({ answers, outcome }) =>
+    Effect.gen(function* () {
+      const { owner, ask, logged } = yield* openAccounts({
+        ring: KEK.ONE,
+        claudeLogin: claudeAnswers(answers, claudeConnects),
+      });
+
+      const { challengeToken, state } = claudeStartOf(yield* ask(startClaude(owner)));
+      const finish = finishClaude(owner, challengeToken, `${CLAUDE_CODE}#${state}`);
+
+      assert.equal(claudeOutcomeOf(yield* ask(finish.clone())), outcome);
+      expect(keysOf(yield* ask(request(owner))).subscriptions).toBeUndefined();
+      assert.equal(claudeOutcomeOf(yield* ask(finish)), CLAUDE_LOGIN.CONNECTED);
+
+      const told = logged.join("\n");
+
+      for (const secret of [CLAUDE_CODE, state, "another-kind-of-token"]) {
+        expect(told).not.toContain(secret);
+      }
+    }),
   );
 });

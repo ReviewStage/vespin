@@ -70,6 +70,8 @@ import { modelChoiceSchema, modelProviderSchema } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
   chatGptDeviceStartRequestSchema,
+  claudeLoginFinishRequestSchema,
+  claudeLoginStartRequestSchema,
   GEMINI_PLAN_LOGIN,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
@@ -160,6 +162,8 @@ const AGENT_ACCOUNT_CALLS = {
     startChatGptDeviceLogin: accountContract.startChatGptDeviceLogin,
     pollChatGptDeviceLogin: accountContract.pollChatGptDeviceLogin,
     cancelChatGptDeviceLogin: accountContract.cancelChatGptDeviceLogin,
+    startClaudeLogin: accountContract.startClaudeLogin,
+    finishClaudeLogin: accountContract.finishClaudeLogin,
     startGeminiPlanLogin: accountContract.startGeminiPlanLogin,
     pollGeminiPlanLogin: accountContract.pollGeminiPlanLogin,
     sendGeminiPlanLoginCode: accountContract.sendGeminiPlanLoginCode,
@@ -454,6 +458,25 @@ export const geminiPlanStartAnswerViewSchema = answerView(accountContract.startG
 export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.Type;
 
 const inWorkspace = EffectSchema.fieldsAssign({ workspaceId: workspaceIdSchema });
+
+export const claudeLoginStartParamsSchema = inWorkspace(claudeLoginStartRequestSchema);
+
+export type ClaudeLoginStartParams = typeof claudeLoginStartParamsSchema.Type;
+
+export const claudeLoginStartAnswerViewSchema = answerView(accountContract.startClaudeLogin);
+
+export type ClaudeLoginStartAnswerView = typeof claudeLoginStartAnswerViewSchema.Type;
+
+export const claudeLoginFinishParamsSchema = EffectSchema.Struct({
+  ...claudeLoginFinishRequestSchema.fields,
+  workspaceId: workspaceIdSchema,
+});
+
+export type ClaudeLoginFinishParams = typeof claudeLoginFinishParamsSchema.Type;
+
+export const claudeLoginFinishAnswerViewSchema = answerView(accountContract.finishClaudeLogin);
+
+export type ClaudeLoginFinishAnswerView = typeof claudeLoginFinishAnswerViewSchema.Type;
 
 export const geminiPlanStartParamsSchema = inWorkspace(geminiPlanLoginStartRequestSchema);
 

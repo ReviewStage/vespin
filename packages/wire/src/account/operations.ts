@@ -47,6 +47,10 @@ import {
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
   chatGptDeviceStartRequestSchema,
+  claudeLoginFinishAnswerSchema,
+  claudeLoginFinishRequestSchema,
+  claudeLoginStartAnswerSchema,
+  claudeLoginStartRequestSchema,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginPollAnswerSchema,
   geminiPlanLoginRequestSchema,
@@ -107,6 +111,8 @@ const TIME_ZONE_BODY_BYTES = 1_024;
 const VIEW_CHOICE_BODY_BYTES = VIEW_CHOICE_BOUNDS.MAX_VALUE_CHARS + 1_024;
 
 const CHATGPT_DEVICE_LOGIN_BODY_BYTES = 512;
+
+const CLAUDE_LOGIN_BODY_BYTES = 4_096 * 12 + 1_024;
 
 const GEMINI_PLAN_LOGIN_BODY_BYTES = 4_096 * 6 + 1_024;
 
@@ -643,6 +649,27 @@ export const accountOperations = [
     input: exactInput(chatGptDeviceLoginRequestSchema),
     output: chatGptDevicePollAnswerSchema,
     bodyCapBytes: CHATGPT_DEVICE_LOGIN_BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.QUOTA_EXHAUSTED],
+  }),
+  call({
+    name: "account.startClaudeLogin",
+    scope: OPERATION_SCOPE.ACCOUNT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: ACCOUNT_PATH.CLAUDE_LOGIN,
+    input: exactInput(EffectSchema.UndefinedOr(claudeLoginStartRequestSchema)),
+    output: claudeLoginStartAnswerSchema,
+    bodyCapBytes: CLAUDE_LOGIN_BODY_BYTES,
+  }),
+  call({
+    name: "account.finishClaudeLogin",
+    scope: OPERATION_SCOPE.ACCOUNT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: ACCOUNT_PATH.CLAUDE_LOGIN_FINISH,
+    input: exactInput(claudeLoginFinishRequestSchema),
+    output: claudeLoginFinishAnswerSchema,
+    bodyCapBytes: CLAUDE_LOGIN_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.QUOTA_EXHAUSTED],
   }),
   call({

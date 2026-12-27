@@ -76,6 +76,7 @@ const SHEET_ROUTE = {
   MANAGER_SETTINGS: "manager-settings",
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
+  CLAUDE_SIGN_IN: "claude-sign-in",
   VARIABLE_VALUE: "variable-value",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
@@ -302,6 +303,10 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.CHATGPT_SIGN_IN}
             options={{ presentation: sheetPresentation, title: "Codex plan" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.CLAUDE_SIGN_IN}
+            options={{ presentation: sheetPresentation, title: "Claude plan" }}
           />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn && !updateNeeded}>

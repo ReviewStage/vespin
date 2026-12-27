@@ -417,7 +417,6 @@ export type AgentClient = Pick<
   | "switchServers"
   | "changeFace"
   | "changeManager"
-  | "followers"
   | "viewers"
   | "members"
   | "addMember"
@@ -2339,7 +2338,6 @@ function composed(
     AGENTS_PERMISSION_MODE: declaredWrite(dependencies.pool, moded),
     AGENTS_FACE: declaredWrite(dependencies.pool, faced),
     AGENTS_MANAGER_CHANGE: declaredWrite(dependencies.pool, managerChanged),
-    AGENTS_FOLLOWERS: ({ agentId }) => asked(client.followers(agentId)),
     AGENTS_VIEWERS: ({ agentId }) => asked(client.viewers(agentId)),
     AGENTS_MEMBERS: ({ agentId }) => asked(client.members(agentId)),
     AGENTS_ADD_MEMBER: ({ agentId, userId }) => asked(client.addMember(agentId, userId)),
