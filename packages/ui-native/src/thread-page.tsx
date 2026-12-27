@@ -193,7 +193,8 @@ const styles = StyleSheet.create({
   excerpt: { paddingHorizontal: SPACE.S4 },
   answer: { gap: SPACE.S1 },
   stamp: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
-  stampWords: { flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
+  stampRoom: { flexShrink: 1 },
+  stampWords: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
   values: { gap: SPACE.S1 },
   value: { flexDirection: "row", alignItems: "baseline", gap: SPACE.S2 },
   stackedValue: { gap: SPACE_OFF_GRID.S0_5 },
@@ -624,7 +625,9 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
           color={stamp.ahead ? colors.COMPLETE : colors.TEXT_MUTED}
         />
       </View>
-      <NativeText style={[styles.stampWords, { color: colors.TEXT }]}>{stamp.words}</NativeText>
+      <ReplayPrivate style={styles.stampRoom}>
+        <NativeText style={[styles.stampWords, { color: colors.TEXT }]}>{stamp.words}</NativeText>
+      </ReplayPrivate>
     </View>
   );
 }

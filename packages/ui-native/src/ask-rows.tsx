@@ -80,7 +80,7 @@ export function AskRowList({
 
   return (
     <RowSide.Provider value={side}>
-      <View style={carded ? card : styles.bare}>
+      <ReplayPrivate style={carded ? card : styles.bare}>
         <View style={carded ? styles.underEdge : undefined}>
           {header === undefined ? null : (
             <>
@@ -95,7 +95,7 @@ export function AskRowList({
             </Fragment>
           ))}
         </View>
-      </View>
+      </ReplayPrivate>
     </RowSide.Provider>
   );
 }
@@ -279,12 +279,10 @@ function AnsweredFieldRow({ field }: { readonly field: AnswerField }) {
 
 export function AnsweredFields({ fields }: { readonly fields: readonly AnswerField[] }) {
   return (
-    <ReplayPrivate>
-      <AskRowList marked={false} carded>
-        {fields.map((field) => (
-          <AnsweredFieldRow key={field.label} field={field} />
-        ))}
-      </AskRowList>
-    </ReplayPrivate>
+    <AskRowList marked={false} carded>
+      {fields.map((field) => (
+        <AnsweredFieldRow key={field.label} field={field} />
+      ))}
+    </AskRowList>
   );
 }
