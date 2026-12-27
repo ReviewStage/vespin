@@ -5,11 +5,11 @@ import {
   BUTTON_VARIANT,
   ButtonLink,
   ExternalIcon,
-  QrCode,
   SettingsRow,
   SettingsRowAction,
   SettingsSection,
 } from "@repo/ui";
+import { IosAppQrCode } from "../ios-app-qr-code.js";
 import { linkPressOf, useOpenLink } from "../tasks/use-open-link.js";
 
 export function IosAppSection(): React.JSX.Element {
@@ -19,7 +19,7 @@ export function IosAppSection(): React.JSX.Element {
     <SettingsSection>
       <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.IOS_APP)}>
         <SettingsRow
-          leading={<QrCode value={IOS_TESTFLIGHT_URL} label="TestFlight QR code" />}
+          leading={<IosAppQrCode />}
           label={`${PRODUCT_NAME} for iOS`}
           description={
             <>

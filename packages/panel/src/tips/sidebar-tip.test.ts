@@ -15,7 +15,7 @@ import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { SidebarTip } from "./sidebar-tip.js";
 import { TIP, TIP_ORDER } from "./tip-schedule.js";
 
-test("the iPhone tip opens TestFlight directly and counts as tried", async () => {
+test("the iPhone tip draws a QR code, opens TestFlight directly, and counts as tried", async () => {
   const opened: string[] = [];
   const counted: unknown[] = [];
   fakeActPort({ [ACT_KIND.SETTING_UPDATE]: () => new Promise(() => undefined) });
@@ -55,6 +55,8 @@ test("the iPhone tip opens TestFlight directly and counts as tried", async () =>
 
     return found;
   }, 5000);
+
+  expect(container.querySelector("svg > title")?.textContent).toBe("TestFlight QR code");
 
   act(() => button.click());
 

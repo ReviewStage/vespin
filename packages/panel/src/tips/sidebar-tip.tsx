@@ -257,7 +257,9 @@ export function SidebarTip({
           markSeen(tip);
           countTip(tip, PRODUCT_TIP_OUTCOME.DISMISSED);
         }}
-      />
+      >
+        {words.body?.()}
+      </SidebarCard>
     </div>
   );
 }
