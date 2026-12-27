@@ -565,14 +565,14 @@ function OwnAgentPage({
   const { behind } = useRoutedExits();
   const { history } = useRouter();
 
-  const backToChat = () =>
-    behind.upTo(
-      {
-        address: history.location.href,
-        manager: { view: MANAGER_VIEW.MESSAGES, threads: undefined },
-      },
-      () => setView(MANAGER_VIEW.MESSAGES),
-    );
+  const backToChat = () => {
+    const chat = { view: MANAGER_VIEW.MESSAGES, threads: undefined };
+    const { href, pathname } = history.location;
+
+    if (behind.backTo({ address: pathname, manager: chat })) return;
+    behind.upTo({ address: href, manager: chat }, () => setView(MANAGER_VIEW.MESSAGES));
+    mailThread.onThread(undefined, true);
+  };
 
   const developer = useAppStateSlice(selectDeveloperMode) === true;
 

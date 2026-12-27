@@ -259,7 +259,7 @@ async function mountManagerPage(
   await settleQueries();
   await settleFrames();
 
-  return { container, held, sidebarButton, draw };
+  return { container, held, history, sidebarButton, draw };
 }
 
 beforeAll(() => Effect.runPromise(editorBundleLanded));
@@ -399,6 +399,26 @@ test("a Manager's address naming a Mail item opens on its Inbox tab", async () =
   );
 
   expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.INBOX);
+});
+
+test("on a phone, an address naming a Mail item opens the Manager's Inbox, and Back leaves the chat's own address", async () => {
+  const { container, history } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    `/acme/agent/${MANAGER.id}?thread=item-key`,
+    MANAGER,
+    { label: "Home", onPress: () => undefined },
+  );
+
+  expect(container.querySelector("h1")?.textContent).toBe(MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX]);
+
+  act(() => container.querySelector<HTMLElement>(".ui-toolbar button")?.click());
+  await settleQueries();
+  await settleFrames();
+
+  expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
+  expect(history.location.href).toBe(`/acme/agent/${MANAGER.id}`);
 });
 
 test("closing one thread keeps the reveal asked for a message outside it", async () => {
