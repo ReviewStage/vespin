@@ -84,6 +84,12 @@ export function messageLinksIn(
   return messageLinkTargetsIn(text, most).map(({ linked }) => linked);
 }
 
+export function withoutMessageLinks(text: string): string {
+  return text.replace(LINK_CANDIDATE, (candidate) =>
+    linkedMessageOf(candidate.replace(TRAILING_PUNCTUATION, "")) === undefined ? candidate : " ",
+  );
+}
+
 function isChatLineLink(linked: LinkedMessageKey, agentId: string): boolean {
   return linked.agentId === agentId && !isUuid(linked.messageId);
 }
