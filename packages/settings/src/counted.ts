@@ -1,18 +1,4 @@
-import {
-  PRODUCT_EXPERIMENT,
-  PRODUCT_EXPERIMENT_SCOPE,
-  PRODUCT_SETTINGS_VIEW,
-  type ProductExperiment,
-  type ProductExperimentScope,
-  type ProductSettingsView,
-} from "@repo/features/analytics";
-import { bySyncSwitch } from "@repo/features/sync-families";
-import {
-  EXPERIMENT,
-  EXPERIMENT_SCOPE,
-  type Experiment,
-  type ExperimentScope,
-} from "./experiments.js";
+import { PRODUCT_SETTINGS_VIEW, type ProductSettingsView } from "@repo/features/analytics";
 import { SETTINGS_PAGE, type SettingsPage } from "./schema.js";
 
 export const SETTINGS_VIEW_COUNTED_AS = {
@@ -34,15 +20,3 @@ export const SETTINGS_VIEW_COUNTED_AS = {
   [SETTINGS_PAGE.EXPERIMENTAL]: PRODUCT_SETTINGS_VIEW.EXPERIMENTAL,
   [SETTINGS_PAGE.ABOUT]: PRODUCT_SETTINGS_VIEW.ABOUT,
 } satisfies Record<SettingsPage, ProductSettingsView>;
-
-export const EXPERIMENT_COUNTED_AS = {
-  [EXPERIMENT.QUIET_TASK_NUDGES]: PRODUCT_EXPERIMENT.QUIET_TASK_NUDGES,
-  [EXPERIMENT.INBOX_VIEWS]: PRODUCT_EXPERIMENT.INBOX_VIEWS,
-  [EXPERIMENT.SUGGESTED_REPLIES]: PRODUCT_EXPERIMENT.SUGGESTED_REPLIES,
-  ...bySyncSwitch((family) => family.switch),
-} satisfies Record<Experiment, ProductExperiment>;
-
-export const EXPERIMENT_SCOPE_COUNTED_AS = {
-  [EXPERIMENT_SCOPE.WORKSPACE]: PRODUCT_EXPERIMENT_SCOPE.WORKSPACE,
-  [EXPERIMENT_SCOPE.ACCOUNT]: PRODUCT_EXPERIMENT_SCOPE.ACCOUNT,
-} satisfies Record<ExperimentScope, ProductExperimentScope>;

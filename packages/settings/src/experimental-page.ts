@@ -1,5 +1,4 @@
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
-import { EXPERIMENTS, type Experiment } from "./experiments.js";
 
 export const EXPERIMENTAL_WORDS = {
   NO_EXPERIMENTS: "No experiments.",
@@ -14,8 +13,6 @@ export function featuresByName<Feature extends { readonly name: string }>(
   return features.toSorted((one, other) => one.name.localeCompare(other.name, "en"));
 }
 
-export function feedbackTitle(about: Experiment | undefined): string {
-  const experiment = EXPERIMENTS.find((entry) => entry.key === about);
-
-  return experiment === undefined ? FEEDBACK_WORDS.TITLE : `Feedback on ${experiment.name}`;
+export function feedbackTitle(featureName: string | undefined): string {
+  return featureName === undefined ? FEEDBACK_WORDS.TITLE : `Feedback on ${featureName}`;
 }

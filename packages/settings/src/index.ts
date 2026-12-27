@@ -20,45 +20,28 @@ export {
 
 export { computerUseAppsOf, computerUseAppsStored, computerUseAppsWith } from "./computer-use.js";
 
-export {
-  EXPERIMENT_COUNTED_AS,
-  EXPERIMENT_SCOPE_COUNTED_AS,
-  SETTINGS_VIEW_COUNTED_AS,
-} from "./counted.js";
+export { SETTINGS_VIEW_COUNTED_AS } from "./counted.js";
 
 export {
-  type AccountExperiment,
-  type AccountExperimentChoices,
-  accountExperimentChoices,
   CUSTOM_MCP_SERVERS_GRADUATED_AT,
   DESCRIPTIONS_GRADUATED_AT,
   EXPERIMENT,
   EXPERIMENT_LIST,
-  EXPERIMENTS,
   type Experiment,
   type ExperimentChoices,
-  type ExperimentEntry,
   experimentChoicesFrom,
-  experimentFlags,
-  experimentOn,
-  experimentScope,
-  experimentSwitchOn,
-  experimentsIn,
+  flagOn,
   GEMINI_GRADUATED_AT,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
   HARNESS_SWITCH_GRADUATED_AT,
   isExperiment,
   isWorkspaceExperiment,
-  LISTED_EXPERIMENTS,
   NO_EXPERIMENTS,
-  NO_WORKSPACE_EXPERIMENTS,
   RETIRED_WORKSPACE_EXPERIMENT,
   type RetiredWorkspaceExperiment,
   WORKSPACE_EXPERIMENT_LIST,
   type WorkspaceExperiment,
-  type WorkspaceExperimentChoices,
-  workspaceExperimentChoicesFrom,
 } from "./experiments.js";
 
 export {

@@ -15,13 +15,12 @@ import {
   GITHUB_WAKES_LABEL,
   GITHUB_WAKES_SEARCH_WORDS,
   HOST_CAPABILITY,
-  LISTED_EXPERIMENTS,
   type SettingsRowsInput,
   settingFieldForId,
   settingIdVisible,
 } from "@repo/settings";
 import {
-  EXPERIMENT_ANCHOR,
+  experimentAnchor,
   SETTINGS_SEARCH_ANCHOR_ATTRIBUTE,
   SETTINGS_SEARCH_ROW,
 } from "@repo/settings/settings-anchors";
@@ -74,6 +73,7 @@ import { isComposingKey } from "@repo/ui/composing-key";
 import { land } from "@repo/ui/landed";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
+import type { EarlyAccessFeature } from "posthog-js/dist/module.no-external";
 import { useEffect, useRef } from "react";
 import { useAppCommand } from "./app-commands.js";
 import { appPlatform } from "./app-platform.js";
@@ -88,6 +88,7 @@ const SETTINGS_SEARCH_INPUT_ID = "settings-search-input";
 export type SettingsSearchInput = SettingsRowsInput & {
   workspace?: Workspace | undefined;
   billing?: boolean | undefined;
+  features?: readonly EarlyAccessFeature[] | undefined;
 };
 
 export function resultPageWord(page: SettingsView): string {
@@ -160,12 +161,18 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
             page: SETTINGS_VIEW.GIT,
             haystack: [GITHUB_WAKES_SEARCH_WORDS],
           },
-          ...LISTED_EXPERIMENTS.map((entry) => ({
-            id: EXPERIMENT_ANCHOR[entry.key],
-            label: entry.name,
-            page: SETTINGS_VIEW.EXPERIMENTAL,
-            haystack: [entry.detail, EXPERIMENT_WORDS],
-          })),
+          ...(input.features ?? []).flatMap(({ flagKey, name, description }) =>
+            flagKey === null
+              ? []
+              : [
+                  {
+                    id: experimentAnchor(flagKey),
+                    label: name,
+                    page: SETTINGS_VIEW.EXPERIMENTAL,
+                    haystack: [description, EXPERIMENT_WORDS],
+                  },
+                ],
+          ),
           ...INTEGRATION_PROVIDER_LIST.map((provider) => ({
             id: provider,
             label: INTEGRATION_NAME[provider],

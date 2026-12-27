@@ -3,7 +3,6 @@ export const FEATURE_FLAG = {
   INBOX_VIEWS: "inbox-views",
   SUGGESTED_REPLIES: "suggested-replies",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
-  SANDBOX_INSTABOX: "sandbox-instabox",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
 } as const;
 

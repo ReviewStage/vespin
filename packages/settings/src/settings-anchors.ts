@@ -1,9 +1,7 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINE_SETTINGS_WORDS } from "@repo/features/machines-settings-words";
-import { bySyncSwitch } from "@repo/features/sync-families";
 import { NEW_WORKSPACE_WORDS, WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { EXPERIMENT, type Experiment } from "./experiments.js";
 import { MACHINE_COMMAND_MODE_OPTIONS } from "./machine-commands.js";
 import {
   SETTING_TIER,
@@ -69,12 +67,9 @@ export const SETTINGS_SEARCH_ROW = {
   MACHINE_APPS: "machine-apps",
 } as const;
 
-export const EXPERIMENT_ANCHOR = {
-  [EXPERIMENT.QUIET_TASK_NUDGES]: "experiment-quiet-task-nudges",
-  [EXPERIMENT.INBOX_VIEWS]: "experiment-inbox-views",
-  [EXPERIMENT.SUGGESTED_REPLIES]: "experiment-suggested-replies",
-  ...bySyncSwitch((family) => family.anchor),
-} as const satisfies Record<Experiment, string>;
+export function experimentAnchor(flag: string): string {
+  return `experiment-${flag}`;
+}
 
 type SettingsSearchRow = (typeof SETTINGS_SEARCH_ROW)[keyof typeof SETTINGS_SEARCH_ROW];
 
@@ -175,6 +170,11 @@ export const ANCHORED_SETTING = {
   [SETTINGS_SEARCH_ROW.API_KEY_GOOGLE]: {
     label: "Gemini key or plan",
     page: SETTINGS_PAGE.AGENTS,
+    tier: SETTING_TIER.CLICK_ELSEWHERE,
+  },
+  [SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT]: {
+    label: "Experimental features",
+    page: SETTINGS_PAGE.EXPERIMENTAL,
     tier: SETTING_TIER.CLICK_ELSEWHERE,
   },
   [SETTINGS_SEARCH_ROW.DELETE_ACCOUNT]: {

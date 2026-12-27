@@ -8,7 +8,6 @@ import {
 } from "@repo/database/models/agent-sandbox-placement";
 import { sessionAgentOf, sessionSandboxOf } from "@repo/database/models/agent-session-sandboxes";
 import { readWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
-import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   SANDBOX_PLACEMENT,
   Sandbox,
@@ -18,11 +17,8 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
+import type { SandboxProviderKey } from "@repo/wire";
 import { Effect, Option } from "effect";
-import { featureEnabled } from "../providers/feature-flags.js";
-
-const SERVICE_DISTINCT_ID = "vespin-service";
 
 const PLACEMENT = {
   UNREAD: "the agent's sandbox placement could not be read",
@@ -47,23 +43,11 @@ function cloudPlaceable(
     : undefined;
 }
 
-const flaggedProvider = (registry: SandboxRegistryService, organizationId: string) =>
-  Effect.map(
-    featureEnabled(FEATURE_FLAG.SANDBOX_INSTABOX, SERVICE_DISTINCT_ID, organizationId),
-    (on) => (on ? cloudPlaceable(registry, SANDBOX_PROVIDER.INSTABOX) : undefined),
-  );
-
 const cloudDefault = (registry: SandboxRegistryService, organizationId: string) =>
-  Effect.flatMap(storeRead(readWorkspaceSandboxProvider(organizationId)), (chosen) => {
-    const placeable = cloudPlaceable(registry, chosen);
-
-    return placeable === undefined
-      ? Effect.map(
-          flaggedProvider(registry, organizationId),
-          (trying) => trying ?? registry.deploymentDefault,
-        )
-      : Effect.succeed(placeable);
-  });
+  Effect.map(
+    storeRead(readWorkspaceSandboxProvider(organizationId)),
+    (chosen) => cloudPlaceable(registry, chosen) ?? registry.deploymentDefault,
+  );
 
 const placed = (agentId: string, unplaced: SandboxProviderKey) =>
   Effect.flatMap(storeRead(placedCloudAgentSandboxProvider(agentId, unplaced)), (provider) =>

@@ -1,7 +1,6 @@
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
-import { isExperiment } from "@repo/settings";
 import { EXPERIMENTAL_WORDS, featuresByName } from "@repo/settings/experimental-page";
-import { EXPERIMENT_ANCHOR } from "@repo/settings/settings-anchors";
+import { experimentAnchor } from "@repo/settings/settings-anchors";
 import {
   EmptyState,
   SETTINGS_SKELETON_CONTROL,
@@ -35,22 +34,22 @@ function FeatureRow({
 }): React.JSX.Element {
   const on = useFeatureFlag(flag) === true;
   const openFeedback = useOpenFeedback();
-  const experiment = isExperiment(flag) ? flag : undefined;
 
   return (
     <SwitchRow
       label={feature.name}
-      {...(experiment === undefined ? undefined : { anchor: EXPERIMENT_ANCHOR[experiment] })}
+      anchor={experimentAnchor(flag)}
       detail={
         <>
           {feature.description}
-          {experiment === undefined ? null : (
-            <SettingsRowStateLine block>
-              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => openFeedback(experiment)}>
-                {EXPERIMENTAL_WORDS.SEND_FEEDBACK}
-              </TextButton>
-            </SettingsRowStateLine>
-          )}
+          <SettingsRowStateLine block>
+            <TextButton
+              tone={TEXT_BUTTON_TONE.ACCENT}
+              onClick={() => openFeedback({ flag, name: feature.name })}
+            >
+              {EXPERIMENTAL_WORDS.SEND_FEEDBACK}
+            </TextButton>
+          </SettingsRowStateLine>
         </>
       }
       checked={on}

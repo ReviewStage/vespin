@@ -49,8 +49,7 @@ import { sinceText } from "@repo/features/time-format";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaceExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   AUTOMATION_ROW_LOOK,
   AutomationRow,
@@ -72,7 +71,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { type ComponentProps, useMemo, useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { askChief, useWorkspaceChief } from "../agents/chief-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { newAutomationRoute } from "../automations/automation-editor-route.js";
@@ -425,25 +424,11 @@ function AutomationsList({
 
 function useOfferedSuggestions(
   listed: readonly AutomationSummary[],
-  workspaceId: string,
 ): readonly AutomationSuggestion[] {
-  const select = useMemo(
-    () => (state: AppStateSnapshot) =>
-      AUTOMATION_SUGGESTIONS.filter(
-        (each) =>
-          each.experiment === undefined ||
-          selectWorkspaceExperiment(workspaceId, each.experiment)(state),
-      ),
-    [workspaceId],
-  );
-
-  const allowed = useQuery({ ...appStateQuery, select }).data ?? NO_SUGGESTIONS;
   const taken = takenPresets(listed);
 
-  return allowed.filter((each) => !taken.has(each.preset));
+  return AUTOMATION_SUGGESTIONS.filter((each) => !taken.has(each.preset));
 }
-
-const NO_SUGGESTIONS: readonly AutomationSuggestion[] = [];
 
 function SuggestedAutomations({
   listed,
@@ -453,7 +438,7 @@ function SuggestedAutomations({
   readonly workspace: Workspace;
 }) {
   const router = useRouter();
-  const offered = useOfferedSuggestions(listed, workspace.id);
+  const offered = useOfferedSuggestions(listed);
   const { sentry } = useWorkspaceIntegrations(workspace.id);
   const manages = managesWorkspace(workspace);
   const { chief } = useWorkspaceChief();

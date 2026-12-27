@@ -41,7 +41,6 @@ export {
   workspaceAnswerSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
-  workspaceExperimentSetRequestSchema,
   workspaceLeaveRequestSchema,
   workspaceMachinesAnswerSchema,
   workspaceMachinesRequestSchema,

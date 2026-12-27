@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
-import { EXPERIMENT } from "@repo/settings";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
@@ -66,7 +65,10 @@ test("each early access feature is a switch that enrolls the member, with its fe
   expect(drawn(page).map(([, on]) => on)).toEqual(["true", "false", "false"]);
 
   act(() => page.querySelector<HTMLElement>("button:not([role])")?.click());
-  expect(openFeedback).toHaveBeenCalledWith(EXPERIMENT.INBOX_VIEWS);
+  expect(openFeedback).toHaveBeenCalledWith({
+    flag: FEATURE_FLAG.INBOX_VIEWS,
+    name: "Inbox views",
+  });
 });
 
 test("a list PostHog never answers says so", async () => {
