@@ -8,6 +8,7 @@ import {
   mcpGrantsOf,
 } from "@repo/features/mcp-connect-model";
 import { CONNECT_AGENT, CONNECT_APP_NAME, type ConnectAgent } from "@repo/features/write-via";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
 import { CopyRow, ListSection, SCREEN_GROUND, Screen, SettingsForm } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -51,7 +52,11 @@ export default function McpConnectScreen() {
 
   const { data: held } = useQuery({
     ...appStateQuery,
-    select: useCallback(selectMcpClients(accountId ?? ""), [accountId]),
+    select: useCallback(
+      (state: AppStateSnapshot) =>
+        accountId === undefined ? undefined : selectMcpClients(accountId)(state),
+      [accountId],
+    ),
   });
 
   if (agent === undefined || held?.rows === undefined) return null;
