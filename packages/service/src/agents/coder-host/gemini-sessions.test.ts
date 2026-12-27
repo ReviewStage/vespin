@@ -67,7 +67,7 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { AfterResponse } from "../../http/after-response.js";
@@ -619,21 +619,28 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
     manager?: boolean;
     flag?: boolean;
     configured?: boolean;
+    unreachable?: boolean;
     parallel?: true;
   }>([
     { name: "a Manager on a key with the flag on", parallel: true },
     { name: "a Manager on a key with the flag off", flag: false },
     { name: "a Manager where PostHog is not configured", configured: false },
+    { name: "a Manager where PostHog cannot be reached", unreachable: true },
     { name: "a Manager on a plan with the flag on", credentials: { plan: "standing" } },
     { name: "a coding agent with the flag on", manager: false },
   ])(
     "only a Manager on a key whose starter has the flag launches with parallel turns: $name",
-    ({ credentials, manager = true, flag = true, configured = true, parallel }) =>
+    ({ credentials, manager = true, flag = true, configured = true, unreachable, parallel }) =>
       Effect.gen(function* () {
         const { userId, agent } = yield* openAgent(credentials);
 
         if (manager) yield* madeManagerInPlace(agent.id);
         parallelTurned(userId, flag);
+
+        if (unreachable) {
+          vi.stubGlobal("fetch", () => Promise.reject(new TypeError("fetch failed")));
+        }
+
         const api = runnerSandboxApi();
 
         const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
