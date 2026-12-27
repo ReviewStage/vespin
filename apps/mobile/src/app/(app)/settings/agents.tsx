@@ -262,7 +262,7 @@ export default function AgentsScreen() {
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm>
+        <SettingsForm privateContent>
           {current === undefined && preferenceRows.length === 0 ? null : (
             <ListSection
               title={DEFAULT_WORDS.PREFERENCES}
