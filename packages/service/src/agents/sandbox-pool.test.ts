@@ -18,7 +18,7 @@ import { expect } from "vitest";
 import { keptAfterResponse } from "../http/after-response.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { claimPooledSandbox, sweepSandboxPool } from "./sandbox-pool.js";
+import { claimPooledSandbox, reconcileSandboxPool } from "./sandbox-pool.js";
 
 const PRODUCTION = { VERCEL_ENV: "production" };
 
@@ -60,10 +60,10 @@ const opened = (pool: Pool, label: string, environment: Record<string, string> =
   );
 
 const swept = ({ registry }: Pool) =>
-  sweepSandboxPool().pipe(
+  reconcileSandboxPool().pipe(
     Effect.provideService(SandboxRegistry, registry),
     Effect.provideService(AgentImage, fixtureAgentImage()),
-    deployedAs({ ...PRODUCTION, SANDBOX_POOL_SIZE: "1" }),
+    deployedAs({ ...PRODUCTION, SANDBOX_POOL_SIZE: "3" }),
   );
 
 const rowsOf = ({ api }: Pool) =>
@@ -232,7 +232,7 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
   );
 
   it.effect(
-    "the sweep drops a build gone stale and a box of an older base, and warms the current one",
+    "the reconcile drops a build gone stale and a box of an older base, and fills the current pool",
     () =>
       Effect.gen(function* () {
         const pool = instabox();
@@ -252,9 +252,10 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
         expect(yield* swept(pool)).toBe(2);
         expect(pool.state.deleted).toEqual([old.name]);
         const rows = yield* rowsOf(pool);
-        expect(rows).toHaveLength(1);
-        expect(rows[0]?.snapshotId).toBe(pool.snapshotId);
-        expect(statusOf(pool, rows[0]?.sandboxName)).toBe("stopped");
+        expect(rows.map(({ snapshotId }) => snapshotId)).toEqual(Array(3).fill(pool.snapshotId));
+        expect(rows.map(({ sandboxName }) => statusOf(pool, sandboxName))).toEqual(
+          Array(3).fill("stopped"),
+        );
 
         expect(yield* swept(pool)).toBe(0);
         expect(yield* rowsOf(pool)).toEqual(rows);

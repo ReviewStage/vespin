@@ -18,7 +18,7 @@ import {
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Config, Data, DateTime, Duration, Effect, Option } from "effect";
+import { Array as Arr, Config, Data, DateTime, Duration, Effect, Option } from "effect";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -72,17 +72,8 @@ const pausedIntoPool = (api: SandboxService, id: string, sandbox: OpenedSandbox)
     Effect.onError(() => pooledDeleted(api, sandbox.name)),
   );
 
-const refilled = Effect.fnUntraced(function* (
-  api: SandboxService,
-  pool: SandboxPool,
-  size: number,
-) {
-  const slot = yield* beginSandboxInPool(pool, size, yield* DateTime.nowAsDate);
-
-  if (Option.isNone(slot)) return;
-  const id = slot.value;
-
-  yield* leftBehindRecorded(api)(
+const slotFilled = (api: SandboxService, pool: SandboxPool, id: string) =>
+  leftBehindRecorded(api)(
     api.create({
       label: `${POOL_LABEL}${id}`,
       from: { snapshotId: pool.snapshotId },
@@ -95,6 +86,42 @@ const refilled = Effect.fnUntraced(function* (
     Effect.onError(() =>
       dropSandboxInPool(id).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
     ),
+  );
+
+const slotBegun = (pool: SandboxPool, size: number) =>
+  Effect.flatMap(DateTime.nowAsDate, (now) => beginSandboxInPool(pool, size, now));
+
+const refilled = Effect.fnUntraced(function* (
+  api: SandboxService,
+  pool: SandboxPool,
+  size: number,
+) {
+  const slot = yield* slotBegun(pool, size);
+
+  if (Option.isSome(slot)) yield* slotFilled(api, pool, slot.value);
+});
+
+const filled = Effect.fnUntraced(function* (api: SandboxService, pool: SandboxPool, size: number) {
+  const begun = slotBegun(pool, size).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a sandbox pool's place was not taken: ${failure._tag}`),
+        Option.none<string>(),
+      ),
+    ),
+  );
+
+  const slots = Arr.getSomes(yield* Effect.replicateEffect(begun, size));
+
+  yield* Effect.forEach(
+    slots,
+    (id) =>
+      slotFilled(api, pool, id).pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(`a pooled sandbox was not made: ${failure._tag}`),
+        ),
+      ),
+    { concurrency: "unbounded", discard: true },
   );
 });
 
@@ -158,7 +185,7 @@ export const claimPooledSandbox = Effect.fnUntraced(function* <E, R>(
   return pooled ?? (yield* coldCreate);
 });
 
-export const sweepSandboxPool = Effect.fnUntraced(function* () {
+export const reconcileSandboxPool = Effect.fnUntraced(function* () {
   const registry = yield* SandboxRegistry;
   const size = yield* poolSize;
 
@@ -189,7 +216,7 @@ export const sweepSandboxPool = Effect.fnUntraced(function* () {
     (name) => pooledDeleted(api, name),
     { discard: true },
   );
-  yield* refilledLater(api, pool, size);
+  yield* afterResponse("a sandbox pool's fill", filled(api, pool, size));
 
   return dropped.length;
 });

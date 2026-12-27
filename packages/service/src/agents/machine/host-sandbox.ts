@@ -101,7 +101,6 @@ import {
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
 import { HostedEnvironment } from "../../environment.js";
-import { afterResponse } from "../../http/after-response.js";
 import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { AGENT_TAG, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
@@ -163,8 +162,6 @@ const READ_SCRIPT = [
 ].join("\n");
 
 const IDLE_MS = Duration.toMillis(HOST_SANDBOX_IDLE);
-
-const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
 
 type StillWanted = Effect.Effect<boolean, StoreFailure, DatabaseServices>;
 
@@ -1334,58 +1331,6 @@ const machineOnline = (row: HostSandboxRow, now: number) =>
       (machine) => machine.lastSeenAt >= seenSince(now) && !machine.refusesVms && machine.runsVms,
     ),
   );
-
-export const stopIdleHostSandboxes = (
-  now: number,
-): Effect.Effect<number, SandboxUnavailable | StoreFailure, DatabaseServices | SandboxRegistry> =>
-  Effect.gen(function* () {
-    const sandbox = yield* hostVmSandbox;
-    const before = new Date(now - IDLE_MS);
-    const idle = yield* idleHostSandboxes(before, seenSince(now), IDLE_SWEEP.BATCH);
-    const claimed: HostSandboxRow[] = [];
-
-    return yield* Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        yield* restore(
-          Effect.forEach(
-            idle,
-            (row) =>
-              Effect.map(claimedIdle(row, before), (won) => {
-                if (won) claimed.push(row);
-              }),
-            { concurrency: IDLE_SWEEP.CONCURRENCY, discard: true },
-          ),
-        ).pipe(
-          Effect.onError(() =>
-            Effect.forEach(claimed, reopenIdleClaim, {
-              concurrency: IDLE_SWEEP.CONCURRENCY,
-              discard: true,
-            }),
-          ),
-        );
-
-        if (claimed.length === 0) return 0;
-
-        yield* afterResponse(
-          "the sweep's idle host VM stops",
-          restore(
-            Effect.forEach(
-              claimed,
-              (row) =>
-                pauseClaimedIdle(sandbox, row).pipe(
-                  Effect.catch((failure) =>
-                    Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`),
-                  ),
-                ),
-              { concurrency: IDLE_SWEEP.CONCURRENCY, discard: true },
-            ),
-          ),
-        );
-
-        return claimed.length;
-      }),
-    );
-  });
 
 const idleRowOf = (name: string, now: number) =>
   Effect.map(hostSandboxNamed(name), (row) => {
