@@ -5,10 +5,8 @@ import {
   chatGptDeviceStartAnswerViewSchema,
   chatGptDeviceStartParamsSchema,
   chatGptDeviceWaitParamsSchema,
-  claudeLoginFinishAnswerViewSchema,
   claudeLoginFinishParamsSchema,
   claudeLoginStartAnswerViewSchema,
-  claudeLoginStartParamsSchema,
   dictationTranscribeAnswerViewSchema,
   dictationTranscribeParamsSchema,
   geminiPlanCodeParamsSchema,
@@ -168,7 +166,7 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     unanswered: UNANSWERED,
   }),
   CLAUDE_LOGIN_START: hostAct({
-    input: claudeLoginStartParamsSchema,
+    input: EffectSchema.Undefined,
     output: claudeLoginStartAnswerViewSchema,
     refusal: "Couldn't start connecting Claude on this system.",
     panelOnly: true,
@@ -177,7 +175,7 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
   }),
   CLAUDE_LOGIN_FINISH: hostAct({
     input: claudeLoginFinishParamsSchema,
-    output: claudeLoginFinishAnswerViewSchema,
+    output: providerKeysAnswerViewSchema,
     refusal: "Couldn't hand Claude the code on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,

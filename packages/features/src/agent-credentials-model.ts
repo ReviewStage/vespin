@@ -1,5 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import type { ClaudeLoginFinishAnswerView } from "./agent-view.js";
+import type { ProviderKeysAnswerView } from "./agent-view.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
@@ -7,8 +7,6 @@ import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wi
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   apiKeyName,
-  CLAUDE_LOGIN,
-  type ClaudeLoginOutcome,
   type DetectedPastedKey,
   type NamedPlan,
   PASTED_KEY_REJECTION,
@@ -493,32 +491,24 @@ export const CLAUDE_LOGIN_WORDS = {
   FINISH_FAILED: "Couldn't finish signing in. Try again.",
 } as const;
 
-const CLAUDE_LOGIN_REFUSAL_WORDS = {
-  [CLAUDE_LOGIN.EXPIRED]: "That sign-in lapsed. Sign in again for a new code.",
-  [CLAUDE_LOGIN.REFUSED]: "Claude didn't take this code. Sign in again for a new one.",
-  [CLAUDE_LOGIN.UNREACHABLE]: "Couldn't reach Claude. Try again.",
-} as const satisfies Record<Exclude<ClaudeLoginOutcome, typeof CLAUDE_LOGIN.CONNECTED>, string>;
-
-const FINISH_FAILED = "finish_failed";
-
-interface ClaudeLoginRefusal {
-  readonly words: string;
-  readonly reason: string;
+export function claudeLoginRejection(finish: {
+  readonly isError: boolean;
+  readonly data: ProviderKeysAnswerView | undefined;
+}): ProviderKeyRejection | undefined {
+  return finish.isError || (finish.data !== undefined && "failure" in finish.data)
+    ? PROVIDER_KEY_REJECTION.UNREACHABLE
+    : finish.data?.rejected;
 }
 
-export function claudeLoginRefusal(finish: {
-  readonly isError: boolean;
-  readonly data: ClaudeLoginFinishAnswerView | undefined;
-}): ClaudeLoginRefusal | undefined {
-  const { data } = finish;
-
-  if (finish.isError || (data !== undefined && "failure" in data)) {
-    return { words: CLAUDE_LOGIN_WORDS.FINISH_FAILED, reason: FINISH_FAILED };
+export function claudeLoginRejectionWords(rejection: ProviderKeyRejection): string {
+  switch (rejection) {
+    case PROVIDER_KEY_REJECTION.INVALID:
+      return "Claude didn't take this code. Sign in again for a new one.";
+    case PROVIDER_KEY_REJECTION.TOO_MANY_TRIES:
+      return tokenRejectionWords(rejection);
+    default:
+      return CLAUDE_LOGIN_WORDS.FINISH_FAILED;
   }
-
-  return data === undefined || data.outcome === CLAUDE_LOGIN.CONNECTED
-    ? undefined
-    : { words: CLAUDE_LOGIN_REFUSAL_WORDS[data.outcome], reason: data.outcome };
 }
 
 export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";

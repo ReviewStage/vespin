@@ -500,24 +500,7 @@ export const chatGptDevicePollAnswerSchema = EffectSchema.Struct({
 
 export type ChatGptDevicePollAnswer = typeof chatGptDevicePollAnswerSchema.Type;
 
-export const CLAUDE_LOGIN = {
-  CONNECTED: "connected",
-  EXPIRED: "expired",
-  REFUSED: "refused",
-  UNREACHABLE: "unreachable",
-} as const;
-
-export type ClaudeLoginOutcome = (typeof CLAUDE_LOGIN)[keyof typeof CLAUDE_LOGIN];
-
 const CLAUDE_LOGIN_MAX_CHARS = 4096;
-
-export const claudeLoginStartRequestSchema = EffectSchema.Struct({
-  ...keysWorkspaceField,
-  add: EffectSchema.optionalKey(EffectSchema.Boolean),
-  subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
-});
-
-export type ClaudeLoginStartRequest = typeof claudeLoginStartRequestSchema.Type;
 
 export const claudeLoginStartAnswerSchema = EffectSchema.Struct({
   authorizeUrl: EffectSchema.String,
@@ -530,13 +513,11 @@ const claudeLoginTextSchema = EffectSchema.String.check(
 );
 
 export const claudeLoginFinishRequestSchema = EffectSchema.Struct({
+  ...keysWorkspaceField,
+  add: EffectSchema.optionalKey(EffectSchema.Boolean),
+  subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
   challengeToken: claudeLoginTextSchema,
   code: claudeLoginTextSchema,
-});
-
-export const claudeLoginFinishAnswerSchema = EffectSchema.Struct({
-  outcome: literalsReadingUnknown(Object.values(CLAUDE_LOGIN), CLAUDE_LOGIN.REFUSED),
-  keys: EffectSchema.optionalKey(providerKeysAnswerSchema),
 });
 
 export const GEMINI_PLAN_LOGIN = {

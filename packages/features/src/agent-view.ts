@@ -71,7 +71,6 @@ import {
   chatGptDeviceLoginRequestSchema,
   chatGptDeviceStartRequestSchema,
   claudeLoginFinishRequestSchema,
-  claudeLoginStartRequestSchema,
   GEMINI_PLAN_LOGIN,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
@@ -459,24 +458,13 @@ export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.T
 
 const inWorkspace = EffectSchema.fieldsAssign({ workspaceId: workspaceIdSchema });
 
-export const claudeLoginStartParamsSchema = inWorkspace(claudeLoginStartRequestSchema);
-
-export type ClaudeLoginStartParams = typeof claudeLoginStartParamsSchema.Type;
-
 export const claudeLoginStartAnswerViewSchema = answerView(accountContract.startClaudeLogin);
 
 export type ClaudeLoginStartAnswerView = typeof claudeLoginStartAnswerViewSchema.Type;
 
-export const claudeLoginFinishParamsSchema = EffectSchema.Struct({
-  ...claudeLoginFinishRequestSchema.fields,
-  workspaceId: workspaceIdSchema,
-});
+export const claudeLoginFinishParamsSchema = inWorkspace(claudeLoginFinishRequestSchema);
 
 export type ClaudeLoginFinishParams = typeof claudeLoginFinishParamsSchema.Type;
-
-export const claudeLoginFinishAnswerViewSchema = answerView(accountContract.finishClaudeLogin);
-
-export type ClaudeLoginFinishAnswerView = typeof claudeLoginFinishAnswerViewSchema.Type;
 
 export const geminiPlanStartParamsSchema = inWorkspace(geminiPlanLoginStartRequestSchema);
 

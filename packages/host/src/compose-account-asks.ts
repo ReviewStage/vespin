@@ -2,7 +2,6 @@ import type { HostedAgentClient } from "@repo/features";
 import type {
   ChatGptDevicePollAnswerView,
   ChatGptDeviceStartAnswerView,
-  ClaudeLoginFinishAnswerView,
   GeminiPlanPollAnswerView,
   GeminiPlanStartAnswerView,
   GitHubTokenAnswerView,
@@ -539,12 +538,7 @@ function writesAnswered(
 
         return dependencies.accountId() === sentFor ? answer : SIGNED_OUT_SINCE;
       }),
-    deviceAnswered: <
-      A extends
-        | ChatGptDevicePollAnswerView
-        | ClaudeLoginFinishAnswerView
-        | GeminiPlanPollAnswerView,
-    >(
+    deviceAnswered: <A extends ChatGptDevicePollAnswerView | GeminiPlanPollAnswerView>(
       workspaceId: string,
       answer: A,
     ) =>
@@ -719,11 +713,9 @@ function actsOf(
       Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), (answer) =>
         loginAnswered(login.loginId, answer),
       ),
-    CLAUDE_LOGIN_START: (start) => asked(client.startClaudeLogin(start)),
+    CLAUDE_LOGIN_START: () => asked(client.startClaudeLogin()),
     CLAUDE_LOGIN_FINISH: (finish) =>
-      Effect.flatMap(asked(client.finishClaudeLogin(finish)), (answer) =>
-        deviceAnswered(finish.workspaceId, answer),
-      ),
+      keysWritten(finish, (sent) => asked(client.finishClaudeLogin(sent))),
     GEMINI_PLAN_START: (start) =>
       Effect.tap(asked(client.startGeminiPlanLogin(start)), (answer) =>
         loginStarted(answer, start.workspaceId),

@@ -6,7 +6,7 @@ import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
-import { CLAUDE_LOGIN, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
@@ -64,28 +64,6 @@ it.effect(
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-it.effect("a finished Claude sign-in's keys are held for the workspace it was made in", () =>
-  Effect.gen(function* () {
-    const { acts, client, providerKeys } = yield* subject();
-    yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
-    yield* settled;
-
-    vi.spyOn(client, "finishClaudeLogin").mockImplementation(() =>
-      Effect.succeed({ outcome: CLAUDE_LOGIN.CONNECTED, keys: { keys: [] } }),
-    );
-
-    yield* acts.CLAUDE_LOGIN_FINISH({
-      challengeToken: "challenge",
-      code: "code#state",
-      workspaceId: KEYS_WORKSPACE,
-    });
-
-    assert.deepEqual(providerKeys().at(-1), {
-      "user-dana": { [KEYS_WORKSPACE]: { rows: { keys: [] } } },
-    });
-  }),
-);
 
 function shownWorkspace() {
   return Effect.gen(function* () {

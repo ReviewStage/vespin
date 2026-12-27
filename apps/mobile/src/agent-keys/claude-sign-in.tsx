@@ -1,10 +1,15 @@
 import {
   CLAUDE_LOGIN_WORDS,
   CREDENTIAL_WORDS,
-  claudeLoginRefusal,
+  claudeLoginRejection,
+  claudeLoginRejectionWords,
 } from "@repo/features/agent-credentials-model";
-import type { ClaudeLoginFinishParams, ClaudeLoginStartParams } from "@repo/features/agent-view";
-import { CLAUDE_LOGIN, PLAN_NAME, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import type { ClaudeLoginFinishParams } from "@repo/features/agent-view";
+import {
+  PLAN_NAME,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_REJECTION,
+} from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ActionRow,
@@ -26,7 +31,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs } from "../host/host-provider.js";
 import { SheetBar } from "../sheet-bar.js";
@@ -53,7 +58,7 @@ export function ClaudeSignIn() {
   const [code, setCode] = useState("");
 
   const start = useMutation({
-    mutationFn: (asked: ClaudeLoginStartParams) => acts[ACT_KIND.CLAUDE_LOGIN_START](asked),
+    mutationFn: () => acts[ACT_KIND.CLAUDE_LOGIN_START](undefined),
   });
 
   const finish = useMutation({
@@ -62,14 +67,11 @@ export function ClaudeSignIn() {
 
   const { mutate: sendStart } = start;
 
-  const begin = useCallback(() => {
-    if (workspaceId !== undefined) sendStart({ add: true, workspaceId });
-  }, [sendStart, workspaceId]);
-
-  useEffect(begin, [begin]);
+  useEffect(() => sendStart(), [sendStart]);
 
   const login = start.data === undefined || "failure" in start.data ? undefined : start.data;
-  const refusal = claudeLoginRefusal(finish);
+  const rejection = claudeLoginRejection(finish);
+  const refusal = rejection === undefined ? undefined : claudeLoginRejectionWords(rejection);
 
   const openPage = (url: string) =>
     void openBrowserAsync(url, { controlsColor: colors.ACCENT }).catch((cause: unknown) =>
@@ -79,16 +81,16 @@ export function ClaudeSignIn() {
   const send = () => {
     if (login === undefined || workspaceId === undefined) return;
     finish.mutate(
-      { challengeToken: login.challengeToken, code, workspaceId },
+      { add: true, challengeToken: login.challengeToken, code, workspaceId },
       {
         onSuccess: (answer) => {
           if ("failure" in answer) return;
 
-          if (answer.outcome === CLAUDE_LOGIN.CONNECTED) close();
+          if (answer.rejected === undefined) close();
 
-          if (answer.outcome === CLAUDE_LOGIN.EXPIRED) {
+          if (answer.rejected === PROVIDER_KEY_REJECTION.INVALID) {
             setCode("");
-            begin();
+            sendStart();
           }
         },
       },
@@ -105,11 +107,7 @@ export function ClaudeSignIn() {
             onPress={() => openPage(login.authorizeUrl)}
           />
         </ListSection>
-        <ListSection
-          title={WORDS.CODE}
-          footer={refusal?.words}
-          footerTone={footerToneOf(refusal?.words)}
-        >
+        <ListSection title={WORDS.CODE} footer={refusal} footerTone={footerToneOf(refusal)}>
           <WordsField
             look={WORDS_LOOK.SECRET}
             placeholder={WORDS.CODE}
@@ -133,7 +131,7 @@ export function ClaudeSignIn() {
           label={TRY_AGAIN_WORDS}
           onPress={() => {
             buzz(BUZZ.LIGHT);
-            begin();
+            sendStart();
           }}
         />
       </ListSection>

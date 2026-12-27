@@ -72,10 +72,8 @@ import {
   type ChatGptDeviceStartAnswerView,
   type ChatGptDeviceStartParams,
   type ChatSentAnswerView,
-  type ClaudeLoginFinishAnswerView,
   type ClaudeLoginFinishParams,
   type ClaudeLoginStartAnswerView,
-  type ClaudeLoginStartParams,
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
@@ -274,7 +272,6 @@ import {
 import {
   chatGptDeviceLoginRequestSchema,
   claudeLoginFinishRequestSchema,
-  claudeLoginStartRequestSchema,
   geminiPlanLoginCodeRequestSchema,
   geminiPlanLoginRequestSchema,
   geminiPlanLoginStartRequestSchema,
@@ -737,23 +734,14 @@ export class HostedAgentClient {
     );
   }
 
-  startClaudeLogin(
-    params: ClaudeLoginStartParams,
-  ): Effect.Effect<ClaudeLoginStartAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(claudeLoginStartRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.startClaudeLogin, admitted),
-    );
+  startClaudeLogin(): Effect.Effect<ClaudeLoginStartAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.account.startClaudeLogin, undefined);
   }
 
-  finishClaudeLogin({
-    challengeToken,
-    code,
-  }: ClaudeLoginFinishParams): Effect.Effect<
-    ClaudeLoginFinishAnswerView,
-    never,
-    HttpClient.HttpClient
-  > {
-    return admittedCall(claudeLoginFinishRequestSchema, { challengeToken, code }, (admitted) =>
+  finishClaudeLogin(
+    params: ClaudeLoginFinishParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(claudeLoginFinishRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.finishClaudeLogin, admitted, {
         deadline: HOSTED_DEADLINE.WHOLE,
       }),

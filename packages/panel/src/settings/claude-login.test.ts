@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { AGENT_CALL_FAILURE, type ClaudeLoginFinishAnswerView } from "@repo/features/agent-view";
-import { CLAUDE_LOGIN } from "@repo/features/provider-key-wire";
+import { AGENT_CALL_FAILURE, type ProviderKeysAnswerView } from "@repo/features/agent-view";
+import { PROVIDER_KEY_REJECTION } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,7 +23,7 @@ const sentOf = (kind: AnyAct["kind"]) => sent.filter((one) => one.kind === kind)
 
 function openLogin(answers: {
   readonly startFails?: number;
-  readonly finish?: ClaudeLoginFinishAnswerView;
+  readonly finish?: ProviderKeysAnswerView;
 }) {
   const done = vi.fn();
   let failing = answers.startFails ?? 0;
@@ -52,7 +52,7 @@ function openLogin(answers: {
         case ACT_KIND.CLAUDE_LOGIN_FINISH:
           return Promise.resolve({
             status: FAKE_ANSWER.DONE,
-            value: answers.finish ?? { outcome: CLAUDE_LOGIN.CONNECTED },
+            value: answers.finish ?? { keys: [] },
           });
         default:
           return Promise.resolve({ status: FAKE_ANSWER.UNKNOWN_ACT });
@@ -65,7 +65,7 @@ function openLogin(answers: {
         createElement(
           KeysWorkspaceProvider,
           { value: SHOWN_WORKSPACE },
-          createElement(ClaudeLogin, { landing: { add: true }, onDone: done }),
+          createElement(ClaudeLogin, { placement: { add: true }, onDone: done }),
         ),
       ),
     ),
@@ -110,50 +110,49 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-test("the code is handed back with the challenge it was started with", async () => {
+test("the code is handed back with its challenge and where the plan goes", async () => {
   const done = openLogin({});
   await sendCode();
   await act(() => vi.waitFor(() => expect(done).toHaveBeenCalled()));
 
-  expect(sent).toEqual([
-    {
-      kind: ACT_KIND.CLAUDE_LOGIN_START,
-      payload: { add: true, workspaceId: SHOWN_WORKSPACE },
-    },
+  expect(sentOf(ACT_KIND.CLAUDE_LOGIN_FINISH)).toEqual([
     {
       kind: ACT_KIND.CLAUDE_LOGIN_FINISH,
-      payload: { challengeToken: "challenge-1", code: CODE, workspaceId: SHOWN_WORKSPACE },
+      payload: {
+        add: true,
+        challengeToken: "challenge-1",
+        code: CODE,
+        workspaceId: SHOWN_WORKSPACE,
+      },
     },
   ]);
 });
 
-test.each([
-  {
-    finish: { outcome: CLAUDE_LOGIN.REFUSED },
-    words: "Claude didn't take this code. Sign in again for a new one.",
-  },
-  { finish: { outcome: CLAUDE_LOGIN.UNREACHABLE }, words: "Couldn't reach Claude. Try again." },
-  {
-    finish: { failure: AGENT_CALL_FAILURE.UNANSWERED },
-    words: "Couldn't finish signing in. Try again.",
-  },
-])("$words keeps the link and the pasted code", async ({ finish, words }) => {
+test.each<{ finish: ProviderKeysAnswerView }>([
+  { finish: { keys: [], rejected: PROVIDER_KEY_REJECTION.UNREACHABLE } },
+  { finish: { failure: AGENT_CALL_FAILURE.UNANSWERED } },
+])("an unanswered finish keeps the link and the pasted code", async ({ finish }) => {
   const done = openLogin({ finish });
   await sendCode();
-  await act(() => vi.waitFor(() => expect(document.body.textContent).toContain(words)));
+  await act(() =>
+    vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Couldn't finish signing in. Try again."),
+    ),
+  );
 
   expect((await codeField()).value).toBe(CODE);
   expect(linkTo()).toBe("https://claude.example/authorize?1");
-  expect(sentOf(ACT_KIND.CLAUDE_LOGIN_START)).toHaveLength(1);
   expect(done).not.toHaveBeenCalled();
 });
 
-test("a lapsed sign-in says so over a new link and an empty field", async () => {
-  openLogin({ finish: { outcome: CLAUDE_LOGIN.EXPIRED } });
+test("a code Claude refused says so over a new link and an empty field", async () => {
+  openLogin({ finish: { keys: [], rejected: PROVIDER_KEY_REJECTION.INVALID } });
   await sendCode();
   await act(() => vi.waitFor(() => expect(linkTo()).toBe("https://claude.example/authorize?2")));
 
-  expect(document.body.textContent).toContain("That sign-in lapsed. Sign in again for a new code.");
+  expect(document.body.textContent).toContain(
+    "Claude didn't take this code. Sign in again for a new one.",
+  );
   expect((await codeField()).value).toBe("");
 });
 

@@ -1140,7 +1140,7 @@ function ClaudePlanSteps({
           onEscape={onDone}
         />
       ) : (
-        <ClaudeLogin landing={placement} onDone={onDone} />
+        <ClaudeLogin placement={placement} onDone={onDone} />
       )}
       <Caption>
         <TextButton onClick={() => setPasting(!pasting)}>
