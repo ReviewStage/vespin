@@ -15,8 +15,13 @@ import { act, createElement } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { appStateQuery } from "./host/app-state-query.js";
-import { notePick } from "./row-picks.js";
-import { type SurfaceOpenMark, useSurfaceOpenSpan } from "./surface-open-span.js";
+import { noteOpen, notePick } from "./row-picks.js";
+import {
+  type SurfaceOpenMark,
+  type SurfaceOpenTiming,
+  useSurfaceOpenSpan,
+} from "./surface-open-span.js";
+import { taskOpenTiming } from "./tasks/task-open.js";
 
 const HELD = { heldSome: true, heldNewest: true } as const;
 
@@ -24,11 +29,10 @@ const UNHELD = { heldSome: false, heldNewest: false } as const;
 
 const DRAW = { newest: true, rows: 3 } as const;
 
-interface Shown {
-  readonly of: string;
+type Timing = Pick<SurfaceOpenTiming, "of" | "held" | "timed" | "draw">;
+
+interface Shown extends Omit<Timing, "timed"> {
   readonly kind: SurfaceKind;
-  readonly held: typeof HELD | typeof UNHELD;
-  readonly draw: { readonly newest: boolean; readonly rows: number } | undefined;
 }
 
 let startsAt = 0;
@@ -62,12 +66,9 @@ function screenOn(client = new QueryClient()) {
     return () => pushes.delete(heard);
   };
 
-  function Surface({ of, kind, held, draw }: Shown) {
+  function Surface(timing: Timing) {
     drawn = useSurfaceOpenSpan({
-      of,
-      held,
-      timed: { family: SURFACE_FAMILY.TRANSCRIPTS, kind, sync: SYNC_FAMILY.TRANSCRIPTS.switch },
-      draw,
+      ...timing,
       listenPush,
       record: (_startedAt, _endedAt, attributes) => spans.push(attributes),
       mark: (serial, mark) => marks.set(serial, mark),
@@ -76,16 +77,23 @@ function screenOn(client = new QueryClient()) {
     return null;
   }
 
-  const element = (shown: Shown) =>
-    createElement(QueryClientProvider, { client }, createElement(Surface, shown));
+  const element = (timing: Timing) =>
+    createElement(QueryClientProvider, { client }, createElement(Surface, timing));
 
   let root: ReturnType<typeof create> | undefined;
 
+  const time = (timing: Timing) =>
+    act(async () => {
+      if (root === undefined) root = create(element(timing));
+      else root.update(element(timing));
+    });
+
   return {
-    show: (shown: Shown) =>
-      act(async () => {
-        if (root === undefined) root = create(element(shown));
-        else root.update(element(shown));
+    time,
+    show: ({ kind, ...shown }: Shown) =>
+      time({
+        ...shown,
+        timed: { family: SURFACE_FAMILY.TRANSCRIPTS, kind, sync: SYNC_FAMILY.TRANSCRIPTS.switch },
       }),
     push: () =>
       act(async () => {
@@ -250,4 +258,21 @@ it("never times a row that lands after an open ended on an up-to-date empty scre
 
   expect(screen.spans).toHaveLength(1);
   expect(screen.marks()).toMatchObject([{ content_ms: undefined }]);
+});
+
+it("keeps the tap of a task opened from its number once the number resolves", async () => {
+  const route = { routeId: "42", handed: false };
+  const screen = screenOn();
+  notePick();
+  vi.advanceTimersByTime(10);
+  await screen.time(taskOpenTiming({ ...route, taskId: undefined, document: undefined }));
+  noteOpen(performance.now());
+  await screen.push();
+  vi.advanceTimersByTime(40);
+  await screen.time(taskOpenTiming({ ...route, taskId: "task-1", document: { live: true } }));
+  await screen.draws();
+
+  expect(screen.marks()).toMatchObject([
+    { kind: SURFACE_KIND.TASK, push_ms: 10, content_ms: 50, rows: 1 },
+  ]);
 });

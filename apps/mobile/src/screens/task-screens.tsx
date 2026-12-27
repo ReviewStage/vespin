@@ -72,8 +72,7 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { withAskStatus } from "@repo/features/status-ask-model";
-import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
@@ -289,6 +288,7 @@ import {
   useSectionIconAsk,
 } from "../tasks/section-icon-ask.js";
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
+import { taskOpenTiming } from "../tasks/task-open.js";
 import {
   useAgentPullRequestRow,
   useAgentPullRequestsOf,
@@ -3856,12 +3856,6 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
   );
 }
 
-const TASK_OPEN = {
-  family: SURFACE_FAMILY.TASKS,
-  kind: SURFACE_KIND.TASK,
-  sync: SYNC_FAMILY.TASKS.switch,
-} as const;
-
 const TASK_SURFACES = [SURFACE_KIND.TASK] as const;
 
 export function TaskScreen() {
@@ -3915,12 +3909,14 @@ export function TaskScreen() {
   useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
   const described = held?.document !== undefined;
 
-  const taskOpenDrawn = useScreenOpenSpan({
-    of: id,
-    held: { heldSome: described, heldNewest: described && held.documentLive },
-    timed: handed || handing === undefined ? undefined : TASK_OPEN,
-    draw: described ? { newest: held.documentLive, rows: 1 } : undefined,
-  });
+  const taskOpenDrawn = useScreenOpenSpan(
+    taskOpenTiming({
+      routeId: id,
+      taskId: handing,
+      handed,
+      document: described ? { live: held.documentLive } : undefined,
+    }),
+  );
 
   useEffect(() => {
     if (!described) return;

@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 REPOSITORY=$(CDPATH= cd -- "$APP_DIRECTORY/../.." && pwd)
-USAGE="usage: $0 [--rounds <n>] <iPhone simulator udid, the app installed> <output directory>"
+USAGE="usage: $0 [--rounds <n, 2 or more>] <iPhone simulator udid, the app installed> <output directory>"
 BUNDLE_ID=dev.vespin.ios
 
 rounds=5
@@ -11,7 +11,7 @@ if [[ "${1:-}" == "--rounds" ]]; then
     rounds=${2:?"--rounds needs a value"}
     shift 2
 fi
-if (($# != 2)); then
+if (($# != 2)) || [[ ! "$rounds" =~ ^[0-9]+$ ]] || ((10#$rounds < 2)); then
     echo "$USAGE" >&2
     exit 2
 fi
