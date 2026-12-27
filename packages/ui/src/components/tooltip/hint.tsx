@@ -33,13 +33,7 @@ import { useTouchHold } from "../menu/touch-hold.js";
 import type { OneLineHint } from "../one-line/clipped-line.js";
 import { Shortcut } from "../shortcut/shortcut.js";
 import { VISUALLY_HIDDEN_CLASS } from "../visually-hidden/visually-hidden.js";
-import {
-  type CardBox,
-  TOOLTIP_CHORD,
-  TooltipCard,
-  TooltipPill,
-  type TooltipSide,
-} from "./tooltip.js";
+import { type CardBox, TOOLTIP_CHORD, TooltipCard, TooltipPill } from "./tooltip.js";
 
 const WARM_MS = MOTION_DELAY_MS.HINT;
 
@@ -345,7 +339,6 @@ function Hint({
   drawn,
   keys,
   fixedCopy,
-  side,
   card,
   cardBeside,
   cardAt,
@@ -359,7 +352,6 @@ function Hint({
   drawn: Drawn;
   keys: ShortcutKeys | undefined;
   fixedCopy: boolean;
-  side: TooltipSide | undefined;
   card: ReactNode;
   cardBeside: boolean;
   cardAt: (() => CardBox | undefined) | undefined;
@@ -393,7 +385,6 @@ function Hint({
       {...placed}
       label={drawn.label}
       fixedCopy={fixedCopy}
-      side={side}
       instant={instant}
       onHover={onCard}
       shortcut={keys === undefined ? undefined : <Shortcut keys={keys} className={TOOLTIP_CHORD} />}
@@ -405,7 +396,6 @@ export function Tooltip({
   label,
   keys,
   fixedCopy = false,
-  side,
   card,
   cardBeside = false,
   cardRegion,
@@ -415,7 +405,6 @@ export function Tooltip({
   label: string | undefined;
   keys?: ShortcutKeys | undefined;
   fixedCopy?: boolean | undefined;
-  side?: TooltipSide | undefined;
   card?: ReactNode;
   cardBeside?: boolean | undefined;
   cardRegion?: RefObject<HTMLElement | null> | undefined;
@@ -813,7 +802,6 @@ export function Tooltip({
           drawn={drawn}
           keys={keys}
           fixedCopy={fixedCopy}
-          side={side}
           card={card}
           cardBeside={cardBeside}
           cardAt={cardAt}

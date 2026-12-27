@@ -35,7 +35,6 @@ import { SearchMatch } from "../search-match/search-match.js";
 import { Shortcut } from "../shortcut/shortcut.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { TOOLTIP_SIDE } from "../tooltip/tooltip.js";
 
 export const SEARCHABLE_MENU_LAYER = {
   ANCHORED: "anchored",
@@ -939,7 +938,7 @@ export function SearchableMenu(
         return row.disabled === undefined ? (
           <Fragment key={row.id}>{branch}</Fragment>
         ) : (
-          <Tooltip key={row.id} label={row.disabled} side={TOOLTIP_SIDE.ABOVE}>
+          <Tooltip key={row.id} label={row.disabled}>
             {branch}
           </Tooltip>
         );
