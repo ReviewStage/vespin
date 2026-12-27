@@ -1353,7 +1353,7 @@ test("a workspace key being typed is dropped when Settings moves to another work
     ),
   );
 
-  act(() => add.click());
+  await chooseFrom(add, "Claude");
 
   const field = requireElement(
     container.querySelector<HTMLInputElement>('input[type="password"]'),
@@ -1431,4 +1431,90 @@ test("replacing a workspace key starts over when another admin replaces it first
 
   act(() => hand(writeExperiments, 2, "https://two.example.com"));
   await vi.waitFor(() => expect(typed()).toEqual(["https://two.example.com", ""]));
+});
+
+function drawWorkspaceKeys(
+  workspace: Partial<Workspace>,
+  providers: readonly (typeof PROVIDER_KEY_PROVIDER)[keyof typeof PROVIDER_KEY_PROVIDER][] = [],
+): HTMLElement {
+  const workspaceKeys = providers.map((provider) => ({
+    id: `shared-${provider}`,
+    provider,
+    hint: "…1234",
+    addedAt: 1,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: 1,
+  }));
+
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      tasks: {
+        ...IDLE_TASKS_VIEW,
+        workspaces: [{ ...sharedWorkspace(SHOWN_WORKSPACE), name: "Acme", ...workspace }],
+      },
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({ rows: { keys: [], workspaceKeys } }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(inShownWorkspace(createElement(WorkspaceApiKeysSection, { signedIn: true }))),
+    ),
+  );
+
+  return container;
+}
+
+const addKeyPress = (container: HTMLElement) =>
+  [...container.querySelectorAll("button")].find((each) => each.textContent === "Add API key");
+
+test("a team workspace with no keys draws one row, and Add API key opens the provider picked", async () => {
+  const container = drawWorkspaceKeys({});
+
+  await vi.waitFor(() => expect(container.textContent).toContain("No keys yet"));
+  expect(container.textContent).toContain("Shared with everyone in Acme");
+  expect(container.textContent).not.toMatch(/Claude|Codex|Gemini|Grok Build/);
+
+  await chooseFrom(requireElement(addKeyPress(container), "Add API key"), "Gemini");
+
+  expect(container.textContent).toContain("Gemini");
+  expect(container.textContent).not.toContain("No keys yet");
+  expect(container.querySelector('input[type="password"]')).not.toBeNull();
+});
+
+test("a member sees that a team workspace has no keys, and no way to add one", async () => {
+  const container = drawWorkspaceKeys({ role: WORKSPACE_ROLE.MEMBER });
+
+  await vi.waitFor(() => expect(container.textContent).toContain("No keys yet"));
+  expect(addKeyPress(container)).toBeUndefined();
+});
+
+test("a keyed team workspace draws only its keys, and Add API key offers the other providers", async () => {
+  const container = drawWorkspaceKeys({}, [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Claude"));
+  expect(container.textContent).not.toMatch(/Codex|Gemini|Grok Build|No keys yet/);
+
+  act(() => requireElement(addKeyPress(container), "Add API key").click());
+  await vi.waitFor(() =>
+    expect(
+      [...document.querySelectorAll("[role=menuitem]")].map((each) => each.textContent).toSorted(),
+    ).toEqual(["Codex", "Gemini", "Grok Build"]),
+  );
+});
+
+test("a personal workspace hides workspace keys until it holds one", async () => {
+  expect(drawWorkspaceKeys({ personal: true }).textContent).toBe("");
+
+  const keyed = drawWorkspaceKeys({ personal: true }, [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
+
+  await vi.waitFor(() => expect(keyed.textContent).toContain("Workspace API keys"));
 });
