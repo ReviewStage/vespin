@@ -1,13 +1,4 @@
-import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -44,6 +35,7 @@ import {
 import { GEMINI_BASE_URL, openAgySessionProxy } from "../agy-session-proxy.js";
 import { readAgyUsage } from "../agy-usage.js";
 import type { CheckoutSnapshots } from "../checkout-snapshot.js";
+import { readForkExchanges, writeForkExchanges } from "../fork-exchange.js";
 import {
   approvalKeyOf,
   PERMISSION_ANSWER,
@@ -71,6 +63,7 @@ import {
   RUNNER_FAILURE,
   type RunnerMessage,
 } from "../protocol.js";
+import { writePrivately } from "../write-privately.js";
 import { geminiCanonicalizer } from "./canonical-calls.js";
 import { handedValue, withheldExcept } from "./credentials.js";
 import {
@@ -221,19 +214,6 @@ function writeBashEnv(baseUrl: string | undefined): string {
   });
 
   return path;
-}
-
-function writePrivately(to: string, contents: string | Buffer): void {
-  const copying = `${to}.${randomUUID()}`;
-  mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-
-  try {
-    writeFileSync(copying, contents, { flag: "wx", mode: 0o600 });
-    renameSync(copying, to);
-  } catch (cause) {
-    rmSync(copying, { force: true });
-    throw cause;
-  }
 }
 
 function copyMachineSignIn(machineHome: string, home: string): void {
@@ -564,6 +544,17 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
             note: FORK_NOTE,
           }
         : undefined,
+    exchanges: {
+      read: (sessionId) => readForkExchanges(home, sessionId),
+      keep: (sessionId, exchanges) =>
+        Effect.try(() => writeForkExchanges(home, sessionId, exchanges)).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(
+              `agent-runner: the forks' exchanges were not kept: ${detailOf(failure.cause)}`,
+            ),
+          ),
+        ),
+    },
     efforts: Object.values(GEMINI_EFFORT),
     compactCommand: "/compact",
     silence: { afterMs: GEMINI_UNANSWERED.SILENCE_MS, detail: GEMINI_SILENT_DETAIL },

@@ -41,6 +41,7 @@ it.effect("signs an agent in by its auth method before it opens a session", () =
         mcpServers: [],
         permissions: { allowed: () => true, allowForAgent: () => undefined },
         forks: undefined,
+        exchanges: { read: () => [], keep: () => Effect.void },
         efforts: [],
         compactCommand: "/compact",
         silence: { afterMs: 1000, detail: "silent" },

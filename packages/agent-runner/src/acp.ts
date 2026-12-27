@@ -14,6 +14,7 @@ import {
 } from "effect";
 import { CheckoutSnapshots } from "./checkout-snapshot.js";
 import type { EventSink } from "./events.js";
+import { exchangeWords, type ForkCall, type ForkExchange, noteForkCall } from "./fork-exchange.js";
 import {
   type Approvals,
   denyForMessage,
@@ -286,6 +287,11 @@ interface AcpForks {
   readonly note: string;
 }
 
+interface AcpExchanges {
+  readonly read: (sessionId: string) => readonly ForkExchange[];
+  readonly keep: (sessionId: string, exchanges: readonly ForkExchange[]) => Effect.Effect<void>;
+}
+
 export interface AcpHarness {
   readonly name: string;
   readonly command: JsonRpcCommand;
@@ -293,6 +299,7 @@ export interface AcpHarness {
   readonly mcpServers: readonly Schema.Json[];
   readonly permissions: AcpPermissions;
   readonly forks: AcpForks | undefined;
+  readonly exchanges: AcpExchanges;
   readonly efforts: readonly string[];
   readonly compactCommand: string;
   readonly silence: { readonly afterMs: number; readonly detail: string };
@@ -371,6 +378,7 @@ interface PromptOutcome {
 
 interface ForkPrompt {
   readonly heard: Heard;
+  readonly calls: Map<string, ForkCall>;
   readonly outgoing: Outgoing;
   stopping: boolean;
 }
@@ -451,6 +459,8 @@ interface AcpLaunch {
   readonly mainThreads: Set<string>;
   settledMessage: string | undefined;
   forkUsage: AcpUsage | undefined;
+  exchanges: readonly ForkExchange[];
+  telling: readonly ForkExchange[];
   state: LaunchState;
   readonly queue: MessageQueue<Outgoing>;
   compactNext: Outgoing | undefined;
@@ -866,6 +876,8 @@ const takeForkUpdate = Effect.fnUntraced(function* (
 
   if (parent === undefined || !isCall) return;
 
+  if (fork.running !== undefined) noteForkCall(fork.running.calls, params.update);
+
   yield* seen.context.sink.emit({
     ...notification,
     params: { sessionId: parent, update: yield* seen.rewriteUpdate(params.update) },
@@ -1005,11 +1017,13 @@ const sendPrompt = Effect.fn("agent-runner/acp/sendPrompt")(function* (
 
   const instructions = launch.instructionsDue ? (launch.context.config.instructions ?? "") : "";
 
+  const words = compact ? outgoing.text : withExchanges(launch, outgoing.text);
+
   const text = compact
     ? launch.harness.compactCommand
     : instructions.length > 0
-      ? withInstructions(instructions, outgoing.text)
-      : outgoing.text;
+      ? withInstructions(instructions, words)
+      : words;
 
   launch.instructionsDue = compact;
   launch.conversed = true;
@@ -1056,14 +1070,57 @@ function forksRunning({ hearing }: AcpLaunch): boolean {
   return [...hearing.forks.values()].some((fork) => fork.running !== undefined);
 }
 
+function exchangeOf(fork: Fork, prompt: ForkPrompt, finished: boolean): ForkExchange {
+  return {
+    thread: fork.thread,
+    message: prompt.outgoing.text,
+    said: prompt.heard.said,
+    calls: [...prompt.calls.values()],
+    finished,
+  };
+}
+
+const keepExchanges = Effect.fn("agent-runner/acp/keepExchanges")(function* (launch: AcpLaunch) {
+  const underWay = [...launch.hearing.forks.values()].flatMap((fork) =>
+    fork.running === undefined ? [] : [exchangeOf(fork, fork.running, false)],
+  );
+
+  yield* launch.harness.exchanges.keep(launch.session.id, [
+    ...launch.telling,
+    ...launch.exchanges,
+    ...underWay,
+  ]);
+});
+
+function withExchanges(launch: AcpLaunch, text: string): string {
+  launch.telling = [...launch.telling, ...launch.exchanges];
+  launch.exchanges = [];
+
+  for (const { thread } of launch.telling) launch.mainThreads.add(thread);
+
+  return [text, ...launch.telling.map(exchangeWords)].join("\n\n");
+}
+
+const exchangesTold = Effect.fn("agent-runner/acp/exchangesTold")(function* (launch: AcpLaunch) {
+  if (launch.telling.length === 0) return;
+  launch.telling = [];
+  yield* keepExchanges(launch);
+});
+
 const promptFork = Effect.fn("agent-runner/acp/promptFork")(function* (
   launch: AcpLaunch,
   fork: Fork,
   outgoing: Outgoing,
 ) {
   yield* launch.queue.accept(outgoing.lines, undefined);
-  const prompt: ForkPrompt = { heard: yield* freshHeard, outgoing, stopping: false };
+  const prompt: ForkPrompt = {
+    heard: yield* freshHeard,
+    calls: new Map(),
+    outgoing,
+    stopping: false,
+  };
   fork.running = prompt;
+  yield* keepExchanges(launch);
 
   const ended = (outcome: PromptOutcome): Signal => ({
     kind: SIGNAL.FORK_ENDED,
@@ -1232,10 +1289,28 @@ const takeForkEnded = Effect.fn("agent-runner/acp/takeForkEnded")(function* (
     );
     yield* fork.session.cancel;
     yield* closeFork(launch, fork);
-    yield* handToMain(launch, merged([prompt.outgoing, ...waiting]), false);
+    yield* keepExchanges(launch);
+    const handed = merged([prompt.outgoing, ...waiting]);
+
+    yield* handToMain(
+      launch,
+      prompt.calls.size === 0
+        ? handed
+        : {
+            ...handed,
+            text: `${handed.text}\n\n${exchangeWords(exchangeOf(fork, prompt, false))}`,
+          },
+      false,
+    );
 
     return undefined;
   }
+
+  launch.exchanges = [
+    ...launch.exchanges,
+    exchangeOf(fork, prompt, outcome.stopReason !== STOP_CANCELED),
+  ];
+  yield* keepExchanges(launch);
 
   if (waiting.length > 0) {
     yield* promptFork(launch, fork, merged(waiting));
@@ -1492,6 +1567,15 @@ const takePromptEnded = Effect.fn("agent-runner/acp/takePromptEnded")(function* 
     refusedSteer ? undefined : signal.usage,
   );
 
+  const said =
+    refusedSteer || stopReason === STOP_CANCELED
+      ? undefined
+      : launch.harness.errorSaid(prompt.heard.said);
+
+  const error = refusedSteer ? undefined : signal.error;
+
+  if (error === undefined && said === undefined && !prompt.compact) yield* exchangesTold(launch);
+
   if (state.stopping) {
     const waiting = launch.queue.takeAll();
 
@@ -1500,13 +1584,6 @@ const takePromptEnded = Effect.fn("agent-runner/acp/takePromptEnded")(function* 
 
     return undefined;
   }
-
-  const said =
-    refusedSteer || stopReason === STOP_CANCELED
-      ? undefined
-      : launch.harness.errorSaid(prompt.heard.said);
-
-  const error = refusedSteer ? undefined : signal.error;
 
   yield* launch.harness.afterPrompt(error !== undefined || said !== undefined);
 
@@ -1668,6 +1745,8 @@ const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
     mainThreads: new Set(),
     settledMessage: undefined,
     forkUsage: undefined,
+    exchanges: harness.exchanges.read(session.id),
+    telling: [],
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
     queue: messageQueue(context.sink),
     compactNext: undefined,
@@ -1734,6 +1813,7 @@ const closeLaunch = Effect.fn("agent-runner/acp/closeLaunch")(function* (
   outcome: LaunchOutcome,
 ) {
   const { state } = launch;
+  yield* keepExchanges(launch);
   yield* cancelForks(launch);
 
   if (state.kind === LAUNCH_STATE.PROMPT) {
