@@ -11,7 +11,12 @@ import {
 } from "@repo/database/models/writer";
 import { PULL_REQUEST_CHAPTERS_FAILURE } from "@repo/database/pull-request-chapters-vocabulary";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
-import { AGENT_MACHINE, type AgentKind, type AgentMachineKind } from "@repo/features/agent-wire";
+import {
+  AGENT_MACHINE,
+  type AgentFailure,
+  type AgentKind,
+  type AgentMachineKind,
+} from "@repo/features/agent-wire";
 import type { AutomationFiringKind, AutomationTriggerKind } from "@repo/features/automation-wire";
 import type { ClientIdentity } from "@repo/features/client-identity";
 import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
@@ -37,6 +42,7 @@ import { Clock, Context, Effect, Layer, Option, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { readAccountPerson } from "../accounts/account-person.js";
 import { calledId } from "../agents/called-id.js";
+import { agentFailureOf } from "../agents/coder-host/status.js";
 import { PRODUCT_PLATFORM } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
@@ -177,11 +183,6 @@ export const SERVER_TURN_DURATION = {
   UNDER_1H: "under_1h",
   UNDER_4H: "under_4h",
   OVER_4H: "over_4h",
-} as const;
-
-const SERVER_TURN_FAILURE = {
-  ...TURN_FAILURE,
-  UNKNOWN: "unknown",
 } as const;
 
 const MINUTE_MS = 60_000;
@@ -370,7 +371,7 @@ export interface ServerEventProperties {
   };
   [SERVER_EVENT.TURN_END]: {
     outcome: Values<typeof SERVER_TURN_OUTCOME>;
-    failure?: Values<typeof SERVER_TURN_FAILURE>;
+    failure?: AgentFailure;
     duration: Values<typeof SERVER_TURN_DURATION>;
     agent_kind: AgentKind;
   };
@@ -815,16 +816,6 @@ function turnOutcomeOf(turn: SettledAgentTurn): Values<typeof SERVER_TURN_OUTCOM
     : SERVER_TURN_OUTCOME.FAILED;
 }
 
-const TURN_FAILURE_WORDS: ReadonlySet<string> = new Set(Object.values(TURN_FAILURE));
-
-function isTurnFailure(word: string | null): word is Values<typeof TURN_FAILURE> {
-  return word !== null && TURN_FAILURE_WORDS.has(word);
-}
-
-function turnFailureOf(turn: SettledAgentTurn): Values<typeof SERVER_TURN_FAILURE> {
-  return isTurnFailure(turn.failure) ? turn.failure : SERVER_TURN_FAILURE.UNKNOWN;
-}
-
 function turnDurationOf(ranMs: number): Values<typeof SERVER_TURN_DURATION> {
   const bucket = TURN_DURATION_BOUNDS.find(([, bound]) => ranMs < bound);
 
@@ -852,14 +843,13 @@ export function turnEndCounted(
       settledTurnAgent(turn.turnId),
       Option.map((agent) => {
         const outcome = turnOutcomeOf(turn);
+        const failure = outcome === SERVER_TURN_OUTCOME.FAILED ? agentFailureOf(turn) : undefined;
 
         return {
           actor: { userId: turn.userId, workspaceId: agent.organizationId },
           properties: {
             outcome,
-            ...(outcome === SERVER_TURN_OUTCOME.FAILED
-              ? { failure: turnFailureOf(turn) }
-              : undefined),
+            ...(failure === undefined ? undefined : { failure }),
             duration: turnDurationOf(turn.ranMs),
             agent_kind: agent.kind,
           },
