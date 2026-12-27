@@ -45,6 +45,7 @@ import {
   Spinner,
   Switch,
 } from "@repo/ui";
+import { useState } from "react";
 import {
   ModelSelector,
   ModelSelectorControl,
@@ -123,7 +124,7 @@ export function settledChoice(
   return choiceAtModel(models, choice.model, choice);
 }
 
-export function ModelMenu(props: {
+interface ModelMenuProps {
   open: boolean;
   models: readonly CatalogModel[] | undefined;
   failed: boolean;
@@ -136,7 +137,17 @@ export function ModelMenu(props: {
   lastLine?: MenuLastLine | undefined;
   startsNew?: boolean | undefined;
   permissions?: AgentModeControl | undefined;
-}): React.JSX.Element {
+}
+
+export function ModelMenu(props: ModelMenuProps): React.JSX.Element | null {
+  const [standing, setStanding] = useState(props.open);
+
+  if (props.open && !standing) setStanding(true);
+
+  return standing ? <StandingMenu {...props} onClosed={() => setStanding(false)} /> : null;
+}
+
+function StandingMenu(props: ModelMenuProps & { onClosed: () => void }): React.JSX.Element {
   const { models, chosen, onChoose, onClose, permissions } = props;
   const remedy = useRepositoryRemedy();
 
@@ -214,6 +225,7 @@ export function ModelMenu(props: {
     <ModelSelector
       open={props.open}
       onClose={onClose}
+      onClosed={props.onClosed}
       label="Model"
       placeholder={MODELS_SEARCH_PROMPT}
       search={ROW_SEARCH}

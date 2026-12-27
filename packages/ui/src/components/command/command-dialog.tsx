@@ -190,6 +190,7 @@ export function raiseKeyboard(): void {
 export interface CommandDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onClosed?: (() => void) | undefined;
   label: string;
   placeholder: string;
   groups: readonly CommandGroup[];
@@ -211,6 +212,7 @@ export interface CommandDialogProps {
 export function CommandDialog({
   open,
   onOpenChange,
+  onClosed,
   label,
   placeholder,
   groups,
@@ -253,6 +255,9 @@ export function CommandDialog({
       modal="trap-focus"
       onOpenChange={(next) => {
         if (next !== open) onOpenChange(next);
+      }}
+      onOpenChangeComplete={(standing) => {
+        if (!standing) onClosed?.();
       }}
     >
       <DialogContent

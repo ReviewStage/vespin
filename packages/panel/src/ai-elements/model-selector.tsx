@@ -22,6 +22,7 @@ const CONTROL = "inline-flex items-center gap-control-gap text-body text-foregro
 interface ModelSelectorProps {
   open: boolean;
   onClose: () => void;
+  onClosed: () => void;
   label: string;
   placeholder: string;
   rows: readonly MenuRow[];
@@ -36,6 +37,7 @@ interface ModelSelectorProps {
 export function ModelSelector({
   open,
   onClose,
+  onClosed,
   label,
   placeholder,
   rows,
@@ -48,16 +50,6 @@ export function ModelSelector({
 }: ModelSelectorProps): React.JSX.Element {
   const [query, setQuery] = useState("");
   const [moved, setMoved] = useState<string | undefined>(undefined);
-  const [wasOpen, setWasOpen] = useState(open);
-
-  if (wasOpen !== open) {
-    setWasOpen(open);
-
-    if (open) {
-      setQuery("");
-      setMoved(undefined);
-    }
-  }
 
   const matches = matchingRows(rows, query, search);
   const lit = [moved, value].find((id) => matches.some((row) => row.id === id));
@@ -87,6 +79,7 @@ export function ModelSelector({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
+      onClosed={onClosed}
       label={label}
       placeholder={placeholder}
       groups={note === undefined ? groups : [{ id: label, items: [], note }]}
