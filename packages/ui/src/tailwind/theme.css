@@ -528,10 +528,6 @@
   --spacing-banner-mark-row: var(--ui-type-label-leading);
   --spacing-banner-words-gap: var(--ui-space-2);
   --spacing-banner-row-inset: calc((var(--ui-control-height) - var(--ui-type-body-leading)) / 2);
-  --spacing-pagination-gap: var(--ui-space-4);
-  --spacing-pagination-steps-gap: var(--ui-space-16);
-  --spacing-pagination-item: calc(var(--ui-type-caption-leading) + 2 * var(--ui-space-6));
-  --spacing-pagination-item-inset: var(--ui-space-8);
 
   --color-complete: var(--ui-color-complete);
   --color-working: var(--ui-color-working);
@@ -723,8 +719,6 @@
   --color-link-underline: color-mix(in srgb, currentColor 32%, transparent);
   --spacing-glyph: var(--ui-glyph-size, var(--ui-space-16));
   --spacing-glyph-inset: calc(var(--ui-glyph-size, var(--ui-space-16)) - var(--ui-space-2));
-  --color-shortcut-ink: var(--ui-shortcut-ink, var(--ui-color-text-muted));
-  --text-shortcut: var(--ui-shortcut-text, var(--ui-type-caption-size));
   --spacing-working-mark: var(--ui-working-mark-size, var(--ui-space-16));
   --color-mark-strip-ink: var(--ui-mark-strip-ink);
   --color-code: var(--ui-color-code-text);

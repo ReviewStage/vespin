@@ -77,6 +77,8 @@ const SAVE = replicaMutation({
 
 class Failed extends Data.TaggedError("Failed")<{ readonly unanswered: boolean }> {}
 
+const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
 const FOLDER = { folder: "a" };
 const TRIAGE = { id: "a1", name: "Triage" };
 const RENAMED = { id: "a1", name: "Triage issues" };
@@ -104,7 +106,6 @@ async function staged() {
   const keys: (string | undefined)[] = [];
   const answers = Effect.runSync(PubSub.unbounded<unknown>());
   const saves: Deferred.Deferred<unknown, Failed>[] = [];
-  let minted = 0;
 
   const transport: OperationTransport<Failed, never> = (_operation, _input, sent) =>
     Effect.suspend(() => {
@@ -118,11 +119,6 @@ async function staged() {
   const pool = await Effect.runPromise(
     Scope.provide(scope)(
       entityPool({
-        mintKey: () => {
-          minted += 1;
-
-          return `key-${minted}`;
-        },
         replayRefused: Effect.void,
       }),
     ),
@@ -218,7 +214,7 @@ test("two components on one query share one subscription, redraw on each delta, 
   assert.deepEqual(ended, [FOLDER]);
 });
 
-test("a mutation is drawn at once under its key, and settles on the answer", async () => {
+test("a mutation is drawn at once, and settles on the answer", async () => {
   const { replica, keys, saves, answer, settle } = await staged();
   const { states, save } = drawn(replica, 1);
   await settle();
@@ -227,7 +223,7 @@ test("a mutation is drawn at once under its key, and settles on the answer", asy
   const saved = save(RENAMED);
   await settle();
   assert.deepEqual(states[0]?.data, [RENAMED]);
-  assert.deepEqual(keys, ["key-1"]);
+  assert.equal(keys.length, 1);
 
   const output = { id: "a1", name: "Triage issues, trimmed" };
   assert.ok(saves[0]);
@@ -270,11 +266,45 @@ test("an unanswered mutation waits in the queue, and a later pool sends it again
   );
   const resent = Effect.runPromise(after.pool.resend);
   await after.settle();
-  assert.deepEqual(after.keys, ["key-1"]);
+  assert.equal(before.keys.length, 1);
+  assert.deepEqual(after.keys, before.keys);
   assert.ok(after.saves[0]);
   Effect.runSync(Deferred.succeed(after.saves[0], RENAMED));
   await resent;
   assert.deepEqual(after.pool.queued(), []);
+});
+
+test("each mutation is sent under a UUIDv7 of its own, which sort in the order they were made", async () => {
+  const { replica, keys, settle } = await staged();
+  const save = (note: Note) => void Effect.runFork(sendMutation(replica, SAVE, note));
+  const made = Array.from({ length: 20 }, (_, at) => ({ id: `a${at}`, name: "Triage" }));
+
+  for (const note of made) save(note);
+  await settle();
+
+  const sent = keys.filter((key) => key !== undefined);
+  assert.equal(new Set(sent).size, made.length);
+  assert.deepEqual(sent, sent.toSorted());
+
+  for (const key of sent) assert.match(key, UUIDV7);
+});
+
+test("a mutation held behind another is keyed when it is made, not when it is sent", async () => {
+  const { replica, keys, saves, settle } = await staged();
+  const save = (note: Note) => void Effect.runFork(sendMutation(replica, SAVE, note));
+  save(TRIAGE);
+  save(RENAMED);
+  await settle();
+  assert.equal(keys.length, 1);
+
+  save({ id: "a2", name: "Billing" });
+  await settle();
+  assert.ok(saves[0]);
+  await settle(Deferred.succeed(saves[0], TRIAGE));
+
+  const [first, later, held] = keys;
+  assert.ok(first && later && held);
+  assert.deepEqual([first, later, held].toSorted(), [first, held, later]);
 });
 
 test("a query whose answer its schema refuses fails, and keeps the rows it had", async () => {

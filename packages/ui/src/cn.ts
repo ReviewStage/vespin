@@ -74,10 +74,6 @@ const FEEDBACK_DISPLAY = {
     "data-table-medium",
     "data-table-narrow",
     "data-table-wide",
-    "pagination-gap",
-    "pagination-item",
-    "pagination-item-inset",
-    "pagination-steps-gap",
     "progress-height",
     "skeleton-line",
     "skeleton-line-gap",
@@ -107,7 +103,7 @@ const FEEDBACK_DISPLAY = {
 } as const;
 
 const CONTENT_TEXT = {
-  text: ["toolbar-title", "shortcut"],
+  text: ["toolbar-title"],
   "font-weight": ["toolbar-title"],
   leading: ["reading"],
   spacing: ["glyph", "glyph-inset", "working-mark", "inline-ref-mark"],

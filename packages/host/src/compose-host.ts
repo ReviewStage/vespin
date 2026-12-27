@@ -481,7 +481,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
         ? {
-            mintKey: kernel.createId,
             replayedForMs: IDEMPOTENCY_KEY.REPLAYED_FOR_MS,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
