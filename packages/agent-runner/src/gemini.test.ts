@@ -2108,6 +2108,62 @@ it.effect(
     }),
 );
 
+it.effect("tells the Manager which of its fork's calls failed, its reply among them", () =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>();
+    const [order] = HANDED_TO_AGENT;
+
+    const failing = (toolCallId: string | undefined): Schema.Json => ({
+      sessionUpdate: "tool_call_update",
+      toolCallId: toolCallId ?? "",
+      status: "failed",
+    });
+
+    const manager = yield* managerAtWork({
+      working: [{ gate }, {}],
+      forks: [
+        [
+          {
+            updates: [
+              FORK_REPLY,
+              failing(FORK_REPLY.toolCallId),
+              ...HANDED_TO_AGENT.slice(0, 2),
+              failing(order?.toolCallId),
+              said("It would not send.", "step-4"),
+            ],
+          },
+        ],
+      ],
+    });
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* until(() => postedOf(manager.service.applied, "tool_call_update").length === 2);
+    yield* Deferred.succeed(gate, undefined);
+    yield* until(() => manager.idles() === 2);
+    yield* manager.write(message("Thanks.", LINE.FOURTH, THREAD.A));
+    yield* until(() => manager.idles() === 3);
+
+    expect(textOfPrompt(promptsTo(manager.agy, FAKE_SESSION).at(-1))).toBe(
+      [
+        "Thanks.",
+        "",
+        `<parallel_answer thread="${THREAD.B}">`,
+        "While you were at work on another thread, a copy of you took this message, but its reply failed to send. Read the thread, and answer it if it has no answer yet.",
+        "The message:",
+        "What color?",
+        "",
+        "What else you did:",
+        `- message_agent {"agentId":"7b0f5f3e","text":"${LONG_ORDERS[1]}"}`,
+        "",
+        "What you tried that failed:",
+        `- chat_send {"text":"It is blue.","thread_ts":"${THREAD.B}"}`,
+        `- message_agent {"agentId":"7b0f5f3e","text":"${LONG_ORDERS[0]}"}`,
+        "</parallel_answer>",
+      ].join("\n"),
+    );
+  }),
+);
+
 it.effect("tells the next launch what a fork did where this one ends before its next turn", () =>
   Effect.gen(function* () {
     const env = sandboxEnv();

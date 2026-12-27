@@ -11,7 +11,13 @@ const REPLY_TOOL = "chat_send";
 
 const OWN_TOOL_PREFIX = `mcp_${MCP_SERVER}_`;
 
-const ForkCallSchema = Schema.Struct({ name: Schema.String, input: Schema.Json });
+const CALL_FAILED = "failed";
+
+const ForkCallSchema = Schema.Struct({
+  name: Schema.String,
+  input: Schema.Json,
+  failed: Schema.Boolean,
+});
 
 export type ForkCall = typeof ForkCallSchema.Type;
 
@@ -38,6 +44,7 @@ const decodeCall = Schema.decodeUnknownOption(
     name: Schema.optionalKey(Schema.NullOr(Schema.String)),
     title: Schema.optionalKey(Schema.NullOr(Schema.String)),
     rawInput: Schema.optionalKey(Schema.Json),
+    status: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 );
 
@@ -64,6 +71,7 @@ function toolOf(call: ForkCall): ForkCall {
   return {
     name: name.startsWith(OWN_TOOL_PREFIX) ? name.slice(OWN_TOOL_PREFIX.length) : name,
     input: withoutSummary(lazy === undefined ? call.input : (lazy.Arguments ?? {})),
+    failed: call.failed,
   };
 }
 
@@ -80,31 +88,46 @@ export function noteForkCall(calls: Map<string, ForkCall>, update: Schema.Json):
   calls.set(call.toolCallId, {
     name: call.name ?? held?.name ?? call.title ?? "tool",
     input: call.rawInput ?? held?.input ?? {},
+    failed: call.status === CALL_FAILED || held?.failed === true,
   });
+}
+
+function listed(calls: readonly ForkCall[]): string {
+  return calls.map(({ name, input }) => `- ${name} ${JSON.stringify(input)}`).join("\n");
+}
+
+function outcomeWords(finished: boolean, unsent: boolean): string {
+  if (!finished) {
+    return "a copy of you took this message and was cut off before it finished. Read the thread to see what was sent before you go on with it.";
+  }
+
+  return unsent
+    ? "a copy of you took this message, but its reply failed to send. Read the thread, and answer it if it has no answer yet."
+    : "a copy of you answered this message. It is answered: do not answer it again.";
 }
 
 export function exchangeWords(exchange: ForkExchange): string {
   const calls = exchange.calls.map(toolOf);
+  const done = calls.filter(({ failed }) => !failed);
+  const failed = calls.filter((call) => call.failed);
 
-  const replies = calls.flatMap(({ name, input }) =>
+  const replies = done.flatMap(({ name, input }) =>
     name === REPLY_TOOL
       ? Option.match(decodeReply(input), { onNone: () => [], onSome: ({ text }) => [text] })
       : [],
   );
 
-  const actions = calls
-    .filter(({ name }) => name !== REPLY_TOOL)
-    .map(({ name, input }) => `- ${name} ${JSON.stringify(input)}`);
+  const unsent = replies.length === 0 && failed.some(({ name }) => name === REPLY_TOOL);
+  const reply = replies.length > 0 ? replies.join("\n\n") : exchange.said.trim();
 
   return [
     `<parallel_answer thread="${exchange.thread}">`,
-    exchange.finished
-      ? "While you were at work on another thread, a copy of you answered this message. It is answered: do not answer it again."
-      : "While you were at work on another thread, a copy of you took this message and was cut off before it finished. Read the thread to see what was sent before you go on with it.",
+    `While you were at work on another thread, ${outcomeWords(exchange.finished, unsent)}`,
     [
       ...section("The message:", exchange.message),
-      ...section("Your reply:", replies.length > 0 ? replies.join("\n\n") : exchange.said.trim()),
-      ...section("What else you did:", actions.join("\n")),
+      ...section("Your reply:", unsent ? "" : reply),
+      ...section("What else you did:", listed(done.filter(({ name }) => name !== REPLY_TOOL))),
+      ...section("What you tried that failed:", listed(failed)),
     ].join("\n\n"),
     "</parallel_answer>",
   ].join("\n");

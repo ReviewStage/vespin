@@ -1115,12 +1115,14 @@ const promptFork = Effect.fn("agent-runner/acp/promptFork")(function* (
   outgoing: Outgoing,
 ) {
   yield* launch.queue.accept(outgoing.lines, undefined);
+
   const prompt: ForkPrompt = {
     heard: yield* freshHeard,
     calls: new Map(),
     outgoing,
     stopping: false,
   };
+
   fork.running = prompt;
   yield* keepExchanges(launch);
 
