@@ -12,6 +12,8 @@ export const LIVE_POLL = {
   CURSOR: "cursor",
   SYNC: "sync",
   PAGE: "page",
+  HOLD: "hold",
+  UNHELD: "false",
 } as const;
 
 export const LIVE_FIRST_PAGE = "";

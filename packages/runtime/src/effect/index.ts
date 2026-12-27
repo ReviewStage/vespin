@@ -14,6 +14,7 @@ export {
   foregroundAfter,
   foregroundClockOver,
   foregroundPassed,
+  type StoppingForegroundClock,
 } from "./foreground-clock.js";
 
 export { onOwnFiber } from "./own-fiber.js";

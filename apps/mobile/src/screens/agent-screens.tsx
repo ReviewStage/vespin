@@ -263,6 +263,7 @@ import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
 import { useAgentInboxStanding } from "../inbox/use-inbox-feed.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
+import { clientKeyOf, lineIdOf, useWaitingSend } from "../inbox/use-waiting-sends.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
@@ -1333,6 +1334,9 @@ const AgentConversation = memo(function AgentConversation({
     [chat, chatSending, sending, refusedAgent, readerId, composerStands],
   );
 
+  const chatWaiting = useWaitingSend(chatSending, clientKeyOf);
+  const lineWaiting = useWaitingSend(sending, lineIdOf);
+
   const composer = useMemo(
     () => ({
       editMessage: (line: Parameters<AgentComposer["editMessage"]>[0]) =>
@@ -1796,6 +1800,7 @@ const AgentConversation = memo(function AgentConversation({
               onOpenThread={openThread}
               onEndPress={endLine.onPress}
               undelivered={undelivered}
+              waiting={chat ? chatWaiting : lineWaiting}
               onOpenPullRequest={(item) => openPullRequest(item.url)}
               pullRequestActs={pullRequestActs}
               usageLimitReset={resetCredit.reset}

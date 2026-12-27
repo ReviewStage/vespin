@@ -158,6 +158,7 @@ import { UndeliveredMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
 import { ViaMark } from "./via-mark.js";
 import { Video } from "./video.js";
+import { WaitingContent, waitingDim } from "./waiting-content.js";
 
 const EDITED_WORDS = "edited";
 
@@ -279,6 +280,7 @@ export type ThreadMessage = {
   readonly settles?: SettledSaid | undefined;
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
   readonly undelivered?: UndeliveredLine | undefined;
+  readonly waiting?: boolean | undefined;
   readonly pending?: boolean | undefined;
   readonly reactions?: readonly ReactionPill[] | undefined;
   readonly edited?: boolean | undefined;
@@ -979,14 +981,22 @@ export function MessageAnswer({ message }: { readonly message: AnswerParts }) {
   );
 }
 
-export function HostedMessageAnswer({ message }: { readonly message: AnswerParts }) {
+export function HostedMessageAnswer({
+  message,
+  waiting,
+}: {
+  readonly message: AnswerParts;
+  readonly waiting?: boolean | undefined;
+}) {
   const { stamp, answered, values } = message;
 
   if (stamp === undefined && answered === undefined && values === undefined) return null;
 
   return (
     <HostedCard>
-      <MessageAnswer message={message} />
+      <View style={waitingDim(waiting)}>
+        <MessageAnswer message={message} />
+      </View>
     </HostedCard>
   );
 }
@@ -1105,6 +1115,7 @@ function MessageView({
   const room = useFirstMeasureBound(WORDS_INSET + SPACE.S4).maxWidth;
   const { writer } = message;
   const moment = Date.now();
+  const waiting = message.undelivered === undefined && message.waiting;
 
   const time = (
     <Text
@@ -1178,7 +1189,7 @@ function MessageView({
                 modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
               >
                 {head ? writerHead : null}
-                <HostedMessageAnswer message={message} />
+                <HostedMessageAnswer message={message} waiting={waiting} />
                 <HostedViews matchContents={{ vertical: true }}>
                   <PictureOriginProvider
                     origin={{
@@ -1194,18 +1205,20 @@ function MessageView({
                         : undefined,
                     }}
                   >
-                    <MessageBody
-                      message={message}
-                      drawing={{
-                        repository,
-                        githubWords,
-                        onOpenLink,
-                        pictureSource,
-                        pictureSize,
-                        onRetryPicture,
-                        videoAt,
-                      }}
-                    />
+                    <WaitingContent waiting={waiting}>
+                      <MessageBody
+                        message={message}
+                        drawing={{
+                          repository,
+                          githubWords,
+                          onOpenLink,
+                          pictureSource,
+                          pictureSize,
+                          onRetryPicture,
+                          videoAt,
+                        }}
+                      />
+                    </WaitingContent>
                   </PictureOriginProvider>
                 </HostedViews>
                 <HostedCard>{message.held}</HostedCard>

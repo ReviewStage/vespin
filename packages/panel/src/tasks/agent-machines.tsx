@@ -192,7 +192,7 @@ export interface ReachableMachines {
   readonly lastLine: MenuLastLine;
 }
 
-export function useReachableMachines(agentId: string): ReachableMachines | undefined {
+export function useReachableMachines(agentId: string, folds = true): ReachableMachines | undefined {
   const tools = useAgentTools(agentId);
   const { mutate: setDefault } = useMutation(defaultMachineMutation(agentId));
   const pickedId = usePickedMachine(agentId);
@@ -239,7 +239,8 @@ export function useReachableMachines(agentId: string): ReachableMachines | undef
   };
 
   const ordered = machinesFirst(machines, chosenId);
-  const listing = ordered.length <= MACHINES_LISTED + 1 ? ordered.length : MACHINES_LISTED;
+  const whole = !folds || ordered.length <= MACHINES_LISTED + 1;
+  const listing = whole ? ordered.length : MACHINES_LISTED;
   const shown = ordered.slice(0, listing).map(rowOf);
   const folded = ordered.length - listing;
 

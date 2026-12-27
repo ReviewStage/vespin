@@ -822,15 +822,15 @@ function keepChatPress(state: FixtureState, act: PortActCall): void {
     stageFixture(state);
 }
 
-const REFUSED_CHAT = new WeakMap<object, ReadonlyMap<string, readonly ManagerChatSending[]>>();
+const UNSENT_CHAT = new WeakMap<object, ReadonlyMap<string, readonly ManagerChatSending[]>>();
 
-const NO_REFUSED_CHAT: ReadonlyMap<string, readonly ManagerChatSending[]> = new Map();
+const NO_UNSENT_CHAT: ReadonlyMap<string, readonly ManagerChatSending[]> = new Map();
 
-function refuseChatSend(state: FixtureState, act: PortActCall): boolean {
+function holdChatSend(state: FixtureState, act: PortActCall, refused: boolean): boolean {
   if (act.kind !== ACT_KIND.AGENTS_CHAT_SEND && act.kind !== ACT_KIND.AGENTS_CHAT_UNSEND)
     return false;
   const { agentId, clientKey } = act.payload;
-  const held = REFUSED_CHAT.get(state) ?? NO_REFUSED_CHAT;
+  const held = UNSENT_CHAT.get(state) ?? NO_UNSENT_CHAT;
   const others = (held.get(agentId) ?? []).filter((line) => line.clientKey !== clientKey);
 
   const lines: readonly ManagerChatSending[] =
@@ -845,17 +845,17 @@ function refuseChatSend(state: FixtureState, act: PortActCall): boolean {
             ...(act.payload.threadRoot === undefined
               ? undefined
               : { threadRoot: act.payload.threadRoot }),
-            refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+            ...(refused ? { refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } } : undefined),
           },
         ];
 
-  REFUSED_CHAT.set(state, new Map(held).set(agentId, lines));
+  UNSENT_CHAT.set(state, new Map(held).set(agentId, lines));
   stageFixture(state);
 
   return true;
 }
 
-function chatRefusedAppState(
+function chatUnsentAppState(
   state: AppStateSnapshot,
   refused: ReadonlyMap<string, readonly ManagerChatSending[]>,
 ): AppStateSnapshot {
@@ -1090,7 +1090,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const sendsKept = threadRemindersAppState(
-    chatRefusedAppState(
+    chatUnsentAppState(
       chatSentAppState(
         sendsAppState(
           streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
@@ -1098,7 +1098,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
         ),
         KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
       ),
-      REFUSED_CHAT.get(state) ?? NO_REFUSED_CHAT,
+      UNSENT_CHAT.get(state) ?? NO_UNSENT_CHAT,
     ),
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
@@ -1953,7 +1953,7 @@ export function fixtureActs(
   state: FixtureState,
   scenario: Partial<FixtureScenario>,
 ): ActPortClient {
-  const { refusesWrites = false, mediaOrigin, streamTurn: streamEvery } = scenario;
+  const { refusesWrites = false, offline = false, mediaOrigin, streamTurn: streamEvery } = scenario;
 
   return new Proxy(acts, {
     get(target, kind) {
@@ -1968,12 +1968,16 @@ export function fixtureActs(
 
         if (refused !== undefined) return Promise.resolve(refused(payload));
 
-        if (refusesWrites && (keepSend(state, act, true) || refuseChatSend(state, act))) {
+        if (refusesWrites && (keepSend(state, act, true) || holdChatSend(state, act, true))) {
           return Promise.resolve(
             kind === ACT_KIND.AGENTS_UNSEND || kind === ACT_KIND.AGENTS_CHAT_UNSEND
               ? undefined
               : { failure: AGENT_CALL_FAILURE.UNANSWERED },
           );
+        }
+
+        if (offline && act.kind === ACT_KIND.AGENTS_CHAT_SEND && holdChatSend(state, act, false)) {
+          return new Promise(() => undefined);
         }
 
         const startRefused = refusesWrites ? startRefusedOnce(state, act) : undefined;

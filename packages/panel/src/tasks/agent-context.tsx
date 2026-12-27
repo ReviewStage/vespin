@@ -13,6 +13,7 @@ import {
   GAP,
   IconButton,
   LAYOUT_ELEMENT,
+  type MenuPanel,
   POPOVER_ALIGN,
   PopoverPanel,
   PROGRESS_RING_TONE,
@@ -163,11 +164,13 @@ function ContextPopover({
   context,
   brief,
   spending,
+  back = false,
   onClose,
   onLeave,
 }: {
   open: boolean;
   id: string;
+  back?: boolean | undefined;
   context: AgentContext;
   brief: AgentBrief | undefined;
   spending: AgentSpending;
@@ -182,13 +185,52 @@ function ContextPopover({
       id={id}
       title={USAGE_WORDS.USAGE}
       replayUnmasked
-      closeLabel="Close"
+      closeLabel={back ? undefined : "Close"}
       onDismiss={onClose}
       onLeave={onLeave}
     >
       <ContextBody context={context} brief={brief} spending={spending} />
     </PopoverPanel>
   );
+}
+
+function UsageMenuPanel({
+  context,
+  brief,
+  spending,
+  onBack,
+}: {
+  context: AgentContext;
+  brief: AgentBrief | undefined;
+  spending: AgentSpending;
+  onBack: () => void;
+}): React.JSX.Element {
+  return (
+    <ContextPopover
+      open
+      back
+      id={useId()}
+      context={context}
+      brief={brief}
+      spending={spending}
+      onClose={onBack}
+      onLeave={() => undefined}
+    />
+  );
+}
+
+export function usageMenuPanel(
+  context: AgentContext,
+  brief: AgentBrief | undefined,
+  spending: AgentSpending,
+): MenuPanel {
+  return {
+    label: USAGE_WORDS.USAGE,
+    icon: <ContextRingIcon context={context} />,
+    panel: ({ back }) => (
+      <UsageMenuPanel context={context} brief={brief} spending={spending} onBack={back} />
+    ),
+  };
 }
 
 export function AgentContextRing({

@@ -13,6 +13,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
+import { type Ref, useImperativeHandle } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
@@ -31,8 +32,13 @@ const RESET_REFUSED: ActionResult = {
   reason: SANDBOX_RESET_FAILED,
 };
 
+export const SANDBOX_RESET_ROW: MenuRow = {
+  id: "reset-sandbox",
+  label: SANDBOX_RESET_WORDS.VERB,
+  icon: <GLYPH.GO_BACK aria-hidden="true" />,
+};
+
 export interface AgentSandboxReset {
-  readonly row: MenuRow;
   readonly ask: () => void;
   readonly dialog: React.JSX.Element;
 }
@@ -58,12 +64,24 @@ export function useAgentSandboxReset(agentId: string): AgentSandboxReset {
   );
 
   return {
-    row: {
-      id: "reset-sandbox",
-      label: SANDBOX_RESET_WORDS.VERB,
-      icon: <GLYPH.GO_BACK aria-hidden="true" />,
-    },
     ask: confirm.ask,
     dialog: <ConfirmDialog open confirm={confirm} question={RESET_QUESTION} />,
   };
+}
+
+export interface SandboxResetDoor {
+  readonly ask: () => void;
+}
+
+export function AgentSandboxResetDialog({
+  agentId,
+  door,
+}: {
+  agentId: string;
+  door: Ref<SandboxResetDoor>;
+}): React.JSX.Element {
+  const { ask, dialog } = useAgentSandboxReset(agentId);
+  useImperativeHandle(door, () => ({ ask }));
+
+  return dialog;
 }

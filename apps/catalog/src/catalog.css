@@ -942,42 +942,6 @@ body {
   transform: translateZ(0);
 }
 
-.catalog-drawer-stage {
-  position: relative;
-  width: min(360px, 100%);
-  height: 480px;
-  overflow: clip;
-  border: 1px solid var(--ui-color-border);
-  border-radius: var(--ui-radius-14);
-}
-
-.catalog-drawer-work {
-  padding: var(--ui-space-48) var(--ui-space-24);
-}
-
-.catalog-drawer {
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: calc(100% - var(--ui-space-48));
-  padding: var(--ui-space-16);
-  background: var(--ui-color-ground);
-  box-shadow: var(--ui-menu-shadow);
-  transform: translateX(-100%);
-  transition: transform var(--ui-duration-pane) var(--ui-motion-pane);
-}
-
-.catalog-drawer-stage[data-open="true"] .catalog-drawer {
-  transform: none;
-}
-
-.catalog-drawer-stage[data-ui-drawer-drag] .catalog-drawer {
-  transform: translateX(calc((var(--ui-drawer-progress, 0) - 1) * 100%));
-  transition: none;
-}
-
 .catalog-room {
   container: ui-room / inline-size;
 }

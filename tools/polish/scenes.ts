@@ -64,15 +64,11 @@ const PHONE_TO_LIST: readonly Step[] = [
   { kind: STEP.CLICK, role: "button", name: "Tasks", within: MAIN },
 ];
 
-const PHONE_PLACES = { role: "navigation", name: "Places" } as const;
+const PHONE_HOME: Step = { kind: STEP.CLICK, role: "button", name: "Home", within: MAIN };
 
 const OPEN_INBOX: Step = { kind: STEP.CLICK, role: "button", name: "Inbox" };
-const PHONE_SHUT_PANEL: Step = { kind: STEP.PRESS, keys: "Escape" };
 
-const PHONE_TO_INBOX: readonly Step[] = [
-  PHONE_SHUT_PANEL,
-  { kind: STEP.CLICK, role: "button", name: "Inbox", within: PHONE_PLACES },
-];
+const PHONE_TO_INBOX: readonly Step[] = [{ kind: STEP.CLICK, role: "button", name: "Catch up" }];
 
 const LONG_THREAD: Step = {
   kind: STEP.CLICK,
@@ -186,11 +182,7 @@ export const SCENES: readonly Scene[] = [
     profile: "tasks",
     sidebar: true,
     steps: [WORKSPACE_MENU],
-    phoneSteps: [
-      ...PHONE_TO_LIST,
-      { kind: STEP.CLICK, role: "button", name: "More", within: PHONE_PLACES },
-      WORKSPACE_MENU,
-    ],
+    phoneSteps: [PHONE_HOME, WORKSPACE_MENU],
   },
   {
     id: "plan-transcript",
@@ -274,11 +266,8 @@ export const SCENES: readonly Scene[] = [
     sidebar: true,
     steps: [ACCOUNT_MENU, YOUR_PROFILE],
     phoneSteps: [
-      PHONE_SHUT_PANEL,
-      { kind: STEP.CLICK, role: "button", name: "More", within: PHONE_PLACES },
-      ACCOUNT_MENU,
-      YOUR_PROFILE,
-      { kind: STEP.PRESS, keys: "Escape" },
+      { kind: STEP.CLICK, role: "button", name: "Settings" },
+      { kind: STEP.CLICK, role: "button", name: "Your profile" },
     ],
   },
   {

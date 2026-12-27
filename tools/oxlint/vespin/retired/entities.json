@@ -164,7 +164,6 @@
         "packages/ui/src/marks/"
       ],
       "baseline": {
-        "packages/panel/src/desktop/mobile-bar.tsx": 1,
         "packages/panel/src/desktop/tasks-list.tsx": 1,
         "apps/web/src/landing/landing-scenes.tsx": 1
       }
