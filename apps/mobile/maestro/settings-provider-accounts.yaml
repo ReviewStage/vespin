@@ -32,7 +32,7 @@ tags: [settings, account]
 - assertVisible: "Token rejected"
 - assertVisible: "5-hour"
 - assertVisible: "Weekly"
-- assertVisible: "Updated 4 minutes ago"
+- assertVisible: "Updated \\d+m ago"
 - takeScreenshot: settings-provider-accounts-claude
 - longPressOn: "Claude plan 1"
 - waitForAnimationToEnd
@@ -99,7 +99,7 @@ tags: [settings, account]
 - assertVisible: "OpenAI rejected this key."
 - assertVisible: "Replace key"
 - assertVisible: "Use 1 of 2 resets"
-- assertVisible: "Updated 2 hours ago"
+- assertVisible: "Updated 2h ago"
 - takeScreenshot: settings-provider-accounts-codex
 - longPressOn: "ChatGPT Pro"
 - waitForAnimationToEnd
