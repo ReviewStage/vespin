@@ -2,8 +2,12 @@ import {
   anyHarnessReady,
   apiKeyDetail,
   CREDENTIAL_WORDS,
+  type Credential,
   type CredentialProvider,
+  credentialMoved,
+  credentialRenamed,
   credentialsLine,
+  credentialsOf,
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
@@ -15,14 +19,16 @@ import {
   keyRemovalWords,
   keyStanding,
   keysOf,
+  PLAN_ACTS,
   PLAN_DISCONNECT_WORDS,
+  type PlanPlacement,
   type PlanProvider,
   pastedKeyRejectionWords,
   planFixAddsKey,
+  planFixWords,
   planLineWords,
   planProblemWords,
   plansOf,
-  signInFix,
   planStanding as standing,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
@@ -490,8 +496,6 @@ interface PasteKind {
   readonly gateway?: { readonly saved: string | undefined; readonly required: boolean };
 }
 
-type PlanPlacement = { readonly subscriptionId: string } | { readonly add: true };
-
 const ADD_PLAN: PlanPlacement = { add: true };
 
 function setupTokenPaste(placement: PlanPlacement): PasteKind {
@@ -790,33 +794,6 @@ function useKeyRemoval(
   );
 }
 
-type Credential =
-  | { readonly plan: SubscriptionKeySummary; readonly id: string }
-  | { readonly key: ProviderKeySummary; readonly id: string };
-
-function placeOf(credential: Credential): number {
-  return "plan" in credential
-    ? credential.plan.position
-    : (credential.key.position ?? Number.POSITIVE_INFINITY);
-}
-
-const KEY_WITHOUT_ID = "api-key";
-
-function addedOf(credential: Credential): number {
-  return "plan" in credential ? credential.plan.addedAt : credential.key.addedAt;
-}
-
-function credentialsOf(
-  plans: readonly SubscriptionKeySummary[],
-  keys: readonly ProviderKeySummary[],
-): readonly Credential[] {
-  const keyed: Credential[] = keys.map((key) => ({ key, id: key.id ?? KEY_WITHOUT_ID }));
-
-  return [...plans.map((plan) => ({ plan, id: plan.id })), ...keyed].toSorted(
-    (a, b) => placeOf(a) - placeOf(b) || addedOf(a) - addedOf(b),
-  );
-}
-
 type UseCredentialOrderResult = {
   ordered: readonly Credential[];
   move: (from: number, to: number) => void;
@@ -842,15 +819,10 @@ function useCredentialOrder(
           ...credentials.filter((credential) => !sentOrder.includes(credential.id)),
         ];
 
-  const kind = keepsPlan(provider) ? HARNESS_PLAN[provider].plan : PROVIDER_KEY_KIND.API_KEY;
-
   const move = (from: number, to: number) => {
-    const ids = ordered.map((credential) => credential.id);
-    const [moved] = ids.splice(from, 1);
+    const moved = credentialMoved(provider, ordered, from, to);
 
-    if (moved === undefined || from === to) return;
-    ids.splice(to, 0, moved);
-    reordering.mutate({ provider, kind, subscriptionIds: ids, workspaceId });
+    if (moved !== undefined) reordering.mutate({ ...moved, workspaceId });
   };
 
   return { ordered, move, refused };
@@ -862,18 +834,10 @@ function useCredentialRename(
 ): RenameWrite {
   const renaming = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_RENAME));
   const workspaceId = useKeysWorkspace();
-  const plan = keepsPlan(provider) ? HARNESS_PLAN[provider].plan : PROVIDER_KEY_KIND.API_KEY;
-
-  const plans = new Set(
-    credentials.flatMap((credential) => ("plan" in credential ? [credential.id] : [])),
-  );
 
   return renameWrite(renaming, {
     ask: (subscriptionId, label) => ({
-      provider,
-      kind: plans.has(subscriptionId) ? plan : PROVIDER_KEY_KIND.API_KEY,
-      subscriptionId,
-      label,
+      ...credentialRenamed(provider, credentials, subscriptionId, label),
       workspaceId,
     }),
     asked: ({ subscriptionId, label }) => ({ subjectId: subscriptionId, name: label ?? "" }),
@@ -1012,40 +976,6 @@ function AddPress({
     </>
   );
 }
-
-function planFixWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
-  switch (provider) {
-    case PROVIDER_KEY_PROVIDER.OPENAI:
-      return signInFix(plan);
-    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-    case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return WORDS.RECONNECT;
-  }
-}
-
-interface PlanActs {
-  readonly renamed: boolean;
-  readonly replace: string | undefined;
-  readonly chatGpt: boolean;
-}
-
-const PLAN_ACTS = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
-    renamed: true,
-    replace: WORDS.RECONNECT,
-    chatGpt: false,
-  },
-  [PROVIDER_KEY_PROVIDER.OPENAI]: {
-    renamed: false,
-    replace: undefined,
-    chatGpt: true,
-  },
-  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
-    renamed: true,
-    replace: WORDS.RECONNECT,
-    chatGpt: false,
-  },
-} as const satisfies Record<PlanProvider, PlanActs>;
 
 function PlanFix({
   provider,

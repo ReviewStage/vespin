@@ -3,6 +3,7 @@ import {
   CREDENTIAL_WORDS,
   claudeLoginRejection,
   claudeLoginRejectionWords,
+  planPlacement,
 } from "@repo/features/agent-credentials-model";
 import type { ClaudeLoginFinishParams } from "@repo/features/agent-view";
 import {
@@ -49,7 +50,7 @@ const WORDS = {
 
 const CODE_FIELD_ID = "claude-code-field";
 
-export function ClaudeSignIn() {
+export function ClaudeSignIn({ replacing }: { readonly replacing: string | undefined }) {
   const acts = useHostActs();
   const colors = useColors();
   const close = useCloseSheet();
@@ -81,7 +82,12 @@ export function ClaudeSignIn() {
   const send = () => {
     if (login === undefined || workspaceId === undefined) return;
     finish.mutate(
-      { add: true, challengeToken: login.challengeToken, code, workspaceId },
+      {
+        ...planPlacement(replacing),
+        challengeToken: login.challengeToken,
+        code,
+        workspaceId,
+      },
       {
         onSuccess: (answer) => {
           if ("failure" in answer) return;
@@ -155,7 +161,9 @@ export function ClaudeSignIn() {
             <PushRow
               label={CREDENTIAL_WORDS.OR_PASTE_SETUP_TOKEN}
               goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.replace(agentKeyPasteRoute(PROVIDER, PASTE_KIND.TOKEN))}
+              onPress={() =>
+                router.replace(agentKeyPasteRoute(PROVIDER, PASTE_KIND.TOKEN, replacing))
+              }
             />
           </ListSection>
         </SettingsForm>

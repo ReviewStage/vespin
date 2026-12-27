@@ -1,4 +1,4 @@
-import { GEMINI_PLAN_LOGIN_WORDS } from "@repo/features/agent-credentials-model";
+import { GEMINI_PLAN_LOGIN_WORDS, planPlacement } from "@repo/features/agent-credentials-model";
 import {
   GEMINI_LOGIN_STANDING,
   GEMINI_LOGIN_STARTING,
@@ -40,7 +40,7 @@ const WORDS = {
 
 const CODE_FIELD_ID = "gemini-code-field";
 
-function useGeminiLogin(onConnected: () => void) {
+function useGeminiLogin(replacing: string | undefined, onConnected: () => void) {
   const acts = useHostActs();
   const workspaceId = useTasksWorkspace()?.id;
   const [standing, setStanding] = useState(GEMINI_LOGIN_STARTING);
@@ -63,8 +63,8 @@ function useGeminiLogin(onConnected: () => void) {
 
   const start = useCallback(() => {
     if (workspaceId !== undefined)
-      model.start({ add: true, workspaceId }, () => connected.current());
-  }, [model, workspaceId]);
+      model.start({ ...planPlacement(replacing), workspaceId }, () => connected.current());
+  }, [model, replacing, workspaceId]);
 
   useEffect(start, [start]);
   useEffect(() => model.stop, [model]);
@@ -72,10 +72,10 @@ function useGeminiLogin(onConnected: () => void) {
   return { standing, change: model.change, send: model.send, retry: start };
 }
 
-export function GeminiSignIn() {
+export function GeminiSignIn({ replacing }: { readonly replacing: string | undefined }) {
   const colors = useColors();
   const close = useCloseSheet();
-  const { standing, change, send, retry } = useGeminiLogin(close);
+  const { standing, change, send, retry } = useGeminiLogin(replacing, close);
 
   const openPage = (url: string) =>
     void openBrowserAsync(url, { controlsColor: colors.ACCENT }).catch((cause: unknown) =>

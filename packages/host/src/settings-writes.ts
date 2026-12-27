@@ -222,7 +222,7 @@ function removedOver(removal: ProviderKeyRemoveParams): FetchedChange<AppProvide
   };
 }
 
-function reorderedOver(order: SubscriptionOrderParams): FetchedChange<AppProviderKeyList> {
+export function reorderedOver(order: SubscriptionOrderParams): FetchedChange<AppProviderKeyList> {
   const place = new Map(order.subscriptionIds.map((id, index) => [id, index]));
 
   const moved = <Row extends { readonly provider: string; readonly id?: string | undefined }>(
@@ -292,7 +292,7 @@ export function subscriptionsReordered(
   };
 }
 
-function renamedOver(rename: SubscriptionLabelParams): FetchedChange<AppProviderKeyList> {
+export function renamedOver(rename: SubscriptionLabelParams): FetchedChange<AppProviderKeyList> {
   const named = (row: { readonly provider: string; readonly id?: string | undefined }) =>
     row.provider === rename.provider && row.id === rename.subscriptionId;
 

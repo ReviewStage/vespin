@@ -51,6 +51,7 @@ import {
   type AppInboxItems,
   type AppInboxRead,
   type AppMessageSends,
+  type AppProviderKeyList,
   type AppStateSnapshot,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
@@ -120,6 +121,8 @@ import {
   pullRequestPartsAppState,
   queueAfter,
   queuedAppState,
+  renamedOver,
+  reorderedOver,
   type SavedMemories,
   STREAMED_AGENT_CHANGE,
   STREAMED_AGENT_ID,
@@ -255,7 +258,7 @@ const LONG_LIST_AUTOMATIONS = [
 
 const RESET_CREDITS = new WeakSet<object>();
 
-const PROVIDER_ACCOUNTS = new WeakSet<object>();
+const PROVIDER_ACCOUNTS = new WeakMap<object, AppProviderKeyList>();
 
 const DESCRIPTION_DIAGRAM = new WeakSet<object>();
 
@@ -677,11 +680,9 @@ function stagedKeys(
     ...(RESET_CREDITS.has(state) ? [fixtureResetPlan(Date.now())] : []),
   ];
 
-  const rows = PROVIDER_ACCOUNTS.has(state)
-    ? fixtureProviderAccounts(Date.now())
-    : { keys: [], subscriptions };
-
-  const kept = keys[accountId] ?? {};
+  const accounts = PROVIDER_ACCOUNTS.get(state);
+  const rows = accounts ?? { keys: [], subscriptions };
+  const kept = accounts === undefined ? keys[accountId] : undefined;
 
   return {
     ...keys,
@@ -690,6 +691,29 @@ function stagedKeys(
       ...kept,
     },
   };
+}
+
+function keepProviderAccounts(
+  state: FixtureState,
+  act: PortActCall,
+): AppProviderKeyList | undefined {
+  const accounts = PROVIDER_ACCOUNTS.get(state);
+
+  if (accounts === undefined) return undefined;
+
+  const change =
+    act.kind === ACT_KIND.SUBSCRIPTION_RENAME
+      ? renamedOver(act.payload)
+      : act.kind === ACT_KIND.SUBSCRIPTIONS_REORDER
+        ? reorderedOver(act.payload)
+        : undefined;
+
+  if (change === undefined) return undefined;
+  const changed = change(accounts);
+  PROVIDER_ACCOUNTS.set(state, changed);
+  stageFixture(state);
+
+  return changed;
 }
 
 const GITHUB_TOKENS = new WeakMap<object, GitHubTokenSummary>();
@@ -1018,7 +1042,9 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.resetCredits) RESET_CREDITS.add(state);
 
-  if (scenario.providerAccounts) PROVIDER_ACCOUNTS.add(state);
+  if (scenario.providerAccounts && !PROVIDER_ACCOUNTS.has(state)) {
+    PROVIDER_ACCOUNTS.set(state, fixtureProviderAccounts(Date.now()));
+  }
 
   if (scenario.longLists) LONG_LISTS.add(state);
 
@@ -1972,6 +1998,10 @@ export function fixtureActs(
         const token = keepGitHubToken(state, act);
 
         if (token !== undefined) return Promise.resolve(token);
+
+        const accounts = keepProviderAccounts(state, act);
+
+        if (accounts !== undefined) return Promise.resolve(accounts);
 
         const later = keepLater(state, act);
 
