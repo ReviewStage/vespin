@@ -2383,6 +2383,36 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     }),
   );
 
+  it.effect(
+    "a turn with several causes still posts a setting's card, which names none to pick",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, db, settings } = yield* managerOpened;
+
+        const turnId = yield* openRunningTurn(
+          { userId: owner, conversationId: manager.conversationId },
+          [],
+        );
+
+        yield* takeChatLine(manager, { member: owner, chatId: "a1a1a1a1", turnId });
+        yield* takeChatLine(manager, { member: owner, chatId: "b2b2b2b2", turnId });
+
+        const set = yield* settings({
+          action: "set",
+          key: "agentPermissionMode",
+          value: AGENT_PERMISSION_MODE.AUTO,
+        });
+
+        const cards = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        expect(set.status, JSON.stringify(set)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(cards.length).toBe(1);
+      }),
+  );
+
   it.effect("machine commands read each of the member's own machines at its mode now", () =>
     Effect.gen(function* () {
       const { owner, other, task, settings } = yield* managerOpened;

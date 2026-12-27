@@ -2,6 +2,7 @@ import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import {
   AGENT_CALL_FAILURE,
   INBOX_SCOPE_KIND,
+  type ManagerChatSending,
   type SendingMessage,
 } from "@repo/features/agent-view";
 import {
@@ -23,6 +24,7 @@ import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
@@ -62,6 +64,7 @@ import {
   type AgentChoices,
   type AutomationSwitches,
   agentChangeOf,
+  agentDefaultAppState,
   automationSwitchOf,
   chosenTasksView,
   dueLaterKept,
@@ -322,6 +325,8 @@ const NO_CHOICES: AgentChoices = new Map();
 const QUEUES = new WeakMap<object, KeptQueues>();
 
 const NO_QUEUES: KeptQueues = new Map();
+
+const AGENT_DEFAULTS = new WeakMap<object, ModelChoice>();
 
 const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
 
@@ -728,6 +733,56 @@ function keepChatPress(state: FixtureState, act: PortActCall): void {
     stageFixture(state);
 }
 
+const REFUSED_CHAT = new WeakMap<object, ReadonlyMap<string, readonly ManagerChatSending[]>>();
+
+const NO_REFUSED_CHAT: ReadonlyMap<string, readonly ManagerChatSending[]> = new Map();
+
+function refuseChatSend(state: FixtureState, act: PortActCall): boolean {
+  if (act.kind !== ACT_KIND.AGENTS_CHAT_SEND && act.kind !== ACT_KIND.AGENTS_CHAT_UNSEND)
+    return false;
+  const { agentId, clientKey } = act.payload;
+  const held = REFUSED_CHAT.get(state) ?? NO_REFUSED_CHAT;
+  const others = (held.get(agentId) ?? []).filter((line) => line.clientKey !== clientKey);
+
+  const lines: readonly ManagerChatSending[] =
+    act.kind === ACT_KIND.AGENTS_CHAT_UNSEND
+      ? others
+      : [
+          ...others,
+          {
+            clientKey,
+            text: act.payload.text,
+            sentAt: Date.now(),
+            ...(act.payload.threadRoot === undefined
+              ? undefined
+              : { threadRoot: act.payload.threadRoot }),
+            refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+          },
+        ];
+
+  REFUSED_CHAT.set(state, new Map(held).set(agentId, lines));
+  stageFixture(state);
+
+  return true;
+}
+
+function chatRefusedAppState(
+  state: AppStateSnapshot,
+  refused: ReadonlyMap<string, readonly ManagerChatSending[]>,
+): AppStateSnapshot {
+  if (refused.size === 0) return state;
+  const held = state[LIVE_READ.MANAGER_CHAT];
+  const laid = { ...held };
+
+  for (const [agentId, sending] of refused) {
+    const chat = held[agentId]?.rows;
+
+    if (chat !== undefined) laid[agentId] = { rows: { ...chat, sending } };
+  }
+
+  return { ...state, [LIVE_READ.MANAGER_CHAT]: laid };
+}
+
 function chatSentAppState(
   state: AppStateSnapshot,
   sent: ReadonlyMap<string, readonly ManagerChatLiveMessage[]>,
@@ -942,12 +997,15 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const sendsKept = threadRemindersAppState(
-    chatSentAppState(
-      sendsAppState(
-        streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
-        KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+    chatRefusedAppState(
+      chatSentAppState(
+        sendsAppState(
+          streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
+          KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+        ),
+        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
       ),
-      KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+      REFUSED_CHAT.get(state) ?? NO_REFUSED_CHAT,
     ),
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
@@ -983,7 +1041,10 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
   );
 
   const chosen = laterAppState(
-    viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES),
+    viewChoicesAppState(
+      agentDefaultAppState(reminded, AGENT_DEFAULTS.get(state)),
+      VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES,
+    ),
     LATER.get(state) ?? FIXTURE_LATER,
   );
 
@@ -1550,6 +1611,12 @@ function keepFollowers(state: FixtureState, kind: PortActKind): void {
     stageFixture(state);
 }
 
+function keepAgentDefault(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.AGENTS_DEFAULT_WRITE) return;
+  AGENT_DEFAULTS.set(state, act.payload);
+  stageFixture(state);
+}
+
 function keepQueue(state: FixtureState, act: PortActCall): void {
   const held = QUEUES.get(state) ?? NO_QUEUES;
   const after = queueAfter(held, act);
@@ -1777,9 +1844,9 @@ export function fixtureActs(
 
         if (refused !== undefined) return Promise.resolve(refused(payload));
 
-        if (refusesWrites && keepSend(state, act, true)) {
+        if (refusesWrites && (keepSend(state, act, true) || refuseChatSend(state, act))) {
           return Promise.resolve(
-            kind === ACT_KIND.AGENTS_UNSEND
+            kind === ACT_KIND.AGENTS_UNSEND || kind === ACT_KIND.AGENTS_CHAT_UNSEND
               ? undefined
               : { failure: AGENT_CALL_FAILURE.UNANSWERED },
           );
@@ -1839,6 +1906,7 @@ export function fixtureActs(
         keepInboxReadMark(state, act);
         keepChoice(state, act);
         keepFollowers(state, act.kind);
+        keepAgentDefault(state, act);
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);

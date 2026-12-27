@@ -15,32 +15,27 @@ env:
     visible: "Chief of Staff"
     timeout: 30000
 - runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "More"
-      - extendedWaitUntil:
-          visible: "New Manager"
-          timeout: 10000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - runFlow:
-          file: subflows/tree-row.yaml
-          env:
-            ROW: "Managers"
-            ROW_ID: "none"
-      - longPressOn: "Managers(, [0-9]+)?"
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "New Manager"
+      ROW_ID: "none"
 - tapOn: "New Manager"
 - extendedWaitUntil:
-    visible: "Everyone at .*"
+    visible: "Access"
     timeout: 10000
 - inputText: "Launch captain"
 - pressKey: Enter
 - waitForAnimationToEnd
 - takeScreenshot: manager-visibility-public
-- tapOn: "Everyone at .*"
+- assertVisible:
+    text: "Everyone at Stage"
+    selected: true
+- tapOn: "Everyone at Stage"
+- extendedWaitUntil:
+    visible:
+      text: "Everyone at Stage"
+      selected: false
+    timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-visibility-private

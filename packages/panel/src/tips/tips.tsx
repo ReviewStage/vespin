@@ -14,12 +14,14 @@ import {
 } from "@repo/settings/shortcuts";
 import { Shortcut } from "@repo/ui";
 import type { ReactNode } from "react";
+import { IosAppQrCode } from "../ios-app-qr-code.js";
 import { TIP, type Tip } from "./tip-schedule.js";
 
 export const TIP_ACTION = {
   WORKING_STYLE: "working-style",
   AUTOMATIONS: "automations",
   SLACK: "slack",
+  IOS_APP: "ios-app",
 } as const;
 
 export type TipActionKind = (typeof TIP_ACTION)[keyof typeof TIP_ACTION];
@@ -27,6 +29,7 @@ export type TipActionKind = (typeof TIP_ACTION)[keyof typeof TIP_ACTION];
 export interface TipWords {
   readonly title: () => ReactNode;
   readonly line: () => string;
+  readonly body?: () => ReactNode;
   readonly action?: { readonly label: string; readonly kind: TipActionKind };
 }
 
@@ -80,6 +83,8 @@ export const TIP_WORDS: Readonly<Record<Tip, TipWords>> = {
   [TIP.IPHONE]: {
     title: () => `${PRODUCT_NAME} on your iPhone`,
     line: () => "Catch up and answer agents from the iOS app.",
+    body: () => <IosAppQrCode />,
+    action: { label: "Open TestFlight", kind: TIP_ACTION.IOS_APP },
   },
 };
 

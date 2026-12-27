@@ -23,7 +23,6 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BUTTON_SIZE,
-  HeldMessageAction,
   IconPicker,
   IconPickerMenuPanel,
   POPOVER_WIDTH,
@@ -216,7 +215,6 @@ export function ReactMessageActions({
           <MessageAction
             key={kind}
             label={face.press}
-            tooltip
             pressed={reacted}
             onClick={() => react({ messageId: message.id, kind, reacted: !reacted })}
           >
@@ -224,9 +222,9 @@ export function ReactMessageActions({
           </MessageAction>
         );
       })}
-      <HeldMessageAction>
-        <AddReactionAction open={picking} onOpenChange={onPicking} onEmoji={picked} />
-      </HeldMessageAction>
+      <MessageAction
+        render={<AddReactionAction open={picking} onOpenChange={onPicking} onEmoji={picked} />}
+      />
     </>
   );
 }

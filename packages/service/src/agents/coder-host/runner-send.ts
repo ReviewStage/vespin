@@ -65,7 +65,12 @@ const reachedInTime = Effect.timeoutOrElse({
 });
 
 const placeForSend = (ctx: RunnerContext, sessionId: string, agent: Agent, handsOn: boolean) =>
-  foundAwake(ctx.machine, ctx.userId, sessionId).pipe(
+  foundAwake(
+    ctx.machine,
+    ctx.userId,
+    sessionId,
+    handsOn ? ctx.harness.ahead(agent) : Effect.void,
+  ).pipe(
     (found) => (handsOn ? reachedInTime(found) : found),
     Effect.map((found): SendPlace => ({ kind: SEND_PLACE.FOUND, found })),
     Effect.catchIf(
