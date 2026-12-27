@@ -355,7 +355,6 @@ private enum MenuMetric {
   static let leastShare: CGFloat = 0.5
 }
 
-// iOS doesn't tell a preview how tall its menu will be, so this reckons it from the menu's rows.
 @MainActor
 private func roomBesideMenu(_ json: String, in window: UIWindow) -> CGFloat {
   let inside = window.bounds.inset(by: window.safeAreaInsets).height
@@ -414,7 +413,6 @@ private final class HeldPlace {
   func take(menu json: String) -> HeldStill? {
     if let still { return still }
     guard let view, let window = view.window else { return nil }
-    // SwiftUI draws the message beside this mark, not in it, so the still comes from what scrolls them both.
     var drawn = view
     while let above = drawn.superview, !(above is UIScrollView) { drawn = above }
     still = heldStill(view, from: drawn, within: roomBesideMenu(json, in: window))
