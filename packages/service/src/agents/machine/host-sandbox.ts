@@ -253,6 +253,9 @@ export interface HostSandboxService extends SandboxService {
   readonly pinnedImage: Effect.Effect<Option.Option<string>>;
   readonly create: (ask: HostSandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly seedBuilderOpened: (ask: SeedBuilderAsk) => Effect.Effect<OpenedSandbox, SandboxError>;
+  readonly seedBuilderDeleted: (
+    row: RequestRow,
+  ) => Effect.Effect<void, SandboxUnavailable | SandboxGone>;
   readonly seedPublished: (
     name: string,
     base: string,
@@ -273,6 +276,15 @@ function unavailable(call: SandboxCall, detail: string, retryable = false): Sand
 
 function offline(call: SandboxCall): SandboxUnavailable {
   return new SandboxUnavailable({ call, detail: SAID.OFFLINE, retryable: true, hostOffline: true });
+}
+
+function unanswered(call: SandboxCall): SandboxUnavailable {
+  return new SandboxUnavailable({
+    call,
+    detail: SAID.NO_ANSWER,
+    retryable: true,
+    hostUnanswered: true,
+  });
 }
 
 function unsupported(call: SandboxCall, capability: SandboxCapability): SandboxUnsupported {
@@ -558,7 +570,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
         if (Option.isNone(outcome)) return Option.none();
 
         if (Option.isNone(outcome.value)) {
-          return yield* Effect.fail(unavailable(call, SAID.NO_ANSWER, true));
+          return yield* Effect.fail(unanswered(call));
         }
 
         const read = outcome.value.value;
@@ -757,7 +769,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
   const settledCreate =
     (call: SandboxCall, row: RequestRow) => (failure: SandboxUnavailable | SandboxGone) =>
-      failure instanceof SandboxUnavailable && failure.detail === SAID.NO_ANSWER
+      failure instanceof SandboxUnavailable && failure.hostUnanswered === true
         ? Effect.void
         : Effect.ignore(stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)));
 
@@ -1233,6 +1245,12 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         ),
         openedOf,
       ),
+    seedBuilderDeleted: (row) =>
+      Effect.gen(function* () {
+        const call = SANDBOX_CALL.DELETE;
+        yield* stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED));
+        yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} });
+      }),
     seedPublished: (name, base) =>
       Effect.gen(function* () {
         const call = SANDBOX_CALL.SNAPSHOT;
