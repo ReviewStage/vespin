@@ -440,34 +440,51 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
       }),
   );
 
-  it.effect("wants a builder gone from a sleeping Mac without failing, as it opens or closes", () =>
-    Effect.gen(function* () {
-      const { key, mac, name, builderWanted, answering, services } = yield* openRequestedMac;
+  it.effect(
+    "wants only its own builder gone from a sleeping Mac without failing, as it opens or closes",
+    () =>
+      Effect.gen(function* () {
+        const { key, mac, name, builderWanted, answering, services } = yield* openRequestedMac;
 
-      yield* recordHostSandbox({
-        ...hostSandboxOn(key, {}),
-        name,
-        kind: HOST_SANDBOX_KIND.WORKSPACE_SOURCE,
-        desiredState: HOST_SANDBOX_STATE.CREATING,
-      });
-      yield* TestClock.adjust(MAC_SLEEP);
+        const { key: othersKey } = yield* openSeedingMac([], ownInstallation());
+        const othersName = seedBuilderName({ ...othersKey, organizationId: key.organizationId });
 
-      expect(yield* seedBuildOpened(key).pipe(Effect.provide(services))).toBeNull();
-      expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.DELETED));
-      expect(mac.seen).toEqual([]);
+        yield* Effect.forEach(
+          [
+            { ...hostSandboxOn(key, {}), name },
+            {
+              ...hostSandboxOn({ ...othersKey, organizationId: key.organizationId }, {}),
+              name: othersName,
+            },
+          ],
+          (row) =>
+            recordHostSandbox({
+              ...row,
+              kind: HOST_SANDBOX_KIND.WORKSPACE_SOURCE,
+              desiredState: HOST_SANDBOX_STATE.CREATING,
+            }),
+        );
+        yield* TestClock.adjust(MAC_SLEEP);
 
-      yield* macSeenNow(key.deviceId);
+        expect(yield* seedBuildOpened(key).pipe(Effect.provide(services))).toBeNull();
+        expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.DELETED));
+        expect(mac.seen).toEqual([]);
 
-      const builder = yield* answeredUntilDone(
-        seedBuildOpened(key).pipe(Effect.provide(services)),
-        answering,
-      );
+        yield* macSeenNow(key.deviceId);
 
-      assert.ok(builder !== null);
-      expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.RUNNING));
-      yield* TestClock.adjust(MAC_SLEEP);
-      yield* seedBuildClosed(builder, null).pipe(Effect.provide(services));
-      expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.DELETED));
-    }),
+        const builder = yield* answeredUntilDone(
+          seedBuildOpened(key).pipe(Effect.provide(services)),
+          answering,
+        );
+
+        assert.ok(builder !== null);
+        expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.RUNNING));
+        yield* TestClock.adjust(MAC_SLEEP);
+        yield* seedBuildClosed(builder, null).pipe(Effect.provide(services));
+        expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.DELETED));
+        expect(
+          Option.map(yield* hostSandboxNamed(othersName), ({ desiredState }) => desiredState),
+        ).toEqual(Option.some(HOST_SANDBOX_STATE.CREATING));
+      }),
   );
 });
