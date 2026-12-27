@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import { HOSTED_API_ERROR } from "@repo/features";
+import { HOSTED_API_ERROR, HostedTaskClient } from "@repo/features";
 import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -28,6 +28,7 @@ import { revisionsOf } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_TASKS,
   SETTLED_PAGE_SIZE,
+  TASK_LIST_READ,
   TASK_PAGE_READ,
   TASK_RELATIONS_READ,
   TASK_ROWS_READ,
@@ -39,10 +40,16 @@ import {
   TASK_PRIORITY,
   TASK_STATUS,
 } from "@repo/features/task-wire";
-import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
+import {
+  COMMENT_SUBJECT,
+  HOST_LIVE,
+  TASK_CALL_FAILURE,
+  TASKS_READ,
+} from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { ExperimentChoices } from "@repo/settings";
 import { type EntityPool, entityPool } from "@repo/sync";
+import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import {
   Deferred,
   Duration,
@@ -297,6 +304,44 @@ it.effect.each(PLATFORMS)(
       assert.deepEqual(service.renameKeys, ["rename-key", "rename-key"]);
       assert.deepEqual(pool.queued(), []);
     }).pipe(Effect.provide(platform)),
+);
+
+it.effect("the list catches up again after a reconnect whose token could not be renewed", () =>
+  Effect.gen(function* () {
+    const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+    const { listLive } = service;
+    const tasks = yield* subject(service, { syncs: true });
+    yield* tasks.call("TASKS_REFRESH", undefined);
+    yield* tasks.listed();
+    assert.equal(tasks.last()?.live, HOST_LIVE.LIVE);
+
+    service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED });
+    yield* Effect.repeat(TestClock.adjust("10 seconds"), { times: 6 });
+    assert.equal(tasks.last()?.live, HOST_LIVE.CATCHING_UP);
+
+    const unrenewed = recordingHttpClient(() =>
+      jsonResponse({ error: HOSTED_API_ERROR.INVALID_TOKEN }, HTTP_STATUS.UNAUTHORIZED),
+    );
+
+    const client = new HostedTaskClient({
+      serviceBaseUrl: "https://app.test",
+      credential: { authorization: () => Effect.succeed("Bearer lapsed") },
+    });
+
+    service.listLive = (userId, sync) =>
+      Effect.provide(
+        client.liveRead(TASK_LIST_READ, { userId: userId ?? "", sync: sync ?? "" }, {}),
+        unrenewed.layer,
+      );
+    service.live.list.refuse(undefined);
+    yield* Effect.repeat(TestClock.adjust("10 seconds"), { times: 6 });
+    assert.ok(unrenewed.requests.length > 1, "the refused read is asked again");
+
+    service.listLive = listLive;
+    yield* Effect.repeat(TestClock.adjust("10 seconds"), { times: 6 });
+    yield* tasks.settled;
+    assert.equal(tasks.last()?.live, HOST_LIVE.LIVE);
+  }),
 );
 
 it.effect.each(PLATFORMS)(

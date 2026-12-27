@@ -77,6 +77,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { TASK_INBOX_READ } from "@repo/features/inbox-live";
 import {
   LIVE_FIRST_PAGE,
+  LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_READ_HOLD,
   LIVE_USER_QUERY,
@@ -1671,6 +1672,18 @@ it.layer(getTestDB())("a picture's comments' live read in delta mode", (it) => {
               heardAt: Effect.succeed(Option.none()),
             }),
         };
+
+        const unheld = Schema.decodeUnknownSync(MEDIA_COMMENTS_READ.answer)(
+          yield* askHeld(
+            dana,
+            `/api/live/media-comments?id=${picture.id}&${LIVE_POLL.HOLD}=${LIVE_POLL.UNHELD}`,
+            past,
+            hub,
+          ),
+        ).queries;
+
+        assert.equal(unheld.threads.sync?.past, past, "an unmoved read asked not to hold");
+        assert.equal(yield* Queue.size(waiting), 0);
 
         const held = yield* Effect.forkChild(askPicture(past, hub));
         yield* Queue.take(waiting);
