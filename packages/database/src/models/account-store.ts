@@ -12,7 +12,6 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { ModelApiProvider } from "@repo/features/provider-key-wire";
 import { type LiveVoice, LiveVoiceSchema } from "@repo/features/voices";
 import {
-  type AccountExperiment,
   type AccountPreferences,
   AGENT_ENTER_LIST,
   type AgentEnter,
@@ -23,7 +22,6 @@ import {
   type DiffDisplayField,
   type ExperimentChoices,
   experimentChoicesFrom,
-  experimentOn,
   NO_EXPERIMENTS,
   PERMISSION_MODE_LIST,
   PULL_REQUEST_OPEN_LIST,
@@ -291,16 +289,6 @@ export function readMemberPreferences(
             ...Option.getOrElse(account, () => EMPTY_PREFERENCE_ROW),
             ...Option.getOrElse(member, () => NO_MEMBER_PREFERENCE),
           }),
-  );
-}
-
-export function accountExperimentOn(
-  db: MemberDatabase,
-  experiment: AccountExperiment,
-): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.map(
-    readAccountPreferences(db),
-    (row) => row !== undefined && experimentOn(row.experiments, experiment),
   );
 }
 

@@ -20,7 +20,6 @@ import {
   pushDevice,
   task,
   turns,
-  workspaceExperiment,
 } from "@repo/database/schemas";
 import {
   getTestDB,
@@ -32,18 +31,21 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
+import { posthogConfigured, posthogServing } from "../testing/posthog-flags.js";
 import { DUE_CHECK } from "./due-check-bounds.js";
 import { DUE_CHECK_HANDLERS } from "./due-check-handlers.js";
+
+const turnNudges = posthogServing(FEATURE_FLAG.QUIET_TASK_NUDGES);
 
 const NOW = Date.parse("2026-12-14T12:00:00Z");
 
@@ -186,24 +188,19 @@ const OVERDUE_ROW = {
     return userId;
   }),
   [DUE_CHECK_KIND.QUIET_TASK]: Effect.gen(function* () {
-    const settledAt = new Date(NOW - 30 * DAY);
+    const settledAt = new Date(NOW - 60 * MINUTE);
 
-    const { userId, organizationId, taskId } = yield* openTurn({
+    const { userId, taskId } = yield* openTurn({
       status: TURN_STATUS.SETTLED,
       settledAt,
     });
 
+    turnNudges(userId, true);
     yield* Database.use((db) =>
-      db.insert(workspaceExperiment).values({
-        organizationId,
-        experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-        on: true,
-        changedBy: userId,
-        changedAt: new Date(NOW - 31 * DAY),
-      }),
-    );
-    yield* Database.use((db) =>
-      db.update(task).set({ status: TASK_STATUS.IN_PROGRESS }).where(eq(task.id, taskId)),
+      db
+        .update(task)
+        .set({ status: TASK_STATUS.IN_PROGRESS, assigneeId: userId })
+        .where(eq(task.id, taskId)),
     );
 
     return taskId;
@@ -246,7 +243,7 @@ it.layer(getTestDB())("under the due checks' system handle", (it) => {
           .pipe(runAsSystem(DUE_CHECK.TOPIC));
 
         expect(overdue.map((item) => item.id)).toContain(id);
-      }).pipe(Effect.provide(Layer.merge(noNetwork, memorySandbox().layer))),
+      }).pipe(Effect.provide(Layer.mergeAll(noNetwork, memorySandbox().layer, posthogConfigured))),
     );
   }
 });

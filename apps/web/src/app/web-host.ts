@@ -68,6 +68,8 @@ import {
 import type { AppPlatform } from "@repo/panel/app-platform";
 import { inviteFromDemo } from "@repo/panel/demo-invite";
 import { isDemoRun } from "@repo/panel/demo-run";
+import { installFlagClient } from "@repo/panel/feature-flags";
+import { fixtureFlagClient } from "@repo/panel/feature-flags-fixture";
 import { openStagedBrowserLive } from "@repo/panel/staged-browser-live";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { RouterHistory } from "@tanstack/react-router";
@@ -517,6 +519,8 @@ const composedWeb = (
         },
         linkPlatform,
       );
+
+      if (fixture !== undefined) installFlagClient(fixtureFlagClient());
 
       return {
         bridge: made.bridge,

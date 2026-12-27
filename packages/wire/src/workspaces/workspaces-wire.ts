@@ -66,8 +66,6 @@ const workspaceExperimentSchema = EffectSchema.Struct({
   changedAt: countedNumber,
 });
 
-export type WorkspaceExperimentChoice = typeof workspaceExperimentSchema.Type;
-
 export const workspaceSchema = EffectSchema.Struct({
   id: workspaceIdSchema,
   name: EffectSchema.String,

@@ -9,6 +9,7 @@ import { attachment } from "../schemas/attachment.js";
 import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
 import { conversations, messages } from "../schemas/storage.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { holdsPart, partsOf } from "./message-parts.js";
 
 export interface ToolResultPurge {
   readonly partTypes: readonly string[];
@@ -48,7 +49,7 @@ const ownedInWorkspace = (userId: string, workspaceId: string | undefined) =>
   )})`;
 
 const holdingParts = (partTypes: readonly string[]) =>
-  or(...partTypes.map((type) => sql`${messages.parts} @> ${JSON.stringify([{ type }])}::jsonb`));
+  holdsPart(messages, inArray(sql`held.part ->> 'type'`, [...partTypes]));
 
 const findHoldingConversations = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -96,7 +97,11 @@ const findHoldingMessages = SqlSchema.findAll({
   execute: ({ userId, conversationId, partTypes }) =>
     Database.use((db) =>
       db
-        .select({ id: messages.id, conversationId: messages.conversationId, parts: messages.parts })
+        .select({
+          id: messages.id,
+          conversationId: messages.conversationId,
+          parts: partsOf(messages),
+        })
         .from(messages)
         .where(
           and(
@@ -193,7 +198,7 @@ const deletePictures = SqlSchema.findAll({
             inArray(sql`${attachment.id}::text`, ids),
             sql`not exists (select 1 from ${messages} where ${and(
               eq(messages.conversationId, attachment.conversationId),
-              sql`strpos(${messages.parts}::text, ${attachment.id}::text) > 0`,
+              holdsPart(messages, sql`strpos(held.part::text, ${attachment.id}::text) > 0`),
             )})`,
             sql`exists (select 1 from ${conversations} where ${and(
               eq(conversations.id, attachment.conversationId),

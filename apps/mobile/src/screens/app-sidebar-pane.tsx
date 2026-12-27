@@ -19,6 +19,7 @@ import {
   ListSection,
   PlaceRow,
   RowList,
+  SidebarAccountRow,
   SidebarColumn,
   SidebarRule,
   WorkspaceSwitcherRow,
@@ -29,7 +30,7 @@ import { useDms } from "../agents/use-dms.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { listStandsAside } from "../place-standing.js";
-import { SETTINGS_ROUTE, useOpenSettings, useSettingsAccount } from "../settings-button.js";
+import { useSettingsAccount } from "../settings-button.js";
 import { SIDEBAR_STEP, type SidebarStep, stepSidebarAside } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { tabGroupOf } from "../tab-route.js";
@@ -47,13 +48,9 @@ const SIDEBAR_PLACE = {
   SEARCH: "place-search",
   TASKS: "place-tasks",
   AUTOMATIONS: "place-automations",
-  ACCOUNT: "place-account",
-  SETTINGS: "place-settings",
 } as const;
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
-
-const SETTINGS_WORDS = "Settings";
 
 const PLACE_ROUTES: ReadonlyMap<string, { readonly tab: IosTab; readonly route: Href }> = new Map([
   [SIDEBAR_PLACE.SEARCH, { tab: IOS_TAB.SEARCH, route: iosRouteOnTab("/search", IOS_TAB.SEARCH) }],
@@ -128,30 +125,12 @@ function useOpenedEcho(): readonly [string | undefined, (id: string) => void] {
   return [opened, setOpened];
 }
 
-function SidebarFoot() {
-  const account = useSettingsAccount();
-
-  return (
-    <ListSection>
-      {account === undefined ? null : (
-        <PlaceRow
-          id={SIDEBAR_PLACE.ACCOUNT}
-          symbol={GLYPH.PERSON}
-          label={account.name}
-          face={{ name: account.name, picture: account.picture }}
-        />
-      )}
-      <PlaceRow id={SIDEBAR_PLACE.SETTINGS} symbol={GLYPH.SETTINGS} label={SETTINGS_WORDS} />
-    </ListSection>
-  );
-}
-
 export function AppSidebarPane() {
   const router = useRouter();
   const switcher = useWorkspaceSwitcher();
   const here = useSidebarHere();
   const call = useStandingCallCard();
-  const openSettings = useOpenSettings();
+  const account = useSettingsAccount();
   const pickAgent = usePickInPlace(SPLIT_TAB.AGENTS);
   const { drawn, read } = useDms();
   const { refreshTasks } = useInboxActs();
@@ -175,14 +154,6 @@ export function AppSidebarPane() {
         echoOpened(id);
 
         return call?.open();
-      case SIDEBAR_PLACE.ACCOUNT:
-        echoOpened(id);
-
-        return openSettings(SETTINGS_ROUTE.ACCOUNT);
-      case SIDEBAR_PLACE.SETTINGS:
-        echoOpened(id);
-
-        return openSettings();
     }
 
     if (home !== undefined) {
@@ -208,6 +179,7 @@ export function AppSidebarPane() {
 
   return (
     <SidebarColumn
+      foot={account === undefined ? null : <SidebarAccountRow {...account} />}
       view={
         <RowList
           look={LIST_LOOK.SIDEBAR}
@@ -267,7 +239,6 @@ export function AppSidebarPane() {
             <SidebarRule />
           </ListSection>
           {listShows(drawn.length > 0, read) === LIST_SHOWS.READING ? null : <AgentListSections />}
-          <SidebarFoot />
         </RowList>
       }
     />

@@ -149,7 +149,7 @@ export function taskWindowWhere(
         or(eq(task.origin?.agentId, window.agentId), eq(task.manager?.agentId, window.agentId)),
       );
     case TASK_WINDOW.RECENT:
-      return or(gte(task.createdAt, window.since), taskOpen(task));
+      return or(gte(task.updatedAt, window.since), taskOpen(task));
     case TASK_WINDOW.WORKSPACE:
       return inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id));
   }

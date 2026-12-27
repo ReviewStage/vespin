@@ -15,6 +15,7 @@ import { nextScheduledRun } from "@repo/features/automation-schedule";
 import { AUTOMATION_PAUSED_REASON, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Clock, Duration, Effect, Option } from "effect";
+import { afterResponse } from "../http/after-response.js";
 import { CHECK_IN_IDLE_AFTER, isChiefOfStaffCheckIn } from "./chief-of-staff-check-in.js";
 import { chiefOfStaffRoundsMemberMessaged, roundsOn } from "./chief-of-staff-round-clock.js";
 import { writeManagerSaid } from "./coder-host/manager-chat-row.js";
@@ -141,6 +142,9 @@ export function memberMessaged(userId: string): Effect.Effect<void, never, Datab
     catchAllButInterrupt(stampMessaged(userId), (cause) =>
       Effect.logWarning(`a member's message was not stamped: ${causeKind(cause)}`),
     ),
-    Effect.andThen(idleCheckInsResumed(userId), chiefOfStaffRoundsMemberMessaged(userId)),
+    afterResponse(
+      "check-ins and rounds after a member's message",
+      Effect.andThen(idleCheckInsResumed(userId), chiefOfStaffRoundsMemberMessaged(userId)),
+    ),
   );
 }

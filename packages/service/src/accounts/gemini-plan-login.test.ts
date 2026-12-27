@@ -11,6 +11,9 @@ import { member, organization } from "@repo/database/schemas/auth";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import {
   GEMINI_PLAN_LOGIN,
+  GEMINI_PLAN_LOGIN_FAILURE_MESSAGE,
+  GEMINI_PLAN_REFUSAL,
+  geminiPlanRefusalMessage,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
@@ -131,6 +134,7 @@ const agySandbox = (
     tokenFile: string;
     authStateFile: string;
     usage: string | undefined;
+    printed: string | undefined;
     deletes: boolean;
   },
   starts: boolean,
@@ -148,7 +152,9 @@ const agySandbox = (
       const coded = loginCommand(sandbox.state.commands)?.input.includes(`${CODE}\n`) === true;
 
       if (script === `cat '${AGY_PATH.OUTPUT}'`)
-        return { exitCode: 0, stdout: PRINTED, stderr: "" };
+        return agy.printed === undefined
+          ? { exitCode: 1, stdout: "", stderr: "" }
+          : { exitCode: 0, stdout: agy.printed, stderr: "" };
 
       if (
         script.includes(`base64 -w0 '${AGY_PATH.TOKEN}'`) &&
@@ -221,6 +227,7 @@ const openAccounts = (
       tokenFile: TOKEN_FILE,
       authStateFile: AUTH_STATE_FILE,
       usage: undefined,
+      printed: PRINTED,
       deletes: true,
     };
 
@@ -406,11 +413,17 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       }),
   );
   it.effect.each([
-    { path: "refused when agy exits", exits: true, waited: "0 millis", rejection: "refused" },
-    { path: "expired", exits: false, waited: "11 minutes", rejection: "expired" },
+    {
+      path: "refused when agy exits",
+      exits: true,
+      waited: "0 millis",
+      rejection: "refused",
+      why: { reason: GEMINI_PLAN_REFUSAL.UNRECOGNIZED },
+    },
+    { path: "expired", exits: false, waited: "11 minutes", rejection: "expired", why: {} },
   ] as const)(
-    "a login $path is logged and counted once, by its provider, kind and rejection alone",
-    ({ exits, waited, rejection }) =>
+    "a login $path is logged and counted once, by its provider, kind, rejection and reason alone",
+    ({ exits, waited, rejection, why }) =>
       Effect.gen(function* () {
         const { owner, sandbox, ask, logged } = yield* openAccounts();
         const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
@@ -424,7 +437,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           yield* ask(owner, PATH.POLL, { loginId }),
         ];
 
-        const counted = { provider: "google", kind: "gemini_plan", rejection };
+        const counted = { provider: "google", kind: "gemini_plan", rejection, ...why };
         assert.deepEqual(
           polls.map((poll) => poll.body.outcome),
           [rejection, rejection],
@@ -454,8 +467,86 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
 
         assert.deepEqual(afterCancel, []);
         assert.deepEqual(countedRejections(owner), [
-          { provider: "google", kind: "gemini_plan", rejection: "refused" },
+          {
+            provider: "google",
+            kind: "gemini_plan",
+            rejection: "refused",
+            reason: GEMINI_PLAN_REFUSAL.SANDBOX_FAILED,
+          },
         ]);
+      }),
+  );
+
+  const GENERIC = GEMINI_PLAN_LOGIN_FAILURE_MESSAGE[GEMINI_PLAN_LOGIN.REFUSED];
+  const LEAKED = ["ya29.leaked-access", "leaked@example.com", CODE] as const;
+  const LEAKING = LEAKED.join(" ");
+
+  it.effect.each([
+    {
+      said: `couldn't log in: token exchange failed: oauth2: "invalid_grant" "Malformed auth code. ${LEAKING}"`,
+      reason: GEMINI_PLAN_REFUSAL.CODE_REJECTED,
+      message: geminiPlanRefusalMessage(GEMINI_PLAN_REFUSAL.CODE_REJECTED),
+    },
+    {
+      said: `couldn't log in: token exchange failed: Post "https://oauth2.googleapis.com/token": dial tcp: connection refused ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.GOOGLE_UNREACHABLE,
+      message: geminiPlanRefusalMessage(GEMINI_PLAN_REFUSAL.GOOGLE_UNREACHABLE),
+    },
+    {
+      said: `couldn't log in: token exchange failed: oauth2: cannot fetch token: 500\nResponse: ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.EXCHANGE_FAILED,
+      message: GENERIC,
+    },
+    {
+      said: `login cancelled: no authorization code was entered ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.CODE_MISSING,
+      message: GENERIC,
+    },
+    {
+      said: `logged in, but couldn't read back your credentials: ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.CREDENTIALS_UNSAVED,
+      message: GENERIC,
+    },
+    {
+      said: `something new ${LEAKING}`,
+      reason: GEMINI_PLAN_REFUSAL.UNRECOGNIZED,
+      message: GENERIC,
+    },
+    { said: undefined, reason: GEMINI_PLAN_REFUSAL.OUTPUT_UNREAD, message: GENERIC },
+    {
+      said: "",
+      exit: 0,
+      reason: GEMINI_PLAN_REFUSAL.LOGIN_FILE_MISSING,
+      message: GENERIC,
+    },
+    { said: "", exit: null, reason: GEMINI_PLAN_REFUSAL.TIMED_OUT, message: GENERIC },
+  ])(
+    "a code agy refuses is counted as $reason, answered in the shape a released client reads, and never repeats agy's output",
+    ({ said, exit = 1, reason, message }) =>
+      Effect.gen(function* () {
+        const { owner, sandbox, agy, ask, logged } = yield* openAccounts(false);
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        const coded = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+        assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
+
+        const login = loginCommand(sandbox.state.commands) ?? assert.fail("agy never started");
+        agy.printed = said === undefined ? undefined : `${PRINTED}\n${said}\n`;
+
+        if (exit === null) yield* TestClock.adjust("1 minute");
+        else login.exit = exit;
+        const refused = yield* ask(owner, PATH.POLL, { loginId });
+
+        assert.deepEqual(refused.body, { outcome: GEMINI_PLAN_LOGIN.REFUSED, message });
+        assert.deepEqual(countedRejections(owner), [
+          { provider: "google", kind: "gemini_plan", rejection: "refused", reason },
+        ]);
+        assert.equal(sandbox.state.sandboxes.size, 0);
+
+        for (const secret of [...LEAKED, SIGN_IN_URL]) {
+          assert.ok(!refused.text.includes(secret));
+          assert.ok(!logged.some((line) => line.includes(secret)));
+          assert.ok(!JSON.stringify(ANALYTICS.recorded).includes(secret));
+        }
       }),
   );
 

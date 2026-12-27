@@ -1,6 +1,11 @@
 export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
-export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
+export {
+  AccountBarItem,
+  AccountButton,
+  type BarAccount,
+  SidebarAccountRow,
+} from "./account-button.js";
 
 export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
 

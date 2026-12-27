@@ -69,12 +69,19 @@ export function flagEnabledAtLaunch(
 
 type FollowingClient = Pick<
   PostHog,
-  "getDistinctId" | "identify" | "optIn" | "optOut" | "reset" | "setPersonPropertiesForFlags"
+  | "getDistinctId"
+  | "group"
+  | "identify"
+  | "optIn"
+  | "optOut"
+  | "reset"
+  | "setPersonPropertiesForFlags"
 >;
 
 interface PostHogMember {
   readonly accountId: string | undefined;
   readonly sharing: boolean | undefined;
+  readonly workspaceId: string | undefined;
 }
 
 export const followAccountInPostHog = Effect.fnUntraced(function* (
@@ -84,21 +91,16 @@ export const followAccountInPostHog = Effect.fnUntraced(function* (
 ) {
   let followed: string | undefined;
   let shared: boolean | undefined;
+  let grouped: string | undefined;
 
-  const follow = async ({ accountId, sharing }: PostHogMember) => {
-    if (sharing !== undefined && sharing !== shared) {
-      await (sharing ? posthog.optIn() : posthog.optOut());
-      shared = sharing;
-    }
-
-    if (accountId === followed) return;
-
+  const followAccount = async (accountId: string | undefined) => {
     if (
       followed !== undefined ||
       (accountId !== undefined && posthog.getDistinctId() !== accountId)
     ) {
       await posthog.reset();
       followed = undefined;
+      grouped = undefined;
     }
 
     if (accountId === undefined) return;
@@ -108,6 +110,20 @@ export const followAccountInPostHog = Effect.fnUntraced(function* (
       app_version: config.appVersion,
     });
     followed = accountId;
+  };
+
+  const follow = async ({ accountId, sharing, workspaceId }: PostHogMember) => {
+    if (sharing !== undefined && sharing !== shared) {
+      await (sharing ? posthog.optIn() : posthog.optOut());
+      shared = sharing;
+      grouped = undefined;
+    }
+
+    if (accountId !== followed) await followAccount(accountId);
+
+    if (accountId === undefined || workspaceId === undefined || workspaceId === grouped) return;
+    await posthog.group("workspace", workspaceId);
+    grouped = workspaceId;
   };
 
   yield* Stream.runForEach(members, (member) =>

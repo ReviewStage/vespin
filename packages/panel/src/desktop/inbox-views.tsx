@@ -1,7 +1,8 @@
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
-import { INBOX_VIEW, type InboxView } from "@repo/settings/inbox-view";
+import { INBOX_VIEW, type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -21,6 +22,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { Schema } from "effect";
 import { type ReactNode, useCallback, useState } from "react";
+import { useFeatureFlag } from "../feature-flags.js";
 import type { InboxMailThread } from "../inbox-route.js";
 import {
   InboxFeed,
@@ -35,7 +37,6 @@ import type { AgentsControl } from "../tasks/use-agents.js";
 import type { InboxReadMarks } from "../tasks/use-inbox-read-marks.js";
 import type { HeldTaskInboxControl } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { selectShownInboxViews, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 
 const EVERYONE_VIEWS: readonly InboxView[] = [INBOX_VIEW.FOCUS, INBOX_VIEW.FEED];
@@ -90,8 +91,10 @@ export function useInboxView(
   chosenId: string | undefined,
   mailThread: string | undefined,
 ): InboxViewChoice {
-  const shown = useAppStateSlice(selectShownInboxViews) ?? EVERYONE_VIEWS;
+  const mailAllowed = useFeatureFlag(FEATURE_FLAG.INBOX_VIEWS);
   const [keptView, keepView] = useKept(KEPT_VIEW, INBOX_VIEW.FOCUS);
+  const wantsMail = keptView === INBOX_VIEW.MAIL || mailThread !== undefined;
+  const shown = shownInboxViews(mailAllowed ?? wantsMail);
 
   const mailOn = mailThread === undefined ? undefined : INBOX_HEAD_VIEW.MAIL;
 

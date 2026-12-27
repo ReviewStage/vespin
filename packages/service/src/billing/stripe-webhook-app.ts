@@ -25,15 +25,13 @@ import {
 import { webhookJob } from "../intake/webhook-ingress.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { hmacVerifier } from "../triggers/trigger-source.js";
-import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
-import { linkMetronomeToStripe, MetronomeCallFailed } from "./metronome.js";
+import { BillingEnvironment } from "./billing-environment.js";
 import {
   newestPaymentMethod,
-  StripeCallFailed,
+  type StripeCallFailed,
   setDefaultPaymentMethod,
   setupIntentPaymentMethod,
 } from "./stripe.js";
-import { workspaceContract } from "./workspace-contract.js";
 
 export const STRIPE_WEBHOOK_PATH = "/api/billing/stripe-webhook";
 
@@ -116,7 +114,7 @@ const signedViewer = hmacVerifier({
   },
 });
 
-function stepFailed(failure: StripeCallFailed | MetronomeCallFailed) {
+function stepFailed(failure: StripeCallFailed) {
   return Effect.logError(
     `a Stripe event's billing step failed, to be delivered again: ${failure.path} answered ${failure.status ?? "nothing"}: ${failure.message}`,
   ).pipe(Effect.andThen(Effect.fail(HOSTED_REFUSAL.UNAVAILABLE)));
@@ -132,7 +130,6 @@ function objectOf<A>(
 }
 
 const checkoutCompleted = Effect.fn("web/stripeCheckoutCompleted")(function* (
-  environment: BillingEnvironmentValues,
   key: Redacted.Redacted,
   object: UnparsedWireValue,
 ) {
@@ -163,28 +160,6 @@ const checkoutCompleted = Effect.fn("web/stripeCheckoutCompleted")(function* (
 
   if (standing?.stripeCustomerId === customer) return;
 
-  if (environment.metronome === undefined) {
-    yield* Effect.logError(
-      "a workspace set billing up, but no Metronome account is configured to link",
-    );
-
-    return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  }
-
-  const now = new Date(yield* Clock.currentTimeMillis);
-
-  const contract = yield* workspaceContract(environment.metronome, workspaceId, standing, now).pipe(
-    Effect.tapError((failure) =>
-      failure instanceof MetronomeCallFailed
-        ? Effect.void
-        : Effect.logError("a workspace's Metronome contract could not be recorded"),
-    ),
-    Effect.mapError((failure) =>
-      failure instanceof MetronomeCallFailed ? failure : HOSTED_REFUSAL.UNAVAILABLE,
-    ),
-  );
-
-  yield* linkMetronomeToStripe(environment.metronome, { ...contract, stripeCustomerId: customer });
   yield* hostedStoreOrUnavailable(recordStripeCustomer(workspaceId, customer));
 });
 
@@ -256,7 +231,7 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/stripeWebhookEndpoint")(
 
     const handled = Effect.gen(function* () {
       if (event.type === STRIPE_EVENT.CHECKOUT_COMPLETED) {
-        yield* checkoutCompleted(environment, key, object);
+        yield* checkoutCompleted(key, object);
       } else if (event.type === STRIPE_EVENT.CUSTOMER_UPDATED) {
         yield* customerUpdated(key, object);
       } else if (event.type === STRIPE_EVENT.INVOICE_UNCOLLECTIBLE) {
@@ -266,13 +241,7 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/stripeWebhookEndpoint")(
       }
     });
 
-    yield* handled.pipe(
-      Effect.catchIf(
-        (failure): failure is StripeCallFailed | MetronomeCallFailed =>
-          failure instanceof StripeCallFailed || failure instanceof MetronomeCallFailed,
-        stepFailed,
-      ),
-    );
+    yield* handled.pipe(Effect.catchTag("StripeCallFailed", stepFailed));
 
     return hostedJsonResponse(200, { received: true });
   },

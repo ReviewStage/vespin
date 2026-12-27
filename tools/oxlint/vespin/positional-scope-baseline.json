@@ -334,7 +334,6 @@
     "lastMessagedByReaderAt",
     "latestTurnOf",
     "latestTurnsOf",
-    "listCallLines",
     "listGitHubPullRequestWakes",
     "listMessagesBefore",
     "listMessagesFrom",
@@ -457,12 +456,7 @@
     "workspaceMonthTotals"
   ],
   "packages/database/src/models/voice-calls.ts": ["listStandingVoiceCalls"],
-  "packages/database/src/models/workspace-billing.ts": [
-    "recordMetronomeContract",
-    "recordMetronomeCustomer",
-    "recordStripeCustomer",
-    "workspaceBilling"
-  ],
+  "packages/database/src/models/workspace-billing.ts": ["recordStripeCustomer", "workspaceBilling"],
   "packages/database/src/models/workspace-drive-repositories.ts": [
     "forgetWorkspaceDriveRepositories",
     "recordWorkspaceDriveFailures",
@@ -475,10 +469,7 @@
     "listWorkspaceVariables",
     "openWorkspaceEnvironmentNamingSecrets"
   ],
-  "packages/database/src/models/workspace-experiment-store.ts": [
-    "graduatedOnSince",
-    "workspaceExperimentOn"
-  ],
+  "packages/database/src/models/workspace-experiment-store.ts": ["graduatedOnSince"],
   "packages/database/src/models/workspace-repositories.ts": [
     "carryOverUnchecked",
     "checkedAppRepositoryIds",

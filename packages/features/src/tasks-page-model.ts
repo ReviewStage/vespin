@@ -1,3 +1,4 @@
+import { TASK_LIVE_WINDOW_MILLIS } from "./task-list-live.js";
 import { TASK_ORDER, tasksById, taskTime, topTasks } from "./task-list-model.js";
 import {
   DESCRIPTION_ACTOR,
@@ -434,12 +435,28 @@ function inWindow(completed: CompletedWindow, at: number, now: number): boolean 
   }
 }
 
-export function showsSettledInFull(filter: TasksFilter, display: TasksDisplay): boolean {
+export function settledMillisPaged(
+  filter: TasksFilter,
+  { completed }: Pick<TasksDisplay, "completed">,
+): number | undefined {
   if (filterValues(filter, TASKS_FILTER_FIELD.STATUS).length > 0) {
-    return namedByFilter(filter, TASK_STATUS.DONE) || namedByFilter(filter, TASK_STATUS.CANCELED);
+    return namedByFilter(filter, TASK_STATUS.DONE) || namedByFilter(filter, TASK_STATUS.CANCELED)
+      ? Number.POSITIVE_INFINITY
+      : undefined;
   }
 
-  return display.completed === COMPLETED_WINDOW.ALL;
+  switch (completed) {
+    case COMPLETED_WINDOW.NONE:
+      return undefined;
+    case COMPLETED_WINDOW.ALL:
+      return Number.POSITIVE_INFINITY;
+    case COMPLETED_WINDOW.PAST_WEEK:
+    case COMPLETED_WINDOW.PAST_MONTH: {
+      const shown = COMPLETED_WINDOW_MS[completed];
+
+      return shown > TASK_LIVE_WINDOW_MILLIS ? shown : undefined;
+    }
+  }
 }
 
 export function mayHoldSettled(head: TasksGroupHead): boolean {

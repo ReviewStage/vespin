@@ -1,114 +1,17 @@
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
-import { PRODUCT_NAME } from "@repo/features/product-name";
-import { dateOfText } from "@repo/features/time-format";
-import type { Workspace, WorkspaceExperimentChoice } from "@repo/features/workspace-wire";
-import {
-  type AccountExperiment,
-  EXPERIMENT,
-  EXPERIMENTS,
-  type Experiment,
-  type ExperimentEntry,
-  isWorkspaceExperiment,
-  type WorkspaceExperiment,
-} from "./experiments.js";
+import { EXPERIMENTS, type Experiment } from "./experiments.js";
 
 export const EXPERIMENTAL_WORDS = {
   NO_EXPERIMENTS: "No experiments.",
+  READ_FAILED: "Couldn't load your experiments.",
   ACCOUNT_TITLE: "Just for you",
-  WORKSPACE_TITLE: "For everyone in ",
-  LOCKED: "Only an admin can change this",
   SEND_FEEDBACK: "Send feedback",
-  NOTHING_DELETED: "Nothing is deleted; turning it back on brings it all back.",
-  KEPT_WHEN_OFF: "Turning it off later deletes nothing.",
 } as const;
 
-const FLIP_WORDS = {
-  [EXPERIMENT.QUIET_TASK_NUDGES]: {
-    on: (workspace: string) =>
-      `Asks the Manager or agent of an In progress task in ${workspace} to move it on once it has been quiet for 30 minutes, and tells the Chief of Staff if it is still quiet 4 hours later.`,
-    off: (workspace: string) => `Stops nudging quiet tasks in ${workspace}.`,
-  },
-  [EXPERIMENT.SANDBOX_INSTABOX]: {
-    on: (workspace: string) =>
-      `Starts new cloud agents in ${workspace} on Instabox sandboxes. Agents already placed stay where they are.`,
-    off: (workspace: string) =>
-      `Starts new cloud agents in ${workspace} on the default sandboxes again. Agents already on Instabox stay there.`,
-  },
-} as const satisfies Record<
-  WorkspaceExperiment,
-  { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }
->;
-
-export type WorkspaceExperimentEntry = ExperimentEntry & { readonly key: WorkspaceExperiment };
-
-export type AccountExperimentEntry = ExperimentEntry & { readonly key: AccountExperiment };
-
-export interface ExperimentGroups {
-  readonly workspace: readonly WorkspaceExperimentEntry[];
-  readonly account: readonly AccountExperimentEntry[];
-}
-
-export interface ExperimentFlipAsk {
-  readonly title: string;
-  readonly body: string;
-  readonly verb: string;
-  readonly running: string;
-}
-
-function byName(one: ExperimentEntry, other: ExperimentEntry): number {
-  return one.name.localeCompare(other.name, "en");
-}
-
-function isWorkspaceEntry(entry: ExperimentEntry): entry is WorkspaceExperimentEntry {
-  return isWorkspaceExperiment(entry.key);
-}
-
-function isAccountEntry(entry: ExperimentEntry): entry is AccountExperimentEntry {
-  return !isWorkspaceExperiment(entry.key);
-}
-
-function reachWords(workspace: Pick<Workspace, "name" | "memberCount">): string {
-  const { name, memberCount } = workspace;
-
-  return memberCount === undefined || memberCount < 2
-    ? `This changes ${PRODUCT_NAME} for everyone in ${name} and their agents.`
-    : `This changes ${PRODUCT_NAME} for all ${memberCount} members of ${name} and their agents.`;
-}
-
-export function experimentGroups(entries: readonly ExperimentEntry[]): ExperimentGroups {
-  return {
-    workspace: entries.filter(isWorkspaceEntry).toSorted(byName),
-    account: entries.filter(isAccountEntry).toSorted(byName),
-  };
-}
-
-export function experimentFlipAsk(
-  entry: WorkspaceExperimentEntry,
-  on: boolean,
-  workspace: Pick<Workspace, "name" | "memberCount">,
-): ExperimentFlipAsk {
-  const changes = FLIP_WORDS[entry.key][on ? "on" : "off"](workspace.name);
-  const kept = on ? EXPERIMENTAL_WORDS.KEPT_WHEN_OFF : EXPERIMENTAL_WORDS.NOTHING_DELETED;
-
-  return {
-    title: `Turn ${on ? "on" : "off"} ${entry.name} for everyone in ${workspace.name}?`,
-    body: `${reachWords(workspace)} ${changes} ${kept}`,
-    verb: on ? "Turn on for everyone" : "Turn off for everyone",
-    running: on ? "Turning on…" : "Turning off…",
-  };
-}
-
-export function experimentTurnedWords(choice: Pick<WorkspaceExperimentChoice, "on">): string {
-  return choice.on ? "Turned on" : "Turned off";
-}
-
-export function experimentChangedLine(choice: WorkspaceExperimentChoice, now: number): string {
-  const turned = experimentTurnedWords(choice);
-  const day = dateOfText(choice.changedAt, now);
-
-  return choice.changedBy === null
-    ? `${turned} ${day}`
-    : `${turned} by ${choice.changedBy.name} on ${day}`;
+export function featuresByName<Feature extends { readonly name: string }>(
+  features: readonly Feature[],
+): readonly Feature[] {
+  return features.toSorted((one, other) => one.name.localeCompare(other.name, "en"));
 }
 
 export function feedbackTitle(about: Experiment | undefined): string {

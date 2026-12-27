@@ -3,7 +3,7 @@ import {
   PRODUCT_RELEASE_ENVIRONMENT,
   type ProductEvent,
 } from "@repo/features/analytics";
-import type PostHog from "posthog-react-native";
+import type { PostHog, PostHogSessionReplayConfig } from "posthog-react-native";
 
 export type ReplayClient = Pick<
   PostHog,
@@ -16,15 +16,33 @@ export type ReplayClient = Pick<
   | "screen"
   | "group"
   | "capture"
+  | "optedOut"
+  | "setPersonPropertiesForFlags"
+  | "resetPersonPropertiesForFlags"
 >;
 
+export interface FollowedAccount {
+  readonly accountId: string;
+  readonly sharing: boolean;
+}
+
 export interface ReplayFollower {
-  readonly follow: (accountId: string | undefined) => Promise<void>;
+  readonly follow: (account: FollowedAccount | undefined) => Promise<void>;
+  readonly enroll: (flag: string, on: boolean) => Promise<void>;
   readonly showScreen: (name: string) => Promise<void>;
   readonly showWorkspace: (workspaceId: string | undefined) => Promise<void>;
   readonly capture: (event: ProductEvent) => void;
   readonly dropWaiting: () => void;
 }
+
+export const SESSION_REPLAY_CONFIG = {
+  maskAllTextInputs: true,
+  maskAllImages: true,
+  maskAllSandboxedViews: true,
+  iOSCaptureMethod: "gpu",
+  captureLog: false,
+  captureNetworkTelemetry: false,
+} as const satisfies PostHogSessionReplayConfig;
 
 const WORKSPACE_GROUP_TYPE = "workspace";
 
@@ -49,29 +67,33 @@ export function recordsReplay(launch: ReplayLaunch): boolean {
 
 async function followAccount(
   client: ReplayClient,
-  accountId: string | undefined,
+  account: FollowedAccount | undefined,
   isLatest: () => boolean,
 ): Promise<boolean | undefined> {
   await client.ready();
 
   if (!isLatest()) return undefined;
 
-  if (accountId === undefined) {
+  if (account === undefined) {
     client.reset();
     await client.optOut();
 
     return false;
   }
 
+  const { accountId, sharing } = account;
   const switched = client.getDistinctId() !== accountId;
 
   if (switched) client.reset();
 
-  await client.optIn();
+  await (sharing ? client.optIn() : client.optOut());
 
-  if (switched && isLatest()) client.identify(accountId);
+  if (!isLatest()) return undefined;
 
-  return true;
+  if (switched) client.identify(accountId);
+  client.resetPersonPropertiesForFlags();
+
+  return sharing;
 }
 
 export function replayFollower(
@@ -82,6 +104,7 @@ export function replayFollower(
   let following = Promise.resolve();
   let latest = 0;
   let optedIn = false;
+  let refused = false;
   let screen: string | undefined;
   let sentScreen: string | undefined;
   let workspace: string | undefined;
@@ -119,20 +142,24 @@ export function replayFollower(
   };
 
   return {
-    follow: (accountId) => {
+    follow: (account) => {
       latest += 1;
+
+      const accountId = account?.accountId;
 
       const generation = latest;
       const isLatest = () => generation === latest;
 
-      if (waitingUnder !== undefined && waitingUnder !== accountId) waiting = [];
+      refused = account?.sharing === false;
+
+      if (refused || (waitingUnder !== undefined && waitingUnder !== accountId)) waiting = [];
 
       waitingUnder = accountId;
       optedIn = false;
       sentScreen = undefined;
 
       return after(async () => {
-        const followed = await followAccount(client, accountId, isLatest);
+        const followed = await followAccount(client, account, isLatest);
 
         if (followed === undefined || !isLatest()) return;
         optedIn = followed;
@@ -142,6 +169,20 @@ export function replayFollower(
         await sendScreen();
       });
     },
+    enroll: (flag, on) =>
+      after(async () => {
+        const enrollment = `$feature_enrollment/${flag}`;
+        const { optedOut } = client;
+        const optingIn = optedOut ? client.optIn() : undefined;
+        client.capture("$feature_enrollment_update", {
+          $feature_flag: flag,
+          $feature_enrollment: on,
+          $set: { [enrollment]: on },
+        });
+
+        if (optedOut) await Promise.all([optingIn, client.optOut()]);
+        client.setPersonPropertiesForFlags({ [enrollment]: on });
+      }),
     showScreen: (name) => {
       screen = name;
 
@@ -154,7 +195,7 @@ export function replayFollower(
     },
     capture: (event) => {
       if (optedIn) send(event);
-      else if (waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
+      else if (!refused && waiting.length < WAITING_EVENTS_MOST) waiting.push(event);
     },
     dropWaiting: () => {
       waiting = [];

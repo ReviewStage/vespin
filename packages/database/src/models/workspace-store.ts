@@ -357,7 +357,11 @@ const findOrganizationAccounts = SqlSchema.findAll({
     ),
 });
 
-const WorkspaceFaceSchema = Schema.Struct({ name: Schema.String, createdAt: Schema.Date });
+const WorkspaceFaceSchema = Schema.Struct({
+  name: Schema.String,
+  slug: Schema.String,
+  createdAt: Schema.Date,
+});
 
 const findWorkspaceFace = SqlSchema.findOneOption({
   Request: Schema.String,
@@ -365,7 +369,11 @@ const findWorkspaceFace = SqlSchema.findOneOption({
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .select({ name: WORKSPACE_NAME, createdAt: organization.createdAt })
+        .select({
+          name: WORKSPACE_NAME,
+          slug: organization.slug,
+          createdAt: organization.createdAt,
+        })
         .from(organization)
         .where(eq(organization.id, organizationId))
         .limit(1),
