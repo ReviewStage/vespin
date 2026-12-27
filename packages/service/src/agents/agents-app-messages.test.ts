@@ -2453,7 +2453,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         return ask(new Request(asked, { headers }));
       };
 
-      const { preview } = readAnswer(
+      const { preview, copyable } = readAnswer(
         messagePreviewAnswerSchema,
         HOSTED_HTTP_STATUS.OK,
         yield* previewed(owner),
@@ -2464,6 +2464,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         authorName: "Worker",
         text: "Opened the pull request.",
       });
+
+      expect(copyable).toBe(true);
 
       const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 

@@ -1,12 +1,7 @@
 // @vitest-environment jsdom
 
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import {
-  AGENT_STATUS,
-  type AgentSummary,
-  type ListedAgent,
-  MANAGER_ROLE,
-} from "@repo/features/agent-wire";
+import { type AgentSummary, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MESSAGE_PREVIEW_SOURCE,
@@ -14,12 +9,10 @@ import {
   QUOTE_PLACE,
 } from "@repo/features/message-preview-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { taskListFollowing } from "@repo/host/task-list-following";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
@@ -68,9 +61,7 @@ type Chat = Pick<AgentSummary, "managerRole">;
 
 const MANAGER_CHAT: Chat = {};
 
-async function mountAsk(chat: Chat, listed: readonly ListedAgent[]): Promise<LinkedSendAsk> {
-  const following = taskListFollowing();
-  following.write(1, { tasks: [], taskAgents: listed });
+async function mountAsk(chat: Chat): Promise<LinkedSendAsk> {
   const held = new Map<"ask", LinkedSendAsk>();
 
   function Asking() {
@@ -85,14 +76,7 @@ async function mountAsk(chat: Chat, listed: readonly ListedAgent[]): Promise<Lin
   await act(async () => {
     root.render(
       withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
-          children: createElement(
-            OpenLinkProvider,
-            { value: () => undefined },
-            createElement(Asking),
-          ),
-        }),
+        createElement(OpenLinkProvider, { value: () => undefined }, createElement(Asking)),
       ),
     );
   });
@@ -134,13 +118,11 @@ interface OpenAsk {
 const UNREADABLE_ID = "00000009";
 const UNANSWERED_ID = "00000011";
 const AGENT_LINE_ID = "9a3f1c52-7f0e-4a75-9d8b-2f1f6f0c7e11";
+const CODER_OPEN_ID = "coder-open";
+const CODER_CLOSED_ID = "coder-closed";
 const UNREADABLE_URL = `https://vespin.dev/stage/agent/${SOURCE_ID}/message/${UNREADABLE_ID}`;
 
-async function openAsk(
-  text: string,
-  chat: Chat = MANAGER_CHAT,
-  listed: readonly ListedAgent[] = [],
-): Promise<OpenAsk> {
+async function openAsk(text: string, chat: Chat = MANAGER_CHAT): Promise<OpenAsk> {
   handState({});
   fakeActPort({
     [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: ({ messageId }) =>
@@ -150,13 +132,15 @@ async function openAsk(
           : messageId === UNANSWERED_ID
             ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
             : {
+                ...(messageId === CODER_OPEN_ID ? { copyable: true } : undefined),
+                ...(messageId === CODER_CLOSED_ID ? { copyable: false } : undefined),
                 preview:
                   messageId === AGENT_LINE_ID ? { ...PREVIEW, authorAgentId: SOURCE_ID } : PREVIEW,
               },
       ),
   });
 
-  const ask = await mountAsk(chat, listed);
+  const ask = await mountAsk(chat);
   expect(ask.needed(text)).toBe(true);
 
   const answered = new Map<"shown", boolean | undefined>();
@@ -233,28 +217,10 @@ test("a message linking only to an agent's message, which no sent message keeps 
 });
 
 test.each([
-  { who: "every member opens", isPrivate: false, asks: true },
-  { who: "works on a private task", isPrivate: true, asks: false },
-])("a message linking to a coding agent that $who asks: $asks", async ({ isPrivate, asks }) => {
-  const coder: ListedAgent = {
-    id: SOURCE_ID,
-    taskId: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
-    workspaceId: "workspace-stage",
-    repository: null,
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    title: "Search ranking",
-    createdAt: 1,
-    status: AGENT_STATUS.COMPLETED,
-    turnId: null,
-    isPrivate,
-  };
-
-  await openAsk(
-    `See https://vespin.dev/stage/agent/${SOURCE_ID}/message/${AGENT_LINE_ID}`,
-    MANAGER_CHAT,
-    [coder],
-  );
+  { reach: "every member opens", messageId: CODER_OPEN_ID, asks: true },
+  { reach: "some members cannot open", messageId: CODER_CLOSED_ID, asks: false },
+])("a link to a coding agent $reach asks: $asks", async ({ messageId, asks }) => {
+  await openAsk(`See https://vespin.dev/stage/agent/${SOURCE_ID}/message/${messageId}`);
 
   expect(document.querySelector('[role="alertdialog"]') !== null).toBe(asks);
 });

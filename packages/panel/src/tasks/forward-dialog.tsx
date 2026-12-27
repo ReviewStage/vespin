@@ -26,7 +26,7 @@ import {
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { isUuid } from "@repo/wire";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { type ActResult, actFailureWords } from "../act.js";
 import { actMutation } from "../act-mutations.js";
@@ -43,6 +43,7 @@ import { agentMenuRow, useAgentRowPlace } from "./agent-menu-row.js";
 import { agentName } from "./agent-model.js";
 import { LinkDirectory, useLinkWorkspace } from "./link-workspace.js";
 import { MentionedAgents } from "./mentioned-place.js";
+import { splitByReach } from "./message-preview-read.js";
 import { mentionableAgent } from "./task-mentions.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { useKnownNames } from "./use-known-names.js";
@@ -83,10 +84,16 @@ function unanswered(cause: unknown): Refusal {
   return { words: actFailureWords(cause), cause };
 }
 
-function keepsCopy({ messageId }: LinkedMessageKey, source: AgentSummary | undefined): boolean {
+async function keepsCopy(
+  client: QueryClient,
+  linked: LinkedMessageKey,
+  source: AgentSummary | undefined,
+): Promise<boolean> {
   if (source === undefined || closedToSome(source)) return false;
 
-  return !isManager(source) || !isUuid(messageId);
+  if (isManager(source)) return !isUuid(linked.messageId);
+
+  return (await splitByReach(client, [{ linked }])).readable.length > 0;
 }
 
 function useSendForward(linked: LinkedMessageKey, readerId: string | undefined) {
@@ -103,7 +110,7 @@ function useSendForward(linked: LinkedMessageKey, readerId: string | undefined) 
       | ActResult<typeof ACT_KIND.AGENTS_MESSAGE> = isManager(to)
       ? await chatSend({
           ...message,
-          ...(keepsCopy(linked, source) ? { showLinked: true } : undefined),
+          ...((await keepsCopy(client, linked, source)) ? { showLinked: true } : undefined),
         })
       : await agentMessage(message);
 

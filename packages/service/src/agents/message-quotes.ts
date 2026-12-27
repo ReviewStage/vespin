@@ -282,40 +282,44 @@ function readByEveryReaderOfHolder(
     : linked.itemId === place.itemId;
 }
 
-const keepsWordsOf = Effect.fnUntraced(function* (send: QuotedSend, source: Agent) {
-  if (source.privateManagerId === null) return true;
-  const holder = yield* readVisibleAgent(send.senderUserId, send.place.agentId);
-
-  return Option.exists(
-    holder,
-    ({ privateManagerId }) => privateManagerId === source.privateManagerId,
+function keepsWordsOf(holder: Option.Option<Agent>, source: Agent): boolean {
+  return (
+    source.privateManagerId === null ||
+    Option.exists(holder, ({ privateManagerId }) => privateManagerId === source.privateManagerId)
   );
-});
+}
 
-const coderQuoteOf = Effect.fnUntraced(function* (send: QuotedSend, key: LinkedMessageKey) {
-  if (!send.showLinked) return Option.none<MessageQuoteWrite>();
-  const source = yield* readVisibleAgent(send.senderUserId, key.agentId);
-  const holder = yield* readVisibleAgent(send.senderUserId, send.place.agentId);
+const coderQuoteOf = Effect.fnUntraced(function* (
+  send: QuotedSend,
+  holder: Option.Option<Agent>,
+  source: Agent,
+  key: LinkedMessageKey,
+) {
+  if (!send.showLinked || Option.isNone(holder)) return Option.none<MessageQuoteWrite>();
 
-  if (
-    Option.isNone(source) ||
-    Option.isNone(holder) ||
-    !(yield* coderOpenToWorkspace(yield* memberDb(send.senderUserId), {
-      id: source.value.id,
-      organizationId: holder.value.organizationId,
-    }))
-  ) {
-    return Option.none<MessageQuoteWrite>();
-  }
+  const open = yield* coderOpenToWorkspace(yield* memberDb(send.senderUserId), {
+    id: source.id,
+    organizationId: holder.value.organizationId,
+  });
+
+  if (!open) return Option.none<MessageQuoteWrite>();
 
   return Option.map(
-    yield* readTranscriptLine(send.senderUserId, source.value, key.messageId),
+    yield* readTranscriptLine(send.senderUserId, source, key.messageId),
     ({ preview }): MessageQuoteWrite => ({ holder: send.holder, linked: key, preview }),
   );
 });
 
-const quoteOf = Effect.fnUntraced(function* (send: QuotedSend, key: LinkedMessageKey) {
+const quoteOf = Effect.fnUntraced(function* (
+  send: QuotedSend,
+  holder: Option.Option<Agent>,
+  key: LinkedMessageKey,
+) {
   if (!isUuid(key.agentId)) return Option.none<MessageQuoteWrite>();
+  const found = yield* readVisibleAgent(send.senderUserId, key.agentId);
+
+  if (Option.isNone(found)) return Option.none<MessageQuoteWrite>();
+  const source = found.value;
 
   const linked = yield* readLinkedMessage(send.senderUserId, {
     agentId: key.agentId,
@@ -323,30 +327,27 @@ const quoteOf = Effect.fnUntraced(function* (send: QuotedSend, key: LinkedMessag
     rowId: isUuid(key.messageId) ? key.messageId : null,
   });
 
-  if (Option.isNone(linked)) return yield* coderQuoteOf(send, key);
+  if (Option.isNone(linked)) return yield* coderQuoteOf(send, holder, source, key);
 
   if (!send.showLinked && !readByEveryReaderOfHolder(send.place, key, linked.value)) {
     return Option.none<MessageQuoteWrite>();
   }
 
-  const agent = yield* readVisibleAgent(send.senderUserId, key.agentId);
-
-  if (Option.isSome(agent) && !(yield* keepsWordsOf(send, agent.value))) {
-    return Option.none<MessageQuoteWrite>();
-  }
-
-  return Option.map(agent, (source) => ({
-    holder: send.holder,
-    linked: key,
-    preview: messagePreviewOf(source, linked.value),
-  }));
+  return keepsWordsOf(holder, source)
+    ? Option.some<MessageQuoteWrite>({
+        holder: send.holder,
+        linked: key,
+        preview: messagePreviewOf(source, linked.value),
+      })
+    : Option.none<MessageQuoteWrite>();
 });
 
 const quotesKept = Effect.fnUntraced(function* (send: QuotedSend) {
   const keys = messageLinksIn(send.text);
 
   if (keys.length === 0) return;
-  const quotes = yield* Effect.forEach(keys, (key) => quoteOf(send, key));
+  const holder = yield* readVisibleAgent(send.senderUserId, send.place.agentId);
+  const quotes = yield* Effect.forEach(keys, (key) => quoteOf(send, holder, key));
 
   yield* keepMessageQuotes(Arr.getSomes(quotes), yield* DateTime.nowAsDate);
 });

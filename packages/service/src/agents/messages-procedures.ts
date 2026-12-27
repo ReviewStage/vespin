@@ -1,6 +1,6 @@
 import { middlewareGen } from "@orpc/experimental-effect";
 import { ORPCError } from "@orpc/server";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { readQueuedSendKeyHolder } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
@@ -27,6 +27,7 @@ import {
 import { readLinkedMessage } from "@repo/database/models/message-previews";
 import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
+import { coderOpenToWorkspace } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
   STORE_WRITE_REFUSAL,
@@ -809,7 +810,11 @@ const previewProcedure = handle(
 
     if (Option.isNone(line)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-    return { preview: line.value.preview };
+    const copyable = yield* hostedStoreOrUnavailable(
+      Effect.flatMap(memberDb(userId), (db) => coderOpenToWorkspace(db, agent)),
+    );
+
+    return { preview: line.value.preview, copyable };
   },
 );
 

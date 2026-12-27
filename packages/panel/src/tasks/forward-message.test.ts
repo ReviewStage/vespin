@@ -117,7 +117,10 @@ function Message({ linked }: { linked: LinkedMessageKey }): React.JSX.Element {
 
 async function draw(
   linked: LinkedMessageKey = { agentId: RELEASES.id, messageId: CHAT_MESSAGE },
-  answered: Promise<unknown> = Promise.resolve(),
+  {
+    answered = Promise.resolve(),
+    copyable,
+  }: { answered?: Promise<unknown>; copyable?: boolean } = {},
 ): Promise<AnyAct[]> {
   const sent: AnyAct[] = [];
 
@@ -144,6 +147,7 @@ async function draw(
   fakeActPort({
     [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
       Promise.resolve({
+        ...(copyable === undefined ? undefined : { copyable }),
         preview: {
           authorKind: MANAGER_CHAT_AUTHOR.PERSON,
           authorName: "Dean Stratakos",
@@ -349,8 +353,11 @@ test.each([
   );
 });
 
-test("a coding agent's message forwarded to a Manager keeps a copy", async () => {
-  const sent = await draw({ agentId: WORKER.id, messageId: THREAD_MESSAGE });
+test.each([
+  { keeps: "a copy where the service keeps one", copyable: true },
+  { keeps: "no copy where it does not", copyable: false },
+])("a coding agent's message forwarded to a Manager keeps $keeps", async ({ copyable }) => {
+  const sent = await draw({ agentId: WORKER.id, messageId: THREAD_MESSAGE }, { copyable });
   await forwardTo(PRODUCT, "");
 
   expect(sent.map(({ payload }) => payload)).toEqual([
@@ -358,7 +365,7 @@ test("a coding agent's message forwarded to a Manager keeps a copy", async () =>
       agentId: PRODUCT.id,
       text: linkTo(WORKER.id, THREAD_MESSAGE),
       clientKey: expect.any(String),
-      showLinked: true,
+      ...(copyable ? { showLinked: true } : undefined),
     },
   ]);
 });
@@ -366,7 +373,7 @@ test("a coding agent's message forwarded to a Manager keeps a copy", async () =>
 test("a forward that does not go through keeps the dialog and its note, and goes again as the same send", async () => {
   const offline = Promise.reject(new Error("offline"));
   offline.catch(() => undefined);
-  const sent = await draw(undefined, offline);
+  const sent = await draw(undefined, { answered: offline });
   await forwardTo(PRODUCT, NOTE);
 
   expect(dialog()?.querySelector("textarea")?.value).toBe(NOTE);
@@ -385,7 +392,7 @@ test("a forward that does not go through keeps the dialog and its note, and goes
 
 test("a send that lands after its dialog was dismissed leaves the next message's dialog open", async () => {
   const answer = Promise.withResolvers<void>();
-  await draw(undefined, answer.promise);
+  await draw(undefined, { answered: answer.promise });
   await pressForwardTo(PRODUCT, NOTE);
   await act(async () => {
     dialog()?.dispatchEvent(

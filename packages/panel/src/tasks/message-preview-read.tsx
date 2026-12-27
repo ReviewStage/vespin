@@ -1,5 +1,4 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { closedToSome, type ListedAgent } from "@repo/features/agent-wire";
 import {
   type LinkedMessageKey,
   linkedMessageOf,
@@ -8,7 +7,6 @@ import {
   privateLinksIn,
   type QuotePlace,
 } from "@repo/features/message-preview-wire";
-import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
@@ -182,23 +180,16 @@ export interface LinksByReach<Link> {
   readonly unreadable: readonly Link[];
 }
 
-function copyKept(preview: MessagePreview, source: ListedAgent | undefined): boolean {
-  return source === undefined || isManager(source)
-    ? preview.authorAgentId === undefined
-    : !closedToSome(source);
-}
-
 export async function splitByReach<Link extends { readonly linked: LinkedMessageKey }>(
   client: QueryClient,
   links: readonly Link[],
-  agentOf: (agentId: string) => ListedAgent | undefined,
 ): Promise<LinksByReach<Link>> {
   const read = await Promise.all(
     links.map((link) =>
       client.fetchQuery({ ...messagePreviewQuery(link.linked, undefined), staleTime: 0 }).then(
         (answer) =>
           "preview" in answer
-            ? copyKept(answer.preview, agentOf(link.linked.agentId))
+            ? (answer.copyable ?? answer.preview.authorAgentId === undefined)
             : answer.failure !== AGENT_CALL_FAILURE.NOT_FOUND,
         () => true,
       ),

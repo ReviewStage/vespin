@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readMessageQuote } from "@repo/database/models/message-quotes";
+import { coderOpenToWorkspace } from "@repo/database/models/workspace-store";
 import { workspaceTokenRepository } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
@@ -205,6 +207,25 @@ it.layer(getTestDB())("a message of a coding agent's transcript", (it) => {
       );
 
       expect(besides).toEqual(Option.none());
+    }),
+  );
+
+  it.effect("is open to its workspace only as asked by who reaches the agent", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const teammate = yield* openAccount;
+      yield* joinWorkspace(workspaceId, teammate);
+      const stranger = yield* openAccount;
+      yield* openWorkspace(stranger);
+      const coder = yield* agentRow(owner, yield* openAgentOnOwnTask(owner, workspaceId));
+
+      const openFor = (userId: string) =>
+        Effect.flatMap(memberDb(userId), (db) => coderOpenToWorkspace(db, coder));
+
+      expect(yield* openFor(owner)).toBe(true);
+      expect(yield* openFor(teammate)).toBe(true);
+      expect(yield* openFor(stranger)).toBe(false);
     }),
   );
 

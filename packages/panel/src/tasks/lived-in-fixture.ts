@@ -523,9 +523,12 @@ export function livedInActAnswer(
 
   if (act.kind === ACT_KIND.AGENTS_MESSAGE_PREVIEW) {
     const { agentId, messageId } = act.payload;
-    const preview = chatPreview(agentId, messageId) ?? transcriptPreview(agentId, messageId);
+    const chat = chatPreview(agentId, messageId);
 
-    return preview === undefined ? undefined : { answer: { preview } };
+    if (chat !== undefined) return { answer: { preview: chat } };
+    const line = transcriptPreview(agentId, messageId);
+
+    return line === undefined ? undefined : { answer: { preview: line, copyable: true } };
   }
 
   if (act.kind === ACT_KIND.AGENTS_CHAT_SEND) {
