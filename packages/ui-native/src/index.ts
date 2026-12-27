@@ -665,6 +665,7 @@ export {
   CodeRow,
   type ConnectionLine,
   ConnectionRow,
+  CopyRow,
   FORM_SPACING,
   FollowerRow,
   type FormSpacing,

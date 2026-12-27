@@ -16,6 +16,7 @@ import {
   accessibilityAddTraits,
   accessibilityElement,
   accessibilityHidden,
+  accessibilityHint,
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
@@ -47,6 +48,7 @@ import {
 } from "@repo/features/automation-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import type { ConnectAgent } from "@repo/features/write-via";
 import { Array as Arr } from "effect";
 import { type ReactElement, type ReactNode, useContext } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
@@ -62,6 +64,7 @@ import { keepsPlace, replayPrivate, softTopEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
+  choiceContent,
   LongPressMenu,
   RailWell,
   ROW_ACTION_TONE,
@@ -73,6 +76,7 @@ import {
 } from "./list-row.js";
 import {
   Avatar,
+  ConnectAppMark,
   FailedMark,
   HarnessMark,
   MANAGER_FACE_SEAT,
@@ -125,6 +129,8 @@ export const PUSH_ROW_GOES = {
 export type PushRowGoes = (typeof PUSH_ROW_GOES)[keyof typeof PUSH_ROW_GOES];
 
 const ROW_MORE_LABEL = "More";
+
+const COPY_HINT = "Copies it";
 
 const ROW_MORE_REACH = SPACE.S3;
 
@@ -717,6 +723,72 @@ export function CodeRow({ code, testId }: { readonly code: string; readonly test
   );
 }
 
+type CopyRowProps = {
+  readonly step?: number | undefined;
+  readonly label: string;
+  readonly code: string;
+  readonly line?: string | undefined;
+  readonly onCopy: () => void;
+  readonly testId?: string | undefined;
+};
+
+export function CopyRow({ step, label, code, line, onCopy, testId }: CopyRowProps) {
+  const colors = useColors();
+  const copySize = useScaledSize(GLYPH_SIZE);
+
+  return (
+    <SwiftUIButton
+      onPress={onCopy}
+      modifiers={[
+        accessibilityLabel(label),
+        ...spokenValue(code, line),
+        accessibilityHint(COPY_HINT),
+        listRowBackground(colors.RAISED),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+      ]}
+    >
+      <HStack
+        spacing={SPACE_OFF_GRID.S2_5}
+        alignment="firstTextBaseline"
+        modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+      >
+        {step === undefined ? null : (
+          <RowLead>
+            <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{String(step)}</Text>
+          </RowLead>
+        )}
+        <VStack alignment="leading" spacing={SPACE.S1}>
+          <Text
+            modifiers={[foregroundStyle(colors.TEXT), alignmentGuide("listRowSeparatorLeading", 0)]}
+          >
+            {label}
+          </Text>
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
+              foregroundStyle(colors.TEXT_BODY),
+            ]}
+          >
+            {code}
+          </Text>
+          {line === undefined ? null : (
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(colors.TEXT_MUTED),
+              ]}
+            >
+              {line}
+            </Text>
+          )}
+        </VStack>
+        <Spacer />
+        <Image {...glyphImage(GLYPH.COPY)} size={copySize} color={colors.TEXT_MUTED} />
+      </HStack>
+    </SwiftUIButton>
+  );
+}
+
 export function ScriptRow({
   name,
   script,
@@ -858,6 +930,8 @@ function LeadMark({ lead }: { readonly lead: ChoiceMark }) {
   switch (lead.kind) {
     case CHOICE_MARK.REPOSITORY:
       return <RepositoryPicture repository={lead.repository} size={size} />;
+    case CHOICE_MARK.APP:
+      return <ConnectAppMark agent={lead.agent} size={size} />;
     case CHOICE_MARK.HARNESS:
       return <HarnessMark provider={lead.provider} size={size} />;
     default:
@@ -1053,6 +1127,7 @@ export function PersonPickRows({ options, onPick }: PersonPickRowsProps) {
 
 export interface MenuRowAct {
   readonly label: string;
+  readonly mark?: ChoiceMark | undefined;
   readonly detail?: string | undefined;
   readonly symbol?: Glyph | undefined;
   readonly destructive?: boolean | undefined;
@@ -1187,10 +1262,14 @@ export function FollowerRow({ name, id, picture, role, machines, heard }: Follow
 }
 
 function RowActs({ acts }: { readonly acts: readonly MenuRowAct[] }) {
+  const colors = useColors();
+
   return acts.map((act) => (
     <SwiftUIButton
       key={`${act.label} ${act.detail ?? ""}`}
-      {...menuActContent(act.label, act.symbol, act.detail)}
+      {...(act.mark === undefined
+        ? menuActContent(act.label, act.symbol, act.detail)
+        : choiceContent({ label: act.label, mark: act.mark, detail: act.detail }, colors))}
       role={act.destructive === true ? "destructive" : "default"}
       onPress={act.onPress}
     />
@@ -1484,6 +1563,7 @@ export interface ConnectionLine {
 type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
+  readonly app?: ConnectAgent | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly act?:
     | {
@@ -1581,6 +1661,7 @@ export function ConnectionBody({
 export function ConnectionRow({
   name,
   mark,
+  app,
   lines,
   act,
   menu = [],
@@ -1589,6 +1670,7 @@ export function ConnectionRow({
   goes = PUSH_ROW_GOES.PAGE,
 }: ConnectionRowProps) {
   const colors = useColors();
+  const appSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1599,7 +1681,15 @@ export function ConnectionRow({
 
   const drawn = (
     <ConnectionBody
-      lead={mark === undefined ? null : <ConnectionMark mark={mark} />}
+      lead={
+        app !== undefined ? (
+          <RowLead>
+            <ConnectAppMark agent={app} size={appSize} />
+          </RowLead>
+        ) : mark === undefined ? null : (
+          <ConnectionMark mark={mark} />
+        )
+      }
       name={name}
       lines={lines}
       end={

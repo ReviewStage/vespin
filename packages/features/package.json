@@ -432,6 +432,7 @@
     "./oauth-consent": "./src/oauth-consent.js",
     "./mcp-client-wire": "./src/mcp-client-wire.js",
     "./mcp-connect": "./src/mcp-connect.js",
+    "./mcp-connect-model": "./src/mcp-connect-model.js",
     "./shell-quote": "./src/shell-quote.js",
     "./text-schema": "./src/text-schema.js",
     "./oauth-client-ids": "./src/oauth-client-ids.js",
