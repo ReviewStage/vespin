@@ -324,11 +324,7 @@ export function ChiefOfStaffGroup({
   const dropOut = drops?.onDropOut;
 
   return (
-    <nav
-      className="sidebar-group"
-      aria-label={SIDEBAR_AGENT_HEAD.CHIEF_OF_STAFF}
-      data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
-    >
+    <nav className="sidebar-group" aria-label={SIDEBAR_AGENT_HEAD.CHIEF_OF_STAFF}>
       <AgentRun
         tops={tops}
         tasks={tasks}
