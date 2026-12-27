@@ -25,6 +25,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import type { ReactNode } from "react";
+import { appPlatform } from "../app-platform.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useGitHubLinkCopy } from "../copy-feedback.js";
@@ -96,7 +97,7 @@ type PullRequestPlacesResult = {
 function pullRequestPlaces(
   url: string,
   onGitHub: boolean,
-  doors: PublishedDoors,
+  doors: Pick<PublishedDoors, "openGitHub" | "openPullRequest">,
 ): PullRequestPlacesResult {
   const openGitHub = () => doors.openGitHub(url);
   const { openPullRequest } = doors;
@@ -124,6 +125,15 @@ function pullRequestPlaces(
           shortcutSubject(SHORTCUT_SUBJECT.GITHUB_PAGE, url),
         ),
       };
+}
+
+export function usePullRequestPress(
+  openPullRequest: PublishedDoors["openPullRequest"],
+): (url: string) => void {
+  const onGitHub = usePullRequestsOnGitHub();
+  const openGitHub = (url: string) => appPlatform().openGitHub(url);
+
+  return (url) => pullRequestPlaces(url, onGitHub, { openGitHub, openPullRequest }).press();
 }
 
 function usePullRequestCard(pullRequest: Pick<AgentPullRequest, "url" | "title">): ReactNode {
