@@ -69,7 +69,7 @@ import {
   type ProviderKeyKind,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
-import { SANDBOX_LEASE_TTL, SANDBOX_TOUCH_EVERY, type SandboxRegistry } from "@repo/sandbox";
+import { SANDBOX_TOUCH_EVERY, type SandboxRegistry } from "@repo/sandbox";
 import {
   CARRY_ON_REASON,
   HTTP_METHOD,
@@ -148,7 +148,7 @@ import {
   readNativeTurnHanded,
 } from "../coder-host/turn-message.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
-import { touchRunningTurnSandbox } from "../sandbox-use.js";
+import { RUNNING_TURN_LEASE_TTL, touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
   heardFromModel,
@@ -870,7 +870,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     const untouched = state.keptAliveAt === undefined ? 0 : now - state.keptAliveAt;
 
-    if (state.turn !== undefined && untouched > Duration.toMillis(SANDBOX_LEASE_TTL)) {
+    if (state.turn !== undefined && untouched > Duration.toMillis(RUNNING_TURN_LEASE_TTL)) {
       yield* Effect.logWarning(
         `runner-events: a running turn's sandbox went ${Math.round(untouched / 1000)}s without a touch`,
       ).pipe(Effect.annotateLogs({ agentId: applying.agentId, conversationId }));

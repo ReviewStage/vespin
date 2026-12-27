@@ -3,7 +3,9 @@ import {
   SANDBOX_PROVIDER_KEYS,
   SANDBOX_RECORD_KIND,
   type SandboxProviderKey,
+  TURN_OPEN,
   TURN_UNFINISHED,
+  type TurnStatus,
 } from "@repo/wire";
 import {
   and,
@@ -570,13 +572,11 @@ const IdleSandboxSchema = Schema.Struct({
 
 export type IdleAgentSandbox = typeof IdleSandboxSchema.Type;
 
-const unfinishedTurnsOf = (db: DatabaseClient, conversationId: SQLWrapper) =>
+const turnsOf = (db: DatabaseClient, conversationId: SQLWrapper, statuses: readonly TurnStatus[]) =>
   db
     .select({ id: turns.id })
     .from(turns)
-    .where(
-      and(eq(turns.conversationId, conversationId), inArray(turns.status, [...TURN_UNFINISHED])),
-    );
+    .where(and(eq(turns.conversationId, conversationId), inArray(turns.status, [...statuses])));
 
 const findIdle = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -623,7 +623,7 @@ const findIdle = SqlSchema.findAll({
               isNull(agentSessionSandboxTable.snapshotAt),
               lt(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
             ),
-            notExists(unfinishedTurnsOf(db, agentTable.conversationId)),
+            notExists(turnsOf(db, agentTable.conversationId, TURN_OPEN)),
           ),
         )
         .orderBy(asc(agentSandboxTable.usedAt))
@@ -668,7 +668,7 @@ const findPausedUnused = SqlSchema.findAll({
             isNull(agentSessionSandboxTable.takingSource),
             lte(agentSessionSandboxTable.snapshotAt, unusedSince),
             gte(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
-            notExists(unfinishedTurnsOf(db, agentTable.conversationId)),
+            notExists(turnsOf(db, agentTable.conversationId, TURN_UNFINISHED)),
           ),
         )
         .orderBy(asc(agentSessionSandboxTable.snapshotAt))
