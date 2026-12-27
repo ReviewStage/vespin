@@ -90,8 +90,8 @@ The apps send counts of the features you use, under your account, never what
 you type, titles, file paths, or prompts. Session replays record app UI and
 navigation to diagnose bugs. Text you type, secrets, and your workspace content
 (tasks, messages, transcripts, code, terminal output, and connected tool data)
-are masked on your device. Replays go to PostHog under your account's id and,
-from Mac and web, your name and email. Turning off Settings › Account › "Share
+are masked before a recording leaves your device. Replays go to PostHog under
+your account's id and, from Mac and web, your name and email. Turning off "Share
 usage data" stops that device's counts, replays, and error reports. Feature
 flags and beta opt-ins still sync with PostHog under your account.
 

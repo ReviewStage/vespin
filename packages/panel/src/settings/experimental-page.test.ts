@@ -69,6 +69,17 @@ test("each early access feature is a switch that enrolls the member, with its fe
   expect(openFeedback).toHaveBeenCalledWith(EXPERIMENT.INBOX_VIEWS);
 });
 
+test("a list PostHog never answers says so", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  onTestFinished(
+    installFlagClient({ ...fixtureFlagClient(), getEarlyAccessFeatures: () => undefined }),
+  );
+  const page = await drawPage();
+  await act(() => vi.advanceTimersByTimeAsync(11_000));
+  expect(page.textContent).toBe("Couldn't load your experiments.");
+});
+
 test("a build with no flag client has no experiments", async () => {
   expect((await drawPage()).textContent).toBe("No experiments.");
 });

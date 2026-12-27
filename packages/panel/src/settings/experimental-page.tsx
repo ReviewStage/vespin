@@ -60,7 +60,7 @@ function FeatureRow({
 }
 
 export function ExperimentalPage({ signedIn }: { signedIn: boolean }): React.JSX.Element {
-  const { data: features = [], isLoading } = useEarlyAccessFeatures();
+  const { data: features = [], isLoading, isError } = useEarlyAccessFeatures();
 
   if (!signedIn) {
     return (
@@ -77,7 +77,11 @@ export function ExperimentalPage({ signedIn }: { signedIn: boolean }): React.JSX
   }
 
   if (features.length === 0) {
-    return <EmptyState icon={<FlaskConicalIcon />}>{EXPERIMENTAL_WORDS.NO_EXPERIMENTS}</EmptyState>;
+    return (
+      <EmptyState icon={<FlaskConicalIcon />}>
+        {isError ? EXPERIMENTAL_WORDS.READ_FAILED : EXPERIMENTAL_WORDS.NO_EXPERIMENTS}
+      </EmptyState>
+    );
   }
 
   return (

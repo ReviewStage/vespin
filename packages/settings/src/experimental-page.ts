@@ -3,6 +3,7 @@ import { EXPERIMENTS, type Experiment } from "./experiments.js";
 
 export const EXPERIMENTAL_WORDS = {
   NO_EXPERIMENTS: "No experiments.",
+  READ_FAILED: "Couldn't load your experiments.",
   ACCOUNT_TITLE: "Just for you",
   SEND_FEEDBACK: "Send feedback",
 } as const;

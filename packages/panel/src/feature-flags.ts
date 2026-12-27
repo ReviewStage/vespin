@@ -15,6 +15,8 @@ export type FlagClient = Pick<
   | "updateEarlyAccessFeatureEnrollment"
 >;
 
+const FEATURES_ANSWER_WITHIN_MS = 10_000;
+
 let client: FlagClient | undefined;
 
 const listeners = new Set<() => void>();
@@ -56,10 +58,15 @@ export function useEarlyAccessFeatures() {
   return useQuery({
     queryKey: [QUERY_ROOT.EARLY_ACCESS_FEATURES],
     queryFn: () =>
-      new Promise<readonly EarlyAccessFeature[]>((resolve) => {
+      new Promise<readonly EarlyAccessFeature[]>((resolve, reject) => {
+        setTimeout(
+          () => reject(new Error("posthog-js never calls back for a request that fails")),
+          FEATURES_ANSWER_WITHIN_MS,
+        );
         posthog?.getEarlyAccessFeatures(resolve, true, ["beta"]);
       }),
     enabled: posthog !== undefined,
+    retry: false,
   });
 }
 

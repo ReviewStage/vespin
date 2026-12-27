@@ -60,12 +60,15 @@ function FeatureRow({
 }
 
 export default function ExperimentalScreen() {
-  const { data: features = [], isLoading } = useEarlyAccessFeatures();
+  const { data: features = [], isLoading, isError } = useEarlyAccessFeatures();
 
   if (!isLoading && features.length === 0) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <EmptyState title={EXPERIMENTAL_WORDS.NO_EXPERIMENTS} symbol={GLYPH.EXPERIMENTAL} />
+        <EmptyState
+          title={isError ? EXPERIMENTAL_WORDS.READ_FAILED : EXPERIMENTAL_WORDS.NO_EXPERIMENTS}
+          symbol={GLYPH.EXPERIMENTAL}
+        />
       </Screen>
     );
   }

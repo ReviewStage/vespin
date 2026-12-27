@@ -36,6 +36,7 @@ const QUIET_TASK = {
   ...QUIET_TASK_WINDOW,
   EACH_SWEEP: 20,
   READ_AT_MOST: 500,
+  FLAG_READS_AT_ONCE: 10,
 } as const;
 
 const UNNAMED_OWNER = "its agent";
@@ -147,11 +148,16 @@ const withNudgesOn = <Stalled extends NudgedFor>(stalled: readonly Stalled[], li
   Effect.gen(function* () {
     const memberOf = (each: NudgedFor) => `${each.organizationId}/${each.assigneeId}`;
     const members = new Map(stalled.map((each) => [memberOf(each), each]));
-    const on = new Set<string>();
 
-    for (const [member, each] of members) if (yield* nudgesOn(each)) on.add(member);
+    const on = new Map(
+      yield* Effect.forEach(
+        members,
+        ([member, each]) => Effect.map(nudgesOn(each), (enrolled) => [member, enrolled] as const),
+        { concurrency: QUIET_TASK.FLAG_READS_AT_ONCE },
+      ),
+    );
 
-    return stalled.filter((each) => on.has(memberOf(each))).slice(0, limit);
+    return stalled.filter((each) => on.get(memberOf(each)) === true).slice(0, limit);
   });
 
 const quietTaskChecked = (taskId: string) =>
