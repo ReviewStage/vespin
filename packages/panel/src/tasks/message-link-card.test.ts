@@ -587,3 +587,35 @@ test("a line another agent sent draws its forwarded message live, and from its k
     expect(asked.includes(true)).toBe(closed);
   }
 });
+
+test("the card of an Inbox thread's message opens that thread at the message", async () => {
+  handState({});
+  const messageId = "5d0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+  const itemId = "6d0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+  const opened: ReadLink[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
+      Promise.resolve({
+        preview: { ...PREVIEW, sourceKind: MESSAGE_PREVIEW_SOURCE.THREAD, itemId },
+      }),
+  });
+
+  const container = await mount(
+    createElement(TranscriptWords, {
+      text: `https://vespin.dev/stage/agent/${MANAGER_ID}/message/${messageId}`,
+    }),
+    (link) => opened.push(link),
+  );
+
+  await act(async () => {
+    container.querySelector<HTMLElement>('button[aria-label="Open the message"]')?.click();
+  });
+
+  expect(opened).toEqual([
+    {
+      workspace: "stage",
+      place: { kind: LINK_DESTINATION.INBOX_ITEM, agentId: MANAGER_ID, itemId, messageId },
+    },
+  ]);
+});

@@ -124,6 +124,7 @@ import { useSwitchHeldToast } from "./switch-held-toast.js";
 import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
 import { AgentHoverCard } from "./tasks/agent-ref.js";
+import { ForwardProvider } from "./tasks/forward-message.js";
 import { useHandedDropsOwner } from "./tasks/handed-drops.js";
 import { MediaCommentsProvider } from "./tasks/media-comments-context.js";
 import { MessageRevealProvider } from "./tasks/message-links.js";
@@ -771,16 +772,18 @@ function DrawnTask({
                                                 onOpenOwnAgent={tasks.agentView.onOpen}
                                               >
                                                 <SidebarPinnedContext value={!sidebar.collapsed}>
-                                                  <SettingsShell
-                                                    gates={gates}
-                                                    tab={tab}
-                                                    onTabChange={changeTab}
-                                                    tasks={tasks}
-                                                    sidebar={sidebar}
-                                                    room={room}
-                                                    settingsStep={settingsStep}
-                                                    doors={settingsDoors}
-                                                  />
+                                                  <ForwardProvider readerId={tasks.me}>
+                                                    <SettingsShell
+                                                      gates={gates}
+                                                      tab={tab}
+                                                      onTabChange={changeTab}
+                                                      tasks={tasks}
+                                                      sidebar={sidebar}
+                                                      room={room}
+                                                      settingsStep={settingsStep}
+                                                      doors={settingsDoors}
+                                                    />
+                                                  </ForwardProvider>
                                                 </SidebarPinnedContext>
                                               </StandingCallProvider>
                                             </ThreadRevealProvider>

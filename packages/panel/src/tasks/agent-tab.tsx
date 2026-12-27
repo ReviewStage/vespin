@@ -371,6 +371,7 @@ import {
   asksTranscriptLine,
   MESSAGE_GONE,
   MessagePlaceProvider,
+  transcriptLineOf,
   useMessageAsked,
   useMessageReveal,
 } from "./message-links.js";
@@ -588,7 +589,14 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
             <Time at={message.sentAt} look={TIME_LOOK.DAY} />
           )
         }
-        actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
+        actions={
+          <CopyMessageAction
+            words={words}
+            copyable={words !== ""}
+            messageId={message.id}
+            forwards={holder}
+          />
+        }
       />
     </Message>
   );
@@ -3664,6 +3672,7 @@ function AgentTabBody({
     loadOlder: transcript.loadOlder,
     pages: transcript.pages,
     settled: !agentAtWork(agent.status),
+    rowOf: (messageId) => transcriptLineOf(messages, messageId)?.id,
     drawn: (messageId) => messages.some((message) => message.id === messageId),
     bringIn: (messageId, then) => bringIn.current?.(messageId, then) === true,
     gone: () =>
