@@ -112,7 +112,7 @@ const leaverGrants = (workspaceId: string, leaverId: string) =>
     readIntegrationConnections({ organizationId: workspaceId, userId: leaverId }),
   );
 
-export const endedGrantResultsPurged = (grants: readonly IntegrationConnectionRow[]) =>
+const endedGrantResultsPurged = (grants: readonly IntegrationConnectionRow[]) =>
   Effect.forEach(
     grants,
     (grant) =>

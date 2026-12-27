@@ -878,7 +878,7 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const db = yield* Database;
           const id = randomUUID();
-          yield* db.insert(conversations).values({ id, userId, kind: CONVERSATION_KIND.OBSERVED });
+          yield* db.insert(conversations).values({ id, userId, kind: CONVERSATION_KIND.AGENT });
 
           return id;
         });
