@@ -112,6 +112,7 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly retryAfterSeconds?: number;
   readonly detail?: string;
   readonly hostOffline?: true;
+  readonly hostUnanswered?: true;
   readonly hostRemoved?: true;
   readonly imageDownloading?: true;
 }> {
@@ -120,6 +121,13 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
 
     return this.detail === undefined ? answer : `${answer}: ${this.detail}`;
   }
+}
+
+export function isHostAway(failure: unknown): failure is SandboxUnavailable {
+  return (
+    failure instanceof SandboxUnavailable &&
+    (failure.hostOffline === true || failure.hostUnanswered === true)
+  );
 }
 
 export function isStartLimited(
