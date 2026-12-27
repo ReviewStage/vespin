@@ -4,7 +4,7 @@ import { SETUP_CARD_WORDS } from "@repo/features/setup-card-model";
 import { type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
 import { type HostInstance, Image, StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useBoldText, useScaledSize, useTextScale } from "./accessibility.js";
-import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
+import { ASK_ACTS_LAYOUT, askActsLayout, roomMoved } from "./ask-acts-fit-model.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
 import { useCardStyle } from "./card.js";
 import { GLYPH, type Glyph } from "./glyph.js";
@@ -229,24 +229,30 @@ function ActsThatFit({
 }: Omit<SetupCardProps, "act" | "note"> & { readonly act: SetupCardAct }) {
   const box = useRef<HostInstance>(null);
   const end = useRef<HostInstance>(null);
-  const [line, setLine] = useState<number | undefined>(undefined);
-  const [room, setRoom] = useState<number | undefined>(undefined);
 
-  const stacked =
-    line !== undefined &&
-    room !== undefined &&
-    askActsLayout({ line, room }) === ASK_ACTS_LAYOUT.ROWS;
+  const [fit, setFit] = useState<{ readonly line: number; readonly room: number } | undefined>(
+    undefined,
+  );
+
+  const stacked = fit !== undefined && askActsLayout(fit) === ASK_ACTS_LAYOUT.ROWS;
 
   useLayoutEffect(() => {
-    end.current?.measure((x, _y, width) => setLine(x + width));
-    box.current?.measure((_x, _y, width) => setRoom(width));
-  }, []);
+    if (fit !== undefined) return;
+
+    end.current?.measure((x, _y, width) => {
+      box.current?.measure((_x, _boxY, room) => setFit({ line: x + width, room }));
+    });
+  }, [fit]);
+
+  const remeasure = (room: number) => {
+    if (fit !== undefined && roomMoved(fit.room, room)) setFit(undefined);
+  };
 
   return (
     <View
       ref={box}
       style={stacked ? styles.stacked : undefined}
-      onLayout={(event) => setRoom(event.nativeEvent.layout.width)}
+      onLayout={(event) => remeasure(event.nativeEvent.layout.width)}
     >
       {stacked ? (
         <>
@@ -254,7 +260,7 @@ function ActsThatFit({
           <SetupActs act={act} edit={edit} />
         </>
       ) : (
-        <SetupBody {...body} act={act} edit={edit} natural filling={line !== undefined} end={end} />
+        <SetupBody {...body} act={act} edit={edit} natural filling={fit !== undefined} end={end} />
       )}
     </View>
   );
