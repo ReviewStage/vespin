@@ -111,9 +111,9 @@ function answerOf(said: Said): MessagesAnswer {
   };
 }
 
-function scripted(file: string, key?: ThreadKey) {
+function scripted(file: string, key?: ThreadKey, stepMs?: number) {
   return Effect.gen(function* () {
-    const opened = yield* poolOn(file);
+    const opened = yield* poolOn(file, undefined, stepMs);
     const asked = yield* Queue.unbounded<MessagesSeal>();
 
     const waiting = yield* Queue.unbounded<
@@ -1350,12 +1350,30 @@ it.effect(
     }),
 );
 
+const SLOW_STEP_MS = 5;
+
+it.effect("a chat with no messages is live once the service says so", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"), undefined, SLOW_STEP_MS);
+    const live = yield* Deferred.make<number>();
+
+    yield* Effect.forkChild(
+      follow.messages.drawn(POOL_INDEX.CHAT, AGENT, (rows, painted = false) => {
+        if (!painted) Deferred.doneUnsafe(live, Effect.succeed(rows.length));
+      }),
+    );
+    yield* follow.answered({ rows: [], next: "1" });
+    assert.equal(yield* Deferred.await(live), 0);
+    yield* follow.close;
+  }),
+);
+
 it.effect.each([
   { drawn: "chat", root: undefined },
   { drawn: "thread", root: "chat-root" },
 ])("a $drawn this device never held is not live until its first messages are drawn", ({ root }) =>
   Effect.gen(function* () {
-    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"), undefined, SLOW_STEP_MS);
     const frames: { readonly rows: number; readonly painted: boolean }[] = [];
     const live = yield* Deferred.make<void>();
 
