@@ -14,6 +14,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
+import { replayPrivate } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { Avatar } from "./marks.js";
 import { Text } from "./text.js";
@@ -81,6 +82,7 @@ export function SidebarAccountRow({ name, picture, label, onPress }: BarAccount)
               font({ textStyle: TYPE_ROLE.SIDEBAR_TITLE }),
               foregroundStyle(colors.TEXT_BODY),
               lineLimit(stacked ? NAME_LINES.ACCESSIBILITY : NAME_LINES.STANDARD),
+              replayPrivate(),
             ]}
           >
             {name}
