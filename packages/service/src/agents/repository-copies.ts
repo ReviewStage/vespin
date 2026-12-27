@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_EXIT, CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
@@ -9,6 +10,15 @@ import {
   scrubbedOutput,
 } from "@repo/sandbox";
 import { Duration, Effect, Redacted } from "effect";
+import {
+  type CredentialFolder,
+  credentialStagingFolder,
+  folderReadied,
+  memoryPathsOf,
+  type ReadiedFolder,
+  ranWithCredentialFolder,
+  withCredentialFolder,
+} from "./credential-folder.js";
 import { cloneConfigFile, includedConfigEnv, type SandboxCredential } from "./github-credential.js";
 import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { LANDED_INTO_FUNCTION } from "./repository-shell.js";
@@ -224,14 +234,15 @@ const PLACED_SCRIPT = [
   'run="$3"',
   "shift 3",
   "left=()",
-  'for ((at = 1; at <= $#; at += 2)); do left+=("$staged/${!at}"); done',
+  'for ((at = 1; at <= $#; at += 3)); do left+=("$staged/${!at}"); done',
   'trap \'rm -f -- "${left[@]}"; rmdir -- "$staged" 2>/dev/null || true\' EXIT',
   `install -d -o ${AGENT_USER} -m 0755 "$runs" "$run"`,
-  'while [ "$#" -ge 2 ]; do',
+  'while [ "$#" -ge 3 ]; do',
   '  chmod "$2" "$staged/$1"',
   `  chown ${AGENT_USER} "$staged/$1"`,
-  '  mv -f -- "$staged/$1" "$run/$1"',
-  "  shift 2",
+  `  install -d -o ${AGENT_USER} -m 0755 "$3"`,
+  '  mv -f -- "$staged/$1" "$3/$1"',
+  "  shift 3",
   "done",
 ].join("\n");
 
@@ -240,8 +251,9 @@ const CREDENTIALS_CLEARED_SCRIPT = [
   'runs="$1"',
   'staged="$2"',
   'run="$3"',
+  'credentials="$4"',
   `install -d -o ${AGENT_USER} -m 0755 "$runs" "$run"`,
-  `rm -f -- "$run/${COPY_FILE.CREDENTIALS}" "$staged/${COPY_FILE.CREDENTIALS}"`,
+  `rm -f -- "$run/${COPY_FILE.CREDENTIALS}" "$credentials/${COPY_FILE.CREDENTIALS}" "$staged/${COPY_FILE.CREDENTIALS}"`,
 ].join("\n");
 
 const STAGED_CLEARED_SCRIPT = 'rm -f -- "$@" 2>/dev/null || sudo -n rm -f -- "$@"';
@@ -270,25 +282,31 @@ const PROGRESS_SCRIPT = [
   `if [ -n "$gone" ] && [ ! -e "$run/${COPY_FILE.DONE}" ]; then printf '${COPY_STATE.DEAD}'; fi`,
 ].join("\n");
 
+const COPIES_IN_MEMORY = [REPOSITORY_COPY.RUNS, REPOSITORY_COPY.STAGED].flatMap((folder) =>
+  memoryPathsOf(basename(folder)),
+);
+
 const CLEARED_SCRIPT = [
   `for owner in ${REPOSITORY_COPY.RUNS}/*/${COPY_FILE.LOCK}/pid; do`,
   '  [ -f "$owner" ] && kill -KILL "$(cat "$owner")" 2>/dev/null',
   "done",
   "pkill -KILL -f '[c]opy-one' || true",
   "pkill -KILL -f '[g]it clone' || true",
-  `rm -rf -- ${REPOSITORY_COPY.STAGED} ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying`,
+  `rm -rf -- ${COPIES_IN_MEMORY.join(" ")} ${REPOSITORY_COPY.STAGED} ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying`,
 ].join("\n");
 
 function runFolder(run: string): string {
   return `${REPOSITORY_COPY.RUNS}/${run}`;
 }
 
-function stagedFolder(run: string): string {
-  return `${REPOSITORY_COPY.STAGED}/${run}`;
+function stagedFolder(api: SandboxService, run: string): string {
+  return `${credentialStagingFolder(api)}/${basename(REPOSITORY_COPY.STAGED)}/${run}`;
 }
 
-function credentialsPath(run: string): string {
-  return `${runFolder(run)}/${COPY_FILE.CREDENTIALS}`;
+function credentialsFolder(folder: CredentialFolder, run: string): string {
+  return folder.inMemory
+    ? `${folder.agentHome}/${basename(REPOSITORY_COPY.RUNS)}/${run}`
+    : runFolder(run);
 }
 
 function manifestOf(copies: readonly RepositoryCopy[]): string {
@@ -365,26 +383,30 @@ export function copyStalled(pace: CopyPace, now: number): boolean {
   return now - pace.movedAt >= Duration.toMillis(COPY_STALL.AFTER);
 }
 
-function stagedPathsOf(run: string, files: readonly PlacedFile[]): readonly string[] {
-  return files.map((file) => `${stagedFolder(run)}/${file.name}`);
+function stagedPathsOf(
+  api: SandboxService,
+  run: string,
+  files: readonly PlacedFile[],
+): readonly string[] {
+  return files.map((file) => `${stagedFolder(api, run)}/${file.name}`);
 }
 
 const placedFrom = Effect.fn("web/copyFilesPlacedFrom")(function* (
+  readied: ReadiedFolder,
   api: SandboxService,
   target: SandboxTarget,
   run: string,
   files: readonly PlacedFile[],
 ) {
-  yield* api.writeFiles(
-    target,
+  yield* readied.stage(
     files.map((file) => ({
-      path: `${stagedFolder(run)}/${file.name}`,
+      path: `${stagedFolder(api, run)}/${file.name}`,
       contents: file.contents,
       mode: file.mode,
     })),
   );
 
-  const placed = yield* api.run(target, {
+  const placed = yield* ranWithCredentialFolder(api, target, (folder) => ({
     command: "sudo",
     args: [
       "-n",
@@ -393,11 +415,15 @@ const placedFrom = Effect.fn("web/copyFilesPlacedFrom")(function* (
       PLACED_SCRIPT,
       "placed",
       REPOSITORY_COPY.RUNS,
-      stagedFolder(run),
+      stagedFolder(api, run),
       runFolder(run),
-      ...files.flatMap((file) => [file.name, file.mode.toString(8).padStart(4, "0")]),
+      ...files.flatMap((file) => [
+        file.name,
+        file.mode.toString(8).padStart(4, "0"),
+        file.name === COPY_FILE.CREDENTIALS ? credentialsFolder(folder, run) : runFolder(run),
+      ]),
     ],
-  });
+  }));
 
   if (placed.exitCode !== 0) {
     return yield* new SandboxUnavailable({
@@ -407,17 +433,18 @@ const placedFrom = Effect.fn("web/copyFilesPlacedFrom")(function* (
 });
 
 const filesPlaced = (
+  readied: ReadiedFolder,
   api: SandboxService,
   target: SandboxTarget,
   run: string,
   files: readonly PlacedFile[],
 ) =>
-  placedFrom(api, target, run, files).pipe(
+  placedFrom(readied, api, target, run, files).pipe(
     Effect.onError(() =>
       Effect.ignore(
         api.run(target, {
           command: "bash",
-          args: ["-c", STAGED_CLEARED_SCRIPT, "staged", ...stagedPathsOf(run, files)],
+          args: ["-c", STAGED_CLEARED_SCRIPT, "staged", ...stagedPathsOf(api, run, files)],
         }),
       ),
     ),
@@ -438,10 +465,12 @@ export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(fu
   credentials: readonly SandboxCredential[],
 ) {
   if (credentials.length > 0) {
-    return yield* filesPlaced(api, target, run, [credentialsFile(credentials)]);
+    const readied = yield* folderReadied(api, target);
+
+    return yield* filesPlaced(readied, api, target, run, [credentialsFile(credentials)]);
   }
 
-  const cleared = yield* api.run(target, {
+  const cleared = yield* ranWithCredentialFolder(api, target, (folder) => ({
     command: "sudo",
     args: [
       "-n",
@@ -450,10 +479,11 @@ export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(fu
       CREDENTIALS_CLEARED_SCRIPT,
       "credentials",
       REPOSITORY_COPY.RUNS,
-      stagedFolder(run),
+      stagedFolder(api, run),
       runFolder(run),
+      credentialsFolder(folder, run),
     ],
-  });
+  }));
 
   if (cleared.exitCode !== 0) {
     return yield* new SandboxUnavailable({
@@ -462,7 +492,8 @@ export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(fu
   }
 });
 
-export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
+export const copiesStartedOn = Effect.fn("web/copiesStarted")(function* (
+  readied: ReadiedFolder,
   api: SandboxService,
   target: SandboxTarget,
   run: string,
@@ -471,7 +502,7 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
   held: CopyHeld,
   root: string = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
 ) {
-  yield* filesPlaced(api, target, run, [
+  yield* filesPlaced(readied, api, target, run, [
     {
       name: COPY_FILE.MANIFEST,
       contents: new TextEncoder().encode(manifestOf(copies)),
@@ -480,14 +511,28 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
     ...(credentials.length > 0 ? [credentialsFile(credentials)] : []),
   ]);
 
-  return yield* api.start(target, {
-    command: "bash",
-    args: ["-c", COPY_SCRIPT, "copy", runFolder(run), COPY_ONE_SCRIPT, held],
-    cwd: root,
-    env: { ...COPY_ENVIRONMENT, ...includedConfigEnv(credentialsPath(run)) },
-    user: AGENT_USER,
-  });
+  return yield* api.start(
+    target,
+    withCredentialFolder(api, (folder) => ({
+      command: "bash",
+      args: ["-c", COPY_SCRIPT, "copy", runFolder(run), COPY_ONE_SCRIPT, held],
+      cwd: root,
+      env: {
+        ...COPY_ENVIRONMENT,
+        ...includedConfigEnv(`${credentialsFolder(folder, run)}/${COPY_FILE.CREDENTIALS}`),
+      },
+      user: AGENT_USER,
+    })),
+  );
 });
+
+type CopiesAsked =
+  Parameters<typeof copiesStartedOn> extends [ReadiedFolder, ...infer Asked] ? Asked : never;
+
+export const copiesStarted = (...asked: CopiesAsked) =>
+  Effect.flatMap(folderReadied(asked[0], asked[1]), (readied) =>
+    copiesStartedOn(readied, ...asked),
+  );
 
 export const copyProgress = Effect.fn("web/copyProgress")(function* (
   api: SandboxService,
