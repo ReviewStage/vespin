@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { readAgent } from "@repo/database/models/agent-store";
+import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { isManagerMember } from "@repo/database/models/workspace-store";
@@ -100,7 +100,7 @@ import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentViewer, agentViewer, answerableAgentIds } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
-import { causeRequesterOf, type WorkCause } from "./from-message.js";
+import type { WorkCause } from "./from-message.js";
 import {
   type InboxSandboxDoor,
   type SandboxImageRefusals,
@@ -378,7 +378,8 @@ export const INBOX_REFUSAL = {
   ADDRESSEE_CANNOT_SEE: `Not posted: the member you addressed cannot see your task, so they would never see the thread; address someone who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
   NOT_YOUR_MEMBER:
     "Not posted: you are your member's Chief of Staff, which no one else sees, so you ask only them; " +
-    `leave to out, or name them. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
+    `name them in to. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
+  NOTICE_UNSEEN: `Not posted: the member you addressed cannot see your chat; name a member of your workspace who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
   NOT_MANAGER_MEMBER:
     "Not posted: only your private Manager's members can see what you post, and the member you addressed is none of them; name one who is.",
   NO_AGENT: "Not done: this conversation is no agent's.",
@@ -1211,12 +1212,12 @@ function membersPlace(
   });
 }
 
-export function chatAddressee(agent: ThreadPoster, cause: WorkCause | undefined) {
-  const requester = cause === undefined ? undefined : Option.getOrNull(causeRequesterOf(cause));
+function placeAddressed(to: string): Result.Result<Required<ThreadPlace>, string> {
+  const addresseeId = addresseeOf(to.trim());
 
-  return requester == null
-    ? askAddressee({ userId: agent.userId, conversationId: agent.conversationId })
-    : Effect.succeed(requester);
+  return addresseeId === undefined
+    ? Result.fail(INBOX_REFUSAL.NO_MEMBER)
+    : Result.succeed({ addresseeId });
 }
 
 function placeNamed(
@@ -1224,19 +1225,7 @@ function placeNamed(
   post: UnkeyedPost,
   key: string | undefined,
 ): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
-  if (post.to !== undefined) {
-    const addresseeId = addresseeOf(post.to.trim());
-
-    return Effect.succeed(
-      addresseeId === undefined
-        ? Result.fail(INBOX_REFUSAL.NO_MEMBER)
-        : Result.succeed({ addresseeId }),
-    );
-  }
-
-  if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
-    return Effect.succeed(Result.succeed({ addresseeId: agent.userId }));
-  }
+  if (post.to !== undefined) return Effect.succeed(placeAddressed(post.to));
 
   const standingOf = key === undefined ? Effect.succeedNone : agentInboxItemOfKey(agent, key);
 
@@ -1256,8 +1245,9 @@ function placeNamed(
       if (agent.taskId !== null)
         return Effect.succeed(Result.fail(INBOX_REFUSAL.NO_ADDRESSEE_NAMED));
 
-      return Effect.map(chatAddressee(agent, post.cause), (addresseeId) =>
-        Result.succeed({ addresseeId }),
+      return Effect.map(
+        askAddressee({ userId: agent.userId, conversationId: agent.conversationId }),
+        (addresseeId) => Result.succeed({ addresseeId }),
       );
     },
   );
@@ -1430,6 +1420,24 @@ export function postToInbox(
 
 export function placeChatAsk(agent: ThreadPoster, input: UnparsedWireValue, post: UnkeyedPost) {
   return placedPost(agent, input, post, undefined);
+}
+
+export function placeChatNotice(
+  agent: ThreadPoster,
+  to: string,
+): InboxStoreEffect<Result.Result<string, string>> {
+  return Effect.gen(function* () {
+    const named = placeAddressed(to);
+
+    if (Result.isFailure(named)) return Result.fail(named.failure);
+    const { addresseeId } = named.success;
+    const place = yield* membersPlace(agent, servedPlace(agent, named));
+
+    if (Result.isFailure(place)) return Result.fail(place.failure);
+    const sees = Option.isSome(yield* readVisibleAgent(addresseeId, agent.agentId));
+
+    return sees ? Result.succeed(addresseeId) : Result.fail(INBOX_REFUSAL.NOTICE_UNSEEN);
+  });
 }
 
 export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {

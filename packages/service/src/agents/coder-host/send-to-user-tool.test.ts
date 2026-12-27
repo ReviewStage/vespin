@@ -723,10 +723,17 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
   );
 });
 
+const person = (userId: string) => `[@Someone](https://vespin.dev/acme/person/${userId})`;
+
+const addressed = (manager: Agent, fields: Record<string, WireBoundaryInput>) =>
+  fields.ask === undefined && (fields.intent ?? NEW_QUIET.intent) === MANAGER_CHAT_INTENT.QUIET
+    ? fields
+    : { to: person(manager.userId), ...fields };
+
 const asked = (manager: Agent, fields: Record<string, WireBoundaryInput>) =>
   runSendToUser(
     callOf(manager, randomUUID()),
-    unparsedWire({ ...NEW_QUIET, ...fields }),
+    unparsedWire({ ...NEW_QUIET, ...addressed(manager, fields) }),
     sandboxWithScreenshot,
   ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
@@ -1078,7 +1085,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
   it.effect(
-    "a shared Manager sends the ask and result of a worker's reply to the requesting member",
+    "an ask and a result reach the member to names, not the Manager's starter, and the ask keeps the origin the turn carried",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
@@ -1097,7 +1104,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
         const turnId = yield* openRunningTurn(target, []);
         yield* takeRelayedLine(target, { sender: worker, turnId, origins: [originId] });
 
-        const question = yield* asked(manager, { text: "Which queue?", ask: QUEUE_ASK });
+        const question = yield* asked(manager, {
+          text: "Which queue?",
+          to: person(requester),
+          ask: QUEUE_ASK,
+        });
 
         const item = Option.getOrThrow(
           yield* agentInboxItemOfKey(
@@ -1108,6 +1119,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
 
         const result = yield* asked(manager, {
           text: "The queue drains again.",
+          to: person(requester),
           intent: MANAGER_CHAT_INTENT.RESULT,
         });
 
@@ -1350,6 +1362,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
           callOf(manager, randomUUID()),
           unparsedWire({
             ...NEW_QUIET,
+            to: person(manager.userId),
             text: WITH_SCREENSHOT,
             ask: {
               type: INBOX_ASK.DECIDE,
@@ -1403,6 +1416,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
             callOf(manager, randomUUID()),
             unparsedWire({
               ...NEW_QUIET,
+              to: person(manager.userId),
               text: "Ship the new form?",
               ask: {
                 type: INBOX_ASK.DECIDE,
@@ -1655,7 +1669,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
   );
 
   it.effect(
-    "on a multi-message turn from the same person, a top-level ask without fromMessage is refused, while an in-thread ask with thread_ts attributes to that thread rather than a later message",
+    "on a multi-message turn from the same person, an ask is refused until fromMessage names one, in a thread or not",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
@@ -1666,19 +1680,23 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         yield* takeChatLine(manager, { member: manager.userId, chatId: "a1a1a1a1", turnId });
         yield* takeChatLine(manager, { member: manager.userId, chatId: "b2b2b2b2", turnId });
 
-        const topLevelRefused = yield* asked(manager, {
-          text: "Which queue sends the invitation emails?",
-          ask: QUEUE_ASK,
-        });
+        for (const threadTs of ["new", "a1a1a1a1"]) {
+          const refused = yield* asked(manager, {
+            text: "Which queue sends the invitation emails?",
+            thread_ts: threadTs,
+            ask: QUEUE_ASK,
+          });
 
-        expect(topLevelRefused.status).toBe(ACTION_RESULT_STATUS.REJECTED);
-        expect(String(topLevelRefused.reason)).toContain("Name fromMessage");
-        expect(String(topLevelRefused.reason)).toContain("a1a1a1a1");
-        expect(String(topLevelRefused.reason)).toContain("b2b2b2b2");
+          expect(refused.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+          expect(String(refused.reason)).toContain("Name fromMessage");
+          expect(String(refused.reason)).toContain("a1a1a1a1");
+          expect(String(refused.reason)).toContain("b2b2b2b2");
+        }
 
         const inThread = yield* asked(manager, {
           text: "Which queue sends the invitation emails?",
           thread_ts: "a1a1a1a1",
+          fromMessage: "a1a1a1a1",
           ask: QUEUE_ASK,
         });
 
@@ -1693,7 +1711,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
   );
 
   it.effect.each([{ via: "directly" }, { via: "through a worker's relay" }])(
-    "an ask in a thread one member started goes to the member whose reply there is the turn's only cause, $via",
+    "an ask in a thread one member started keeps the reply that is the turn's only cause as its origin, $via",
     ({ via }) =>
       Effect.gen(function* () {
         const manager = yield* openManager;
@@ -1731,6 +1749,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
 
         const sent = yield* asked(manager, {
           text: "Which queue?",
+          to: person(replier),
           thread_ts: rootId,
           ask: QUEUE_ASK,
         });
@@ -1747,30 +1766,57 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
   );
 });
 
-it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts and intent", (it) => {
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts, intent, and to", (it) => {
   const PLACE =
     'thread_ts is required: pass "<parent_message_id>" to reply in that message\'s thread, or "new" to start a new topic at the top of your chat.';
 
   const INTENT =
     'intent is required without an ask: pass one of "answer", "result", "alert", "quiet".';
 
+  const TO =
+    'to is required unless intent is "quiet": pass the member the message is for by their mention link, [@Name](link), as the line they sent you, your instructions, or list_workspace_members writes it.';
+
+  const to = person("someone");
+
   it.effect.each([
-    { name: "neither", fields: {}, reason: `Not sent: ${PLACE} ${INTENT}` },
-    { name: "no thread_ts", fields: { intent: "answer" }, reason: `Not sent: ${PLACE}` },
+    { name: "none of them", fields: {}, reason: `Not sent: ${PLACE} ${INTENT} ${TO}` },
+    { name: "no to on an ask", fields: { thread_ts: "new", ask: QUEUE_ASK } },
+    { name: "a blank to", fields: { thread_ts: "new", intent: "answer", to: " " } },
+    ...["answer", "result", "alert"].map((intent) => ({
+      name: `no to on ${intent}`,
+      fields: { thread_ts: "new", intent },
+    })),
+    {
+      name: "no thread_ts or to on a result",
+      fields: { intent: "result" },
+      reason: `Not sent: ${PLACE} ${TO}`,
+    },
+    {
+      name: "a to on quiet",
+      fields: { ...NEW_QUIET, to },
+      reason:
+        'Not sent: a "quiet" message takes no to, since it reaches no one\'s Inbox: leave to out, or pass the intent the message has for them.',
+    },
+    {
+      name: "a title without an ask",
+      fields: { ...NEW_QUIET, title: "Queue" },
+      reason: "Not sent: title names an ask's thread: add the ask, or leave title out.",
+    },
+    { name: "no thread_ts", fields: { intent: "answer", to }, reason: `Not sent: ${PLACE}` },
     {
       name: "a blank thread_ts",
-      fields: { thread_ts: " ", intent: "answer" },
+      fields: { thread_ts: " ", intent: "answer", to },
       reason: `Not sent: ${PLACE}`,
     },
     {
       name: "no thread_ts on an ask",
-      fields: { ask: QUEUE_ASK },
+      fields: { ask: QUEUE_ASK, to },
       reason: `Not sent: ${PLACE}`,
     },
-    { name: "no intent", fields: { thread_ts: "new" }, reason: `Not sent: ${INTENT}` },
+    { name: "no intent", fields: { thread_ts: "new", to }, reason: `Not sent: ${INTENT}` },
     {
       name: "the ask intent without an ask",
-      fields: { thread_ts: "new", intent: "ask" },
+      fields: { thread_ts: "new", intent: "ask", to },
       reason: `Not sent: ${INTENT}`,
     },
   ])("a call with $name is refused with the values to pass, and writes no chat line", (each) =>
@@ -1783,11 +1829,48 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts and inten
         sandboxWithScreenshot,
       ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
-      expect(sent).toMatchObject({ status: ACTION_RESULT_STATUS.REJECTED, reason: each.reason });
+      expect(sent).toMatchObject({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: "reason" in each ? each.reason : `Not sent: ${TO}`,
+      });
       expect(
         yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
       ).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "a result to no member, or to one who cannot see the Manager, is refused and writes no chat line",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const stranger = yield* openGithubUser();
+        const chief = yield* openChiefOfStaff(manager.userId, manager.organizationId);
+        const teammate = yield* openGithubUser();
+        yield* joinWorkspace(manager.organizationId, teammate);
+
+        const refusedOf = (from: Agent, named: string) =>
+          Effect.gen(function* () {
+            const sent = yield* asked(from, {
+              text: "The queue drains again.",
+              intent: MANAGER_CHAT_INTENT.RESULT,
+              to: named,
+            });
+
+            const lines = yield* readManagerChatPage(yield* memberDb(from.userId), from.id, {
+              limit: 10,
+            });
+
+            expect(sent.status, JSON.stringify(sent)).toBe(ACTION_RESULT_STATUS.REJECTED);
+            expect(lines).toEqual([]);
+
+            return String(sent.reason);
+          });
+
+        expect(yield* refusedOf(manager, "Dean")).toContain("to names no member");
+        expect(yield* refusedOf(manager, person(stranger))).toContain("cannot see your chat");
+        expect(yield* refusedOf(chief, person(teammate))).toContain("name them in to");
+      }),
   );
 
   it.effect(
@@ -1803,7 +1886,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread_ts and inten
         const said = (fields: Record<string, WireBoundaryInput>) =>
           runSendToUser(
             callOf(manager, randomUUID()),
-            unparsedWire({ text: "Which queue?", fromMessage: chatId, ...fields }),
+            unparsedWire({
+              text: "Which queue?",
+              fromMessage: chatId,
+              to: person(manager.userId),
+              ...fields,
+            }),
             sandboxWithScreenshot,
           ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
