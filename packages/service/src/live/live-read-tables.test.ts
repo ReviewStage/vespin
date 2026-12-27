@@ -66,6 +66,7 @@ const UNWATCHED: readonly Unwatched[] = [
       "managerThreadRows",
       "managerChatPinRows",
       "messages",
+      "later",
     ],
     because: "they say where an inbox_message came from, which is settled as that row is written",
   },
