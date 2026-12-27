@@ -174,6 +174,12 @@ import { OpenPullRequestProvider } from "../tasks/open-pull-request.js";
 import { PageAskDock } from "../tasks/page-ask-dock.js";
 import { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
+import {
+  type PhonePullRequestHead,
+  PULL_REQUEST_BACK,
+  phonePullRequestHead,
+  pushedPullRequest,
+} from "../tasks/pushed-pull-request.js";
 import { type RunTabLook, useRunTabLooks } from "../tasks/run-action-shells.js";
 import { DRAWN_KINDS, drawsSubagent } from "../tasks/side-panel-tab-kinds.js";
 import { stripTabTakesFind, stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
@@ -261,6 +267,7 @@ import {
 import { LOOK_STRIP, useStripLooks } from "./switcher-looks.js";
 import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
+import { TaskHeadPath } from "./task-pane-switcher.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
 
 const UNLISTED_PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
@@ -2774,7 +2781,12 @@ function SidePanelBody({
       head={
         switched && ownActivity !== undefined && phone !== undefined ? (
           <PanelPhoneHead
-            back={phone}
+            back={
+              listing || pushedPullRequest(panel) === undefined
+                ? phone
+                : { back: PULL_REQUEST_BACK, onBack: panel.onPullRequestUp }
+            }
+            head={listing ? undefined : phonePullRequestHead(panel)}
             title={listing ? TABS : (label ?? PANEL_LABEL)}
             titleReplayMasked={!listing && label !== undefined}
             listing={listing}
@@ -2918,6 +2930,7 @@ const PANEL_LABEL = "Panel";
 
 function PanelPhoneHead({
   back,
+  head,
   title,
   titleReplayMasked,
   listing,
@@ -2925,7 +2938,8 @@ function PanelPhoneHead({
   onList,
   onCloseShown,
 }: {
-  back: { readonly back: string; readonly onBack: () => void };
+  back: PanelPhoneBack;
+  head: PhonePullRequestHead | undefined;
   title: string;
   titleReplayMasked: boolean;
   listing: boolean;
@@ -2937,8 +2951,10 @@ function PanelPhoneHead({
     <PhoneHead
       place="panel"
       start={<PhoneBack back={{ label: back.back, onPress: back.onBack }} />}
-      title={title}
-      titleReplayMasked={titleReplayMasked}
+      title={
+        head === undefined ? title : "path" in head ? <TaskHeadPath path={head.path} /> : head.title
+      }
+      titleReplayMasked={titleReplayMasked && head === undefined}
       end={
         <PlaceMore
           thing={PANEL_THING}

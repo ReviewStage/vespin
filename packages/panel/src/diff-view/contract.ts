@@ -125,7 +125,6 @@ export interface DiffListProps {
   readonly onSelectText?: ((selected: DiffTextSelection | undefined) => void) | undefined;
   readonly readTexts?: ((path: string) => Promise<DiffFileTexts | undefined>) | undefined;
   readonly onDrawn?: ((path: string, lines: readonly number[]) => void) | undefined;
-  readonly topRoom?: number | undefined;
 }
 
 export interface FileLineRange {

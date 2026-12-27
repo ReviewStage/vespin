@@ -104,6 +104,11 @@ import { MediaCommentsProvider } from "../tasks/media-comments-context.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import { TaskOrigin } from "../tasks/pull-request-origin.js";
+import {
+  PULL_REQUEST_BACK,
+  phonePullRequestHead,
+  pushedPullRequest,
+} from "../tasks/pushed-pull-request.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { TAB_KIND } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
@@ -1292,8 +1297,17 @@ function DescriptionDocument({
     pane === TASK_PANE.OVERVIEW
       ? away
       : pane === TASK_PANE.PANEL
-        ? screenBack(columnLabel ?? planLabel, sidePanel.onToggle)
+        ? pushedPullRequest(sidePanel) === undefined
+          ? screenBack(columnLabel ?? planLabel, sidePanel.onToggle)
+          : screenBack(PULL_REQUEST_BACK, sidePanel.onPullRequestUp)
         : screenBack(planLabel, backToDetails);
+
+  const pullRequestHead = pane === TASK_PANE.PANEL ? phonePullRequestHead(sidePanel) : undefined;
+
+  const panelTitle =
+    pullRequestHead === undefined
+      ? { title: shownTab?.label, path: undefined }
+      : { title: undefined, path: undefined, ...pullRequestHead };
 
   const shownGroups = (opener: HTMLElement): readonly (readonly MenuEntry[])[] =>
     pane === TASK_PANE.OVERVIEW
@@ -1319,12 +1333,12 @@ function DescriptionDocument({
         rename.editing
           ? (rename.asked ?? task.name)
           : pane === TASK_PANE.PANEL
-            ? shownTab?.label
+            ? panelTitle.title
             : pane === TASK_PANE.AGENT
               ? columnLabel
               : undefined
       }
-      path={pane === TASK_PANE.OVERVIEW ? phonePath(listed, workspaceName) : undefined}
+      path={pane === TASK_PANE.OVERVIEW ? phonePath(listed, workspaceName) : panelTitle.path}
       pickUp={{ name: descriptionHeading.name, shown: descriptionHeading.away }}
       newAgent={pane === TASK_PANE.OVERVIEW ? newAgentStarts(mainTabs, agents)[0] : undefined}
       rename={{

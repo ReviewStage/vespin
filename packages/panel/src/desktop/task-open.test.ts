@@ -23,7 +23,7 @@ import { RUN_PROFILE } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { loadMarkdown } from "@repo/ui/markdown-load";
-import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
+import { agentTab, changesTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -44,7 +44,8 @@ import { useWindowPlace } from "../places/routed-places.js";
 import { useRoutedStanding, useWindowHistory } from "../places/window-history.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskRoute } from "../task-route.js";
-import { MAIN_TAB } from "../tasks/task-tab-model.js";
+import { withPullRequest } from "../tasks/by-pull-request.js";
+import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { loadTasksFixture } from "../tasks/tasks-fixture-loader.js";
 import { type SidePanelControl, useSidePanel } from "../tasks/use-side-panel.js";
 import { NO_LOOKS } from "../tasks/use-task-looks.js";
@@ -300,6 +301,44 @@ const GRACE = {
   role: WORKSPACE_ROLE.MEMBER,
   joinedAt: 2,
 };
+
+test("a phone's head names the pull request, and Back from a pushed Checks goes up to it", async () => {
+  const read = opened({ read: true, listed: true });
+  const address = { repository: "acme/web", number: 7 };
+  let ups = 0;
+
+  const on = (view: (typeof PULL_REQUEST_VIEW)[keyof typeof PULL_REQUEST_VIEW]): TasksControl => ({
+    ...read,
+    sidePanel: {
+      ...read.sidePanel,
+      open: true,
+      fullScreen: true,
+      fullScreenOnly: true,
+      tab: changesTab(address),
+      changes: [changesTab(address)],
+      strip: [changesTab(address)],
+      pullRequestViews: withPullRequest(new Map(), address, view),
+      onPullRequestUp: () => {
+        ups += 1;
+      },
+    },
+  });
+
+  const page = mount(on(PULL_REQUEST_VIEW.CONVERSATION), SHELL_ROOM.NARROW);
+  await settle();
+  const title = () => page.container.querySelector(".ui-toolbar-title")?.textContent;
+
+  expect(title()).toBe("acme/web › #7");
+
+  page.draw(on(PULL_REQUEST_VIEW.CHECKS));
+  await settle();
+  expect(title()).toBe("Checks");
+
+  act(() =>
+    page.container.querySelector<HTMLElement>('[aria-label="Back to Pull request"]')?.click(),
+  );
+  expect(ups).toBe(1);
+});
 
 test("the open task's menu offers every member of its workspace as assignee", async () => {
   const row = { ...ROW, status: TASK_STATUS.TODO, priority: TASK_PRIORITY.NONE };

@@ -24,6 +24,8 @@ import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { isChangesTab, pushedPullRequest } from "../tasks/pushed-pull-request.js";
+import { PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
@@ -674,6 +676,7 @@ export function useWindowHistory(input: {
   const besideFeed = tasks.sidePanel.besideFeed;
   const panelOpen = tasks.sidePanel.open;
   const panelTab = panelOpen ? tasks.sidePanel.tab : undefined;
+  const pushedView = narrow ? pushedPullRequest(tasks.sidePanel)?.view : undefined;
   const stripsKnown = boundFor !== undefined && tasks.hostTaskId === boundFor;
   const columnKnown = stripsKnown && tasks.mainTabs.openAgents !== undefined;
   const columnTab = columnKnown ? tasks.mainTabs.tab : undefined;
@@ -784,7 +787,7 @@ export function useWindowHistory(input: {
 
     return taskPlace(taskAddress, {
       taskId: boundFor,
-      panel: narrow ? { open: panelOpen, tab: panelTab } : undefined,
+      panel: narrow ? { open: panelOpen, tab: panelTab, pushed: pushedView } : undefined,
       column: columnTab,
       threads:
         threadsOpen && columnAgent !== undefined
@@ -803,6 +806,7 @@ export function useWindowHistory(input: {
     boundFor,
     panelOpen,
     panelTab,
+    pushedView,
     columnTab,
     columnAgent,
     threadsOpen,
@@ -917,6 +921,10 @@ export function useWindowHistory(input: {
 
   const standPanel = (taskId: string, panel: PanelStep) => {
     const { sidePanel } = tasks;
+
+    if (panel.open && isChangesTab(panel.tab)) {
+      sidePanel.onPullRequestView(panel.tab, panel.pushed ?? PULL_REQUEST_VIEW.CONVERSATION);
+    }
 
     if (panel.open && panel.tab !== undefined) sidePanel.onShow(taskId, panel.tab);
     else if (taskId === sidePanel.stop) sidePanel.onSetOpen(panel.open);
