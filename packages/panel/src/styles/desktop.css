@@ -788,6 +788,25 @@ body,
   }
 }
 
+:where(:root)[data-ui-room="narrow"] .desktop-document {
+  --comment-gutter: var(--ui-page-inset-narrow);
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-document .description-document-body {
+  padding-inline: var(--comment-gutter);
+}
+
+:where(:root)[data-ui-room="narrow"]
+  .desktop-document
+  [data-commented]
+  :is(.description-unit, .description-document-text) {
+  padding-right: var(--ui-space-24);
+}
+
+:where(:root)[data-ui-room="narrow"] .desktop-document [data-commented] .description-unit-row {
+  right: calc(var(--ui-space-24) - var(--ui-space-6));
+}
+
 .desktop-document .description-document-body[data-outlined] {
   padding-right: calc(var(--comment-gutter) + var(--document-outline-room));
 }

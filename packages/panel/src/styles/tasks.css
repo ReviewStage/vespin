@@ -1985,6 +1985,11 @@ svg.lucide {
   translate: none;
 }
 
+:where(:root)[data-ui-room="narrow"] .desktop-document :is(.comment-block-button, .comment-count) {
+  right: calc(-1 * var(--comment-gutter));
+  left: auto;
+}
+
 .comment-block-button:focus-within {
   opacity: 1;
 }
