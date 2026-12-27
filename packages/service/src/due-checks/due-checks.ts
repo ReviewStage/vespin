@@ -1,5 +1,5 @@
 import { type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { causeKind, failureCode, failureKind } from "@repo/runtime/effect";
+import { causeKind, failureCode, failureDetail, failureKind } from "@repo/runtime/effect";
 import type { WireValue } from "@repo/wire";
 import { send } from "@vercel/queue";
 import { Cause, Clock, Context, Data, Duration, Effect, Layer, Option, Schema } from "effect";
@@ -107,7 +107,9 @@ const consumeDueCheck = (message: DueCheckMessage) =>
       (failure) =>
         Option.exists(failureCode(failure), (code) => code.startsWith(SCHEMA_MISMATCH_CLASS)),
       (failure) =>
-        Effect.logWarning(`a due check is left to the reconcile: ${failureKind(failure)}`),
+        Effect.logWarning(
+          `a due check is left to the reconcile: ${[failureKind(failure), ...Option.toArray(failureDetail(failure))].join(", ")}`,
+        ),
     ),
     Effect.annotateLogs({ dueCheckKind: message.kind, dueCheckId: message.id }),
   );
