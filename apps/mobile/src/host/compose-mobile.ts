@@ -284,7 +284,7 @@ function portDependencies(
       openExternal: (url, landing) =>
         landing === undefined ? openExternal(url) : device.openSheet(url, landing),
       githubLanding: `${SERVICE_ORIGIN}${GITHUB_INSTALL_LANDING.PATH}`,
-      slackLanding: `${SERVICE_ORIGIN}${INTEGRATION_LANDING.PATH}`,
+      integrationLanding: `${SERVICE_ORIGIN}${INTEGRATION_LANDING.PATH}`,
     },
   };
 }

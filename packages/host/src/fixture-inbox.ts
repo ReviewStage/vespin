@@ -4992,26 +4992,39 @@ const WORKSPACE_INTEGRATION_TOOLS = {
   "notion-2": { failed: true },
 } as const;
 
-const SLACK_TEAMS = {
-  [FIXTURE_WORKSPACE.id]: { id: "T0STAGE", name: "Stage" },
-  [TEAM_WORKSPACE.id]: { id: "T0RELAY", name: "Relay" },
-} as const;
+const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] = {
+  [FIXTURE_WORKSPACE.id]: {
+    rows: {
+      linear: {
+        configured: true,
+        organizations: [{ organizationId: "fixture-linear", name: "Stage" }],
+      },
+      sentry: {
+        configured: true,
+        installations: [{ installationId: "fixture-sentry", account: "stage" }],
+      },
+      slack: { configured: true, team: { id: "T0STAGE", name: "Stage" } },
+    },
+  },
+  [TEAM_WORKSPACE.id]: {
+    rows: {
+      linear: { configured: false, organizations: [] },
+      sentry: { configured: true, installations: [{ installationId: "fixture-sentry" }] },
+      slack: { configured: true, team: { id: "T0RELAY", name: "Relay" } },
+    },
+  },
+  [BRAMBLE_WORKSPACE.id]: {
+    rows: {
+      linear: { configured: true, organizations: [] },
+      sentry: { configured: true, installations: [] },
+      slack: { configured: true },
+    },
+  },
+};
+
+const slackConfigTokensSaved = new Set<string>();
 
 let slackMemberConnected = false;
-
-const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] =
-  Object.fromEntries(
-    Object.entries(SLACK_TEAMS).map(([workspaceId, team]) => [
-      workspaceId,
-      {
-        rows: {
-          linear: { configured: false, organizations: [] },
-          sentry: { configured: true, installations: [{ installationId: "fixture-sentry" }] },
-          slack: { configured: true, team },
-        },
-      },
-    ]),
-  );
 
 function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
   return Object.fromEntries(
@@ -7361,6 +7374,19 @@ const ANSWERS: StagedAnswers = {
     channelNames: SLACK_CHANNEL_NAMES,
   }),
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
+  [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: ({ workspaceId }) => ({
+    saved: slackConfigTokensSaved.has(workspaceId),
+  }),
+  [ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: ({ workspaceId }) => {
+    slackConfigTokensSaved.add(workspaceId);
+
+    return { saved: true };
+  },
+  [ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: ({ workspaceId }) => {
+    slackConfigTokensSaved.delete(workspaceId);
+
+    return { saved: false };
+  },
   [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: ({ workspaceId }) =>
     workspaceId === TEAM_WORKSPACE.id
       ? { connected: true, throughAgents: true }
