@@ -3916,7 +3916,7 @@ export function TaskScreen() {
   const described = held?.document !== undefined;
 
   const taskOpenDrawn = useScreenOpenSpan({
-    of: handing ?? id,
+    of: id,
     held: { heldSome: described, heldNewest: described && held.documentLive },
     timed: handed || handing === undefined ? undefined : TASK_OPEN,
     draw: described ? { newest: held.documentLive, rows: 1 } : undefined,
