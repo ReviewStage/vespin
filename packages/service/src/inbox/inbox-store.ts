@@ -40,6 +40,7 @@ import {
   quietTaskChecksTried,
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
+import { markAskAnsweredInThread } from "@repo/database/models/thread-reads";
 import {
   agentReachableBy,
   agentReadableBy,
@@ -4589,6 +4590,7 @@ function answerAsk(
 
         if (Option.isNone(answered)) return standing(INBOX_ASK_ANSWER.NOT_OPEN);
         yield* upsertRead({ db, itemId });
+        yield* markAskAnsweredInThread(db, itemId);
         yield* keepAnswer({
           userId: db.userId,
           itemId,

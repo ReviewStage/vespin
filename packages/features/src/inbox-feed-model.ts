@@ -406,10 +406,11 @@ function closedByAgent(item: InboxRow): boolean {
   );
 }
 
-function withdrawnAskMessages(asks: readonly InboxRow[]): ReadonlySet<string> {
+function settledAskMessages(asks: readonly InboxRow[]): ReadonlySet<string> {
   return new Set(
     asks.flatMap((item) => {
-      const message = closedByAgent(item) ? chatAskMessage(item) : undefined;
+      const settled = item.status === INBOX_STATUS.ANSWERED || closedByAgent(item);
+      const message = settled ? chatAskMessage(item) : undefined;
 
       return message === undefined ? [] : [message];
     }),
@@ -422,12 +423,12 @@ function managerThreadLane(
   asks: readonly InboxRow[],
 ): ThreadLane | undefined {
   const { readThrough } = thread;
-  const withdrawn = withdrawnAskMessages(asks);
+  const settled = settledAskMessages(asks);
 
   const unread = [...thread.askedEarlier, ...thread.replies].filter(
     (message) =>
       fromOthers(message, readerId) &&
-      !withdrawn.has(message.id) &&
+      !settled.has(message.id) &&
       (readThrough === null || message.createdAt > readThrough),
   );
 

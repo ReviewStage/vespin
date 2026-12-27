@@ -470,7 +470,7 @@ test("a quiet reply the reader has not seen adds nothing to the count of new rep
   });
 });
 
-test("a Manager thread's unread ask stands in Needs you while open, and once its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
+test("a Manager thread's unread ask stands in Needs you while open, and once it is answered or its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
   const asking = intentThread(undefined, [{ intent: ASK }]);
   const [reply] = asking.replies;
 
@@ -498,6 +498,7 @@ test("a Manager thread's unread ask stands in Needs you while open, and once its
   };
 
   expect(laneWith({ status: INBOX_STATUS.OPEN })).toBe("needs you");
+  expect(laneWith({ status: INBOX_STATUS.ANSWERED })).toBe("earlier");
   expect(
     laneWith({ status: INBOX_STATUS.CLOSED, closedReason: "Replaced by the updated ask." }),
   ).toBe("earlier");
