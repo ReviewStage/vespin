@@ -1,12 +1,16 @@
 import {
   CREDENTIAL_WORDS,
   type CredentialProvider,
+  GATEWAY_BASE_URL_STATE,
+  gatewayBaseUrlWritten,
   HARNESS_INFO,
   keyRejectionWords,
   keysOf,
   pastedKeyRejectionWords,
   planPlacement,
+  sentBaseUrl,
   tokenRejectionWords,
+  workspaceKeySave,
 } from "@repo/features/agent-credentials-model";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import {
@@ -14,6 +18,7 @@ import {
   KEY_REJECTION_STAGE,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  takesGatewayBaseUrl,
   validatePastedKey,
 } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -51,14 +56,18 @@ const WORDS = {
 
 const SECRET_FIELD_ID = "agent-key-field";
 
+const BASE_URL_FIELD_ID = "agent-key-base-url";
+
 export function AgentKeyPaste({
   provider,
   kind,
   replacing,
+  shared,
 }: {
   readonly provider: CredentialProvider;
   readonly kind: PasteKind;
   readonly replacing: string | undefined;
+  readonly shared: boolean;
 }) {
   const colors = useColors();
   const acts = useHostActs();
@@ -74,16 +83,22 @@ export function AgentKeyPaste({
   const [keyWhenOpened] = useState(() =>
     token || replacing === undefined || held === undefined
       ? undefined
-      : keysOf(held, provider).find((key) => key.id === replacing),
+      : (shared ? (held.workspaceKeys ?? []) : keysOf(held, provider)).find(
+          (key) => key.id === replacing,
+        ),
   );
 
-  const throughGateway = keyWhenOpened?.baseUrl !== undefined;
+  const takesBaseUrl = shared && takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY);
+  const [typedBaseUrl, setTypedBaseUrl] = useState<string | undefined>(undefined);
+  const [baseUrlRefused, setBaseUrlRefused] = useState(false);
+  const baseUrl = typedBaseUrl ?? keyWhenOpened?.baseUrl ?? "";
+  const throughGateway = baseUrl.trim() !== "";
 
   const sentAtOnce = useRef(false);
   const workspaceId = useTasksWorkspace()?.id;
 
   const note =
-    !token && provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
+    !token && !throughGateway && provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
       ? CREDENTIAL_WORDS.ANTHROPIC_KEY_CHECK
       : undefined;
 
@@ -96,6 +111,13 @@ export function AgentKeyPaste({
     const trimmed = pasted.trim();
 
     if (trimmed === "" || workspaceId === undefined) return;
+    const written = gatewayBaseUrlWritten(baseUrl, typedBaseUrl !== undefined);
+
+    if (written.state === GATEWAY_BASE_URL_STATE.INVALID) {
+      setBaseUrlRefused(true);
+
+      return;
+    }
 
     const keyKind = token ? PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN : PROVIDER_KEY_KIND.API_KEY;
     const checked = validatePastedKey(trimmed, { provider, kind: keyKind, throughGateway });
@@ -122,15 +144,21 @@ export function AgentKeyPaste({
               ...planPlacement(replacing),
               workspaceId,
             }
-          : {
-              provider,
-              key: checked.key,
-              ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
-              ...(keyWhenOpened === undefined
-                ? undefined
-                : { baseUrl: keyWhenOpened.baseUrl ?? null }),
-              workspaceId,
-            },
+          : shared
+            ? {
+                ...workspaceKeySave(provider, checked.key, sentBaseUrl(written), keyWhenOpened),
+                ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
+                workspaceId,
+              }
+            : {
+                provider,
+                key: checked.key,
+                ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
+                ...(keyWhenOpened === undefined
+                  ? undefined
+                  : { baseUrl: keyWhenOpened.baseUrl ?? null }),
+                workspaceId,
+              },
       );
 
     const refusedIn = (answer: Awaited<ReturnType<typeof sent>>) =>
@@ -175,7 +203,13 @@ export function AgentKeyPaste({
             </ListSection>
           )}
           <ListSection
-            title={token ? CREDENTIAL_WORDS.PASTE_TOKEN : CREDENTIAL_WORDS.PASTE_KEY}
+            title={
+              token
+                ? CREDENTIAL_WORDS.PASTE_TOKEN
+                : throughGateway
+                  ? CREDENTIAL_WORDS.AUTH_TOKEN
+                  : CREDENTIAL_WORDS.PASTE_KEY
+            }
             footer={save.refusal ?? note}
             footerTone={footerToneOf(save.refusal)}
           >
@@ -192,6 +226,29 @@ export function AgentKeyPaste({
               testId={SECRET_FIELD_ID}
             />
           </ListSection>
+          {takesBaseUrl ? (
+            <ListSection
+              title={CREDENTIAL_WORDS.BASE_URL_OPTIONAL}
+              footer={baseUrlRefused ? CREDENTIAL_WORDS.BASE_URL_INVALID : undefined}
+              footerTone={footerToneOf(
+                baseUrlRefused ? CREDENTIAL_WORDS.BASE_URL_INVALID : undefined,
+              )}
+            >
+              <WordsField
+                look={WORDS_LOOK.LINE}
+                verbatim
+                url
+                label={CREDENTIAL_WORDS.BASE_URL}
+                placeholder={CREDENTIAL_WORDS.BASE_URL_EXAMPLE}
+                initialWords={keyWhenOpened?.baseUrl}
+                onWords={(words) => {
+                  setTypedBaseUrl(words);
+                  setBaseUrlRefused(false);
+                }}
+                testId={BASE_URL_FIELD_ID}
+              />
+            </ListSection>
+          ) : null}
         </SettingsForm>
       </Screen>
     </>

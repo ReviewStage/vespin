@@ -1,10 +1,13 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { Option } from "effect";
 import { SERVER_SECTION, type ServerSection } from "./agent-servers-model.js";
 import type {
+  ProviderKeySaveParams,
   ProviderKeysAnswerView,
   SubscriptionLabelParams,
   SubscriptionOrderParams,
 } from "./agent-view.js";
+import { gatewayBaseUrlOf } from "./gateway-base-url.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
@@ -13,6 +16,7 @@ import { PRODUCT_NAME } from "./product-name.js";
 import {
   apiKeyName,
   type DetectedPastedKey,
+  GATEWAY_BASE_URL_MAX_CHARS,
   type NamedPlan,
   PASTED_KEY_REJECTION,
   type PastedKeyKind,
@@ -21,6 +25,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
+  PROVIDER_KEY_SCOPE,
   PROVIDER_KEY_STATUS,
   type ProviderKeyRejection,
   type ProviderKeyStatus,
@@ -31,9 +36,12 @@ import {
   planStopped,
   planStoppedUntil,
   type SubscriptionKeySummary,
+  takesGatewayBaseUrl,
 } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
 import { SIGNED_OUT_WORDS, VERB } from "./words.js";
+import { managesWorkspace } from "./workspace-role.js";
+import type { Workspace } from "./workspace-wire.js";
 
 export type CredentialProvider =
   | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
@@ -203,6 +211,7 @@ export const CREDENTIAL_WORDS = {
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
+  NO_WORKSPACE_KEYS: "No keys yet",
   DELETE_KEY_FAILED: "Couldn't delete the key. Try again.",
   CLAUDE_DISCONNECT_FAILED: "Couldn't disconnect your Claude plan. Try again.",
   CHATGPT_DISCONNECT_FAILED: "Couldn't disconnect your Codex plan. Try again.",
@@ -527,6 +536,89 @@ export function keyLineWords(
     case PROVIDER_KEY_STATUS.UNREADABLE:
       return "This key can no longer be read.";
   }
+}
+
+export const GATEWAY_BASE_URL_STATE = {
+  UNCHANGED: "unchanged",
+  CLEARED: "cleared",
+  SET: "set",
+  INVALID: "invalid",
+} as const;
+
+export type GatewayBaseUrlWritten =
+  | { readonly state: typeof GATEWAY_BASE_URL_STATE.UNCHANGED }
+  | { readonly state: typeof GATEWAY_BASE_URL_STATE.CLEARED }
+  | { readonly state: typeof GATEWAY_BASE_URL_STATE.SET; readonly baseUrl: string }
+  | { readonly state: typeof GATEWAY_BASE_URL_STATE.INVALID };
+
+export function gatewayBaseUrlWritten(written: string, touched: boolean): GatewayBaseUrlWritten {
+  if (!touched) return { state: GATEWAY_BASE_URL_STATE.UNCHANGED };
+
+  if (written.trim() === "") return { state: GATEWAY_BASE_URL_STATE.CLEARED };
+  const baseUrl = gatewayBaseUrlOf(written);
+
+  return Option.isSome(baseUrl) && baseUrl.value.length <= GATEWAY_BASE_URL_MAX_CHARS
+    ? { state: GATEWAY_BASE_URL_STATE.SET, baseUrl: baseUrl.value }
+    : { state: GATEWAY_BASE_URL_STATE.INVALID };
+}
+
+export function sentBaseUrl(written: GatewayBaseUrlWritten): string | null | undefined {
+  switch (written.state) {
+    case GATEWAY_BASE_URL_STATE.UNCHANGED:
+    case GATEWAY_BASE_URL_STATE.INVALID:
+      return undefined;
+    case GATEWAY_BASE_URL_STATE.CLEARED:
+      return null;
+    case GATEWAY_BASE_URL_STATE.SET:
+      return written.baseUrl;
+  }
+}
+
+export function workspaceKeysShown(
+  workspace: Workspace,
+  keys: readonly ProviderKeySummary[],
+): boolean {
+  return workspace.personal !== true || keys.length > 0;
+}
+
+export function workspaceKeysCaption(workspace: Workspace): string {
+  const shared = `Shared with everyone in ${workspace.name}`;
+
+  return managesWorkspace(workspace)
+    ? `${shared}. Fallback for coding agents, and used by Managers switched to workspace keys.`
+    : `${shared}. Managed by workspace admins.`;
+}
+
+export function workspaceKeyName(provider: CredentialProvider, key: ProviderKeySummary): string {
+  return key.baseUrl === undefined ? HARNESS_INFO[provider].name : apiKeyName(key);
+}
+
+export function providersWithoutKey(
+  keys: readonly ProviderKeySummary[],
+): readonly CredentialProvider[] {
+  return HARNESSES_DRAWN.filter((provider) => !keys.some((key) => key.provider === provider));
+}
+
+export function workspaceKeySave(
+  provider: CredentialProvider,
+  key: string,
+  baseUrl: string | null | undefined,
+  replacing?: ProviderKeySummary,
+): Omit<ProviderKeySaveParams, "workspaceId"> {
+  const shown =
+    replacing === undefined || !takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)
+      ? undefined
+      : (replacing.baseUrl ?? null);
+
+  const sent = baseUrl === undefined ? shown : baseUrl;
+
+  return {
+    provider,
+    key,
+    scope: PROVIDER_KEY_SCOPE.WORKSPACE,
+    ...(replacing?.id === undefined ? undefined : { subscriptionId: replacing.id }),
+    ...(sent === undefined ? undefined : { baseUrl: sent }),
+  };
 }
 
 export function keyRejectionWords(

@@ -26,6 +26,10 @@ import {
   planStanding,
   plansOf,
   providerSections,
+  providersWithoutKey,
+  workspaceKeyName,
+  workspaceKeysCaption,
+  workspaceKeysShown,
 } from "@repo/features/agent-credentials-model";
 import { SERVER_SECTION } from "@repo/features/agent-servers-model";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
@@ -34,6 +38,7 @@ import {
   apiKeyName,
   type PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_SCOPE,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planNamesOf,
@@ -41,12 +46,15 @@ import {
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { MOVE_WORDS } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { selectAccount, selectProviderKeys } from "@repo/host/app-state-reads";
+import { SECTION, SETTINGS_SECTIONS } from "@repo/settings/settings-sections";
 import {
   ActionRow,
   askForName,
+  CHOICE_MARK,
   ConfirmAsk,
   ConnectionRow,
   EmptyState,
@@ -54,6 +62,7 @@ import {
   GLYPH,
   ListSection,
   LoadingRow,
+  MenuRow,
   type MenuRowAct,
   NoteRow,
   ROW_GROUND,
@@ -114,6 +123,7 @@ export function agentKeyPasteRoute(
   provider: CredentialProvider,
   kind: PasteKind,
   replacing?: string | undefined,
+  scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE,
 ) {
   return {
     pathname: AGENT_KEY_ROUTE.PASTE,
@@ -121,6 +131,7 @@ export function agentKeyPasteRoute(
       provider,
       kind,
       ...(replacing === undefined ? undefined : { subscriptionId: replacing }),
+      ...(scope === undefined ? undefined : { scope }),
     },
   } as const;
 }
@@ -132,6 +143,7 @@ interface Removal {
     | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH
     | typeof PROVIDER_KEY_KIND.GEMINI_PLAN;
   readonly subscriptionId?: string;
+  readonly scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE;
   readonly title: string;
   readonly body: string;
   readonly verb: string;
@@ -419,7 +431,7 @@ function ProviderSections({
   );
 }
 
-function useAgentKeyRemoval(): AgentKeyRemoval {
+export function useAgentKeyRemoval(): AgentKeyRemoval {
   const acts = useHostActs();
   const write = useWrite();
   const workspaceId = useTasksWorkspace()?.id;
@@ -435,7 +447,7 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
       onDismiss={() => setAsked(undefined)}
       onAct={() => {
         if (asked === undefined || workspaceId === undefined) return;
-        const { provider, kind, subscriptionId, failed } = asked;
+        const { provider, kind, subscriptionId, scope, failed } = asked;
         setAsked(undefined);
         void write(
           () =>
@@ -444,6 +456,7 @@ function useAgentKeyRemoval(): AgentKeyRemoval {
               workspaceId,
               ...(kind === undefined ? undefined : { kind }),
               ...(subscriptionId === undefined ? undefined : { subscriptionId }),
+              ...(scope === undefined ? undefined : { scope }),
             }),
           {
             refused: (removed) => ("failure" in removed ? failed : undefined),
@@ -512,6 +525,93 @@ export function ProvidersSection({
         ));
       }}
     </KeysRead>
+  );
+}
+
+export function WorkspaceKeysSection({
+  onRemove,
+}: {
+  readonly onRemove: (removal: Removal) => void;
+}) {
+  const router = useRouter();
+  const now = useMinute();
+  const workspace = useTasksWorkspace();
+  const { answer } = useAgentKeys();
+
+  if (answer === undefined || workspace === undefined) return null;
+  const keys = answer.workspaceKeys ?? [];
+
+  if (!workspaceKeysShown(workspace, keys)) return null;
+  const manages = managesWorkspace(workspace);
+  const unkeyed = providersWithoutKey(keys);
+
+  const paste = (provider: CredentialProvider, replacing?: string) =>
+    router.push(
+      agentKeyPasteRoute(provider, PASTE_KIND.KEY, replacing, PROVIDER_KEY_SCOPE.WORKSPACE),
+    );
+
+  const keyRow = (provider: CredentialProvider, key: AppSending<ProviderKeySummary>) => {
+    const line = keyLineWords(provider, key, now);
+    const stands = keyStanding(key.status);
+    const changes = manages && key.sending !== true;
+    const replace = () => paste(provider, key.id);
+
+    return (
+      <ConnectionRow
+        key={key.id ?? provider}
+        swipeSymbols
+        harness={provider}
+        name={workspaceKeyName(provider, key)}
+        lines={line === undefined ? [] : [{ text: line, problem: !stands }]}
+        act={
+          stands || !changes ? undefined : { label: CREDENTIAL_WORDS.REPLACE_KEY, onPress: replace }
+        }
+        menu={
+          changes
+            ? [
+                { label: CREDENTIAL_WORDS.REPLACE_KEY, symbol: GLYPH.KEY, onPress: replace },
+                {
+                  label: CREDENTIAL_WORDS.DELETE_KEY,
+                  symbol: GLYPH.DELETE,
+                  destructive: true,
+                  onPress: () =>
+                    onRemove({
+                      provider,
+                      scope: PROVIDER_KEY_SCOPE.WORKSPACE,
+                      ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
+                      ...keyRemovalWords(provider),
+                    }),
+                },
+              ]
+            : []
+        }
+      />
+    );
+  };
+
+  return (
+    <ListSection
+      title={SETTINGS_SECTIONS[SECTION.WORKSPACE_API_KEYS].head}
+      footer={workspaceKeysCaption(workspace)}
+    >
+      {HARNESSES_DRAWN.flatMap((provider) =>
+        keys.filter((key) => key.provider === provider).map((key) => keyRow(provider, key)),
+      )}
+      {keys.length === 0 && !manages ? (
+        <NoteRow words={CREDENTIAL_WORDS.NO_WORKSPACE_KEYS} />
+      ) : null}
+      {manages && unkeyed.length > 0 ? (
+        <MenuRow
+          label={CREDENTIAL_WORDS.ADD_API_KEY}
+          symbol={GLYPH.ADD}
+          acts={unkeyed.map((provider) => ({
+            label: HARNESS_INFO[provider].name,
+            mark: { kind: CHOICE_MARK.HARNESS, provider },
+            onPress: () => paste(provider),
+          }))}
+        />
+      ) : null}
+    </ListSection>
   );
 }
 

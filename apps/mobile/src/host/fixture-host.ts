@@ -121,6 +121,7 @@ import {
   pullRequestPartsAppState,
   queueAfter,
   queuedAppState,
+  removedOver,
   renamedOver,
   reorderedOver,
   type SavedMemories,
@@ -128,6 +129,7 @@ import {
   STREAMED_AGENT_ID,
   type StagedThreadMark,
   savedMemoriesAppState,
+  savedOver,
   streamedTurnAppState,
   type ThreadMarks,
   type ThreadReminder,
@@ -693,6 +695,19 @@ function stagedKeys(
   };
 }
 
+function landedKeys(rows: AppProviderKeyList): AppProviderKeyList {
+  return {
+    ...rows,
+    keys: rows.keys.map((row) => Struct.omit(row, ["sending"])),
+    ...(rows.subscriptions !== undefined && {
+      subscriptions: rows.subscriptions.map((row) => Struct.omit(row, ["sending"])),
+    }),
+    ...(rows.workspaceKeys !== undefined && {
+      workspaceKeys: rows.workspaceKeys.map((row) => Struct.omit(row, ["sending"])),
+    }),
+  };
+}
+
 function keepProviderAccounts(
   state: FixtureState,
   act: PortActCall,
@@ -706,10 +721,14 @@ function keepProviderAccounts(
       ? renamedOver(act.payload)
       : act.kind === ACT_KIND.SUBSCRIPTIONS_REORDER
         ? reorderedOver(act.payload)
-        : undefined;
+        : act.kind === ACT_KIND.PROVIDER_KEYS_REMOVE
+          ? removedOver(act.payload)
+          : act.kind === ACT_KIND.PROVIDER_KEYS_SAVE && "key" in act.payload
+            ? savedOver(act.payload, { now: Date.now, createId: () => crypto.randomUUID() })
+            : undefined;
 
   if (change === undefined) return undefined;
-  const changed = change(accounts);
+  const changed = landedKeys(change(accounts));
   PROVIDER_ACCOUNTS.set(state, changed);
   stageFixture(state);
 

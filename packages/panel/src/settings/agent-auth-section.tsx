@@ -8,6 +8,8 @@ import {
   credentialRenamed,
   credentialsLine,
   credentialsOf,
+  GATEWAY_BASE_URL_STATE,
+  gatewayBaseUrlWritten,
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
@@ -29,12 +31,17 @@ import {
   planLineWords,
   planProblemWords,
   plansOf,
+  providersWithoutKey,
+  sentBaseUrl,
   planStanding as standing,
   tokenRejectionWords,
+  workspaceKeyName,
+  workspaceKeySave,
+  workspaceKeysCaption,
+  workspaceKeysShown,
 } from "@repo/features/agent-credentials-model";
 import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
-import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { type PlanUsageRow, planUsageMeters } from "@repo/features/plan-usage-model";
 import {
@@ -42,7 +49,6 @@ import {
   apiKeyName,
   CREDENTIAL_SAVE_KIND,
   type CredentialSaveKind,
-  GATEWAY_BASE_URL_MAX_CHARS,
   KEY_REJECTION_STAGE,
   type KeyRejectionStage,
   type PastedKeyKind,
@@ -126,7 +132,6 @@ import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
-import { Option } from "effect";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
@@ -541,17 +546,12 @@ function keyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): P
 }
 
 function workspaceKeyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): PasteKind {
-  const paste = keyPaste(provider, replacing);
-  const endpoint = takesEndpoint(provider);
-  const shownBaseUrl = replacing === undefined ? undefined : (replacing.baseUrl ?? null);
-
   return {
-    ...paste,
-    payload: (key, baseUrl) => ({
-      ...paste.payload(key, baseUrl === undefined && endpoint ? shownBaseUrl : baseUrl),
-      scope: PROVIDER_KEY_SCOPE.WORKSPACE,
-    }),
-    ...(endpoint ? { gateway: { saved: replacing?.baseUrl, required: false } } : undefined),
+    ...keyPaste(provider, replacing),
+    payload: (key, baseUrl) => workspaceKeySave(provider, key, baseUrl, replacing),
+    ...(takesEndpoint(provider)
+      ? { gateway: { saved: replacing?.baseUrl, required: false } }
+      : undefined),
   };
 }
 
@@ -566,42 +566,6 @@ function endpointPaste(provider: SettingsProvider): PasteKind {
 
 function takesEndpoint(provider: SettingsProvider): boolean {
   return takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY);
-}
-
-const GATEWAY_BASE_URL_STATE = {
-  UNCHANGED: "unchanged",
-  CLEARED: "cleared",
-  SET: "set",
-  INVALID: "invalid",
-} as const;
-
-type GatewayBaseUrlWritten =
-  | { readonly state: typeof GATEWAY_BASE_URL_STATE.UNCHANGED }
-  | { readonly state: typeof GATEWAY_BASE_URL_STATE.CLEARED }
-  | { readonly state: typeof GATEWAY_BASE_URL_STATE.SET; readonly baseUrl: string }
-  | { readonly state: typeof GATEWAY_BASE_URL_STATE.INVALID };
-
-function gatewayBaseUrlWritten(written: string, touched: boolean): GatewayBaseUrlWritten {
-  if (!touched) return { state: GATEWAY_BASE_URL_STATE.UNCHANGED };
-
-  if (written.trim() === "") return { state: GATEWAY_BASE_URL_STATE.CLEARED };
-  const baseUrl = gatewayBaseUrlOf(written);
-
-  return Option.isSome(baseUrl) && baseUrl.value.length <= GATEWAY_BASE_URL_MAX_CHARS
-    ? { state: GATEWAY_BASE_URL_STATE.SET, baseUrl: baseUrl.value }
-    : { state: GATEWAY_BASE_URL_STATE.INVALID };
-}
-
-function sentBaseUrl(written: GatewayBaseUrlWritten): string | null | undefined {
-  switch (written.state) {
-    case GATEWAY_BASE_URL_STATE.UNCHANGED:
-    case GATEWAY_BASE_URL_STATE.INVALID:
-      return undefined;
-    case GATEWAY_BASE_URL_STATE.CLEARED:
-      return null;
-    case GATEWAY_BASE_URL_STATE.SET:
-      return written.baseUrl;
-  }
 }
 
 function CredentialConnectForm({
@@ -1973,18 +1937,6 @@ export function AgentAuthSection({ signedIn }: { signedIn: boolean }): React.JSX
   return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} folds={false} />;
 }
 
-const WORKSPACE_KEYS_WORDS = {
-  NONE: "No keys yet",
-} as const;
-
-function workspaceKeysCaption(workspace: Workspace, manages: boolean): string {
-  const shared = `Shared with everyone in ${workspace.name}`;
-
-  return manages
-    ? `${shared}. Fallback for coding agents, and used by Managers switched to workspace keys.`
-    : `${shared}. Managed by workspace admins.`;
-}
-
 function WorkspaceKeyRow({
   provider,
   apiKey,
@@ -2011,7 +1963,7 @@ function WorkspaceKeyRow({
 
   const door = useRef<HTMLButtonElement | null>(null);
   const words = keyLineWords(provider, apiKey, Date.now());
-  const label = apiKey.baseUrl === undefined ? harness.name : apiKeyName(apiKey);
+  const label = workspaceKeyName(provider, apiKey);
 
   return (
     <>
@@ -2156,11 +2108,9 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
   const manages = managesWorkspace(workspace);
   const workspaceKeys = answer?.workspaceKeys ?? [];
 
-  if (workspace.personal === true && workspaceKeys.length === 0) return null;
+  if (!workspaceKeysShown(workspace, workspaceKeys)) return null;
 
-  const unkeyed = HARNESSES_DRAWN.filter(
-    (provider) => !workspaceKeys.some((each) => each.provider === provider),
-  );
+  const unkeyed = providersWithoutKey(workspaceKeys);
 
   const adding =
     manages && openKey?.kind === "add" && unkeyed.includes(openKey.provider)
@@ -2180,7 +2130,7 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
       <ReplayPrivate>
         <SettingsSection
           {...settingsSectionHead(SECTION.WORKSPACE_API_KEYS)}
-          caption={workspaceKeysCaption(workspace, manages)}
+          caption={workspaceKeysCaption(workspace)}
           action={workspaceKeys.length === 0 ? undefined : addPress}
         >
           {answer === undefined ? (
@@ -2204,7 +2154,7 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
             )
           ) : workspaceKeys.length === 0 && adding === undefined ? (
             <SettingsRow
-              label={WORKSPACE_KEYS_WORDS.NONE}
+              label={WORDS.NO_WORKSPACE_KEYS}
               controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
             >
               {() => addPress}

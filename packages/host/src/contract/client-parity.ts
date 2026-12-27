@@ -177,7 +177,7 @@ const IOS = {
     "Every client disconnects a GitHub account on GitHub, from Manage on GitHub",
   ),
   AGENT_KEYS: notYet(
-    "iOS's provider pages add, rename, order, replace, and remove accounts; a plan's usage and its cap are the desktop's and the web's for now",
+    "iOS's Agents pages add, rename, order, replace, and remove accounts and workspace API keys; a plan's usage and its cap are the desktop's and the web's for now",
   ),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
   SLACK_CHANNELS: notYet(

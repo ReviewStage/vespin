@@ -1,0 +1,85 @@
+appId: dev.vespin.ios
+tags: [settings, account, workspace]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-agents"
+- tapOn:
+    id: "settings-agents"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Shared with everyone in Stage\\. Fallback for coding agents.*"
+- assertVisible: "(?i)Workspace API keys"
+- assertVisible: "gateway.example.com"
+- assertVisible: "Add API key"
+- takeScreenshot: settings-workspace-api-keys
+- tapOn: "Add API key"
+- waitForAnimationToEnd
+- takeScreenshot: settings-workspace-api-keys-add-menu
+- tapOn: "Codex"
+- waitForAnimationToEnd
+- assertVisible: "OpenAI API key"
+- assertVisible: "(?i)Custom base URL \\(optional\\)"
+- takeScreenshot: settings-workspace-api-keys-add
+- tapOn:
+    id: "agent-key-field"
+- inputText: "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"
+- tapOn: "Save"
+- waitForAnimationToEnd
+- takeScreenshot: settings-workspace-api-keys-added
+- longPressOn: "gateway.example.com"
+- waitForAnimationToEnd
+- assertVisible: "Delete key"
+- takeScreenshot: settings-workspace-api-keys-menu
+- tapOn: "Replace key"
+- waitForAnimationToEnd
+- assertVisible: "Anthropic API key"
+- assertVisible: "https://gateway.example.com/v1"
+- takeScreenshot: settings-workspace-api-keys-replace
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- longPressOn: "gateway.example.com"
+- waitForAnimationToEnd
+- tapOn: "Delete key"
+- waitForAnimationToEnd
+- assertVisible: "Delete your Anthropic API key\\?"
+- takeScreenshot: settings-workspace-api-keys-delete
+- tapOn: "Delete key"
+- waitForAnimationToEnd
+- assertNotVisible: "gateway.example.com"
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      providerAccounts: "true"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Relay, 6 members"
+- waitForAnimationToEnd
+- runFlow: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-agents"
+- tapOn:
+    id: "settings-agents"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Shared with everyone in Relay\\. Managed by workspace admins\\."
+- assertVisible: "gateway.example.com"
+- assertNotVisible: "Add API key"
+- assertNotVisible: "Replace key"
+- takeScreenshot: settings-workspace-api-keys-member

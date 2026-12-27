@@ -107,7 +107,10 @@ function placed<Row>(
     : rows.map((each) => (each === was ? drawn(was) : each));
 }
 
-function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<AppProviderKeyList> {
+export function savedOver(
+  save: ProviderKeySaveParams,
+  made: MadeNow,
+): FetchedChange<AppProviderKeyList> {
   const { provider, kind, subscriptionId, add, baseUrl } = save;
   const hint = pastedKeyHint(save.key);
   const at = made.now();
@@ -193,7 +196,7 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
   };
 }
 
-function removedOver(removal: ProviderKeyRemoveParams): FetchedChange<AppProviderKeyList> {
+export function removedOver(removal: ProviderKeyRemoveParams): FetchedChange<AppProviderKeyList> {
   return (rows) => {
     if (removal.scope === PROVIDER_KEY_SCOPE.WORKSPACE) {
       const workspaceKeys = rows.workspaceKeys ?? [];
