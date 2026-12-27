@@ -94,7 +94,6 @@ function ContextBody({
   });
 
   const paidFrom = usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner);
-  usePlanUsageReread(true);
   const paid = agentPayerParts(paying.payer, spender?.provider, usage?.costUsd, paidFrom?.words);
 
   return (
@@ -174,6 +173,8 @@ function ContextPopover({
   onClose: () => void;
   onLeave: (left: EventTarget | null) => void;
 }): React.JSX.Element {
+  usePlanUsageReread(open);
+
   return (
     <PopoverPanel
       open={open}
