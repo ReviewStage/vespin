@@ -61,6 +61,8 @@ test("groups pinned memories apart, and narrows both groups by words and by pers
 
   expect(listed([], [])).toEqual([["b"], ["c", "a", "d", "e"]]);
   expect(listed(["charles"], [])).toEqual([["b"], ["c"]]);
+  expect(listed(["dean"], [])).toEqual([[], ["a"]]);
+  expect(listed(["deleted"], [])).toEqual([[], ["e"]]);
   expect(listed([], [DEAN.userId])).toEqual([[], ["a"]]);
   expect(listed([], [FORMER_PEOPLE_KEY])).toEqual([[], ["d", "e"]]);
 

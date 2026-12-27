@@ -119,10 +119,13 @@ export function memoriesListed(
   kept: ReadonlySet<string>,
 ) {
   return memoriesByPin(
-    memories.filter(
-      (memory) =>
-        matchesTokens([memory.text, memory.keptBy?.name ?? ""], found) &&
-        (kept.size === 0 || kept.has(memoryKeeper(memory, people).key)),
-    ),
+    memories.filter((memory) => {
+      const keeper = memoryKeeper(memory, people);
+
+      return (
+        matchesTokens([memory.text, memory.keptBy?.name ?? "", keeper.name], found) &&
+        (kept.size === 0 || kept.has(keeper.key))
+      );
+    }),
   );
 }
