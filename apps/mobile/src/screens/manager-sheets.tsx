@@ -547,6 +547,7 @@ function UsageSection({
     >
       {usage.canChange ? (
         <MenuPickRow
+          key={usage.refusals}
           label={MANAGER_USAGE_WORDS.LABEL}
           options={usage.options}
           picked={usage.picked}
@@ -602,7 +603,7 @@ export function ManagerSettingsScreen() {
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm>
+        <SettingsForm privateContent>
           {agent === undefined ? (
             <ListSection>
               {standing === SHOWN_AGENT.UNREAD ? (

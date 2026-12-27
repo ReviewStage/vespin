@@ -20,6 +20,7 @@ export interface ManagerUsagePick {
   readonly pickedLabel: string;
   readonly line: string;
   readonly note: string | undefined;
+  readonly refusals: number;
   readonly canChange: boolean;
   readonly pick: (id: string) => void;
 }
@@ -37,6 +38,7 @@ export function useManagerUsage(agent: ListedAgent): ManagerUsagePick {
     return heldOwnNote.letGo;
   }, [heldOwnNote]);
   const writes = useRef(0);
+  const [refusals, setRefusals] = useState(0);
 
   const workspace = workspaces?.find((each) => each.id === agent.workspaceId);
   const usage = managerUsage(agent, readerId, workspace);
@@ -50,9 +52,7 @@ export function useManagerUsage(agent: ListedAgent): ManagerUsagePick {
   const pick = (id: string) => {
     const credentialSource = options.find((option) => option.id === id)?.id;
 
-    if (!usage.canChange || credentialSource === undefined || credentialSource === usage.source) {
-      return;
-    }
+    if (!usage.canChange || credentialSource === undefined) return;
 
     writes.current += 1;
     const sent = writes.current;
@@ -66,7 +66,9 @@ export function useManagerUsage(agent: ListedAgent): ManagerUsagePick {
         inPlace: (words, noticed, failure) =>
           sent === writes.current ? heldOwnNote.inPlace(words, noticed, failure) : undefined,
       },
-    );
+    ).then((went) => {
+      if (!went && sent === writes.current) setRefusals((count) => count + 1);
+    });
   };
 
   return {
@@ -78,6 +80,7 @@ export function useManagerUsage(agent: ListedAgent): ManagerUsagePick {
         : usage.ownerLabel,
     line: `${before}${ownerName}${after}`,
     note,
+    refusals,
     canChange: usage.canChange,
     pick,
   };
