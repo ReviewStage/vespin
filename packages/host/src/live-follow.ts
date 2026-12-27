@@ -10,6 +10,7 @@ import {
 } from "@repo/features/live-wire";
 import {
   ForegroundClock,
+  type ForegroundMillis,
   failureKind,
   foregroundAfter,
   foregroundPassed,
@@ -478,7 +479,7 @@ export function liveAnswers<Part extends string>(
       let page = pageOf(opened);
       const foreground = yield* ForegroundClock;
       let stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
-      let failures = 0;
+      let behindAt: ForegroundMillis | undefined;
       yield* answered(opened);
 
       const pollOnce = Effect.gen(function* () {
@@ -497,15 +498,15 @@ export function liveAnswers<Part extends string>(
 
           last = undefined;
           seen = undefined;
-          failures += 1;
+          behindAt ??= foregroundAfter(foreground.now(), BEHIND_AFTER);
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
 
-          if (failures > 1) dependencies.behind?.();
+          if (foregroundPassed(foreground, behindAt)) dependencies.behind?.();
 
           return yield* Effect.fail(read);
         }
 
-        failures = 0;
+        behindAt = undefined;
         seen = standing(read.queries) ?? seen;
         cursor = cursorOf(read) ?? cursor;
         const stood = syncStandingOf(read);
@@ -723,6 +724,8 @@ export function followTakingRows<
 
   return Effect.flatMap(Effect.sync(first.take), followed);
 }
+
+const BEHIND_AFTER = Duration.seconds(10);
 
 const SYNC_STALL = Duration.sum(LIVE_READ_HOLD, Duration.seconds(5));
 
