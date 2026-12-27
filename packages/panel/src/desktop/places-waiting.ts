@@ -1,3 +1,4 @@
+import { catchUpAsks } from "@repo/features/catch-up-model";
 import { FEED_BADGE, feedBadge, inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import {
   type InboxAnyHolder,
@@ -108,22 +109,22 @@ export interface InboxViewCount {
   readonly unread: boolean;
 }
 
-export function useInboxViewCount(tasks: SidebarTasksControl): InboxViewCount {
-  const now = useMinute();
+function useInboxEntries(tasks: SidebarTasksControl, now: number) {
   const workspaceId = tasks.workspace?.id;
-  const { groups } = useListedInboxGroups(tasks);
-  const { threads } = useFeedThreads(tasks.me, workspaceId);
+  const { groups, read } = useListedInboxGroups(tasks);
+  const feed = useFeedThreads(tasks.me, workspaceId);
+  const { threads } = feed;
   const allFailed = useFailedAgents();
 
-  const { groups: taskless } = useTasklessInboxGroups(
-    workspaceId,
-    tasks.agentsCarried,
-    tasks.agents.models,
-  );
+  const {
+    groups: taskless,
+    pending: tasklessPending,
+    failed,
+  } = useTasklessInboxGroups(workspaceId, tasks.agentsCarried, tasks.agents.models);
 
   const me = tasks.me;
 
-  const { badge } = useMemo(() => {
+  const entries = useMemo(() => {
     const held: readonly InboxGroup<InboxAnyHolder>[] = [...groups, ...taskless];
 
     const agents =
@@ -131,8 +132,28 @@ export function useInboxViewCount(tasks: SidebarTasksControl): InboxViewCount {
         ? allFailed
         : allFailed.filter((agent) => agent.workspaceId === workspaceId);
 
-    return feedBadge(inboxFeedEntries({ groups: held, threads, agents, readerId: me, now }));
+    return inboxFeedEntries({ groups: held, threads, agents, readerId: me, now });
   }, [groups, taskless, threads, allFailed, workspaceId, now, me]);
+
+  const itemsLanded = !(read.pending || tasklessPending || failed);
+
+  return { entries, landed: itemsLanded && feed.heldSome && !feed.pending };
+}
+
+export function useCatchUpCount(tasks: SidebarTasksControl): number | undefined {
+  const now = useMinute();
+  const { entries, landed } = useInboxEntries(tasks, now);
+  const { me } = tasks;
+
+  return useMemo(
+    () => (landed ? catchUpAsks(entries, me, now).length : undefined),
+    [landed, entries, me, now],
+  );
+}
+
+export function useInboxViewCount(tasks: SidebarTasksControl): InboxViewCount {
+  const { entries } = useInboxEntries(tasks, useMinute());
+  const { badge } = useMemo(() => feedBadge(entries), [entries]);
 
   const signedIn = tasks.signedIn;
   const value = signedIn && badge.kind === FEED_BADGE.COUNT ? badge.count : 0;
