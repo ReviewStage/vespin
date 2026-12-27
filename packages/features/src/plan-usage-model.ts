@@ -45,6 +45,10 @@ function resetOf(window: PlanUsage): number | undefined {
     : resetsAt;
 }
 
+export function percentWords(usedPercent: number): string {
+  return `${String(Math.round(usedPercent))}%`;
+}
+
 function windowRow(window: PlanUsage, stopAtPercent: number | undefined): PlanUsageRow {
   const stopsAt = window.model === undefined ? stopAtPercent : undefined;
 
@@ -67,11 +71,26 @@ function updatedWords(heardAt: number, now: number): string {
   return now - heardAt < JUST_NOW_MS ? "Updated just now" : `Updated ${agoText(heardAt, now)}`;
 }
 
+function planWindows(plan: SubscriptionKeySummary): readonly PlanUsage[] {
+  return plan.usageWindows ?? (plan.usage === undefined ? [] : [plan.usage]);
+}
+
+export function fullestLimitWords(plan: SubscriptionKeySummary): string | undefined {
+  const [fullest] = planWindows(plan).toSorted((a, b) => b.usedPercent - a.usedPercent);
+
+  if (fullest === undefined) return undefined;
+  const { windowMins, model, usedPercent } = fullest;
+  const length = windowMins === undefined ? "" : `${lengthLabel(windowMins).toLowerCase()} `;
+  const on = model === undefined ? "" : `${model} `;
+
+  return `${percentWords(usedPercent)} of ${length}${on}limit`;
+}
+
 export function planUsageMeters(
   plan: SubscriptionKeySummary,
   now: number,
 ): PlanUsageMeters | undefined {
-  const windows = plan.usageWindows ?? (plan.usage === undefined ? [] : [plan.usage]);
+  const windows = planWindows(plan);
 
   if (windows.length === 0) return undefined;
   const stopAt = plan.stopAtPercent ?? undefined;

@@ -1,4 +1,5 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { USAGE_WORDS } from "@repo/features/agent-usage-model";
 import { SETUP_GATE } from "@repo/settings";
 import {
   BAR_TITLE,
@@ -75,6 +76,7 @@ const SHEET_ROUTE = {
   NEW_WORKSPACE: "new-workspace",
   NEW_MANAGER: "new-manager",
   MANAGER_SETTINGS: "manager-settings",
+  MANAGER_USAGE: "manager-usage",
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
   CLAUDE_SIGN_IN: "claude-sign-in",
@@ -276,6 +278,10 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.MANAGER_SETTINGS}
             options={{ presentation: "modal", title: "Manager settings" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.MANAGER_USAGE}
+            options={{ ...shortSheet, title: USAGE_WORDS.USAGE }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.AUTOMATION_EDITOR}
