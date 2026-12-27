@@ -568,9 +568,9 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
     const preview = yield* onSandbox(seams, (agent) => agent.preview(sessionId));
 
     if (preview.kind !== PREVIEW_STANDING.READY) return yield* unready(preview);
-    const target = new URL(asked, preview.proxy.url);
+    const target = URL.parse(asked, preview.proxy.url);
 
-    if (target.origin !== new URL(preview.proxy.url).origin) {
+    if (target?.origin !== new URL(preview.proxy.url).origin) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     }
 
