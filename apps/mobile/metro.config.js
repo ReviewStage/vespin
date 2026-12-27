@@ -102,6 +102,12 @@ function workspaceConfig(projectRoot, options) {
     };
   };
 
+  const getPolyfills = config.serializer.getPolyfills;
+  config.serializer.getPolyfills = (...args) => [
+    path.join(__dirname, "src", "trace.js"),
+    ...getPolyfills(...args),
+  ];
+
   config.resolver.resolveRequest = (context, moduleName, platform) => {
     if (moduleName === "effect") {
       return { type: "sourceFile", filePath: lazyEffectBarrel };

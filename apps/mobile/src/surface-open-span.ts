@@ -263,6 +263,31 @@ export function useSurfaceOpenSpan({
 
     current.current = run;
 
+    const { tappedAt } = snapshot;
+
+    if (tappedAt !== undefined) {
+      setTimeout(() => {
+        const {
+          writeBusyAccountFile,
+        }: typeof import("./dev/busy-account-files.js") = require("./dev/busy-account-files.js");
+
+        const trace = globalThis as unknown as {
+          readonly __trDump: (from: number, extra: object) => string;
+        };
+
+        writeBusyAccountFile(
+          `trace-${String(run.serial).padStart(3, "0")}.json`,
+          trace.__trDump(tappedAt - 50, {
+            serial: run.serial,
+            kind: run.opening?.start.kind,
+            tappedAt,
+            pushedAt: run.pushedAt,
+            contentAt: run.content?.at,
+          }),
+        );
+      }, 1200);
+    }
+
     const stop = listenPush(() => {
       if (run.pushedAt !== undefined) return;
       run.pushedAt = performance.now();

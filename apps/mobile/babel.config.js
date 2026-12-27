@@ -27,6 +27,7 @@ module.exports = (api) => {
 
   return {
     presets: ["babel-preset-expo"],
+    plugins: [require.resolve("./trace-babel.js")],
     overrides: [
       {
         test: (filename) => filename !== undefined && ORPC_FILE.test(filename),
