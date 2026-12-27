@@ -362,6 +362,58 @@ describe("an agent's replace of its ask", () => {
   });
 });
 
+describe("where the line that an ask was replaced stands", () => {
+  const NEWER_ROW = "c41d7a30";
+
+  const replaced = chatThreadAsk(
+    {
+      ...WITHDRAWN_ITEM,
+      closedReason: "Asked again later in this thread.",
+      settledAt: 4_400,
+      replacedBy: {
+        id: "5d6e7f80-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+        key: NEWER_ROW,
+        title: "Merge #129 instead?",
+      },
+    },
+    [
+      {
+        ...ASK,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Merge now" }, { label: "Wait" }],
+          status: INBOX_ASK_STATUS.REPLACED,
+        },
+      },
+    ],
+  );
+
+  const root = chatRow(ASK_ROW, { createdAt: 1_000 });
+  const between = chatRow(REPLY, { threadRoot: ASK_ROW, createdAt: 2_000 });
+  const newer = chatRow(NEWER_ROW, { threadRoot: ASK_ROW, createdAt: 4_000 });
+  const after = chatRow("c41d7a31", { threadRoot: ASK_ROW, createdAt: 4_200 });
+
+  it("is right above the newer question, though the ask settles after that question is written", () => {
+    expect(
+      settledLines(chatThreadLinesWithQuiet([root, between, newer, after], [replaced])),
+    ).toEqual([
+      [ASK_ROW, undefined],
+      [REPLY, undefined],
+      CHAT_THREAD_LINE.QUIET,
+      [NEWER_ROW, undefined],
+      ["c41d7a31", undefined],
+    ]);
+  });
+
+  it("is at the moment the ask settled while the newer question has not loaded", () => {
+    expect(settledLines(chatThreadLinesWithQuiet([root, between], [replaced]))).toEqual([
+      [ASK_ROW, undefined],
+      [REPLY, undefined],
+      CHAT_THREAD_LINE.QUIET,
+    ]);
+  });
+});
+
 describe("a Manager's settled ask on its own chat message", () => {
   const replaced: InboxMessage = {
     ...ASK,

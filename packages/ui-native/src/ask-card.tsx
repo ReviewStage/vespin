@@ -2,13 +2,13 @@ import {
   Divider,
   HStack,
   Image,
-  Spacer,
   Button as SwiftUIButton,
   TextField,
   type TextFieldRef,
   Toolbar,
   ToolbarItem,
   useNativeState,
+  ViewThatFits,
   VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
@@ -45,11 +45,10 @@ import { BUTTON_LOOK, Button } from "./button.js";
 import { Card } from "./card.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { PickedCheck } from "./picked-check.js";
 import { replayPrivate } from "./replay-private.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const ROW_VERTICAL = ROW_INSET.VERTICAL;
@@ -101,18 +100,13 @@ function FieldRows({ children }: { readonly children: readonly ReactNode[] }) {
   return (
     <VStack
       alignment="leading"
-      spacing={0}
+      spacing={SPACE.S5}
       modifiers={[
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         padding({ bottom: -ROW_VERTICAL }),
       ]}
     >
-      {children.map((child, index) => (
-        <Fragment key={index}>
-          {index === 0 ? null : <Divider />}
-          {child}
-        </Fragment>
-      ))}
+      {children}
     </VStack>
   );
 }
@@ -398,6 +392,18 @@ function SelectOptionRow({
 }) {
   const colors = useColors();
 
+  const words = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+        foregroundStyle(colors.TEXT),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+      ]}
+    >
+      {option}
+    </Text>
+  );
+
   return (
     <SwiftUIButton
       onPress={onPress}
@@ -408,18 +414,33 @@ function SelectOptionRow({
       ]}
     >
       <HStack
-        spacing={SPACE.S2}
+        spacing={GLYPH_GAP.ROW}
+        alignment="firstTextBaseline"
         modifiers={[
           padding(ROW_PADDING),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ]}
       >
-        <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(colors.TEXT)]}>
-          {option}
-        </Text>
-        {recommended ? <RecommendedTag /> : null}
-        <Spacer />
-        {picked ? <PickedCheck /> : null}
+        <Image
+          {...glyphImage(picked ? GLYPH.ROUND_BOX_TICKED : GLYPH.ROUND_BOX)}
+          size={MARK_SIZE.LEAD}
+          color={picked ? colors.ACCENT : colors.TEXT_MUTED}
+          modifiers={[frame({ width: MARK_SIZE.LEAD })]}
+        />
+        {recommended ? (
+          <ViewThatFits axes="horizontal">
+            <HStack spacing={SPACE.S2} alignment="firstTextBaseline">
+              {words}
+              <RecommendedTag />
+            </HStack>
+            <VStack alignment="leading" spacing={SPACE.S1}>
+              {words}
+              <RecommendedTag />
+            </VStack>
+          </ViewThatFits>
+        ) : (
+          words
+        )}
       </HStack>
     </SwiftUIButton>
   );
@@ -450,7 +471,9 @@ function OptionRows({
       </VStack>
       {options.map((option, index) => (
         <Fragment key={option}>
-          {index === 0 ? null : <Divider />}
+          {index === 0 ? null : (
+            <Divider modifiers={[padding({ leading: LEAD_COLUMN.ROW.span })]} />
+          )}
           <SelectOptionRow
             option={option}
             recommended={option === field.recommended}

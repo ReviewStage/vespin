@@ -393,6 +393,12 @@ export function chatThreadLinesWithQuiet<
           messages.findLastIndex((chat) => chat.createdAt <= createdAt),
         );
 
+      const quietAfter = ({ at: settledAt, replacement }: ChatAskQuiet) => {
+        const replacing = replacement === undefined ? undefined : at.get(replacement.key);
+
+        return replacing === undefined ? afterAt(settledAt) : Math.max(floor, replacing - 1);
+      };
+
       const notes = new Set(resolves.flatMap(({ note }) => (note === undefined ? [] : [note.id])));
 
       const replies = thread.flatMap(
@@ -433,7 +439,7 @@ export function chatThreadLinesWithQuiet<
             ? []
             : [
                 {
-                  after: afterAt(event.at),
+                  after: quietAfter(event),
                   createdAt: event.at,
                   id: event.key,
                   line: { kind: CHAT_THREAD_LINE.QUIET, key: event.key, quiet: event },
