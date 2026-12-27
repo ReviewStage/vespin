@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import {
   LINK_DESTINATION,
   linkOf,
@@ -15,6 +16,7 @@ import {
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import type { UnparsedWireValue } from "../../core.js";
+import { featureEnabled } from "../../providers/feature-flags.js";
 import { agentViewer } from "../answer-reach.js";
 import { type MessageRead, readMessageAs } from "../message-quotes.js";
 import { workspaceStepOf } from "../written-mentions.js";
@@ -22,6 +24,7 @@ import { workspaceStepOf } from "../written-mentions.js";
 const FORWARDED_LABEL = "Forwarded message";
 
 export const FORWARD_REFUSAL = {
+  OFF: "Not sent: forwarding is not on for this account. Send it again without forward, with the message's link in your text.",
   MALFORMED: `Not sent: forward is a list of at most ${MESSAGE_PREVIEW_BOUNDS.MAX_CARDS} message links, or ids of messages in your own chat.`,
   UNREAD: (named: string) =>
     `Not sent: forward names ${named}, which is no message you can read. Pass its link, or its id where it is in your own chat.`,
@@ -58,6 +61,14 @@ export const readForwards = Effect.fnUntraced(function* (
   sender: Agent,
   forward: readonly string[],
 ): Effect.fn.Return<Result.Result<readonly MessageRead[], string>, StoreFailure, DatabaseServices> {
+  if (forward.length === 0) return Result.succeed([]);
+
+  if (
+    !(yield* featureEnabled(FEATURE_FLAG.MESSAGE_FORWARDING, sender.userId, sender.organizationId))
+  ) {
+    return Result.fail(FORWARD_REFUSAL.OFF);
+  }
+
   const reader = {
     userId: sender.userId,
     workspaceId: sender.organizationId,

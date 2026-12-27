@@ -63,6 +63,7 @@ import {
 } from "@repo/features/automation-wire";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
@@ -90,6 +91,7 @@ import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
+import { posthogConfigured, posthogServing } from "../../testing/posthog-flags.js";
 import { sandboxWith } from "../../testing/sandbox-files.js";
 import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
@@ -2082,6 +2084,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a message chat_send forwards", (it) => {
   const LINKED = "a1a1a1a1";
+  const turnForwarding = posthogServing(FEATURE_FLAG.MESSAGE_FORWARDING);
 
   const forwardedFrom = (manager: Agent, source: Agent, input: WireRecord = NEW_QUIET) =>
     Effect.gen(function* () {
@@ -2094,7 +2097,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a message chat_send forwards", 
         callOf(manager, randomUUID()),
         unparsedWire({ ...input, text: "See this.", forward: [forward] }),
         sandboxWithScreenshot,
-      ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(posthogConfigured));
 
       const messageId = String(answer.message_id);
 
@@ -2123,6 +2126,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a message chat_send forwards", 
       for (const manager of [shared, other, secret, chief]) {
         yield* takeChatLine(manager, { member: owner, chatId: LINKED, turnId: null });
       }
+
+      expect((yield* forwardedFrom(shared, other)).answer).toEqual({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: FORWARD_REFUSAL.OFF,
+      });
+      turnForwarding(owner, true);
 
       const kept = yield* Effect.forEach(
         [
@@ -2161,7 +2170,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a message chat_send forwards", 
           forward: Array.from({ length: 4 }, () => LINKED),
         }),
         sandboxWithScreenshot,
-      ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(posthogConfigured));
 
       expect(four).toEqual({
         status: ACTION_RESULT_STATUS.REJECTED,
@@ -2175,6 +2184,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a message chat_send forwards", 
       const owner = yield* openGithubUser();
       const shared = yield* openManagerAgent(owner);
       const other = yield* openManagerAgent(owner, shared.organizationId);
+      turnForwarding(owner, true);
       yield* takeChatLine(other, { member: owner, chatId: LINKED, turnId: null });
       yield* takeChatLine(shared, { member: owner, chatId: "b2b2b2b2", turnId: null });
 

@@ -98,6 +98,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -180,6 +181,7 @@ import {
 } from "../../testing/integration-connect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { openedOnBoot, scriptedHarness } from "../../testing/native-harness-fake.js";
+import { posthogConfigured, posthogServing } from "../../testing/posthog-flags.js";
 import { LinearApp, linearAppService } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import {
@@ -295,6 +297,8 @@ function sessionId(): string {
 
   return `${NATIVE_SESSION_PREFIX.claude_code}${String(minted).padStart(22, "0")}`;
 }
+
+const turnForwarding = posthogServing(FEATURE_FLAG.MESSAGE_FORWARDING);
 
 function hostOf(): AgentDoorSeams {
   return { writer: () => Effect.succeed(writer) };
@@ -553,6 +557,7 @@ async function peerCaller(
             SENTRY_CONFIGURED,
             UNREACHED,
             memorySandbox().layer,
+            posthogConfigured,
           ),
         ),
       ),
@@ -3108,6 +3113,16 @@ test("message_agent forwards a message its sender can read, hands its receiver t
         linked: { agentId, messageId: chatId },
       }),
     );
+
+  expect(
+    await asCoder(
+      AGENT_TOOL.MESSAGE_AGENT,
+      { agentId: receiver.id, text: NOTE, forward: [open.link] },
+      "off",
+    ),
+  ).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: FORWARD_REFUSAL.OFF });
+  expect(agentSessions.sent).toHaveLength(0);
+  turnForwarding(owner, true);
 
   const sent = await asCoder(
     AGENT_TOOL.MESSAGE_AGENT,
