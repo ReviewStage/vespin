@@ -515,6 +515,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
   messagesOn: () => boolean;
+  messagesApplied: () => boolean;
   messagesStood: Effect.Effect<void>;
   inboxAnswered: Pick<InboxAnswers, "told" | "cleared">;
   turns: Pick<TurnsPool, "borrowed" | "forgetAgent" | "kept">;
@@ -2237,6 +2238,9 @@ function composed(
       null,
   });
 
+  const chatSentUnpooled = managerChats.sending(declaredWrite(dependencies.pool, chatSent));
+  const chatSentUnapplied = managerChats.sending(messageWritten.sent);
+
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
@@ -2317,11 +2321,13 @@ function composed(
         ),
     }),
     AGENTS_ATTACHMENT_UPLOAD: (request) => asked(client.attachmentUpload(request)),
-    AGENTS_CHAT_SEND: managerChats.sending((params) =>
-      messageWritten.sends(params)
+    AGENTS_CHAT_SEND: (params) => {
+      if (!messageWritten.sends(params)) return chatSentUnpooled(params);
+
+      return dependencies.messagesApplied()
         ? messageWritten.sent(params)
-        : declaredWrite(dependencies.pool, chatSent)(params),
-    ),
+        : chatSentUnapplied(params);
+    },
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
     AGENTS_INBOX_UNSEND: (params) =>
