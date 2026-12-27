@@ -23,12 +23,18 @@ import { Sandbox } from "@repo/sandbox";
 import { DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { agentUserCommand } from "../agents/agent-user-command.js";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
+import {
+  type CredentialFolder,
+  ranWithCredentialFolder,
+  type SecretEnv,
+  secretEnv,
+} from "../agents/credential-folder.js";
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
 import {
-  AGY_BOX_ENV,
-  AGY_FILES,
   AGY_HOME,
   AGY_INSTALLED,
+  agyBoxEnv,
+  agyFilesIn,
   planBoxClaimed,
   planBoxDeletedLater,
 } from "./gemini-plan-box.js";
@@ -44,36 +50,42 @@ const READ_WITHIN = { SIGNED_IN: Duration.seconds(15), FRESH_BOX: Duration.secon
 
 const WINDOW_SPENT_PERCENT = 100;
 
-const USAGE_SCRIPT = `exec ${shellQuoted(agyPath())} ${AGY_USAGE_ARGS.join(" ")}`;
+const AGY_USAGE = `exec ${shellQuoted(agyPath())} ${AGY_USAGE_ARGS.join(" ")}`;
+
+const inAgyHome = (...lines: readonly string[]) =>
+  ["set -eu", `cd ${shellQuoted(AGY_HOME)}`, ...lines].join("\n");
+
+const USAGE_SCRIPT = inAgyHome(AGY_USAGE);
 
 const fileWritten = (variable: string, file: string): string =>
   `if [ -n "\${${variable}:-}" ]; then mkdir -p ${shellQuoted(dirname(file))}; printf %s "$${variable}" > ${shellQuoted(file)}; fi`;
 
-const SIGNED_IN_USAGE_SCRIPT = [
-  "set -eu",
-  "umask 077",
-  fileWritten(RUNNER_ENV.AGY_TOKEN, AGY_FILES.TOKEN),
-  fileWritten(RUNNER_ENV.AGY_AUTH_STATE, AGY_FILES.AUTH_STATE),
-  `unset ${RUNNER_ENV.AGY_TOKEN} ${RUNNER_ENV.AGY_AUTH_STATE}`,
-  `{ ${AGY_INSTALLED}; } > /dev/null`,
-  USAGE_SCRIPT,
-].join("\n");
+function signedInUsageScript(folder: CredentialFolder): string {
+  const { token, authState } = agyFilesIn(folder);
+
+  return inAgyHome(
+    "umask 077",
+    fileWritten(RUNNER_ENV.AGY_TOKEN, token),
+    fileWritten(RUNNER_ENV.AGY_AUTH_STATE, authState),
+    `unset ${RUNNER_ENV.AGY_TOKEN} ${RUNNER_ENV.AGY_AUTH_STATE}`,
+    `{ ${AGY_INSTALLED}; } > /dev/null`,
+    AGY_USAGE,
+  );
+}
 
 const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
   sandboxName: string,
-  script: string,
+  scriptIn: (folder: CredentialFolder) => string,
   within: Duration.Duration,
-  env: Readonly<Record<string, string>> = {},
+  secrets?: SecretEnv,
 ) {
   const api = yield* Sandbox;
 
-  const ran = yield* api.run(
-    sandboxName,
+  const ran = yield* ranWithCredentialFolder(api, sandboxName, (folder) =>
     agentUserCommand({
       command: "sh",
-      args: ["-c", script],
-      cwd: AGY_HOME,
-      env: { ...AGY_BOX_ENV, ...env },
+      args: ["-c", scriptIn(folder)],
+      env: { ...agyBoxEnv(folder), ...folder.opened(secrets) },
       within,
     }),
   );
@@ -87,12 +99,13 @@ const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
   return windows ?? [];
 });
 
-const signedInEnv = ({ token, authState }: GeminiPlanFiles) => ({
-  [RUNNER_ENV.AGY_TOKEN]: Redacted.value(token),
-  ...(authState === undefined
-    ? undefined
-    : { [RUNNER_ENV.AGY_AUTH_STATE]: Redacted.value(authState) }),
-});
+const signedInEnv = ({ token, authState }: GeminiPlanFiles) =>
+  secretEnv({
+    [RUNNER_ENV.AGY_TOKEN]: Redacted.value(token),
+    ...(authState === undefined
+      ? undefined
+      : { [RUNNER_ENV.AGY_AUTH_STATE]: Redacted.value(authState) }),
+  });
 
 export interface SignedInPlan {
   readonly subscriptionId: string;
@@ -102,7 +115,7 @@ export interface SignedInPlan {
 export const keepSignedInUsage = /* @__PURE__ */ Effect.fnUntraced(
   function* (userId: string, plan: SignedInPlan, sandboxName: string) {
     const asked = yield* DateTime.nowAsDate;
-    const windows = yield* usagePrinted(sandboxName, USAGE_SCRIPT, READ_WITHIN.SIGNED_IN);
+    const windows = yield* usagePrinted(sandboxName, () => USAGE_SCRIPT, READ_WITHIN.SIGNED_IN);
 
     if (windows.length === 0) return;
     yield* setPlanUsageWindows(userId, plan.subscriptionId, windows, asked, null, plan.savedAt);
@@ -122,7 +135,7 @@ const usageInFreshBox = (files: GeminiPlanFiles, fromBase: AgentBaseSeam) =>
       }),
     ),
     ({ name }) =>
-      usagePrinted(name, SIGNED_IN_USAGE_SCRIPT, READ_WITHIN.FRESH_BOX, signedInEnv(files)),
+      usagePrinted(name, signedInUsageScript, READ_WITHIN.FRESH_BOX, signedInEnv(files)),
     ({ name }) => planBoxDeletedLater(name),
   );
 

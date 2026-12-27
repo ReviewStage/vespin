@@ -287,6 +287,9 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         assert.equal(page.status, HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE);
         assert.ok(page.headers.has("retry-after"));
         assert.match(yield* Effect.promise(() => page.text()), /dev server/u);
+
+        const malformed = yield* ask("//[", false);
+        assert.equal(malformed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
       }),
   );
 });

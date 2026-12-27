@@ -1,5 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  CLAUDE_LOGIN_WORDS,
   CREDENTIAL_WORDS,
   type CredentialProvider,
   HARNESS_INFO,
@@ -47,7 +48,7 @@ import { useWrite } from "../use-write.js";
 
 const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
-  ADD_CLAUDE_PLAN: "Paste a Claude token",
+  ADD_CLAUDE_PLAN: CLAUDE_LOGIN_WORDS.SIGN_IN,
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
   ADD_KEY: (provider: CredentialProvider) => `Add an ${HARNESS_INFO[provider].keyName} API key`,
   READING: "Loading your keys",
@@ -56,6 +57,7 @@ const WORDS = {
 const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
+  CLAUDE: "/claude-sign-in",
 } as const;
 
 export const PASTE_KIND = {
@@ -65,7 +67,7 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
-function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
+export function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
   return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
 }
 
@@ -92,10 +94,11 @@ interface AgentKeyRemoval {
   readonly remove: (removal: Removal) => void;
 }
 
-export function useAgentKeys(followed = true): AgentKeysRead {
+export function useAgentKeys(followed = true, workspace?: string | undefined): AgentKeysRead {
   const acts = useHostActs();
   const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
-  const workspaceId = useTasksWorkspace()?.id;
+  const chosen = useTasksWorkspace()?.id;
+  const workspaceId = workspace ?? chosen;
   useLiveFollow(followed ? accountId : undefined, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
 
   const held = useQuery({
@@ -132,8 +135,6 @@ function HarnessSection({
   const now = useMinute();
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
-
-  const paste = (kind: PasteKind) => router.push(agentKeyPasteRoute(provider, kind));
 
   const planRows = keepsPlan(provider)
     ? plans.map((plan) => (
@@ -190,7 +191,7 @@ function HarnessSection({
         <ActionRow
           label={WORDS.ADD_CLAUDE_PLAN}
           symbol={GLYPH.ADD}
-          onPress={() => paste(PASTE_KIND.TOKEN)}
+          onPress={() => router.push(AGENT_KEY_ROUTE.CLAUDE)}
         />
       ) : null}
       {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
@@ -203,7 +204,7 @@ function HarnessSection({
       <ActionRow
         label={WORDS.ADD_KEY(provider)}
         symbol={GLYPH.ADD}
-        onPress={() => paste(PASTE_KIND.KEY)}
+        onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
       />
     </ListSection>
   );

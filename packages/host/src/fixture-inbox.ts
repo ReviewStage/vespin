@@ -202,9 +202,11 @@ import { modelLabel, providerOf } from "@repo/features/model-label";
 import {
   AGENT_FALLBACK_CHOICE,
   type CatalogModel,
+  type ContextWindows,
   MODEL_PROVIDER,
   MODEL_SPEED,
   MODEL_SPEED_SUFFIX,
+  type ModelChoice,
   type ModelsAnswer,
 } from "@repo/features/models-wire";
 import { PAGE_OWNER, PAGE_SHOWER, type PageLine } from "@repo/features/page-wire";
@@ -399,7 +401,7 @@ import {
 } from "./fixture-worker-agent.js";
 import { threadMarkChange } from "./manager-threads-follow.js";
 
-export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
+export { FIXTURE_RECORDING_ID, fixtureManagerPlan } from "./fixture-agent-transcript.js";
 
 export {
   type PostedComments,
@@ -461,6 +463,8 @@ const ACCOUNT: AccountSnapshot = {
 };
 
 const EXPIRED_THREAD = fixtureId(310);
+
+const DIALOG_THREAD = fixtureId(320);
 
 const TASK = {
   INVITES: FIXTURE_IDS.TASK,
@@ -3339,9 +3343,9 @@ const MANAGER_PAGE_THREADS: readonly DescriptionCommentThread[] = [
 
 const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
   {
-    id: fixtureId(320),
+    id: DIALOG_THREAD,
     scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
-    quote: "",
+    quote: "The invite dialog.png",
     media: {
       id: FIXTURE_DIALOG_PICTURE_ID,
       region: { x: 0.18, y: 0.22, width: 0.42, height: 0.3 },
@@ -3637,7 +3641,7 @@ const MANAGER_CHAT: AppManagerChat = {
     {
       id: MANAGER_ASKED.SWEEP,
       clientKey: "fixture-manager-chat-6c9d4fb7",
-      seq: 12,
+      seq: 13,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: DEAN.userId,
       authorName: DEAN.name,
@@ -3653,7 +3657,7 @@ const MANAGER_CHAT: AppManagerChat = {
     {
       id: MANAGER_ASKED.FLAKE,
       clientKey: "fixture-manager-chat-5b8c3ea6",
-      seq: 11,
+      seq: 12,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: DEAN.userId,
       authorName: DEAN.name,
@@ -3669,7 +3673,7 @@ const MANAGER_CHAT: AppManagerChat = {
     {
       id: MANAGER_ASKED.DOCS,
       clientKey: "fixture-manager-chat-4a7b2d95",
-      seq: 10,
+      seq: 11,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: DEAN.userId,
       authorName: DEAN.name,
@@ -3685,7 +3689,7 @@ const MANAGER_CHAT: AppManagerChat = {
     {
       id: MANAGER_ASKED.DIGEST,
       clientKey: "fixture-manager-chat-3f6a1c84",
-      seq: 9,
+      seq: 10,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: DEAN.userId,
       authorName: DEAN.name,
@@ -3696,6 +3700,30 @@ const MANAGER_CHAT: AppManagerChat = {
       turnId: MANAGER_LATER_TURN,
       lineId: null,
       createdAt: MANAGER_STARTED + 20 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: "b6d3f9e2",
+      clientKey: "fixture-manager-chat-b6d3f9e2",
+      seq: 9,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: `[a picture](${linkOf(
+        {
+          kind: LINK_DESTINATION.COMMENT,
+          agentId: AGENT.MANAGER,
+          mediaId: FIXTURE_DIALOG_PICTURE_ID,
+          threadId: DIALOG_THREAD,
+        },
+        FIXTURE_WORKSPACE_SLUG,
+      )})\n\nYes: the email field now says who already has an invite, and since when.`,
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 9 * MINUTE,
       editedAt: null,
     },
     {
@@ -4030,12 +4058,18 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
   { ago: 9 * HOUR, text: "A new address needs its own DNS records. The one we have does not." },
   { by: DEAN, ago: 8 * HOUR, text: "Set both up, then we can pick." },
   { ago: 7 * HOUR, text: "The records for the new address are in. They take an hour to settle." },
+  {
+    by: DEAN,
+    ago: 5.5 * HOUR,
+    text: "Do both addresses reach the inbox, or does one land in spam?",
+    settlesAsk: true,
+  },
   { ago: 5 * HOUR, text: "A test digest from each address reached the inbox, not spam." },
   {
     ago: 4 * HOUR,
     text: "Both addresses pass the mail provider's checks. Which one should send the digest?",
   },
-].map(({ by, ago, text }, index, { length }) => {
+].map(({ by, ago, text, settlesAsk }, index, { length }) => {
   const id =
     index === 0 ? DIGEST_SENDER.ROOT : index === length - 1 ? DIGEST_SENDER.ASK : `5f1c8a3${index}`;
 
@@ -4053,6 +4087,7 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
     broadcast: false,
     turnId: null,
     lineId: null,
+    ...(settlesAsk === undefined ? undefined : { settlesAsk }),
     createdAt: LANDED - ago,
     editedAt: null,
   };
@@ -4067,7 +4102,8 @@ function digestSenderRead(): AppManagerChatThreads[string] {
 }
 
 function digestSenderThread(): ManagerThreadView {
-  const [root, ...replies] = DIGEST_SENDER_MESSAGES;
+  const [root, ...held] = DIGEST_SENDER_MESSAGES;
+  const replies = held.filter((message) => message.settlesAsk !== true);
   const [staged] = MANAGER_THREADS.threads;
 
   if (root === undefined || staged === undefined) throw new Error("No thread is staged.");
@@ -4076,7 +4112,7 @@ function digestSenderThread(): ManagerThreadView {
     ...staged,
     rootId: root.id,
     rootSeq: root.seq,
-    latestSeq: root.seq + replies.length,
+    latestSeq: root.seq + held.length,
     replyCount: replies.length,
     lastActivityAt: LANDED - 4 * HOUR,
     unread: true,
@@ -4788,6 +4824,13 @@ function listedModel(id: string, name: string, listed: Partial<CatalogModel> = {
   };
 }
 
+const CODEX_WINDOWS: ContextWindows = {
+  standardTokens: 272_000,
+  longTokens: 1_050_000,
+  longInputPriceFactor: 2,
+  longOutputPriceFactor: 1.5,
+};
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -4823,18 +4866,21 @@ const MODELS: ModelsAnswer = {
       provider: MODEL_PROVIDER.OPENAI,
       featured: true,
       efforts: ["low", "medium", "high", "xhigh"],
+      contextWindows: CODEX_WINDOWS,
     },
     {
       id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
       name: "GPT-6.1 Sol Fast",
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
+      contextWindows: CODEX_WINDOWS,
     },
     {
       id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.ULTRAFAST]}`,
       name: "GPT-6.1 Sol Ultrafast",
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
+      contextWindows: CODEX_WINDOWS,
     },
     listedModel("anthropic/claude-fable-5.2", "Claude Fable 5.2", { featured: true }),
     listedModel("anthropic/claude-opus-5.5", "Claude Opus 5.5"),
@@ -5336,7 +5382,7 @@ export function machineChipsAppState(state: AppStateSnapshot, on: boolean): AppS
 const PULL_REQUEST_CHIPS_REPLY: ManagerChatLiveMessage = {
   id: "f7a1c3e5",
   clientKey: "fixture-manager-chat-f7a1c3e5",
-  seq: 13,
+  seq: 14,
   authorKind: MANAGER_CHAT_AUTHOR.AGENT,
   authorUserId: null,
   authorName: "Release manager",
@@ -5413,6 +5459,29 @@ export function viewChoicesAppState(
   if (accountId === undefined || held[accountId]?.rows === kept) return state;
 
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
+}
+
+export function agentDefaultAppState(
+  state: AppStateSnapshot,
+  agent: ModelChoice | undefined,
+): AppStateSnapshot {
+  const accountId = signedInAccountId(state.account);
+
+  if (accountId === undefined || agent === undefined) return state;
+  const held = state[LIVE_READ.ACCOUNT_PREFERENCES];
+
+  return {
+    ...state,
+    [LIVE_READ.ACCOUNT_PREFERENCES]: {
+      ...held,
+      [accountId]: Object.fromEntries(
+        Object.entries(held[accountId] ?? {}).map(([workspaceId, read]) => [
+          workspaceId,
+          read.rows === undefined ? read : { ...read, rows: { ...read.rows, agent } },
+        ]),
+      ),
+    },
+  };
 }
 
 export type KeptLater = readonly LaterLiveRow[];
@@ -7150,7 +7219,6 @@ const ANSWERS: StagedAnswers = {
     channelNames: SLACK_CHANNEL_NAMES,
   }),
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
-  [ACT_KIND.AGENTS_FOLLOWERS]: ({ agentId }) => followersMoved(agentId, (followers) => followers),
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>
     followersMoved(agentId, followerRemoved(DEAN.userId)),
@@ -7258,6 +7326,7 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, status: AGENT_STATUS.CANCELED } };
   },
+  [ACT_KIND.AGENTS_DEFAULT_WRITE]: (choice) => ({ choice }),
   [ACT_KIND.AGENTS_CHOOSE]: ({ agentId, model, effort }) => {
     const held = stagedAgent(agentId);
 

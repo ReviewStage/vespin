@@ -30,6 +30,7 @@ import {
 } from "../../core.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import {
+  LIMIT_RESET,
   limitResetAt,
   NATIVE_ENDING,
   NATIVE_MOMENT,
@@ -822,7 +823,12 @@ class Fold {
     if (turn.limited !== true || openedForEnd || ending === NATIVE_ENDING.STOPPED) return false;
     const moved = this.#context.movedAfterLimit;
     const resetsBeside = this.#context.ownKey ? undefined : this.#context.resetsBeside;
-    const resets = [resetsAt, resetsBeside].filter((at) => at !== undefined);
+    const { now } = this.#context;
+
+    const resets = [resetsAt, resetsBeside].flatMap((at) =>
+      at === undefined || at <= now ? [] : [at],
+    );
+
     const until = moved !== undefined || resets.length === 0 ? undefined : Math.min(...resets);
 
     if (moved === undefined && until === undefined) return false;
@@ -1081,6 +1087,14 @@ class Fold {
                 documented: keyResetsAt,
               })
             : undefined;
+
+        if (
+          !this.#context.ownKey &&
+          moment.keyResets?.kind === LIMIT_RESET.STATED &&
+          resetsAt !== undefined
+        ) {
+          this.state = { ...this.state, quotaResetsAt: resetsAt };
+        }
 
         const turnOpenedAt = this.state.turn?.openedAt;
         const turn = this.state.turn;

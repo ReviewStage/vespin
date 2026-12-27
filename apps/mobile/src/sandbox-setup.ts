@@ -6,7 +6,8 @@ import { useCallback } from "react";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useHeld } from "./host/use-held.js";
-import { heldSectionRead, type SectionRead } from "./variables-section.js";
+import type { SectionRead } from "./variables-section.js";
+import { heldSectionRead } from "./workspace-variables.js";
 
 export function useSandboxSetup(workspaceId: string): SectionRead<WorkspaceSandboxSetupAnswer> {
   const acts = useHostActs();

@@ -66,7 +66,7 @@ const BOOKING_KEYS = ["delaySeconds", "prompt"] as const;
 
 const INPUT_KEYS: ReadonlySet<string> = new Set(["stop", ...BOOKING_KEYS]);
 
-const CLAUDE_CODE_KEYS = [
+export const CLAUDE_CODE_KEYS = [
   { key: "delay_seconds", described: "the delay as delaySeconds, a whole number of seconds" },
   { key: "seconds", described: "the delay as delaySeconds, a whole number of seconds" },
   { key: "minutes", described: "the delay as delaySeconds, a whole number of seconds" },

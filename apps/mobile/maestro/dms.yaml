@@ -32,6 +32,12 @@ env:
           text: "Release manager"
           below:
             text: "Chief of Staff"
+      - assertVisible:
+          text: "New Manager"
+          below:
+            text: "Release manager"
+      - assertVisible: "Settings"
+      - assertNotVisible: "More"
       - waitForAnimationToEnd
       - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
@@ -74,32 +80,9 @@ env:
           direction: DOWN
       - waitForAnimationToEnd
       - takeScreenshot: dms-list-scrolled
-      - tapOn: "More"
-      - extendedWaitUntil:
-          visible: "New Manager"
-          timeout: 10000
-      - tapOn: "Show"
-      - extendedWaitUntil:
-          visible: "Unread only"
-          timeout: 10000
-      - waitForAnimationToEnd
-      - takeScreenshot: dms-menu-show
-      - tapOn: "Unread only"
-      - scrollUntilVisible:
-          element: "Chief of Staff"
-          direction: UP
-      - assertNotVisible: "Docs manager"
-      - waitForAnimationToEnd
-      - takeScreenshot: dms-unread-only
-      - tapOn: "More"
-      - tapOn: "Show"
-      - tapOn: "All"
-      - extendedWaitUntil:
-          visible: "Docs manager"
-          timeout: 10000
       - scrollUntilVisible:
           element: "Release manager"
-          direction: DOWN
+          direction: UP
       - tapOn: "Release manager"
       - extendedWaitUntil:
           visible: "Clear the release backlog.*"
@@ -118,7 +101,6 @@ env:
             ROW: "Chief of Staff"
             ITEM: "Copy link"
       - assertVisible: "Settings…"
-      - assertNotVisible: "New Manager"
       - assertNotVisible: "New section"
       - assertNotVisible: "Sort by"
       - assertNotVisible: "(Expand|Collapse) all"

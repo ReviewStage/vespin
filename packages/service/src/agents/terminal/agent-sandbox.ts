@@ -10,6 +10,7 @@ import {
   type TerminalsAnswer,
 } from "@repo/features/terminal-wire";
 import {
+  type CommandRun,
   type ListedSandbox,
   Sandbox,
   type SandboxError,
@@ -241,11 +242,17 @@ function standingRun(
   );
 }
 
+function notStarted(ran: CommandRun) {
+  return Effect.fail(
+    new SandboxUnavailable({ detail: `a run action was not started: ${ran.stderr.trim()}` }),
+  );
+}
+
 function launchedRun(api: SandboxService, running: SandboxRunning, run: RunActionStart) {
   return Effect.gen(function* () {
     const prepared = yield* api.run(running, preparedRun(run));
 
-    if (prepared.exitCode !== 0) return yield* Effect.fail(new SandboxUnavailable({}));
+    if (prepared.exitCode !== 0) return yield* notStarted(prepared);
     const forgotten = Effect.ignore(api.run(running, forgottenRun(run.actionId)));
 
     const commandId = yield* api
@@ -299,7 +306,7 @@ function startedRunAction(
         const pending = claimedPendingOf(claimed);
 
         return pending === undefined
-          ? Effect.fail(new SandboxUnavailable({}))
+          ? notStarted(claimed)
           : startedUnderClaim(api, running, run, pending);
       },
       (claimed) =>

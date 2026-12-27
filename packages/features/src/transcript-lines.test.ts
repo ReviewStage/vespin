@@ -2,7 +2,7 @@ import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import { AGENT_PART } from "./agent-parts.js";
 import { LINK_ORIGIN } from "./link-home.js";
-import { commentLineOf, mediaCommentReplyOf } from "./transcript-lines.js";
+import { commentedMediaName, commentLineOf, mediaCommentReplyOf } from "./transcript-lines.js";
 
 describe("mediaCommentReplyOf", () => {
   const mediaId = "11111111-1111-4111-8111-111111111111";
@@ -108,5 +108,17 @@ describe("commentLineOf", () => {
       media_id: mediaId,
       words: "Trim the pause here.",
     });
+  });
+});
+
+describe("commentedMediaName", () => {
+  it.each([
+    { quote: "Inbox header.png", name: "Inbox header" },
+    { quote: "Inbox header.jpeg", name: "Inbox header" },
+    { quote: "header.png.png", name: "header.png" },
+    { quote: "Release 2.50", name: "Release 2.50" },
+    { quote: "", name: undefined },
+  ])("reads $quote as $name", ({ quote, name }) => {
+    expect(commentedMediaName({ quote })).toBe(name);
   });
 });

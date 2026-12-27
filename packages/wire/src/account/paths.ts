@@ -15,6 +15,8 @@ export const ACCOUNT_PATH = {
   CHATGPT_DEVICE: "/api/account/chatgpt/device",
   CHATGPT_DEVICE_POLL: "/api/account/chatgpt/device/poll",
   CHATGPT_DEVICE_CANCEL: "/api/account/chatgpt/device/cancel",
+  CLAUDE_LOGIN: "/api/account/claude/login",
+  CLAUDE_LOGIN_FINISH: "/api/account/claude/login/finish",
   GEMINI_PLAN_LOGIN: "/api/account/gemini/plan-login",
   GEMINI_PLAN_LOGIN_POLL: "/api/account/gemini/plan-login/poll",
   GEMINI_PLAN_LOGIN_CODE: "/api/account/gemini/plan-login/code",

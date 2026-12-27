@@ -11,9 +11,8 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import { sandboxSizable } from "@repo/features/workspace-sandbox-size-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot, AppWorkspaceVariable } from "@repo/host/app-state";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
-import { HELD_STANDING } from "@repo/host/held-read";
 import {
   BUZZ,
   ListSection,
@@ -37,12 +36,12 @@ import { useHeld } from "../../../host/use-held.js";
 import { useSandboxSetup } from "../../../sandbox-setup.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite, WRITE_SUBJECT } from "../../../use-write.js";
+import { ReadSection, useVariablesSection } from "../../../variables-section.js";
 import {
   heldSectionRead,
-  ReadSection,
-  type SectionRead,
-  useVariablesSection,
-} from "../../../variables-section.js";
+  useWorkspaceVariables,
+  useWorkspaceVariableWrites,
+} from "../../../workspace-variables.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -52,12 +51,6 @@ const SIZE_OPTIONS = SANDBOX_VCPU_SIZES.map((vcpus) => ({
   id: String(vcpus),
   label: sandboxSizeWords(vcpus),
 }));
-
-function heldVariablesRead(
-  read: SectionRead<readonly AppWorkspaceVariable[]>,
-): SectionRead<{ readonly variables: readonly AppWorkspaceVariable[] }> {
-  return { ...read, data: read.data === undefined ? undefined : { variables: read.data } };
-}
 
 export default function CloudEnvironmentScreen() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
@@ -87,9 +80,6 @@ function CloudEnvironmentPage({
   useLiveFollow(workspaceId, (id) =>
     acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW]({ workspaceId: id }),
   );
-  useLiveFollow(workspaceId, (id) =>
-    acts[ACT_KIND.WORKSPACE_ENVIRONMENT_FOLLOW]({ workspaceId: id }),
-  );
 
   const heldSize = useHeld(
     useCallback(
@@ -98,12 +88,8 @@ function CloudEnvironmentPage({
     ),
   );
 
-  const heldVariables = useHeld(
-    useCallback(
-      (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_ENVIRONMENT][workspaceId],
-      [workspaceId],
-    ),
-  );
+  const environment = useWorkspaceVariables(workspaceId);
+  const { remove } = useWorkspaceVariableWrites(workspaceId);
 
   const retried = (retry: Promise<void>) =>
     void retry.catch((cause: unknown) =>
@@ -113,15 +99,6 @@ function CloudEnvironmentPage({
   const size = heldSectionRead(heldSize, () =>
     retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY]({ workspaceId })),
   );
-
-  const environment: SectionRead<{ readonly variables: readonly AppWorkspaceVariable[] }> =
-    heldVariablesRead(
-      heldSectionRead(heldVariables, () =>
-        retried(acts[ACT_KIND.WORKSPACE_ENVIRONMENT_RETRY]({ workspaceId })),
-      ),
-    );
-
-  const adds = manages && heldVariables.standing === HELD_STANDING.LIVE;
 
   const setup = useSandboxSetup(workspaceId);
 
@@ -143,20 +120,17 @@ function CloudEnvironmentPage({
     }).then(() => setAsked(undefined));
   };
 
-  const deleteVariable = (name: string) =>
-    void write(() => acts[ACT_KIND.WORKSPACE_ENVIRONMENT_DELETE]({ workspaceId, name }), {
-      retry: true,
-      went: BUZZ.SUCCESS,
-    });
-
   const variables = useVariablesSection({
-    read: environment,
+    read: environment.read,
     readerId: accountId,
-    adds,
+    adds: manages && environment.live,
     manages,
-    onAdd: (name) =>
-      router.push({ pathname: SETTINGS_ROUTE.VARIABLE_VALUE, params: { workspaceId, name } }),
-    onDelete: deleteVariable,
+    onOpen: (name) =>
+      router.push({
+        pathname: SETTINGS_ROUTE.VARIABLE,
+        params: { workspace: workspaceId, ...(name !== undefined && { name }) },
+      }),
+    onDelete: remove,
   });
 
   const shownSize =
@@ -164,9 +138,10 @@ function CloudEnvironmentPage({
 
   return (
     <>
+      {variables.search}
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm>
-          {size.data !== undefined && !sandboxSizable(size.data) ? null : (
+        <SettingsForm privateContent>
+          {variables.searching || (size.data !== undefined && !sandboxSizable(size.data)) ? null : (
             <ReadSection
               title={CLOUD_ENVIRONMENT_HEAD.SANDBOX}
               read={size}
@@ -191,38 +166,42 @@ function CloudEnvironmentPage({
             />
           )}
           {variables.section}
-          {setup.data === undefined ? null : (
-            <ListSection footer={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}>
-              {setup.data.install == null ? (
-                <ValueRow label={CLOUD_ENVIRONMENT_HEAD.INSTALL} value={NO_SCRIPT} />
-              ) : (
-                <PushRow
-                  label={CLOUD_ENVIRONMENT_HEAD.INSTALL}
-                  goes={PUSH_ROW_GOES.PAGE}
-                  onPress={() => openScript()}
-                />
+          {variables.searching ? null : (
+            <>
+              {setup.data === undefined ? null : (
+                <ListSection footer={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}>
+                  {setup.data.install == null ? (
+                    <ValueRow label={CLOUD_ENVIRONMENT_HEAD.INSTALL} value={NO_SCRIPT} />
+                  ) : (
+                    <PushRow
+                      label={CLOUD_ENVIRONMENT_HEAD.INSTALL}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() => openScript()}
+                    />
+                  )}
+                </ListSection>
               )}
-            </ListSection>
+              <ReadSection
+                title={CLOUD_ENVIRONMENT_HEAD.SETUP}
+                read={setup}
+                reading={loadingWords("the scripts")}
+                failed={CLOUD_SCRIPT_WORDS.READ_FAILED}
+                footer={({ setups }) =>
+                  setups.length === 0 ? CLOUD_SCRIPT_WORDS.SETUP_NONE : undefined
+                }
+                rows={({ setups }) =>
+                  setups.map((each) => (
+                    <PushRow
+                      key={each.repository}
+                      label={each.repository}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() => openScript(each.repository)}
+                    />
+                  ))
+                }
+              />
+            </>
           )}
-          <ReadSection
-            title={CLOUD_ENVIRONMENT_HEAD.SETUP}
-            read={setup}
-            reading={loadingWords("the scripts")}
-            failed={CLOUD_SCRIPT_WORDS.READ_FAILED}
-            footer={({ setups }) =>
-              setups.length === 0 ? CLOUD_SCRIPT_WORDS.SETUP_NONE : undefined
-            }
-            rows={({ setups }) =>
-              setups.map((each) => (
-                <PushRow
-                  key={each.repository}
-                  label={each.repository}
-                  goes={PUSH_ROW_GOES.PAGE}
-                  onPress={() => openScript(each.repository)}
-                />
-              ))
-            }
-          />
         </SettingsForm>
       </Screen>
       {variables.ask}

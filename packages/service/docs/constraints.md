@@ -32,6 +32,16 @@ you are changing.
 ## Sandboxes and agents
 
 - An agent's commands can read every credential its launch holds.
+- On a cloud machine, write a credential file only in the in-memory folder, and
+  open a secret for a command only through `withCredentialFolder` or
+  `ranWithCredentialFolder`. They turn swap off and mount the folder in the
+  same command, and where that fails the command never runs.
+- Upload a credential to a cloud machine only through the `stage` of a
+  `ReadiedFolder`, which stands once swap is off.
+- Restart a cloud machine whose swap will not turn off only through
+  `ranBeforeRunner` or `folderReadyBeforeRunner`, before a launch starts its
+  runner. A restart ends every process, empties `/tmp`, and gives `/workspace`
+  back to the machine's default user, so the step hands it to `agent` each time.
 - Delete every credential file from both homes before a snapshot. Each fork of
   it starts from what it holds.
 - Charge a sandbox's sessions before deleting it. The provider forgets them.

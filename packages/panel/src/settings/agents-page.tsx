@@ -2,14 +2,17 @@ import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
+  CONTEXT_WORD,
   choiceAtModel,
   choiceOn,
   contextWindowsOf,
   effortLabel,
   effortsOf,
   FAST_WORD,
+  longWindowNote,
   SPEED_LABEL,
   SPEED_WORD,
+  windowLabel,
   windowOf,
   withoutPersistent,
 } from "@repo/features/model-effort";
@@ -80,11 +83,9 @@ import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {
   FAST_ACCESS_URL,
-  longWindowNote,
   modelConnectFailure,
   modelLabel,
   unrunnableChoice,
-  windowLabel,
 } from "../tasks/agent-model.js";
 import { modelRows, modelsNote } from "../tasks/model-menu.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
@@ -167,8 +168,7 @@ function DefaultRows({
   const read = readModelChoice(models ?? [], choice.model);
   const base = offeredModels(models ?? []).find((each) => each.model.id === read.base);
 
-  const fastNote =
-    base === undefined ? undefined : fastRestingNote(base.model.id, base, models ?? []);
+  const fastNote = fastRestingNote(base);
 
   const fastAskable = base?.model.fastNotEnabled === true && ownKeys.has(MODEL_PROVIDER.ANTHROPIC);
   const openLink = useOpenLink();
@@ -235,7 +235,7 @@ function DefaultRows({
             />
           )}
         </SettingsRow>
-      ) : (
+      ) : base?.fast === undefined && fastNote === undefined ? null : (
         <SwitchRow
           label={FAST_WORD}
           detail={
@@ -293,14 +293,14 @@ function DefaultRows({
       </SettingsRow>
       {windows === undefined ? null : (
         <SettingsRow
-          label="Context"
+          label={CONTEXT_WORD}
           adornment={<SavedTick saves={contextWrite.savedAt} />}
           description={longWindowNote(windows)}
           error={refusalShown(contextWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
         >
           {() => (
             <ChoiceBar
-              label="Context"
+              label={CONTEXT_WORD}
               items={[
                 { value: CONTEXT_WINDOW.STANDARD, label: windowLabel(windows.standardTokens) },
                 { value: CONTEXT_WINDOW.LONG, label: windowLabel(windows.longTokens) },

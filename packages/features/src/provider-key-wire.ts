@@ -31,6 +31,7 @@ export {
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
   chatGptDeviceStartRequestSchema,
+  claudeLoginFinishRequestSchema,
   GATEWAY_BASE_URL_MAX_CHARS,
   GEMINI_PLAN_LOGIN,
   type GeminiPlanLoginOutcome,
