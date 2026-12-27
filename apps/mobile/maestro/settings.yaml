@@ -257,7 +257,7 @@ env:
 - takeScreenshot: settings-git
 - tapOn:
     id: "github-wake-comment"
-    point: "84%, 50%"
+    point: "90%, 50%"
 - assertVisible:
     id: "github-wake-comment"
     checked: false
