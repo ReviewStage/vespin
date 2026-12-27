@@ -1,5 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import {
   PUSH_NOTIFICATIONS_STATE,
   PUSH_NOTIFICATIONS_TITLE,
@@ -79,7 +80,13 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.ACCOUNT]: {
     route: SETTINGS_ROUTE.ACCOUNT,
     symbol: GLYPH.PERSON,
-    words: ["Sign out", "Delete account", "Share usage data"],
+    words: [
+      "Sign out",
+      "Delete account",
+      "Share usage data",
+      GITHUB_TOKEN_WORDS.LABEL,
+      GITHUB_TOKEN_WORDS.SEARCH,
+    ],
   },
   [SETTINGS_VIEW.GIT]: {
     route: SETTINGS_ROUTE.GIT,

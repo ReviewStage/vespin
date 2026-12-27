@@ -4,6 +4,7 @@ import {
   type AccountSnapshot,
   signedInAccountId,
 } from "@repo/credentials/snapshot";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { IRREVERSIBLE_WORDS, VERB } from "@repo/features/words";
@@ -42,10 +43,6 @@ import { showToast } from "../toast.js";
 import { GitHubTokenDialog, TokenFacts, useGitHubTokenDisconnect } from "./github-dialog.js";
 import { MenuRow } from "./menu-row.js";
 
-const TOKEN_LABEL = "GitHub personal access token";
-
-const TOKEN_READ_FAILED = "Couldn't load the token.";
-
 const SIGN_OUT_FAILED = "Couldn't sign out.";
 
 export async function signOutSayingFailure(onSignOut: () => Promise<void>): Promise<void> {
@@ -73,19 +70,23 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
   return (
     <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.GITHUB_ACCESS)}>
       <MenuRow
-        thing={TOKEN_LABEL}
+        thing={GITHUB_TOKEN_WORDS.LABEL}
         actions={token ? [disconnect.act] : []}
         row={{
           lead: SETTINGS_ROW_LEAD.FACE,
           leading: (
             <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} size={PROVIDER_MARK_SIZE.ROW} />
           ),
-          label: <OneLine hint={wholeWordsHint(TOKEN_LABEL)}>{TOKEN_LABEL}</OneLine>,
+          label: (
+            <OneLine hint={wholeWordsHint(GITHUB_TOKEN_WORDS.LABEL)}>
+              {GITHUB_TOKEN_WORDS.LABEL}
+            </OneLine>
+          ),
           description: token ? <TokenFacts token={token} /> : undefined,
           control:
             token === null ? (
               <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setAdding(true)}>
-                Add
+                {GITHUB_TOKEN_WORDS.ADD}
               </Button>
             ) : undefined,
           below:
@@ -97,7 +98,7 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
                 })}
                 onRetry={retry}
               >
-                {TOKEN_READ_FAILED}
+                {GITHUB_TOKEN_WORDS.READ_FAILED}
               </ErrorState>
             ) : undefined,
         }}

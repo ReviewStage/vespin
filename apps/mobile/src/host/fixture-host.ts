@@ -19,6 +19,11 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import {
+  GITHUB_TOKEN_STATUS,
+  type GitHubTokenSummary,
+  pastedTokenHint,
+} from "@repo/features/github-token-wire";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -662,6 +667,46 @@ function stagedKeys(
   };
 }
 
+const GITHUB_TOKENS = new WeakMap<object, GitHubTokenSummary>();
+
+const FIXTURE_TOKEN_LIFE_MS = 60 * 86_400_000;
+
+function stagedGitHubToken(
+  state: FixtureState,
+  held: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.GITHUB_TOKEN] {
+  const accountId = signedInAccountId(held.account);
+
+  return accountId === undefined
+    ? held[LIVE_READ.GITHUB_TOKEN]
+    : { [accountId]: { rows: { token: GITHUB_TOKENS.get(state) ?? null } } };
+}
+
+function keepGitHubToken(
+  state: FixtureState,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.GITHUB_TOKEN_SAVE> | undefined {
+  if (act.kind === ACT_KIND.GITHUB_TOKEN_SAVE) {
+    const at = Date.now();
+    GITHUB_TOKENS.set(state, {
+      login: "dean",
+      hint: pastedTokenHint(act.payload.token),
+      status: GITHUB_TOKEN_STATUS.VERIFIED,
+      statusAt: at,
+      addedAt: at,
+      expiresAt: at + FIXTURE_TOKEN_LIFE_MS,
+    });
+  } else if (act.kind === ACT_KIND.GITHUB_TOKEN_REMOVE) {
+    GITHUB_TOKENS.delete(state);
+  } else {
+    return undefined;
+  }
+
+  stageFixture(state);
+
+  return { token: GITHUB_TOKENS.get(state) ?? null };
+}
+
 const FIXTURE_BILLING: BillingStatusAnswer = {
   live: true,
   setUp: true,
@@ -1002,6 +1047,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
+    [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
   };
 
   const withUnsent = withUnsentSends(state, laid);
@@ -1794,6 +1840,10 @@ export function fixtureActs(
         if (keepReadMark(state, act)) return Promise.resolve(true);
 
         if (keepViewChoice(state, act)) return Promise.resolve({});
+
+        const token = keepGitHubToken(state, act);
+
+        if (token !== undefined) return Promise.resolve(token);
 
         const later = keepLater(state, act);
 

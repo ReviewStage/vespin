@@ -398,6 +398,7 @@
     "./voice-wire": "./src/voice-wire.js",
     "./voices": "./src/voices.js",
     "./github-token-wire": "./src/github-token-wire.js",
+    "./github-token-words": "./src/github-token-words.js",
     "./workspace-environment-wire": "./src/workspace-environment-wire.js",
     "./workspace-sandbox-setup-wire": "./src/workspace-sandbox-setup-wire.js",
     "./workspace-sandbox-size-wire": "./src/workspace-sandbox-size-wire.js",

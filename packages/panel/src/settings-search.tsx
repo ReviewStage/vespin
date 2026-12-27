@@ -1,4 +1,5 @@
 import { PRODUCT_SEARCH_SURFACE, PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { integrationLines } from "@repo/features/integration-search";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
 import { searchHit } from "@repo/features/search-score";
@@ -141,9 +142,9 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           },
           {
             id: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
-            label: "GitHub personal access token",
+            label: GITHUB_TOKEN_WORDS.LABEL,
             page: SETTINGS_VIEW.ACCOUNT,
-            haystack: ["classic token PAT add manage"],
+            haystack: [GITHUB_TOKEN_WORDS.SEARCH],
           },
           {
             id: SETTINGS_SEARCH_ROW.GITHUB_WAKES,

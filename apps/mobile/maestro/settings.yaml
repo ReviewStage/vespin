@@ -152,7 +152,36 @@ env:
 - waitForAnimationToEnd
 - assertVisible: "Share usage data"
 - assertVisible: "Sign out"
+- assertVisible: "GitHub personal access token"
 - takeScreenshot: settings-account
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible:
+      id: "github-token-field"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "Create a classic token"
+- takeScreenshot: settings-github-token-paste
+- tapOn:
+    id: "github-token-field"
+- inputText: "synthetic-classic-token-0000wxyz"
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible:
+      id: "github-token-field"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "Expires .*"
+- takeScreenshot: settings-github-token
+- tapOn: "More"
+- waitForAnimationToEnd
+- tapOn: "Disconnect"
+- waitForAnimationToEnd
+- assertVisible: "Disconnect your GitHub token\\?"
+- takeScreenshot: settings-github-token-disconnect
+- tapOn: "Disconnect token"
+- waitForAnimationToEnd
+- assertVisible: "Add"
 - tapOn: "Delete account"
 - waitForAnimationToEnd
 - assertVisible: "Delete the account dean@example.com?"

@@ -1,4 +1,5 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { SETUP_GATE } from "@repo/settings";
 import {
   BAR_TITLE,
@@ -77,6 +78,7 @@ const SHEET_ROUTE = {
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
   VARIABLE_VALUE: "variable-value",
+  GITHUB_TOKEN: "github-token",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
 
@@ -280,6 +282,10 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.VARIABLE_VALUE}
             options={{ ...shortSheet, title: "Add variable" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.GITHUB_TOKEN}
+            options={{ presentation: sheetPresentation, title: GITHUB_TOKEN_WORDS.TITLE }}
           />
           <Stack.Protected guard={launchPillField()}>
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
