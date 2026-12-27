@@ -32,7 +32,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_STATUS, type ProviderKeyStatus } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
@@ -53,6 +53,7 @@ import {
   type AppInboxRead,
   type AppMessageSends,
   type AppProviderKeyList,
+  type AppSending,
   type AppStateSnapshot,
   NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
@@ -696,6 +697,13 @@ function stagedKeys(
   };
 }
 
+function accountSettled<Row extends { readonly status: ProviderKeyStatus }>({
+  sending,
+  ...row
+}: AppSending<Row>) {
+  return sending === true ? { ...row, status: PROVIDER_KEY_STATUS.VERIFIED } : row;
+}
+
 function providerAccountsSaved(
   accounts: AppProviderKeyList,
   save: PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>,
@@ -707,9 +715,10 @@ function providerAccountsSaved(
 
   return {
     ...saved,
-    keys: saved.keys.map(({ sending, ...key }) =>
-      sending === true ? { ...key, status: PROVIDER_KEY_STATUS.VERIFIED } : key,
-    ),
+    keys: saved.keys.map(accountSettled),
+    ...(saved.subscriptions === undefined
+      ? undefined
+      : { subscriptions: saved.subscriptions.map(accountSettled) }),
   };
 }
 
