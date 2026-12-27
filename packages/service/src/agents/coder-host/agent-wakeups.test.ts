@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { claimQueueHead } from "@repo/database/models/agent-queue-store";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import {
   bookAgentWakeup,
@@ -12,9 +13,11 @@ import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { SettledTurnListener } from "@repo/database/models/writer";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { createTask, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TURN_FAILURE } from "@repo/features/turn-run";
@@ -49,7 +52,9 @@ import {
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
+import { sendClaimed } from "./agent-queue.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
+import { routedSessions } from "./runtime-sessions.js";
 
 const T0 = Date.UTC(2026, 11, 10, 12);
 
@@ -179,10 +184,22 @@ function harnessRefusing(refused: PlanRefused, until: number) {
 const minutesPass = (minutes: number) =>
   Effect.repeat(TestClock.adjust(Duration.minutes(1)), { times: minutes - 1 });
 
-const wokenAgainst = (refused: PlanRefused, until: number) =>
+const wokenAgainst = (refused: PlanRefused, until: number, booting = false) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(T0);
     const agent = yield* openRunningAgent;
+
+    if (booting) {
+      yield* Database.use((db) =>
+        db.insert(agentBootTable).values({
+          agentId: agent.id,
+          phase: BOOT_PHASE.HANDING_OFF,
+          phaseAt: new Date(T0),
+          deadlineAt: new Date(T0 + Duration.toMillis(Duration.hours(1))),
+        }),
+      );
+    }
+
     const harness = harnessRefusing(refused, until);
     const apns = recordingApnsSender();
     const handled = yield* Queue.unbounded<DueCheckAnswer | string>();
@@ -238,7 +255,7 @@ const wokenAgainst = (refused: PlanRefused, until: number) =>
         .where(eq(turns.conversationId, agent.conversationId)),
     );
 
-    return { wakeupId, first, handled, harness, apns, reached, agentTurns };
+    return { agent, wakeupId, first, handled, harness, apns, reached, agentTurns };
   });
 
 it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
@@ -294,6 +311,28 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           { status: TURN_STATUS.FAILED, failure: TURN_FAILURE.PLAN_LIMIT },
         ]);
         expect(yield* standingAgentWakeup(wakeupId)).toEqual(Option.none());
+      }),
+    );
+
+    it.effect("pushes its member once where a wakeup held while booting meets such a limit", () =>
+      Effect.gen(function* () {
+        const { agent, first, apns, reached, agentTurns } = yield* wokenAgainst(
+          { planRefusal: PLAN_REFUSAL.LIMIT_REACHED },
+          Number.POSITIVE_INFINITY,
+          true,
+        );
+
+        expect(first).toEqual(DUE_CHECK_ACTED);
+        expect(apns.sent).toEqual([]);
+
+        const held = Option.getOrThrow(yield* claimQueueHead(agent.id));
+        const sent = yield* sendClaimed(routedSessions, agent, held).pipe(Effect.provide(reached));
+
+        expect(sent).toBe(false);
+        expect(apns.sent).toHaveLength(1);
+        expect(yield* agentTurns).toEqual([
+          { status: TURN_STATUS.FAILED, failure: TURN_FAILURE.PLAN_LIMIT },
+        ]);
       }),
     );
 
