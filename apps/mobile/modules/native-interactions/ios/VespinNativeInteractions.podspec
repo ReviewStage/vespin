@@ -15,7 +15,7 @@ Pod::Spec.new do |s|
   s.dependency 'React-RCTFabric'
   s.frameworks = 'GameController', 'AVKit'
 
-  s.source_files = '*.{swift,mm}'
+  s.source_files = '*.{h,swift,mm}'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'SWIFT_COMPILATION_MODE' => 'wholemodule',
