@@ -741,6 +741,67 @@ test.each<{
   },
 );
 
+test("an ask a thread's older read still holds open stays settled once the Inbox lists it so, with every option on its answer", async () => {
+  const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const waitsOn = { userId: "user-dana", name: "Dana" };
+
+  const asking = kept(askId, "", 3, {
+    itemId: ASKED_ITEM_ID,
+    agentId: null,
+    chatId: null,
+    text: "Cut the release tonight?",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      status: INBOX_ASK_STATUS.OPEN,
+      options: [{ label: "Cut it" }, { label: "Wait for rounding" }],
+    },
+    item: {
+      id: ASKED_ITEM_ID,
+      key: "a1b2c3d4",
+      title: "Cut the release tonight?",
+      revision: 2,
+      status: INBOX_STATUS.OPEN,
+      waitsOn,
+      closedReason: null,
+      closedBy: null,
+      settledAt: null,
+      updatedAt: 1_800_000_000_003,
+    },
+  });
+
+  const reply = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 4, {
+    itemId: ASKED_ITEM_ID,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    threadRoot: "a1b2c3d4",
+    topLevel: false,
+    answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Cut it"] },
+  });
+
+  const listed = inboxItemOfRow(
+    inboxRowOf({
+      id: ASKED_ITEM_ID,
+      agentId: MANAGER,
+      key: "a1b2c3d4",
+      revision: 3,
+      version: INBOX_WIRE_VERSION,
+      title: "Cut the release tonight?",
+      needsReply: true,
+      status: INBOX_STATUS.OPEN,
+      waitsOn,
+      postedAt: 1_800_000_000_003,
+      updatedAt: 1_800_000_000_009,
+      thread: [],
+    }),
+  );
+
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+  const text = await threadWithAsks([asking, reply], [], new Map([["a1b2c3d4", listed]]));
+
+  expect(text.split("Wait for rounding")).toHaveLength(2);
+});
+
 test("Edit on a reader's resolve without an answer opens the ask's options, and saves a pick as the answer", async () => {
   const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
   const settledAt = 1_800_000_000_009;

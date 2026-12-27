@@ -9,7 +9,12 @@ import {
 } from "@repo/features/inbox-draft";
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
 import { readersItem } from "@repo/features/inbox-list-model";
-import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  type InboxItem,
+  type InboxMessage,
+} from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
@@ -110,12 +115,23 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
+function settledAsListed(message: InboxMessage, openIds: ReadonlySet<string>): InboxMessage {
+  const { ask } = message;
+
+  return ask?.status !== INBOX_ASK_STATUS.OPEN || openIds.has(message.id)
+    ? message
+    : { ...message, ask: { ...ask, status: INBOX_ASK_STATUS.ANSWERED } };
+}
+
 function askWithRead(listed: InboxItem | undefined, read: InboxItem): InboxItem | undefined {
   if (listed === undefined || listed.revision < read.revision) return read;
 
-  return listed.thread === undefined && read.thread !== undefined
-    ? { ...listed, thread: inboxRowThread(inboxRowOf(listed).digest, read.thread) }
-    : undefined;
+  if (listed.thread !== undefined || read.thread === undefined) return undefined;
+  const { digest } = inboxRowOf(listed);
+  const openIds = new Set(digest.openAsks.map(({ id }) => id));
+  const thread = read.thread.map((message) => settledAsListed(message, openIds));
+
+  return { ...listed, thread: inboxRowThread(digest, thread) };
 }
 
 function asksWithRead(
