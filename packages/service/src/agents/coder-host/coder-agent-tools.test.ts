@@ -4990,7 +4990,7 @@ async function keepLastMonth(organizationId: string, userId: string, text: strin
 }
 
 test("list_memories answers only the memories of the agent's own workspace kept since the time, each with the task it came from", async () => {
-  const { workspaceId, plans, agents } = await openWorkspaces();
+  const { workspaceId, elsewhere, plans, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
@@ -5009,6 +5009,14 @@ test("list_memories answers only the memories of the agent's own workspace kept 
     since: weekAgo(),
   });
 
+  const reaching = await asCaller(AGENT_TOOL.LIST_MEMORIES, {
+    since: weekAgo(),
+    workspaceId: elsewhere,
+  });
+
+  assert.equal(reaching.status, ACTION_RESULT_STATUS.REJECTED);
+  assert.match(String(reaching.reason), /`list_memories` takes no `workspaceId`/u);
+  assert.equal(reaching.memories, undefined);
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED);
   assert.ok(isWireArray(listed.memories));
   assert.deepEqual(
