@@ -57,6 +57,7 @@ import {
   type CommandAsk,
   type OpenedSandbox,
   SANDBOX_GIT_CREDENTIAL,
+  SANDBOX_TEMP,
   Sandbox,
   type SandboxFile,
   type SandboxPlanLimit,
@@ -98,6 +99,7 @@ import {
   reopenedOf,
   sandboxErrorOfClaimed,
   settledSandboxName,
+  snapshotTakingStands,
   startSnapshotReleased,
   withRecordedSandbox,
 } from "../agent-sandbox-open.js";
@@ -159,6 +161,7 @@ import {
   sessionPlacedSandbox,
 } from "../sandbox-placement.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
+import { SERVICE_TEMP } from "../sandbox-temp-names.js";
 import {
   recordedBootStep,
   recordedSandboxBooted,
@@ -286,7 +289,7 @@ type LayoutFolders = Pick<MachineLayout, "cwd" | "checkoutPath">;
 
 const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
 
-const RUNNER_UPLOAD = "/tmp/agent-runner";
+const RUNNER_UPLOAD = `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.RUNNER_UPLOAD}`;
 
 const RUNNER_UPLOAD_MODE = 0o644;
 
@@ -471,7 +474,7 @@ function readyScript(uploaded: boolean, { cwd, checkoutPath }: LayoutFolders): s
   ].join("\n");
 }
 
-const SETUP_FOLDER = "/tmp/vespin-setup";
+const SETUP_FOLDER = `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.SETUP}`;
 
 const INSTALL_FILE = `${SETUP_FOLDER}/install.sh`;
 
@@ -836,9 +839,9 @@ function keptOf(found: FoundPlace): KeptPlace {
 
 const AGENT_HOME = `/home/${AGENT_USER}`;
 
-const HOME_STAGING_FOLDER = "/tmp";
+const HOME_STAGING_FOLDER = SANDBOX_TEMP.FOLDER;
 
-const HOME_STAGING_PREFIX = "vespin-home-";
+const HOME_STAGING_PREFIX = SERVICE_TEMP.HOME_PREFIX;
 
 const HOME_STAGING_STALE_MINUTES = 10;
 
@@ -1027,6 +1030,10 @@ function lifecycleOver(
       const up = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
 
       if (up?.state.kind !== SANDBOX_KNOWN.UP || up.state.running === undefined) {
+        return yield* new SandboxUnavailable({});
+      }
+
+      if (yield* Effect.provideContext(snapshotTakingStands(api, sessionId), context)) {
         return yield* new SandboxUnavailable({});
       }
 
