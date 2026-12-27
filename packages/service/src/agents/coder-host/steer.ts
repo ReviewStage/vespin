@@ -134,6 +134,7 @@ export interface SteerLine {
   readonly handedFor?: string | undefined;
   readonly pressedBy?: string | undefined;
   readonly waitsOutLimit?: true | undefined;
+  readonly failsAtOpenLimit?: true | undefined;
   readonly gathers?: true | undefined;
 }
 
@@ -342,6 +343,7 @@ interface HandOverOutcome {
   kept: LineRefused | undefined;
   waitsOnDevice: boolean;
   waitsForReset: boolean;
+  limitOpen: boolean;
   gathers: boolean;
   ended: boolean;
 }
@@ -352,6 +354,7 @@ function nothingHandedOver(): HandOverOutcome {
     kept: undefined,
     waitsOnDevice: false,
     waitsForReset: false,
+    limitOpen: false,
     gathers: false,
     ended: false,
   };
@@ -364,8 +367,9 @@ function handOverFailed(
   outcome.refused = failedCallRefusal(failed);
   outcome.kept = refusedLineEnd(failed);
   outcome.waitsOnDevice = failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY;
-  outcome.waitsForReset =
-    failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED && failed.planResetsAt !== undefined;
+  const limited = failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED;
+  outcome.waitsForReset = limited && failed.planResetsAt !== undefined;
+  outcome.limitOpen = limited && failed.planResetsAt === undefined;
 
   return false;
 }
@@ -400,6 +404,20 @@ const handedToHarness = (
 
     return taken;
   });
+
+function keptRefusal(
+  line: SteerLine,
+  outcome: HandOverOutcome,
+  watched: boolean,
+): LineRefused | false {
+  if (outcome.kept === undefined) return false;
+
+  if (watched) return outcome.kept;
+
+  return line.failsAtOpenLimit === true && outcome.limitOpen
+    ? { ...outcome.kept, unwatched: true }
+    : false;
+}
 
 const gathered = /* @__PURE__ */ Effect.fnUntraced(function* (
   target: ConversationTarget,
@@ -487,6 +505,9 @@ function queuedLineOf(line: SteerLine) {
       ...(line.mentionWords === undefined ? undefined : { mentionWords: line.mentionWords }),
       ...(line.adopts === undefined ? undefined : { adopts: line.adopts }),
       ...(line.waitsOutLimit === undefined ? undefined : { waitsOutLimit: line.waitsOutLimit }),
+      ...(line.failsAtOpenLimit === undefined
+        ? undefined
+        : { failsAtOpenLimit: line.failsAtOpenLimit }),
       ...(line.chat === undefined ? undefined : { chat: line.chat }),
     },
   };
@@ -738,7 +759,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
         (line.waitsOutLimit === true && outcome.waitsForReset) ||
         (outcome.waitsOnDevice && LINE_WAITS_ON_DEVICE) ||
         (outcome.gathers && LINE_GATHERS) ||
-        (keepsRefused ? (outcome.kept ?? false) : false),
+        keptRefusal(line, outcome, keepsRefused),
     ),
     Effect.provide(services),
   );

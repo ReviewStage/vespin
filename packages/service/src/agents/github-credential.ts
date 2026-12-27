@@ -3,6 +3,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Redacted } from "effect";
 import type { GitHubTokenAccess } from "../github/github-app.js";
 import { CREDENTIAL_BARRIER, SEAL_LIFTED, sealHonored } from "./credential-barrier.js";
+import { type SecretEnv, secretEnv } from "./credential-folder.js";
 import { PROXY_POST_BUFFER_BYTES } from "./sandbox-git-push-size.js";
 
 const GITHUB_ORIGIN = "https://github.com/";
@@ -201,8 +202,8 @@ function gitConfigEnv(scopes: readonly HeaderScope[]): Record<string, string> {
   return configEnv(entries);
 }
 
-export function cloneCommandEnv(credentials: readonly SandboxCredential[]): Record<string, string> {
-  return gitConfigEnv(credentials.map(heldToRepository));
+export function cloneCommandEnv(credentials: readonly SandboxCredential[]): SecretEnv {
+  return secretEnv(gitConfigEnv(credentials.map(heldToRepository)));
 }
 
 function configFile(scopes: readonly HeaderScope[]): Redacted.Redacted<string> {
@@ -232,15 +233,15 @@ export function includedConfigEnv(path: string) {
   };
 }
 
-export function githubCommandEnv(credential: SandboxCredential | undefined) {
-  if (credential === undefined) return {};
+export function githubCommandEnv(credential: SandboxCredential | undefined): SecretEnv {
+  if (credential === undefined) return secretEnv({});
 
-  return {
+  return secretEnv({
     ...gitConfigEnv([agentScope(credential)]),
     ...(credential.access.kind === PROXIED
       ? undefined
       : { [GH_TOKEN_ENV]: Redacted.value(credential.token) }),
-  };
+  });
 }
 
 export function gitCredentialUrl(url: string, access: GitCredentialAccess): string {
@@ -280,10 +281,10 @@ export function boxRunnerEnv(
   helper: BoxHelper,
   proxyToken: Redacted.Redacted<string>,
   proxied: readonly string[] = [],
-) {
+): SecretEnv {
   const proxy = gitProxyUrl(helper.url);
 
-  return {
+  return secretEnv({
     ...configEnv([
       [`url.${proxy}.pushInsteadOf`, GITHUB_ORIGIN],
       [`http.${proxy}.extraHeader`, `Authorization: Bearer ${Redacted.value(proxyToken)}`],
@@ -300,7 +301,7 @@ export function boxRunnerEnv(
     ]),
     [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
     [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: Redacted.value(helper.token),
-  };
+  });
 }
 
 function helperScript(url: string): string {

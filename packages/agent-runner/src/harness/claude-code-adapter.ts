@@ -100,6 +100,7 @@ import {
   openApprovals,
   takeApproval,
 } from "./approvals.js";
+import { claudeCodeCanonicalizer } from "./canonical-calls.js";
 import {
   HARNESS_OPENING,
   type HarnessAdapter,
@@ -867,8 +868,10 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   const { config, lines, opening, bearer, trace } = context;
   const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
 
+  const canonicalized = claudeCodeCanonicalizer();
+
   const sink: Pick<EventSink, "emit"> = {
-    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+    emit: (message) => Effect.asVoid(Queue.offer(events, canonicalized(message))),
   };
 
   const inFlight = MutableRef.make<InFlight | undefined>(undefined);

@@ -4,6 +4,7 @@ export const LAUNCH_STEP = {
   SANDBOX_OPENED: "sandbox opened",
   HOST_NAME: "host name",
   DRIVE_TO_DISK: "drive to disk",
+  TEMP_UNPACKED: "temp unpacked",
   WORKSPACE_HANDOVER: "workspace handover",
   BOOTSTRAP: "bootstrap",
   CHECKOUT: "checkout",

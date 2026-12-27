@@ -29,6 +29,7 @@ import {
   leftOutLine,
   nameProblem,
   sentForm,
+  startingScope,
 } from "@repo/features/skill-form-model";
 import { failureLine, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import { loadingWords } from "@repo/features/words";
@@ -253,7 +254,7 @@ function SkillForms({
   );
 
   const [scope, setScope] = useState<InstalledSkillScope>(
-    leftOver?.scope ?? INSTALLED_SKILL_SCOPE.PERSONAL,
+    leftOver?.scope ?? startingScope(workspace),
   );
 
   const [source, setSource] = useState("");

@@ -21,7 +21,7 @@ import {
 } from "@repo/ui-native";
 import { actionRefused, type WireValue } from "@repo/wire";
 import { APP_SETTING_KIND, APP_TOGGLE_VALUE } from "@repo/wire/app-settings";
-import { Fragment, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { useHostActs } from "./host/host-provider.js";
 import { useSettingsRowsInput } from "./settings-rows-input.js";
 import { useLatestWrites } from "./use-write.js";
@@ -53,8 +53,10 @@ function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly
 
 export function SchemaSettingsScreen({
   sections,
+  children,
 }: {
   sections: readonly SchemaScreenSection[];
+  children?: ReactNode;
 }): React.JSX.Element {
   const acts = useHostActs();
   const view = useSettingsRowsInput();
@@ -149,6 +151,7 @@ export function SchemaSettingsScreen({
             ? grouped(section, rowsOf(section, view))
             : rowEach(section, rowsOf(section, view)),
         )}
+        {children}
       </SettingsForm>
     </Screen>
   );

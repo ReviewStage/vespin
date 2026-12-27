@@ -1,6 +1,7 @@
 import { isGeminiWindow } from "@repo/agent-runner/agy-usage-windows";
 import {
   GEMINI_EVENT,
+  GEMINI_OFFLOADED_NOTES,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_LOST_DETAIL,
   RUNNER_END,
@@ -80,8 +81,6 @@ const CALL_MCP_TOOL = "call_mcp_tool";
 const TOOL_SUMMARY = "toolSummary";
 
 const UNANSWERED = "Gemini ended the turn before this call answered.";
-
-const OFFLOADED_NOTES = /(?:\n\[Resource offloaded to file:\/\/[^\n]*\])+$/;
 
 const readSessionOpened = Schema.decodeUnknownOption(
   Schema.Struct({ type: Schema.Literal(GEMINI_EVENT.SESSION), sessionId: Schema.String }),
@@ -211,7 +210,7 @@ const AGY_DIALECT: AcpDialect = {
         exitCode,
       })),
     ),
-  workspaceAnswer: (text) => text.replace(OFFLOADED_NOTES, ""),
+  workspaceAnswer: (text) => text.replace(GEMINI_OFFLOADED_NOTES, ""),
 };
 
 function usageOf(value: WireValue | undefined): RunUsage | undefined {

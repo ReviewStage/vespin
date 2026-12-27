@@ -11,7 +11,7 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
-import type { UsageLimitMove } from "@repo/wire/ui-messages";
+import type { CanonicalPartField, CanonicalToolCall, UsageLimitMove } from "@repo/wire/ui-messages";
 import { Effect, Schema } from "effect";
 import {
   addModelUsage,
@@ -325,6 +325,7 @@ export interface NativeProjectionContext {
   readonly machineLogin?: boolean | undefined;
   readonly movedAfterLimit?: UsageLimitMove | undefined;
   readonly resetsBeside?: number | undefined;
+  readonly canonicalCalls: ReadonlyMap<string, CanonicalToolCall>;
   readonly registered: (name: string) => boolean;
   readonly report: (message: string) => void;
 }
@@ -565,6 +566,7 @@ class Fold {
       callId: moment.callId,
       name,
       input,
+      ...this.#canonical(moment.callId, moment.name),
     });
 
     const held = { ...told, calls: { ...told.calls, [moment.callId]: name } };
@@ -573,6 +575,13 @@ class Fold {
         ? held
         : { ...held, running: { ...told.running, [moment.callId]: this.#context.now } },
     );
+  }
+
+  #canonical(callId: string, name: string): CanonicalPartField {
+    const { canonicalCalls } = this.#context;
+    const canonical = canonicalCalls.get(callId) ?? canonicalCalls.get(name);
+
+    return canonical === undefined ? {} : { canonical };
   }
 
   #outOfMemory(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.OUT_OF_MEMORY }>): void {
@@ -604,6 +613,7 @@ class Fold {
         ...(moment.input !== undefined && name !== UNKNOWN_TOOL
           ? { input: moment.input }
           : undefined),
+        ...this.#canonical(moment.callId, name),
       }),
     );
   }

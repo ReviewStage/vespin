@@ -137,8 +137,9 @@ export function SidebarCard({
 }): React.JSX.Element {
   return (
     <Reveal shown={shown}>
-      <TrayCard as="section" className="ui-sidebar-card" aria-label={label}>
+      <TrayCard as="section" className="ui-sidebar-card gap-ui-8 p-ui-8" aria-label={label}>
         <TrayCardHeader
+          className="gap-ui-8"
           title={title}
           titleAs="p"
           description={line}
@@ -154,7 +155,7 @@ export function SidebarCard({
         />
         {clip === undefined ? null : <SidebarCardClipArea clip={clip} />}
         {action === undefined ? null : (
-          <TrayCardFooter>
+          <TrayCardFooter className="min-h-0">
             <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
               {action.label}
             </TextButton>

@@ -10,7 +10,12 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { byDesign, type ClientGapCell, notYet } from "@repo/host/contract";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { APP_SETTING_SCHEMA, settingLabel } from "@repo/settings";
+import {
+  APP_SETTING_SCHEMA,
+  GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
+  settingLabel,
+} from "@repo/settings";
 import {
   type FoundSectionKey,
   SECTION,
@@ -25,6 +30,7 @@ import {
   type SettingsView,
   settingsPageFormerTitles,
   TOUCH_GIT_FIELDS,
+  TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -40,7 +46,13 @@ import {
 import { billingShown, useHeldBilling } from "./settings-billing.js";
 import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-button.js";
 
-const GIT_WORDS = TOUCH_GIT_FIELDS.flatMap((field) => settingLabel(field) ?? []);
+const GIT_WORDS = [
+  ...TOUCH_GIT_FIELDS.flatMap((field) => settingLabel(field) ?? []),
+  GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
+];
+
+const PREFERENCE_WORDS = TOUCH_PREFERENCE_FIELDS.flatMap((field) => settingLabel(field) ?? []);
 
 const VOICE_WORDS = [APP_SETTING_SCHEMA.voice.field].flatMap((field) => settingLabel(field) ?? []);
 
@@ -82,6 +94,12 @@ const PHONE_PAGE = {
     route: SETTINGS_ROUTE.ACCOUNT,
     symbol: GLYPH.PERSON,
     words: ["Sign out", "Delete account", "Share usage data"],
+  },
+  [SETTINGS_VIEW.PREFERENCES]: {
+    route: SETTINGS_ROUTE.PREFERENCES,
+    symbol: GLYPH.OPTIONS,
+    words: PREFERENCE_WORDS,
+    testId: "settings-preferences",
   },
   [SETTINGS_VIEW.GIT]: {
     route: SETTINGS_ROUTE.GIT,
@@ -126,9 +144,6 @@ const PHONE_PAGE = {
     words: [],
     testId: "settings-experimental",
   },
-  [SETTINGS_VIEW.PREFERENCES]: notYet(
-    "Theme and where pull requests open are set on the desktop and the web first; iOS follows as its own task",
-  ),
   [SETTINGS_VIEW.USAGE]: notYet(
     "Usage's charts are read on the desktop and the web first; iOS follows as its own task",
   ),

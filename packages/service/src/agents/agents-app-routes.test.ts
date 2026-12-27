@@ -48,6 +48,7 @@ import { chiefOfStaffStarterInstructions } from "@repo/features/manager-template
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { taskStartAnswerSchema } from "@repo/features/task-wire";
+import { CANONICAL_TOOL } from "@repo/wire/ui-messages";
 import { eq, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -487,6 +488,12 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
           state: "output-available",
           input: { command: "pnpm build" },
           output,
+          canonical: {
+            tool: CANONICAL_TOOL.BASH,
+            input: { command: "pnpm build" },
+            output: { stdout: output, stderr: "", exitCode: 0 },
+            traits: { name: "Bash" },
+          },
         };
 
         const thought = "Weigh the build again. ".repeat(500);
@@ -535,7 +542,9 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
             tail: thought.slice(-half),
           },
         ]);
-        const { output: _output, ...withoutOutput } = command;
+        const { output: _output, canonical, ...rest } = command;
+        const { output: _canonicalOutput, ...canonicalCall } = canonical;
+        const withoutOutput = { ...rest, canonical: canonicalCall };
         const { text: _text, ...withoutText } = thinking;
         assert.deepEqual(cutJournal?.parts, [text("Building."), withoutOutput, withoutText, read]);
 

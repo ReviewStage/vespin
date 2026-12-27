@@ -4,10 +4,9 @@ import {
   INVITATION_ROLE,
   inviteesOf,
   WORKSPACE_INVITE_REFUSAL,
-  type WorkspaceInviteRefusal,
-  type WorkspaceInviteRefused,
 } from "@repo/features/workspace-invitation-wire";
-import { ACT_KIND, ALREADY_INVITED_REFUSAL } from "@repo/host/acts";
+import { WORKSPACE_INVITE_REFUSAL_WORDS } from "@repo/features/workspace-settings-words";
+import { ACT_KIND } from "@repo/host/acts";
 import {
   EMAIL_CHIP_STATE,
   type EmailChip,
@@ -20,34 +19,13 @@ import { useState } from "react";
 import { actMutation } from "./act-mutations.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
-const NOT_AN_ADDRESS = "Not an email address";
+const NOT_AN_ADDRESS = WORKSPACE_INVITE_REFUSAL_WORDS[WORKSPACE_INVITE_REFUSAL.INVALID_EMAIL];
 const YOURS = "That's you";
-
-export const WORKSPACE_INVITE_REFUSAL_WORDS = {
-  [WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED]: ALREADY_INVITED_REFUSAL,
-  [WORKSPACE_INVITE_REFUSAL.INVALID_EMAIL]: NOT_AN_ADDRESS,
-  [WORKSPACE_INVITE_REFUSAL.LIMIT_REACHED]:
-    "This workspace has reached its pending invitation limit.",
-  [WORKSPACE_INVITE_REFUSAL.NOT_PERMITTED]: "Could not invite that address.",
-} as const satisfies Record<WorkspaceInviteRefusal, string>;
 
 export function chunkInviteEmails(
   emails: readonly string[],
 ): readonly Arr.NonEmptyReadonlyArray<string>[] {
   return Arr.chunksOf(emails, INVITATION_BATCH_MAX);
-}
-
-export function workspaceInviteBatchRefusalWords(
-  refused: readonly WorkspaceInviteRefused[],
-  askedCount: number,
-): string {
-  if (refused.length === 1 && askedCount === 1 && refused[0] !== undefined) {
-    return WORKSPACE_INVITE_REFUSAL_WORDS[refused[0].reason];
-  }
-
-  return refused
-    .map((one) => `${one.email}: ${WORKSPACE_INVITE_REFUSAL_WORDS[one.reason]}`)
-    .join(", ");
 }
 
 interface Invitee {

@@ -63,8 +63,10 @@ export {
 
 export {
   GITHUB_WAKE,
+  GITHUB_WAKE_LABEL,
   GITHUB_WAKE_LIST,
   GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
   type GitHubWake,
   githubWakesOffFrom,
   githubWakesOffWith,

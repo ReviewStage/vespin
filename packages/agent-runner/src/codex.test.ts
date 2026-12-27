@@ -39,7 +39,7 @@ import {
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
-import { ANSWER, makeFakeService } from "./testing/fake-service.js";
+import { ANSWER, canonicalToolsOf, makeFakeService, nativeEvents } from "./testing/fake-service.js";
 
 const BEARER = "runner-bearer-for-tests";
 const EVENTS_URL = "https://app.test/runner/events";
@@ -310,11 +310,15 @@ it.effect.each([
       assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
       assert.deepEqual(spawned[0]?.received, sent);
       assert.deepEqual(
-        service.applied.map(({ sequence, message: event }) => ({
+        nativeEvents(service.applied).map(({ sequence, message: event }) => ({
           sequence,
           message: "requestId" in event ? { ...event, requestId: RECORDED_REQUEST_ID } : event,
         })),
         posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["bash running", "bash answered"] : [],
       );
     }),
 );

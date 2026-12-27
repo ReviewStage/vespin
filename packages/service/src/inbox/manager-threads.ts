@@ -45,6 +45,8 @@ export const THREAD_ROOT = chatColumnsOf(THREAD_ROOT_TABLE);
 
 export const THREAD_ROOT_MESSAGE_ID = THREAD_ROOT_TABLE.id;
 
+export const THREAD_ROOT_AGENT_ID = THREAD_ROOT_TABLE.agentId;
+
 const THREAD_REPLY_TABLE = alias(inboxMessage, "thread_reply");
 
 const THREAD_REPLY = chatColumnsOf(THREAD_REPLY_TABLE);

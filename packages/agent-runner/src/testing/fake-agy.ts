@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Cause,
@@ -39,6 +39,7 @@ const ONE_TIME_OPTIONS: readonly FakePermissionOption[] = [
 ];
 
 interface FakePrompt {
+  readonly replaces?: Readonly<Record<string, string>>;
   readonly updates?: readonly Schema.Json[];
   readonly signedOut?: boolean;
   readonly permissions?: readonly FakePermission[];
@@ -746,6 +747,12 @@ export function fakeAgy(
                   id: id ?? 0,
                   error: { code: -32603, message: "the session has no workspace tools" },
                 });
+              }
+
+              for (const [path, text] of Object.entries(prompt.replaces ?? {})) {
+                const file = join(record.args.at(-1) ?? "", path);
+                writeFileSync(`${file}.tmp`, text);
+                renameSync(`${file}.tmp`, file);
               }
 
               if (running !== undefined) {
