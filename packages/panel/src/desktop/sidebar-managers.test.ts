@@ -104,6 +104,8 @@ const CODERS = [
   coderOf(SUPPORT, "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e", "Answer the ticket"),
 ];
 
+const CHIEFS_CODER = coderOf(CHIEF, "2f3a4b5c-6d7e-4f8a-9b9c-0d1e2f3a4b5c", "Sort the backlog");
+
 const LISTED: ListedTasksView = {
   ...IDLE_TASKS_VIEW,
   listStatus: TASKS_READ.READY,
@@ -111,6 +113,13 @@ const LISTED: ListedTasksView = {
   workspaces: [ACME],
   tasks: [],
   taskAgents: [RELEASE, SUPPORT, ...CODERS],
+};
+
+const IDEAS = {
+  id: "0d1e2f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a",
+  workspaceId: ACME.id,
+  title: "Ideas",
+  createdAt: 1,
 };
 
 const OPENED_MANAGERS = "app.sidebarOpenedManagers";
@@ -284,28 +293,68 @@ test("with no Manager yet, the Managers group is one New Manager row that opens 
   expect(dialogNames()).toContain("New Manager");
 });
 
-test("a New Manager row stands last under the Chief of Staff's tree, open or folded, and opens the new-Manager dialog", async () => {
-  const chief = await drawSidebar(
-    { ...LISTED, taskAgents: [CHIEF, RELEASE, SUPPORT, ...CODERS] },
+function groupNamed(label: string): HTMLElement {
+  const group = document.querySelector<HTMLElement>(`nav[aria-label="${label}"]`);
+
+  if (group === null) throw new Error(`No ${label} group is drawn.`);
+
+  return group;
+}
+
+function rowsOf(label: string): readonly string[] {
+  const titles = [CHIEF, RELEASE, SUPPORT, ...CODERS, CHIEFS_CODER].map((agent) => agent.title);
+
+  return [...groupNamed(label).querySelectorAll<HTMLElement>("li")].map((row) => {
+    const title = titles.find((each) => each != null && row.textContent?.includes(each));
+
+    return `${row.getAttribute("aria-level") ?? "1"} ${title ?? row.textContent}`;
+  });
+}
+
+const WITH_CHIEF: ListedTasksView = {
+  ...LISTED,
+  taskAgents: [CHIEF, RELEASE, SUPPORT, ...CODERS, CHIEFS_CODER],
+};
+
+test("the Chief of Staff holds only its own agents, and the other Managers stand in the Managers group right below with theirs", async () => {
+  const chief = await drawSidebar(WITH_CHIEF, `/${ACME.slug}`, "Chief of Staff");
+  const managers = groupNamed("Managers");
+
+  await click(foldOf(chief, "Agents of Chief of Staff"));
+  await click(foldOf(managers, FOLD_OF.RELEASE));
+  await click(foldOf(managers, FOLD_OF.SUPPORT));
+
+  expect(rowsOf("Chief of Staff")).toEqual(["1 Chief of Staff", "2 Sort the backlog"]);
+  expect([...rowsOf("Managers")].sort()).toEqual([
+    "1 Release manager",
+    "1 Support manager",
+    "2 Answer the ticket",
+    "2 Cut the tag",
+  ]);
+  expect(chief.nextElementSibling).toBe(managers);
+  expect(buttonsOf(chief)).not.toContain("New Manager");
+  expect(buttonsOf(managers)).toEqual(expect.arrayContaining(["New Manager", "View options"]));
+});
+
+test("beside a Chief of Staff, a pinned Manager stands in Pinned and a sectioned one in its section, each out of the Managers group", async () => {
+  await drawSidebar(
+    {
+      ...WITH_CHIEF,
+      taskAgentPins: [{ agentId: RELEASE.id, taskId: null, pinnedAt: 1 }],
+      taskSections: {
+        sections: [IDEAS],
+        entries: [],
+        agentEntries: [{ agentId: SUPPORT.id, sectionId: IDEAS.id, addedAt: 1 }],
+      },
+    },
     `/${ACME.slug}`,
-    "Chief of Staff",
+    "Managers",
   );
 
-  const fold = foldOf(chief, "Agents of Chief of Staff");
-
-  expect(fold.getAttribute("aria-expanded")).toBe("true");
-  expect(chief.textContent).toContain(SUPPORT.title);
-  expect(buttonsOf(chief).at(-1)).toBe("New Manager");
-
-  await click(fold);
-  expect(fold.getAttribute("aria-expanded")).toBe("false");
-  expect(buttonsOf(chief).at(-1)).toBe("New Manager");
-
-  const row = [...chief.querySelectorAll<HTMLElement>("button")].at(-1);
-
-  if (row === undefined) throw new Error("No New Manager row.");
-  await click(row);
-  expect(dialogNames()).toContain("New Manager");
+  expect(rowsOf("Pinned")).toEqual(["1 Release manager"]);
+  expect(groupNamed("Sections").textContent).toContain(SUPPORT.title);
+  expect(rowsOf("Managers")).toEqual([]);
+  expect(rowsOf("Chief of Staff")).toEqual(["1 Chief of Staff"]);
 });
 
 test("a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with the create", async () => {
@@ -391,13 +440,6 @@ test("once a Manager exists, the Managers group keeps its head with New Manager 
     expect.arrayContaining(["Managers", "New Manager", "View options"]),
   );
 });
-
-const IDEAS = {
-  id: "0d1e2f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a",
-  workspaceId: ACME.id,
-  title: "Ideas",
-  createdAt: 1,
-};
 
 const DROP_HINT = "Drag agents here";
 
