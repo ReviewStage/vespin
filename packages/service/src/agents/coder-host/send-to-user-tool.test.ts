@@ -1813,12 +1813,12 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's thread, intent, and
       fields: { ask: QUEUE_ASK, to },
       reason: `Not sent: ${PLACE}`,
     },
-    ...[{}, { thread: "new" }].map((also) => ({
-      name: `the retired thread_ts ${"thread" in also ? "beside thread" : "alone"}`,
-      fields: { thread_ts: "new", ...also, intent: "answer", to },
+    {
+      name: "thread_ts beside thread",
+      fields: { thread_ts: "new", thread: "new", intent: "answer", to },
       reason:
-        'Not sent: thread_ts is now thread: pass the same value, a parent message\'s id or "new", as thread, and leave thread_ts out.',
-    })),
+        'Not sent: thread_ts is the old name of thread: pass thread alone, a parent message\'s id or "new", and leave thread_ts out.',
+    },
     { name: "no intent", fields: { thread: "new", to }, reason: `Not sent: ${INTENT}` },
     {
       name: "the ask intent without an ask",

@@ -3420,19 +3420,6 @@ test("show_media from a Manager keeps the picture and answers its id with no cha
 
   expect(await chatOf()).toEqual([]);
 
-  const stale = await call(
-    AGENT_TOOL.SEND_TO_USER,
-    { text: "The form now reads well.", thread_ts: "new", intent: "quiet" },
-    "call-chat-send-stale",
-    sandbox,
-  );
-
-  expect([stale.status, stale.reason]).toEqual([
-    ACTION_RESULT_STATUS.REJECTED,
-    expect.stringContaining("thread_ts is now thread"),
-  ]);
-  expect(await chatOf()).toEqual([]);
-
   const sent = await call(
     AGENT_TOOL.SEND_TO_USER,
     {
