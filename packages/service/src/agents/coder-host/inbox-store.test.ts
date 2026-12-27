@@ -70,7 +70,16 @@ import {
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { eq, inArray } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Record as EffectRecord,
+  Layer,
+  Option,
+  Result,
+  Schema,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { cursorOf } from "../../http/held-read.js";
@@ -105,6 +114,7 @@ import { accountInboxRead } from "../../live/reads/account-inbox.js";
 import { inboxItemsRead } from "../../live/reads/inbox-items.js";
 import { taskInboxRead } from "../../live/reads/scope-inbox.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { mostRowsReadOf } from "../../testing/live-statement.js";
 import { changesSent, wakes } from "../../testing/sync-wakes.js";
 import { accountInboxPast, agentInboxPast } from "./inbox-page.js";
 
@@ -647,6 +657,84 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           how: FROM_MESSAGE_HOW.ONLY,
           requesterUserId: agent.userId,
         });
+      }),
+  );
+
+  it.effect(
+    "a page of items finds the chat message each came from without reading the other Managers or their chats, and names it to no teammate who cannot open that chat",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { agent, workspaceId } = yield* openAgentIn;
+        const teammate = yield* openUser;
+        yield* joinWorkspace(workspaceId, teammate);
+        const chief = yield* openChiefOfStaff(agent.userId, workspaceId);
+        const turnId = yield* openRunningTurn(chief, []);
+        yield* takeChatLine(chief, { member: agent.userId, chatId: "a1a1a1a1", turnId });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: chief.id, chatId: "a1a1a1a1" },
+          requesterUserId: agent.userId,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.agentId }, [
+          { originId, how: ORIGIN_LINK_HOW.NAMED },
+        ]);
+        const posted = yield* post(agent);
+
+        yield* sql.unsafe(
+          `with opened as (
+             insert into conversations (user_id, kind, runtime)
+             select $1, conversations.kind, conversations.runtime
+             from conversations join agent on agent.conversation_id = conversations.id, generate_series(1, 2000)
+             where agent.id = $2::uuid returning conversations.id
+           ), managers as (
+             insert into agent (user_id, organization_id, kind, model, effort, conversation_id, idempotency_key)
+             select $1, source.organization_id, source.kind, source.model, source.effort, opened.id, gen_random_uuid()
+             from opened join agent as source on source.id = $2::uuid returning id
+           )
+           insert into inbox_message (agent_id, chat_id, author, author_name, text, client_key, created_at)
+           select managers.id, 'a1a1a1a1', $3, 'Ada', 'Ship the invitations.', gen_random_uuid(), now() from managers`,
+          [agent.userId, chief.id, INBOX_MESSAGE_AUTHOR.MEMBER],
+        );
+        yield* sql.unsafe("analyze agent, inbox_message");
+
+        const pageFor = (userId: string) => {
+          const page = inboxItemsRead.delta?.page?.statements(
+            {
+              userId,
+              since: "0",
+              threads: "",
+              settledFrom: "",
+              settledSince: "0",
+              threadsPaged: "",
+            },
+            { keys: [posted.id], first: false },
+          );
+
+          assert.ok(page !== undefined);
+
+          return Option.getOrThrow(page).items;
+        };
+
+        const fromMessagesOf = (userId: string) =>
+          Effect.map(runLive(pageFor(userId), INBOX_ITEMS_READ.parts.items.row), (rows) =>
+            rows.map((row) => [row.id, row.fromMessage?.chatId]),
+          );
+
+        assert.deepEqual(yield* fromMessagesOf(agent.userId), [[posted.id, "a1a1a1a1"]]);
+        assert.deepEqual(yield* fromMessagesOf(teammate), [[posted.id, undefined]]);
+
+        const read = yield* Effect.all({
+          reached: mostRowsReadOf(pageFor(agent.userId)),
+          unreached: mostRowsReadOf(pageFor(teammate)),
+        });
+
+        assert.deepEqual(
+          EffectRecord.filter(read, (most) => most >= 100),
+          {},
+          "no step of a page of one reads the other Managers or their chats",
+        );
       }),
   );
 
