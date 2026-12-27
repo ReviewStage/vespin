@@ -1951,7 +1951,7 @@ export function Markdown({
     fontScale,
     prose,
     lineSize: prose.fontSize ?? PROSE_SIZE,
-    lineWidth: measured ?? known ?? width - SPACE.S10,
+    lineWidth: (hugged ? known : measured) ?? known ?? width - SPACE.S10,
     openLink: onOpenLink,
     pictureSource,
     pictureSize,

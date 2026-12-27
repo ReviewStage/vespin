@@ -389,19 +389,22 @@ private struct HeldStill: View {
 private func heldStill(_ view: UIView, from drawn: UIView, within room: CGFloat) -> HeldStill? {
   guard view.bounds.height > 0 else { return nil }
   let place = view.convert(view.bounds, to: drawn)
-  let image = UIGraphicsImageRenderer(size: place.size).image { _ in
+  let rims = MenuMetric.stillRim * 2
+  let scale = min(1, (room - rims) / place.height)
+  let size = CGSize(width: place.width * scale, height: place.height * scale)
+  let image = UIGraphicsImageRenderer(size: size).image { _ in
     drawn.drawHierarchy(
-      in: CGRect(origin: CGPoint(x: -place.minX, y: -place.minY), size: drawn.bounds.size),
+      in: CGRect(
+        x: -place.minX * scale, y: -place.minY * scale,
+        width: drawn.bounds.width * scale, height: drawn.bounds.height * scale),
       afterScreenUpdates: false)
   }
   let edgePixel = CGRect(x: image.size.width * image.scale / 2, y: image.scale, width: 1, height: 1).integral
   guard let edge = image.cgImage?.cropping(to: edgePixel) else { return nil }
-  let rims = MenuMetric.stillRim * 2
-  let scale = min(1, (room - rims) / place.height)
   return HeldStill(
     image: image,
     edge: UIImage(cgImage: edge),
-    size: CGSize(width: place.width * scale + rims, height: place.height * scale + rims))
+    size: CGSize(width: size.width + rims, height: size.height + rims))
 }
 
 @MainActor
