@@ -12,7 +12,6 @@ import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
   type DueCheckHandler,
-  dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
 import type { HostedRefusal } from "../../http/http-effect.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
@@ -41,11 +40,10 @@ const wakeupRefused = (wakeupId: string, refusal: HostedRefusal) =>
       return DUE_CHECK_SETTLED;
     }
 
-    const resetsAt = new Date(refusal.resetsAt);
-    yield* moveAgentWakeup(wakeupId, resetsAt);
+    yield* moveAgentWakeup(wakeupId, new Date(refusal.resetsAt));
     yield* Effect.logInfo(`an agent's wakeup moved to its plan's reset: ${refusal.error}`);
 
-    return dueCheckMoved(resetsAt.getTime());
+    return DUE_CHECK_SETTLED;
   });
 
 const wakeupDelivered = (wakeupId: string) =>
