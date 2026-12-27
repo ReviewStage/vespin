@@ -185,6 +185,7 @@ import { TurnEndLine } from "./turn-end-line.js";
 import { NativeUndeliveredMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
 import { standsAlone, Video } from "./video.js";
+import { WaitingContent } from "./waiting-content.js";
 
 const SENT_BY_YOU = "You";
 
@@ -284,9 +285,11 @@ const styles = StyleSheet.create({
   row: { paddingHorizontal: SPACE.S4, paddingVertical: SPACE.S1 },
   message: { paddingHorizontal: SPACE.S4 },
   cardRow: { gap: SPACE_OFF_GRID.S1_5, paddingTop: SPACE_OFF_GRID.S7 },
+  cardContent: { gap: SPACE_OFF_GRID.S1_5 },
   undelivered: { alignSelf: "flex-start", paddingTop: SPACE.S1 },
   atEnd: { alignSelf: "flex-end" },
   bubbleRow: { gap: SPACE.S1 },
+  bubbleCarried: { alignSelf: "stretch", gap: SPACE.S1 },
   turnActs: { alignSelf: "flex-start", marginStart: -SPACE_OFF_GRID.S3_5 },
   footLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
   originBody: { alignSelf: "stretch", gap: SPACE.S1 },
@@ -631,6 +634,7 @@ function ChannelSaid({
   const asked = item.inbox === undefined ? drawing.chatAskWaiting?.(item.place.row) : undefined;
   const ground = useMessageGround();
   const undelivered = drawing.undelivered?.(item.place.row);
+  const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
   const wordsShown = !wordless && inboxReply === undefined;
 
@@ -659,6 +663,7 @@ function ChannelSaid({
       name={sender.name}
       face={<SenderFace sender={sender} faces={faces} size={MARK_SIZE.CHAT_FACE} />}
       settled={item.settled}
+      waiting={waiting}
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
@@ -1828,6 +1833,7 @@ interface RowDrawing {
   readonly heldCall?: ((callId: string) => HeldCall | undefined) | undefined;
   readonly placeCall?: ((callId: string, row: HostInstance | null) => void) | undefined;
   readonly undelivered?: ((lineId: string) => UndeliveredLine | undefined) | undefined;
+  readonly waiting?: ((lineId: string) => boolean) | undefined;
   readonly channel?: MessageFaces | undefined;
   readonly look: TranscriptLook;
   readonly writers?: TranscriptWriters | undefined;
@@ -2245,14 +2251,18 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
   const subject = item.app === true && named !== undefined ? item.head : undefined;
   const words = item.drawn ?? item.words;
   const undelivered = drawing.undelivered?.(item.place.row);
+  const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
+
   const undeliveredUnder = <UndeliveredUnder line={undelivered} atEnd={!item.received} />;
+
+  const side = { alignItems: item.received ? "flex-start" : "flex-end" } as const;
 
   return (
     <View
       style={[
         styles.message,
         styles.bubbleRow,
-        { alignItems: item.received ? "flex-start" : "flex-end" },
+        side,
         {
           paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
         },
@@ -2290,7 +2300,11 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
           drawing={drawing}
         />
       )}
-      <SaidCarried item={item} atEnd={!item.received} drawing={drawing} />
+      {(item.pictures ?? []).length + (item.files ?? []).length === 0 ? null : (
+        <WaitingContent waiting={waiting} style={[styles.bubbleCarried, side]}>
+          <SaidCarried item={item} atEnd={!item.received} drawing={drawing} />
+        </WaitingContent>
+      )}
       {words.trim() === "" ? (
         undeliveredUnder
       ) : (
@@ -2308,19 +2322,23 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
             side={item.received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
             run={chatRunOf(item.joinsAbove, item.joinsBelow)}
           >
-            <MessageWords>
-              <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
-                <Markdown
-                  words={words}
-                  typed
-                  repository={drawing.repository}
-                  onOpenLink={drawing.onOpenLink}
-                  width={bubbleWordsWidth(drawing.column)}
-                  wordPictures={item.wordPictures}
-                  wordPicture={(picture) => wordPictureOf(drawing, item.wordPictures?.get(picture))}
-                />
-              </PictureOriginProvider>
-            </MessageWords>
+            <WaitingContent waiting={waiting}>
+              <MessageWords>
+                <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
+                  <Markdown
+                    words={words}
+                    typed
+                    repository={drawing.repository}
+                    onOpenLink={drawing.onOpenLink}
+                    width={bubbleWordsWidth(drawing.column)}
+                    wordPictures={item.wordPictures}
+                    wordPicture={(picture) =>
+                      wordPictureOf(drawing, item.wordPictures?.get(picture))
+                    }
+                  />
+                </PictureOriginProvider>
+              </MessageWords>
+            </WaitingContent>
           </ChatBubble>
         </MessageMenu>
       )}
@@ -2334,6 +2352,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
   const { writers } = drawing;
   const carried = <SaidCarried item={item} atEnd={false} drawing={drawing} />;
   const undelivered = drawing.undelivered?.(item.place.row);
+  const waiting = undelivered === undefined && drawing.waiting?.(item.place.row);
   const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
 
   if (item.card !== undefined) {
@@ -2343,8 +2362,10 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
           <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
         )}
         {item.stamp === undefined ? null : <SaidTime stamp={item.stamp} />}
-        {carried}
-        <OpeningCard item={item} card={item.card} drawing={drawing} />
+        <WaitingContent waiting={waiting} style={styles.cardContent}>
+          {carried}
+          <OpeningCard item={item} card={item.card} drawing={drawing} />
+        </WaitingContent>
         <CardMessageActs words={item.words} link={drawing.messageLink?.(item.place.row)}>
           {undeliveredUnder}
         </CardMessageActs>
@@ -2375,6 +2396,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
         }
         address={item.senderAddress}
         opens={opens}
+        waiting={waiting}
         stamp={item.stamp}
         via={item.via}
         subject={

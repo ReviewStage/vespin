@@ -13,7 +13,7 @@ import type {
 } from "@orpc/contract";
 import { createEffectClient, type EffectClient } from "@orpc/experimental-effect";
 import { OpenAPILink } from "@orpc/openapi/fetch";
-import { HTTP_METHOD, type HttpMethod, type UnparsedWireValue } from "@repo/wire";
+import { HTTP_METHOD, HTTP_STATUS, type HttpMethod, type UnparsedWireValue } from "@repo/wire";
 import {
   Cause,
   Clock,
@@ -54,6 +54,7 @@ import {
   sendTraceHeaders,
 } from "./sentry-tracing.js";
 import {
+  HOSTED_API_ERROR,
   type HostedApiError,
   hostedErrorSchema,
   IDEMPOTENCY_KEY,
@@ -148,7 +149,18 @@ export function hostedFailureFacts(failed: HostedFailure): FailureFacts {
   const trace = traceId === undefined ? undefined : { traceId };
 
   if (Predicate.isTagged(failed, "HostedRefused")) {
-    return { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: failed.refusal, ...trace };
+    const { refusal } = failed;
+
+    if (refusal === HOSTED_API_ERROR.INVALID_TOKEN) {
+      return {
+        _tag: FAILURE_FACT.HOSTED_UNANSWERED,
+        status: HTTP_STATUS.UNAUTHORIZED,
+        code: refusal,
+        ...trace,
+      };
+    }
+
+    return { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal, ...trace };
   }
 
   const { fault, unread, errorName, status } = failed;

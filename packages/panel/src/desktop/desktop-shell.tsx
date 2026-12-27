@@ -1214,7 +1214,7 @@ export function ShellPlaces(): React.JSX.Element {
     setToggleRoom,
     focusHolder,
     inboxKept,
-    phoneBack,
+    away,
     watched,
   } = places;
 
@@ -1314,7 +1314,7 @@ export function ShellPlaces(): React.JSX.Element {
                 chipCards={chipCards}
                 mentionedAgents={mentionedAgents}
               >
-                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneBack} />
+                <DesktopInbox tasks={tasks} room={room} away={phoneAway(room, away)} />
               </KeptPage>
             ) : null}
           </main>

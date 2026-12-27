@@ -14,21 +14,16 @@ import {
 } from "./live-follow.js";
 import type { LiveReadUnanswered } from "./live-read-follow.js";
 
-function pushedFailure(failed: LiveReadUnanswered, stands: boolean): LiveFailure {
-  const { failure, cause } = failed;
-  const signedOut = failure === LIVE_SIGNED_OUT.failure;
-
-  if (signedOut && stands) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
-  const gone = signedOut || failure === AGENT_CALL_FAILURE.NOT_FOUND;
+function pushedFailure({ failure, cause }: LiveReadUnanswered): LiveFailure {
+  const gone = failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
   return cause === undefined ? { failure, gone } : { failure, cause, gone };
 }
 
 export function sealedOrGone<Part extends string>(
   sealed: SealedRead<Part> | LiveReadUnanswered,
-  stands: boolean,
 ): SealedRead<Part> | LiveFailure {
-  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
+  return "failure" in sealed ? pushedFailure(sealed) : sealed;
 }
 
 interface LiveAccount {
@@ -50,12 +45,11 @@ export function accountSeal<Answer extends object>(
   seal: (userId: string, poll: boolean, after?: string) => Effect.Effect<Answer>,
 ): (poll: boolean, after?: string) => Effect.Effect<Answer | LiveFailure> {
   const userId = account.accountId();
-  const stands = () => account.gate() && account.accountId() === userId;
 
   return (poll, after) =>
-    account.gate() && userId !== undefined
+    account.gate() && userId !== undefined && account.accountId() === userId
       ? Effect.map(seal(userId, poll, after), (sealed) =>
-          unanswered(sealed) ? pushedFailure(sealed, stands()) : sealed,
+          unanswered(sealed) ? pushedFailure(sealed) : sealed,
         )
       : signedOutGone();
 }

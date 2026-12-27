@@ -333,9 +333,7 @@ function followThreads(
   return pushLive({
     seal: (poll, after) =>
       stands()
-        ? Effect.map(dependencies.seal(userId, poll, after), (sealed) =>
-            sealedOrGone(sealed, stands()),
-          )
+        ? Effect.map(dependencies.seal(userId, poll, after), sealedOrGone)
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     rows: MANAGER_THREADS_READ.rows,
     decode: (rows) => Option.map(decodePage(rows), managerThreadsPageOf),

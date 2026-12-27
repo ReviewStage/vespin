@@ -49,6 +49,7 @@ import {
   orderedLiveRows,
 } from "@repo/features/live-read";
 import {
+  LIVE_POLL,
   type LIVE_READ,
   LIVE_SIGNED_OUT,
   pagedSyncParams,
@@ -2532,27 +2533,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       live: (sync, page) =>
         userId === undefined
           ? Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true })
-          : Effect.map(
-              served(
-                client.liveRead(
-                  TASK_LIST_READ,
-                  {
-                    userId,
-                    ...pagedSyncParams(sync, page),
-                  },
-                  {},
-                ),
+          : served(
+              client.liveRead(
+                TASK_LIST_READ,
+                {
+                  userId,
+                  ...pagedSyncParams(sync, page),
+                  ...(view.live === HOST_LIVE.CATCHING_UP && {
+                    [LIVE_POLL.HOLD]: LIVE_POLL.UNHELD,
+                  }),
+                },
+                {},
               ),
-              (sealed) =>
-                "failure" in sealed
-                  ? {
-                      failure: sealed.failure,
-                      ...("cause" in sealed && sealed.cause !== undefined
-                        ? { cause: sealed.cause }
-                        : undefined),
-                      gone: sealed.failure === LIVE_SIGNED_OUT.failure,
-                    }
-                  : sealed,
             ),
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {

@@ -40,6 +40,7 @@ import { GLYPH_GAP, LAYOUT_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.j
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender } from "./transcript-model.js";
 import { NativeViaMark } from "./via-mark.js";
+import { WaitingContent } from "./waiting-content.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 export const MESSAGE_SEAT = LAYOUT_SIZE.MESSAGE.SEAT;
@@ -66,6 +67,7 @@ const styles = StyleSheet.create({
   seat: { width: MESSAGE_SEAT, alignSelf: "stretch" },
   face: { position: "absolute", top: 0, start: 0 },
   body: { flex: 1, minWidth: 0, gap: SPACE.S1 },
+  content: { gap: SPACE.S1 },
   head: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -326,6 +328,7 @@ export function MessageRow({
   onOpenLink,
   reminded,
   settled,
+  waiting,
   onOpen,
   children,
 }: {
@@ -334,6 +337,7 @@ export function MessageRow({
   readonly opens: boolean;
   readonly onOpen?: (() => void) | undefined;
   readonly settled?: SettledSaid | undefined;
+  readonly waiting?: boolean | undefined;
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly stamp?: string | undefined;
@@ -391,7 +395,9 @@ export function MessageRow({
             {mark}
           </View>
         ) : null}
-        {children}
+        <WaitingContent waiting={waiting} style={styles.content}>
+          {children}
+        </WaitingContent>
       </View>
     </View>
   );

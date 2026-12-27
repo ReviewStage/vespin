@@ -129,20 +129,23 @@ it.effect("a 401 whose renewal answers for another account is not retried under 
   }),
 );
 
-it.effect("a 401 that renewal cannot change stands as the refusal it is", () =>
-  Effect.gen(function* () {
-    const recording = recordingHttpClient(() => invalidToken());
+it.effect(
+  "a 401 that renewal cannot change stands as the refusal it is, and leaves a write unanswered",
+  () =>
+    Effect.gen(function* () {
+      const recording = recordingHttpClient(() => invalidToken());
 
-    const failure = yield* Effect.flip(
-      Effect.provide(askModels(account(["stale"])), recording.layer),
-    );
+      const failure = yield* Effect.flip(
+        Effect.provide(askModels(account(["stale"])), recording.layer),
+      );
 
-    assert.deepEqual(
-      failure,
-      new HostedRefused({ refusal: HOSTED_API_ERROR.INVALID_TOKEN, traceId: traceOf(failure) }),
-    );
-    assert.equal(recording.requests.length, 1);
-  }),
+      assert.deepEqual(
+        failure,
+        new HostedRefused({ refusal: HOSTED_API_ERROR.INVALID_TOKEN, traceId: traceOf(failure) }),
+      );
+      assert.equal(writeUntakenOf(hostedFailureFacts(failure)), WRITE_UNTAKEN.UNANSWERED);
+      assert.equal(recording.requests.length, 1);
+    }),
 );
 
 it.effect("a signed-out account asks nothing and fails as no credential", () =>
