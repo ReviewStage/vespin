@@ -144,7 +144,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           {
             id: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
             label: GITHUB_TOKEN_WORDS.LABEL,
-            page: SETTINGS_VIEW.ACCOUNT,
+            page: SETTINGS_VIEW.GIT,
             haystack: [GITHUB_TOKEN_WORDS.SEARCH],
           },
           {

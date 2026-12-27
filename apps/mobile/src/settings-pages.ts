@@ -84,18 +84,12 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.ACCOUNT]: {
     route: SETTINGS_ROUTE.ACCOUNT,
     symbol: GLYPH.PERSON,
-    words: [
-      "Sign out",
-      "Delete account",
-      "Share usage data",
-      GITHUB_TOKEN_WORDS.LABEL,
-      GITHUB_TOKEN_WORDS.SEARCH,
-    ],
+    words: ["Sign out", "Delete account", "Share usage data"],
   },
   [SETTINGS_VIEW.GIT]: {
     route: SETTINGS_ROUTE.GIT,
     symbol: GLYPH.BRANCH,
-    words: GIT_WORDS,
+    words: [...GIT_WORDS, GITHUB_TOKEN_WORDS.LABEL, GITHUB_TOKEN_WORDS.SEARCH],
     testId: "settings-git",
   },
   [SETTINGS_VIEW.AGENTS]: {

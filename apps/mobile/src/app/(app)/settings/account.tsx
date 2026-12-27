@@ -1,4 +1,4 @@
-import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
@@ -27,10 +27,6 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  GitHubTokenDisconnectAsk,
-  GitHubTokenSection,
-} from "../../../github/github-token-section.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { clearAccountNotifications } from "../../../notifications.js";
@@ -64,12 +60,9 @@ export default function AccountScreen() {
   const supportPress = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const usage = useUsageDataSwitch();
   const [asking, setAsking] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
   const [supportRound, setSupportRound] = useState(0);
 
   if (account?.status !== ACCOUNT_STATUS.SIGNED_IN) return null;
-
-  const accountId = signedInAccountId(account);
 
   const signOutNow = () =>
     void signOut.run(() => {
@@ -99,7 +92,7 @@ export default function AccountScreen() {
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm privateContent>
+        <SettingsForm>
           <ListSection>
             <AccountHead
               name={account.name ?? account.email}
@@ -108,13 +101,6 @@ export default function AccountScreen() {
               detail={`Signed in with ${SOCIAL_PROVIDER_LABEL[account.provider]}`}
             />
           </ListSection>
-          {accountId === undefined ? null : (
-            <GitHubTokenSection
-              key={accountId}
-              accountId={accountId}
-              onDisconnect={() => setDisconnecting(true)}
-            />
-          )}
           <ListSection
             title="Privacy"
             footer={usage.refusal ?? supportPress.refusal ?? support?.words ?? PRIVACY_NOTE}
@@ -158,10 +144,6 @@ export default function AccountScreen() {
           deleteNow();
         }}
         onDismiss={() => setAsking(false)}
-      />
-      <GitHubTokenDisconnectAsk
-        presented={disconnecting}
-        onDismiss={() => setDisconnecting(false)}
       />
     </>
   );
