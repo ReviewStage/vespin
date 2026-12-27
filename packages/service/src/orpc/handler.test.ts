@@ -261,7 +261,7 @@ it.effect(
         [`false ${HOSTED_API_VERSION}`]: 1,
         "true other": 2,
       });
-    }),
+    }).pipe(Effect.provideService(Metric.MetricRegistry, new Map())),
 );
 
 it.effect(
