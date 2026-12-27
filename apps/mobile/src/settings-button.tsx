@@ -28,6 +28,8 @@ export const SETTINGS_ROUTE = {
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
   VARIABLE_VALUE: "/variable-value",
   GITHUB: "/settings/github",
+  GITHUB_ACCOUNT: "/settings/github-account",
+  GITHUB_REPOSITORIES: "/settings/github-repositories",
   CONNECTED_ACCOUNTS: "/settings/connected-accounts",
   INTEGRATION: "/settings/integration",
   MACHINES: "/settings/machines",

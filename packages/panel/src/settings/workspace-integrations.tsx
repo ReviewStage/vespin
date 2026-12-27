@@ -1,8 +1,4 @@
-import {
-  activeGitHubAccounts,
-  GITHUB_APPROVAL_WORDS,
-  githubApprovalPending,
-} from "@repo/features/github-held-elsewhere";
+import { activeGitHubAccounts, githubApprovalLine } from "@repo/features/github-held-elsewhere";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -138,13 +134,6 @@ function useGitHubConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
 
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
-}
-
-function githubApprovalLine(workspace: Workspace): string | undefined {
-  if (!githubApprovalPending(workspace)) return undefined;
-  const { REQUESTED, CONNECT: ONCE } = GITHUB_APPROVAL_WORDS;
-
-  return managesWorkspace(workspace) ? `${REQUESTED}. ${ONCE}` : REQUESTED;
 }
 
 function GitHubLinkRow({

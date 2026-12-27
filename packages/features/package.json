@@ -214,6 +214,7 @@
     "./github-image": "./src/github-image.js",
     "./github-login": "./src/github-login.js",
     "./github-repositories-wire": "./src/github-repositories-wire.js",
+    "./github-repository-choice": "./src/github-repository-choice.js",
     "./github-installation-wire": "./src/github-installation-wire.js",
     "./inbox-live": "./src/inbox-live.js",
     "./inbox-wire": "./src/inbox-wire.js",
