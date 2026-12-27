@@ -69,6 +69,8 @@ export function hostedRefusalWrap(
     { path, procedure }: { path: string[]; procedure: AnyProcedure },
   ) =>
     effect.pipe(
+      Effect.withErrorReporting({ defectsOnly: true }),
+      Effect.provide(services),
       Effect.tapError((failure) =>
         isHostedRefusal(failure) && !Object.hasOwn(procedure["~orpc"].errorMap, failure.error)
           ? Effect.provide(

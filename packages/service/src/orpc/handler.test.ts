@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { CLIENT_HEADER, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import "@orpc/experimental-effect/extensions/effect";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import {
   type AnyProcedureContract,
   oc,
@@ -24,8 +24,10 @@ import { HTTP_METHOD } from "@repo/wire";
 import { mutation, OPERATION_SCOPE, toProcedure } from "@repo/wire/operation";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import {
+  Cause,
   Context,
   Effect,
+  ErrorReporter,
   Layer,
   Metric,
   Predicate,
@@ -41,15 +43,18 @@ import {
   SERVER_EVENT,
 } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
-import type { HostedContext } from "./base.js";
+import { type HostedContext, heldReadMiddleware } from "./base.js";
 import { hostedFetch } from "./handler.js";
 
 const ORIGIN = "https://app.test";
 const WHEN_PATH = "/api/test/{id}/when";
 const CAPPED_PATH = "/api/test/capped";
+const DEFECT_PATH = "/api/test/defect";
+const DECLARED_PATH = "/api/test/declared";
 const FRAME_PATH = "/api/test/{id}/frame";
 
 const CAP = 64;
@@ -63,6 +68,8 @@ const itemSchema = Schema.Struct({ name: Schema.String });
 
 const AT = new Date(Date.UTC(2026, 9, 18, 12, 30));
 
+const DEFECT = new TypeError("a defect");
+
 const testContract = {
   when: oc
     .errors(HOSTED_ERRORS)
@@ -73,6 +80,14 @@ const testContract = {
     .errors(HOSTED_ERRORS)
     .meta(openapi({ method: HTTP_METHOD.POST, path: CAPPED_PATH }), bodyCap(CAP))
     .input(itemSchema)
+    .output(Schema.flip(itemSchema)),
+  defect: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.GET, path: DEFECT_PATH }))
+    .output(Schema.flip(itemSchema)),
+  declared: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.GET, path: DECLARED_PATH }))
     .output(Schema.flip(itemSchema)),
   frame: navigable(
     oc
@@ -88,6 +103,12 @@ const test = implement(testContract).$context<HostedContext>();
 const testRouter = test.router({
   when: test.when.handler(({ input }) => ({ id: input.id.toLowerCase(), at: AT })),
   capped: test.capped.handler(({ input }) => ({ name: input.name })),
+  defect: test.defect.use(heldReadMiddleware).effect(function* () {
+    return yield* Effect.die(DEFECT);
+  }),
+  declared: test.declared.use(heldReadMiddleware).effect(function* () {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }),
   frame: test.frame.handler(({ input }) => ({ name: input.id })),
 });
 
@@ -380,6 +401,41 @@ it.effect(
         [framed.status, yield* Effect.promise(() => framed.json())],
         [HOSTED_HTTP_STATUS.OK, { name: "abc" }],
       );
+    }),
+);
+
+it.effect(
+  "a procedure's defect is reported once behind its empty 500, and a refusal its contract declares is not",
+  () =>
+    Effect.gen(function* () {
+      const reported: unknown[] = [];
+      const recorder = ErrorReporter.make(({ cause }) => reported.push(Cause.squash(cause)));
+
+      // SAFETY: the test procedures yield no service, so the reporters alone stand in for the web runtime's.
+      const services = Context.make(
+        ErrorReporter.CurrentErrorReporters,
+        new Set([recorder]),
+      ) as Context.Context<WebServices>;
+
+      const asked = (path: string) =>
+        Effect.promise(async () => {
+          const response = await hostedFetchAsClient(testRouter)(
+            new Request(new URL(path, ORIGIN)),
+            services,
+          );
+
+          return { status: response.status, text: await response.text() };
+        });
+
+      const refused = yield* asked(DECLARED_PATH);
+      expect(refused.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
+      expect(reported).toEqual([]);
+
+      expect(yield* asked(DEFECT_PATH)).toEqual({
+        status: HOSTED_HTTP_STATUS.INTERNAL_ERROR,
+        text: "",
+      });
+      expect(reported).toEqual([DEFECT]);
     }),
 );
 
