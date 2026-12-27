@@ -4,8 +4,6 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
-  type CollectionsStore,
-  entityPool,
   ephemeral,
   type FieldChange,
   fieldKind,
@@ -14,11 +12,11 @@ import {
   type RowKind,
   rowOf,
 } from "@repo/sync";
-import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
-import { Effect, Exit, Order, Scope } from "effect";
+import { Effect, Order } from "effect";
 import { NOT_STORED } from "./held-kept.js";
 import { pooledSets, preloadedRows } from "./pooled-kept.js";
+import { poolOn } from "./testing/pool-on-disk.js";
 
 interface Note {
   readonly id: string;
@@ -53,29 +51,6 @@ function notesOnDisk(collection: RowCollection<Note, string>, owner: string) {
     ),
     (found) => found.map((each) => rowOf<Note, object>(each)),
   );
-}
-
-function poolOn(file: string) {
-  return Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
-    const scope = yield* Scope.make();
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.promise(() => database.close()),
-    );
-    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
-
-    const pool = yield* Scope.provide(scope)(
-      entityPool({
-        mintKey: () => "key",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
-        store: { collections: () => collections },
-      }),
-    );
-
-    return { pool, close: Scope.close(scope, Exit.void) };
-  });
 }
 
 it.effect("a keep that a live answer overtook during its lookup keeps the live answer's rows", () =>

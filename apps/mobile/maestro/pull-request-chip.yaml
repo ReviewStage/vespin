@@ -103,9 +103,11 @@ env:
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible: "pull request #126, Merged, Name a role when inviting, 96 added, 12 removed"
+- takeScreenshot: link-cards-catch-up
 - longPressOn:
     text: ".*sends the invite; withdrawing one is next.*"
-    point: "3%, 50%"
+    point: "3%, 35%"
 - extendedWaitUntil:
     visible: "Copy link"
     timeout: 10000
@@ -125,7 +127,7 @@ env:
 - takeScreenshot: pull-request-chip-catch-up-dismissed
 - tapOn:
     text: ".*sends the invite; withdrawing one is next.*"
-    point: "3%, 50%"
+    point: "3%, 35%"
 - assertVisible: "ReviewStage/vespin › #128"
 - takeScreenshot: pull-request-chip-catch-up-tapped
 - launchApp:

@@ -1,4 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import type { ProviderKeysAnswerView } from "./agent-view.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
@@ -12,7 +13,6 @@ import {
   type PastedKeyKind,
   type PastedKeyRejection,
   PLAN_NAME,
-  PLAN_STOP_AT,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -21,6 +21,7 @@ import {
   type ProviderKeyStatus,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
+  planLimitResetsAt,
   planNamesOf,
   planStopped,
   planStoppedUntil,
@@ -75,12 +76,12 @@ export const HARNESS_INFO = {
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
     name: HARNESS_SPEC[RUNNER_HARNESS.CURSOR].shortName,
     mark: MODEL_PROVIDER.CURSOR,
-    keyName: "Cursor",
-    keyNoun: "a Cursor key",
+    keyName: "Grok Build",
+    keyNoun: "a Grok Build key",
     keyUrl: "https://cursor.com/dashboard/api",
-    keySite: "Cursor's dashboard",
+    keySite: "Grok Build's dashboard",
     keyExample: "grok_…",
-    keyLoss: "Cursor agents won't start without a Cursor API key.",
+    keyLoss: "Grok Build agents won't start without a Grok Build API key.",
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     name: HARNESS_SPEC[RUNNER_HARNESS.GEMINI].shortName,
@@ -129,6 +130,7 @@ export const CREDENTIAL_WORDS = {
   READ_FAILED: "Couldn't load your keys.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   ADD: "Add",
+  ADDING: "Adding",
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",
@@ -148,7 +150,6 @@ export const CREDENTIAL_WORDS = {
   CAPPED_WORDS: "Agents move on to your next plan once its 5-hour or weekly usage reaches this.",
   NO_CAP_WORDS:
     "No cap. Agents use this plan up to its usage limit, including any usage credits you've turned on.",
-  STOP_AT_INVALID: "Enter a whole number from 1 to 100.",
   SAVE: "Save",
   SAVING: "Saving",
   STOPS_AT: "Stops at",
@@ -161,7 +162,6 @@ export const CREDENTIAL_WORDS = {
   ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
-  SAVING_TOKEN: "Saving the token",
   CHECKING: "Checking",
   ACCEPTED: "Connected",
   DISCONNECT: "Disconnect",
@@ -169,33 +169,37 @@ export const CREDENTIAL_WORDS = {
   DELETE_KEY: "Delete key",
   DELETING: "Deleting",
   REPLACE_KEY: "Replace key",
-  REPLACE_TOKEN: "Replace token",
   RUN_SETUP_TOKEN: "Run this in a terminal",
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
+  RUN_THEN_PASTE: "Run in a terminal, then paste the token",
+  TOKEN: "Token",
+  OR_PASTE_SETUP_TOKEN: "Or paste a setup token",
+  OR_SIGN_IN_CLAUDE: "Or sign in with Claude",
+  KEY: "Key",
+  ANTHROPIC_KEY_CHECK: `${PRODUCT_NAME} sends Anthropic a small request to check the key.`,
   AUTH_TOKEN: "Auth token",
   BASE_URL: "Custom base URL",
+  BASE_URL_OPTIONAL: "Custom base URL (optional)",
   ENDPOINT_BASE_URL: "Base URL",
-  ENTER_BASE_URL: "Enter your endpoint's base URL",
   BASE_URL_EXAMPLE: "https://gateway.example.com",
   BASE_URL_INVALID: "Enter an http or https address.",
   SETUP_TOKEN_COMMAND: "claude setup-token",
   SETUP_TOKEN_COMMAND_LABEL: "Setup-token command",
   COMMAND: "command",
-  TOKEN_INVALID: "Anthropic rejected this token. Paste a new one.",
+  TOKEN_INVALID: "Token rejected",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
-  TOKEN_UNREADABLE: "This token can no longer be read. Paste a new one.",
+  TOKEN_UNREADABLE: "This sign-in can no longer be read. Sign in again.",
   TOKEN_REFUSED_BY_ORG:
     "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
-  CHATGPT_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
+  SIGN_IN_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
   CHATGPT_UNREADABLE: "This sign-in can no longer be read.",
   CHATGPT_INELIGIBLE:
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
-  GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
   GEMINI_FREE_TIER:
     "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
-  CURSOR_FREE_PLAN: "Paid Cursor plan required",
+  CURSOR_FREE_PLAN: "Paid Grok Build plan required",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
@@ -286,10 +290,18 @@ export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialPro
   );
 }
 
-function limitWords(plan: Pick<ProviderKeySummary, "limitResetsAt">, now: number): string {
-  return plan.limitResetsAt === undefined
+function limitWords(resetsAt: number | undefined, now: number): string {
+  return resetsAt === undefined
     ? CREDENTIAL_WORDS.AT_LIMIT
-    : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(plan.limitResetsAt, now)}`;
+    : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(resetsAt, now)}`;
+}
+
+function planLimitWords(plan: SubscriptionKeySummary, now: number): string | undefined {
+  if (plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return undefined;
+  const resetsAt = planLimitResetsAt(plan, now);
+  const lifted = plan.limitResetsAt !== undefined && resetsAt === undefined;
+
+  return lifted ? undefined : limitWords(resetsAt, now);
 }
 
 function tokenWords(plan: SubscriptionKeySummary): string {
@@ -312,7 +324,7 @@ function signInWords(plan: SubscriptionKeySummary): string {
     case PROVIDER_KEY_STATUS.INELIGIBLE:
       return CREDENTIAL_WORDS.CHATGPT_INELIGIBLE;
     default:
-      return CREDENTIAL_WORDS.CHATGPT_EXPIRED;
+      return CREDENTIAL_WORDS.SIGN_IN_EXPIRED;
   }
 }
 
@@ -332,18 +344,7 @@ function stopAtLabel(percent: number): string {
   return `${String(percent)}%`;
 }
 
-export function stopAtTyped(typed: string): number | undefined {
-  const trimmed = typed.trim().replace(/%$/u, "").trim();
-
-  if (!/^\d+$/u.test(trimmed)) return undefined;
-  const percent = Number(trimmed);
-
-  return percent >= PLAN_STOP_AT.MIN_PERCENT && percent <= PLAN_STOP_AT.MAX_PERCENT
-    ? percent
-    : undefined;
-}
-
-export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
+function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
   if (plan.stopAtPercent === undefined) return undefined;
   const at = stopAtLabel(plan.stopAtPercent);
 
@@ -356,14 +357,14 @@ export function planStopWords(plan: SubscriptionKeySummary, now: number): string
     : `${stopped}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(until, now)}`;
 }
 
-export function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
+function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
       return tokenWords(plan);
     case PROVIDER_KEY_PROVIDER.OPENAI:
       return signInWords(plan);
     case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return CREDENTIAL_WORDS.GEMINI_SIGNED_OUT;
+      return CREDENTIAL_WORDS.SIGN_IN_EXPIRED;
   }
 }
 
@@ -372,11 +373,27 @@ export function planProblemWords(
   plan: SubscriptionKeySummary,
   now: number,
 ): string | undefined {
-  if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED) return limitWords(plan, now);
+  return planStanding(plan) ? planLimitWords(plan, now) : planDownWords(provider, plan);
+}
 
-  if (planStanding(plan)) return undefined;
+export function planLineWords(
+  provider: PlanProvider,
+  plan: SubscriptionKeySummary,
+  now: number,
+): string | undefined {
+  return (
+    planProblemWords(provider, plan, now) ??
+    (planStanding(plan) ? planStopWords(plan, now) : undefined)
+  );
+}
 
-  return planDownWords(provider, plan);
+export function apiKeyDetail(
+  key: Pick<ProviderKeySummary, "label" | "hint" | "baseUrl">,
+): string | undefined {
+  return (
+    key.baseUrl ??
+    (key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`)
+  );
 }
 
 export function keyLineWords(
@@ -389,15 +406,13 @@ export function keyLineWords(
   switch (key.status) {
     case PROVIDER_KEY_STATUS.VERIFIED:
     case PROVIDER_KEY_STATUS.UNVERIFIED:
-      if (key.baseUrl !== undefined) return key.baseUrl;
-
-      return key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`;
+      return apiKeyDetail(key);
     case PROVIDER_KEY_STATUS.INVALID:
       return `${name} rejected this key.`;
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:
       return key.limitResetsAt === undefined
         ? `Out of credit at ${name}.`
-        : `${limitWords(key, now)}.`;
+        : `${limitWords(key.limitResetsAt, now)}.`;
     case PROVIDER_KEY_STATUS.INELIGIBLE:
       if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) return CREDENTIAL_WORDS.GEMINI_FREE_TIER;
 
@@ -482,6 +497,35 @@ export function pastedKeyRejectionWords(
     : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
 }
 
+export const CLAUDE_LOGIN_WORDS = {
+  STARTING: "Getting Claude's sign-in link",
+  SIGN_IN: "Sign in with Claude",
+  CODE: "Code",
+  SENDING: "Signing in",
+  START_FAILED: "Couldn't start Claude's sign-in. Try again.",
+  FINISH_FAILED: "Couldn't finish signing in. Try again.",
+} as const;
+
+export function claudeLoginRejection(finish: {
+  readonly isError: boolean;
+  readonly data: ProviderKeysAnswerView | undefined;
+}): ProviderKeyRejection | undefined {
+  return finish.isError || (finish.data !== undefined && "failure" in finish.data)
+    ? PROVIDER_KEY_REJECTION.UNREACHABLE
+    : finish.data?.rejected;
+}
+
+export function claudeLoginRejectionWords(rejection: ProviderKeyRejection): string {
+  switch (rejection) {
+    case PROVIDER_KEY_REJECTION.INVALID:
+      return "Claude didn't take this code. Sign in again for a new one.";
+    case PROVIDER_KEY_REJECTION.TOO_MANY_TRIES:
+      return tokenRejectionWords(rejection);
+    default:
+      return CLAUDE_LOGIN_WORDS.FINISH_FAILED;
+  }
+}
+
 export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";
 
 export const CHATGPT_DEVICE_WORDS = {
@@ -492,8 +536,9 @@ export const CHATGPT_DEVICE_WORDS = {
   TURN_ON_HINT:
     "If you don't see this option, ask your workspace admin to enable device code authentication for Codex CLI.",
   CODE: "Code",
-  ENTER_CODE:
-    "Sign in with your Codex account, select your workspace if prompted, and enter the code:",
+  ENTER_CODE_ON: "Enter it on ",
+  SIGN_IN_PAGE: "OpenAI's sign-in page",
+  CHOOSE_WORKSPACE: "If OpenAI asks for a workspace, select yours.",
   VERIFICATION_PAGE: "Open the verification page",
   WAITING: "Waiting for Codex",
   GETTING_CODE: "Getting a code",

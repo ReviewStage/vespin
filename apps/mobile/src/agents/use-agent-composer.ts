@@ -10,6 +10,8 @@ import {
   messageFailureWords,
   messageRefusalWords,
   NOT_HEARD_BACK,
+  type RefusedAgent,
+  type RefusedCall,
   STOP_FAILED,
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
@@ -18,7 +20,6 @@ import { teammateStarter } from "@repo/features/agent-starter";
 import { agentAtWork, offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
-  type AgentCallFailure,
   type ManagerChatSending,
   type SendingMessage,
 } from "@repo/features/agent-view";
@@ -57,13 +58,13 @@ import {
 import { AGENT_ENTER } from "@repo/settings";
 import {
   BUZZ,
+  type Buzz,
   buzz,
   type ComposerPills,
   type ComposerSaving,
   type ComposerSend,
   type QueuedLine,
   type SaidPicture,
-  sentPictures,
   stashHandBack,
   type TakeDroppedPictures,
   wordsHandedBack,
@@ -82,9 +83,11 @@ import {
   useAttachedPictures,
 } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
+import { useOnSignOut } from "../use-on-sign-out.js";
 import { useKnownPictureThumbnails } from "../use-pictures.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
+import { heldSends, type Sent, sendChatAgain } from "./chat-sends.js";
 import { useChiefAskLaid } from "./chief-ask.js";
 import {
   clearSentAgentDraft,
@@ -97,24 +100,21 @@ import {
 
 const PLACEHOLDER = "Send a follow-up";
 
-interface Sent {
-  readonly id: string;
-  readonly words: string;
-  readonly pictures: readonly HeldPicture[];
+const UNANSWERED: RefusedCall = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+
+type MessageAct =
+  | typeof ACT_KIND.AGENTS_CHAT_EDIT
+  | typeof ACT_KIND.AGENTS_CHAT_SEND
+  | typeof ACT_KIND.AGENTS_MESSAGE;
+
+type MessageAnswer = Awaited<ReturnType<ReturnType<typeof useHostActs>[MessageAct]>>;
+
+function forgetHeldSends(): void {
+  heldSends.clear();
 }
 
-const heldSends = sentPictures<Sent>();
-
 export function useHeldSendsSignOut(signedIn: boolean): void {
-  const wasSignedIn = useRef(signedIn);
-
-  useEffect(() => {
-    if (wasSignedIn.current && !signedIn) {
-      heldSends.clear();
-    }
-
-    wasSignedIn.current = signedIn;
-  }, [signedIn]);
+  useOnSignOut(signedIn, forgetHeldSends);
 }
 
 export function heldFiles(lineId: string): readonly AgentAttachment[] {
@@ -133,10 +133,15 @@ export interface UndeliveredActs {
   readonly drop: (lineId: string) => void;
 }
 
-function queueRefusalWords(change: AgentQueueChange["change"], failure: AgentCallFailure): string {
-  const words = QUEUE_REFUSED_WORDS[change] ?? messageFailureWords(failure);
+function queueRefusalWords(
+  change: AgentQueueChange["change"],
+  refused: RefusedCall,
+  agent: RefusedAgent | undefined,
+  readerId: string | undefined,
+): string {
+  const words = QUEUE_REFUSED_WORDS[change] ?? messageRefusalWords(refused, agent, readerId);
 
-  return failure === AGENT_CALL_FAILURE.NOT_FOUND ? `${words} ${QUEUE_LEFT_WORDS}` : words;
+  return refused.failure === AGENT_CALL_FAILURE.NOT_FOUND ? `${words} ${QUEUE_LEFT_WORDS}` : words;
 }
 
 export interface AgentComposer {
@@ -258,11 +263,7 @@ export function useAgentComposer(
   const ownWords = editing?.words ?? rewriting?.words ?? words;
 
   useEffect(() => {
-    keepDraft(
-      agentId,
-      draftAs,
-      ownWords === "" ? undefined : { words: ownWords, laidFor: undefined },
-    );
+    keepDraft(agentId, draftAs, ownWords === "" ? undefined : { words: ownWords });
   }, [agentId, draftAs, ownWords]);
 
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -531,8 +532,10 @@ export function useAgentComposer(
       write(() => acts[ACT_KIND.AGENTS_QUEUE]({ agentId, change }), {
         ...saying,
         refused: (answer) =>
-          "failure" in answer ? queueRefusalWords(change.change, answer.failure) : undefined,
-        unanswered: queueRefusalWords(change.change, AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer
+            ? queueRefusalWords(change.change, answer, agent, readerId)
+            : undefined,
+        unanswered: queueRefusalWords(change.change, UNANSWERED, agent, readerId),
       });
 
       return true;
@@ -569,6 +572,17 @@ export function useAgentComposer(
     return true;
   };
 
+  const messageSaying = (went: Buzz, done?: () => void) => ({
+    went,
+    inPlace: (refusal: string) => {
+      if (mounted.current) setNote(refusal);
+    },
+    ...(done === undefined ? undefined : { done }),
+    refused: (answer: MessageAnswer) =>
+      "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+    unanswered: NOT_HEARD_BACK,
+  });
+
   const donateSentManager = () => {
     if (agent === undefined || agent.kind !== AGENT_KIND.MANAGER) return;
     donateManagerSuggestion({
@@ -590,16 +604,7 @@ export function useAgentComposer(
           ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
           ...(thread === undefined ? undefined : { threadRoot: thread }),
         }),
-      {
-        went: BUZZ.LIGHT,
-        inPlace: (refusal: string) => {
-          if (mounted.current) setNote(refusal);
-        },
-        done: () => heldSends.delete(sent.id),
-        refused: (answer) =>
-          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
-        unanswered: NOT_HEARD_BACK,
-      },
+      messageSaying(BUZZ.LIGHT, () => heldSends.delete(sent.id)),
     ).then((went) => {
       if (went) donateSentManager();
     });
@@ -635,15 +640,7 @@ export function useAgentComposer(
           ...(answers === undefined ? undefined : { answers }),
           clientKey: randomUUID(),
         }),
-      {
-        went: BUZZ.SUCCESS,
-        inPlace: (refusal: string) => {
-          if (mounted.current) setNote(refusal);
-        },
-        refused: (answer) =>
-          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
-        unanswered: NOT_HEARD_BACK,
-      },
+      messageSaying(BUZZ.SUCCESS),
     );
 
     return true;
@@ -689,16 +686,7 @@ export function useAgentComposer(
           rewinds: { messageId: stash.line.messageId },
           ...(taskId === undefined ? undefined : { taskId }),
         }),
-      {
-        went: BUZZ.LIGHT,
-        inPlace: (refusal: string) => {
-          if (mounted.current) setNote(refusal);
-        },
-        done: () => letGo(sentLineId(sent.id)),
-        refused: (answer) =>
-          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
-        unanswered: NOT_HEARD_BACK,
-      },
+      messageSaying(BUZZ.LIGHT, () => letGo(sentLineId(sent.id))),
     );
 
     return true;
@@ -720,26 +708,17 @@ export function useAgentComposer(
 
     if (line === undefined) return;
     setNote(undefined);
-    void write(
-      () =>
-        acts[ACT_KIND.AGENTS_CHAT_SEND]({
-          agentId,
-          text: line.text,
-          clientKey,
-          ...(line.attachments === undefined ? undefined : { attachments: line.attachments }),
-          ...(line.threadRoot === undefined ? undefined : { threadRoot: line.threadRoot }),
-          retry: true,
-        }),
+    void sendChatAgain(
       {
-        went: BUZZ.LIGHT,
-        inPlace: (refusal: string) => {
+        acts,
+        write,
+        refusedWords: (refused) => messageRefusalWords(refused, agent, readerId),
+        inPlace: (refusal) => {
           if (mounted.current) setNote(refusal);
         },
-        done: () => heldSends.delete(clientKey),
-        refused: (answer) =>
-          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
-        unanswered: NOT_HEARD_BACK,
       },
+      agentId,
+      line,
     ).then((went) => {
       if (went) donateSentManager();
     });
@@ -775,21 +754,12 @@ export function useAgentComposer(
           ...retried,
           ...(taskId === undefined ? undefined : { taskId }),
         }),
-      {
-        went: BUZZ.LIGHT,
-        inPlace: (refusal: string) => {
-          if (mounted.current) setNote(refusal);
-        },
-        done: () => letGo(lineId),
-        refused: (answer) =>
-          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
-        unanswered: NOT_HEARD_BACK,
-      },
+      messageSaying(BUZZ.LIGHT, () => letGo(lineId)),
     );
   };
 
-  const editLine = (lineId: string) => {
-    if (chat) return unsendChat(lineId, true);
+  const unsendLine = (lineId: string, edits: boolean) => {
+    if (chat) return unsendChat(lineId, edits);
     const line = refusedLine(lineId);
 
     if (line === undefined) return;
@@ -798,21 +768,7 @@ export function useAgentComposer(
     unsent(
       acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }),
       { id: line.clientKey, words: held?.words ?? line.text, pictures: held?.pictures ?? [] },
-      true,
-    );
-  };
-
-  const dropLine = (lineId: string) => {
-    if (chat) return unsendChat(lineId, false);
-    const line = refusedLine(lineId);
-
-    if (line === undefined) return;
-    const held = heldSends.get(lineId);
-    letGo(lineId);
-    unsent(
-      acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }),
-      { id: line.clientKey, words: held?.words ?? line.text, pictures: held?.pictures ?? [] },
-      false,
+      edits,
     );
   };
 
@@ -868,8 +824,8 @@ export function useAgentComposer(
 
     return write(() => acts[ACT_KIND.AGENTS_QUEUE]({ agentId, change: next }), {
       refused: (answer) =>
-        "failure" in answer ? queueRefusalWords(next.change, answer.failure) : undefined,
-      unanswered: queueRefusalWords(next.change, AGENT_CALL_FAILURE.UNANSWERED),
+        "failure" in answer ? queueRefusalWords(next.change, answer, agent, readerId) : undefined,
+      unanswered: queueRefusalWords(next.change, UNANSWERED, agent, readerId),
       inPlace: setNote,
     });
   };
@@ -1076,6 +1032,10 @@ export function useAgentComposer(
       onDismiss: () => setAskingEdit(false),
     },
     focusAsk,
-    undelivered: { retry: retryLine, edit: editLine, drop: dropLine },
+    undelivered: {
+      retry: retryLine,
+      edit: (lineId) => unsendLine(lineId, true),
+      drop: (lineId) => unsendLine(lineId, false),
+    },
   };
 }

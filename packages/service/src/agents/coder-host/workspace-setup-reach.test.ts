@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -37,7 +38,7 @@ it.layer(SUITE)("a workspace's own environment", (it) => {
       Effect.gen(function* () {
         const owner = yield* openAccount;
         const workspaceId = yield* openWorkspace(owner);
-        yield* saveWorkspaceVariables(ring, owner, {
+        yield* saveWorkspaceVariables(ring, yield* memberDb(owner), {
           workspaceId,
           secret: false,
           variables: [VARIABLE],

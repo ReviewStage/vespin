@@ -36,7 +36,12 @@ import type { Composer } from "./composer.js";
 import type { SETTINGS_ACTS } from "./contract/index.js";
 import { startedAndStopped } from "./effect/composer.js";
 import { HostKernelTag, lateService } from "./effect/kernel.js";
-import { AccountSource, AppIdentity, SettingsChangedElsewhere } from "./effect/seams.js";
+import {
+  AccountSource,
+  AppIdentity,
+  PlatformEventCapture,
+  SettingsChangedElsewhere,
+} from "./effect/seams.js";
 import { EXPERIMENT_UNANSWERED, experimentWriter } from "./experiment-write.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { ActReporter, type HostActTable } from "./host-acts.js";
@@ -57,10 +62,8 @@ export interface SettingsComposer extends Composer {
   readonly acts: HostActTable<typeof SETTINGS_ACTS>;
   readonly store: SettingsStore;
   readonly recordProductEvent: RecordProductEvent;
-  emitSettingsSnapshot: (settings: SettingsUpdateResult["settings"], reporter?: string) => void;
   emitSettings: () => Effect.Effect<void>;
   readonly told: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
-  refusedSettings: (reason: string) => Effect.Effect<SettingsUpdateResult>;
   settingsWrite: (
     save: () => Effect.Effect<SettingsUpdateResult, PlatformError>,
     apply: (result: SettingsUpdateResult) => Effect.Effect<void>,
@@ -85,6 +88,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const kernel = yield* HostKernelTag;
     const { tokenCipher, tokenVault } = yield* AccountSource;
     const identity = yield* AppIdentity;
+    const capture = Option.getOrUndefined(yield* Effect.serviceOption(PlatformEventCapture));
     const changedElsewhere = yield* Effect.serviceOption(SettingsChangedElsewhere);
     const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     const fileSystem = yield* FileSystem.FileSystem;
@@ -127,6 +131,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       packaged: identity.packaged,
       platform: identity.platform,
       sends: runMode.sendsNetwork,
+      capture,
       now: kernel.now,
       credential,
       httpClient: named,
@@ -297,7 +302,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       if (!(yield* stillOn(accountKey, workspaceId))) return false;
 
       const saved = yield* store.applyAccountPreferences(
-        snapshotAccountPreferences(remote.preferences, remote.hasStoredSnapshot, local),
+        snapshotAccountPreferences(remote.preferences, local),
         { accountEmail: accountKey, preferences: baseline },
       );
 
@@ -571,10 +576,8 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       acts,
       store,
       recordProductEvent,
-      emitSettingsSnapshot,
       emitSettings,
       told: PubSub.subscribe(toldPulses).pipe(Effect.map(Stream.fromSubscription)),
-      refusedSettings,
       settingsWrite,
       reconcileAccountPreferences,
       shownWorkspace,

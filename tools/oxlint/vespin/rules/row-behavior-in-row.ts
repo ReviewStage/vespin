@@ -1,6 +1,6 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
-import { attributeName } from "../shared/jsx.ts";
+import { attributeName, moduleName } from "../shared/jsx.ts";
 import { JSX_SOURCE } from "../shared/press-guard.ts";
 import { isSpecifierOf, repositoryPathOf } from "../shared/repository-path.ts";
 import { GUARDED_ROWS, ROW_DRAWERS } from "../shared/row-behavior-guard.ts";
@@ -60,10 +60,7 @@ export const rowBehaviorInRowRule = defineRule({
             continue;
           }
           if (specifier.type !== "ImportSpecifier") continue;
-          const imported =
-            specifier.imported.type === "Identifier"
-              ? specifier.imported.name
-              : String(specifier.imported.value);
+          const imported = moduleName(specifier.imported);
           const row = GUARDED_ROWS.get(imported);
           if (row !== undefined && isSpecifierOf(source, row.from)) {
             rows.set(specifier.local.name, imported);

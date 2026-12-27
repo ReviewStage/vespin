@@ -2,8 +2,14 @@ import { createORPCClient } from "@orpc/client";
 import { type AccountRenewalWindow, type AuthSession, authSessionConsent } from "@repo/credentials";
 import { SHARE_TOKEN_LIFETIME_MS } from "@repo/credentials/vault-tokens";
 import { GITHUB_INSTALL_LANDING } from "@repo/features";
-import { PRODUCT_PLATFORM, type ProductLaunchedIn } from "@repo/features/analytics";
+import {
+  PRODUCT_PLATFORM,
+  type ProductEvent,
+  type ProductLaunchedIn,
+  type RecordSurfaceEvent,
+} from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
+import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
@@ -64,6 +70,7 @@ import {
   type KeepIssuedToken,
   OAUTH_ACCOUNT_CLIENT,
   oauthVaultAccountSourceLayerFor,
+  PlatformEventCapture,
   PlatformMemoryWarnings,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
@@ -71,7 +78,6 @@ import {
   RunMode,
   reporterLayer,
   ServiceOrigin,
-  ShutdownSignal,
   SignInConsent,
   StateRoot,
   TerminalSocket,
@@ -81,19 +87,28 @@ import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/lo
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
 import { ForegroundClock } from "@repo/runtime/effect";
-import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  Context,
+  type Duration,
+  Effect,
+  Layer,
+  Path,
+  Queue,
+  Stream,
+} from "effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
 import { onLandTasksRead } from "./land-tasks-read-link.js";
-
-const LANDED_THREAD_EVERY = "8 seconds";
-
-const LANDED_THREADS = 12;
+import type { FixtureScenario } from "./launch-arguments.js";
 
 const LANDED_CHAT_EVERY = "10 seconds";
 
 const LATE_INBOX_AFTER = "1500 millis";
+
+const LATE_CHAT_AFTER = "10 seconds";
 
 const LANDED_CHAT_MESSAGES = 4;
 
@@ -113,6 +128,8 @@ type MobileSender = typeof APP_SCREENS;
 
 export interface MobileHost {
   readonly bridge: AppBridge;
+  readonly count: RecordSurfaceEvent;
+  readonly begin: Effect.Effect<void>;
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
@@ -123,6 +140,7 @@ export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
 ) {}
 
 export interface DeviceSeams {
+  readonly captureEvent?: (event: ProductEvent) => void;
   readonly launchedIn?: ProductLaunchedIn;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
   readonly createId: () => string;
@@ -149,34 +167,13 @@ export interface MobileHostOptions {
   readonly firstDrawn?: Effect.Effect<void> | undefined;
   readonly fork: (effect: Effect.Effect<void>) => void;
   readonly fixture: RunProfile | undefined;
-  readonly fixtureUpdateNeeded?: boolean | undefined;
-  readonly fixtureMachineAsk?: boolean | undefined;
-  readonly fixtureSetupOwed?: boolean | undefined;
-  readonly fixtureEmptyTasks?: boolean | undefined;
-  readonly fixtureNoChiefOfStaff?: boolean | undefined;
-  readonly fixtureDueReminder?: boolean | undefined;
-  readonly fixturePullRequestChips?: boolean | undefined;
-  readonly fixtureLandThreads?: boolean | undefined;
-  readonly fixtureLandManagerChat?: boolean | undefined;
-  readonly fixtureLongLists?: boolean | undefined;
-  readonly fixtureLandRows?: boolean | undefined;
-  readonly fixtureFlipMarks?: boolean | undefined;
-  readonly fixtureInboxStored?: boolean | undefined;
-  readonly fixtureInboxLate?: boolean | undefined;
-  readonly fixtureQueuedAnswers?: boolean | undefined;
-  readonly fixtureUnsentSends?: boolean | undefined;
-  readonly fixtureHoldTasksRead?: boolean | undefined;
-  readonly fixtureResetCredits?: boolean | undefined;
-  readonly fixtureDescriptionDiagram?: boolean | undefined;
-  readonly fixtureRefusesWrites?: boolean | undefined;
-  readonly fixtureMediaOrigin?: string | undefined;
-  readonly fixtureStreamTurn?: number | undefined;
+  readonly fixtureScenario: Partial<FixtureScenario>;
   readonly appVersion: string;
   readonly stateRoot: string;
   readonly device: DeviceSeams;
 }
 
-interface ComposedMobile extends Omit<MobileHost, "opened"> {
+interface ComposedMobile extends Omit<MobileHost, "begin" | "opened"> {
   readonly operator: OperatorClient;
   readonly state: AppStateStore;
 }
@@ -204,12 +201,12 @@ function accountSeams(device: DeviceSeams) {
   );
 }
 
-const memoryWarned = (onMemoryWarning: (listener: () => void) => () => void) =>
-  Stream.callback<void>((queue) =>
+const heard = <A>(listen: (listener: (value: A) => void) => () => void): Stream.Stream<A> =>
+  Stream.callback<A>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() =>
-        onMemoryWarning(() => {
-          Queue.offerUnsafe(queue, undefined);
+        listen((value) => {
+          Queue.offerUnsafe(queue, value);
         }),
       ),
       (stop) => Effect.sync(stop),
@@ -229,6 +226,9 @@ function seamLayers(options: MobileHostOptions) {
       deviceZone: readerZone,
       ...(device.launchedIn === undefined ? undefined : { launchedIn: device.launchedIn }),
     }),
+    device.captureEvent === undefined
+      ? Layer.empty
+      : Layer.succeed(PlatformEventCapture, device.captureEvent),
     Layer.succeed(Environment, ConfigProvider.fromEnv({ env: {} })),
     Layer.succeed(IdSource, { create: device.createId }),
     Layer.succeed(ExternalOpener, { open: device.openExternal }),
@@ -236,7 +236,6 @@ function seamLayers(options: MobileHostOptions) {
       report(message);
       device.keepLine?.(message);
     }),
-    Layer.succeed(ShutdownSignal, { notify: undefined }),
     Layer.succeed(ServiceOrigin, SERVICE_ORIGIN),
     Layer.succeed(TerminalSocket, device.openSocket),
     device.localDatabaseDriver === undefined
@@ -244,22 +243,10 @@ function seamLayers(options: MobileHostOptions) {
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
     device.onMemoryWarning === undefined
       ? Layer.empty
-      : Layer.succeed(PlatformMemoryWarnings, memoryWarned(device.onMemoryWarning)),
+      : Layer.succeed(PlatformMemoryWarnings, heard(device.onMemoryWarning)),
     Layer.succeed(PlatformScreensInProcess, true),
   );
 }
-
-const deviceOnline = (device: DeviceSeams): Stream.Stream<boolean> =>
-  Stream.callback<boolean>((queue) =>
-    Effect.acquireRelease(
-      Effect.sync(() =>
-        device.onNetworkChanged((online) => {
-          Queue.offerUnsafe(queue, online);
-        }),
-      ),
-      (stop) => Effect.sync(stop),
-    ),
-  );
 
 function portDependencies(
   operator: OperatorClient,
@@ -297,6 +284,7 @@ function portDependencies(
       openExternal: (url, landing) =>
         landing === undefined ? openExternal(url) : device.openSheet(url, landing),
       githubLanding: `${SERVICE_ORIGIN}${GITHUB_INSTALL_LANDING.PATH}`,
+      slackLanding: `${SERVICE_ORIGIN}${INTEGRATION_LANDING.PATH}`,
     },
   };
 }
@@ -344,45 +332,26 @@ const servedActPort = (
   ).pipe(Effect.map(({ acts }) => acts));
 
 const stagedFixture = (
-  fixtureHost: Pick<
-    typeof FixtureHost,
-    | "stageFixture"
-    | "landThread"
-    | "landManagerMessage"
-    | "landRows"
-    | "flipMarks"
-    | "holdTasksRead"
-    | "landTasksRead"
-    | "storedInboxRows"
-    | "storedInboxLaid"
-    | "onStoredInboxMoved"
-  >,
+  fixtureHost: typeof FixtureHost,
   state: AppStateStore,
-  updateNeeded: boolean,
-  machineAsk: boolean,
-  setupOwed: boolean,
-  resetCredits: boolean,
-  landThreads: boolean,
-  landManagerChat: boolean,
-  dueReminder: boolean,
-  longLists: boolean,
-  landRows: boolean,
-  holdTasksRead: boolean,
-  descriptionDiagram: boolean,
-  pullRequestChips: boolean,
-  emptyTasks: boolean,
-  noChiefOfStaff: boolean,
-  flipMarks: boolean,
-  queuedAnswers: boolean,
-  unsentSends: boolean,
-  standsInbox: HostAssembly["fixtureInbox"],
-  inboxLate: boolean,
+  scenario: Partial<FixtureScenario>,
+  fixtureInbox: HostAssembly["fixtureInbox"],
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      const { stageFixture, landThread, landManagerMessage } = fixtureHost;
-      const landRow = fixtureHost.landRows;
-      const inboxStored = standsInbox === undefined ? undefined : yield* standsInbox;
+      const { stageFixture } = fixtureHost;
+
+      const every = (act: () => void, interval: Duration.Input, times: number) =>
+        Effect.forkScoped(
+          Effect.sync(act).pipe(Effect.delay(interval), Effect.repeat({ times: times - 1 })),
+        );
+
+      const inboxStored =
+        scenario.inboxStored === true && fixtureInbox !== undefined
+          ? yield* fixtureInbox
+          : undefined;
+
+      const staged = { ...scenario, inboxStored: inboxStored !== undefined };
       let laid: AppInboxItems | undefined;
 
       const layStored = Effect.suspend(() => {
@@ -412,28 +381,15 @@ const stagedFixture = (
         );
       }
 
-      if (holdTasksRead) fixtureHost.holdTasksRead(state);
-      stageFixture(
-        state,
-        updateNeeded,
-        machineAsk,
-        setupOwed,
-        resetCredits,
-        dueReminder,
-        longLists,
-        descriptionDiagram,
-        pullRequestChips,
-        emptyTasks,
-        noChiefOfStaff,
-        queuedAnswers,
-        unsentSends,
-        inboxStored !== undefined,
-      );
+      if (scenario.holdTasksRead) fixtureHost.holdTasksRead(state);
 
-      if (!inboxLate) yield* layStored;
+      if (scenario.managerChatLate) fixtureHost.holdManagerChats(state);
+      stageFixture(state, staged);
+
+      if (!scenario.inboxLate) yield* layStored;
       yield* publishAppStateChanges(
         state,
-        () => Effect.sync(() => stageFixture(state, updateNeeded)),
+        () => Effect.sync(() => stageFixture(state, staged)),
         report,
       );
 
@@ -447,49 +403,35 @@ const stagedFixture = (
         const followed = Effect.forever(Effect.andThen(Queue.take(storedMoved), layReported));
 
         yield* Effect.forkScoped(
-          inboxLate
+          scenario.inboxLate
             ? Effect.andThen(Effect.delay(layReported, LATE_INBOX_AFTER), followed)
             : followed,
         );
       }
 
-      if (landThreads) {
+      if (scenario.managerChatLate) {
         yield* Effect.forkScoped(
-          Effect.sync(() => landThread(state)).pipe(
-            Effect.delay(LANDED_THREAD_EVERY),
-            Effect.repeat({ times: LANDED_THREADS - 1 }),
+          Effect.delay(
+            Effect.sync(() => fixtureHost.landManagerChats(state)),
+            LATE_CHAT_AFTER,
           ),
         );
       }
 
-      if (landManagerChat) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => landManagerMessage(state)).pipe(
-            Effect.delay(LANDED_CHAT_EVERY),
-            Effect.repeat({ times: LANDED_CHAT_MESSAGES - 1 }),
-          ),
+      if (scenario.landManagerChat)
+        yield* every(
+          () => fixtureHost.landManagerMessage(state),
+          LANDED_CHAT_EVERY,
+          LANDED_CHAT_MESSAGES,
         );
-      }
 
-      if (landRows) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => landRow(state)).pipe(
-            Effect.delay(LANDED_ROWS_EVERY),
-            Effect.repeat({ times: LANDED_ROWS - 1 }),
-          ),
-        );
-      }
+      if (scenario.landRows)
+        yield* every(() => fixtureHost.landRows(state), LANDED_ROWS_EVERY, LANDED_ROWS);
 
-      if (flipMarks) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => fixtureHost.flipMarks(state)).pipe(
-            Effect.delay(FLIPPED_MARKS_EVERY),
-            Effect.repeat({ times: FLIPPED_MARKS - 1 }),
-          ),
-        );
-      }
+      if (scenario.flipMarks)
+        yield* every(() => fixtureHost.flipMarks(state), FLIPPED_MARKS_EVERY, FLIPPED_MARKS);
 
-      if (holdTasksRead) {
+      if (scenario.holdTasksRead) {
         yield* Effect.acquireRelease(
           Effect.sync(() => onLandTasksRead(() => fixtureHost.landTasksRead(state))),
           (stop) => Effect.sync(stop),
@@ -526,7 +468,7 @@ const composedMobile = (options: MobileHostOptions) =>
         services,
       );
 
-      const operator = yield* createOperatorClient({
+      const operator = createOperatorClient({
         report,
         gateway: assembly.gateway,
         acts: assembly.acts,
@@ -535,7 +477,7 @@ const composedMobile = (options: MobileHostOptions) =>
 
       yield* linkNetworkWatch({
         state,
-        online: deviceOnline(device),
+        online: heard(device.onNetworkChanged),
         regained: operator.host.tasksRegained(),
         report,
       });
@@ -543,6 +485,8 @@ const composedMobile = (options: MobileHostOptions) =>
       const notices = yield* linkClientNotices({
         state,
         host: operator.host,
+        acts: operator.acts,
+        accountInboxFollow: assembly.accountInboxFollow,
         taskList: assembly.taskListMoves,
         presenter: { openMachineCommandAsk: () => undefined, openPlace: () => undefined },
         onPanelFocusChanged: device.onAppActiveChanged,
@@ -557,7 +501,7 @@ const composedMobile = (options: MobileHostOptions) =>
         }),
       );
 
-      const count: AppBridge["recordSurfaceEvent"] = (name, properties) => {
+      const count: RecordSurfaceEvent = (name, properties) => {
         fork(
           Effect.catchCause(operator.host.recordEvent(name, properties), (cause) =>
             Effect.sync(() => report(`A surface event was not counted: ${Cause.pretty(cause)}`)),
@@ -568,7 +512,7 @@ const composedMobile = (options: MobileHostOptions) =>
       const made = yield* createInProcessBridge({
         state,
         windowFacts: () => ({ fullScreen: false }),
-        reports: { notifyReady: () => undefined, recordSurfaceEvent: count },
+        reports: { notifyReady: () => undefined },
         report,
       });
 
@@ -581,6 +525,7 @@ const composedMobile = (options: MobileHostOptions) =>
 
       return {
         bridge: made.bridge,
+        count,
         acts,
         operator,
         state,
@@ -614,7 +559,7 @@ export function composeMobile(
   const launched = Layer.unwrap(
     Effect.gen(function* () {
       const mobile = yield* ComposedMobileTag;
-      const { fixture } = options;
+      const { fixture, fixtureScenario } = options;
 
       const fixtureHost =
         fixture === undefined
@@ -626,19 +571,14 @@ export function composeMobile(
           MobileHostTag,
           Effect.map(HostOpeningTag, (opening) => ({
             bridge: mobile.bridge,
+            count: mobile.count,
+            begin: opening.begin,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
             acts:
               fixture === undefined || fixtureHost === undefined
                 ? mobile.acts
-                : fixtureHost.fixtureActs(
-                    mobile.acts,
-                    fixture,
-                    mobile.state,
-                    options.fixtureRefusesWrites === true,
-                    options.fixtureMediaOrigin,
-                    options.fixtureStreamTurn,
-                  ),
+                : fixtureHost.fixtureActs(mobile.acts, fixture, mobile.state, fixtureScenario),
           })),
         ),
         effectServiceLayer(mobile.operator, report),
@@ -649,33 +589,9 @@ export function composeMobile(
       const staged =
         fixtureHost === undefined
           ? Layer.empty
-          : stagedFixture(
-              fixtureHost,
-              mobile.state,
-              options.fixtureUpdateNeeded === true,
-              options.fixtureMachineAsk === true,
-              options.fixtureSetupOwed === true,
-              options.fixtureResetCredits === true,
-              options.fixtureLandThreads === true,
-              options.fixtureLandManagerChat === true,
-              options.fixtureDueReminder === true,
-              options.fixtureLongLists === true,
-              options.fixtureLandRows === true,
-              options.fixtureHoldTasksRead === true,
-              options.fixtureDescriptionDiagram === true,
-              options.fixturePullRequestChips === true,
-              options.fixtureEmptyTasks === true,
-              options.fixtureNoChiefOfStaff === true,
-              options.fixtureFlipMarks === true,
-              options.fixtureQueuedAnswers === true,
-              options.fixtureUnsentSends === true,
-              options.fixtureInboxStored === true ? fixtureInbox : undefined,
-              options.fixtureInboxLate === true,
-            );
+          : stagedFixture(fixtureHost, mobile.state, fixtureScenario, fixtureInbox);
 
-      const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
-
-      return Layer.provideMerge(opening, Layer.provideMerge(staged, standing));
+      return Layer.provideMerge(staged, standing);
     }),
   );
 

@@ -15,11 +15,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
-import {
-  latestTurnsOf,
-  listMessagesBefore,
-  readRecords,
-} from "@repo/database/models/message-reads";
+import { latestTurnOf, listMessagesBefore, readRecords } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { requeueRunnerLine, withdrawRunnerLine } from "@repo/database/models/runner-line-store";
 import { releaseConversationWaitedTurns, type WaitedTurn } from "@repo/database/models/turn-state";
@@ -27,6 +23,7 @@ import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { turnOpeningLine, turnWaitingLines } from "@repo/database/models/writer";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_GOAL_STATE, readGoal } from "@repo/features/agent-goal-model";
+import { runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import {
   AGENT_BOUNDS,
   AGENT_MACHINE,
@@ -59,7 +56,7 @@ import {
   placedRuntimeChoice,
 } from "./agent-runtime-choice.js";
 import { harnessOf } from "./native-runtime.js";
-import { harnessTakesMode, permissionModeOf } from "./permission-mode.js";
+import { permissionModeOf } from "./permission-mode.js";
 import { HALT_BEARER, runnerHalted } from "./runtime-sessions.js";
 import {
   asSummaryReads,
@@ -108,11 +105,6 @@ const goalRunning = (agent: Agent, from: Harness) =>
 
     return read.goal?.state === AGENT_GOAL_STATE.ACTIVE && read.goal.ended !== true;
   });
-
-const turnUnderWay = (agent: Agent) =>
-  Effect.map(latestTurnsOf(agent.userId, [agent.conversationId]), (latest) =>
-    turnExecuting(latest.get(agent.conversationId)),
-  );
 
 export type ReleasedTurnsResumed<R> = (
   released: readonly WaitedTurn[],
@@ -163,7 +155,11 @@ const switchApplied = <R>(
     const target = targetOf(agent);
 
     const moved = Effect.gen(function* () {
-      if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return undefined;
+      const latest = yield* hostedStoreOrUnavailable(
+        latestTurnOf(agent.userId, agent.conversationId),
+      );
+
+      if (turnExecuting(latest)) return undefined;
       const standing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
 
       if (harnessOf(Option.getOrUndefined(standing)?.runtime) !== from) {
@@ -284,7 +280,7 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
       Effect.fail(refusal),
     );
 
-  if (!harnessTakesMode(to, permissionModeOf(agent))) {
+  if (!runtimeTakesMode(to, permissionModeOf(agent))) {
     return yield* refused(SERVER_SWITCH_REFUSAL.MODE, HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
   }
 
@@ -361,7 +357,7 @@ const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch
     from !== undefined &&
     pending.value.to !== from &&
     agent.archivedAt === null &&
-    harnessTakesMode(pending.value.to, permissionModeOf(agent));
+    runtimeTakesMode(pending.value.to, permissionModeOf(agent));
 
   if (!stands) {
     yield* hostedStoreOrUnavailable(recordPendingSwitch(target, null));

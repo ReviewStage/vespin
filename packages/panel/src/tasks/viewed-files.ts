@@ -2,7 +2,6 @@ import {
   AGENT_CALL_FAILURE,
   type AgentPullRequestViewedAnswerView,
   type AgentPullRequestWriteAnswerView,
-  PULL_REQUEST_PART,
 } from "@repo/features/agent-view";
 import {
   FILE_VIEWED_STATE,
@@ -10,12 +9,9 @@ import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
 } from "@repo/features/pull-request-write-wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  repositoryPullRequestPartRetryMutation,
-  repositoryPullRequestViewedQuery,
-} from "../live-reads.js";
+import { repositoryPullRequestViewedQuery, useLiveRead } from "../live-reads.js";
 import type { ViewedMarks } from "./changes-list.js";
 import type { PullRequestSource } from "./pull-request-source.js";
 import { noteOf, type WriteNote } from "./pull-request-writes.js";
@@ -51,11 +47,10 @@ export function useViewedFiles(
 ): ViewedFiles {
   const { pullRequest, write } = source;
 
-  const held = useQuery(
+  const { held, retry } = useLiveRead(
     repositoryPullRequestViewedQuery(reading === undefined ? undefined : pullRequest),
   );
 
-  const { mutate: retryViewed } = useMutation(repositoryPullRequestPartRetryMutation());
   const [states, setStates] = useState<ReadonlyMap<string, FileViewedState> | undefined>();
   const [pressed, setPressed] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [note, setNote] = useState<WriteNote | undefined>(undefined);
@@ -70,12 +65,12 @@ export function useViewedFiles(
     readFor.current = reading;
 
     if (was !== undefined && reading !== undefined && was !== reading) {
-      retryViewed({ part: PULL_REQUEST_PART.VIEWED, ...pullRequest });
+      void retry();
     }
-  }, [reading, retryViewed, pullRequest]);
+  }, [reading, retry]);
 
   const answer: AgentPullRequestViewedAnswerView | undefined =
-    held.data ?? (held.isError ? UNANSWERED : undefined);
+    heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
   useEffect(() => {
     if (answer === undefined) return;

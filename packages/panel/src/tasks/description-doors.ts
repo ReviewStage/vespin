@@ -1,9 +1,8 @@
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { sendAct } from "../act.js";
-import { heldTaskRetryMutation } from "../live-reads.js";
+import { heldTaskQuery, retryLiveRead } from "../live-reads.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import {
   type DescriptionEditMutation,
@@ -29,9 +28,8 @@ export function useDescriptionEdit(
 }
 
 export function useDescriptionRetry(taskId: string | undefined): () => void {
-  const { mutate } = useMutation(heldTaskRetryMutation());
-
-  return useCallback(() => {
-    if (taskId !== undefined) mutate({ taskId });
-  }, [mutate, taskId]);
+  return useCallback(
+    () => void retryLiveRead(heldTaskQuery(taskId)).catch(() => undefined),
+    [taskId],
+  );
 }

@@ -30,7 +30,6 @@ export interface PicturePathCache {
   readonly set: (uri: string, file: string) => void;
   readonly delete: (uri: string) => void;
   readonly clear: () => void;
-  readonly size: () => number;
 }
 
 export function localFileAddress(address: string | undefined): string | undefined {
@@ -51,9 +50,7 @@ export function createPicturePathCache(limit = DEFAULT_CACHE_LIMIT): PicturePath
       return hit;
     },
     set: (uri, file) => {
-      if (limit <= 0) return;
-
-      if (entries.has(uri)) entries.delete(uri);
+      entries.delete(uri);
       entries.set(uri, file);
 
       if (entries.size > limit) {
@@ -68,7 +65,6 @@ export function createPicturePathCache(limit = DEFAULT_CACHE_LIMIT): PicturePath
     clear: () => {
       entries.clear();
     },
-    size: () => entries.size,
   };
 }
 

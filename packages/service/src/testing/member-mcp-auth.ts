@@ -57,6 +57,7 @@ import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import { SlackApp, slackAppService } from "../slack/slack-app.js";
 import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
+import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { FAKE_IMAGE } from "./agent-browser-fake.js";
 import { NO_GITHUB } from "./github-app-fake.js";
@@ -212,6 +213,7 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
         providerKeyEncryptionKeys: options.keyRing,
       }),
       harness.layer,
+      Layer.succeed(LinearApp, linearAppService(undefined, [])),
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
       Layer.succeed(PageLinks, { sandbox: options.pageSandbox }),
       pullRequestLinksLayer,

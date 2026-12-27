@@ -17,12 +17,6 @@ import { editorBundleLanded, installEditorLayout } from "./testing/composer.js";
 import { testQueryClientNow } from "./testing/copy-feedback.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const ACME = {
   id: "workspace-acme",
   name: "Acme",

@@ -28,6 +28,7 @@ import { useDeferredValue, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
+import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
 import {
@@ -41,7 +42,6 @@ import {
   type ReadListing,
   type TaskAgentLine,
   useTasksListing,
-  useWaiting,
 } from "../tasks/use-tasks.js";
 import { useRecentOpened } from "./recent-opened.js";
 import { useMessageSearch } from "./use-message-search.js";
@@ -115,7 +115,7 @@ export function useSearchFound(
     agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
   );
 
-  const waiting = useWaiting(workspace?.id);
+  const waiting = useInboxWaiting(workspace?.id);
   const members = useHeldMembers(workspace?.id);
   const automations = useWorkspaceAutomations(workspace?.id);
 
@@ -274,7 +274,7 @@ export function useSearchRecent(): SearchRecent {
   const workspace = listing.workspace;
 
   const pullRequests = useAgentPullRequestsOf(reading ? recentIds.agents : NO_IDS);
-  const waiting = useWaiting(workspace?.id);
+  const waiting = useInboxWaiting(workspace?.id);
 
   const found = useMemo(() => {
     const tasksById = new Map(listedTasks.map((task) => [task.id, task]));

@@ -1,18 +1,9 @@
 appId: dev.vespin.ios
 tags: [settings]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: "inbox"
-- extendedWaitUntil:
-    visible: "Chief of Staff|Weekly digest email"
-    timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
-- waitForAnimationToEnd
+- runFlow: subflows/open-settings.yaml
 - tapOn:
     id: "settings-cloud-environment"
 - waitForAnimationToEnd
@@ -24,7 +15,23 @@ tags: [settings]
     element: "Setup scripts"
 - assertVisible: "Install script"
 - assertVisible: "ReviewStage/vespin"
+- waitForAnimationToEnd
 - takeScreenshot: settings-cloud-environment-scripts
+- tapOn: "Install script"
+- waitForAnimationToEnd
+- assertVisible: ".*postgresql-client.*"
+- assertVisible: "Last ran.*"
+- takeScreenshot: settings-cloud-environment-install-script
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- tapOn: "ReviewStage/vespin"
+- waitForAnimationToEnd
+- assertVisible: "Setup script"
+- takeScreenshot: settings-cloud-environment-setup-script
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Environment variables"
     direction: UP
@@ -33,14 +40,64 @@ tags: [settings]
     end: "50%, 60%"
     duration: 600
 - waitForAnimationToEnd
-- tapOn: "Add variable"
-- inputText: "SENTRY_DSN"
-- tapOn: "Next"
+- tapOn: "NODE_ENV"
 - waitForAnimationToEnd
-- assertVisible: "SENTRY_DSN"
 - assertVisible:
     id: "variable-value-field"
-- takeScreenshot: settings-cloud-environment-value
-- tapOn: "Cancel"
+- assertVisible: "development"
+- assertVisible: "Copy name"
+- assertVisible: "Copy value"
+- assertVisible: "Delete variable"
+- takeScreenshot: settings-variable-config
+- tapOn: "(.*, )?Config(, .*)?"
+- waitForAnimationToEnd
+- tapOn: "Secret"
+- waitForAnimationToEnd
+- tapOn: "Save"
+- waitForAnimationToEnd
+- assertVisible: "Make NODE_ENV secret?"
+- takeScreenshot: settings-variable-seal
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Make NODE_ENV secret?"
+- runFlow: subflows/back.yaml
+- waitForAnimationToEnd
+- assertVisible: "Discard changes?"
+- tapOn: "Discard changes"
+- waitForAnimationToEnd
+- tapOn: "DATABASE_URL"
+- waitForAnimationToEnd
+- assertVisible: "Copy name"
+- assertNotVisible: "Copy value"
+- takeScreenshot: settings-variable-secret
+- runFlow: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "Add variable"
+- waitForAnimationToEnd
+- inputText: "NODE_ENV"
+- assertVisible: "NODE_ENV is saved already."
+- eraseText: 8
+- inputText: "SENTRY_DSN"
+- tapOn:
+    id: "variable-value-field"
+- inputText: "example"
+- waitForAnimationToEnd
+- takeScreenshot: settings-variable-add
+- runFlow: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "Discard changes"
 - waitForAnimationToEnd
 - assertVisible: "Environment variables"
+- assertNotVisible: "Save Password?"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Search variables"
+      - inputText: "node"
+      - waitForAnimationToEnd
+      - assertVisible: "NODE_ENV"
+      - assertNotVisible: "DATABASE_URL"
+      - assertNotVisible: "Sandbox"
+      - takeScreenshot: settings-variable-search

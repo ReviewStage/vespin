@@ -1,5 +1,4 @@
 import { AGENT_CALL_FAILURE, type AgentTranscriptOlderAnswer } from "@repo/features/agent-view";
-import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MANAGER_THREADS_PAGE,
@@ -14,15 +13,11 @@ import { Deferred, Duration, Effect, Option, Schema, type Scope } from "effect";
 import type { AppManagerThreads, AppManagerThreadsPage, ManagerThreadsGap } from "./app-state.js";
 import { NO_KEYS_HELD } from "./app-state.js";
 import { type FetchedKind, fetchedKind } from "./fetch-beside.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
-import type { LiveFailure, SealedRead } from "./live-follow.js";
-import { pushedFailure, pushLive } from "./live-push.js";
-
-interface ThreadsUnanswered {
-  readonly failure: string;
-  readonly cause?: FailureFacts;
-}
+import type { SealedRead } from "./live-follow.js";
+import { olderRefused, pushLive, sealedOrGone } from "./live-push.js";
+import type { LiveReadUnanswered } from "./live-read-follow.js";
 
 type ThreadsPart = keyof typeof MANAGER_THREADS_READ.parts;
 
@@ -32,7 +27,7 @@ export interface ManagerThreadsFollowDependencies {
     poll: boolean,
     after?: string,
     before?: number,
-  ) => Effect.Effect<SealedRead<ThreadsPart> | ThreadsUnanswered>;
+  ) => Effect.Effect<SealedRead<ThreadsPart> | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly now: () => number;
@@ -79,13 +74,6 @@ const decodePage = Schema.decodeUnknownOption(MANAGER_THREADS_READ.rows);
 
 const CARRY_WAIT = Duration.seconds(30);
 
-function sealedOrGone(
-  sealed: SealedRead<ThreadsPart> | ThreadsUnanswered,
-  stands: boolean,
-): SealedRead<ThreadsPart> | LiveFailure {
-  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
-}
-
 const KEPT_OLDER_CHARACTERS = 256 * 1024;
 
 const KEPT_RUN_CHARACTERS = 512 * 1024;
@@ -129,7 +117,7 @@ function keptRunOf(held: AppManagerThreadsPage): ManagerThreadsPageView {
   return before === undefined ? { threads: run } : { threads: run, before };
 }
 
-function keptThreads(store: HeldKeptStore): HeldKept<string, AppManagerThreadsPage> {
+function keptThreads(store: HeldKeptStore | undefined): HeldKeeping<string, AppManagerThreadsPage> {
   return keptHeld(store, {
     read: "managerThreadsRun",
     version: 2,
@@ -199,7 +187,21 @@ function byActivity(threads: readonly ThreadView[]): readonly ThreadView[] {
   return threads.toSorted((one, other) => other.latestSeq - one.latestSeq);
 }
 
-function unclaimed(thread: ThreadView): ThreadView {
+function unpinned(thread: ThreadView): ThreadView {
+  const bare = (message: ThreadView["root"]) => ({ ...message, pinnedAt: null });
+
+  return {
+    ...thread,
+    pinned: false,
+    root: bare(thread.root),
+    replies: thread.replies.map(bare),
+    askedEarlier: thread.askedEarlier.map(bare),
+  };
+}
+
+function unclaimed(held: ThreadView): ThreadView {
+  const thread = held.pinned === true ? unpinned(held) : held;
+
   return threadClaimsReader(thread)
     ? { ...thread, mentionsUnread: false, asksReader: false, remindAt: null }
     : thread;
@@ -489,7 +491,7 @@ export function heldManagerThreads(
           settledGone(userId, page, held, joined),
         ),
       tell: dependencies.tell,
-      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
+      kept: keptThreads(dependencies.held),
     });
 
     const older = (before: number) =>
@@ -503,14 +505,7 @@ export function heldManagerThreads(
         const asked = slice.rowsOf(userId);
         const sealed = yield* dependencies.seal(userId, true, undefined, before);
 
-        if ("failure" in sealed) {
-          return {
-            failure:
-              sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND
-                ? AGENT_CALL_FAILURE.NOT_FOUND
-                : AGENT_CALL_FAILURE.UNANSWERED,
-          };
-        }
+        if ("failure" in sealed) return olderRefused(sealed.failure);
 
         const page = pageAnswered(sealed);
 

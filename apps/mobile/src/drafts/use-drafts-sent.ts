@@ -1,6 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { messageFailureWords, NOT_HEARD_BACK } from "@repo/features/agent-refusal-words";
-import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { messageRefusalWords } from "@repo/features/agent-refusal-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import {
@@ -8,36 +7,42 @@ import {
   INBOX_OPENING,
   inboxOpening,
   type ListedComposerDraft,
-  mergeWorkspaceDrafts,
   sentDestination,
   unsentAgentId,
   unsentCanRetry,
+  workspaceDrafts,
   workspaceUnsentSends,
 } from "@repo/features/drafts-sent-model";
-import { UNHEARD_UNDELIVERED, type UndeliveredReply } from "@repo/features/inbox-undelivered";
-import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { undeliveredRetryRevision } from "@repo/features/inbox-undelivered";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
 import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
-import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
+import {
+  UNSENT_SEND_KIND,
+  type UnsentSend,
+  type UnsentSendsSummary,
+} from "@repo/features/unsent-sends";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppInboxRead, AppStateSnapshot } from "@repo/host/app-state";
 import {
+  inboxItemAt,
+  inboxItemsIn,
+  openThreadAskIn,
   selectAccount,
   selectManagerChat,
-  selectQueuedMessageSends,
 } from "@repo/host/app-state-reads";
-import { actRefusalSentence } from "@repo/host/contract";
 import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { sendChatAgain } from "../agents/chat-sends.js";
 import {
   discardAgentDraft,
   heardDrafts,
@@ -47,22 +52,29 @@ import {
   useLocalPicksHeld,
 } from "../agents/composer-drafts.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
-import { useInboxRows } from "../inbox/inbox-rows.js";
-import { dropUndelivered, keepUndelivered, undeliveredLine } from "../inbox/undelivered.js";
-import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useInboxRowsSource } from "../host/inbox-rows-context.js";
 import {
   discardInboxDraft,
   heardLocalInboxDrafts,
   localInboxDraftsNow,
   placeThreadAsks,
-  refusedWords,
   useLocalInboxDraftAgents,
+  useLocalInboxDraftIds,
   useLocalInboxDrafts,
-} from "../inbox/use-thread-answer.js";
-import { useUnsentSends } from "../inbox/use-unsent-sends.js";
+} from "../inbox/inbox-answers.js";
+import { useInboxRows, useInboxRowsByIds } from "../inbox/inbox-rows.js";
+import {
+  retryLineOf,
+  sendInboxReply,
+  sendInboxStart,
+  startUnderWay,
+} from "../inbox/inbox-sends.js";
+import { dropUndelivered } from "../inbox/undelivered.js";
+import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
+import { heldPictureOf } from "../use-attached-pictures.js";
 import { useWrite } from "../use-write.js";
 
 const NO_SENT: readonly SentRow[] = [];
@@ -71,77 +83,20 @@ function selectInboxFeed(state: AppStateSnapshot): AppInboxRead {
   return state[LIVE_READ.INBOX_ITEMS];
 }
 
-function inboxItemsIn(items: AppInboxItems | undefined): readonly InboxItem[] {
-  if (items === undefined) return [];
-
-  return [
-    ...Object.values(items[INBOX_SCOPE_KIND.TASK]),
-    ...Object.values(items.agents ?? {}),
-  ].flat();
-}
-
-function threadAskIn(
-  items: AppInboxItems | undefined,
-  agentId: string,
-  thread: string,
-): InboxItem | undefined {
-  return inboxItemsIn(items).find(
-    (item) =>
-      item.agentId === agentId && item.chatThread === thread && item.status === INBOX_STATUS.OPEN,
-  );
-}
-
-export function findWorkspaceInboxItem(
-  items: AppInboxItems | undefined,
-  itemId: string,
-  agentId: string | undefined,
-  taskId: string | null,
-): InboxItem | undefined {
-  if (items === undefined) return undefined;
-
-  const list =
-    taskId === null
-      ? agentId === undefined
-        ? undefined
-        : items.agents?.[agentId]
-      : items[INBOX_SCOPE_KIND.TASK][taskId];
-
-  const direct = list?.find((item) => item.id === itemId);
-
-  if (direct !== undefined) return direct;
-
-  for (const group of Object.values(items[INBOX_SCOPE_KIND.TASK])) {
-    const found = group.find((item) => item.id === itemId);
-
-    if (found !== undefined) return found;
-  }
-
-  for (const group of Object.values(items.agents ?? {})) {
-    const found = group.find((item) => item.id === itemId);
-
-    if (found !== undefined) return found;
-  }
-
-  return undefined;
-}
-
 function inboxItemAgentId(
   send: UnsentSend,
   inboxItems: AppInboxItems | undefined,
 ): string | undefined {
   const itemAgent =
     send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE
-      ? findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId)?.agentId
+      ? inboxItemAt(inboxItems, send)?.agentId
       : undefined;
 
   return unsentAgentId(send, itemAgent);
 }
 
 export interface WorkspaceUnsentSends {
-  readonly queued: readonly UnsentSend[];
-  readonly failed: readonly UnsentSend[];
   readonly all: readonly UnsentSend[];
-  readonly queuedCount: number;
   readonly failedCount: number;
   readonly totalCount: number;
 }
@@ -149,9 +104,8 @@ export interface WorkspaceUnsentSends {
 export function useWorkspaceUnsentSends(
   workspaceId: string | undefined,
   inboxItems: AppInboxItems | undefined,
+  unsent: UnsentSendsSummary,
 ): WorkspaceUnsentSends {
-  const unsent = useUnsentSends();
-
   const candidateAgentIds = useMemo(() => {
     const ids = new Set<string>();
 
@@ -167,17 +121,6 @@ export function useWorkspaceUnsentSends(
   const agents = useAgentRowsOf(candidateAgentIds);
 
   return useMemo(() => {
-    if (unsent.totalCount === 0) {
-      return {
-        queued: [],
-        failed: [],
-        all: [],
-        queuedCount: 0,
-        failedCount: 0,
-        totalCount: 0,
-      };
-    }
-
     const agentWorkspace = new Map(agents.map((agent) => [agent.id, agent.workspaceId]));
 
     const workspaceOf = (send: UnsentSend): string | undefined => {
@@ -191,10 +134,7 @@ export function useWorkspaceUnsentSends(
     const all = [...failed, ...queued];
 
     return {
-      queued,
-      failed,
       all,
-      queuedCount: queued.length,
       failedCount: failed.length,
       totalCount: all.length,
     };
@@ -222,25 +162,25 @@ function workspaceDraftsOf(
       .map((agent) => agent.id),
   );
 
-  return mergeWorkspaceDrafts({
-    workspaceId,
-    cloud: [],
-    local: [...localAgents, ...localInbox],
+  return workspaceDrafts({
+    drafts: [...localAgents, ...localInbox],
     agentIds: workspaceAgentIds,
-    inboxItemOf: (place) =>
-      findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
+    inboxItemOf: (place) => inboxItemAt(inboxItems, place),
     threadAskOf: (place) =>
-      place.thread === undefined ? undefined : threadAskIn(inboxItems, place.agentId, place.thread),
+      place.thread === undefined
+        ? undefined
+        : openThreadAskIn(inboxItems, place.agentId, place.thread),
   });
 }
 
 function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraftsRead {
   const localAgents = useLocalDraftAgents();
   const localInbox = useLocalInboxDraftAgents();
+  const draftIds = useLocalInboxDraftIds();
 
   const picksHeld = useLocalPicksHeld();
 
-  const inboxItems = useDraftsSentInboxItems(localInbox.size > 0 || picksHeld);
+  const inboxItems = useDraftsSentInboxItems(draftIds, picksHeld);
 
   const candidateAgentIds = useMemo(
     () => [...new Set([...localAgents, ...localInbox])],
@@ -249,7 +189,7 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
-  useEffect(() => placeThreadAsks(inboxItemsIn(inboxItems)), [inboxItems]);
+  useEffect(() => placeThreadAsks(inboxItemsIn(inboxItems), heldPictureOf), [inboxItems]);
 
   return useMemo(() => ({ workspaceId, agents, inboxItems }), [workspaceId, agents, inboxItems]);
 }
@@ -365,13 +305,27 @@ export function agentPlaceName(
   return agent === undefined ? (fallbackTitle ?? DRAFTS_SENT_WORDS.AGENT) : agentName(agent);
 }
 
-export function useDraftsSentInboxItems(wanted: boolean): AppInboxItems | undefined {
+export function unsentInboxIdsOf(sends: readonly UnsentSend[]): readonly string[] {
+  return sends.flatMap((send) =>
+    send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE ? [send.itemId] : [],
+  );
+}
+
+export function useDraftsSentInboxItems(
+  ids: readonly string[],
+  needsThreadAsks = false,
+): AppInboxItems | undefined {
   const feed = useQuery({ ...appStateQuery, select: selectInboxFeed }).data;
-  const kept = useInboxRows(wanted && feed?.stored === true ? INBOX_WHOLE : undefined);
+  const stored = feed?.stored === true;
+  const kept = useInboxRows(stored && needsThreadAsks ? INBOX_WHOLE : undefined);
+
+  const picked = useInboxRowsByIds(stored && !needsThreadAsks && ids.length > 0 ? ids : undefined);
+
+  const rows = needsThreadAsks ? kept : picked;
 
   return useMemo(
-    () => (feed === undefined ? undefined : inboxItemsOfFeed(feed, kept)),
-    [feed, kept],
+    () => (feed === undefined ? undefined : inboxItemsOfFeed(feed, rows)),
+    [feed, rows],
   );
 }
 
@@ -484,11 +438,7 @@ export function useDraftsSentActions(
       const { place } = draft;
 
       if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
-        openInboxItem(
-          place.itemId,
-          place.agentId,
-          findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
-        );
+        openInboxItem(place.itemId, place.agentId, inboxItemAt(inboxItems, place));
 
         return;
       }
@@ -547,184 +497,69 @@ export function useDraftsSentActions(
         return;
       }
 
-      openInboxItem(
-        send.itemId,
-        undefined,
-        findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId),
-      );
+      openInboxItem(send.itemId, undefined, inboxItemAt(inboxItems, send));
     },
     [inboxItems, go, openInboxItem],
+  );
+
+  const sendAgain = useCallback(
+    (send: UnsentSend): Promise<boolean> | undefined => {
+      const state = queryClient.getQueryData(appStateQuery.queryKey);
+
+      if (send.kind === UNSENT_SEND_KIND.CHAT_SEND) {
+        const line =
+          state === undefined
+            ? undefined
+            : selectManagerChat(send.agentId)(state)?.rows?.sending?.find(
+                (each) => each.clientKey === send.key,
+              );
+
+        return sendChatAgain(
+          {
+            acts,
+            write,
+            refusedWords: (refused) =>
+              messageRefusalWords(refused, agentOf(send.agentId), accountId),
+            inPlace: () => undefined,
+          },
+          send.agentId,
+          line ?? {
+            clientKey: send.key,
+            text: send.text,
+            ...(send.threadRoot === undefined ? undefined : { threadRoot: send.threadRoot }),
+          },
+        );
+      }
+
+      const line = retryLineOf(state, send.key);
+
+      if (line === undefined) return undefined;
+      const sendWith = { acts, write, readerId: accountId, queryClient };
+      const item = inboxItemAt(inboxItems, line);
+
+      if (line.startsThread === true) {
+        return item === undefined || startUnderWay(line.itemId)
+          ? undefined
+          : sendInboxStart(sendWith, { agentId: item.agentId, workspaceId }, line);
+      }
+
+      const revision = item === undefined ? line.revision : undeliveredRetryRevision(item, line);
+
+      return sendInboxReply(sendWith, { ...line, revision });
+    },
+    [acts, write, queryClient, inboxItems, workspaceId, accountId, agentOf],
   );
 
   const retryUnsent = useCallback(
     (send: UnsentSend) => {
       if (!unsentCanRetry(send) || retryingRef.current.has(send.key)) return;
+      const sending = sendAgain(send);
+
+      if (sending === undefined) return;
       setRetrying(send.key, true);
-
-      if (send.kind === UNSENT_SEND_KIND.CHAT_SEND) {
-        const state = queryClient.getQueryData(appStateQuery.queryKey);
-
-        const chatLine =
-          state === undefined
-            ? undefined
-            : selectManagerChat(send.agentId)(state)?.rows?.sending?.find(
-                (line) => line.clientKey === send.key,
-              );
-
-        void write(
-          () =>
-            acts[ACT_KIND.AGENTS_CHAT_SEND]({
-              agentId: send.agentId,
-              text: send.text,
-              clientKey: send.key,
-              ...(chatLine?.attachments === undefined
-                ? undefined
-                : { attachments: chatLine.attachments }),
-              ...(send.threadRoot === undefined ? undefined : { threadRoot: send.threadRoot }),
-              retry: true,
-            }),
-          {
-            went: BUZZ.LIGHT,
-            inPlace: () => undefined,
-            refused: (answer) =>
-              "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-            unanswered: NOT_HEARD_BACK,
-          },
-        ).finally(() => setRetrying(send.key, false));
-
-        return;
-      }
-
-      const line = undeliveredLine(send.key);
-      const attachments = line?.attachments ?? [];
-
-      if (send.startsThread === true) {
-        const item = findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId);
-
-        if (item === undefined) {
-          setRetrying(send.key, false);
-
-          return;
-        }
-
-        let heard = true;
-
-        void write(
-          () =>
-            acts[ACT_KIND.AGENTS_INBOX_START]({
-              agentId: item.agentId,
-              text: send.text,
-              ...(attachments.length === 0 ? undefined : { attachments: [...attachments] }),
-              clientKey: send.key,
-              ...(workspaceId === undefined
-                ? undefined
-                : { from: { itemId: send.itemId, workspaceId, taskId: send.taskId } }),
-            }).then(
-              (answer) => {
-                if ("failure" in answer) heard = answer.failure !== AGENT_CALL_FAILURE.UNANSWERED;
-
-                return answer;
-              },
-              (cause: unknown) => {
-                heard = actRefusalSentence(cause) !== undefined;
-                throw cause;
-              },
-            ),
-          {
-            refused: (answer) => ("failure" in answer ? refusedWords(answer.failure) : undefined),
-            unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
-            inPlace: (words) => {
-              if (accountId === undefined) return;
-              keepUndelivered(accountId, {
-                key: send.key,
-                taskId: send.taskId,
-                itemId: send.itemId,
-                text: send.text,
-                attachments,
-                files: attachments.length,
-                at: send.at,
-                why: heard ? words : UNHEARD_UNDELIVERED,
-                startsThread: true,
-              });
-            },
-            went: BUZZ.SUCCESS,
-            done: () => dropUndelivered(send.key),
-          },
-        ).finally(() => setRetrying(send.key, false));
-
-        return;
-      }
-
-      let heard = true;
-      let failed: UndeliveredReply["failed"];
-
-      void write(
-        () =>
-          acts[ACT_KIND.AGENTS_INBOX_MESSAGE]({
-            itemId: send.itemId,
-            text: send.text,
-            ...(attachments.length === 0 ? undefined : { attachments: [...attachments] }),
-            ...(send.answers === undefined ? undefined : { answers: send.answers }),
-            ...(send.revision === undefined ? undefined : { revision: send.revision }),
-            clientKey: send.key,
-          }).then(
-            (answer) => {
-              if ("failure" in answer) {
-                heard = answer.failure !== AGENT_CALL_FAILURE.UNANSWERED;
-                failed = {
-                  failure: answer.failure,
-                  ...(answer.cause === undefined ? undefined : { cause: answer.cause }),
-                };
-              } else {
-                heard = true;
-                failed = undefined;
-              }
-
-              return answer;
-            },
-            (cause: unknown) => {
-              heard = actRefusalSentence(cause) !== undefined;
-              failed = undefined;
-              throw cause;
-            },
-          ),
-        {
-          refused: (answer) => ("failure" in answer ? refusedWords(answer.failure) : undefined),
-          unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
-          inPlace: (words) => {
-            const state = queryClient.getQueryData(appStateQuery.queryKey);
-
-            const queued =
-              state !== undefined &&
-              selectQueuedMessageSends(state).some((each) => each.key === send.key);
-
-            if (!heard && queued) {
-              dropUndelivered(send.key);
-
-              return;
-            }
-
-            if (accountId === undefined) return;
-            keepUndelivered(accountId, {
-              key: send.key,
-              taskId: send.taskId,
-              itemId: send.itemId,
-              text: send.text,
-              attachments,
-              files: send.files,
-              ...(send.answers === undefined ? undefined : { answers: send.answers }),
-              ...(send.revision === undefined ? undefined : { revision: send.revision }),
-              at: send.at,
-              why: heard ? words : UNHEARD_UNDELIVERED,
-              ...(failed === undefined ? undefined : { failed }),
-            });
-          },
-          went: send.answers === undefined ? BUZZ.LIGHT : BUZZ.SUCCESS,
-          done: () => dropUndelivered(send.key),
-        },
-      ).finally(() => setRetrying(send.key, false));
+      void sending.finally(() => setRetrying(send.key, false));
     },
-    [acts, write, queryClient, inboxItems, workspaceId, accountId, setRetrying],
+    [sendAgain, setRetrying],
   );
 
   const discardUnsent = useCallback(

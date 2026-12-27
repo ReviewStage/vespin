@@ -12,12 +12,8 @@ import { handState } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { readAppState, testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+import "./admin-route.lazy.js";
+import "./settings-route.lazy.js";
 
 const ACME = {
   id: "workspace-acme",

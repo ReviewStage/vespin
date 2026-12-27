@@ -187,8 +187,10 @@ env:
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
 - assertVisible: "Select all"
+- tapOn: "Copy code"
+- assertNotVisible: ".*your registrar\\..*, ticked"
 - tapOn: ".*Add the three DNS records.*"
-- assertVisible: ".*your registrar\\., ticked"
+- assertVisible: ".*your registrar\\..*, ticked"
 - waitForAnimationToEnd
 - takeScreenshot: answer-do
 - runFlow:
@@ -210,7 +212,7 @@ env:
 - tapOn: "Select all"
 - assertVisible: "Select none"
 - assertVisible: ".*the provider's login.*, ticked"
-- assertVisible: ".*your registrar\\., ticked"
+- assertVisible: ".*your registrar\\..*, ticked"
 - assertVisible: "Press .*Verify.* once they've spread.*, ticked"
 - assertVisible:
     text: "Send"
@@ -222,7 +224,7 @@ env:
     timeout: 5000
 - tapOn: "3/3 done"
 - assertVisible: ".*the provider's login.*, ticked"
-- assertVisible: ".*your registrar\\., ticked"
+- assertVisible: ".*your registrar\\..*, ticked"
 - assertVisible: "Press .*Verify.* once they've spread.*, ticked"
 - waitForAnimationToEnd
 - takeScreenshot: answer-do-sent

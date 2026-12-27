@@ -6,11 +6,9 @@ import {
   type TasksPageView,
 } from "@repo/features/tasks-page-model";
 import { CHOICE_BAR_LOOK, CHOICE_BAR_SIZE, ChoiceBar, Toolbar } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { KanbanIcon, ListFilterIcon, ListIcon, SlidersHorizontalIcon } from "lucide-react";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
-import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { NAMED_ORDER, useNamedTasks } from "../task-list-collections.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -65,7 +63,6 @@ export function TasksPage({
   staged: boolean;
   held?: TasksPageHeld | undefined;
 }): React.JSX.Element {
-  const pictures = useRepositoryPictures();
   const workspaceId = tasks.workspace?.id;
   const choices = useTasksPageChoices(workspaceId, staged);
   const { view, filter, onFilter } = choices;
@@ -100,11 +97,9 @@ export function TasksPage({
         place="tasks"
         start={null}
         title={TASKS}
-        titleReplayUnmasked
         end={
           <PlaceMore
             thing="Task list"
-            replayUnmasked
             shown={tasks.shown}
             groups={(opener) => [
               [
@@ -137,7 +132,6 @@ export function TasksPage({
         filter={filter}
         onFilter={onFilter}
         shared={shared}
-        pictures={pictures}
         managers={managers}
         asked={{ ask: filterAsk.ask }}
       />
@@ -158,7 +152,6 @@ export function TasksPage({
   ) : (
     <Toolbar
       title={TASKS}
-      titleReplayUnmasked
       tag={<ViewSwitch view={view} onView={choose} />}
       actions={
         <>
@@ -168,7 +161,6 @@ export function TasksPage({
             filter={filter}
             onFilter={onFilter}
             shared={shared}
-            pictures={pictures}
             managers={managers}
           />
           <TasksViewOptions
@@ -206,15 +198,13 @@ export function TasksPage({
 
   return (
     <PageFind page={FIND_PAGE.BOARD} at={view} active={tasks.shown} held={held?.find}>
-      <ReplayUnmask>
-        <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-          {view === TASKS_PAGE_VIEW.BOARD ? (
-            <TasksBoard tasks={tasks} room={room} title={TASKS} frame={frame} />
-          ) : (
-            <TasksList tasks={tasks} room={room} frame={frame} />
-          )}
-        </MemberDirectory>
-      </ReplayUnmask>
+      <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+        {view === TASKS_PAGE_VIEW.BOARD ? (
+          <TasksBoard tasks={tasks} room={room} title={TASKS} frame={frame} />
+        ) : (
+          <TasksList tasks={tasks} room={room} frame={frame} />
+        )}
+      </MemberDirectory>
     </PageFind>
   );
 }

@@ -1,3 +1,4 @@
+import { ownCommentThreads } from "@repo/features/description-comment-live";
 import { COMMENT_NOTE, commentRefusalNote } from "@repo/features/description-comment-notes";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -24,17 +25,11 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { windowRows } from "@repo/host/read-window";
 import { STATUS_TONE } from "@repo/ui";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
-import {
-  type CommentSubject,
-  descriptionCommentsQuery,
-  descriptionCommentsRetryMutation,
-  useHeld,
-} from "../live-reads.js";
+import { type CommentSubject, descriptionCommentsQuery, useLiveRead } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import {
   beginSurfaceOpen,
@@ -45,6 +40,7 @@ import {
 } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
+import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { useRecountMediaComment } from "./media-comment-counts.js";
 
 const UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;
@@ -63,24 +59,17 @@ interface DrawnComments {
   readonly local: boolean;
   readonly from: FirstDraw | undefined;
   readonly applied: boolean;
+  readonly retry: () => void;
 }
 
-function oldestFirst(left: StoredThread, right: StoredThread): number {
-  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
+function coversEvery(
+  stored: readonly DescriptionCommentThread[],
+  held: readonly DescriptionCommentThread[] | undefined,
+): boolean {
+  if (held === undefined) return true;
+  const ids = new Set(stored.map((thread) => thread.id));
 
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-}
-
-function ownsThread(subject: CommentSubject, row: StoredThread): boolean {
-  if (subject.pageId === undefined && subject.mediaId !== undefined) {
-    return row.page === undefined && row.media?.id === subject.mediaId;
-  }
-
-  return (
-    row.taskId === subject.taskId &&
-    row.page?.id === subject.pageId &&
-    row.media?.id === subject.mediaId
-  );
+  return held.every((thread) => ids.has(thread.id));
 }
 
 function storedThreads(
@@ -88,16 +77,14 @@ function storedThreads(
   subject: CommentSubject | undefined,
 ): readonly DescriptionCommentThread[] | undefined {
   if (subject === undefined) return undefined;
-  const own = rows.filter((row) => ownsThread(subject, row));
+  const own = ownCommentThreads(rows, subject);
 
-  if (own.length === 0) return undefined;
-
-  return [...own].sort(oldestFirst).map(({ taskId: _taskId, ...thread }) => thread);
+  return own.length === 0 ? undefined : own;
 }
 
 function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
   const read = useQuery(descriptionCommentsQuery(subject));
-  const held = useHeld(descriptionCommentsQuery(subject));
+  const { held, retry } = useLiveRead(descriptionCommentsQuery(subject));
   const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const described = applied ? subject : undefined;
   const pageId = described?.pageId;
@@ -122,7 +109,7 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
     standing === HELD_STANDING.NEVER_FAILED && held.cause?._tag === FAILURE_FACT.HOSTED_REFUSED;
 
   return useMemo(() => {
-    if (rows === undefined && !refused && stored !== undefined) {
+    if (stored !== undefined && !refused && !heldLive && coversEvery(stored, rows)) {
       return {
         threads: stored,
         read: true,
@@ -131,6 +118,7 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
         local: true,
         from: FIRST_DRAW.STORED,
         applied,
+        retry,
       };
     }
 
@@ -145,8 +133,9 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
       local: heldLive,
       from,
       applied,
+      retry,
     };
-  }, [rows, refused, turnedAway, stored, isSuccess, isError, heldLive, heldKept, applied]);
+  }, [rows, refused, turnedAway, stored, isSuccess, isError, heldLive, heldKept, applied, retry]);
 }
 
 function useCommentsOpenSpan(
@@ -216,6 +205,7 @@ export function useDescriptionComments(
   subject: CommentSubject | undefined,
   onScreen: boolean,
   holder?: CommentHolder,
+  shownBy?: string,
 ): DescriptionCommentsControl | undefined {
   const drawn = useDrawnComments(subject);
   useCommentsOpenSpan(
@@ -223,7 +213,6 @@ export function useDescriptionComments(
     onScreen,
     drawn,
   );
-  const { mutate: retryComments } = useMutation(descriptionCommentsRetryMutation());
   const { mutateAsync: sendStart } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_START));
   const { mutateAsync: sendCommentAct } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_ACT));
   const { mutateAsync: sendMark } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_MARK_READ));
@@ -237,7 +226,6 @@ export function useDescriptionComments(
   const takenBack = useCallback(
     (words: string, surface: FailureSurface, answer: TasksCommentAnswer) =>
       toast({
-        replayUnmasked: true,
         words,
         tone: STATUS_TONE.DANGER,
         failure: {
@@ -327,7 +315,7 @@ export function useDescriptionComments(
     [home, taskId, sendCommentAct, note, takenBack, drafts],
   );
 
-  const { threads: rows, read: isSuccess, failed: isError, refused } = drawn;
+  const { threads: rows, read: isSuccess, failed: isError, refused, retry } = drawn;
   const pageId = subject?.pageId;
   const mediaId = subject?.mediaId;
 
@@ -343,15 +331,6 @@ export function useDescriptionComments(
     [sendMark, mediaId, recountMedia],
   );
 
-  const retry = useCallback(() => {
-    if (home === undefined) return;
-    retryComments({
-      ...(taskId === undefined ? undefined : { taskId }),
-      ...(pageId === undefined ? undefined : { pageId }),
-      ...(mediaId === undefined ? undefined : { mediaId }),
-    });
-  }, [retryComments, home, taskId, pageId, mediaId]);
-
   return useMemo(
     () =>
       home === undefined || (taskId === undefined && refused)
@@ -361,6 +340,7 @@ export function useDescriptionComments(
             ...(pageId === undefined ? undefined : { pageId }),
             ...(mediaId === undefined ? undefined : { mediaId }),
             ...(holder === undefined ? undefined : { holder }),
+            ...(shownBy === undefined ? undefined : { shownBy }),
             threads: rows ?? NO_THREADS,
             read: isSuccess,
             failed: isError,
@@ -376,6 +356,7 @@ export function useDescriptionComments(
       pageId,
       mediaId,
       holder,
+      shownBy,
       refused,
       rows,
       isSuccess,

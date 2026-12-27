@@ -18,10 +18,16 @@ import { webSqlClient } from "@repo/service/db/sql-client";
 import { hostedEnvironment } from "@repo/service/environment";
 import { AfterResponse } from "@repo/service/http/after-response";
 import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry";
-import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
+import {
+  type WebServices,
+  type WebServicesError,
+  webLogger,
+  webServices,
+} from "@repo/service/runtime";
 import { waitUntil } from "@vercel/functions";
 import { type Context, Effect, Layer, ManagedRuntime } from "effect";
 import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
+import { agentSetupRecordsLayer } from "./workflows/agent-setups.js";
 import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 import { hostSeedBuildsLayer } from "./workflows/seed-builds.js";
 
@@ -62,12 +68,17 @@ let standing: ManagedRuntime.ManagedRuntime<WebServices, WebLayerError> | undefi
 const driveBuildsLayer =
   process.env.VERCEL_DEPLOYMENT_ID === undefined
     ? Layer.empty
-    : Layer.mergeAll(workspaceDriveBuildsLayer, agentRepositoryCopiesLayer, hostSeedBuildsLayer);
+    : Layer.mergeAll(
+        workspaceDriveBuildsLayer,
+        agentRepositoryCopiesLayer,
+        agentSetupRecordsLayer,
+        hostSeedBuildsLayer,
+      );
 
 function webLayer(): Layer.Layer<WebServices, WebLayerError> {
-  return Layer.provideMerge(
-    webServices,
-    Layer.mergeAll(sentryLayer(), afterResponseLayer, sandboxLayer, driveBuildsLayer),
+  return webServices.pipe(
+    Layer.provideMerge(Layer.mergeAll(afterResponseLayer, sandboxLayer, driveBuildsLayer)),
+    Layer.provideMerge(Layer.merge(sentryLayer(), webLogger)),
   );
 }
 

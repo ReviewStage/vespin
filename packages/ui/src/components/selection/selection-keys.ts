@@ -1,4 +1,3 @@
-import { selectedWords } from "@repo/features/words";
 import {
   type FocusEvent,
   type KeyboardEvent,
@@ -10,6 +9,7 @@ import { isComposingKey } from "../../composing-key.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
 import { focusRovingStop, ROVING_ORIENTATION, useRovingKeys } from "../roving-keys/roving-keys.js";
 import { focusChoosable } from "./list-selection.js";
+import { selectedWords } from "./selected-words.js";
 
 export interface SelectionToolbarProps {
   readonly "data-roving": "";

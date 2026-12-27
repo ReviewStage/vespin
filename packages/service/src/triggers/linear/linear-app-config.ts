@@ -1,5 +1,6 @@
 import { Config, Context, Data, Effect, Layer, Option, Redacted } from "effect";
 import { text } from "../../core.js";
+import { allowedWorkspacesOf, type TriggerAppService, triggerAppService } from "../trigger-app.js";
 
 const LINEAR_APP_ENVIRONMENT = {
   CLIENT_ID: "LINEAR_APP_CLIENT_ID",
@@ -22,12 +23,7 @@ class LinearAppNotConfigured extends Data.TaggedError("LinearAppNotConfigured")<
   }
 }
 
-export interface LinearAppService {
-  readonly settings: Effect.Effect<LinearAppSettings, LinearAppNotConfigured>;
-  readonly workspaceSettings: (
-    workspaceId: string,
-  ) => Effect.Effect<LinearAppSettings, LinearAppNotConfigured>;
-}
+export type LinearAppService = TriggerAppService<LinearAppSettings, LinearAppNotConfigured>;
 
 export class LinearApp extends Context.Service<LinearApp, LinearAppService>()("LinearApp") {}
 
@@ -36,29 +32,12 @@ export function linearAppService(
   missing: readonly string[],
   allowedWorkspaces?: ReadonlySet<string>,
 ): LinearAppService {
-  const read =
-    settings === undefined
-      ? Effect.fail(new LinearAppNotConfigured({ missing }))
-      : Effect.succeed(settings);
-
-  return {
-    settings: read,
-    workspaceSettings: (workspaceId) =>
-      allowedWorkspaces === undefined || allowedWorkspaces.has(workspaceId)
-        ? read
-        : Effect.fail(
-            new LinearAppNotConfigured({ missing: [LINEAR_APP_ENVIRONMENT.ALLOWED_WORKSPACES] }),
-          ),
-  };
-}
-
-function allowedWorkspacesOf(listed: string | undefined): ReadonlySet<string> | undefined {
-  const ids = (listed ?? "")
-    .split(",")
-    .map((id) => id.trim())
-    .filter((id) => id.length > 0);
-
-  return ids.length === 0 ? undefined : new Set(ids);
+  return triggerAppService(settings, allowedWorkspaces, {
+    unset: new LinearAppNotConfigured({ missing }),
+    notAllowed: new LinearAppNotConfigured({
+      missing: [LINEAR_APP_ENVIRONMENT.ALLOWED_WORKSPACES],
+    }),
+  });
 }
 
 function secretOf(value: Option.Option<Redacted.Redacted<string>>): string | undefined {

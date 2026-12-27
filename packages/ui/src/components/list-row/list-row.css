@@ -514,9 +514,16 @@
   }
 
   .ui-list-row-actions {
+    --ui-list-row-acts-press: auto;
+
     grid-column: acts;
     margin-inline-start: var(--ui-control-gap);
     padding-inline-end: var(--ui-list-row-acts-inset);
+    pointer-events: none;
+  }
+
+  .ui-list-row-actions > :not(.ui-list-row-shortcut) {
+    pointer-events: var(--ui-list-row-acts-press);
   }
 
   .ui-list-row-more {
@@ -597,13 +604,14 @@
   }
 
   .ui-list-row[data-actions="hover"] .ui-list-row-actions {
+    --ui-list-row-acts-press: none;
+
     position: relative;
     grid-column: end;
     justify-self: end;
     height: 0;
     margin-inline-start: var(--ui-icon-gap);
     opacity: 0;
-    pointer-events: none;
     transform: translateX(var(--ui-list-row-step));
     transition:
       opacity var(--ui-duration-hover) var(--ui-motion-exit),
@@ -632,8 +640,9 @@
       [data-menu-open="true"]
     )
     .ui-list-row-actions {
+    --ui-list-row-acts-press: auto;
+
     opacity: 1;
-    pointer-events: auto;
     transform: translateX(0);
   }
 
@@ -657,8 +666,9 @@
 
   @media (hover: hover) {
     .ui-list-row[data-actions="hover"]:hover .ui-list-row-actions {
+      --ui-list-row-acts-press: auto;
+
       opacity: 1;
-      pointer-events: auto;
       transform: translateX(0);
     }
 
@@ -763,8 +773,9 @@
 
   @media (hover: none) {
     .ui-list-row[data-actions="hover"][data-current="true"] .ui-list-row-actions {
+      --ui-list-row-acts-press: auto;
+
       opacity: 1;
-      pointer-events: auto;
       transform: translateX(0);
     }
 

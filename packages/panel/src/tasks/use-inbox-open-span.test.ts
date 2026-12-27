@@ -10,16 +10,11 @@ import {
 } from "@repo/features/surface-open";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
-import type { PanelSpan } from "../panel-spans.js";
-import { installSurfaceOpenRecorder } from "../surface-open-span.js";
+import { afterEach, test, vi } from "vitest";
 import { signedInAs } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient, writeAppState } from "../testing/copy-feedback.js";
+import { recordedSpans } from "../testing/recorded-spans.js";
 import { inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 
@@ -27,17 +22,9 @@ const NO_ROWS = { [INBOX_SCOPE_KIND.TASK]: {} };
 
 let root: Root | undefined;
 
-let uninstall: (() => void) | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
-
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
-  uninstall?.();
-  uninstall = undefined;
   testQueryClientNow().clear();
   vi.restoreAllMocks();
 });
@@ -46,18 +33,6 @@ function Opening(drawn: Parameters<typeof useInboxOpenSpan>[0]): null {
   useInboxOpenSpan(drawn);
 
   return null;
-}
-
-function recording(): PanelSpan[] {
-  const recorded: PanelSpan[] = [];
-  uninstall = installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB);
-  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-    frame(performance.now());
-
-    return 0;
-  });
-
-  return recorded;
 }
 
 function storedAs(stored: boolean): void {
@@ -108,7 +83,7 @@ test.each([
 ])(
   "an Inbox opened empty and $keeping times its open once its rows land, saying where they came from",
   async ({ storedAtOpen, storedAtLanding, attributes }) => {
-    const recorded = recording();
+    const recorded = recordedSpans(SURFACE_PLATFORM.WEB);
     const slot = inboxOpenSlot();
     storedAs(storedAtOpen);
     await draw("feed", { slot, shown: true, landed: false, waiting: true, rows: 0 });
@@ -131,7 +106,7 @@ test.each([
 );
 
 test("an Inbox laid out afresh while it stays open times no second open", async () => {
-  const recorded = recording();
+  const recorded = recordedSpans(SURFACE_PLATFORM.WEB);
   const slot = inboxOpenSlot();
   storedAs(true);
   await draw("first", { slot, shown: true, landed: true, waiting: false, rows: 3 });
@@ -141,7 +116,7 @@ test("an Inbox laid out afresh while it stays open times no second open", async 
 });
 
 test("an Inbox hidden before its rows land times no open", async () => {
-  const recorded = recording();
+  const recorded = recordedSpans(SURFACE_PLATFORM.WEB);
   const slot = inboxOpenSlot();
   storedAs(true);
   await draw("feed", { slot, shown: true, landed: false, waiting: true, rows: 0 });

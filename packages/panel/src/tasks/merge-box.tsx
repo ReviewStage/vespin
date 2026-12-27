@@ -262,7 +262,6 @@ function MethodPress({
       </SplitButton>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={MERGE_WORDS.CHOOSE_METHOD}
           heading={sentence}
           menu={menu.drawn}
@@ -284,7 +283,6 @@ function bypassQuestion(
     verb: MERGE_WORDS.BYPASS,
     running: MERGE_BUSY_WORDS[PULL_REQUEST_ACTION.MERGE],
     loss: CONFIRM_LOSS.IRREVERSIBLE,
-    replayUnmasked: true,
     bodyReplayMasked: true,
   };
 }
@@ -322,9 +320,9 @@ function BypassPress({
   const bypass = mergeRequestOf(MERGE_ACTION.BYPASS, method, asked?.head ?? headSha);
 
   const confirm = useConfirmDialog(
-    { subject: standing, surfaceOpen: shown },
     writes.confirmAct(bypass.request),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_WRITE),
+    { subject: standing, surfaceOpen: shown },
   );
 
   if ((!shown || !standing) && asked !== undefined && !confirm.busy) setAsked(undefined);
@@ -357,7 +355,6 @@ const DEQUEUE_QUESTION: DialogQuestion = {
   verb: MERGE_WORDS.DEQUEUE,
   running: MERGE_BUSY_WORDS[PULL_REQUEST_ACTION.DEQUEUE],
   loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-  replayUnmasked: true,
 };
 
 export function MergeStatus({
@@ -394,9 +391,9 @@ export function MergeControl({
   const inQueue = (merging?.queued ?? null) !== null;
 
   const confirm = useConfirmDialog(
-    { subject: asked && inQueue, surfaceOpen: shown },
     writes.confirmAct({ action: PULL_REQUEST_ACTION.DEQUEUE }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_DEQUEUE),
+    { subject: asked && inQueue, surfaceOpen: shown },
   );
 
   if ((!shown || !inQueue) && asked && !confirm.busy) setAsked(false);

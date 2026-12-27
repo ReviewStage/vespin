@@ -1,5 +1,7 @@
+import { hostedOperations } from "@repo/features/contract";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { readSandboxSize, sandboxResized } from "./workspace-sandbox-size.js";
 
 export interface WorkspaceSandboxSizeProcedureSeams {
@@ -9,13 +11,13 @@ export interface WorkspaceSandboxSizeProcedureSeams {
 export function workspaceSandboxSizeProcedures(seams: WorkspaceSandboxSizeProcedureSeams) {
   const signedIn = hosted.workspaceSandboxSize.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    read: signedIn.read.effect(function* ({ input, context: { userId } }) {
-      return yield* readSandboxSize(userId, input.workspaceId);
+  return signedIn.router({
+    read: handle(hostedOperations["workspaceSandboxSize.read"], function* ({ input, db }) {
+      return yield* readSandboxSize(db, input.workspaceId);
     }),
 
-    put: signedIn.put.effect(function* ({ input, context: { userId } }) {
-      return yield* sandboxResized(userId, input.workspaceId, input.vcpus);
+    put: handle(hostedOperations["workspaceSandboxSize.put"], function* ({ input, db }) {
+      return yield* sandboxResized(db, input.workspaceId, input.vcpus);
     }),
-  };
+  });
 }

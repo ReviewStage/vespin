@@ -11,7 +11,9 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseClient } from "../core/query.js";
+import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
 import { attachment, descriptionCommentThread } from "../schemas/attachment.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import {
@@ -27,55 +29,61 @@ import {
   PICTURE_WORKSPACE,
 } from "./attachment-reach.js";
 import { openUnreadFor, readerMarkOn } from "./comment-thread-reads.js";
-import { type DescriptionCommentWriterRef, threadsOf } from "./comment-thread-rows.js";
+import { countsBy, type DescriptionCommentWriterRef, threadsOf } from "./comment-thread-rows.js";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  inTransaction,
   type ThreadPlace,
   threadStarted,
 } from "./comment-thread-writes.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
-const PictureAskSchema = Schema.Struct({ userId: Schema.String, attachmentId: Schema.String });
+const PictureAskSchema = Schema.Struct({ db: MemberDatabaseSchema, attachmentId: Schema.String });
 
 const PictureSchema = Schema.Struct({
   id: Schema.String,
   workspaceId: Schema.NullOr(Schema.String),
   taskId: Schema.NullOr(Schema.String),
+  agentId: Schema.NullOr(Schema.String),
 });
 
-function pictureQuery(db: DatabaseClient, { userId, attachmentId }: typeof PictureAskSchema.Type) {
-  return db
-    .select({ id: attachment.id, workspaceId: PICTURE_WORKSPACE, taskId: PICTURE_TASK })
+function pictureQuery(store: DatabaseClient, { db, attachmentId }: typeof PictureAskSchema.Type) {
+  return store
+    .select({
+      id: attachment.id,
+      workspaceId: PICTURE_WORKSPACE,
+      taskId: PICTURE_TASK,
+      agentId: PICTURE_AGENT,
+    })
     .from(attachment)
-    .where(and(eq(attachment.id, attachmentId), attachmentReadableBy(userId)));
+    .where(and(eq(attachment.id, attachmentId), attachmentReadableBy(db.userId)));
 }
 
 export const findPicture = SqlSchema.findOneOption({
   Request: PictureAskSchema,
   Result: PictureSchema,
-  execute: (ask) => Database.use((db) => pictureQuery(db, ask)),
+  execute: (ask) => Database.use((store) => pictureQuery(store, ask)),
 });
 
 export const lockPicture = SqlSchema.findOneOption({
   Request: PictureAskSchema,
   Result: PictureSchema,
-  execute: (ask) => Database.use((db) => pictureQuery(db, ask).for("no key update")),
+  execute: (ask) => Database.use((store) => pictureQuery(store, ask).for("no key update")),
 });
 
 const copiedFrom = alias(attachment, "copied_from");
 
 const findCommentedCopies = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     attachmentId: Schema.String,
     workspaceId: Schema.String,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, attachmentId, workspaceId }) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, attachmentId, workspaceId }) =>
+    Database.use((store) =>
+      store
         .selectDistinct({ id: attachment.id })
         .from(descriptionCommentThread)
         .innerJoin(attachment, eq(attachment.id, descriptionCommentThread.attachmentId))
@@ -84,34 +92,17 @@ const findCommentedCopies = SqlSchema.findAll({
           and(
             eq(copiedFrom.id, attachmentId),
             ne(attachment.id, attachmentId),
-            attachmentReadableBy(userId),
+            attachmentReadableBy(db.userId),
             eq(PICTURE_WORKSPACE, workspaceId),
           ),
         ),
     ),
 });
 
-const findPictureOwner = SqlSchema.findOneOption({
-  Request: PictureAskSchema,
-  Result: Schema.Struct({
-    workspaceId: Schema.NullOr(Schema.String),
-    taskId: Schema.NullOr(Schema.String),
-    agentId: Schema.NullOr(Schema.String),
-  }),
-  execute: ({ userId, attachmentId }) =>
-    Database.use((db) =>
-      db
-        .select({ workspaceId: PICTURE_WORKSPACE, taskId: PICTURE_TASK, agentId: PICTURE_AGENT })
-        .from(attachment)
-        .where(and(eq(attachment.id, attachmentId), attachmentReadableBy(userId))),
-    ),
-});
-
 const findPictureCommentCounts = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     attachmentIds: Schema.Array(Schema.String),
-    workspaceId: Schema.optional(Schema.String),
   }),
   Result: Schema.Struct({
     attachmentId: Schema.String,
@@ -119,23 +110,22 @@ const findPictureCommentCounts = SqlSchema.findAll({
     total: Schema.Number,
     unread: Schema.Number,
   }),
-  execute: ({ userId, attachmentIds, workspaceId }) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, attachmentIds }) =>
+    Database.use((store) =>
+      store
         .select({
           attachmentId: attachment.id,
           open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
           total: sql<number>`count(*)::int`,
-          unread: sql<number>`count(*) filter (where ${openUnreadFor(userId)})::int`,
+          unread: sql<number>`count(*) filter (where ${openUnreadFor(db.userId)})::int`,
         })
         .from(descriptionCommentThread)
-        .leftJoin(commentThreadRead, readerMarkOn(userId))
+        .leftJoin(commentThreadRead, readerMarkOn(db.userId))
         .innerJoin(attachment, eq(attachment.id, descriptionCommentThread.attachmentId))
         .where(
           and(
             inArray(descriptionCommentThread.attachmentId, [...attachmentIds]),
-            attachmentReadableBy(userId),
-            workspaceId === undefined ? undefined : eq(PICTURE_WORKSPACE, workspaceId),
+            attachmentReadableBy(db.userId),
           ),
         )
         .groupBy(attachment.id),
@@ -161,13 +151,13 @@ export function placedOnMedia(
 }
 
 export function pictureOnTask(
-  userId: string,
+  db: MemberDatabase,
   mediaId: string,
   taskId: string,
 ): TaskStoreEffect<string | null> {
   if (!isUuid(mediaId)) return Effect.succeed(null);
 
-  return Effect.map(findPicture({ userId, attachmentId: mediaId }), (picture) =>
+  return Effect.map(findPicture({ db, attachmentId: mediaId }), (picture) =>
     Option.isSome(picture) && picture.value.taskId === taskId ? picture.value.id : null,
   );
 }
@@ -175,32 +165,27 @@ export function pictureOnTask(
 export function pictureReached(
   picture: Option.Option<typeof PictureSchema.Type>,
   workspaceId: string | undefined,
-): Option.Option<{
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly taskId: string | null;
-}> {
-  return Option.flatMap(picture, ({ id, workspaceId: of, taskId }) =>
+): Option.Option<CommentPicture & { readonly id: string }> {
+  return Option.flatMap(picture, ({ workspaceId: of, ...rest }) =>
     of === null || (workspaceId !== undefined && of !== workspaceId)
       ? Option.none()
-      : Option.some({ id, workspaceId: of, taskId }),
+      : Option.some({ ...rest, workspaceId: of }),
   );
 }
 
 export function startMediaCommentThread(
   writer: DescriptionCommentWriterRef,
   request: StoredDescriptionCommentMediaStart,
-  workspaceId?: string,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const attachmentId = request.media.id;
 
       const picture = pictureReached(
         isUuid(attachmentId)
-          ? yield* lockPicture({ userId: writer.userId, attachmentId })
+          ? yield* lockPicture({ db: yield* memberDb(writer.userId), attachmentId })
           : Option.none(),
-        workspaceId,
+        undefined,
       );
 
       if (Option.isNone(picture)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_MEDIA } as const;
@@ -222,44 +207,42 @@ export interface CommentPicture {
 }
 
 export function readCommentPicture(
-  userId: string,
+  db: MemberDatabase,
   attachmentId: string,
 ): TaskStoreEffect<Option.Option<CommentPicture>> {
   if (!isUuid(attachmentId)) return Effect.succeed(Option.none());
 
-  return Effect.map(
-    findPictureOwner({ userId, attachmentId }),
-    Option.flatMap(({ workspaceId, taskId, agentId }) =>
-      workspaceId === null ? Option.none() : Option.some({ workspaceId, taskId, agentId }),
-    ),
+  return Effect.map(findPicture({ db, attachmentId }), (picture) =>
+    pictureReached(picture, undefined),
   );
 }
 
 export function readMediaCommentThreads(
-  userId: string,
+  db: MemberDatabase,
   attachmentId: string,
-  workspaceId?: string,
 ): TaskStoreEffect<Option.Option<readonly DescriptionCommentThread[]>> {
   return Effect.gen(function* () {
     const picture = pictureReached(
-      isUuid(attachmentId) ? yield* findPicture({ userId, attachmentId }) : Option.none(),
-      workspaceId,
+      isUuid(attachmentId) ? yield* findPicture({ db, attachmentId }) : Option.none(),
+      undefined,
     );
 
     if (Option.isNone(picture)) return Option.none();
 
-    return Option.some(yield* threadsOf({ attachmentId: picture.value.id }, { readerId: userId }));
+    return Option.some(
+      yield* threadsOf({ attachmentId: picture.value.id }, { readerId: db.userId }),
+    );
   });
 }
 
 export function readMediaCopiesCommentThreads(
-  userId: string,
+  db: MemberDatabase,
   attachmentId: string,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<readonly DescriptionCommentThread[]>> {
   return Effect.gen(function* () {
     const picture = pictureReached(
-      isUuid(attachmentId) ? yield* findPicture({ userId, attachmentId }) : Option.none(),
+      isUuid(attachmentId) ? yield* findPicture({ db, attachmentId }) : Option.none(),
       workspaceId,
     );
 
@@ -267,47 +250,33 @@ export function readMediaCopiesCommentThreads(
     const { id } = picture.value;
 
     const copies = yield* findCommentedCopies({
-      userId,
+      db,
       attachmentId: id,
       workspaceId: picture.value.workspaceId,
     });
 
     const attachmentIds = [id, ...copies.map((copy) => copy.id)];
 
-    return Option.some(yield* threadsOf({ attachmentIds }, { readerId: userId }));
+    return Option.some(yield* threadsOf({ attachmentIds }, { readerId: db.userId }));
   });
 }
 
 export function readMediaCommentCounts(
-  userId: string,
+  db: MemberDatabase,
   attachmentIds: readonly string[],
-  workspaceId?: string,
 ): TaskStoreEffect<Readonly<Record<string, DescriptionCommentMediaCount>>> {
   const asked = [...new Set(attachmentIds.filter(isUuid))];
 
   if (asked.length === 0) return Effect.succeed({});
 
-  return Effect.map(
-    findPictureCommentCounts({
-      userId,
-      attachmentIds: asked,
-      ...(workspaceId === undefined ? undefined : { workspaceId }),
-    }),
-    (rows) => {
-      const counts: Record<string, DescriptionCommentMediaCount> = {};
-
-      for (const row of rows) {
-        counts[row.attachmentId] = { open: row.open, total: row.total, unread: row.unread };
-      }
-
-      return counts;
-    },
+  return Effect.map(findPictureCommentCounts({ db, attachmentIds: asked }), (rows) =>
+    countsBy(rows, (row) => row.attachmentId),
   );
 }
 
 const findCommentedPicture = SqlSchema.findOneOption({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     attachmentId: Schema.String,
     workspaceId: Schema.String,
   }),
@@ -317,9 +286,9 @@ const findCommentedPicture = SqlSchema.findOneOption({
     byteCount: Schema.Number,
     ...attachmentBodyFields,
   }),
-  execute: ({ userId, attachmentId, workspaceId }) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, attachmentId, workspaceId }) =>
+    Database.use((store) =>
+      store
         .select({
           name: attachment.name,
           contentType: attachment.contentType,
@@ -330,7 +299,7 @@ const findCommentedPicture = SqlSchema.findOneOption({
         .where(
           and(
             eq(attachment.id, attachmentId),
-            attachmentReadableBy(userId),
+            attachmentReadableBy(db.userId),
             eq(PICTURE_WORKSPACE, workspaceId),
           ),
         ),
@@ -345,14 +314,14 @@ export interface CommentedPicture {
 }
 
 export function readCommentedPicture(
-  userId: string,
+  db: MemberDatabase,
   attachmentId: string,
   workspaceId: string,
 ): TaskStoreEffect<Option.Option<CommentedPicture>> {
   if (!isUuid(attachmentId)) return Effect.succeed(Option.none());
 
   return Effect.map(
-    findCommentedPicture({ userId, attachmentId, workspaceId }),
+    findCommentedPicture({ db, attachmentId, workspaceId }),
     Option.map(({ blobKey, ...row }) => ({ ...row, body: attachmentBodyOf({ blobKey }) })),
   );
 }

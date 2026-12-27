@@ -1,12 +1,12 @@
 import {
   AGENT_BRIEF,
-  AGENT_SENDER,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
+import { said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
 
@@ -56,13 +56,7 @@ export function fixtureDescriptionTranscript(
   starter: { readonly userId: string; readonly name: string },
 ): AppTranscript {
   const messages: readonly AgentTranscriptMessage[] = [
-    {
-      id: "fixture-description-brief",
-      role: MESSAGE_ROLE.USER,
-      parts: [{ type: "text", text: DESCRIPTION }],
-      sentAt: startedAt,
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: starter.userId, name: starter.name },
-    },
+    said("fixture-description-brief", startedAt, DESCRIPTION, starter),
     {
       id: "fixture-description-answer",
       role: MESSAGE_ROLE.ASSISTANT,

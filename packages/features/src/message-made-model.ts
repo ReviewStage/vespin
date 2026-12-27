@@ -7,7 +7,6 @@ export const MADE_KIND = {
   TASK: "task",
   AGENT: "agent",
   PULL_REQUEST: "pullRequest",
-  THREAD: "thread",
 } as const;
 
 export const MADE_TREE = {
@@ -30,20 +29,9 @@ export type MadeThing =
       readonly workspaceId: string;
       readonly under?: readonly MadeThing[];
     }
-  | { readonly kind: typeof MADE_KIND.PULL_REQUEST; readonly url: string }
-  | {
-      readonly kind: typeof MADE_KIND.THREAD;
-      readonly itemId: string;
-      readonly title: string;
-      readonly agentId: string;
-      readonly taskId: string | null;
-      readonly workspaceId: string;
-    };
+  | { readonly kind: typeof MADE_KIND.PULL_REQUEST; readonly url: string };
 
-type MadeLeaf = Extract<
-  MadeThing,
-  { readonly kind: typeof MADE_KIND.PULL_REQUEST | typeof MADE_KIND.THREAD }
->;
+type MadeLeaf = Extract<MadeThing, { readonly kind: typeof MADE_KIND.PULL_REQUEST }>;
 
 type MadeHolder = Exclude<MadeThing, MadeLeaf>;
 
@@ -66,12 +54,6 @@ export interface MadeAgentRow extends MadeRow {
   readonly startedByAgentId?: string | undefined;
 }
 
-export interface MadeThreadRow extends MadeRow {
-  readonly title: string;
-  readonly agentId: string;
-  readonly taskId: string | null;
-}
-
 export interface MadePullRequest {
   readonly url: string;
   readonly agentId: string | undefined;
@@ -85,7 +67,6 @@ export interface MessageMadeRows {
   readonly tasks: readonly MadeTaskRow[];
   readonly agents: readonly MadeAgentRow[];
   readonly pullRequests: readonly MadePullRequest[];
-  readonly threads?: readonly MadeThreadRow[];
 }
 
 export const NOTHING_MADE: MessagesMade = new Map();
@@ -314,7 +295,7 @@ interface PlacedLeaf {
 }
 
 function isLeaf(thing: MadeThing): thing is MadeLeaf {
-  return thing.kind === MADE_KIND.PULL_REQUEST || thing.kind === MADE_KIND.THREAD;
+  return thing.kind === MADE_KIND.PULL_REQUEST;
 }
 
 function holderId(thing: MadeHolder): string {
@@ -379,21 +360,6 @@ function pullRequestLeaf(pullRequest: MadePullRequest): PlacedLeaf {
   };
 }
 
-function threadLeaf(thread: MadeThreadRow): PlacedLeaf {
-  return {
-    chip: {
-      kind: MADE_KIND.THREAD,
-      itemId: thread.id,
-      title: thread.title,
-      agentId: thread.agentId,
-      taskId: thread.taskId,
-      workspaceId: thread.workspaceId,
-    },
-    agentId: thread.agentId,
-    taskId: thread.taskId,
-  };
-}
-
 function leavesOf(
   rows: MessageMadeRows,
   agentChats: ReadonlyMap<string, string>,
@@ -415,12 +381,6 @@ function leavesOf(
     for (const chatId of chatsOfPullRequest(pullRequest, agentChats, taskChats)) {
       add(chatId, pullRequest.url, pullRequestLeaf(pullRequest));
     }
-  }
-
-  for (const thread of (rows.threads ?? []).toSorted(oldestFirst)) {
-    const chatId = chatOf(thread, rows);
-
-    if (chatId !== undefined) add(chatId, thread.id, threadLeaf(thread));
   }
 
   return leaves;
@@ -474,18 +434,12 @@ export function madeLines(
   return made.flatMap((thing) => linesOf(thing, drawn));
 }
 
-const KIND_ORDER = [
-  MADE_KIND.TASK,
-  MADE_KIND.AGENT,
-  MADE_KIND.PULL_REQUEST,
-  MADE_KIND.THREAD,
-] as const;
+const KIND_ORDER = [MADE_KIND.TASK, MADE_KIND.AGENT, MADE_KIND.PULL_REQUEST] as const;
 
 const KIND_COUNT_WORDS = {
   [MADE_KIND.TASK]: { one: "task", many: "tasks" },
   [MADE_KIND.AGENT]: { one: "agent", many: "agents" },
   [MADE_KIND.PULL_REQUEST]: { one: "PR", many: "PRs" },
-  [MADE_KIND.THREAD]: { one: "ask", many: "asks" },
 } as const satisfies Record<MadeThing["kind"], { one: string; many: string }>;
 
 export function madeCountsWords(every: readonly MadeThing[]): string {
@@ -497,43 +451,6 @@ export function madeCountsWords(every: readonly MadeThing[]): string {
   }).join(", ");
 }
 
-export interface MadeThreadSource {
-  readonly id: string;
-  readonly title: string;
-  readonly postedAt: number;
-  readonly fromMessage?: FromMessage | undefined;
-  readonly agentId: string;
-  readonly taskId: string | null;
-}
-
-export function madeThreadRowsOf(
-  posted: readonly MadeThreadSource[],
-  taskWorkspaces: ReadonlyMap<string, string>,
-  agentWorkspaces: ReadonlyMap<string, string>,
-  managerWorkspace: string | undefined,
-): readonly MadeThreadRow[] {
-  return posted.flatMap((thread) => {
-    const workspaceId =
-      (thread.taskId === null ? undefined : taskWorkspaces.get(thread.taskId)) ??
-      agentWorkspaces.get(thread.agentId) ??
-      managerWorkspace;
-
-    return workspaceId === undefined
-      ? []
-      : [
-          {
-            id: thread.id,
-            title: thread.title,
-            workspaceId,
-            createdAt: thread.postedAt,
-            fromMessage: thread.fromMessage,
-            agentId: thread.agentId,
-            taskId: thread.taskId,
-          },
-        ];
-  });
-}
-
 export function madeThingKey(thing: MadeThing): string {
   switch (thing.kind) {
     case MADE_KIND.TASK:
@@ -542,7 +459,5 @@ export function madeThingKey(thing: MadeThing): string {
       return thing.agentId;
     case MADE_KIND.PULL_REQUEST:
       return thing.url;
-    case MADE_KIND.THREAD:
-      return thing.itemId;
   }
 }

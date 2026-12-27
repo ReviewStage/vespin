@@ -4,7 +4,7 @@
     max-width: 100%;
   }
 
-  .ui-link-field > [data-slot="input"] {
+  .ui-link-field > .ui-tf {
     min-width: 0;
     flex: 1 1 auto;
   }

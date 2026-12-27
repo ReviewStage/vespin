@@ -1,6 +1,6 @@
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
-import { keepIdentity } from "@repo/wire";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { Array as Arr } from "effect";
 import {
   type ButtonHTMLAttributes,
@@ -551,7 +551,7 @@ interface OptionsNamed {
 
 function useKept<Value>(next: Value): Value {
   const [held, setHeld] = useState(next);
-  const kept = keepIdentity(held, next);
+  const kept = replaceEqualDeep(held, next);
 
   if (kept !== held) setHeld(kept);
 

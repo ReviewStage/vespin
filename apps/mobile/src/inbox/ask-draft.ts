@@ -24,7 +24,7 @@ import type { HeldPicture } from "../use-attached-pictures.js";
 
 export type ThreadPlace = AgentDraftPlace & { readonly thread: string };
 
-type PictureOf = (file: AgentAttachment) => HeldPicture;
+export type PictureOf = (file: AgentAttachment) => HeldPicture;
 
 export function threadAskOf(item: {
   readonly agentId: string;
@@ -40,10 +40,7 @@ export function threadAskOf(item: {
       };
 }
 
-export function samePictures(
-  one: readonly AgentAttachment[],
-  other: readonly AgentAttachment[],
-): boolean {
+function samePictures(one: readonly AgentAttachment[], other: readonly AgentAttachment[]): boolean {
   return (
     one.length === other.length &&
     one.every((each, at) => each.name === other[at]?.name && each.data === other[at]?.data)
@@ -98,11 +95,7 @@ export function keepAskDraft(place: ThreadPlace, draft: InboxDraft, pictureOf: P
   const was = keptDraft(agentId, thread);
 
   if ((was?.words ?? "") !== draft.note) {
-    keepDraft(
-      agentId,
-      thread,
-      draft.note === "" ? undefined : { words: draft.note, laidFor: was?.laidFor },
-    );
+    keepDraft(agentId, thread, draft.note === "" ? undefined : { words: draft.note });
   }
 
   const held = keptPictures(agentId, thread);

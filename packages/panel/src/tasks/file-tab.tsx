@@ -6,16 +6,10 @@ import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { EmptyState, ERROR_STATE_PLACEMENT, ErrorState, FILL_ELEMENT, Fill } from "@repo/ui";
-import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { unreadShown } from "../failure-report.js";
-import {
-  repositoryFileQuery,
-  repositoryFileRetryMutation,
-  repositoryReadPlace,
-  useHeld,
-} from "../live-reads.js";
+import { repositoryFileQuery, repositoryReadPlace, useLiveRead } from "../live-reads.js";
 import {
   FILE_READ,
   type FileRead,
@@ -135,16 +129,8 @@ export function FileTab({
   const pinned = file.commit;
 
   const at = repositoryReadPlace(place, repository);
-  const held = useHeld(repositoryFileQuery(at, file.path, pinned));
+  const { held, retry } = useLiveRead(repositoryFileQuery(at, file.path, pinned));
   const read = useMemo(() => fileReadOf(held), [held]);
-  const retry = useMutation(repositoryFileRetryMutation());
-
-  const readAgain = () =>
-    retry.mutate({
-      ...at,
-      path: file.path,
-      ...(pinned === undefined ? undefined : { ref: pinned }),
-    });
 
   const told = useRef(onRead);
   told.current = onRead;
@@ -177,7 +163,7 @@ export function FileTab({
       ) : read.kind === FILE_READ.READING ? (
         <WholeFileSkeleton label={loadingWords("the file")} />
       ) : (
-        <ReadNotice read={read} commit={file.commit} onRetry={readAgain} />
+        <ReadNotice read={read} commit={file.commit} onRetry={retry} />
       )}
     </Fill>
   );

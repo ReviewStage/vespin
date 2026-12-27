@@ -21,7 +21,6 @@ import { agentName } from "@repo/features/model-label";
 import { cutText, isUuid } from "@repo/wire";
 import { Array as Arr, DateTime, Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
-import { onPrivateSide } from "./answer-reach.js";
 
 type QuoteHolderPlace =
   | { readonly kind: typeof QUOTE_PLACE.CHAT; readonly agentId: string }
@@ -87,13 +86,12 @@ function readByEveryReaderOfHolder(
 }
 
 const keepsWordsOf = Effect.fnUntraced(function* (send: QuotedSend, source: Agent) {
-  if (!onPrivateSide(source)) return true;
+  if (source.privateManagerId === null) return true;
   const holder = yield* readVisibleAgent(send.senderUserId, send.place.agentId);
 
   return Option.exists(
     holder,
-    ({ privateManagerId }) =>
-      privateManagerId !== null && privateManagerId === source.privateManagerId,
+    ({ privateManagerId }) => privateManagerId === source.privateManagerId,
   );
 });
 

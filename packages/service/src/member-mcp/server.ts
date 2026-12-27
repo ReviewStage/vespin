@@ -6,7 +6,6 @@ import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
-import type { WorkspaceExperiment } from "@repo/settings";
 import { Cause, Context, Effect, Exit, type Layer, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { WorkspacePlugin } from "../accounts/workspace-create.js";
@@ -16,10 +15,12 @@ import { linkRuleWords } from "../agents/link-rule.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { CallerConnection } from "../auth/caller-connection.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
+import type { HostedEnvironment } from "../environment.js";
 import { PageLinks } from "../pages/page-links.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
 import { PicturedAnswer } from "./shown-results.js";
-import { MEMBER_MCP_TOOLS, type MemberMcpServices, type MemberMcpToolResult } from "./tools.js";
+import type { MemberMcpServices, MemberMcpToolResult } from "./tool.js";
+import { MEMBER_MCP_TOOLS } from "./tools.js";
 
 const SERVER_INFO = { name: `${PRODUCT_NAME}`, version: "1.0.0" } as const;
 
@@ -64,7 +65,7 @@ export type MemberMcpRequestServices = Exclude<
 export type MemberMcpAgentSandbox = Layer.Layer<
   AgentSandbox | AgentBrowser,
   never,
-  HttpClient.HttpClient | DatabaseServices | SandboxRegistry
+  HttpClient.HttpClient | DatabaseServices | HostedEnvironment | SandboxRegistry
 >;
 
 const isRefusal = Schema.is(
@@ -124,7 +125,6 @@ export function memberMcpServer(
   agentSandbox: MemberMcpAgentSandbox,
   workspaces: WorkspaceSeams,
   member: AdmittedMemberValues,
-  experimentsOn: ReadonlySet<WorkspaceExperiment>,
 ): McpServer {
   const server = new McpServer(SERVER_INFO, {
     instructions: SERVER_INSTRUCTIONS,
@@ -134,8 +134,6 @@ export function memberMcpServer(
   const previewLinks = Context.get(services, PageLinks).sandbox !== undefined;
 
   for (const tool of MEMBER_MCP_TOOLS) {
-    if (tool.experiment !== undefined && !experimentsOn.has(tool.experiment)) continue;
-
     if (tool.needsPreviewLinks === true && !previewLinks) continue;
     server.registerTool(
       tool.name,

@@ -1,9 +1,15 @@
 import { type ContractedRouter, onError, type Router } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/message-port";
 import { SentSendTrace, sendTraceOf } from "@repo/features/sentry-tracing";
-import { Context } from "effect";
-import { type actContract, HOST_ACTS, PLATFORM_PORT_ACT_KIND } from "../contract/index.js";
+import { Context, Predicate } from "effect";
+import {
+  ACT_PRESS_HEADER,
+  type actContract,
+  HOST_ACTS,
+  PLATFORM_PORT_ACT_KIND,
+} from "../contract/index.js";
 import type { HostActTable } from "../host-acts.js";
+import { ActPress } from "../open-address.js";
 import { type AccountProceduresDependencies, accountProcedures } from "./account-procedures.js";
 import { type AgentProceduresDependencies, agentProcedures } from "./agents-procedures.js";
 import {
@@ -121,9 +127,12 @@ export function actPortHandlerOf<Sender>(
     interceptors: [
       ({ next, request, context, ...options }) => {
         const trace = sendTraceOf(request.headers);
+        const press = request.headers[ACT_PRESS_HEADER];
 
-        if (trace === undefined) return next();
-        const services = Context.add(context["effect/context"], SentSendTrace, trace);
+        const services = context["effect/context"].pipe(
+          Context.add(SentSendTrace, trace),
+          Context.add(ActPress, Predicate.isString(press) ? press : undefined),
+        );
 
         return next({ ...options, request, context: { ...context, "effect/context": services } });
       },

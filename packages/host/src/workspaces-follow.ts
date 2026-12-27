@@ -1,11 +1,12 @@
+import { orderedLiveParts } from "@repo/features/live-read";
 import { SIDEBAR_READ, type SidebarRows, sidebarRowsOfLive } from "@repo/features/sidebar-live";
 import {
   WORKSPACES_READ,
   type WorkspacesLiveAnswer,
-  workspacesOfLiveRows,
+  workspacesOf,
 } from "@repo/features/workspace-live";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { type Effect, type Schema, Stream } from "effect";
+import { type Effect, Stream } from "effect";
 import {
   decodedLiveRows,
   type FirstRead,
@@ -22,20 +23,13 @@ export interface LiveReadDependencies<Answer> {
   readonly poll: (after: string | undefined) => Effect.Effect<Sealed<Answer>>;
 }
 
-function liveMoves<Part extends string, Rows, Built>(
-  dependencies: LiveReadDependencies<SealedRead<Part>>,
-  first: FirstRead<SealedRead<Part>>,
-  schema: Schema.Decoder<Rows>,
-  build: (rows: Rows) => Built,
-): Stream.Stream<Built, LiveBroken> {
-  return decodedLiveRows({ poll: dependencies.poll }, first, schema).pipe(Stream.map(build));
-}
-
 export function workspacesMoves(
   dependencies: LiveReadDependencies<WorkspacesLiveAnswer>,
   first: FirstRead<WorkspacesLiveAnswer>,
 ): Stream.Stream<readonly Workspace[], LiveBroken> {
-  return liveMoves(dependencies, first, WORKSPACES_READ.rows, workspacesOfLiveRows);
+  return decodedLiveRows({ poll: dependencies.poll }, first, WORKSPACES_READ.rows).pipe(
+    Stream.map((rows) => workspacesOf(orderedLiveParts(WORKSPACES_READ, rows))),
+  );
 }
 
 type SidebarPart = "sections" | "entries" | "agentEntries" | "pins";

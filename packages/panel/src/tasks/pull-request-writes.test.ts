@@ -8,7 +8,7 @@ import { afterEach, expect, test } from "vitest";
 import { DemoInvite } from "../demo-invite.js";
 import { DEMO_ACT_WORDS } from "../demo-run.js";
 import { handState, stateWith } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { PullRequestSourceProvider, usePullRequestSourceOf } from "./pull-request-source.js";
 import {
   type PullRequestWrites,
@@ -29,13 +29,6 @@ afterEach(() => {
   });
   document.body.replaceChildren();
 });
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
-}
 
 async function mountDemoWrites(): Promise<() => PullRequestWrites | undefined> {
   await loadTasksFixture();

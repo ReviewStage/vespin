@@ -10,7 +10,11 @@ import {
 } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
-import { slackAgentThread, slackChatMessage } from "@repo/database/schemas/slack-installation";
+import {
+  slackAgentThread,
+  slackChatMessage,
+  slackInstallation,
+} from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import { INBOX_MESSAGE_AUTHOR, type InboxAnswers } from "@repo/features/inbox-wire";
 import {
@@ -20,6 +24,7 @@ import {
   MANAGER_CHAT_THREAD_REPLIERS,
   type ManagerChatAttachment,
   type ManagerChatAuthor,
+  type SlackUnsent,
 } from "@repo/features/manager-chat-live";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
@@ -148,8 +153,8 @@ export function settlesAsk(row: SaidRow): SQL<boolean> {
   return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or ${keyedAnswer(row)} or ${wordlessNote(row)} or ${withdrawNote(row)}))`;
 }
 
-export function noteHidden(row: SaidRow): SQL<boolean> {
-  return sql<boolean>`(${wordlessNote(row)} and not ${keyedAnswer(row)})`;
+export function messageShown(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(not ${wordlessNote(row)} or ${keyedAnswer(row)})`;
 }
 
 const SLACK_MIRRORED = sql<boolean>`exists (
@@ -158,8 +163,24 @@ const SLACK_MIRRORED = sql<boolean>`exists (
     and ${slackAgentThread.chatRoot} = ${chatColumns.id}
 )`;
 
+function slackPermalink(place: {
+  readonly organizationId: SQLWrapper;
+  readonly channelId: SQLWrapper;
+  readonly ts: SQLWrapper;
+}): SQL<string | null> {
+  return sql<string | null>`(
+    select ${slackInstallation.teamUrl} || 'archives/' || ${place.channelId} || '/p' || replace(${place.ts}, '.', '')
+    from ${slackInstallation}
+    where ${slackInstallation.organizationId} = ${place.organizationId}
+  )`;
+}
+
 const SLACK_THREAD_URL = sql<string | null>`(
-  select 'https://slack.com/archives/' || ${slackAgentThread.channelId} || '/p' || replace(${slackAgentThread.threadTs}, '.', '')
+  select ${slackPermalink({
+    organizationId: slackAgentThread.organizationId,
+    channelId: slackAgentThread.channelId,
+    ts: slackAgentThread.threadTs,
+  })}
   from ${slackAgentThread}
   where ${slackAgentThread.agentId} = ${chatColumns.agentId}
     and ${slackAgentThread.chatRoot} = ${chatColumns.id}
@@ -173,7 +194,7 @@ const SLACK_WRITTEN = sql<boolean>`(${chatColumns.threadRoot} is not null and ex
 ))`;
 
 const SLACK_POSTED_URL = sql<string | null>`(
-  select 'https://slack.com/archives/' || ${slackChatMessage.channelId} || '/p' || replace(${slackChatMessage.ts}, '.', '')
+  select ${slackPermalink(slackChatMessage)}
     || coalesce((
       select '?thread_ts=' || ${slackAgentThread.threadTs} || '&cid=' || ${slackAgentThread.channelId}
       from ${slackAgentThread}
@@ -213,6 +234,7 @@ export const SLACK_THREAD_COLUMNS = {
   slackWritten: SLACK_WRITTEN,
   slackMessageUrl: SLACK_MESSAGE_URL,
   slackAuthorPicture: SLACK_AUTHOR_PICTURE,
+  slackUnsent: sql<SlackUnsent | null>`${inboxMessage.slackUnsent}`,
 };
 
 export function managerChatMessageColumns(userId: string) {

@@ -1,34 +1,14 @@
 // @vitest-environment jsdom
 
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { showsInReplay } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { mount } from "../../testing/mount.js";
 import { MediaCommentThumb, mediaRegionThumbLayout } from "./media-comment-thumb.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
 afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
   vi.restoreAllMocks();
 });
-
-function draw(element: React.ReactElement): HTMLElement {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return container;
-}
 
 describe("mediaRegionThumbLayout", () => {
   it("crops a box region to its exact aspect ratio without distorting the image", () => {
@@ -117,7 +97,7 @@ describe("MediaCommentThumb", () => {
   it("masks the thumbnail from session replay and invokes onShow when pressed", () => {
     const onShow = vi.fn();
 
-    const container = draw(
+    const container = mount(
       createElement(MediaCommentThumb, {
         src: "data:image/png;base64,iVBORw0KGgo=",
         region: { x: 0.1, y: 0.2, width: 0.5, height: 0.4 },
@@ -130,14 +110,14 @@ describe("MediaCommentThumb", () => {
     expect(button).not.toBeNull();
     expect(img).not.toBeNull();
     expect(button?.getAttribute("aria-label")).toBe("Show on image");
-    expect(showsInReplay(img)).toBe(false);
+    expect(img?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
 
     act(() => button?.click());
     expect(onShow).toHaveBeenCalledTimes(1);
   });
 
   it("renders a point pin indicator for zero-area regions", () => {
-    const container = draw(
+    const container = mount(
       createElement(MediaCommentThumb, {
         src: "data:image/png;base64,iVBORw0KGgo=",
         region: { x: 0.4, y: 0.6, width: 0, height: 0 },

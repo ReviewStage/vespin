@@ -7,6 +7,7 @@ import {
 } from "@repo/features/agent-wire";
 import { MERGE_METHOD, type MergeMethod } from "@repo/features/pull-request-write-wire";
 import type { GitHubFailure } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
 import type { GitHubBearer } from "./github-app.js";
 
@@ -114,7 +115,7 @@ export const pullRequestMerging = /* @__PURE__ */ Effect.fn("web/pullRequestMerg
   fullName: string,
   number: number,
 ): Effect.fn.Return<Option.Option<PullRequestMerging>, GitHubFailure> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   const answer = yield* bearer.client.graphql(
     MERGING_QUERY,
@@ -152,7 +153,7 @@ export const pullRequestQueued = /* @__PURE__ */ Effect.fn("web/pullRequestQueue
   fullName: string,
   number: number,
 ): Effect.fn.Return<boolean, GitHubFailure> {
-  const [owner = "", name = ""] = fullName.split("/");
+  const { owner, repo: name } = repositoryParts(fullName);
 
   const answer = yield* bearer.client.graphql(
     QUEUED_QUERY,
@@ -211,7 +212,7 @@ export const pullRequestAutoMergeHold = /* @__PURE__ */ Effect.fn("web/pullReque
     fullName: string,
     number: number,
   ): Effect.fn.Return<AutoMergeHold, GitHubFailure> {
-    const [owner = "", name = ""] = fullName.split("/");
+    const { owner, repo: name } = repositoryParts(fullName);
 
     const answer = yield* bearer.client.graphql(
       AUTO_MERGE_QUERY,
@@ -289,7 +290,7 @@ export const pullRequestQueueStanding = /* @__PURE__ */ Effect.fn("web/pullReque
     fullName: string,
     number: number,
   ): Effect.fn.Return<Option.Option<QueueStanding>, GitHubFailure> {
-    const [owner = "", name = ""] = fullName.split("/");
+    const { owner, repo: name } = repositoryParts(fullName);
 
     const answer = yield* bearer.client.graphql(
       QUEUE_STANDING_QUERY,

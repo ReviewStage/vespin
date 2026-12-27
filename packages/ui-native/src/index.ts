@@ -22,13 +22,13 @@ export {
   ASK_GLYPH,
   type AskAct,
   AskActs,
-  type AskStep,
   HeadedAsk,
   OpenAskCard,
-  StepList,
 } from "./ask-card.js";
 
 export { AskNote } from "./ask-note.js";
+
+export { StepList } from "./ask-rows.js";
 
 export {
   ConfirmAsk,
@@ -154,6 +154,7 @@ export {
   type ComposerDictation,
   ComposerFoot,
   ComposerInCard,
+  ComposerInDeck,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -269,7 +270,7 @@ export {
   feedFootOf,
 } from "./feed-card-model.js";
 
-export { releaseFields } from "./field-focus.js";
+export { emptySecretsAndRelease, releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
 
@@ -278,6 +279,7 @@ export {
   DATE_PICK_PART,
   DatePickRow,
   MenuPickRow,
+  SegmentedRow,
   WORDS_LOOK,
   WordsField,
 } from "./form-rows.js";
@@ -328,6 +330,8 @@ export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-va
 
 export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
 
+export { HostedCard } from "./hosted-views.js";
+
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
 export { InlineHost } from "./inline-host.js";
@@ -373,10 +377,8 @@ export {
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
-  ROW_AT_LOOK,
   type RowAction,
   type RowActionTone,
-  RowDisclosure,
   type RowFold,
   type RowSubmenu,
   type RowSwipe,
@@ -459,6 +461,8 @@ export {
   type SpeedRowChoice,
 } from "./model-choice-sheet.js";
 
+export { MarksInFront } from "./native-marks.js";
+
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
@@ -474,6 +478,8 @@ export {
 } from "./offer-tree.js";
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
+
+export { OfflineStrip } from "./offline-strip.js";
 
 export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 
@@ -610,7 +616,6 @@ export {
   runActionLead,
   sectionChoice,
   statusChoice,
-  taskChoice,
   taskLead,
   unassignedChoice,
 } from "./row-menu-model.js";
@@ -620,6 +625,7 @@ export { RowPickContext } from "./row-open.js";
 export {
   agentPreview,
   latestStep,
+  machinePreview,
   managerPreview,
   type PreviewAgent,
   type PreviewMessage,
@@ -668,6 +674,7 @@ export {
   type MemberRowAct,
   MenuRow,
   type MenuRowAct,
+  MeterRow,
   NoteRow,
   type PersonPickOption,
   PersonPickRows,
@@ -690,9 +697,9 @@ export {
   cardChoice,
   cardFields,
   chatAnswerParts,
+  doSteps,
   type OptionMediaDoors,
   SettledAskCard,
-  stepOf,
 } from "./settled-ask.js";
 
 export {
@@ -740,10 +747,7 @@ export {
 export { StackSideInset, useStackSideInset } from "./stack-side-inset.js";
 
 export {
-  type ChipMenu,
-  type ChipMenuGroup,
   ConversationStartPage,
-  MENU_CHIP_LOOK,
   MenuChip,
 } from "./start-page.js";
 
@@ -767,10 +771,7 @@ export {
 } from "./swipe-card.js";
 
 export {
-  decideSwipeAxis,
-  SWIPE_AXIS_DECISION,
   SWIPE_AXIS_LOCK,
-  type SwipeAxisDecision,
   type SwipeAxisLock,
   type SwipeCardGestureState,
   swipeCardDragEnabled,
@@ -809,6 +810,7 @@ export {
   RelationRow,
   SectionMoreRow,
   TaskHead,
+  ThreadLinkRow,
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,
@@ -918,7 +920,9 @@ export type { UsageLimitReset } from "./transcript-notice.js";
 
 export { TranscriptWarmup } from "./transcript-warmup.js";
 
-export { type UndeliveredLine, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+export { UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
+
+export type { UndeliveredLine } from "./undelivered-menu-model.js";
 
 export {
   ASYNC_ACTION_STAGE,
@@ -951,11 +955,8 @@ export {
 
 export {
   adminAction,
-  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
-  SWITCHER_SETTINGS,
-  type SwitcherAccount,
   type SwitcherAction,
   type SwitcherLook,
   switcherHeard,
@@ -963,7 +964,6 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
-  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

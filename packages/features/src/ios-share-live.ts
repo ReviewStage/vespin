@@ -17,7 +17,14 @@ import {
 } from "./ios-share-wire.js";
 import type { LinkStanding } from "./link-standing-model.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
-import { MANAGER_CHAT_PAGING, MANAGER_CHAT_READ, managerChatPageOf } from "./manager-chat-live.js";
+import {
+  MANAGER_CHAT_PAGING,
+  MANAGER_CHAT_READ,
+  MANAGER_CHAT_THREAD_READ,
+  type ManagerChatThreadView,
+  managerChatPageOf,
+  managerChatThreadPageOf,
+} from "./manager-chat-live.js";
 import { PERSON_PAGE_READ, taskAgentsOfLiveRows } from "./task-list-live.js";
 import { chiefOfStaffOf } from "./workspace-managers-model.js";
 
@@ -32,6 +39,16 @@ const READ_BOUNDS = {
 const decodePersonPage = Schema.decodeUnknownOption(PERSON_PAGE_READ.rows);
 
 const decodeManagerChat = Schema.decodeUnknownOption(MANAGER_CHAT_READ.rows);
+
+const decodeManagerChatThread = Schema.decodeUnknownOption(MANAGER_CHAT_THREAD_READ.rows);
+
+function rowsOf(queries: Readonly<Record<string, { readonly rows?: unknown } | undefined>>) {
+  return Object.fromEntries(
+    Object.entries(queries).flatMap(([part, query]) =>
+      query === undefined ? [] : [[part, query.rows] as const],
+    ),
+  );
+}
 
 export interface ShareReader {
   readonly accountId: string;
@@ -183,16 +200,12 @@ export function readShareChat(
           (sealed) => {
             if ("failure" in sealed) return undefined;
 
-            const rows = Option.getOrUndefined(
-              decodeManagerChat({ messages: sealed.queries.messages.rows }),
-            );
+            const rows = Option.getOrUndefined(decodeManagerChat(rowsOf(sealed.queries)));
 
-            return rows === undefined
-              ? undefined
-              : shareChatOf({
-                  kind: SHARE_CHAT_KIND.MANAGER,
-                  messages: managerChatPageOf(rows, MANAGER_CHAT_PAGING.TOP).messages,
-                });
+            if (rows === undefined) return undefined;
+            const { messages, asks } = managerChatPageOf(rows, MANAGER_CHAT_PAGING.TOP);
+
+            return shareChatOf({ kind: SHARE_CHAT_KIND.MANAGER, messages, asks });
           },
         ),
       );
@@ -207,6 +220,27 @@ export function readShareChat(
     case SHARE_DESTINATION_KIND.THREAD:
       return Effect.succeed(undefined);
   }
+}
+
+export function readShareThread(
+  { to, root }: { readonly to: string; readonly root: string },
+  reader: ShareReader,
+): ShareRead<ManagerChatThreadView> {
+  return readInTime(reader, (agents) =>
+    Effect.map(
+      agents.liveRead(
+        MANAGER_CHAT_THREAD_READ,
+        { id: to, root, [LIVE_USER_QUERY]: reader.accountId },
+        {},
+      ),
+      (sealed) =>
+        "failure" in sealed
+          ? undefined
+          : Option.getOrUndefined(
+              Option.map(decodeManagerChatThread(rowsOf(sealed.queries)), managerChatThreadPageOf),
+            ),
+    ),
+  );
 }
 
 export function readShareLinkStanding(

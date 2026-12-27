@@ -21,7 +21,6 @@ export type ManagerSettingsSubject = AgentSummary & {
 export type ManagerSettingsDoors = AgentsControl;
 
 export interface ManagerSettingsActs {
-  readonly renamable: boolean;
   readonly archive: MenuAction | undefined;
   readonly archiving: boolean;
   readonly deletion: MenuAction | undefined;
@@ -59,7 +58,7 @@ export function useManagerSettingsDialog(
       open={open && shown}
       title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
       titleReplayMasked={agent.title !== undefined}
-      sections={managerSettingsSections(agent, page.agent)}
+      sections={managerSettingsSections(agent)}
       current={section}
       onChoose={setSection}
       onDismiss={close}

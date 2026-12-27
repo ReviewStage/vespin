@@ -16,12 +16,15 @@ import {
   ANNOUNCE,
   BUTTON_VARIANT,
   Button,
+  ConnectForm,
   ErrorLine,
   GAP,
   Inline,
   OutsideLink,
-  PasteSteps,
   Stack,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
   WaitingLine,
 } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -33,10 +36,8 @@ import { useKeysWorkspace } from "./keys-workspace.js";
 
 const WORDS = {
   STARTING: "Starting Google sign in. This may take a few seconds.",
-  SIGN_IN: "Sign in with the Google account whose plan your agents run on",
-  SIGN_IN_PAGE: "Open Google's sign-in page",
-  CODE: "Paste the code Google shows",
-  CODE_PLACEHOLDER: "4/0A…",
+  SIGN_IN: "Sign in with Google",
+  CODE: "Code",
   SENDING: "Signing in",
   SIGNING_IN: "Waiting for Gemini to sign in",
   START_FAILED: "Couldn't start Gemini's sign-in. Try again.",
@@ -270,7 +271,7 @@ export function GeminiPlanLogin({
           )}
         />
         <Inline>
-          <Button variant={BUTTON_VARIANT.PRIMARY} onClick={retry}>
+          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={retry}>
             {VERB.TRY_AGAIN}
           </Button>
         </Inline>
@@ -279,28 +280,19 @@ export function GeminiPlanLogin({
   }
 
   if (standing.kind === STANDING.STANDING && standing.outcome === GEMINI_PLAN_LOGIN.SIGNING_IN) {
-    return <WaitingLine>{WORDS.SIGNING_IN}</WaitingLine>;
+    return <WaitingLine quiet>{WORDS.SIGNING_IN}</WaitingLine>;
   }
 
   if (standing.kind === STANDING.STARTING || standing.loginUrl === undefined) {
-    return <WaitingLine>{WORDS.STARTING}</WaitingLine>;
+    return <WaitingLine quiet>{WORDS.STARTING}</WaitingLine>;
   }
 
   const loginUrl = standing.loginUrl;
 
   return (
-    <PasteSteps
+    <ConnectForm
       fieldRef={field}
-      first={{
-        title: WORDS.SIGN_IN,
-        body: (done) => (
-          <OutsideLink href={loginUrl} open={openLink} onOpened={done}>
-            {WORDS.SIGN_IN_PAGE}
-          </OutsideLink>
-        ),
-      }}
       label={WORDS.CODE}
-      placeholder={WORDS.CODE_PLACEHOLDER}
       busy={code.sending}
       busyWords={WORDS.SENDING}
       error={
@@ -322,6 +314,12 @@ export function GeminiPlanLogin({
       onChange={change}
       onSave={send}
       onEscape={onDone}
-    />
+    >
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        <OutsideLink href={loginUrl} open={openLink}>
+          {WORDS.SIGN_IN}
+        </OutsideLink>
+      </Text>
+    </ConnectForm>
   );
 }

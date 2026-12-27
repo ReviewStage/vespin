@@ -1,5 +1,5 @@
 import type { TaskSummary } from "@repo/features/task-wire";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { strandedHome, useMoveTaskDialog } from "./move-task-dialog.js";
 import { TaskBanner } from "./task-banner.js";
@@ -11,7 +11,7 @@ interface StrandedTaskNotice {
 }
 
 export function useStrandedTaskBanner(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "shown" | "me" | "workspaces" | "moveTask">,
   task: TaskSummary | undefined,
 ): StrandedTaskNotice {
   const moving = useMoveTaskDialog(tasks, task);
@@ -22,23 +22,21 @@ export function useStrandedTaskBanner(
   const personal = tasks.workspaces[0]?.id === home.id;
 
   const moveWords = (
-    <ReplayUnmask>
-      Move to <ReplayMask>{home.name}</ReplayMask>
-    </ReplayUnmask>
+    <>
+      Move to <ReplayPrivate>{home.name}</ReplayPrivate>
+    </>
   );
 
   return {
     banner: (
       <TaskBanner action={{ label: moveWords, onPress: ask }}>
-        <ReplayUnmask>
-          This task's repository belongs to{" "}
-          <ReplayMask>
-            <WorkspaceRef
-              workspace={home}
-              card={<WorkspaceCard workspace={home} personal={personal} />}
-            />
-          </ReplayMask>
-        </ReplayUnmask>
+        This task's repository belongs to{" "}
+        <ReplayPrivate>
+          <WorkspaceRef
+            workspace={home}
+            card={<WorkspaceCard workspace={home} personal={personal} />}
+          />
+        </ReplayPrivate>
       </TaskBanner>
     ),
     dialog: moving.dialog,

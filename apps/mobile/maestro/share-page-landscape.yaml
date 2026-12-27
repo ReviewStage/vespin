@@ -1,0 +1,43 @@
+appId: dev.vespin.ios
+tags: [share]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+onFlowStart:
+  - setOrientation: PORTRAIT
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      sharePage: "true"
+      shareTo: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8"
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 30000
+- assertVisible: "New message"
+- tapOn:
+    id: "share-field"
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- takeScreenshot: share-page-landscape
+- assertVisible:
+    id: "share-field"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertNotVisible: "New message"
+      - assertVisible:
+          id: "share-close"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible: "New message"
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- assertVisible: "New message"
+- assertVisible: "Release manager"
+- takeScreenshot: share-page-turned-back

@@ -18,16 +18,6 @@ const NO_THREADS: readonly ManagerThreadView[] = [];
 
 const NO_AGENT_IDS: readonly string[] = [];
 
-export interface FeedThreads {
-  readonly threads: readonly ManagerThreadView[];
-  readonly pending: boolean;
-  readonly older: (() => void) | undefined;
-  readonly olderFailed: boolean;
-  readonly fromDevice: boolean;
-  readonly heldSome: boolean;
-  readonly heldNewest: boolean;
-}
-
 interface ThreadsRead {
   readonly every: readonly ManagerThreadView[];
   readonly pending: boolean;
@@ -35,6 +25,11 @@ interface ThreadsRead {
   readonly olderFailed: boolean;
   readonly heldSome: boolean;
   readonly heldNewest: boolean;
+}
+
+export interface FeedThreads extends Omit<ThreadsRead, "every"> {
+  readonly threads: readonly ManagerThreadView[];
+  readonly fromDevice: boolean;
 }
 
 function useDeviceThreads(readerId: string | undefined): ThreadsRead {
@@ -115,8 +110,7 @@ export function useFeedThreads(
   const fromDevice = useMessagesFromDevice();
   const device = useDeviceThreads(fromDevice ? readerId : undefined);
   const service = useServiceThreads(fromDevice ? undefined : readerId);
-  const read = fromDevice ? device : service;
-  const { every, pending: reading, older, olderFailed, heldSome, heldNewest } = read;
+  const { every, ...read } = fromDevice ? device : service;
   const managerWorkspaces = useManagerWorkspaces();
 
   const unplaced = useMemo(
@@ -139,13 +133,5 @@ export function useFeedThreads(
     [every, managerWorkspaces, workspaceId],
   );
 
-  return {
-    threads,
-    pending: reading || placing,
-    older,
-    olderFailed,
-    fromDevice,
-    heldSome,
-    heldNewest,
-  };
+  return { ...read, threads, pending: read.pending || placing, fromDevice };
 }

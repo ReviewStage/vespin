@@ -25,8 +25,6 @@ import {
   alertFailure,
   BAR_TITLE,
   BUTTON_LOOK,
-  BUZZ,
-  buzz,
   Composer,
   ConfirmAsk,
   DICTATION_PHASE,
@@ -45,11 +43,11 @@ import {
   useColors,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { type Href, Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attachMenu } from "../attach-menu.js";
+import { copyWords } from "../copy-words.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
@@ -75,6 +73,7 @@ import {
 import { type PageSpot, usePageCommentStart } from "../tasks/use-page-comments.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDictation } from "../use-dictation.js";
+import { useOnSignOut } from "../use-on-sign-out.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { TaskMissing } from "./task-missing.js";
 
@@ -187,12 +186,7 @@ export function CommentSheetBar({
 function noAtWord(): void {}
 
 function copyThreadLink(link: string): void {
-  setStringAsync(link)
-    .then(() => buzz(BUZZ.LIGHT))
-    .catch((cause: unknown) => {
-      console.error("The comment's link could not be copied.", cause);
-      buzz(BUZZ.ERROR);
-    });
+  copyWords(link, "The comment's link could not be copied.");
 }
 
 function fieldHead(pictures: CommentReply["pictures"], note: string | undefined) {
@@ -225,18 +219,14 @@ const selectedSpans = new Map<string, MeasuredBlock>();
 
 const refusedBlocks = new Map<string, MeasuredBlock>();
 
+function forgetCommentDrafts(): void {
+  forgetStartDrafts();
+  selectedSpans.clear();
+  refusedBlocks.clear();
+}
+
 export function useCommentDraftsSignOut(signedIn: boolean): void {
-  const wasSignedIn = useRef(signedIn);
-
-  useEffect(() => {
-    if (wasSignedIn.current && !signedIn) {
-      forgetStartDrafts();
-      selectedSpans.clear();
-      refusedBlocks.clear();
-    }
-
-    wasSignedIn.current = signedIn;
-  }, [signedIn]);
+  useOnSignOut(signedIn, forgetCommentDrafts);
 }
 
 function routedBlock(from: string, to: string, quote: string): StartSpan | undefined {

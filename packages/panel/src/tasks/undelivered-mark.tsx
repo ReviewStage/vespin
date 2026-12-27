@@ -1,7 +1,8 @@
 import type { Failure } from "@repo/features/failure-remedy";
+import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
-import { MessageFailedMark, MessageNotSent } from "@repo/ui";
+import { MessageNotSent } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
@@ -9,12 +10,6 @@ import { failureShown } from "../failure-report.js";
 import { refusedAtLimit, SENT_LINE_STATE } from "./agent-model.js";
 import { sameNotes, sameSet, useKept, useSteady } from "./kept-draws.js";
 import type { HeldComposer } from "./use-agent-composer.js";
-
-const UNDELIVERED_WORDS = "Not delivered";
-
-const NOT_SENT_WORDS = "Not sent";
-
-const ACT_WORDS = { EDIT: "Edit", DELETE: "Delete" } as const;
 
 interface SentLineMarks {
   readonly undelivered: ReadonlySet<string>;
@@ -156,7 +151,7 @@ export function useLineRemedies(messageId: string): LineRemedies {
           },
     onEdit: takeBack === undefined ? undefined : () => takeBack(messageId),
     discard: {
-      label: ACT_WORDS.DELETE,
+      label: UNDELIVERED_WORDS.DELETE,
       icon: <GLYPH.DELETE aria-hidden="true" />,
       danger: true,
       onSelect: () => marks.drop(messageId),
@@ -170,82 +165,14 @@ export function useLineMarked(messageId: string): boolean {
   return marks.undelivered.has(messageId) || marks.unsent.has(messageId);
 }
 
-function undeliveredWords(marks: SentLineMarks, messageId: string): string {
-  const note = marks.unsent.has(messageId) ? marks.notes.get(messageId) : undefined;
-
-  return note !== undefined && refusedAtLimit(note.cause) ? note.text : UNDELIVERED_WORDS;
-}
-
-export function useLineStatus(messageId: string): string | undefined {
-  const marks = useContext(MarksContext);
-
-  return useLineMarked(messageId) ? undeliveredWords(marks, messageId) : undefined;
-}
-
-export function UndeliveredMark({ messageId }: { messageId: string }): ReactNode {
-  const marks = useContext(MarksContext);
-
-  if (marks.undelivered.has(messageId)) {
-    return (
-      <MessageFailedMark
-        label={UNDELIVERED_WORDS}
-        reason={marks.closed ?? UNDELIVERED_WORDS}
-        groups={[]}
-        failure={failureShown({
-          surface: FAILURE_SURFACE.AGENT_SEND,
-          cause: lineCause(messageId, FAILURE_CONDITION.REFUSED),
-          refused: true,
-        })}
-      />
-    );
-  }
-
-  if (!marks.unsent.has(messageId)) return null;
-  const { retry, takeBack } = marks;
-
-  return (
-    <MessageFailedMark
-      label={undeliveredWords(marks, messageId)}
-      reason={marks.notes.get(messageId)?.text ?? UNDELIVERED_WORDS}
-      groups={[
-        ...(retry === undefined || takeBack === undefined
-          ? []
-          : [
-              [
-                { label: VERB.TRY_AGAIN, icon: <GLYPH.RETRY />, onSelect: () => retry(messageId) },
-                {
-                  label: ACT_WORDS.EDIT,
-                  icon: <GLYPH.RENAME />,
-                  onSelect: () => takeBack(messageId),
-                },
-              ],
-            ]),
-        [
-          {
-            label: ACT_WORDS.DELETE,
-            icon: <GLYPH.DELETE />,
-            danger: true,
-            onSelect: () => marks.drop(messageId),
-          },
-        ],
-      ]}
-      failure={failureShown({
-        surface: FAILURE_SURFACE.AGENT_SEND,
-        cause:
-          marks.notes.get(messageId)?.cause ?? lineCause(messageId, FAILURE_CONDITION.NOT_KEPT),
-      })}
-    />
-  );
-}
-
 export function NotSentLine({ messageId }: { messageId: string }): ReactNode {
   const marks = useContext(MarksContext);
 
   if (marks.undelivered.has(messageId)) {
     return (
       <MessageNotSent
-        label={NOT_SENT_WORDS}
-        reason={marks.closed ?? NOT_SENT_WORDS}
+        label={UNDELIVERED_WORDS.NOT_SENT}
+        reason={marks.closed ?? UNDELIVERED_WORDS.NOT_SENT}
         acts={[]}
         failure={failureShown({
           surface: FAILURE_SURFACE.AGENT_SEND,
@@ -263,13 +190,13 @@ export function NotSentLine({ messageId }: { messageId: string }): ReactNode {
 
   return (
     <MessageNotSent
-      label={limited ? note.text : NOT_SENT_WORDS}
-      reason={note?.text ?? NOT_SENT_WORDS}
+      label={limited ? note.text : UNDELIVERED_WORDS.NOT_SENT}
+      reason={note?.text ?? UNDELIVERED_WORDS.NOT_SENT}
       acts={[
         ...(retry === undefined
           ? []
           : [{ label: VERB.TRY_AGAIN, onPress: () => retry(messageId) }]),
-        { label: ACT_WORDS.DELETE, onPress: () => marks.drop(messageId) },
+        { label: UNDELIVERED_WORDS.DELETE, onPress: () => marks.drop(messageId) },
       ]}
       failure={failureShown({
         surface: FAILURE_SURFACE.AGENT_SEND,

@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { setupPlaceOf, TIERED_SETTINGS } from "./setting-tiers.js";
+import { settingActLabel, setupPlaceOf, TIERED_SETTINGS } from "./setting-tiers.js";
+import { SETTINGS_SEARCH_ROW } from "./settings-anchors.js";
 import {
   isWorkingStyleLoosening,
   WORKING_STYLE,
@@ -76,4 +77,12 @@ test("isWorkingStyleLoosening is true only when moving toward Autonomous", () =>
     false,
   );
   expect(isWorkingStyleLoosening(WORKING_STYLE.BALANCED, WORKING_STYLE.BALANCED)).toBe(false);
+});
+
+test("settingActLabel names the value a press sets, and nothing for free text", () => {
+  expect(settingActLabel(SETTINGS_SEARCH_ROW.MACHINE_COMMANDS, "always")).toBe("Always allow");
+  expect(settingActLabel(SETTINGS_SEARCH_ROW.AGENT_FAST, true)).toBe("Turn on");
+  expect(settingActLabel(SETTINGS_SEARCH_ROW.AGENT_FAST, false)).toBe("Turn off");
+  expect(settingActLabel(SETTINGS_SEARCH_ROW.WORKSPACE_RENAME, "Acme Labs")).toBeUndefined();
+  expect(settingActLabel("a-row-from-a-later-release", "on")).toBeUndefined();
 });

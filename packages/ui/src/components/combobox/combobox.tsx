@@ -4,7 +4,7 @@ import { useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { cn } from "../../cn.js";
 import { CheckIcon, ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { offsetWithin } from "../../offset-within.js";
-import { REPLAY_MASKED, ReplayWords } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
 import {
   COMBOBOX_EMPTY,
   COMBOBOX_HEADING,
@@ -22,6 +22,7 @@ import {
 } from "../../shadcn/combobox.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
 import { BUTTON_LIGHT, BUTTON_SIZE } from "../button/button.js";
+import { CHOICE_BOX_CORNER } from "../choice-list/choice-box.js";
 import { MoreButton } from "../more-button/more-button.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
@@ -71,6 +72,7 @@ export interface ComboboxOption {
   readonly opens?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly current?: boolean | undefined;
+  readonly checked?: boolean | undefined;
   readonly card?: ReactNode;
   readonly more?: ComboboxOptionMore | undefined;
 }
@@ -83,7 +85,7 @@ export interface ComboboxOptionMore {
 
 export interface ComboboxGroup {
   readonly label?: string | undefined;
-  readonly replayUnmasked?: boolean | undefined;
+  readonly labelReplayMasked?: boolean | undefined;
   readonly options: readonly ComboboxOption[];
 }
 
@@ -91,6 +93,23 @@ export type ComboboxOptionEngineProps = Omit<
   ComponentPropsWithRef<"div">,
   "className" | "style" | "children"
 >;
+
+function OptionCheckbox({ checked }: { checked: boolean }): React.JSX.Element {
+  return (
+    <span
+      className={cn(
+        CHOICE_BOX_CORNER,
+        "ui-combobox-option-checkbox grid size-[14px] shrink-0 place-content-center border [&>svg]:size-3 [&>svg]:stroke-3 [&>svg]:text-current",
+        checked
+          ? "border-accent-fill bg-accent-fill text-on-accent"
+          : "border-control-edge bg-field",
+      )}
+      aria-hidden="true"
+    >
+      {checked ? <CheckIcon /> : null}
+    </span>
+  );
+}
 
 export function ComboboxOptionItem({
   option,
@@ -111,15 +130,21 @@ export function ComboboxOptionItem({
       tabIndex={-1}
       aria-disabled={option.disabled === true ? "true" : undefined}
       aria-current={option.current === true ? "true" : undefined}
+      aria-checked={option.checked}
       {...place}
       {...engine}
       onClick={option.disabled === true ? undefined : engine.onClick}
-      {...(option.replayMasked === true ? REPLAY_MASKED : undefined)}
       data-row-menu={more === undefined ? undefined : ""}
       data-menu-open={more?.expanded === true ? "true" : undefined}
-      className={cn("ui-combobox-option", COMBOBOX_ITEM, under && COMBOBOX_ITEM_TALL)}
+      className={cn(
+        "ui-combobox-option",
+        COMBOBOX_ITEM,
+        under && COMBOBOX_ITEM_TALL,
+        option.replayMasked === true && REPLAY_PRIVATE,
+      )}
       style={place?.style}
     >
+      {option.checked === undefined ? null : <OptionCheckbox checked={option.checked} />}
       {option.lead === undefined ? null : (
         <span
           className={cn(
@@ -385,6 +410,11 @@ export function ComboboxList({
       data-slot="combobox-list"
       role="listbox"
       aria-label={label}
+      aria-multiselectable={
+        groups.some(({ options }) => options.some(({ checked }) => checked !== undefined))
+          ? true
+          : undefined
+      }
       aria-activedescendant={steer?.field["aria-activedescendant"]}
       tabIndex={steer === undefined ? undefined : -1}
       onKeyDown={steer?.onKeyDown}
@@ -435,7 +465,7 @@ export function ComboboxList({
                   className={cn("ui-combobox-heading", COMBOBOX_HEADING)}
                   aria-hidden="true"
                 >
-                  <ReplayWords unmasked={group.replayUnmasked}>{group.label}</ReplayWords>
+                  <ReplayWords masked={group.labelReplayMasked}>{group.label}</ReplayWords>
                 </Text>
               ) : null}
               {rows}

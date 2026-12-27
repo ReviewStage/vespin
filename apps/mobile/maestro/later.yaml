@@ -1,5 +1,5 @@
 appId: dev.vespin.ios
-tags: [inbox]
+tags: [inbox, messages, manager-chat]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -22,7 +22,6 @@ env:
     timeout: 5000
 - longPressOn: "Left before it ships.*"
 - assertVisible: "Later"
-- assertNotVisible: "Save for later"
 - tapOn: "Later"
 - assertVisible: "Just set aside"
 - assertVisible: "Pick a time…"

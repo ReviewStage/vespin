@@ -38,6 +38,21 @@ env:
 - takeScreenshot: mention-agents
 - eraseText: 8
 - assertNotVisible: "All kinds"
+- inputText: "a ` b @"
+- extendedWaitUntil:
+    visible: "(People|Suggested|Browse)"
+    timeout: 5000
+- eraseText: 7
+- inputText: "    ```\n@"
+- extendedWaitUntil:
+    visible: "(People|Suggested|Browse)"
+    timeout: 5000
+- eraseText: 9
+- inputText: "```\n~~~\n@"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "(People|Suggested|Browse)"
+- takeScreenshot: mention-in-fence
 - launchApp:
     clearState: true
     arguments:

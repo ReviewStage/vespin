@@ -1,4 +1,5 @@
 import { type ContentBlock, ResolvedContentBlockSchema } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import {
@@ -7,7 +8,7 @@ import {
 } from "@repo/database/models/claude-session-entries";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readSentLine } from "@repo/database/models/writer";
-import { HARNESS_SPEC } from "@repo/features/harness-spec";
+import { HARNESS_SPEC, TRANSCRIPT_HARNESS } from "@repo/features/harness-spec";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -24,7 +25,7 @@ import { Effect, Option, Predicate, Schema } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { restoredSessionEntries } from "../../storage/session-entry-blobs.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
-import { SANDBOX_LAYOUT } from "../machine/sandbox-machine.js";
+import { SANDBOX_LAYOUT, sandboxLayoutOf } from "../machine/sandbox-machine.js";
 import {
   COMMAND_ROUTE,
   type CommandRoute,
@@ -53,10 +54,9 @@ const AHEAD_PLACE = {
   (ahead: ContentBlock, content: readonly ContentBlock[]) => readonly ContentBlock[]
 >;
 
-const FLATTENING_HARNESSES: ReadonlySet<SentTurnHarness> = new Set([
-  SENT_TURN_HARNESS.CURSOR,
-  SENT_TURN_HARNESS.GEMINI,
-]);
+function flattensTurn(harness: SentTurnHarness): boolean {
+  return harness !== SENT_TURN_HARNESS.UNKNOWN && HARNESS_SPEC[harness].flattensTurn;
+}
 
 function decodedBase64(data: string): Uint8Array {
   return new Uint8Array(Buffer.from(data, "base64"));
@@ -170,7 +170,7 @@ const rebuiltContent = (
     const message = yield* lostLineMessage(target, agent, line);
 
     const timeZone = Option.getOrUndefined(
-      yield* readAccountTimeZone(userId).pipe(
+      yield* readAccountTimeZone(yield* memberDb(userId)).pipe(
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => Option.none<string>()),
       ),
@@ -205,15 +205,20 @@ const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarn
           userId,
           agent,
           harness,
-          SANDBOX_LAYOUT,
-          Effect.succeed({ authorship: undefined, unconnected: [], connections: [] }),
+          sandboxLayoutOf(agent),
+          Effect.succeed({
+            authorship: undefined,
+            unconnected: [],
+            connections: [],
+            repositories: [],
+          }),
         ),
         (launched) => launched.text,
       );
 
 export const sentTurn = (userId: string, agent: Agent, messageId: string) =>
   Effect.gen(function* () {
-    const said = yield* readManagerChatMessage(userId, agent.id, messageId);
+    const said = yield* readManagerChatMessage(yield* memberDb(userId), agent.id, messageId);
 
     if (Option.isNone(said)) return Option.none<SentTurnAnswer>();
     const { authorKind, lineId, createdAt } = said.value;
@@ -230,7 +235,7 @@ export const sentTurn = (userId: string, agent: Agent, messageId: string) =>
     const harness: SentTurnHarness =
       read === undefined
         ? (harnessOf(Option.getOrUndefined(routing)?.runtime) ?? SENT_TURN_HARNESS.UNKNOWN)
-        : SENT_TURN_HARNESS.CLAUDE_CODE;
+        : TRANSCRIPT_HARNESS;
 
     const source: SentTurnSource =
       read === undefined ? SENT_TURN_SOURCE.REBUILT : SENT_TURN_SOURCE.TRANSCRIPT;
@@ -246,9 +251,7 @@ export const sentTurn = (userId: string, agent: Agent, messageId: string) =>
       source,
       harness,
       blocks:
-        source === SENT_TURN_SOURCE.REBUILT && FLATTENING_HARNESSES.has(harness)
-          ? flattened(blocks)
-          : blocks,
+        source === SENT_TURN_SOURCE.REBUILT && flattensTurn(harness) ? flattened(blocks) : blocks,
       instructions: yield* rebuiltInstructions(userId, agent, harness),
     };
 

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { build } from "esbuild";
@@ -7,7 +7,6 @@ import {
   BUILD_OUTPUT_DIRECTORY,
   type EmittedFunction,
   emitBuildOutput,
-  HAND_WRITTEN_FUNCTIONS,
 } from "../server/build-output.js";
 import {
   type BundledFile,
@@ -213,13 +212,6 @@ const emitted = await emitBuildOutput({
       maxDuration: FUNCTION_DURATION_LIMIT_SECONDS,
       trigger: workflow.trigger,
     }),
-    ...(await Promise.all(
-      HAND_WRITTEN_FUNCTIONS.map(async (fn) => ({
-        path: fn.path,
-        contents: await readFile(join(WEB, fn.source)),
-        maxDuration: undefined,
-      })),
-    )),
   ],
 });
 

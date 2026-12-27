@@ -17,7 +17,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
@@ -30,10 +30,6 @@ import {
 import { messageRow } from "../testing/manager-threads.js";
 import { AskResolvedMessage, HeldItemMessage, PooledAskAnswer } from "./feed-message.js";
 import { useItemThread } from "./use-item-thread.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const CODER = "7d0c6f4e-1f43-4b8e-9a51-2f8a0c9d3e11";
 
@@ -195,10 +191,6 @@ const NO_PICTURES = { read: () => Promise.reject(new Error("no pictures here")) 
 
 let root: Root | undefined;
 
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
-
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
@@ -277,6 +269,40 @@ function AnsweredDrawn(): React.JSX.Element {
     null,
     JSON.stringify({
       thread: thread.map((each) => [each.id, each.ask?.status ?? null]),
+      pending: pending.map((each) => each.key),
+    }),
+  );
+}
+
+const CARRYING: InboxItem = {
+  ...ITEM,
+  thread: [
+    ...(ITEM.thread ?? []),
+    {
+      id: SENT_KEY,
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      text: SENT.text,
+      clientKey: SENT_KEY,
+      createdAt: 2_000,
+    },
+  ],
+};
+
+const REPLYING = {
+  pendingReplies: new Map([
+    [ITEM.id, [{ key: SENT_KEY, text: SENT.text, attachments: [], at: 2_000 }]],
+  ]),
+  undelivered: [],
+};
+
+function CarriedReplyDrawn(): React.JSX.Element {
+  const { thread, pending } = useItemThread(CARRYING, CODER, undefined, REPLYING, "user-dana");
+
+  return createElement(
+    "output",
+    null,
+    JSON.stringify({
+      thread: thread.map((each) => each.id),
       pending: pending.map((each) => each.key),
     }),
   );
@@ -412,6 +438,36 @@ test("an answer on its way settles its ask in a pooled thread and draws once, be
     pending: [],
   });
 });
+
+test.each([
+  {
+    until: "while the service has not answered",
+    rows: [SAID, { ...SENT, delivered: undefined }],
+    thread: [SAID_ID],
+    pending: [SENT_KEY],
+  },
+  {
+    until: "once the service took it",
+    rows: [SAID, SENT],
+    thread: [SAID_ID],
+    pending: [SENT_KEY],
+  },
+  {
+    until: "once its own row lands",
+    rows: [SAID, { ...SENT, seq: 5, delivered: undefined }],
+    thread: [SAID_ID, SENT_KEY],
+    pending: [],
+  },
+])(
+  "a reply the Inbox carries before its message row lands draws once in a pooled thread $until",
+  async ({ rows, thread, pending }) => {
+    fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+
+    const container = await drawn(true, rows, CarriedReplyDrawn);
+
+    assert.deepEqual(JSON.parse(container.textContent ?? "null"), { thread, pending });
+  },
+);
 
 test("a Manager's answer with no chat twin reacts by its own id under device messages", async () => {
   const pressed: unknown[] = [];

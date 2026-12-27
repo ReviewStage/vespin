@@ -5,22 +5,18 @@ import type {
 import { dayOf, rangeDays, rangeThrough } from "@repo/features/day-range";
 import { formatCompact, formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { formatTooltipDay } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import {
-  Card,
   ErrorState,
-  GAP,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
-  Stack,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
+  TrayCard,
+  TrayCardFooter,
 } from "@repo/ui";
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { barTopRadius } from "../admin/charts/bar-radius.js";
 import { ChartEmpty, PlotBox, SeriesLegend } from "../admin/charts/chart-frame.js";
 import { unreadShown } from "../failure-report.js";
@@ -61,13 +57,13 @@ function activeOutcomeSeries(rows: readonly AutomationRunDailyDay[]) {
 
 function AutomationRunsChartSkeleton(): React.JSX.Element {
   return (
-    <Card>
+    <TrayCard>
       <SkeletonRegion label={WORDS.READING}>
         <PlotBox height={PLOT_HEIGHT}>
           <Skeleton kind={SKELETON_KIND.BLOCK} />
         </PlotBox>
       </SkeletonRegion>
-    </Card>
+    </TrayCard>
   );
 }
 
@@ -84,14 +80,14 @@ export function AutomationRunsChart({
 
   if ("failed" in read) {
     return (
-      <Card>
+      <TrayCard>
         <ErrorState
           failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ, { automationId })}
           onRetry={onRetry}
         >
           {WORDS.READ_FAILED}
         </ErrorState>
-      </Card>
+      </TrayCard>
     );
   }
 
@@ -100,9 +96,9 @@ export function AutomationRunsChart({
 
   if (series.length === 0) {
     return (
-      <Card>
+      <TrayCard>
         <ChartEmpty>{WORDS.NONE}</ChartEmpty>
-      </Card>
+      </TrayCard>
     );
   }
 
@@ -111,31 +107,28 @@ export function AutomationRunsChart({
   );
 
   return (
-    <Card>
-      <ReplayMask>
-        <Stack gap={GAP.FIELD}>
-          <DailyBars
-            config={config}
-            data={rows}
-            series={series}
-            stack="runs"
-            axis={{ width: Y_AXIS_WIDTH, allowDecimals: false, tickFormatter: formatCompact }}
-            height={PLOT_HEIGHT}
-            radius={barTopRadius()}
-            generatedAt={read.answer.generatedAt}
-            valueFormatter={formatCount}
-          />
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            <SeriesLegend
-              series={series.map((each) => ({
-                key: each.key,
-                label: each.label,
-                color: each.fill,
-              }))}
-            />
-          </Text>
-        </Stack>
-      </ReplayMask>
-    </Card>
+    <TrayCard>
+      <DailyBars
+        dayText={formatTooltipDay}
+        config={config}
+        data={rows}
+        series={series}
+        stack="runs"
+        axis={{ width: Y_AXIS_WIDTH, allowDecimals: false, tickFormatter: formatCompact }}
+        height={PLOT_HEIGHT}
+        radius={barTopRadius()}
+        generatedAt={read.answer.generatedAt}
+        valueFormatter={formatCount}
+      />
+      <TrayCardFooter>
+        <SeriesLegend
+          series={series.map((each) => ({
+            key: each.key,
+            label: each.label,
+            color: each.fill,
+          }))}
+        />
+      </TrayCardFooter>
+    </TrayCard>
   );
 }

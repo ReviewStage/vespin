@@ -122,6 +122,10 @@ export function countSetupStepLeft(counted: CountedStep, left: SetupStepLeft): v
   countSetupStep(counted, outcome, way);
 }
 
+export function countSetupStepErrored(counted: CountedStep): void {
+  countSetupStep(counted, PRODUCT_SETUP_OUTCOME.ERRORED, undefined);
+}
+
 export function useSetupStepShown(step: SetupStep, audience: SetupAudience): void {
   const shown = useRef<CountedStep | undefined>(undefined);
 

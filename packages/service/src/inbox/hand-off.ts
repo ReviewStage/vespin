@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { chiefOfStaffOf } from "@repo/database/models/chief-of-staff";
 import type { StoreWriter } from "@repo/database/models/writer";
@@ -52,13 +53,13 @@ function handedOffUnder(standing: StoredInboxItem, clientKey: string): boolean {
 
 export const handOffAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
-  userId: string,
+  db: MemberDatabase,
   itemId: string,
   asked: { readonly revision: number; readonly clientKey: string },
 ) {
   const { revision, clientKey } = asked;
-  const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
-  const home = yield* hostedStoreOrUnavailable(readInboxItemHome(userId, itemId));
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(db, itemId));
+  const home = yield* hostedStoreOrUnavailable(readInboxItemHome(db, itemId));
 
   if (Option.isNone(stored) || Option.isNone(home)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -66,17 +67,17 @@ export const handOffAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const before = stored.value.item;
 
-  if (inboxWaitsOn(before)?.userId !== userId) {
+  if (inboxWaitsOn(before)?.userId !== db.userId) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
   const chiefId = yield* hostedStoreOrUnavailable(
-    chiefOfStaffOf({ userId, workspaceId: home.value.workspaceId }),
+    chiefOfStaffOf({ userId: db.userId, workspaceId: home.value.workspaceId }),
   );
 
   const chief = Option.isNone(chiefId)
     ? Option.none()
-    : yield* hostedStoreOrUnavailable(readVisibleAgent(userId, chiefId.value));
+    : yield* hostedStoreOrUnavailable(readVisibleAgent(db.userId, chiefId.value));
 
   if (Option.isNone(chief)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
   const retried = handedOffUnder(stored.value, clientKey);
@@ -87,12 +88,12 @@ export const handOffAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       ? undefined
       : Option.getOrUndefined(
           yield* hostedStoreOrUnavailable(
-            waiterRefreshedAround(itemId, handOffInboxItem(userId, itemId, revision, clientKey)),
+            waiterRefreshedAround(itemId, handOffInboxItem(db, itemId, revision, clientKey)),
           ),
         );
 
   if (written === undefined) {
-    const now = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+    const now = yield* hostedStoreOrUnavailable(readInboxItem(db, itemId));
 
     if (Option.isNone(now)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -101,17 +102,17 @@ export const handOffAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { txid, ...taken } = written;
   const writtenIn = txid === undefined ? {} : { txid };
-  const asker = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, before.agentId));
+  const asker = yield* hostedStoreOrUnavailable(readVisibleAgent(db.userId, before.agentId));
   const askerName = Option.match(asker, { onNone: () => "its agent", onSome: agentName });
 
-  yield* steerMemberWords(writer, userId, chief.value, {
+  yield* steerMemberWords(writer, db.userId, chief.value, {
     text: handOffMessage(before, askerName),
     clientKey,
   }).pipe(
     Effect.onError(() =>
       retried
         ? Effect.void
-        : undeliveredUndone(itemId, withdrawInboxHandOff(userId, itemId, clientKey)),
+        : undeliveredUndone(itemId, withdrawInboxHandOff(db, itemId, clientKey)),
     ),
   );
 

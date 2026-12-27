@@ -4,6 +4,7 @@ import type {
   AdminTrend,
 } from "@repo/features/admin-answer-wire";
 import { formatCount, formatPercent } from "@repo/features/number-format";
+import { formatTooltipDay } from "@repo/features/time-format";
 import {
   type ChartConfig,
   ChartContainer,
@@ -44,6 +45,7 @@ export function SignupsChart({
   return (
     <ChartFrame title={SIGNUPS_TITLE} aside={<ChartTrend trend={trend} />}>
       <DailyBars
+        dayText={formatTooltipDay}
         config={SIGNUPS_CHART}
         data={daily}
         series={[{ key: "count", fill: "var(--color-count)" }]}

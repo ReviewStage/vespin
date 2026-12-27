@@ -57,12 +57,14 @@ export function endLineContinues(status: AgentStatus, endReason: FailureReason):
   return status === AGENT_STATUS.FAILED && endReason !== FAILURE_REASON.API_KEY;
 }
 
-export function endLineOffersContinue(input: {
+export interface AgentEnding {
   readonly status: AgentStatus;
   readonly endReason: FailureReason;
   readonly failure: AgentFailure | undefined;
   readonly boxClosed: boolean;
-}): boolean {
+}
+
+export function endLineOffersContinue(input: AgentEnding): boolean {
   if (!endLineContinues(input.status, input.endReason)) return false;
 
   return !input.boxClosed && mendedByNewAgent(input.failure);

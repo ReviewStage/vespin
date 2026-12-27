@@ -4,16 +4,16 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
-import { keepPreviousData, queryOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import { askAct } from "./act.js";
 import {
   useHeld,
+  useLiveRead,
   workspaceBillingQuery,
   workspaceBillingUsageQuery,
-  workspaceBillingUsageRetryMutation,
 } from "./live-reads.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { useTaskWorkspaceOf } from "./tasks/use-task-relation-writes.js";
@@ -138,13 +138,6 @@ export function billingActivityQuery(
   });
 }
 
-export function useHeldBilling(
-  workspaceId: string | undefined,
-  asks = true,
-): HeldRead<BillingStatusAnswer> {
-  return useHeld(workspaceBillingQuery(asks ? workspaceId : undefined));
-}
-
 interface BillingUsage {
   readonly usage: BillingDailyUsageAnswer | undefined;
   readonly failed: boolean;
@@ -157,8 +150,7 @@ export function useBillingUsage(
   month: string | undefined,
   manages: boolean,
 ): BillingUsage {
-  const held = useHeld(workspaceBillingUsageQuery(workspaceId));
-  const { mutate: readHeldAgain } = useMutation(workspaceBillingUsageRetryMutation());
+  const { held, retry } = useLiveRead(workspaceBillingUsageQuery(workspaceId));
 
   const query = useQuery({
     ...billingDailyQuery(workspaceId, month, manages),
@@ -166,8 +158,8 @@ export function useBillingUsage(
   });
 
   useEffect(() => {
-    readHeldAgain({ workspaceId });
-  }, [workspaceId, readHeldAgain]);
+    void retry();
+  }, [retry]);
 
   const asked = {
     usage: query.data,
@@ -181,7 +173,7 @@ export function useBillingUsage(
       usage: heldValue(held),
       failed: held.standing === HELD_STANDING.NEVER_FAILED,
       error: held,
-      retry: () => readHeldAgain({ workspaceId }),
+      retry,
     };
   }
 
@@ -194,7 +186,7 @@ function billingIsLive(status: BillingStatusAnswer | undefined): boolean {
 
 export function useBillingShown(workspace: Workspace | undefined): boolean {
   const manages = workspace !== undefined && managesWorkspace(workspace);
-  const held = useHeldBilling(workspace?.id, manages);
+  const held = useHeld(workspaceBillingQuery(manages ? workspace?.id : undefined));
 
   const own = useQuery({
     ...billingMembersQuery(workspace?.id ?? ""),

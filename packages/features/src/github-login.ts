@@ -1,6 +1,6 @@
 import { GITHUB_ORIGIN } from "./link-grammar.js";
 
-const BOT_LOGIN_SUFFIX = "[bot]";
+export const BOT_LOGIN_SUFFIX = "[bot]";
 
 export const BOT_TAG_WORDS = "bot";
 

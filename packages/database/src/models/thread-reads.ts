@@ -1,8 +1,12 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
+import { inboxItem } from "../schemas/inbox.js";
+import { chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { threadRead } from "../schemas/thread-read.js";
 import { THREAD_KIND, type ThreadKind } from "../thread-read-vocabulary.js";
 import type { AgentStoreEffect } from "./agent-store.js";
@@ -84,60 +88,6 @@ const markUnread = SqlSchema.findAll({
     ),
 });
 
-const setReminder = SqlSchema.findAll({
-  Request: Schema.Struct({
-    ...ThreadRequestSchema.fields,
-    at: Schema.Date,
-    through: Schema.Date,
-    messageId: Schema.NullOr(Schema.String),
-  }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, kind, threadId, at, through, messageId }) =>
-    Database.use((db) =>
-      db
-        .insert(threadRead)
-        .values({
-          userId,
-          agentId,
-          threadKind: kind,
-          threadId,
-          remindAt: at,
-          remindThrough: through,
-          remindMessageId: messageId,
-        })
-        .onConflictDoUpdate({
-          target: THREAD_KEY,
-          set: {
-            remindAt: sql`excluded.remind_at`,
-            remindThrough: sql`excluded.remind_through`,
-            remindMessageId: sql`excluded.remind_message_id`,
-          },
-        })
-        .returning(TXID_RETURNING),
-    ),
-});
-
-const clearReminder = SqlSchema.findAll({
-  Request: ThreadRequestSchema,
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, kind, threadId }) =>
-    Database.use((db) =>
-      db
-        .update(threadRead)
-        .set({ remindAt: null, remindThrough: null, remindMessageId: null })
-        .where(
-          and(
-            eq(threadRead.userId, userId),
-            eq(threadRead.agentId, agentId),
-            eq(threadRead.threadKind, kind),
-            eq(threadRead.threadId, threadId),
-            isNotNull(threadRead.remindAt),
-          ),
-        )
-        .returning(TXID_RETURNING),
-    ),
-});
-
 const DONE_KEPT = sql`case when excluded.done_through is null then null else greatest(${threadRead.doneThrough}, excluded.done_through) end`;
 
 const setDone = SqlSchema.findAll({
@@ -152,6 +102,47 @@ const setDone = SqlSchema.findAll({
           target: THREAD_KEY,
           set: { doneThrough: DONE_KEPT },
           setWhere: sql`${threadRead.doneThrough} is distinct from ${DONE_KEPT}`,
+        })
+        .returning(TXID_RETURNING),
+    ),
+});
+
+const markSettled = SqlSchema.findAll({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, itemId: Schema.String }),
+  Result: TxidRowSchema,
+  execute: ({ db, itemId }) =>
+    Database.use((store) =>
+      store
+        .insert(threadRead)
+        .select(
+          db
+            .selectInboxItems(
+              {
+                userId: sql<string>`${db.userId}::text`.as(threadRead.userId.name),
+                agentId: inboxItem.agentId,
+                threadKind: sql<ThreadKind>`${THREAD_KIND.MANAGER_CHAT}::text`.as(
+                  threadRead.threadKind.name,
+                ),
+                threadId: sql<string>`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`.as(
+                  threadRead.threadId.name,
+                ),
+                readThrough: sql<Date>`${chatColumns.createdAt}`.as(threadRead.readThrough.name),
+                doneThrough: sql<Date>`${chatColumns.createdAt}`.as(threadRead.doneThrough.name),
+              },
+              eq(inboxItem.id, itemId),
+            )
+            .innerJoin(
+              inboxMessage,
+              and(eq(chatColumns.agentId, inboxItem.agentId), eq(chatColumns.id, inboxItem.key)),
+            ),
+        )
+        .onConflictDoUpdate({
+          target: THREAD_KEY,
+          set: {
+            readThrough: sql`greatest(${threadRead.readThrough}, excluded.read_through)`,
+            markedUnread: false,
+            doneThrough: DONE_KEPT,
+          },
         })
         .returning(TXID_RETURNING),
     ),
@@ -243,24 +234,8 @@ export function markThreadUnread(
   return Effect.map(markUnread({ ...threadRequest(userId, thread), through }), txidOf);
 }
 
-export function remindThread(
-  userId: string,
-  thread: ThreadRef,
-  at: Date,
-  through: Date,
-  messageId: string | null,
-): AgentStoreEffect<string | undefined> {
-  return Effect.map(
-    setReminder({ ...threadRequest(userId, thread), at, through, messageId }),
-    txidOf,
-  );
-}
-
-export function clearThreadReminder(
-  userId: string,
-  thread: ThreadRef,
-): AgentStoreEffect<string | undefined> {
-  return Effect.map(clearReminder(threadRequest(userId, thread)), txidOf);
+export function markAskSettledInThread(db: MemberDatabase, itemId: string): AgentStoreEffect<void> {
+  return Effect.asVoid(markSettled({ db, itemId }));
 }
 
 export interface ThreadDoneKept {

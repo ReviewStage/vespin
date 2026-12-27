@@ -12,10 +12,10 @@ import {
   threadOfRows,
   threadsMessagesWhere,
 } from "@repo/host/inbox-rows";
-import { WINDOW_READ, windowRows } from "@repo/host/read-window";
+import { WINDOW_READ } from "@repo/host/read-window";
 import type { Collection, InitialQueryBuilder } from "@tanstack/react-db";
 import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
-import { useInboxRowsSource } from "../host/host-provider.js";
+import { useInboxRowsSource } from "../host/inbox-rows-context.js";
 import { useWindow } from "../host/use-window.js";
 import { noteInboxKeptStore, noteInboxThreadsKept } from "./inbox-threads-kept.js";
 
@@ -103,7 +103,6 @@ export function useInboxRowsPlace(): number {
 export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInboxRow[] | undefined {
   const standing = useStanding(useInboxRowsSource());
   const collection = standing?.collection;
-  const drawnSource = standing?.drawn;
   const pending = standing?.pending ?? NONE_PENDING;
 
   const sliced = reach?.kind === INBOX_REACH.WHOLE;
@@ -116,14 +115,6 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
 
   const keptSlices = useKeptSlices(sliced ? collection : undefined, standing?.onDisk === true);
 
-  const drawnRows = windowRows(
-    useWindow((q) =>
-      reach === undefined || drawnSource === undefined
-        ? undefined
-        : rowsQuery(q, drawnSource, reach),
-    ),
-  );
-
   const holdsLast = reach?.kind !== INBOX_REACH.THREAD;
 
   const keptRows = sliced
@@ -133,8 +124,11 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
       : undefined;
 
   return useMemo(
-    () => (keptRows === undefined ? undefined : inboxRowsMerged(keptRows, drawnRows, pending)),
-    [keptRows, drawnRows, pending],
+    () =>
+      keptRows === undefined || reach === undefined
+        ? undefined
+        : inboxRowsMerged(keptRows, pending, reach),
+    [keptRows, pending, reach],
   );
 }
 
@@ -147,6 +141,41 @@ export function useInboxRow(id: string | undefined): PlacedInboxRow | undefined 
   );
 
   return useSyncExternalStore(subscribe, () => (id === undefined ? undefined : source.row(id)));
+}
+
+export function useInboxRowsByIds(
+  ids: readonly string[] | undefined,
+): readonly PlacedInboxRow[] | undefined {
+  const source = useInboxRowsSource();
+  const wanted = ids !== undefined && ids.length > 0;
+
+  const subscribe = useCallback(
+    (heard: () => void) => (wanted ? source.watch(heard) : NOTHING_TO_HEAR),
+    [source, wanted],
+  );
+
+  const read = useMemo(() => {
+    const keys = [...new Set(ids)];
+    let snapshot: readonly PlacedInboxRow[] = [];
+
+    return () => {
+      if (ids === undefined) return undefined;
+
+      const rows = keys.flatMap((id) => {
+        const row = source.row(id);
+
+        return row === undefined ? [] : [row];
+      });
+
+      if (rows.length !== snapshot.length || rows.some((row, at) => row !== snapshot[at])) {
+        snapshot = rows;
+      }
+
+      return snapshot;
+    };
+  }, [source, ids]);
+
+  return useSyncExternalStore(subscribe, read);
 }
 
 export function useThreadMessages(

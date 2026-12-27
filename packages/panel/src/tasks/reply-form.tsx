@@ -1,19 +1,17 @@
 import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useState } from "react";
 import { CommentEditor, overCommentBound } from "./comment-editor.js";
 import { REPLY_VARIANT } from "./comment-variant.js";
 
-export interface ReplyFormWords {
-  readonly field: string;
-  readonly placeholder: string;
-  readonly cancel: string;
-  readonly send: string;
-  readonly sending: string;
-}
+const EDIT_WORDS = {
+  FIELD: "Pending comment",
+  PLACEHOLDER: "Edit comment",
+  CANCEL: "Cancel",
+  SEND: "Save",
+  SENDING: "Saving",
+} as const;
 
 export function ReplyForm({
-  words,
   start,
   busy,
   sending,
@@ -22,7 +20,6 @@ export function ReplyForm({
   onLeave,
   onDiscard,
 }: {
-  words: ReplyFormWords;
   start: string;
   busy: boolean;
   sending: boolean;
@@ -41,8 +38,8 @@ export function ReplyForm({
   return (
     <CommentEditor
       variant={REPLY_VARIANT.EDIT}
-      label={words.field}
-      placeholder={words.placeholder}
+      label={EDIT_WORDS.FIELD}
+      placeholder={EDIT_WORDS.PLACEHOLDER}
       value={body}
       onChange={(next) => {
         setBody(next);
@@ -61,16 +58,16 @@ export function ReplyForm({
           disabled={busy}
           onClick={onDiscard}
         >
-          <ReplayUnmask>{words.cancel}</ReplayUnmask>
+          {EDIT_WORDS.CANCEL}
         </Button>
       }
       send={{
-        label: words.send,
+        label: EDIT_WORDS.SEND,
         empty: blank,
         held: busy && !sending,
         onSend: send,
         busy: sending,
-        busyLabel: words.sending,
+        busyLabel: EDIT_WORDS.SENDING,
       }}
     />
   );

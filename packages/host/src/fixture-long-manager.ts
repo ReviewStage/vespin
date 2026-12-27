@@ -14,6 +14,7 @@ import {
 import { TRANSCRIPT_WINDOW } from "@repo/features/transcript-window";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import type { AppManagerChat, AppTranscript } from "./app-state.js";
+import { toolPart } from "./fixture-agent-transcript.js";
 
 const MINUTE = 60_000;
 
@@ -65,10 +66,6 @@ const MAC_OUTPUT = Array.from(
   { length: 30 },
   (_, n) => `vq  job-${String(n + 1).padStart(3, "0")}  queued   js     ~${(n + 1) * 5}m`,
 ).join("\n");
-
-function toolPart(tool: string, callId: string, input: WireRecord, output: WireRecord): WireRecord {
-  return { type: `tool-${tool}`, toolCallId: callId, state: "output-available", input, output };
-}
 
 function callPart(turn: number, n: number): WireRecord {
   const worker = WORKERS[(turn + n) % WORKERS.length] ?? WORKERS[0];

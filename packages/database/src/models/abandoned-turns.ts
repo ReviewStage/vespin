@@ -1,6 +1,6 @@
 import { RUN_EVENT, RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { TURN_OPEN, TURN_STATUS } from "@repo/wire";
+import { TURN_UNFINISHED } from "@repo/wire";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Result, Schema } from "effect";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -8,6 +8,7 @@ import { findRows } from "../core/rows.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { CONVERSATION_KIND } from "../storage-vocabulary.js";
 import { dropNativeProjectionTurns } from "./native-projection-store.js";
+import { turnStarted } from "./turn-standing.js";
 import { STORE_WRITE_EFFECT, type StoreWriter } from "./writer.js";
 
 const LostTurnSchema = Schema.Struct({
@@ -23,6 +24,7 @@ const ABANDONED_TURN_COLUMNS = {
   conversationId: turns.conversationId,
   attempt: turns.attempt,
   status: turns.status,
+  startedAt: turns.startedAt,
   cancelRequestedAt: turns.cancelRequestedAt,
   waitsOnDevice: turns.waitsOnDevice,
   leaseUntil: turns.leaseUntil,
@@ -71,7 +73,7 @@ const agentRunningTurns = findRows({
           and(
             eq(turns.conversationId, conversationId),
             eq(conversations.kind, CONVERSATION_KIND.AGENT),
-            inArray(turns.status, [...TURN_OPEN]),
+            inArray(turns.status, [...TURN_UNFINISHED]),
           ),
         )
         .orderBy(asc(turns.queuedAt), asc(turns.id)),
@@ -196,9 +198,7 @@ export const settleLapsedTurns = /* @__PURE__ */ Effect.fn("web/settleLapsedTurn
 export function turnRunningIn(
   conversationId: string,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.map(agentRunningTurns({ conversationId }), (rows) =>
-    rows.some((row) => row.status === TURN_STATUS.RUNNING),
-  );
+  return Effect.map(agentRunningTurns({ conversationId }), (rows) => rows.some(turnStarted));
 }
 
 export function runningTurnIds(

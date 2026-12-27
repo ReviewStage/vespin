@@ -11,7 +11,6 @@ import { setWorkspaceExperiment } from "@repo/database/models/workspace-experime
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import {
   ensurePersonalWorkspace,
-  listWorkspaces,
   personalWorkspaceOf,
   readWorkspacePhoto,
 } from "@repo/database/models/workspace-store";
@@ -23,14 +22,16 @@ import {
   getTestDB,
   joinWorkspace,
   WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
-import { WORKSPACES_READ, workspacesOfLiveRows } from "@repo/features/workspace-live";
+import { orderedLiveParts } from "@repo/features/live-read";
+import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
 import { WORKSPACE_PHOTO_TYPE } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { workspacesRead } from "../live/reads/workspaces.js";
+import { listWorkspaces, workspacesRead } from "../live/reads/workspaces.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 
 const GRADUATED_SERVED = [
@@ -95,7 +96,12 @@ const liveWorkspacesOf = (userId: string) =>
       experiments: sql.unsafe(statements.experiments.sql, [...statements.experiments.params]),
     });
 
-    return workspacesOfLiveRows(yield* Schema.decodeUnknownEffect(WORKSPACES_READ.rows)(rows));
+    return workspacesOf(
+      orderedLiveParts(
+        WORKSPACES_READ,
+        yield* Schema.decodeUnknownEffect(WORKSPACES_READ.rows)(rows),
+      ),
+    );
   });
 
 const connectInstallation = (
@@ -151,7 +157,8 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         assert.ok(Option.isSome(yield* ensurePersonalWorkspace(outsider, seams)));
         yield* keepImage(owner, "https://avatars.githubusercontent.com/u/1");
         yield* joinWorkspace(ownersFirst.value, teammate, WORKSPACE_ROLE.MEMBER);
-        const acme = yield* openSharedWorkspace(seams, "Acme", owner, [teammate]);
+        const acme = yield* openSharedWorkspace(seams, "Acme", owner, []);
+        yield* joinWorkspace(acme.id, teammate, WORKSPACE_ROLE.ADMIN);
         const beta = yield* openSharedWorkspace(seams, "Beta", teammate, [owner]);
         yield* keepLogo(acme.id, photoUrl(WORKSPACE_PHOTO_TYPE.PNG, PNG_BYTES));
         yield* keepLogo(beta.id, "https://example.test/beta.png");
@@ -159,17 +166,13 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         const later = new Date(now.getTime() + 1000);
         yield* connectInstallation(acme.id, 902, GITHUB_INSTALLATION_STATUS.ACTIVE, later);
         yield* connectInstallation(acme.id, 901, GITHUB_INSTALLATION_STATUS.SUSPENDED, now);
-        yield* setWorkspaceExperiment({
-          organizationId: acme.id,
+        yield* setWorkspaceExperiment(yield* workspaceDb(owner, acme.id, WORKSPACE_ROLE.OWNER), {
           experiment: EXPERIMENT.QUIET_TASK_NUDGES,
           on: true,
-          by: owner,
         });
-        yield* setWorkspaceExperiment({
-          organizationId: acme.id,
+        yield* setWorkspaceExperiment(yield* workspaceDb(teammate, acme.id, WORKSPACE_ROLE.ADMIN), {
           experiment: EXPERIMENT.QUIET_TASK_NUDGES,
           on: false,
-          by: teammate,
         });
 
         for (const reader of [owner, teammate, outsider]) {

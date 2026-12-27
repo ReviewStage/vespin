@@ -197,8 +197,8 @@ export function DraftAgentTab({
           <ForkChip fork={fork} source={source} cards={cards} onDrop={control.onDropFork} />
         )}
         {unpaid === undefined || models === undefined ? null : (
-          <div className={COMPOSER_DOCK_CLASS}>
-            <ConnectAgentBanner models={models} unpaid={unpaid} />
+          <div className={`carry-dock ${COMPOSER_DOCK_CLASS}`}>
+            <ConnectAgentBanner workspaceId={workspaceId} models={models} unpaid={unpaid} />
           </div>
         )}
         <AgentComposer

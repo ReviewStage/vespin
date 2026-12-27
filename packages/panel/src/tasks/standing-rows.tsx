@@ -1,7 +1,8 @@
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import { TASK_PRIORITY_ORDER, TASK_STATUS_ORDER } from "@repo/features/task-wire";
-import { type MenuRow, TaskPriorityMark } from "@repo/ui";
+import type { MenuRow } from "@repo/ui";
 import { TaskStatusGlyph } from "../entities/entity-glyph.js";
+import { TaskPriorityMark } from "../entities/task-marks.js";
 
 export const STATUS_ROWS: readonly MenuRow[] = TASK_STATUS_ORDER.map((status) => ({
   id: status,

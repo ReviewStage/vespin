@@ -1,6 +1,7 @@
 import type { GitHubRepository } from "@repo/features";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { CHOOSE_REPOSITORY, NO_REPOSITORY } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -10,6 +11,7 @@ import { countWords, loadingWords, orList } from "@repo/features/words";
 import { managesAs } from "@repo/features/workspace-role";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import {
   AVATAR_SIZE,
@@ -28,28 +30,22 @@ import {
   ProviderMark,
   RepositoryCard,
   RepositoryPicture,
+  type RepositoryPictures,
   repositoryMenuRow,
-  SEARCHABLE_MENU_LAYER,
   SearchableMenu,
   Spinner,
   Tooltip,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import type { ChangeMessage } from "@tanstack/react-db";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
-import {
-  repositoryListsQuery,
-  repositoryListsRetryMutation,
-  repositoryScope,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { repositoryListsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useTaskMovesWhile } from "../task-list-collections.js";
-import { selectRepositoryList, useAppStateSlice } from "../use-app-state.js";
 
 const NO_RECENT: readonly string[] = [];
 
@@ -65,7 +61,7 @@ export interface RepositoryChooser {
   recent: () => readonly string[];
   reading?: boolean | undefined;
   openGitHub: (url: string) => void;
-  pictures: boolean;
+  pictures: RepositoryPictures;
   scope?: string | undefined;
   manages: boolean;
   connected?: boolean | undefined;
@@ -164,7 +160,7 @@ function listedIn(reached: readonly GitHubRepository[], repository: string): boo
 function repositoryRows(
   recent: readonly string[],
   reached: readonly GitHubRepository[] | undefined,
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): MenuRow[] {
   const names =
     reached === undefined ? [...recent] : recent.filter((each) => listedIn(reached, each));
@@ -247,7 +243,6 @@ function repositoryMenuProps(menu: ListedMenu, id: string) {
     id,
     label: menu.checked === undefined ? "Repository" : "Repositories",
     placeholder: "Search repositories",
-    replayUnmasked: true,
     rows: menu.rows.map((row) => ({ ...row, replayMasked: true })),
     noMatch: NO_MATCH,
   };
@@ -259,6 +254,7 @@ function repositoryMenu(
 ): React.ReactNode {
   return place.drawn.mounted ? (
     <SearchableMenu
+      search={ROW_SEARCH}
       {...repositoryMenuProps(menu, place.menuId)}
       align={menu.align}
       leaving={place.drawn.leaving}
@@ -269,7 +265,7 @@ function repositoryMenu(
   ) : null;
 }
 
-function firstPicture(repository: string, pictures: boolean): React.JSX.Element {
+function firstPicture(repository: string, pictures: RepositoryPictures): React.JSX.Element {
   return <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.GLYPH} />;
 }
 
@@ -315,20 +311,13 @@ function useRepositoryListing(
   const { chooser, onUnreached, onListed, onClear, value } = props;
   const openSettings = useOpenSettings();
   const scope = chooser.scope ?? EVERY_WORKSPACE;
-  const list = useQuery(repositoryListsQuery(scope));
-  const retry = useMutation(repositoryListsRetryMutation());
+  const { held, retry } = useLiveRead(repositoryListsQuery(scope));
+  const listed = heldValue(held);
+  const live = held.standing === HELD_STANDING.LIVE ? held.value : undefined;
 
-  const keptSelect = useMemo(() => {
-    const read = selectRepositoryList(scope);
+  const failure =
+    held.standing === HELD_STANDING.NEVER_FAILED ? TASK_CALL_FAILURE.UNANSWERED : undefined;
 
-    return (state: Parameters<typeof read>[0]) => read(state)?.kept === true;
-  }, [scope]);
-
-  const kept = useAppStateSlice(keptSelect) ?? false;
-
-  const listed = list.data;
-  const live = kept ? undefined : listed;
-  const failure = list.isError ? TASK_CALL_FAILURE.UNANSWERED : undefined;
   const unreached = value !== null && live !== undefined && !listedIn(live.repositories, value);
   useEffect(() => {
     if (unreached) onUnreached?.();
@@ -397,7 +386,7 @@ function useRepositoryListing(
     failure !== undefined ? (
       <ErrorState
         failure={failureShown({ surface: FAILURE_SURFACE.REPOSITORIES_READ, cause: failure })}
-        onRetry={() => retry.mutate(repositoryScope(scope))}
+        onRetry={retry}
       >
         {repositoryFailureNote(failure)}
       </ErrorState>
@@ -477,30 +466,6 @@ export function useRepositoryMenu(props: RepositoryMenuProps): RepositoryMenu {
   };
 }
 
-export function RepositoryMenuPanel(
-  props: RepositoryMenuProps & {
-    onBack: () => void;
-    onClose: () => void;
-  },
-): React.JSX.Element {
-  const { onBack, onClose } = props;
-  const id = useId();
-
-  const listing = useRepositoryListing(props, true, (pick) => {
-    onClose();
-    pick();
-  });
-
-  return (
-    <SearchableMenu
-      {...repositoryMenuProps(listing.menu, id)}
-      layer={SEARCHABLE_MENU_LAYER.EMBEDDED}
-      onClose={onBack}
-      onLeave={() => undefined}
-    />
-  );
-}
-
 interface ChipStanding {
   place: ChipPlace;
   width?: ChipWidth | undefined;
@@ -549,7 +514,9 @@ function MenuChip(
           }}
         >
           {menu.glyph}
-          <ChipName>{props.named ? <ReplayMask>{menu.label}</ReplayMask> : menu.label}</ChipName>
+          <ChipName>
+            {props.named ? <ReplayPrivate>{menu.label}</ReplayPrivate> : menu.label}
+          </ChipName>
         </Chip>
       </Tooltip>
       {menu.menu}

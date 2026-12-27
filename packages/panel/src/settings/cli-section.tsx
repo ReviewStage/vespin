@@ -8,6 +8,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "@repo/host/contract";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
@@ -39,13 +40,13 @@ import {
   Text,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { refusedShown } from "../failure-report.js";
-import { mcpClientsQuery, mcpClientsRetryMutation } from "../live-reads.js";
+import { mcpClientsQuery, useLiveRead } from "../live-reads.js";
 import { selectAccount, selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { ReadFailed } from "./marks.js";
 import { useMcpClientRevoke } from "./mcp-clients-section.js";
@@ -263,7 +264,7 @@ function SignedInRow({
           },
         ]}
         row={{
-          label: <ReplayMask>{email}</ReplayMask>,
+          label: <ReplayPrivate>{email}</ReplayPrivate>,
         }}
       />
       <ConfirmDialog
@@ -273,7 +274,6 @@ function SignedInRow({
           ...CLI_SIGN_OUT_QUESTION,
           running: PAGE_LINE.SIGNING_OUT,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
         }}
       />
     </>
@@ -289,12 +289,11 @@ export function CliSection(): React.JSX.Element {
 
   const account = useAppStateSlice(selectAccount);
   const accountId = signedInAccountId(account);
-  const read = useQuery(mcpClientsQuery(accountId));
-  const retry = useMutation(mcpClientsRetryMutation());
-  const rows = read.data;
+  const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
+  const rows = heldValue(held);
   const [signedOutAt, setSignedOutAt] = useState<number | null | undefined>(undefined);
 
-  if (rows === undefined && !read.isError) {
+  if (rows === undefined && held.standing !== HELD_STANDING.NEVER_FAILED) {
     return (
       <SettingsSectionsSkeleton
         label={loadingWords("the command's sign-in")}
@@ -319,8 +318,8 @@ export function CliSection(): React.JSX.Element {
           <ReadFailed
             line={PAGE_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.MCP_CLIENTS_READ}
-            error={read.error}
-            onRetry={() => retry.mutate()}
+            error={held}
+            onRetry={retry}
           />
           <InstallRow installs={installs} />
         </>

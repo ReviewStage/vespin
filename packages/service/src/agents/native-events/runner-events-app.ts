@@ -5,13 +5,17 @@ import {
   type RunnerEnd,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { ScopedDatabase } from "@repo/database/core/scoped-db";
 import {
   RUNNER_LOST_DETAIL,
   RUNNER_REPLACED_DETAIL,
   settleRunnerLostTurns,
 } from "@repo/database/models/abandoned-turns";
+import { agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
+  type AgentWithoutText,
+  readAgentBriefSizeOfConversation,
   readAgentOfConversation,
   readAgentRouting,
   recordAgentCompaction,
@@ -26,14 +30,17 @@ import {
   withNativeProjection,
 } from "@repo/database/models/native-projection-store";
 import {
+  setPlanOfferedModels,
   setPlanStatus,
   setPlanUsage,
   setPlanUsageWindows,
 } from "@repo/database/models/provider-key-store";
 import { acceptRunnerLine } from "@repo/database/models/runner-line-store";
-import { progressTurns, queuedTurnOf, supersededTurnsOf } from "@repo/database/models/turn-state";
+import { progressTurns, queuedTurnOf, supersededTurns } from "@repo/database/models/turn-state";
 import {
   type ConversationTarget,
+  type PausedAgentTurn,
+  PausedTurnListener,
   type QueuedAgentTurn,
   QueuedTurnListener,
   type SettledAgentTurn,
@@ -44,8 +51,17 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
-import { AGENT_PAYER, type AgentMachineKind, type AgentPayer } from "@repo/features/agent-wire";
+import {
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_PAYER,
+  type AgentCredentialSource,
+  type AgentKind,
+  type AgentMachineKind,
+  type AgentPayer,
+} from "@repo/features/agent-wire";
+import { DEFAULT_HARNESS } from "@repo/features/harness-spec";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -59,10 +75,15 @@ import {
   HTTP_METHOD,
   isRecord,
   isWireArray,
+  RUNNER_PROTOCOL,
+  type RunnerHandshake,
+  RunnerHandshakeSchema,
+  type RunnerProtocolRefusal,
   type SandboxProviderKey,
   type UnparsedWireValue,
   WireValueSchema,
 } from "@repo/wire";
+import { canonicalCallsOf } from "@repo/wire/ui-messages";
 import {
   Cause,
   Clock,
@@ -71,6 +92,7 @@ import {
   Effect,
   ErrorReporter,
   Layer,
+  Metric,
   Option,
   Predicate,
   Result,
@@ -84,6 +106,7 @@ import {
   type HttpServerResponse,
 } from "effect/http";
 import type * as HttpClient from "effect/http/HttpClient";
+import { apiKeyLookupOf } from "../../accounts/own-api-key.js";
 import { RUN_EVENT, type RunEvent, TURN_FAILURE, TURN_ORIGIN } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { afterResponse } from "../../http/after-response.js";
@@ -114,13 +137,18 @@ import {
 } from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
 import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
+import { estimatedTokens } from "../coder-host/prefix-tokens.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
-import { turnRetried } from "../coder-host/steer.js";
+import { turnRetryLogged } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
-import { compactNativeTurnHanded, landNativeTurnHandedValue } from "../coder-host/turn-message.js";
-import { runsInSandbox } from "../machine/in-sandbox.js";
+import {
+  compactNativeTurnHanded,
+  landNativeTurnHandedValue,
+  readNativeTurnHanded,
+} from "../coder-host/turn-message.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
@@ -133,6 +161,7 @@ import {
 } from "./native-moments.js";
 import {
   heldProjection,
+  limitResetOrder,
   NATIVE_WRITE,
   type NativeProjection,
   type NativeWrite,
@@ -149,9 +178,31 @@ export const RUNNER_EVENTS_PATH = "/api/agents/runner-events";
 
 const MAX_BODY_BYTES = RUNNER_EVENTS_MAX_BYTES;
 
-const BYTES_PER_TOKEN = 4;
+const RUNNER_ATTACHES = Metric.counter("app.runner.attaches", {
+  description: "Launches whose first events landed, by whether their runner sent a handshake",
+  incremental: true,
+});
+
+const HANDSHAKE_SENT = { YES: "sent", NO: "missing" } as const;
+
+const countAttach = (handshake: RunnerHandshake | undefined) =>
+  Metric.update(
+    Metric.withAttributes(RUNNER_ATTACHES, {
+      handshake: handshake === undefined ? HANDSHAKE_SENT.NO : HANDSHAKE_SENT.YES,
+    }),
+    1,
+  );
+
+function protocolRefusal(protocol: number, agent: SandboxedAgent): string {
+  const fix = runsInSandbox(agent)
+    ? "Rebuild the sandbox image"
+    : `Update ${PRODUCT_NAME} on this agent's device`;
+
+  return `This agent's runner speaks protocol ${protocol}, and ${PRODUCT_NAME} speaks protocol ${RUNNER_PROTOCOL}. ${fix}, then send a message to try again.`;
+}
 
 const RunnerEventBatchSchema = Schema.Struct({
+  handshake: Schema.optionalKey(RunnerHandshakeSchema),
   events: Schema.Array(
     Schema.Struct({
       sequence: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
@@ -173,20 +224,17 @@ function storable(batch: RunnerEventBatch): RunnerEventBatch {
   };
 }
 
-function estimatedTokens(json: string): number {
-  return Math.ceil(new TextEncoder().encode(json).byteLength / BYTES_PER_TOKEN);
-}
-
 type PostingHarness = Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED>;
 
 function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness {
   return runtime === undefined || runtime === CONVERSATION_RUNTIME.RETIRED
-    ? CONVERSATION_RUNTIME.CLAUDE_CODE
+    ? DEFAULT_HARNESS
     : runtime;
 }
 
 interface Posting {
   readonly target: ConversationTarget;
+  readonly db: ScopedDatabase;
   readonly agentId: string;
   readonly workspaceId: string;
   readonly model: string;
@@ -194,15 +242,28 @@ interface Posting {
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
-  readonly brief: string;
+  readonly briefJsonBytes: number;
   readonly machine: AgentMachineKind | undefined;
   readonly sandboxProvider: SandboxProviderKey | null | undefined;
   readonly deviceId: string | null | undefined;
+  readonly kind?: AgentKind | undefined;
+  readonly credentialSource?: AgentCredentialSource | undefined;
 }
 
 interface Applying extends Posting {
   readonly payer: AgentPayer | undefined;
   readonly subscriptionId: string | undefined;
+  readonly launchedAt: number | undefined;
+}
+
+function credentialSavedBy(
+  launchedAt: number | undefined,
+  turnOpenedAt: number | undefined,
+  now: number,
+): Date {
+  const at = turnOpenedAt ?? now;
+
+  return new Date(launchedAt === undefined ? at : Math.min(launchedAt, at));
 }
 
 const PLAN_ROW: Partial<
@@ -273,10 +334,10 @@ export interface RunnerEventsOptions<R = never> {
   ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
   readonly title?: (
     target: ConversationTarget,
-    agent: Agent,
+    agent: AgentWithoutText,
   ) => Effect.Effect<void, never, DatabaseServices | R>;
   readonly turnStarted?: (
-    agent: Agent,
+    agent: AgentWithoutText,
   ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry | HttpClient.HttpClient | R>;
 }
 
@@ -510,13 +571,15 @@ function landWrite(
         compactNativeTurnHanded(target),
       );
     case NATIVE_WRITE.CONTEXT:
-      return recordAgentStep(target.userId, applying.agentId, {
-        ...write.usage,
-        systemPromptTokens: 0,
-        toolDefinitionTokens: 0,
-        briefTokens: estimatedTokens(JSON.stringify(applying.brief)),
-        at: now,
-      });
+      return Effect.flatMap(readNativeTurnHanded(target), ({ prefixTokens }) =>
+        recordAgentStep(target.userId, applying.agentId, {
+          ...write.usage,
+          systemPromptTokens: prefixTokens?.systemPrompt ?? 0,
+          toolDefinitionTokens: prefixTokens?.toolDefinitions ?? 0,
+          briefTokens: estimatedTokens(applying.briefJsonBytes),
+          at: now,
+        }),
+      );
     case NATIVE_WRITE.FAILED:
       return write.unopened === true
         ? Effect.asVoid(
@@ -542,6 +605,9 @@ function landWrite(
       );
     case NATIVE_WRITE.PLAN_STATUS: {
       const ownKey = applying.payer === AGENT_PAYER.API_KEY;
+
+      if (ownKey && write.status === PROVIDER_KEY_STATUS.INVALID) return Effect.void;
+
       const { subscriptionId } = applying;
 
       const row = ownKey
@@ -555,18 +621,21 @@ function landWrite(
 
       const resets = row.provider === PROVIDER_KEY_PROVIDER.GOOGLE && resetsAt !== undefined;
 
-      return setPlanStatus(
-        target.userId,
-        row.provider,
-        row.kind,
-        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && !resets
-          ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
-          : write.status,
-        resetsAt === undefined ? undefined : new Date(resetsAt),
-        new Date(write.turnOpenedAt ?? now),
-        new Date(now),
+      return setPlanStatus({
+        userId: target.userId,
+        workspaceId: applying.workspaceId,
+        provider: row.provider,
+        kind: row.kind,
+        status:
+          ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && !resets
+            ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
+            : write.status,
+        limitResetsAt: resetsAt === undefined ? undefined : new Date(resetsAt),
+        savedBy: credentialSavedBy(applying.launchedAt, write.turnOpenedAt, now),
+        statusBy: new Date(write.turnOpenedAt ?? now),
+        now: new Date(now),
         subscriptionId,
-      );
+      });
     }
 
     case NATIVE_WRITE.PLAN_USAGE: {
@@ -575,20 +644,20 @@ function landWrite(
 
       if (row === undefined || subscriptionId === undefined) return Effect.void;
 
-      return setPlanUsage(
-        target.userId,
-        row.provider,
-        row.kind,
-        {
+      return setPlanUsage({
+        userId: target.userId,
+        provider: row.provider,
+        kind: row.kind,
+        window: {
           usedPercent: write.usedPercent,
           ...(write.windowMins !== undefined && { windowMins: write.windowMins }),
           ...(write.model !== undefined && { model: write.model }),
           ...(write.resetsAt !== undefined && { resetsAt: write.resetsAt }),
         },
-        new Date(now),
-        new Date(write.turnOpenedAt ?? now),
+        heardAt: new Date(now),
+        savedBy: credentialSavedBy(applying.launchedAt, write.turnOpenedAt, now),
         subscriptionId,
-      );
+      });
     }
 
     case NATIVE_WRITE.PLAN_USAGE_READ: {
@@ -597,7 +666,30 @@ function landWrite(
 
       if (row === undefined || subscriptionId === undefined) return Effect.void;
 
-      return setPlanUsageWindows(target.userId, subscriptionId, write.windows, new Date(now));
+      return setPlanUsageWindows(
+        target.userId,
+        subscriptionId,
+        write.windows,
+        new Date(now),
+        null,
+        credentialSavedBy(applying.launchedAt, undefined, now),
+      );
+    }
+
+    case NATIVE_WRITE.PLAN_MODELS_READ: {
+      const { subscriptionId } = applying;
+      const row = applying.payer === undefined ? undefined : PLAN_ROW[applying.payer];
+
+      if (row === undefined || subscriptionId === undefined) return Effect.void;
+
+      return setPlanOfferedModels({
+        userId: target.userId,
+        provider: row.provider,
+        kind: row.kind,
+        models: write.models,
+        savedBy: credentialSavedBy(applying.launchedAt, undefined, now),
+        subscriptionId,
+      });
     }
   }
 }
@@ -632,7 +724,7 @@ function supersededDropped(
 ) {
   return Effect.gen(function* () {
     const { conversationId } = applying.target;
-    const found = yield* supersededTurnsOf(conversationId, launch);
+    const found = yield* supersededTurns(applying.db, launch);
 
     if (found.length === 0) return state;
     const retrying = state.turn?.retrying === true ? state.turn.id : undefined;
@@ -696,7 +788,7 @@ function limitResetOf(
     }
   }
 
-  return named ?? quota ?? documented;
+  return limitResetOrder({ named, quota, documented });
 }
 
 function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined) {
@@ -705,6 +797,11 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 
     if (provider === undefined || applying.payer === undefined) return {};
 
+    const lookup = apiKeyLookupOf({
+      kind: applying.kind,
+      credentialSource: applying.credentialSource ?? AGENT_CREDENTIAL_SOURCE.OWNER,
+    });
+
     if (!runsInSandbox(applying)) {
       const { payer, subscriptionId } = applying;
       const cutShort = { payer, subscriptionId };
@@ -712,10 +809,11 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
       return yield* machineRoomAfterLimit(
         applying.target.userId,
         applying.workspaceId,
-        applying.deviceId,
+        agentPlaceOf(applying),
         provider,
         cutShort,
         loginResetsAt,
+        lookup,
       );
     }
 
@@ -740,6 +838,8 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
       provider,
       yield* keyReachOf(userId, applying),
       applying.subscriptionId,
+      lookup,
+      applying.model,
     );
 
     if (moved !== undefined) return { moved } satisfies AfterLimit;
@@ -750,6 +850,8 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
         workspaceId,
         provider,
         applying.subscriptionId,
+        lookup,
+        applying.model,
       ),
     } satisfies AfterLimit;
   });
@@ -820,6 +922,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         machineLogin: applying.payer === AGENT_PAYER.MAC_SIGN_IN,
         movedAfterLimit: afterLimit?.moved,
         resetsBeside: afterLimit?.resetsBeside,
+        canonicalCalls: canonicalCallsOf(message),
         registered,
         report: (said) => reports.push(said),
       });
@@ -858,6 +961,10 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     yield* landWrites(applying, writes, now);
     const last = events.at(-1)?.sequence;
+    const attached = last !== undefined && state.attachedLaunch !== launch;
+
+    if (attached) state = { ...state, attachedLaunch: launch };
+
     const ends = runnerEndsOf(batch, held.sequence);
 
     if (ends.length === 0 && turnProgressed(events.length, state)) {
@@ -893,6 +1000,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
           : [],
       ),
       keepsAlive,
+      attached,
     };
 
     return sequence === null || (last === undefined && !keepsAlive)
@@ -909,6 +1017,7 @@ interface Landed {
   readonly started: readonly StartedAgentTurn[];
   readonly settled: readonly SettledAgentTurn[];
   readonly queued: readonly QueuedAgentTurn[];
+  readonly paused: readonly PausedAgentTurn[];
 }
 
 const MESSAGE_TYPE_PATTERN = /^[A-Za-z_]{1,64}$/;
@@ -930,6 +1039,7 @@ function landedNothing(sequence: number | null): BatchResult {
     retried: [],
     carriedOn: [],
     keepsAlive: false,
+    attached: false,
   };
 }
 
@@ -946,6 +1056,7 @@ function landInOne<R>(
     const started: StartedAgentTurn[] = [];
     const settled: SettledAgentTurn[] = [];
     const queued: QueuedAgentTurn[] = [];
+    const paused: PausedAgentTurn[] = [];
 
     const hearing = Layer.mergeAll(
       Layer.succeed(StartedTurnListener, {
@@ -957,6 +1068,9 @@ function landInOne<R>(
       Layer.succeed(QueuedTurnListener, {
         heard: (turn) => Effect.sync(() => void queued.push(turn)),
       }),
+      Layer.succeed(PausedTurnListener, {
+        heard: (turn) => Effect.sync(() => void paused.push(turn)),
+      }),
     );
 
     const applied = yield* withNativeProjection(
@@ -965,16 +1079,23 @@ function landInOne<R>(
       (held) => {
         const payer = held.payer ?? undefined;
         const subscriptionId = held.subscriptionId ?? undefined;
+        const launchedAt = held.launchedAt?.getTime();
 
-        return Effect.map(apply({ ...posting, payer, subscriptionId }, held), (landed) => ({
-          ...landed,
-          result: { result: landed.result, payer },
-        }));
+        return Effect.map(
+          apply({ ...posting, payer, subscriptionId, launchedAt }, held),
+          (landed) => ({
+            ...landed,
+            result: { result: landed.result, payer },
+          }),
+        );
       },
       launch,
     ).pipe(Effect.provide(hearing));
 
-    return Option.map(applied, (landed): Landed => ({ ...landed, started, settled, queued }));
+    return Option.map(
+      applied,
+      (landed): Landed => ({ ...landed, started, settled, queued, paused }),
+    );
   });
 }
 
@@ -998,10 +1119,12 @@ function joined(before: Landed, after: Landed): Landed {
       retried: [...before.result.retried, ...after.result.retried],
       carriedOn: [...before.result.carriedOn, ...after.result.carriedOn],
       keepsAlive: before.result.keepsAlive || after.result.keepsAlive,
+      attached: before.result.attached || after.result.attached,
     },
     started: [...before.started, ...after.started],
     settled: [...before.settled, ...after.settled],
     queued: [...before.queued, ...after.queued],
+    paused: [...before.paused, ...after.paused],
   };
 }
 
@@ -1151,12 +1274,12 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   }
 
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const { bearer, runner } = yield* admitRunnerRequest(request);
+  const { bearer, runner, db } = yield* admitRunnerRequest(request);
   const { target } = runner;
   yield* Effect.annotateLogsScoped({ userId: target.userId });
 
   const agent = yield* hostedStoreOrUnavailable(
-    readAgentOfConversation(target.userId, target.conversationId),
+    readAgentBriefSizeOfConversation(db, target.conversationId),
   );
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
@@ -1188,10 +1311,32 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
+  const { handshake, events } = batch.value;
+
+  if (handshake !== undefined && events.length === 0) {
+    yield* Effect.annotateCurrentSpan({
+      runnerProtocol: handshake.protocol,
+      harnessVersion: handshake.harnessVersion,
+    });
+
+    if (handshake.protocol !== RUNNER_PROTOCOL) {
+      const refusal: RunnerProtocolRefusal = {
+        protocolRefused: protocolRefusal(handshake.protocol, agent.value),
+      };
+
+      yield* Effect.logWarning(
+        `runner-events: a runner was refused: it speaks protocol ${handshake.protocol}`,
+      ).pipe(Effect.annotateLogs(refusedFor));
+
+      return hostedJsonResponse(HOSTED_HTTP_STATUS.UPGRADE_REQUIRED, refusal);
+    }
+  }
+
   const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
   const posting: Posting = {
     target,
+    db,
     agentId: agent.value.id,
     workspaceId: agent.value.organizationId,
     model: agent.value.model,
@@ -1199,18 +1344,30 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     reasoningEffort: agent.value.effort,
     writer,
     read: reader,
-    brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
+    briefJsonBytes: agent.value.briefJsonBytes,
     machine: agent.value.machine,
     sandboxProvider: agent.value.sandboxProvider,
     deviceId: agent.value.deviceId,
+    kind: agent.value.kind,
+    credentialSource: agent.value.credentialSource,
   };
+
+  const restored = runnerEventsOf(batch.value, null, RUNNER_EVENT.CONNECTION_RESTORED).length > 0;
+
+  const carrying = restored
+    ? yield* hostedStoreOrUnavailable(readAgentOfConversation(target.userId, target.conversationId))
+    : Option.none<Agent>();
+
+  if (restored && Option.isNone(carrying)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
   const landed = yield* hostedStoreOrUnavailable(
     landBatch(posting, storable(batch.value), runnerTokenDigest(bearer), runner.launch),
   );
 
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
-  const { started, settled, queued, payer, result: applied } = landed.value;
+  const { started, settled, queued, paused, payer, result: applied } = landed.value;
+
+  if (applied.attached) yield* countAttach(handshake);
 
   const starting = yield* Effect.serviceOption(StartedTurnListener);
 
@@ -1230,6 +1387,12 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   if (Option.isSome(listener)) {
     yield* Effect.forEach(settled, listener.value.heard, { discard: true });
+  }
+
+  const pausing = yield* Effect.serviceOption(PausedTurnListener);
+
+  if (Option.isSome(pausing)) {
+    yield* Effect.forEach(paused, pausing.value.heard, { discard: true });
   }
 
   const queuing = yield* Effect.serviceOption(QueuedTurnListener);
@@ -1253,13 +1416,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     const what = replay === true ? "a turn whose session was lost" : "a limited turn";
     yield* afterResponse(
       `${what}'s retry`,
-      turnRetried({ ...target, turnId }, replay === true).pipe(
-        Effect.flatMap((went) =>
-          went ? Effect.void : Effect.logWarning(`runner-events: ${what} was not retried`),
-        ),
-        Effect.catch((failure) =>
-          Effect.logWarning(`runner-events: ${what} was not retried: ${failure._tag}`),
-        ),
+      turnRetryLogged(`runner-events: ${what}`, { ...target, turnId }, replay === true).pipe(
         Effect.annotateLogs({
           agentId: agent.value.id,
           conversationId: target.conversationId,
@@ -1269,23 +1426,25 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     );
   }
 
-  for (const { turnId, lostSequence } of applied.carriedOn) {
-    yield* afterResponse(
-      "a reconnected turn's carry-on",
-      carriedOn(
-        routedSessions,
-        agent.value,
-        turnId,
-        CARRY_ON_REASON.CONNECTION_LOST,
-        lostSequence,
-      ).pipe(
-        Effect.annotateLogs({
-          agentId: agent.value.id,
-          conversationId: target.conversationId,
+  if (Option.isSome(carrying)) {
+    for (const { turnId, lostSequence } of applied.carriedOn) {
+      yield* afterResponse(
+        "a reconnected turn's carry-on",
+        carriedOn(
+          routedSessions,
+          carrying.value,
           turnId,
-        }),
-      ),
-    );
+          CARRY_ON_REASON.CONNECTION_LOST,
+          lostSequence,
+        ).pipe(
+          Effect.annotateLogs({
+            agentId: agent.value.id,
+            conversationId: target.conversationId,
+            turnId,
+          }),
+        ),
+      );
+    }
   }
 
   if (title !== undefined && (applied.turns.started || applied.turns.ended)) {

@@ -1,5 +1,5 @@
 import { optionalReadingUnknown, readingUnknownAs } from "@repo/wire";
-import { Schema as EffectSchema } from "effect";
+import { Effect, Schema as EffectSchema } from "effect";
 import {
   ACCOUNT_INBOX_OUTSIDE,
   ACCOUNT_INBOX_REPOSITORYLESS,
@@ -13,6 +13,7 @@ import {
 } from "./account-inbox-wire.js";
 import { fromMessageSchema } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
+import { groupedBy } from "./grouped-by.js";
 import {
   addressedToOf,
   INBOX_BOUNDS,
@@ -319,25 +320,6 @@ type InboxLiveMessage = typeof inboxLiveMessageSchema.Type;
 
 type InboxLiveFile = typeof inboxLiveFileSchema.Type;
 
-function groupedBy<Row>(
-  rows: readonly Row[],
-  keyOf: (row: Row) => string | null,
-): ReadonlyMap<string, readonly Row[]> {
-  const groups = new Map<string, Row[]>();
-
-  for (const row of rows) {
-    const key = keyOf(row);
-
-    if (key === null) continue;
-    const group = groups.get(key);
-
-    if (group === undefined) groups.set(key, [row]);
-    else group.push(row);
-  }
-
-  return groups;
-}
-
 function filesInOrder(files: readonly InboxLiveFile[] | undefined) {
   return (files ?? [])
     .toSorted((one, other) => (one.position ?? Infinity) - (other.position ?? Infinity))
@@ -464,12 +446,31 @@ export function inboxInOrder<Item extends Pick<InboxItem, "id" | "status" | "upd
   ];
 }
 
-export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] {
+function inboxItemFromRows(rows: ScopeInboxLiveRows): (row: InboxLiveRow) => InboxItem {
   const threads = groupedBy(rows.messages, (message) => message.itemId);
   const messageFilesOf = groupedBy(rows.files, (file) => file.messageId);
 
-  return inboxInOrder(rows.items.map((row) => inboxItemOfLiveRow(row, threads, messageFilesOf)));
+  return (row) => inboxItemOfLiveRow(row, threads, messageFilesOf);
 }
+
+export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] {
+  return inboxInOrder(rows.items.map(inboxItemFromRows(rows)));
+}
+
+export const inboxOfLiveRowsInSlices = Effect.fnUntraced(function* (
+  rows: ScopeInboxLiveRows,
+  itemsASlice: number,
+) {
+  const itemOf = inboxItemFromRows(rows);
+  const items: InboxItem[] = [];
+
+  for (const [index, row] of rows.items.entries()) {
+    if (index > 0 && index % itemsASlice === 0) yield* Effect.yieldNow;
+    items.push(itemOf(row));
+  }
+
+  return inboxInOrder(items);
+});
 
 export function inboxOfLiveRowsLaid(
   rows: ScopeInboxLiveRows,
@@ -521,7 +522,6 @@ export const INBOX_ITEMS_READ = liveRead({
     [INBOX_THREADS.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
     [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    recent: LIVE_PARAM.SERVED,
     threadsPaged: LIVE_PARAM.SERVED,
   },
   query: {
@@ -549,7 +549,6 @@ export const INBOX_OLDER_READ = liveRead({
     [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
     workspaceId: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    recent: LIVE_PARAM.SERVED,
     pageKeys: LIVE_PARAM.SERVED,
     pageNext: LIVE_PARAM.SERVED,
   },

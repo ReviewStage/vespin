@@ -80,9 +80,7 @@ function revisionLineOf(row: TaskHistoryLiveRow): DescriptionRevisionLine {
   };
 }
 
-export function revisionsOfLiveRows(
-  rows: typeof TASK_HISTORY_READ.rows.Type,
-): DescriptionRevisionsAnswer {
+export function revisionsOf(rows: typeof TASK_HISTORY_READ.rows.Type): DescriptionRevisionsAnswer {
   const newest = orderedLiveRows(TASK_HISTORY_READ.parts.revisions, rows.revisions);
   const page = newest.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE);
   const revisions = page.map(revisionLineOf);

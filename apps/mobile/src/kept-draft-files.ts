@@ -1,8 +1,5 @@
-import { type AgentAttachment, agentAttachmentsSchema } from "@repo/features/agent-wire";
-import {
-  type ComposerDraftPlace,
-  composerDraftPlaceSchema,
-} from "@repo/features/composer-draft-wire";
+import { agentAttachmentsSchema } from "@repo/features/agent-wire";
+import { composerDraftPlaceSchema } from "@repo/features/composer-draft-wire";
 import type { ListedComposerDraft } from "@repo/features/drafts-sent-model";
 import { INBOX_REPLY, inboxFormValueSchema } from "@repo/features/inbox-wire";
 import { Equal, Schema } from "effect";
@@ -20,56 +17,6 @@ export const keptDraftWordsSchema = Schema.Struct({
 
 export type KeptDraftWords = typeof keptDraftWordsSchema.Type;
 
-export interface DraftWordsKeeper {
-  readonly keep: (kept: KeptDraftWords) => void;
-  readonly drop: (place: ComposerDraftPlace) => void;
-  readonly read: () => readonly KeptDraftWords[];
-  readonly forget: () => void;
-}
-
-const NO_WORDS_KEEPER: DraftWordsKeeper = {
-  keep: () => undefined,
-  drop: () => undefined,
-  read: () => [],
-  forget: () => undefined,
-};
-
-let wordsKeeper = NO_WORDS_KEEPER;
-
-export function keepDraftWordsWith(next: DraftWordsKeeper): void {
-  wordsKeeper = next;
-}
-
-export function stopKeepingDraftWords(): void {
-  wordsKeeper = NO_WORDS_KEEPER;
-}
-
-export function readKeptDraftWords(): readonly KeptDraftWords[] {
-  return wordsKeeper.read();
-}
-
-export function forgetKeptDraftWords(): void {
-  wordsKeeper.forget();
-}
-
-export function listedDraftsKept(): (drafts: readonly ListedComposerDraft[]) => void {
-  let kept: ReadonlyMap<string, ListedComposerDraft> = new Map();
-
-  return (drafts) => {
-    const listed = new Map(drafts.map((draft) => [draft.placeKey, draft]));
-
-    for (const [placeKey, draft] of kept) {
-      if (!listed.has(placeKey)) wordsKeeper.drop(draft.place);
-    }
-
-    for (const [placeKey, draft] of listed) {
-      if (!Equal.equals(kept.get(placeKey), draft)) wordsKeeper.keep(draft);
-    }
-
-    kept = listed;
-  };
-}
-
 export const keptDraftFilesSchema = Schema.Struct({
   place: composerDraftPlaceSchema,
   files: agentAttachmentsSchema,
@@ -77,44 +24,6 @@ export const keptDraftFilesSchema = Schema.Struct({
 });
 
 export type KeptDraftFiles = typeof keptDraftFilesSchema.Type;
-
-export interface DraftFilesKeeper {
-  readonly keep: (kept: KeptDraftFiles) => void;
-  readonly read: () => readonly KeptDraftFiles[];
-  readonly forget: () => void;
-}
-
-const NO_KEEPER: DraftFilesKeeper = {
-  keep: () => undefined,
-  read: () => [],
-  forget: () => undefined,
-};
-
-let keeper = NO_KEEPER;
-
-export function keepDraftFilesWith(next: DraftFilesKeeper): void {
-  keeper = next;
-}
-
-export function stopKeepingDraftFiles(): void {
-  keeper = NO_KEEPER;
-}
-
-export function keepDraftFiles(
-  place: KeptDraftFiles["place"],
-  files: readonly AgentAttachment[],
-  updatedAt: number,
-): void {
-  keeper.keep({ place, files, updatedAt });
-}
-
-export function readKeptDraftFiles(): readonly KeptDraftFiles[] {
-  return keeper.read();
-}
-
-export function forgetKeptDraftFiles(): void {
-  keeper.forget();
-}
 
 export const keptUndeliveredFilesSchema = Schema.Struct({
   key: Schema.String,
@@ -124,40 +33,50 @@ export const keptUndeliveredFilesSchema = Schema.Struct({
 
 export type KeptUndeliveredFiles = typeof keptUndeliveredFilesSchema.Type;
 
-export interface UndeliveredFilesKeeper {
-  readonly keep: (kept: KeptUndeliveredFiles) => void;
-  readonly read: () => readonly KeptUndeliveredFiles[];
+export interface KeptStore<Kept> {
+  readonly write: (key: string, kept: Kept | undefined) => void;
+  readonly read: () => readonly Kept[];
   readonly forget: () => void;
 }
 
-const NO_UNDELIVERED_KEEPER: UndeliveredFilesKeeper = {
-  keep: () => undefined,
-  read: () => [],
-  forget: () => undefined,
+export interface DraftStores {
+  readonly words: KeptStore<KeptDraftWords>;
+  readonly files: KeptStore<KeptDraftFiles>;
+  readonly undelivered: KeptStore<KeptUndeliveredFiles>;
+}
+
+const NO_STORE = { write: () => undefined, read: () => [], forget: () => undefined };
+
+export const NO_DRAFT_STORES: DraftStores = {
+  words: NO_STORE,
+  files: NO_STORE,
+  undelivered: NO_STORE,
 };
 
-let undeliveredKeeper = NO_UNDELIVERED_KEEPER;
+let stores = NO_DRAFT_STORES;
 
-export function keepUndeliveredFilesWith(next: UndeliveredFilesKeeper): void {
-  undeliveredKeeper = next;
+export function draftStores(): DraftStores {
+  return stores;
 }
 
-export function stopKeepingUndeliveredFiles(): void {
-  undeliveredKeeper = NO_UNDELIVERED_KEEPER;
+export function keepDraftsIn(next: DraftStores): void {
+  stores = next;
 }
 
-export function keepUndeliveredFiles(
-  key: string,
-  files: readonly AgentAttachment[],
-  at: number,
-): void {
-  undeliveredKeeper.keep({ key, files, at });
-}
+export function listedDraftsKept(): (drafts: readonly ListedComposerDraft[]) => void {
+  let kept: ReadonlyMap<string, ListedComposerDraft> = new Map();
 
-export function readKeptUndeliveredFiles(): readonly KeptUndeliveredFiles[] {
-  return undeliveredKeeper.read();
-}
+  return (drafts) => {
+    const listed = new Map(drafts.map((draft) => [draft.placeKey, draft]));
 
-export function forgetKeptUndeliveredFiles(): void {
-  undeliveredKeeper.forget();
+    for (const placeKey of kept.keys()) {
+      if (!listed.has(placeKey)) stores.words.write(placeKey, undefined);
+    }
+
+    for (const [placeKey, draft] of listed) {
+      if (!Equal.equals(kept.get(placeKey), draft)) stores.words.write(placeKey, draft);
+    }
+
+    kept = listed;
+  };
 }

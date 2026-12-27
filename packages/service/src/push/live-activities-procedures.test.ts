@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listLiveActivityPhones } from "@repo/database/models/live-activity-store";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAccount } from "@repo/database/testing";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
-import { hostedAnswer } from "../testing/hosted-route.js";
+import { type Answer, hostedAnswer } from "../testing/hosted-route.js";
 import { APNS_PUSH_TYPE, type ApnsSender } from "./apns.js";
 import { liveActivitiesProcedures } from "./live-activities-procedures.js";
 
@@ -22,26 +22,16 @@ const ACTIVITY_TOKEN_PATH = "/api/account/live-activities/activity-token";
 const ENDED_PATH = "/api/account/live-activities/ended";
 const BUNDLE_ID = "dev.vespin.ios";
 
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
-
 const DONE: Answer = { status: HOSTED_HTTP_STATUS.OK, body: { done: true } };
 
 const token = () => randomUUID().replaceAll("-", "").repeat(2).toUpperCase();
 
 const openAccounts = (sender: Layer.Layer<ApnsSender> | Layer.Layer<never> = Layer.empty) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
-
-    for (const id of [owner, other]) {
-      yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-    }
+    const [owner, other] = [yield* openAccount, yield* openAccount];
 
     const phone = { deviceToken: token(), environment: PUSH_ENVIRONMENT.PRODUCTION };
-    yield* registerPushDevice(owner, {
+    yield* registerPushDevice(yield* memberDb(owner), {
       token: phone.deviceToken.toLowerCase(),
       environment: phone.environment,
       bundleId: BUNDLE_ID,

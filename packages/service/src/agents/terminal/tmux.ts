@@ -4,14 +4,12 @@ import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import { Result } from "effect";
 import { unparsedWire, wireUuidSchema } from "../../core.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { KEPT_RUN_ACTIONS } from "./run-action-log.js";
 
 const TMUX = {
   SESSION_PREFIX: "terminal-",
   TITLE_OPTION: "@terminal_title",
   RUN_ACTION_OPTION: "@run_action",
-  START_DIRECTORY: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
   SOCKET: "terminal",
 } as const;
 
@@ -76,11 +74,12 @@ export function listTerminals(): CommandAsk {
 
 export function startTerminal(
   terminalId: string,
+  cwd: string,
   title: string | undefined,
   environment: Readonly<Record<string, string>>,
 ): CommandAsk {
   const start = [
-    ...["new-session", "-d", "-s", sessionOf(terminalId), "-c", TMUX.START_DIRECTORY],
+    ...["new-session", "-d", "-s", sessionOf(terminalId), "-c", cwd],
     ...environmentOf(environment),
   ];
 
@@ -100,18 +99,6 @@ function environmentOf(environment: Readonly<Record<string, string>>): readonly 
     "-e",
     literal(`${name}=${value}`),
   ]);
-}
-
-export const TMUX_EXIT = { NO_SESSION: 3 } as const;
-
-export function holdsTerminal(terminalId: string): CommandAsk {
-  return script(
-    [
-      `tmux has-session -t "$1" 2>/dev/null || exit ${TMUX_EXIT.NO_SESSION}`,
-      `tmux show-options -qv -t "$2" ${TMUX.RUN_ACTION_OPTION}`,
-    ].join("\n"),
-    [targetOf(terminalId), optionTargetOf(terminalId)],
-  );
 }
 
 export function renameTerminal(terminalId: string, title: string): CommandAsk {

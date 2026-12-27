@@ -21,6 +21,7 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
@@ -393,10 +394,13 @@ test("message hits show three in All and every place in Messages, open their tas
   chooseFilter("Messages");
   await settleWindow();
 
-  expect(groupsShown().map((group) => group.heading || group.rows.join())).toEqual([
-    "Manager chat · Release Manager",
-    `Task · ACME-17 ${TASKS[1].name}`,
-    "Manager chat · Ops Manager",
+  expect(groupsShown().map((group) => group.heading || group.rows.join())).toEqual(["Messages"]);
+
+  expect(groupsShown().flatMap((group) => group.rows)).toEqual([
+    expect.stringMatching(/^Release Managerthe flaky deploy/u),
+    expect.stringMatching(/^Release Managerflaky again/u),
+    expect.stringContaining(`Description · ACME-17 ${TASKS[1].name}`),
+    expect.stringContaining("Release Manager · Ops Manager"),
     "See all results",
   ]);
 
@@ -463,7 +467,7 @@ function searchShown(): SearchShown {
     lit: [...document.querySelectorAll('[data-lit="true"]')].map((chip) => chip.textContent ?? ""),
     sort: sort?.textContent ?? undefined,
     top: document.querySelector(".ui-collection-page-scroll")?.scrollTop,
-    heads: [...document.querySelectorAll(".ui-list-group-head")].map(
+    heads: [...document.querySelectorAll(".ui-list-row-title")].map(
       (head) => head.textContent ?? "",
     ),
     around: [...document.querySelectorAll(".ui-context-line")].map(
@@ -527,6 +531,17 @@ test("See all carries the query to Search, whose chips, sort and scroll stand ag
 
   const sorted = searchShown();
 
+  const hitWords = [
+    ...document.querySelectorAll(".ui-list-row-title > *, .ui-list-row-description > *"),
+  ];
+
+  const shownWords = hitWords.filter(
+    (words) => !words.matches(`:has(.${REPLAY_PRIVATE}), .${REPLAY_PRIVATE}, .${REPLAY_PRIVATE} *`),
+  );
+
+  expect(hitWords.length).toBeGreaterThan(0);
+  expect(shownWords).toEqual([]);
+
   const taskHit = [...document.querySelectorAll(".ui-list-row")].find((row) =>
     row.textContent?.startsWith("Description"),
   );
@@ -550,9 +565,10 @@ test("See all carries the query to Search, whose chips, sort and scroll stand ag
         sort: "Best match",
         top: 0,
         heads: [
-          "Manager chat · Release Manager",
-          `Task · ACME-17 ${TASKS[1].name}`,
-          "Manager chat · Ops Manager",
+          "Release Manager",
+          "Release Manager",
+          `Description · ACME-17 ${TASKS[1].name}`,
+          "Release Manager · Ops Manager",
         ],
         around: ["the deploy went red twice overnight", "merging once the last check lands"],
       },

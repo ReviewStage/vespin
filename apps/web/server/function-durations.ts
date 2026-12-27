@@ -1,3 +1,4 @@
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { BROWSER_LIVE } from "@repo/features/browser-live-wire";
 import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { LIVE_SOCKET } from "@repo/features/live-wire";
@@ -37,6 +38,7 @@ function routeKeyOf(path: string): string {
 
 const FUNCTION_GROUP = {
   DEFAULT: "default",
+  FEEDBACK: "feedback",
   WORKSPACE_MCP: "workspace-mcp",
   MEMBER_MCP: "member-mcp",
   MAINTENANCE_SWEEP: "maintenance-sweep",
@@ -89,6 +91,7 @@ const GROUPS: readonly GroupDefinition[] = [
     maxDuration: MEMBER_MCP_FUNCTION.MAX_DURATION_SECONDS,
     routes: [routeKeyOf(MEMBER_MCP_PATH), routeKeyOf(MEMBER_MCP_METADATA_ROUTE)],
   },
+  { file: FUNCTION_GROUP.FEEDBACK, routes: [routeKeyOf(HOSTED_SERVICE_PATH.FEEDBACK)] },
   { file: FUNCTION_GROUP.PAGE_SANDBOX, routes: [routeKeyOf(PAGE_LINK_ROUTE.PATH)] },
   { file: FUNCTION_GROUP.PREVIEW_PROXY, routes: [routeKeyOf(PREVIEW_LINK.PROXY_PATH)] },
   {

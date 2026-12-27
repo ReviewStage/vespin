@@ -71,6 +71,7 @@ export interface Launched {
   readonly bearer: string;
   readonly launch: number;
   readonly firstSequence: number;
+  readonly ahead: readonly string[];
   readonly texts: readonly string[];
   readonly resent: readonly boolean[];
 }
@@ -78,6 +79,11 @@ export interface Launched {
 export const wordsOf = (line: InputLine): readonly string[] =>
   line.type === INPUT_LINE.MESSAGE
     ? line.content.slice(1).flatMap((block) => (block.type === "text" ? [block.text] : []))
+    : [];
+
+export const aheadOf = (line: InputLine): readonly string[] =>
+  line.type === INPUT_LINE.MESSAGE
+    ? line.content.slice(0, 1).flatMap((block) => (block.type === "text" ? [block.text] : []))
     : [];
 
 export const resentOf = (line: InputLine): readonly boolean[] =>
@@ -111,6 +117,7 @@ export const sandboxLaunch = (userId: string, command: FakeCommand) =>
       bearer,
       launch: launchNamed(config),
       firstSequence: config.firstSequence,
+      ahead: lines.flatMap(aheadOf),
       texts: lines.flatMap(wordsOf),
       resent: lines.flatMap(resentOf),
     };
@@ -185,7 +192,6 @@ export const writtenLine = (agent: Agent, text: string, memberId?: string) =>
 
     return {
       conversationId: agent.conversationId,
-      turn: "typed" as const,
       message: text,
       lineId: sentLineId(clientKey),
     };

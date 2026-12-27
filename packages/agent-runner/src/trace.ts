@@ -38,7 +38,7 @@ const ATTRIBUTE = {
 
 const KEPT_ATTRIBUTES: ReadonlySet<string> = new Set(Object.values(ATTRIBUTE));
 
-const HARNESS_VERSION: Readonly<Record<Harness, string>> = {
+export const HARNESS_VERSION: Readonly<Record<Harness, string>> = {
   [RUNNER_HARNESS.CLAUDE_CODE]: CLAUDE_CODE_PIN.VERSION,
   [RUNNER_HARNESS.CODEX]: CODEX_PIN.VERSION,
   [RUNNER_HARNESS.CURSOR]: CURSOR_SDK_PIN.VERSION,

@@ -1,7 +1,7 @@
 import type { BillingActivityAnswer } from "@repo/features/billing-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SETTINGS_SECTION_FRAME, SettingsSection } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import {
   ActivityCalendar,
@@ -28,7 +28,7 @@ function AgentsCalendar({
   whose: string;
 }): React.JSX.Element {
   return (
-    <ReplayMask>
+    <ReplayPrivate>
       <ActivityCalendar
         daily={answer.calendar.map((each) => ({ day: each.day, count: each.agentsStarted }))}
         whose={whose}
@@ -36,7 +36,7 @@ function AgentsCalendar({
         generatedAt={answer.generatedAt}
         plain
       />
-    </ReplayMask>
+    </ReplayPrivate>
   );
 }
 

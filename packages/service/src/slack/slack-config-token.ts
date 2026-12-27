@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import {
   lockSlackConfigToken,
@@ -80,10 +81,10 @@ function isFresh(token: SlackConfigToken, now: DateTime.Utc): boolean {
 
 const readToken = Effect.fn("web/slackConfigTokenRead")(function* (
   ring: KeyRing,
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ) {
-  const token = yield* slackConfigTokenOf(ring, organizationId, userId);
+  const token = yield* slackConfigTokenOf(ring, db, workspaceId);
 
   if (Option.isNone(token))
     return yield* Effect.fail(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.MISSING)());
@@ -93,22 +94,21 @@ const readToken = Effect.fn("web/slackConfigTokenRead")(function* (
 
 const rotateLocked = Effect.fn("web/slackConfigTokenRotate")(function* (
   ring: KeyRing,
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ) {
-  if (!(yield* lockSlackConfigToken(organizationId, userId))) {
+  if (!(yield* lockSlackConfigToken(db, workspaceId))) {
     return yield* Effect.fail(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.MISSING)());
   }
 
-  const token = yield* readToken(ring, organizationId, userId);
+  const token = yield* readToken(ring, db, workspaceId);
 
   if (isFresh(token, yield* DateTime.now)) return token.accessToken;
   const rotated = yield* rotateToken(token.refreshToken);
   const accessToken = Redacted.make(rotated.token);
 
-  const saved = yield* saveSlackConfigToken(ring, {
-    organizationId,
-    userId,
+  const saved = yield* saveSlackConfigToken(ring, db, {
+    workspaceId,
     accessToken,
     refreshToken: Redacted.make(rotated.refresh_token),
     accessTokenExpiresAt: new Date(rotated.exp * 1000),
@@ -122,17 +122,17 @@ const rotateLocked = Effect.fn("web/slackConfigTokenRotate")(function* (
 /** @public */
 export const usableConfigToken = Effect.fn("web/usableConfigToken")(function* (
   ring: KeyRing,
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): Effect.fn.Return<
   Redacted.Redacted<string>,
   SlackConfigTokenUnusable | StoreFailure,
   DatabaseServices | HttpClient.HttpClient
 > {
-  const token = yield* readToken(ring, organizationId, userId);
+  const token = yield* readToken(ring, db, workspaceId);
 
   if (isFresh(token, yield* DateTime.now)) return token.accessToken;
   const client = yield* SqlClient.SqlClient;
 
-  return yield* client.withTransaction(rotateLocked(ring, organizationId, userId));
+  return yield* client.withTransaction(rotateLocked(ring, db, workspaceId));
 });

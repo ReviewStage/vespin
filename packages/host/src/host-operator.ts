@@ -57,12 +57,6 @@ export interface HostOperator {
   tasksRegained(): Effect.Effect<void>;
   workspacesRefresh(): Effect.Effect<void>;
   tasksPage(params: TasksPageParams): Effect.Effect<TasksPageAnswer>;
-  agentAccountInboxFollow(): Effect.Effect<void>;
-  agentAccountInboxUnfollow(): Effect.Effect<void>;
-  managerThreadsHold(): Effect.Effect<void>;
-  managerThreadsUnhold(): Effect.Effect<void>;
-  laterHold(): Effect.Effect<void>;
-  laterUnhold(): Effect.Effect<void>;
   onInboxWordsMoved(listener: (moved: number) => void): () => void;
   onSyncAppliedChanged(listener: (families: readonly SyncSwitch[]) => void): () => void;
   onMachineCommandAsksChanged(listener: (asks: readonly MachineCommandAsk[]) => void): () => void;
@@ -78,12 +72,7 @@ export interface HostOperator {
     connectionId: string;
     agentId: string;
     terminalId: string;
-    cols: number;
-    rows: number;
   }): Effect.Effect<boolean>;
-  terminalInput(params: { connectionId: string; data: string }): Effect.Effect<void>;
-  terminalResize(params: { connectionId: string; cols: number; rows: number }): Effect.Effect<void>;
-  terminalAck(params: { connectionId: string; bytes: number }): Effect.Effect<void>;
   terminalDisconnect(params: { connectionId: string }): Effect.Effect<void>;
   terminalWake(): Effect.Effect<void>;
   onTerminalOutput(
@@ -120,8 +109,6 @@ interface HostOperatorOptions {
   client: GatewayClient;
   report: (message: string) => void;
 }
-
-export type LiveReadChanged = GatewayPayload<typeof GATEWAY_EVENT.LIVE_READ_CHANGED>;
 
 const TASK_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
@@ -174,7 +161,7 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         fire(
           client.call(GATEWAY_METHOD.ANALYTICS_RECORD, {
-            event: { name, at, properties: properties },
+            event: { name, at, properties },
           }),
         ),
       ),
@@ -183,22 +170,9 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     workspacesRefresh: () => fire(client.call(GATEWAY_METHOD.WORKSPACES_REFRESH)),
     tasksPage: (params) =>
       Effect.map(
-        client.call(
-          GATEWAY_METHOD.TASKS_PAGE,
-          "taskId" in params
-            ? { taskId: params.taskId, pageId: params.pageId, version: params.version }
-            : { agentId: params.agentId, pageId: params.pageId, version: params.version },
-        ),
+        client.call(GATEWAY_METHOD.TASKS_PAGE, params),
         answerOf(tasksPageAnswerSchema, TASK_UNANSWERED),
       ),
-    agentAccountInboxFollow: () =>
-      fire(client.call(GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_FOLLOW, {})),
-    agentAccountInboxUnfollow: () =>
-      fire(client.call(GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW, {})),
-    managerThreadsHold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD, {})),
-    managerThreadsUnhold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_UNHOLD, {})),
-    laterHold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_HOLD, {})),
-    laterUnhold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD, {})),
     onInboxWordsMoved: (listener) =>
       on(GATEWAY_EVENT.INBOX_WORDS_MOVED, ({ moved }) => listener(moved)),
     onOfflineRefusedChanged: (listener) =>
@@ -209,57 +183,22 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       on(GATEWAY_EVENT.MACHINE_COMMAND_DEVICE_CHANGED, ({ deviceId }) => listener(deviceId)),
     terminalList: (params) =>
       Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_LIST, { agentId: params.agentId }),
+        client.call(GATEWAY_METHOD.TERMINALS_LIST, params),
         answerOf(terminalsActAnswerSchema, undefined),
       ),
     terminalKill: (params) =>
       Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_KILL, {
-          agentId: params.agentId,
-          terminalId: params.terminalId,
-        }),
+        client.call(GATEWAY_METHOD.TERMINALS_KILL, params),
         answerOf(terminalsActAnswerSchema, undefined),
       ),
     terminalResume: (params) =>
       Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_RESUME, { agentId: params.agentId }),
+        client.call(GATEWAY_METHOD.TERMINALS_RESUME, params),
         answerOf(terminalResumedActAnswerSchema, undefined),
       ),
     terminalConnect: (params) =>
-      Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_CONNECT, {
-          connectionId: params.connectionId,
-          agentId: params.agentId,
-          terminalId: params.terminalId,
-          cols: params.cols,
-          rows: params.rows,
-        }),
-        (answer) => answer.ok,
-      ),
-    terminalInput: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.TERMINALS_INPUT, {
-          connectionId: params.connectionId,
-          data: params.data,
-        }),
-      ),
-    terminalResize: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.TERMINALS_RESIZE, {
-          connectionId: params.connectionId,
-          cols: params.cols,
-          rows: params.rows,
-        }),
-      ),
-    terminalAck: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.TERMINALS_ACK, {
-          connectionId: params.connectionId,
-          bytes: params.bytes,
-        }),
-      ),
-    terminalDisconnect: (params) =>
-      fire(client.call(GATEWAY_METHOD.TERMINALS_DISCONNECT, { connectionId: params.connectionId })),
+      Effect.map(client.call(GATEWAY_METHOD.TERMINALS_CONNECT, params), (answer) => answer.ok),
+    terminalDisconnect: (params) => fire(client.call(GATEWAY_METHOD.TERMINALS_DISCONNECT, params)),
     terminalWake: () => fire(client.call(GATEWAY_METHOD.TERMINALS_WAKE)),
     onTerminalOutput: (listener) =>
       on(GATEWAY_EVENT.TERMINAL_OUTPUT, ({ connectionId, data }) => {
@@ -269,29 +208,14 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       }),
     mirrorEnsure: (params) =>
       Effect.map(
-        client.call(GATEWAY_METHOD.MIRRORS_ENSURE, { agentId: params.agentId }),
+        client.call(GATEWAY_METHOD.MIRRORS_ENSURE, params),
         (answer) => answerOf(mirrorAnswerSchema, undefined)(answer)?.folder,
       ),
     browserLiveConnect: (params) =>
-      Effect.map(
-        client.call(GATEWAY_METHOD.BROWSER_LIVE_CONNECT, {
-          connectionId: params.connectionId,
-          agentId: params.agentId,
-          tabId: params.tabId,
-        }),
-        (answer) => answer.ok,
-      ),
-    browserLiveSend: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.BROWSER_LIVE_SEND, {
-          connectionId: params.connectionId,
-          text: params.text,
-        }),
-      ),
+      Effect.map(client.call(GATEWAY_METHOD.BROWSER_LIVE_CONNECT, params), (answer) => answer.ok),
+    browserLiveSend: (params) => fire(client.call(GATEWAY_METHOD.BROWSER_LIVE_SEND, params)),
     browserLiveDisconnect: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.BROWSER_LIVE_DISCONNECT, { connectionId: params.connectionId }),
-      ),
+      fire(client.call(GATEWAY_METHOD.BROWSER_LIVE_DISCONNECT, params)),
     onSyncAppliedChanged: (listener) =>
       on(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, ({ families }) => listener(families)),
   };

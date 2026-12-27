@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { CheckIcon } from "../../icons/lucide-glyphs.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { useWait } from "../../wait.js";
 import { ANNOUNCE, type Announce, announce, type Retire } from "../announcer/announcer.js";
 import { type ButtonSize, IconButton } from "../button/button.js";
@@ -211,9 +212,11 @@ export function CopyButton(props: CopyButtonProps): React.JSX.Element {
           onClick={press}
         >
           <ChipLead Lead={props.lead} size={face.lead} state={state} turns={turns} />
-          <ChipName mono cut={CHIP_CUT.MIDDLE}>
-            {text}
-          </ChipName>
+          <ReplayPrivate>
+            <ChipName mono cut={CHIP_CUT.MIDDLE}>
+              {text}
+            </ChipName>
+          </ReplayPrivate>
         </Chip>
       </Tooltip>
     );

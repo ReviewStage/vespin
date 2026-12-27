@@ -23,17 +23,14 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  ChannelMessage,
   CONFIRM_LOSS,
   ConfirmDialog,
   type DialogQuestion,
-  FeedCard,
   MetaReason,
   MetaReasonWords,
   STATUS_TONE,
   useConfirmDialog,
 } from "@repo/ui";
-import { ACTOR_KIND } from "@repo/ui/actor-model";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { useMutation } from "@tanstack/react-query";
@@ -41,6 +38,7 @@ import { Equal } from "effect";
 import { type ReactNode, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND } from "../actor-model.js";
 import {
   DRAFT_PLACE,
   draftOfItem,
@@ -50,8 +48,10 @@ import {
   useDraftWriter,
 } from "../composer-drafts.js";
 import { confirmFailure } from "../failure-report.js";
+import { FeedCard } from "../feed-card.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useSignedInAccountId } from "../settings/slack-config-token.js";
+import { ChannelMessage } from "../tasks/channel-message.js";
 import { useMessageActions } from "../tasks/chat-message-actions.js";
 import { EarlierFold } from "../tasks/earlier-fold.js";
 import {
@@ -78,7 +78,6 @@ const DELETE_QUESTION: DialogQuestion = {
   verb: WORDS.DELETE,
   running: WORDS.DELETING,
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 type DraftSent = { readonly sent: true } | { readonly sent: false; readonly cause: unknown };
@@ -276,7 +275,6 @@ function useDraftSend(
         words: WORDS.UNSENT,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.DRAFT_SEND, cause: sent.cause },
-        replayUnmasked: true,
       });
     });
   };
@@ -463,7 +461,6 @@ function DraftMessage({
   const send = useDraftSend(draft, item, onEdit);
 
   const deleting = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     neverBusyAct(() => writer.drop((each) => Equal.equals(each, draft.place))),
     confirmFailure(FAILURE_SURFACE.DRAFT_DELETE),
   );

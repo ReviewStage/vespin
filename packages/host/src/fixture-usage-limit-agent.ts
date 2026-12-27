@@ -10,7 +10,7 @@ import {
   PROVIDER_KEY_STATUS,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
-import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART, type UsageLimitNotice } from "@repo/wire/ui-messages";
 import type { AppTranscript } from "./app-state.js";
 import { ran, said } from "./fixture-notices-agent.js";
@@ -22,6 +22,8 @@ const DAY = 24 * HOUR;
 export const FIXTURE_USAGE_LIMIT_AGENT_ID = "3b1f9c2e-6a4d-4e8b-9f17-2c5d8e0a7b43";
 
 const TITLE = "Migrate the billing exports to Parquet";
+
+const PAUSED_TURN_ID = "fixture-usage-limit-paused";
 
 const PLAN_NAME = "ChatGPT Pro";
 
@@ -51,12 +53,19 @@ function limit(notice: Omit<UsageLimitNotice, "agent">): WireRecord {
   return { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CODEX, ...notice } };
 }
 
-export function fixtureUsageLimitAgent(base: AgentSummary): AgentSummary {
+export function fixtureUsageLimitAgent(base: AgentSummary, now: number): AgentSummary {
   return {
     ...base,
     id: FIXTURE_USAGE_LIMIT_AGENT_ID,
     title: TITLE,
-    status: AGENT_STATUS.COMPLETED,
+    status: AGENT_STATUS.RUNNING,
+    turnId: PAUSED_TURN_ID,
+    turn: {
+      id: PAUSED_TURN_ID,
+      queuedAt: now - 30 * MINUTE,
+      status: TURN_STATUS.PAUSED,
+      waitsUntil: now + 2 * HOUR,
+    },
   };
 }
 
@@ -127,11 +136,10 @@ export function fixtureUsageLimitTranscript(
     },
     said("fixture-usage-limit-pause-ask", now - 30 * MINUTE, "Try again on the plan.", starter),
     {
-      id: "fixture-usage-limit-paused",
+      id: PAUSED_TURN_ID,
       role: MESSAGE_ROLE.ASSISTANT,
       parts: [{ type: "step-start" }, limit({ resetsAt: now + 2 * HOUR })],
       startedAt: now - 30 * MINUTE,
-      finishedAt: now - 29 * MINUTE,
     },
   ];
 
@@ -139,7 +147,7 @@ export function fixtureUsageLimitTranscript(
     messages,
     cursor: `${messages.length}:0`,
     word: {
-      status: AGENT_STATUS.COMPLETED,
+      status: AGENT_STATUS.RUNNING,
       runStartedAt: startedAt,
       title: TITLE,
       caughtUp: true,

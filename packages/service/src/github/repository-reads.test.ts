@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { createTask, listTasks } from "@repo/database/models/task-store";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { listTasks } from "@repo/database/models/task-store";
+import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
@@ -53,7 +54,9 @@ it.layer(getTestDB())("a teammate's task on their own GitHub token", (it) => {
           refreshRepositoryReads(userId).pipe(Effect.provide(github.layer));
 
         const sees = (userId: string) =>
-          Effect.map(listTasks(userId), (tasks) => tasks.some((each) => each.id === side.id));
+          Effect.map(Effect.flatMap(memberDb(userId), listTasks), (tasks) =>
+            tasks.some((each) => each.id === side.id),
+          );
 
         assert.equal(yield* sees(reader), false, "nothing is seen before GitHub is asked");
 

@@ -9,7 +9,6 @@ import {
   MARK_FAILED_NOTES,
   PIN_MOVE_FAILED_NOTE,
   type PinMove,
-  REPOSITORY_PIN_FAILED_NOTES,
   TASK_MARK,
   type TaskMark,
   type TaskNames,
@@ -120,7 +119,6 @@ function withAgentPinMoves(state: AppStateSnapshot, moves: readonly PinMove[]): 
 
 export interface PinWrites {
   onMarkTask: (taskId: string, mark: TaskMark) => Promise<boolean>;
-  onPinRepository: (repository: string, pinned: boolean) => void;
   onPinAgent: (agentId: string, pinned: boolean) => void;
   onMovePins: (moves: readonly PinMove[], putBack?: () => void) => void;
   onWriteSections: (writes: readonly TaskSectionWrite[]) => void;
@@ -169,7 +167,6 @@ export function useSectionWrites(): PinWrites["onWriteSections"] {
     asked.then((changed) => {
       if (changed.kept) return;
       toast({
-        replayUnmasked: true,
         words: SECTION_WRITE_FAILED_NOTE,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.SECTION_WRITE, cause: changed.cause },
@@ -202,7 +199,6 @@ export function useAgentPinWrite(): PinWrites["onPinAgent"] {
       }
 
       toast({
-        replayUnmasked: true,
         words: pinned ? AGENT_PIN_FAILED_NOTES.PIN : AGENT_PIN_FAILED_NOTES.UNPIN,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.AGENT_PIN, cause: changed.cause, about: { agentId } },
@@ -223,10 +219,6 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
   const sendAgentPin = agentPinDoors.send;
   const collections = useTaskListCollections();
 
-  const { mutateAsync: sendRepositoryPin } = useMutationCalls(
-    actMutation(ACT_KIND.TASKS_PIN_REPOSITORY),
-  );
-
   const writeSections = useSectionWrites();
   const pinAgent = useAgentPinWrite();
 
@@ -246,26 +238,12 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
       }
 
       toast({
-        replayUnmasked: true,
         words: MARK_FAILED_NOTES[mark],
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.TASK_MARK, cause: changed.cause, about: { taskId } },
       });
 
       return false;
-    });
-  };
-
-  const pinRepository = (repository: string, pinned: boolean) => {
-    if (skipped()) return;
-    askKept(sendRepositoryPin({ repository, pinned })).then((changed) => {
-      if (changed.kept) return;
-      toast({
-        replayUnmasked: true,
-        words: pinned ? REPOSITORY_PIN_FAILED_NOTES.PIN : REPOSITORY_PIN_FAILED_NOTES.UNPIN,
-        tone: STATUS_TONE.DANGER,
-        failure: { surface: FAILURE_SURFACE.REPOSITORY_PIN, cause: changed.cause },
-      });
     });
   };
 
@@ -300,7 +278,6 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
       if (asked.every((answer) => answer.kept)) return;
       putBack?.();
       toast({
-        replayUnmasked: true,
         words: PIN_MOVE_FAILED_NOTE,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.PIN_MOVE, cause: firstNotKept(asked)?.cause },
@@ -310,7 +287,6 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
 
   return {
     onMarkTask: markTask,
-    onPinRepository: pinRepository,
     onPinAgent: pinAgent,
     onMovePins: movePins,
     onWriteSections: writeSections,

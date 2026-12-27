@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   saveSlackConfigToken,
@@ -53,11 +54,16 @@ const memberWithToken = (accessTokenExpiresAt: Date) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
     const organizationId = yield* openWorkspace(userId);
-    yield* linkSlackInstallation({ organizationId, teamId: "T0001", teamName: "Team", userId });
-
-    yield* saveSlackConfigToken(ring, {
+    yield* linkSlackInstallation({
       organizationId,
+      teamId: "T0001",
+      teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId,
+    });
+
+    yield* saveSlackConfigToken(ring, yield* memberDb(userId), {
+      workspaceId: organizationId,
       accessToken: Redacted.make(STORED_ACCESS),
       refreshToken: Redacted.make(STORED_REFRESH),
       accessTokenExpiresAt,
@@ -72,11 +78,11 @@ it.layer(getTestDB())("a member's usable Slack config token", (it) => {
       const { organizationId, userId } = yield* memberWithToken(new Date(60_000));
       const slack = slackApi();
 
-      const first = yield* usableConfigToken(ring, organizationId, userId).pipe(
+      const first = yield* usableConfigToken(ring, yield* memberDb(userId), organizationId).pipe(
         Effect.provide(slack.layer),
       );
 
-      const second = yield* usableConfigToken(ring, organizationId, userId).pipe(
+      const second = yield* usableConfigToken(ring, yield* memberDb(userId), organizationId).pipe(
         Effect.provide(slack.layer),
       );
 
@@ -84,7 +90,9 @@ it.layer(getTestDB())("a member's usable Slack config token", (it) => {
       assert.equal(Redacted.value(first), ROTATED_ACCESS);
       assert.equal(Redacted.value(second), ROTATED_ACCESS);
 
-      const stored = Option.getOrThrow(yield* slackConfigTokenOf(ring, organizationId, userId));
+      const stored = Option.getOrThrow(
+        yield* slackConfigTokenOf(ring, yield* memberDb(userId), organizationId),
+      );
 
       assert.equal(Redacted.value(stored.refreshToken), ROTATED_REFRESH);
       assert.deepEqual(stored.accessTokenExpiresAt, new Date(ROTATED_EXP_SECONDS * 1000));
@@ -98,7 +106,7 @@ it.layer(getTestDB())("a member's usable Slack config token", (it) => {
     Effect.gen(function* () {
       const { organizationId, userId } = yield* memberWithToken(new Date(60_000));
 
-      const failure = yield* usableConfigToken(ring, organizationId, userId).pipe(
+      const failure = yield* usableConfigToken(ring, yield* memberDb(userId), organizationId).pipe(
         Effect.provide(slackApi(refusal).layer),
         Effect.flip,
       );

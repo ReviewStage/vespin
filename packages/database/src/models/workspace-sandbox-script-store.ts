@@ -17,6 +17,7 @@ import {
   inTransaction,
   type StoreFailure,
 } from "../core/query.js";
+import type { ManagedWorkspaceDatabase, WorkspaceDatabase } from "../core/scoped-db.js";
 import {
   workspaceInstallScript as install,
   workspaceRepositoryRunAction as runAction,
@@ -280,9 +281,9 @@ export function readInstallScript(
 }
 
 export function listRepositorySetups(
-  organizationId: string,
+  db: WorkspaceDatabase,
 ): ScriptEffect<readonly WorkspaceRepositorySetup[]> {
-  return findSetups(organizationId);
+  return findSetups(db.workspace.id);
 }
 
 export function readRepositorySetup(
@@ -294,24 +295,25 @@ export function readRepositorySetup(
 }
 
 export function setInstallScript(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   script: string,
   now: Date,
 ): ScriptEffect<void> {
-  return upsertInstall({ organizationId, script, now });
+  return upsertInstall({ organizationId: db.workspace.id, script, now });
 }
 
-export function removeInstallScript(organizationId: string): ScriptEffect<boolean> {
-  return Effect.map(deleteInstall(organizationId), (rows) => rows.length > 0);
+export function removeInstallScript(db: ManagedWorkspaceDatabase): ScriptEffect<boolean> {
+  return Effect.map(deleteInstall(db.workspace.id), (rows) => rows.length > 0);
 }
 
 export const setRepositorySetup = /* @__PURE__ */ Effect.fnUntraced(function* (
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   repository: string,
   kind: RepositoryScriptKind,
   script: string,
   now: Date,
 ): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+  const organizationId = db.workspace.id;
   const write = { organizationId, repository, kind, script, now };
 
   yield* inTransaction(
@@ -325,10 +327,12 @@ export const setRepositorySetup = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export function removeRepositorySetup(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   repository: string,
   kind: RepositoryScriptKind,
 ): ScriptEffect<boolean> {
+  const organizationId = db.workspace.id;
+
   return inTransaction(
     Effect.gen(function* () {
       const deleted = yield* deleteSetup({ organizationId, repository, kind });
@@ -339,10 +343,8 @@ export function removeRepositorySetup(
   );
 }
 
-export function listRunActions(
-  organizationId: string,
-): ScriptEffect<readonly WorkspaceRunAction[]> {
-  return findRunActions(organizationId);
+export function listRunActions(db: WorkspaceDatabase): ScriptEffect<readonly WorkspaceRunAction[]> {
+  return findRunActions(db.workspace.id);
 }
 
 export function readRunActions(
@@ -353,7 +355,7 @@ export function readRunActions(
 }
 
 export const editRunActions = <E, R>(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   repository: string,
   edit: (standing: readonly WorkspaceRunAction[]) => Effect.Effect<readonly RunActionWrite[], E, R>,
   now: Date,
@@ -361,6 +363,7 @@ export const editRunActions = <E, R>(
   Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        const organizationId = db.workspace.id;
         yield* client`select pg_advisory_xact_lock(hashtext(${organizationId}), hashtext(lower(${repository})))`;
         const standing = yield* findRepositoryRunActions({ organizationId, repository });
         const actions = yield* edit(standing);
@@ -406,12 +409,10 @@ export const editRunActions = <E, R>(
   );
 
 export function setRunActions(
-  organizationId: string,
+  db: ManagedWorkspaceDatabase,
   repository: string,
   actions: readonly RunActionWrite[],
   now: Date,
 ): ScriptEffect<void> {
-  return Effect.asVoid(
-    editRunActions(organizationId, repository, () => Effect.succeed(actions), now),
-  );
+  return Effect.asVoid(editRunActions(db, repository, () => Effect.succeed(actions), now));
 }

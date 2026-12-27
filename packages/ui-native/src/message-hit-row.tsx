@@ -1,4 +1,4 @@
-import { Circle, HStack, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
+import { Circle, HStack, VStack, ZStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   foregroundStyle,
@@ -9,29 +9,24 @@ import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import type { MatchRange } from "@repo/features/search-tokens";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { timeOfDayText } from "@repo/features/time-format";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { sinceHeard } from "@repo/features/time-format";
+import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import type { ActivityFace } from "./activity-row.js";
 import { font } from "./font.js";
 import type { Glyph } from "./glyph.js";
 import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
-import { ROW_AT_LOOK, ROW_TEST_ID, type RowActs, RowFrame, RowTime } from "./list-row.js";
+import { ROW_TEST_ID, type RowActs, RowFrame, RowTime } from "./list-row.js";
 import { AgentTile, Avatar, TaskStatusMark, ToneGlyph, UnreadDot } from "./marks.js";
-import { markedWordsMarkdown } from "./searched-title-model.js";
+import { useAgeWhile } from "./minute.js";
+import { markedParts } from "./searched-title-model.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, toneWash, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, ROW_INSET } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const LINES = {
-  TITLE: { STANDARD: 1, ACCESSIBILITY: 3 },
-  PLACE: { STANDARD: 1, ACCESSIBILITY: 3 },
+  TITLE: { STANDARD: 1, ACCESSIBILITY: 6 },
   SNIPPET: { STANDARD: 2, WRAPPED: 4, ACCESSIBILITY: 6 },
-} as const;
-
-const SNIPPET_LOOK = {
-  PLAIN: "plain",
-  MARKED: "marked",
 } as const;
 
 export const MESSAGE_HIT_LEAD = {
@@ -52,9 +47,9 @@ export type MessageHitLead =
 type MessageHitRowProps = RowActs & {
   readonly id: string;
   readonly who: string;
-  readonly place: string;
+  readonly place: string | undefined;
   readonly snippet: string;
-  readonly marks?: readonly MatchRange[] | undefined;
+  readonly marks: readonly MatchRange[];
   readonly wraps: boolean;
   readonly lead: MessageHitLead;
   readonly at: number;
@@ -131,7 +126,7 @@ export function MessageHitRow(props: MessageHitRowProps) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const faceSize = useScaledSize(MARK_SIZE.MESSAGE_FACE);
-  const marked = marks === undefined ? undefined : markedWordsMarkdown(snippet, marks);
+  const now = useAgeWhile(at, useVoiceOver());
 
   const snippetLines = large
     ? LINES.SNIPPET.ACCESSIBILITY
@@ -145,20 +140,24 @@ export function MessageHitRow(props: MessageHitRowProps) {
         font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
         foregroundStyle(colors.TEXT),
         lineLimit(large ? LINES.TITLE.ACCESSIBILITY : LINES.TITLE.STANDARD),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
       ]}
     >
-      {who}
+      <Text>{who}</Text>
+      {place === undefined ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.WRITER, weight: "regular" }),
+            foregroundStyle(colors.TEXT_MUTED),
+          ]}
+        >
+          {` · ${place}`}
+        </Text>
+      )}
     </Text>
   );
 
-  const time = <RowTime at={at} look={ROW_AT_LOOK.CLOCK} />;
-
-  const snippetModifiers = [
-    font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-    foregroundStyle(colors.TEXT_BODY),
-    lineLimit(snippetLines),
-    frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" as const }),
-  ];
+  const time = <RowTime at={at} />;
 
   const row = (
     <HStack alignment="top" spacing={ROW_INSET.GUTTER}>
@@ -176,28 +175,33 @@ export function MessageHitRow(props: MessageHitRowProps) {
           ) : (
             <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.MESSAGE}>
               {title}
-              <Spacer />
               {time}
             </HStack>
           )}
           <Text
             modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              font({ textStyle: TYPE_ROLE.ROW_TITLE }),
               foregroundStyle(colors.TEXT_MUTED),
-              lineLimit(large ? LINES.PLACE.ACCESSIBILITY : LINES.PLACE.STANDARD),
+              lineLimit(snippetLines),
+              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
             ]}
           >
-            {place}
+            {markedParts(snippet, marks).map(({ text, marked }, part) => (
+              <Text
+                key={part}
+                modifiers={
+                  marked
+                    ? [
+                        font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "bold" }),
+                        foregroundStyle(colors.TEXT),
+                      ]
+                    : []
+                }
+              >
+                {text}
+              </Text>
+            ))}
           </Text>
-          {marked === undefined ? (
-            <Text key={SNIPPET_LOOK.PLAIN} modifiers={snippetModifiers}>
-              {snippet}
-            </Text>
-          ) : (
-            <Text key={SNIPPET_LOOK.MARKED} markdownEnabled modifiers={snippetModifiers}>
-              {marked}
-            </Text>
-          )}
         </VStack>
       </HStack>
     </HStack>
@@ -212,7 +216,7 @@ export function MessageHitRow(props: MessageHitRowProps) {
       heard={
         props.heard ?? {
           label: who,
-          value: [leadHeard(lead), place, snippet, timeOfDayText(at)],
+          value: [leadHeard(lead), place, snippet, sinceHeard(at, now)],
         }
       }
       vertical={ROW_INSET.ACTIVITY_VERTICAL}

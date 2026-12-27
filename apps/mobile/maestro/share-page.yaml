@@ -14,23 +14,34 @@ tags: [share]
 - assertVisible: "To:"
 - waitForAnimationToEnd
 - takeScreenshot: share-page-empty
+- inputText: "e"
+- assertNotVisible:
+    id: "share-field"
+- takeScreenshot: share-page-results
+- eraseText: 1
+- assertVisible:
+    id: "share-field"
 - inputText: "chief"
 - assertVisible: "Chief of Staff"
 - assertNotVisible: "Release manager"
+- assertNotVisible:
+    id: "share-field"
 - takeScreenshot: share-page-matches
 - tapOn:
     text: "Chief of Staff"
     index: 0
 - waitForAnimationToEnd
+- assertVisible:
+    id: "share-field"
 - takeScreenshot: share-page-chat
 - tapOn:
     id: "share-to"
 - eraseText: 1
 - assertNotVisible: "Chief of Staff"
-- inputText: "invitations"
+- inputText: "legacy"
 - tapOn:
-    text: "Build teammate invitations"
+    text: "Drop the legacy invite table"
     index: 0
-- assertVisible: "Build teammate invitations"
+- assertVisible: "Drop the legacy invite table"
 - waitForAnimationToEnd
 - takeScreenshot: share-page-picked

@@ -27,9 +27,7 @@ import {
   useKeyboardModality,
   useStrayDropGuard,
 } from "@repo/ui";
-import { playCompletionSound } from "@repo/ui/completion-sound";
 import { useLinkOpener } from "@repo/ui/held-link";
-import { LINK_ROUTE, linkRoute } from "@repo/ui/link-route";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { eq, useLiveQuery } from "@tanstack/react-db";
@@ -59,6 +57,7 @@ import { type SettingsDoors, useSettingsPanel, useShownUpdate } from "./app-sett
 import { useAutomationsRoute } from "./automations-route.js";
 import { useBillingShown, useOpenTaskBilling } from "./billing.js";
 import { StandingCallProvider } from "./call/standing-call.js";
+import { playCompletionSound } from "./completion-sound.js";
 import { useDraftsOwner } from "./composer-drafts.js";
 import { ServiceReachedByWindow } from "./connection.js";
 import { DemoStrip } from "./demo-banner.js";
@@ -77,9 +76,11 @@ import { useExpiredServerToasts } from "./expired-server-toasts.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
 import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
+import { IntegrationStatusesProvider } from "./integration-statuses.js";
 import { IosAppBar } from "./ios-app-bar.js";
 import { useLastSignIn } from "./last-sign-in.js";
 import { LinkMenu } from "./link-menu.js";
+import { LINK_ROUTE, linkRoute } from "./link-route.js";
 import { MachineAskCard } from "./machine-ask-card.js";
 import { MachineCommandAskDialog } from "./machine-command-ask.js";
 import { useMutationCalls } from "./mutation-calls.js";
@@ -114,6 +115,7 @@ import { SHELL_ROOM } from "./shell-room.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
 import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
+import { useSwitchHeldToast } from "./switch-held-toast.js";
 import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
 import { AgentHoverCard } from "./tasks/agent-ref.js";
@@ -248,6 +250,12 @@ function OfflineRefusedToast(): null {
   return null;
 }
 
+function SwitchHeldToast(): null {
+  useSwitchHeldToast();
+
+  return null;
+}
+
 function ExpiredServerToasts(): null {
   useExpiredServerToasts();
 
@@ -265,6 +273,7 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
       <UpdatedToast />
       <ReadyToast />
       <OfflineRefusedToast />
+      <SwitchHeldToast />
       <ExpiredServerToasts />
     </>
   );
@@ -288,7 +297,9 @@ export function App(): React.JSX.Element {
           <ActorAgentCardProvider value={AgentHoverCard}>
             {landed ? (
               <RoutedExitsProvider>
-                <AppWindow />
+                <IntegrationStatusesProvider>
+                  <AppWindow />
+                </IntegrationStatusesProvider>
               </RoutedExitsProvider>
             ) : null}
           </ActorAgentCardProvider>
@@ -644,11 +655,10 @@ function DrawnTask({
     () => ({
       openWorkspaceGitHub,
       openGitHub: openRepositoryOnGitHub,
-      chooseRepository: tasks.onChangeRepository,
       moveTask: tasks.onMoveTask,
       openBilling,
     }),
-    [openWorkspaceGitHub, tasks.onChangeRepository, tasks.onMoveTask, openBilling],
+    [openWorkspaceGitHub, tasks.onMoveTask, openBilling],
   );
 
   const messageReveal = useMemo(

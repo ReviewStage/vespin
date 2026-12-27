@@ -1,24 +1,14 @@
 import { Effect, Schema } from "effect";
 
 export const GATEWAY_METHOD = {
-  SHUTDOWN: "gateway.shutdown",
   TASKS_RESYNC: "tasks.resync",
   TASKS_REGAINED: "tasks.regained",
   TASKS_PAGE: "tasks.page",
   WORKSPACES_REFRESH: "workspaces.refresh",
-  AGENTS_ACCOUNT_INBOX_FOLLOW: "agents.accountInboxFollow",
-  AGENTS_ACCOUNT_INBOX_UNFOLLOW: "agents.accountInboxUnfollow",
-  AGENTS_MANAGER_THREADS_HOLD: "agents.managerThreadsHold",
-  AGENTS_MANAGER_THREADS_UNHOLD: "agents.managerThreadsUnhold",
-  ACCOUNT_LATER_HOLD: "account.laterHold",
-  ACCOUNT_LATER_UNHOLD: "account.laterUnhold",
   TERMINALS_LIST: "terminals.list",
   TERMINALS_KILL: "terminals.kill",
   TERMINALS_RESUME: "terminals.resume",
   TERMINALS_CONNECT: "terminals.connect",
-  TERMINALS_INPUT: "terminals.input",
-  TERMINALS_RESIZE: "terminals.resize",
-  TERMINALS_ACK: "terminals.ack",
   TERMINALS_DISCONNECT: "terminals.disconnect",
   TERMINALS_WAKE: "terminals.wake",
   BROWSER_LIVE_CONNECT: "browserLive.connect",
@@ -33,7 +23,7 @@ export const GATEWAY_METHOD = {
 
 export type GatewayMethod = (typeof GATEWAY_METHOD)[keyof typeof GATEWAY_METHOD];
 
-export const GATEWAY_ERROR = {
+const GATEWAY_ERROR = {
   UNKNOWN_METHOD: "unknown_method",
   INVALID_PARAMS: "invalid_params",
   REFUSED: "refused",
@@ -107,14 +97,3 @@ export const GATEWAY_EVENT = {
 } as const;
 
 export type GatewayEventKind = (typeof GATEWAY_EVENT)[keyof typeof GATEWAY_EVENT];
-
-export const GATEWAY_CLIENT_ROLE = {
-  OPERATOR: "operator",
-} as const;
-
-export type GatewayClientRole = (typeof GATEWAY_CLIENT_ROLE)[keyof typeof GATEWAY_CLIENT_ROLE];
-
-export interface GatewayClientIdentity {
-  clientId: string;
-  role: GatewayClientRole;
-}

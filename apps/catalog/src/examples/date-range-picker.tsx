@@ -1,4 +1,12 @@
-import { type DayRange, lastDays, monthRange } from "@repo/features/day-range";
+import {
+  cappedRange,
+  type DayRange,
+  lastDays,
+  monthRange,
+  rangeThrough,
+  steppedRange,
+} from "@repo/features/day-range";
+import { formatDayRange } from "@repo/features/time-format";
 import { DateRangeChip, DateRangePicker, type DateRangePreset } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
@@ -20,10 +28,13 @@ function Picker({ from }: { from: DayRange }): React.JSX.Element {
     <DateRangePicker
       label="Dates"
       value={range}
+      dates={formatDayRange(range.from, range.to)}
+      earlier={steppedRange(range, -1)}
+      later={rangeThrough(steppedRange(range, 1), TODAY)}
       today={TODAY}
       presets={PRESETS}
       maxDays={90}
-      onChange={setRange}
+      onChange={(picked) => setRange(cappedRange(picked, 90))}
     />
   );
 }

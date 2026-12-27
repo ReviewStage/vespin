@@ -7,7 +7,9 @@ import {
 import {
   INVITATION_ROLE_DETAIL,
   INVITATION_ROLES,
+  INVITATION_WORDS,
   INVITE_ADMIN_OWNER_ONLY,
+  workspaceInviteBatchRefusalWords,
 } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -22,22 +24,17 @@ import {
   Stack,
   useConfirmDialog,
 } from "@repo/ui";
-import { ROLE_WORDS } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ROLE_WORDS } from "../actor-model.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
-import {
-  chunkInviteEmails,
-  useInvitees,
-  useSignedIn,
-  workspaceInviteBatchRefusalWords,
-} from "../invitees.js";
-import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
+import { chunkInviteEmails, useInvitees, useSignedIn } from "../invitees.js";
+import { useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 
 function roleOptions(owner: boolean): ChoiceOption<WorkspaceInvitation["role"]>[] {
@@ -83,7 +80,7 @@ export function useInviteDialog({
   const invitedAtOnce = (asked: readonly string[]): Promise<ActionResult> => {
     const chunks = chunkInviteEmails(asked);
 
-    if (chunks.length === 0) return Promise.resolve(DRAWN_AT_ONCE);
+    if (chunks.length === 0) return Promise.resolve(ANSWER_ACCEPTED);
 
     const chosenRole = owner ? role : INVITATION_ROLE.MEMBER;
 
@@ -112,7 +109,7 @@ export function useInviteDialog({
       }
     })();
 
-    return Promise.resolve(DRAWN_AT_ONCE);
+    return Promise.resolve(ANSWER_ACCEPTED);
   };
 
   const inviting = useMutation({
@@ -132,22 +129,16 @@ export function useInviteDialog({
 
   const confirmAct = useConfirmAct(inviting, {
     send: send,
-    answered: sameAnswer,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_INVITE),
-  );
+  const confirm = useConfirmDialog(confirmAct, confirmFailure(FAILURE_SURFACE.WORKSPACE_INVITE));
 
   const form = useFormDialog(confirm, invitees.pending.length > 0);
 
   const dialog = (
     <Dialog
       open={form.open}
-      title={`Invite to ${workspaceName}`}
-      replayUnmasked
+      title={INVITATION_WORDS.INVITE_TITLE(workspaceName)}
       titleReplayMasked
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -161,31 +152,33 @@ export function useInviteDialog({
         <DialogActions
           onCancel={form.dismiss}
           act={{
-            verb: "Invite",
+            verb: INVITATION_WORDS.SEND,
             tone: DIALOG_TONE.PRIMARY,
-            running: "Inviting",
+            running: INVITATION_WORDS.INVITING,
             ...form.act,
           }}
         />
       }
     >
       <Stack>
-        <FormField label="Email addresses" error={replayMaskedError(form.refusal)}>
+        <FormField label={INVITATION_WORDS.EMAILS} error={replayMaskedError(form.refusal)}>
           {(control) => (
-            <ReplayMask>
+            <ReplayPrivate>
               <EmailChipsField
                 ref={field}
                 field={control}
                 chips={invitees.chips}
                 typed={invitees.typed}
                 onTyped={invitees.onTyped}
-                placeholder="name@example.com"
+                placeholder={INVITATION_WORDS.EMAIL_PLACEHOLDER}
                 disabled={form.settling}
                 onSubmit={form.submit}
                 onAdd={(typed) => {
-                  invitees.add(typed);
+                  const repeated = invitees.add(typed);
 
                   if (confirm.rejection !== undefined) confirm.ask();
+
+                  return repeated;
                 }}
                 onRemove={(id) => {
                   invitees.remove(id);
@@ -193,7 +186,7 @@ export function useInviteDialog({
                   if (confirm.rejection !== undefined) confirm.ask();
                 }}
               />
-            </ReplayMask>
+            </ReplayPrivate>
           )}
         </FormField>
         <FormField label="Role">

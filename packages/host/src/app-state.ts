@@ -14,6 +14,7 @@ import {
   type AgentTranscriptPage,
   INBOX_SCOPE_KIND,
   type InboxScopeKind,
+  type ManagerChatRefusal,
   type ManagerChatSending,
   PULL_REQUEST_PART,
   type PullRequestPart,
@@ -189,6 +190,7 @@ export interface AppRunFacts {
   captureMode: boolean;
   fixtureMode: boolean;
   accountRequired: boolean;
+  switchHeld?: true;
 }
 
 export interface AppAudioSlice {
@@ -288,10 +290,11 @@ export interface AppQueuedChatSend {
 
 export type AppQueuedMessageSend = AppQueuedInboxMessageSend | AppQueuedChatSend;
 
-export type AppRefusedMessageSend = AppQueuedMessageSend & {
-  readonly failure: AgentCallFailure;
-  readonly cause?: FailureFacts | undefined;
-};
+export type AppRefusedMessageSend = AppQueuedMessageSend &
+  Omit<ManagerChatRefusal, "failure" | "cause"> & {
+    readonly failure: AgentCallFailure;
+    readonly cause?: FailureFacts | undefined;
+  };
 
 export interface AppMessageSends {
   readonly queued: readonly AppQueuedMessageSend[];
@@ -411,7 +414,7 @@ export type AppInboxFoundPlaces = Readonly<
 
 export const NO_INBOX_FOUND: AppInboxFoundPlaces = {};
 
-export type AppHolderInbox = AppHostRead<readonly InboxItem[]>;
+type AppHolderInbox = AppHostRead<readonly InboxItem[]>;
 
 export type AppHolderInboxes = ByInboxHolder<AppHolderInbox>;
 
@@ -531,9 +534,14 @@ export type AppSending<Row> = Row & { readonly sending?: true };
 
 export interface AppProviderKeyList {
   readonly keys: readonly AppSending<ProviderKeysAnswer["keys"][number]>[];
+  readonly workspaceKeys?: readonly AppSending<
+    NonNullable<ProviderKeysAnswer["workspaceKeys"]>[number]
+  >[];
   readonly subscriptions?: readonly AppSending<
     NonNullable<ProviderKeysAnswer["subscriptions"]>[number]
   >[];
+  readonly availableConnections?: NonNullable<ProviderKeysAnswer["availableConnections"]>;
+  readonly otherWorkspaces?: NonNullable<ProviderKeysAnswer["otherWorkspaces"]>;
 }
 
 export type AppProviderKeys = Readonly<
@@ -1223,6 +1231,13 @@ function besideOf(entry: HostReadSliceEntry, value: HeldValue): Keyed | undefine
   return Object.fromEntries(Object.entries(record).filter(([field]) => field !== entry.rowsAt));
 }
 
+function standingMoved(entry: HostReadSliceEntry, sent: HeldValue, next: HeldValue): boolean {
+  if (rowsAreValue(entry) || !isKeyed(sent) || !isKeyed(next)) return false;
+  const [{ rows: _sentRows, ...before }, { rows: _nextRows, ...after }] = [sent, next];
+
+  return keepIdentity<Keyed>(before, after) !== before;
+}
+
 function idOf(rowId: string, row: Keyed): string {
   // SAFETY: a row-keyed slice's rows each carry their id as a string under `rowId` (`HOST_READ_SLICE`).
   return row[rowId] as string;
@@ -1258,7 +1273,12 @@ function keyMoved(
   const rowId = rowIdOf(entry, key);
   const [before, after] = [rowsOf(entry, sent), rowsOf(entry, next)];
 
-  if (rowId === undefined || before === undefined || after === undefined) {
+  if (
+    rowId === undefined ||
+    before === undefined ||
+    after === undefined ||
+    standingMoved(entry, sent, next)
+  ) {
     return { key, value: next };
   }
 

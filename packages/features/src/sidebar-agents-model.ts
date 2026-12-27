@@ -341,34 +341,6 @@ export function managerDrawnOpen(input: {
   return input.nested.some((agent) => agent.id === shown);
 }
 
-export function sidebarAgentListUnread(
-  list: SidebarAgentList,
-  unread: (agent: ListedAgent) => boolean,
-): SidebarAgentList {
-  const byManager = new Map<string, readonly ListedAgent[]>();
-
-  for (const [managerId, agents] of list.byManager) {
-    const shown = agents.filter(unread);
-
-    if (shown.length > 0) byManager.set(managerId, shown);
-  }
-
-  const kept = (agent: ListedAgent) => unread(agent) || byManager.has(agent.id);
-
-  return {
-    chief: list.chief,
-    pinned: list.pinned.filter(kept),
-    sections: list.sections.flatMap((drawn) => {
-      const agents = drawn.agents.filter(kept);
-
-      return agents.length === 0 ? [] : [{ section: drawn.section, agents }];
-    }),
-    managers: list.managers.filter(kept),
-    byManager,
-    other: list.other.filter(unread),
-  };
-}
-
 export function sidebarAgentsDrawn(list: SidebarAgentList): readonly ListedAgent[] {
   const tops = [
     ...(list.chief === undefined ? [] : [list.chief]),

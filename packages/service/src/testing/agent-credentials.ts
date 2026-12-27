@@ -24,6 +24,7 @@ export const homeWorkspaceIdOf = (userId: string) =>
   );
 
 interface AgentKeysSaved {
+  readonly workspaceId?: string;
   readonly providers?: readonly ProviderKeyProvider[];
   readonly anthropicFast?: FastAccess | null;
 }
@@ -34,7 +35,9 @@ export const connectAgentApiKeys = (userId: string, saved: AgentKeysSaved = {}) 
 
     if (Result.isFailure(ring)) return yield* Effect.die(new Error("the fixture ring is no ring"));
     const providers = saved.providers ?? Object.values(PROVIDER_KEY_PROVIDER);
-    const workspaces = yield* memberWorkspaceIds(userId);
+
+    const workspaces =
+      saved.workspaceId === undefined ? yield* memberWorkspaceIds(userId) : [saved.workspaceId];
 
     if (workspaces.length === 0) {
       return yield* Effect.die(new Error("the account belongs to no workspace to save keys in"));
@@ -43,16 +46,17 @@ export const connectAgentApiKeys = (userId: string, saved: AgentKeysSaved = {}) 
     for (const workspaceId of workspaces) {
       for (const provider of providers) {
         const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
-        yield* saveProviderKey(
+        yield* saveProviderKey({
           userId,
           workspaceId,
           provider,
-          owner.kind,
-          sealProviderKey(ring.success, owner, Redacted.make(agentKeyFixture(provider))),
-          "sk-…ture",
-          provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (saved.anthropicFast ?? null) : null,
-          new Date(0),
-        );
+          kind: owner.kind,
+          sealed: sealProviderKey(ring.success, owner, Redacted.make(agentKeyFixture(provider))),
+          hint: "sk-…ture",
+          fastAccess:
+            provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (saved.anthropicFast ?? null) : null,
+          now: new Date(0),
+        });
       }
     }
   });

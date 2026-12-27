@@ -1,10 +1,24 @@
-import { CHECK_SUMMARY, type CheckSummary } from "@repo/features/agent-wire";
-import { formatCount } from "@repo/features/number-format";
-import { CHECK_SUMMARY_WORDS } from "@repo/features/pull-request-model";
 import { Fragment, type ReactNode } from "react";
 import { CheckIcon, XIcon } from "../../icons/icons.js";
+import { countText } from "../../number-text.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
+
+const CHECK_SUMMARY = {
+  FAILING: "failing",
+  PENDING: "pending",
+  PASSING: "passing",
+  NONE: "none",
+} as const;
+
+type CheckSummary = (typeof CHECK_SUMMARY)[keyof typeof CHECK_SUMMARY];
+
+const CHECK_SUMMARY_WORDS = {
+  [CHECK_SUMMARY.FAILING]: "failing",
+  [CHECK_SUMMARY.PENDING]: "running",
+  [CHECK_SUMMARY.PASSING]: "passing",
+  [CHECK_SUMMARY.NONE]: "none",
+} as const satisfies Record<CheckSummary, string>;
 
 type CountGlyph =
   | { glyph?: undefined; glyphLabel?: undefined }
@@ -53,8 +67,8 @@ export function CountParts({ parts }: { parts: readonly CountPart[] }): React.JS
 
 export function linesCount(additions: number, deletions: number): readonly CountPart[] {
   return [
-    { text: `+${formatCount(additions)}`, tone: STATUS_TONE.COMPLETE },
-    { text: `−${formatCount(deletions)}`, tone: STATUS_TONE.DANGER },
+    { text: `+${countText(additions)}`, tone: STATUS_TONE.COMPLETE },
+    { text: `−${countText(deletions)}`, tone: STATUS_TONE.DANGER },
   ];
 }
 
@@ -79,7 +93,7 @@ export function checksCount(
   const glyph = SUMMARY_GLYPHS[summary];
 
   if (glyph === null && count === undefined) return undefined;
-  const text = count === undefined ? "" : formatCount(count);
+  const text = count === undefined ? "" : countText(count);
   const tone = SUMMARY_TONES[summary];
 
   return [

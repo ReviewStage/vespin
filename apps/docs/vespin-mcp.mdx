@@ -1,6 +1,6 @@
 ---
 title: "MCP"
-description: "Drive your workspace from Claude Code, Codex, Cursor, or ChatGPT"
+description: "Drive your workspace from Claude Code, Codex, Grok Build, or ChatGPT"
 ---
 
 Vespin MCP is an MCP server that lets an agent outside Vespin work in your workspace as you. The agent can read and create tasks, start and message agents, answer your Inbox, review and merge pull requests, and manage automations, repositories, and your workspace. For every tool, see [MCP tools](/mcp-tools).
@@ -11,7 +11,7 @@ The server is `https://vespin.dev/api/mcp`, over streamable HTTP. It signs in wi
 
 ## Connect an agent
 
-Open **Settings › MCP and CLI**, choose your agent under **Connect an app** in the **MCP** section, and follow its two steps:
+Open **Settings › MCP and CLI**, choose **Connect** in the **MCP** section, and pick your app:
 
 <Tabs>
   <Tab title="Claude Code">
@@ -26,11 +26,12 @@ Open **Settings › MCP and CLI**, choose your agent under **Connect an app** in
     ```
     It opens your browser to sign in. If it doesn't, run `codex mcp login vespin`.
   </Tab>
-  <Tab title="Cursor">
-    Click **Open in Cursor** in Settings, then sign in to vespin from Cursor's MCP settings. To add it by hand, put this in `~/.cursor/mcp.json`:
+  <Tab title="Grok Build">
+    Click **Open in Grok Build** in Settings, then sign in to vespin from that app's MCP settings. To add it by hand, put this in `~/.cursor/mcp.json`:
     ```json
     { "mcpServers": { "vespin": { "url": "https://vespin.dev/api/mcp" } } }
     ```
+    Grok Build was called Cursor until November 2026, so its config folder and the `vespin mcp install cursor` command still use that name.
   </Tab>
   <Tab title="VS Code">
     ```sh

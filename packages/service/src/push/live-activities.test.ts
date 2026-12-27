@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import {
   LIVE_ACTIVITY_TOKEN,
@@ -10,7 +11,7 @@ import {
 } from "@repo/database/models/live-activity-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
-import { createTask, updateTaskCommitted } from "@repo/database/models/task-store";
+import { updateTaskCommitted } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { liveActivity } from "@repo/database/schemas";
@@ -20,6 +21,7 @@ import { turns } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openAccount,
@@ -115,9 +117,14 @@ const token = () => randomUUID().replaceAll("-", "").repeat(2);
 const phoneOf = (userId: string) =>
   Effect.gen(function* () {
     const phone = { token: token(), environment: PUSH_ENVIRONMENT.SANDBOX };
-    yield* registerPushDevice(userId, { ...phone, bundleId: BUNDLE_ID });
+    yield* registerPushDevice(yield* memberDb(userId), { ...phone, bundleId: BUNDLE_ID });
     const startToken = token();
-    yield* registerLiveActivityToken(userId, phone, LIVE_ACTIVITY_TOKEN.START, startToken);
+    yield* registerLiveActivityToken(
+      yield* memberDb(userId),
+      phone,
+      LIVE_ACTIVITY_TOKEN.START,
+      startToken,
+    );
 
     return { phone, startToken };
   });
@@ -405,7 +412,12 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       const { phone } = yield* phoneOf(owner);
       yield* runningAgent(owner, "First agent");
       yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* registerLiveActivityToken(
+        yield* memberDb(owner),
+        phone,
+        LIVE_ACTIVITY_TOKEN.ACTIVITY,
+        token(),
+      );
 
       yield* TestClock.adjust(Duration.seconds(10));
       yield* runningAgent(owner, "Second agent");
@@ -439,7 +451,12 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       const { phone } = yield* phoneOf(owner);
       yield* runningAgent(owner, "First agent");
       yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* registerLiveActivityToken(
+        yield* memberDb(owner),
+        phone,
+        LIVE_ACTIVITY_TOKEN.ACTIVITY,
+        token(),
+      );
       yield* runningAgent(owner, "Second agent");
       delivery = APNS_DELIVERY.FAILED;
 
@@ -536,7 +553,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       const owner = yield* openUser;
       const kept = yield* phoneOf(owner);
       const quiet = yield* phoneOf(owner);
-      yield* setPushDeviceNotify(owner, quiet.phone, PUSH_NOTIFY.NEVER);
+      yield* setPushDeviceNotify(yield* memberDb(owner), quiet.phone, PUSH_NOTIFY.NEVER);
       yield* runningAgent(owner, "Agent at work");
 
       yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
@@ -568,14 +585,19 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         const { agentId, workspaceId } = yield* runningAgent(owner, "Agent at work");
         const itemId = yield* openInboxItem(owner, workspaceId, null, agentId, true);
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* registerLiveActivityToken(
+          yield* memberDb(owner),
+          phone,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          token(),
+        );
 
         yield* TestClock.adjust(Duration.minutes(1));
 
         const snoozedUntil =
           (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
 
-        yield* remindAsMember(owner, itemId, snoozedUntil);
+        yield* remindAsMember(yield* memberDb(owner), itemId, snoozedUntil);
         assert.deepEqual(waitingShown(), [
           [APNS_LIVE_ACTIVITY_EVENT.START, 1],
           [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
@@ -617,7 +639,12 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         const { phone } = yield* phoneOf(owner);
         yield* runningAgent(owner, "First agent");
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* registerLiveActivityToken(
+          yield* memberDb(owner),
+          phone,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          token(),
+        );
 
         yield* TestClock.adjust(Duration.minutes(1));
         const second = yield* runningAgent(owner, "Second agent");
@@ -659,10 +686,18 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       });
 
       yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* registerLiveActivityToken(
+        yield* memberDb(owner),
+        phone,
+        LIVE_ACTIVITY_TOKEN.ACTIVITY,
+        token(),
+      );
       yield* TestClock.adjust(Duration.minutes(1));
 
-      const changed = yield* updateTaskCommitted(owner, taskId, { managerAgentId: triage.id });
+      const changed = yield* updateTaskCommitted(yield* memberDb(owner), taskId, {
+        managerAgentId: triage.id,
+      });
+
       yield* taskChangeSettled(deploymentSandboxDeletes, owner, Option.getOrThrow(changed));
 
       assert.deepEqual(shownOn(sender.sent, managerNames), [
@@ -694,10 +729,15 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         const worker = yield* agentOn(teammate, taskId, "Write the fix");
         yield* runningTurn(teammate, worker.conversationId);
         yield* refreshLiveActivity(teammate, LIVE_ACTIVITY_CAUSE.ROUTINE);
-        yield* registerLiveActivityToken(teammate, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* registerLiveActivityToken(
+          yield* memberDb(teammate),
+          phone,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          token(),
+        );
         yield* TestClock.adjust(Duration.minutes(1));
 
-        yield* changedAgent(maker, manager, { title: "Ship desk" });
+        yield* changedAgent(yield* memberDb(maker), manager, { title: "Ship desk" });
 
         assert.deepEqual(shownOn(sender.sent, managerNames).slice(1), [
           [APNS_LIVE_ACTIVITY_EVENT.UPDATE, ["Ship desk"]],
@@ -739,10 +779,18 @@ it.layer(getTestDB())("a member's live activity", (it) => {
 
         yield* runningTurn(maker, worker.conversationId);
         yield* refreshLiveActivity(asker, LIVE_ACTIVITY_CAUSE.ASKED);
-        yield* registerLiveActivityToken(asker, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* registerLiveActivityToken(
+          yield* memberDb(asker),
+          phone,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          token(),
+        );
         yield* TestClock.adjust(Duration.minutes(1));
 
-        const changed = yield* updateTaskCommitted(maker, taskId, { organizationId: elsewhere });
+        const changed = yield* updateTaskCommitted(yield* memberDb(maker), taskId, {
+          organizationId: elsewhere,
+        });
+
         yield* taskChangeSettled(deploymentSandboxDeletes, maker, Option.getOrThrow(changed));
 
         assert.deepEqual(
@@ -765,10 +813,18 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       const { agentId, taskId, workspaceId } = yield* runningAgent(owner, "Agent at work");
       yield* openInboxItem(owner, workspaceId, taskId, agentId, true);
       yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* registerLiveActivityToken(
+        yield* memberDb(owner),
+        phone,
+        LIVE_ACTIVITY_TOKEN.ACTIVITY,
+        token(),
+      );
       yield* TestClock.adjust(Duration.minutes(1));
 
-      const changed = yield* updateTaskCommitted(owner, taskId, { status: TASK_STATUS.DONE });
+      const changed = yield* updateTaskCommitted(yield* memberDb(owner), taskId, {
+        status: TASK_STATUS.DONE,
+      });
+
       yield* taskChangeSettled(deploymentSandboxDeletes, owner, Option.getOrThrow(changed));
 
       assert.deepEqual(
@@ -792,13 +848,18 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       yield* (yield* runningTurn(owner, idle.conversationId)).settle;
       yield* openInboxItem(owner, workspaceId, taskId, idle.id, true);
       yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
-      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* registerLiveActivityToken(
+        yield* memberDb(owner),
+        phone,
+        LIVE_ACTIVITY_TOKEN.ACTIVITY,
+        token(),
+      );
       yield* TestClock.adjust(Duration.minutes(1));
 
       yield* archivedAgent(
         deploymentSandboxDeletes,
         storeWriter({ tools: CODER_TOOL_SET }),
-        owner,
+        yield* memberDb(owner),
         Option.getOrThrow(yield* readAgent(owner, idle.id)),
         true,
         { by: AGENT_ARCHIVER.MEMBER, userId: owner },
@@ -856,7 +917,12 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           );
 
         yield* posted(maker, { title: "Which base?", ask: { type: INBOX_ASK.ANSWER } });
-        yield* registerLiveActivityToken(maker, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* registerLiveActivityToken(
+          yield* memberDb(maker),
+          phone,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          token(),
+        );
         yield* TestClock.adjust(Duration.minutes(1));
 
         yield* posted(teammate, {});
@@ -880,9 +946,14 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       return Effect.gen(function* () {
         const owner = yield* openUser;
         const phone = { token: token(), environment: PUSH_ENVIRONMENT.SANDBOX };
-        yield* registerPushDevice(owner, { ...phone, bundleId: BUNDLE_ID });
+        yield* registerPushDevice(yield* memberDb(owner), { ...phone, bundleId: BUNDLE_ID });
         const reported = yield* Clock.currentTimeMillis;
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* registerLiveActivityToken(
+          yield* memberDb(owner),
+          phone,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          token(),
+        );
 
         const overdueOwned = (now: number) =>
           Effect.map(liveActivityDueCheck.overdue(now, grace, 1_000), (items) =>

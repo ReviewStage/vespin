@@ -25,6 +25,7 @@ import {
   selectInboxReader,
 } from "../app-state-reads.js";
 import { defectReported } from "../defect-reported.js";
+import type { HostActTable } from "../host-acts.js";
 import type { HostOperator } from "../host-operator.js";
 import type { ListMove } from "../list-moves.js";
 import type { TaskListMoved } from "../task-list-moved.js";
@@ -42,21 +43,13 @@ const MACHINE_COMMAND_ASK_NOTICE = {
   body: "An agent is waiting for you to allow or deny a command.",
 } as const;
 
-type NoticeHost = Pick<
-  HostOperator,
-  | "agentAccountInboxFollow"
-  | "agentAccountInboxUnfollow"
-  | "managerThreadsHold"
-  | "managerThreadsUnhold"
-  | "laterHold"
-  | "laterUnhold"
-  | "on"
-  | "workspacesRefresh"
->;
+type NoticeHost = Pick<HostOperator, "on" | "workspacesRefresh">;
 
 export interface ClientNoticesDependencies {
   state: AppStateStore;
   host: NoticeHost;
+  acts: Pick<HostActTable, "AGENTS_MANAGER_THREADS_FOLLOW" | "LATER_FOLLOW">;
+  accountInboxFollow: Effect.Effect<void, never, Scope.Scope>;
   taskList: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   presenter: NoticePresenter;
   onPanelFocusChanged: AgentNoticesDependencies["onPanelFocusChanged"];
@@ -68,7 +61,13 @@ function accountKey(account: AccountSnapshot): string | undefined {
   return account.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined;
 }
 
-function accountInboxOf(host: NoticeHost): Stream.Stream<AgentAccountInboxAnswerView> {
+function accountInboxOf({
+  host,
+  accountInboxFollow,
+}: Pick<
+  ClientNoticesDependencies,
+  "host" | "accountInboxFollow"
+>): Stream.Stream<AgentAccountInboxAnswerView> {
   return Stream.callback<AgentAccountInboxAnswerView>((queue) =>
     Effect.gen(function* () {
       yield* Effect.acquireRelease(
@@ -79,10 +78,19 @@ function accountInboxOf(host: NoticeHost): Stream.Stream<AgentAccountInboxAnswer
         ),
         (unsubscribe) => Effect.sync(unsubscribe),
       );
-      yield* Effect.acquireRelease(host.agentAccountInboxFollow(), () =>
-        host.agentAccountInboxUnfollow(),
-      );
+      yield* accountInboxFollow;
     }),
+  );
+}
+
+function heldWhile(
+  wanted: Stream.Stream<boolean>,
+  hold: Effect.Effect<void, never, Scope.Scope>,
+): Effect.Effect<void> {
+  return Stream.runDrain(
+    Stream.switchMap(Stream.changes(wanted), (on) =>
+      on ? Stream.unwrap(Effect.as(hold, Stream.never)) : Stream.empty,
+    ),
   );
 }
 
@@ -236,7 +244,7 @@ function observeTranscripts(
 export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNotices")(function* (
   dependencies: ClientNoticesDependencies,
 ): Effect.fn.Return<AgentNotices, never, Scope.Scope | AgentNoticeDoors> {
-  const { state, host, taskList, presenter, onPanelFocusChanged, report, remindsLater } =
+  const { state, host, acts, taskList, presenter, onPanelFocusChanged, report, remindsLater } =
     dependencies;
 
   const doors = yield* AgentNoticeDoors;
@@ -252,19 +260,16 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
   const failedListed = yield* SubscriptionRef.make<readonly ListedAgent[]>(NONE);
   const failedAgents = Stream.changesWith(SubscriptionRef.changes(failedListed), sameAgents);
 
-  yield* Effect.acquireRelease(Effect.void, () => host.managerThreadsUnhold());
   yield* Effect.forkScoped(
-    Stream.runForEach(Stream.changes(Stream.map(state.changes, selectFeedBadged)), (badged) =>
-      badged ? host.managerThreadsHold() : host.managerThreadsUnhold(),
+    heldWhile(
+      Stream.map(state.changes, selectFeedBadged),
+      acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined),
     ),
   );
 
   if (remindsLater) {
-    yield* Effect.acquireRelease(Effect.void, () => host.laterUnhold());
     yield* Effect.forkScoped(
-      Stream.runForEach(Stream.changes(Stream.map(state.changes, selectNotifies)), (notifies) =>
-        notifies ? host.laterHold() : host.laterUnhold(),
-      ),
+      heldWhile(Stream.map(state.changes, selectNotifies), acts.LATER_FOLLOW.hold(undefined)),
     );
   }
 
@@ -284,7 +289,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     },
     onAccountChanged: (listener) =>
       host.on(GATEWAY_EVENT.ACCOUNT_CHANGED, (account) => listener(accountKey(account))),
-    followAccountInbox: () => accountInboxOf(host),
+    followAccountInbox: () => accountInboxOf(dependencies),
     accounts: Stream.map(state.changes, (document) => accountKey(document.account)),
     onInboxChanged: (inbox) => state.update({ inbox }),
     inboxFeed: Stream.map(Stream.zipLatest(feedCounted, failedAgents), ([counted, agents]) =>

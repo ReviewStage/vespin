@@ -31,15 +31,12 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  useConfirmDialog,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
-import { useRefusalToast } from "../settings/instant-writes.js";
+import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
 import { replayMaskedError } from "../settings/marks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
@@ -52,7 +49,7 @@ function MoveLine({ parts }: { parts: readonly MovePart[] }): React.JSX.Element 
         part.kind === MOVE_PART.WORDS ? (
           part.text
         ) : (
-          <ReplayMask key={index}>{part.name}</ReplayMask>
+          <ReplayPrivate key={index}>{part.name}</ReplayPrivate>
         ),
       )}
     </>
@@ -81,9 +78,9 @@ function WorkspaceChoices({
     label: workspace.name,
     detail: moveTargetLine(workspace, repository, personalId),
     mark: (
-      <ReplayMask>
+      <ReplayPrivate>
         <WorkspaceTile workspace={workspace} size={TILE_SIZE.ROW} />
-      </ReplayMask>
+      </ReplayPrivate>
     ),
     disabled: !workspaceTakesTask(workspace, repository),
     replayMasked: true,
@@ -130,6 +127,7 @@ function MoveTaskCard({
       open={form.open}
       size={DIALOG_SIZE.CONFIRM}
       title={moveTitle(task.name)}
+      titleReplayMasked
       busy={form.settling}
       refused={form.refusal !== undefined}
       initialFocus={chosen === undefined ? cancel : first}
@@ -140,6 +138,7 @@ function MoveTaskCard({
           cancelRef={cancel}
           act={{
             verb: moveVerb(chosen),
+            verbReplayMasked: chosen !== undefined,
             tone: DIALOG_TONE.PRIMARY,
             running: TASK_MOVE_WORDS.RUNNING,
             ...form.act,
@@ -148,37 +147,35 @@ function MoveTaskCard({
       }
     >
       <div className="move-dialog flex min-h-0 flex-col gap-block-gap">
-        <ReplayUnmask>
-          <WorkspaceChoices
-            workspaces={workspaces}
-            personalId={personalId}
-            repository={task.repository}
-            chosen={chosen}
-            disabled={form.settling}
-            first={first}
-            onChoose={onChoose}
-          />
-          {chosen === undefined ? (
-            task.repository === null ? null : (
-              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                <ReplayMask>{moveNoneTakesWords(task.repository)}</ReplayMask>
-              </Text>
-            )
-          ) : (
-            <ul className="move-effects m-0 grid gap-tight-gap rounded-control bg-muted p-card-inset-snug pl-ui-24 text-body-foreground text-caption">
-              <li>
-                <MoveLine parts={moveLossParts(from, chosen)} />
-              </li>
-              <li>
-                <MoveLine parts={moveGainParts(chosen)} />
-              </li>
-              <li>
-                <MoveLine parts={moveAgentsParts(chosen)} />
-              </li>
-            </ul>
-          )}
-          <ErrorLine level={ANNOUNCE.ALERT} error={replayMaskedError(form.refusal)} />
-        </ReplayUnmask>
+        <WorkspaceChoices
+          workspaces={workspaces}
+          personalId={personalId}
+          repository={task.repository}
+          chosen={chosen}
+          disabled={form.settling}
+          first={first}
+          onChoose={onChoose}
+        />
+        {chosen === undefined ? (
+          task.repository === null ? null : (
+            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              <ReplayPrivate>{moveNoneTakesWords(task.repository)}</ReplayPrivate>
+            </Text>
+          )
+        ) : (
+          <ul className="move-effects m-0 grid gap-tight-gap rounded-control bg-muted p-card-inset-snug pl-ui-24 text-body-foreground text-caption">
+            <li>
+              <MoveLine parts={moveLossParts(from, chosen)} />
+            </li>
+            <li>
+              <MoveLine parts={moveGainParts(chosen)} />
+            </li>
+            <li>
+              <MoveLine parts={moveAgentsParts(chosen)} />
+            </li>
+          </ul>
+        )}
+        <ErrorLine level={ANNOUNCE.ALERT} error={replayMaskedError(form.refusal)} />
       </div>
     </Dialog>
   );
@@ -222,31 +219,24 @@ export function useMoveTaskDialog(
       ? { status: ACTION_RESULT_STATUS.ACCEPTED }
       : { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.REFUSED };
 
-  const moveRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_MOVE);
-
-  const moveAct = useConfirmAct(
-    moving,
+  const confirm = useConfirmAtOnce(
     {
       send: () =>
         task === undefined || chosen === undefined
           ? Promise.resolve()
           : moving.mutateAsync({ taskId: task.id, workspaceId: chosen.id, quiet: true }),
-      answered: moveAnswered,
       refusedFirst: () =>
         task === undefined || chosen === undefined
           ? { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.CHOOSE }
           : undefined,
     },
     {
+      surface: FAILURE_SURFACE.TASK_MOVE,
       answered: (sent) => (sent === undefined ? ANSWER_ACCEPTED : moveAnswered(sent)),
-      said: moveRefusalToast,
+      subject: offered,
+      subjectKey: task?.id,
+      surfaceOpen: tasks.shown,
     },
-  );
-
-  const confirm = useConfirmDialog(
-    { subject: offered, subjectKey: task?.id, surfaceOpen: tasks.shown },
-    moveAct,
-    confirmFailure(FAILURE_SURFACE.TASK_MOVE),
   );
 
   const form = useFormDialog(confirm, chosen !== undefined, task?.id);

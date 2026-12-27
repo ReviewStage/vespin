@@ -14,6 +14,7 @@ import {
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { usePrefetchEditorBundle } from "../bundle-loader.js";
 import { type DescriptionEditorPlacement, PLACEMENT_END } from "../description-editor/contract.js";
@@ -46,7 +47,6 @@ const RELOAD_QUESTION: DialogQuestion = {
   verb: "Reload description",
   running: "Reloading",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 const EDITING = {
@@ -80,16 +80,10 @@ interface HeldDraft {
   readonly note: WriteNote | undefined;
 }
 
-type AccountDrafts = Map<string, Map<number, HeldDraft>>;
+const heldDrafts = new Map<string, HeldDraft>();
 
-const heldDrafts = new Map<string | undefined, AccountDrafts>();
-
-function heldDraft(
-  account: string | undefined,
-  repository: string,
-  number: number,
-): HeldDraft | undefined {
-  return heldDrafts.get(account)?.get(repository.toLowerCase())?.get(number);
+function draftKey(account: string | undefined, repository: string, number: number): string {
+  return JSON.stringify([account, repository.toLowerCase(), number]);
 }
 
 function holdDraft(
@@ -98,18 +92,10 @@ function holdDraft(
   number: number,
   draft: HeldDraft | undefined,
 ): void {
-  const named = repository.toLowerCase();
-  const owned: AccountDrafts = heldDrafts.get(account) ?? new Map();
-  const kept = owned.get(named) ?? new Map<number, HeldDraft>();
+  const key = draftKey(account, repository, number);
 
-  if (draft === undefined) kept.delete(number);
-  else kept.set(number, draft);
-
-  if (kept.size === 0) owned.delete(named);
-  else owned.set(named, kept);
-
-  if (owned.size === 0) heldDrafts.delete(account);
-  else heldDrafts.set(account, owned);
+  if (draft === undefined) heldDrafts.delete(key);
+  else heldDrafts.set(key, draft);
 }
 
 function sameWords(one: string, other: string): boolean {
@@ -173,7 +159,7 @@ export function PullRequestDescription({
   const block = useRef<HTMLDivElement>(null);
   const windowAccount = useWindowAccount();
   const [account] = useState(windowAccount);
-  const [held] = useState(() => heldDraft(account, repository, number));
+  const [held] = useState(() => heldDrafts.get(draftKey(account, repository, number)));
   const [heldNote, setHeldNote] = useState(held?.note);
 
   const [editing, setEditing] = useState<Editing>(() =>
@@ -311,7 +297,6 @@ export function PullRequestDescription({
     note?.kind === WRITE_NOTE.WORDS && note.reason === PULL_REQUEST_REFUSAL.DESCRIPTION_CHANGED;
 
   const reload = useConfirmDialog(
-    { subject: changed, surfaceOpen: editing.kind === EDITING.OPEN },
     neverBusyAct(() => {
       if (editing.kind === EDITING.OPEN) {
         draft.current = undefined;
@@ -328,6 +313,7 @@ export function PullRequestDescription({
       }
     }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_DESCRIPTION),
+    { subject: changed, surfaceOpen: editing.kind === EDITING.OPEN },
   );
 
   const read = drawn ?? (
@@ -372,7 +358,7 @@ export function PullRequestDescription({
         roomLabel={DESCRIPTION_WORDS.ROOM}
         placeholder={DESCRIPTION_WORDS.PLACEHOLDER}
         drawRaw={drawRaw}
-        className={`${MARKDOWN_CLASS.FLOW} transcript-markdown pull-request-description-text`}
+        className={`${MARKDOWN_CLASS.FLOW} ${REPLAY_PRIVATE} transcript-markdown pull-request-description-text`}
         roomClassName="pull-request-words pull-request-description min-w-0 select-text text-body-size leading-reading text-foreground"
         onDraft={(markdown) => {
           draft.current = markdown;

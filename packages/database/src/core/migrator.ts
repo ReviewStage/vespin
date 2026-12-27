@@ -86,10 +86,6 @@ const createHistoryTable = Effect.gen(function* () {
 const recordedNames = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  if (!(yield* tableExists(DRIZZLE_MIGRATIONS.SCHEMA, DRIZZLE_MIGRATIONS.TABLE))) {
-    return new Set<string>();
-  }
-
   const rows = yield* sql<RecordedRow>`
     select name from ${sql(DRIZZLE_MIGRATIONS.SCHEMA)}.${sql(DRIZZLE_MIGRATIONS.TABLE)}
   `;

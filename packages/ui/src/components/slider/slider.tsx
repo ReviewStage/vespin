@@ -1,4 +1,3 @@
-import { Predicate } from "effect";
 import { cn } from "../../cn.js";
 import { Slider as ShadcnSlider } from "../../shadcn/slider.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -150,7 +149,7 @@ export function Slider({
       value={value}
       thumbLabel={label}
       thumbValueText={valueText}
-      onValueChange={(next) => onChange(Predicate.isNumber(next) ? next : (next[0] ?? min))}
+      onValueChange={(next) => onChange(next)}
     />
   );
 }

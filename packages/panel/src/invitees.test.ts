@@ -6,23 +6,19 @@ import {
   WORKSPACE_INVITE_REFUSAL,
   type WorkspaceInviteBatchAnswer,
 } from "@repo/features/workspace-invitation-wire";
+import { WORKSPACE_INVITE_REFUSAL_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import { EMAIL_CHIP_STATE } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { type Invitees, useInvitees, WORKSPACE_INVITE_REFUSAL_WORDS } from "./invitees.js";
+import { type Invitees, useInvitees } from "./invitees.js";
 import { type InviteAsk, useInviteDialog } from "./settings/invite-dialog.js";
 import { type AnyAct, FAKE_ANSWER, fakeActs } from "./testing/app-bridge.js";
 import { handState, signedInAs } from "./testing/app-state.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
+import { installScrollIntoView } from "./testing/scroll-into-view.js";
 import { toastManager } from "./toast.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const WORKSPACE_ID = "ws-batch-test";
 
@@ -202,6 +198,79 @@ test("useInviteDialog sends one batch request and shows one unified toast for pa
   const notice = addToast.mock.calls[0]?.[0]?.data?.notice;
   expect(notice?.words).toContain("bob@example.com");
   expect(notice?.words).toContain("carol@example.com");
+});
+
+test("the invite field lights the chip a repeated address names, and its chips take the arrow keys", async () => {
+  installScrollIntoView();
+  handState({}, signedInAs({ id: "owner-1", email: "owner@example.com", name: "Owner" }));
+
+  let inviteAsk: InviteAsk | undefined;
+
+  function Probe() {
+    inviteAsk = useInviteDialog({ workspaceId: WORKSPACE_ID, workspaceName: "Acme", owner: true });
+
+    return inviteAsk.dialog;
+  }
+
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root?.render(withQueryClient(createElement(Probe))));
+  await flush();
+  act(() => inviteAsk?.ask());
+  await flush();
+
+  const input = document.querySelector("input");
+
+  const type = (words: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, words);
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  const press = (key: string) =>
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+
+  const chips = () => [...document.querySelectorAll(".ui-tag__chip")];
+
+  const lit = () =>
+    chips().flatMap((one) => (one.matches("[data-flash]") ? [one.textContent] : []));
+
+  const drawn = () => chips().map((one) => one.textContent);
+
+  act(() => input?.focus());
+  type("alice@example.com, bob@example.com, carol@example.com,");
+  expect(lit()).toEqual([]);
+
+  type(" ");
+  expect(input?.value).toBe("");
+
+  type("BOB@example.com,");
+  expect(drawn()).toHaveLength(3);
+  expect(lit()).toEqual([expect.stringContaining("bob@example.com")]);
+
+  press("ArrowLeft");
+  press("ArrowLeft");
+  expect(document.activeElement?.textContent).toContain("bob@example.com");
+  press("Backspace");
+  expect(drawn()).toHaveLength(2);
+  expect(document.activeElement?.textContent).toContain("carol@example.com");
+  press("ArrowRight");
+  expect(document.activeElement).toBe(input);
+
+  press("Backspace");
+  expect(drawn()).toHaveLength(2);
+  press("Backspace");
+  expect(drawn()).toEqual([expect.stringContaining("alice@example.com")]);
+
+  type("sam@gmail,");
+  expect(input?.matches("[aria-invalid]")).toBe(true);
+  press("ArrowLeft");
+  press("Enter");
+  expect(input?.value).toBe("sam@gmail");
+  expect(input?.matches("[aria-invalid]")).toBe(false);
 });
 
 test("useInvitees chunks submissions larger than the batch maximum", async () => {

@@ -21,6 +21,8 @@ import { useMutationCalls } from "../mutation-calls.js";
 import { showToast } from "../toast.js";
 import { useWindowLooked } from "../use-page-visible.js";
 
+const CHAT_MARK_REFUSED = "Couldn't mark the chat. Try again.";
+
 const THREAD_MARK_REFUSED = "Couldn't mark the thread. Try again.";
 
 export function threadMarkRefused(
@@ -30,7 +32,6 @@ export function threadMarkRefused(
   if (asked.thread === undefined || !("failure" in answer)) return;
 
   showToast({
-    replayUnmasked: true,
     words: THREAD_MARK_REFUSED,
     tone: STATUS_TONE.DANGER,
     failure: { surface: FAILURE_SURFACE.ACT, cause: answer },
@@ -67,7 +68,11 @@ function placedStay(agentId: string, mark: ChatMark): (standing: ChatStay) => Ch
 export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark): ManagerChatMark {
   const { saidAt } = mark;
   const { mutate: markAgentRead } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MARK_READ));
-  const { mutate: markAgentUnread } = useMutation(pressMutation(ACT_KIND.AGENTS_MARK_READ));
+
+  const { mutate: markAgentUnread } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_MARK_READ, { words: () => CHAT_MARK_REFUSED }),
+  );
+
   const [stay, setStay] = useState(() => openedChatStay(agentId, mark));
 
   if (stay.agentId !== agentId) setStay(openedChatStay(agentId, mark));

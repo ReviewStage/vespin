@@ -7,6 +7,7 @@ import {
 } from "@repo/database/models/sandbox-request-store";
 import { device } from "@repo/database/schemas/device";
 import { sandboxRequest } from "@repo/database/schemas/device-agent";
+import { deviceDb } from "@repo/database/testing";
 import { DEVICE_ARCH, type DeviceAgentObject } from "@repo/features/device-agent-wire";
 import {
   SANDBOX_FAILURE_CODE,
@@ -96,13 +97,13 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
     return { outcome: SANDBOX_OUTCOME.MISSING };
   }
 
-  if (!mac.vms.has(name)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
-
   if (kind === KIND.DELETE) {
     mac.vms.delete(name);
 
     return { outcome: DONE, answer: { kind: KIND.DELETE } };
   }
+
+  if (!mac.vms.has(name)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
 
   if (kind === KIND.STOP) {
     mac.vms.set(name, SANDBOX_VM_STATE.STOPPED);
@@ -176,10 +177,15 @@ export const macSeenNow = (deviceId: string) =>
 
 export const macAnswered = (ring: KeyRing, userId: string, deviceId: string, mac: FakeMac) =>
   Effect.gen(function* () {
-    for (const waiting of yield* sandboxRequestsWaiting(userId, deviceId)) {
+    for (const waiting of yield* sandboxRequestsWaiting(yield* deviceDb(userId, deviceId))) {
       if (mac.silentOn.has(waiting.kind)) continue;
       const sealed = yield* sealedOf(waiting.id);
-      const claimed = yield* claimSandboxRequest(ring, userId, deviceId, waiting.id);
+
+      const claimed = yield* claimSandboxRequest(
+        ring,
+        yield* deviceDb(userId, deviceId),
+        waiting.id,
+      );
 
       if (Option.isNone(claimed)) continue;
 
@@ -193,8 +199,7 @@ export const macAnswered = (ring: KeyRing, userId: string, deviceId: string, mac
 
       yield* answerSandboxRequest(
         ring,
-        userId,
-        deviceId,
+        yield* deviceDb(userId, deviceId),
         waiting.id,
         answerOf(mac, waiting.sandboxName, waiting.kind),
       );

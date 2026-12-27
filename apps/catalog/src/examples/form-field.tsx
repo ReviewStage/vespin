@@ -1,4 +1,5 @@
 import { type FieldControl, FormField, GAP, Stack, TextField } from "@repo/ui";
+import { inputProblem } from "@repo/ui/reported-failure";
 import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
@@ -7,7 +8,7 @@ import { CatalogSection } from "../section";
 const NAME_LIMIT = 24;
 
 function CountedField(): React.JSX.Element {
-  const [name, setName] = useState("Acme design systems");
+  const [name, setName] = useState("Acme design systems Ltd");
 
   return (
     <FormField
@@ -18,6 +19,21 @@ function CountedField(): React.JSX.Element {
       {(control) => (
         <TextField field={control} value={name} onChange={setName} maxLength={NAME_LIMIT} />
       )}
+    </FormField>
+  );
+}
+
+function SwappedField(): React.JSX.Element {
+  const [name, setName] = useState("");
+
+  return (
+    <FormField
+      label="Workspace name"
+      required
+      description="Everyone in the workspace sees it."
+      error={inputProblem(name.trim() === "" ? "Give the workspace a name." : undefined)}
+    >
+      {(control) => <TextField field={control} value={name} onChange={setName} />}
     </FormField>
   );
 }
@@ -58,6 +74,11 @@ function FormFields(): React.JSX.Element {
               {(control) => <SampleInput control={control} />}
             </FormField>
           </Stack>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="field-swapped" title="Error in the hint's place until filled">
+        <div className="catalog-column">
+          <SwappedField />
         </div>
       </CatalogSection>
       <CatalogSection id="field-counted" title="Counted near its limit">

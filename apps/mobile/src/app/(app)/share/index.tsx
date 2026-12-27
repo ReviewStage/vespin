@@ -50,12 +50,13 @@ function heldUris(param: string | undefined): readonly string[] | undefined {
 }
 
 export default function ShareRoute() {
-  const { prompt, destinations, pictures, uris, keys } = useLocalSearchParams<{
+  const { prompt, destinations, pictures, uris, keys, thread } = useLocalSearchParams<{
     prompt?: string;
     destinations?: string;
     pictures?: string;
     uris?: string;
     keys?: string;
+    thread?: string;
   }>();
 
   return (
@@ -65,6 +66,7 @@ export default function ShareRoute() {
         destinations: draftDestinations(destinations),
         pictures: draftPictures(pictures) ?? heldUris(uris),
         keys: draftKeys(keys),
+        thread,
       }}
     />
   );

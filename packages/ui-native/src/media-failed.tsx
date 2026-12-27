@@ -1,9 +1,9 @@
 import { SymbolView } from "expo-symbols";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
-import { BUTTON_LOOK, Button } from "./button.js";
+import { BUTTON_LOOK } from "./button.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
-import { InlineHost } from "./inline-host.js";
+import { NativeButton } from "./native-button.js";
 import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
 import { LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -48,14 +48,14 @@ export function MediaFailed({
         </Text>
       </View>
       {onRetry === undefined ? null : (
-        <InlineHost matchContents>
-          <Button label={TRY_AGAIN_WORDS} look={BUTTON_LOOK.BORDERED} onPress={onRetry} />
-        </InlineHost>
+        <NativeButton label={TRY_AGAIN_WORDS} look={BUTTON_LOOK.BORDERED} onPress={onRetry} />
       )}
       {elsewhere === undefined ? null : (
-        <InlineHost matchContents>
-          <Button label={elsewhere.label} look={BUTTON_LOOK.PLAIN} onPress={elsewhere.onPress} />
-        </InlineHost>
+        <NativeButton
+          label={elsewhere.label}
+          look={BUTTON_LOOK.PLAIN}
+          onPress={elsewhere.onPress}
+        />
       )}
     </View>
   );

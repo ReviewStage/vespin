@@ -4,13 +4,20 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { asc, inArray } from "drizzle-orm";
 import { Effect, Exit } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentPullRequest } from "../../schemas/agent-pull-request.js";
 import { githubPullRequestMove } from "../../schemas/github-pull-request-move.js";
 import { githubRepository } from "../../schemas/github-repository.js";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
+import {
+  createTask,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "../../testing/index.js";
 import { notePullRequestsMoved, PULL_REQUEST_MOVE } from "../github-pull-request-moves.js";
 import { noteGitHubRepository } from "../github-repositories.js";
-import { createTask, readTask } from "../task-store.js";
+import { readTask } from "../task-store.js";
 
 const EARLIER = new Date("2026-12-09T08:58:42Z");
 const LATER = new Date("2026-12-09T10:49:46Z");
@@ -73,7 +80,7 @@ it.layer(getTestDB())("the repositories GitHub named", (it) => {
         yield* noteGitHubRepository({ id: 302, fullName: "acme/taken", updatedAt: LATER });
 
         expect(yield* repositoriesOf(301, 302)).toEqual([{ id: 302, fullName: "acme/taken" }]);
-        expect(yield* readTask(userId, taskId)).toMatchObject({
+        expect(yield* readTask(yield* memberDb(userId), taskId)).toMatchObject({
           value: { task: { repository: "acme/taken" } },
         });
       }),

@@ -4,7 +4,7 @@ import { Effect, FiberSet, Predicate, type Scope } from "effect";
 import { type WebSocket, WebSocketServer } from "ws";
 import { CREDENTIAL_HEADER } from "../auth/session-credential.js";
 import { HOSTED_HTTP_STATUS } from "./http.js";
-import { type VoiceSocket, voiceSocket } from "./socket.js";
+import { SOCKET_CLOSE_CODE, type VoiceSocket, voiceSocket } from "./socket.js";
 
 export const RELAY_UPGRADE_STATUS = {
   BAD_REQUEST: HOSTED_HTTP_STATUS.BAD_REQUEST,
@@ -13,10 +13,6 @@ export const RELAY_UPGRADE_STATUS = {
   NOT_FOUND: HOSTED_HTTP_STATUS.NOT_FOUND,
   SERVICE_UNAVAILABLE: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
 } as const;
-
-const UPGRADE_REQUIRED = 426;
-
-const GOING_AWAY = 1001;
 
 const BEARER_SCHEME = "Bearer ";
 
@@ -80,7 +76,11 @@ export function relayServer(path: string): RelayServer {
 
   const server = http.createServer((request, response) => {
     const asked = relayRequestUrl(request.url)?.pathname;
-    response.writeHead(asked === path ? UPGRADE_REQUIRED : RELAY_UPGRADE_STATUS.NOT_FOUND).end();
+    response
+      .writeHead(
+        asked === path ? HOSTED_HTTP_STATUS.UPGRADE_REQUIRED : RELAY_UPGRADE_STATUS.NOT_FOUND,
+      )
+      .end();
   });
 
   server.on("upgrade", (request, socket, head) => {
@@ -176,7 +176,7 @@ export function standRelay<Asked, Admitted>(
         Effect.gen(function* () {
           options.server.serve(undefined);
 
-          for (const client of sockets.clients) client.close(GOING_AWAY);
+          for (const client of sockets.clients) client.close(SOCKET_CLOSE_CODE.GOING_AWAY);
           yield* FiberSet.awaitEmpty(fibers);
         }),
     );
