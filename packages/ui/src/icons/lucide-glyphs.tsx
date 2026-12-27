@@ -19,6 +19,7 @@ import {
   Code,
   CodeXml,
   Copy,
+  Dot,
   Download,
   Ellipsis,
   ExternalLink,
@@ -286,6 +287,8 @@ export const PlusIcon = lucideGlyph(Plus, "icon-button-glyph");
 export const MemoryIcon = lucideGlyph(Lightbulb, "icon-button-glyph");
 
 export const ChevronDownIcon = lucideGlyph(ChevronDown, "settings-chevron");
+
+export const DotIcon = lucideGlyph(Dot);
 
 export const FoldChevronIcon = lucideGlyph(ChevronRight, "ui-disclosure-chevron");
 

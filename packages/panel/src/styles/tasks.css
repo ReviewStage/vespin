@@ -1265,6 +1265,38 @@
   --transcript-gutter: calc(var(--ui-space-4) + 16px + var(--ui-icon-gap));
 }
 
+.chain-of-thought-step {
+  --chain-row: 28px;
+  --chain-glyph-inset: calc((var(--chain-row) - var(--ui-icon-16)) / 2);
+  position: relative;
+  min-width: 0;
+}
+
+@media (pointer: coarse) {
+  .chain-of-thought-step {
+    --chain-row: var(--ui-touch-target);
+  }
+}
+
+.chain-of-thought-step[data-dot] {
+  display: flex;
+  gap: var(--ui-icon-gap);
+  padding-block: calc((var(--chain-row) - 1lh) / 2);
+  padding-inline-start: var(--ui-space-4);
+}
+
+.chain-of-thought-step:not(:last-child)::before {
+  position: absolute;
+  inset-block: calc(var(--chain-row) - var(--chain-glyph-inset) + var(--ui-space-2))
+    calc(var(--ui-space-2) - var(--ui-space-4) - var(--chain-glyph-inset));
+  inset-inline-start: calc(var(--ui-space-4) + var(--ui-icon-16) / 2);
+  width: 1px;
+  background: var(--ui-color-border-strong);
+  content: "";
+  pointer-events: none;
+  translate: -50%;
+}
+
 .tool-chip:has(+ .tool-subject) {
   max-width: min(50%, var(--ui-tool-chip-width));
 }

@@ -114,9 +114,9 @@ SOFTWARE.
 
 Vercel AI Elements (packages/panel/src/ai-elements/)
 ----------------------------------------------------
-conversation.tsx, message.tsx, and prompt-input.tsx are copied from the AI
-Elements registry (https://elements.ai-sdk.dev) and modified. Licensed under
-the Apache License, Version 2.0. Copyright Vercel, Inc.
+chain-of-thought.tsx, conversation.tsx, message.tsx, and prompt-input.tsx are
+copied from the AI Elements registry (https://elements.ai-sdk.dev) and
+modified. Licensed under the Apache License, Version 2.0. Copyright Vercel, Inc.
 
 OpenAI Codex protocol types (packages/agent-runner/src/codex-protocol/)
 -----------------------------------------------------------------------

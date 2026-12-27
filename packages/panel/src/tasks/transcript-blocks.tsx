@@ -171,7 +171,6 @@ import {
   type ComponentProps,
   type ComponentType,
   createContext,
-  Fragment,
   type MouseEvent,
   memo,
   type ReactNode,
@@ -188,6 +187,12 @@ import {
   slackPersonActor,
 } from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
+import {
+  ChainOfThought,
+  ChainOfThoughtContent,
+  ChainOfThoughtHeader,
+  ChainOfThoughtStep,
+} from "../ai-elements/chain-of-thought.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
 import {
@@ -211,7 +216,7 @@ import {
 } from "../ai-elements/tool.js";
 import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
+import { FIND_DETAIL } from "../find-in-tab.js";
 import {
   githubRedress,
   INLINE_PICTURE,
@@ -2090,34 +2095,13 @@ export function TranscriptSubagent({
   );
 }
 
-function TurnFold({
-  summary,
-  running,
-  open = false,
-  children,
-}: {
-  summary: string;
-  running: boolean;
-  open?: boolean;
-  children: ReactNode;
-}): ReactNode {
-  return (
-    <FindDetailFolds>
-      <Disclosure defaultOpen={open} data-turn-fold="" {...FIND_DETAIL}>
-        <DisclosureSummary>
-          <span className={running ? "text-muted-foreground" : undefined}>{summary}</span>
-        </DisclosureSummary>
-        <DisclosureBody>{children}</DisclosureBody>
-      </Disclosure>
-    </FindDetailFolds>
-  );
-}
-
 function TurnRowView<B>({
   row,
+  isWords,
   children,
 }: {
   row: TurnRow<B>;
+  isWords: (block: B) => boolean;
   children: (block: B) => ReactNode;
 }): ReactNode {
   switch (row.kind) {
@@ -2125,11 +2109,18 @@ function TurnRowView<B>({
       return children(row.block);
     case TURN_ROW.GROUP:
       return (
-        <TurnFold summary={row.summary} running={row.running} open={row.open}>
-          {row.blocks.map((block, index) => (
-            <Fragment key={index}>{children(block)}</Fragment>
-          ))}
-        </TurnFold>
+        <ChainOfThought defaultOpen={row.open} data-turn-fold="">
+          <ChainOfThoughtHeader>
+            <span className={row.running ? "text-muted-foreground" : undefined}>{row.summary}</span>
+          </ChainOfThoughtHeader>
+          <ChainOfThoughtContent>
+            {row.blocks.map((block, index) => (
+              <ChainOfThoughtStep key={index} dot={isWords(block)}>
+                {children(block)}
+              </ChainOfThoughtStep>
+            ))}
+          </ChainOfThoughtContent>
+        </ChainOfThought>
       );
   }
 }
@@ -2141,15 +2132,18 @@ const SteadyTurnRow = memo(TurnRowView, (a, b) =>
 
 export function TranscriptRows<B>({
   rows,
+  isWords,
   children,
 }: {
   rows: readonly TurnRow<B>[];
+  isWords: (block: B) => boolean;
   children: (block: B) => ReactNode;
 }): ReactNode {
   return rows.map((row) => (
     <SteadyTurnRow
       key={row.kind === TURN_ROW.GROUP ? `${row.key}-${String(row.open)}` : row.key}
       row={row}
+      isWords={isWords}
     >
       {children}
     </SteadyTurnRow>

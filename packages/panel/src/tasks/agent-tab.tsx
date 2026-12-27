@@ -1197,6 +1197,10 @@ function AgentPartView({
   }
 }
 
+function isWords(part: AgentPart): boolean {
+  return part.kind === AGENT_PART.TEXT;
+}
+
 const SteadyAgentPart = memo(AgentPartView, (a, b) =>
   sameFieldsBy(a, b, { part: (ours, theirs) => readAlike(ours, theirs, 1) }),
 );
@@ -1918,7 +1922,9 @@ function AgentMessage({
       >
         {opens ? named : null}
         <MessageContent>
-          <TranscriptRows rows={stretch.rows}>{drawPart}</TranscriptRows>
+          <TranscriptRows rows={stretch.rows} isWords={isWords}>
+            {drawPart}
+          </TranscriptRows>
         </MessageContent>
         {ends ? foot : null}
         {ends ? <ForkedToLine messageId={message.id} /> : null}
@@ -1950,7 +1956,9 @@ export function TurnWorkRows({
   return (
     <MessageReactionsOn value={reactions}>
       <MessageContent>
-        <TranscriptRows rows={rows}>{drawPart}</TranscriptRows>
+        <TranscriptRows rows={rows} isWords={isWords}>
+          {drawPart}
+        </TranscriptRows>
       </MessageContent>
     </MessageReactionsOn>
   );
