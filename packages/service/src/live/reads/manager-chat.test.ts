@@ -537,6 +537,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
         const named = Effect.gen(function* () {
           const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+
           const held = Option.getOrThrow(
             yield* readManagerChatMessage(yield* memberDb(owner), agentId, reply.id),
           );
