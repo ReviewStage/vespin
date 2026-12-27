@@ -26,18 +26,3 @@ export function StatusGlyph({
     </Tooltip>
   );
 }
-
-export function StatusWords({
-  tone = STATUS_TONE.NEUTRAL,
-  children,
-}: {
-  tone?: StatusTone | undefined;
-  children: string;
-}): React.JSX.Element {
-  return (
-    <span className="ui-status-words inline-flex items-center gap-icon-gap" data-tone={tone}>
-      <span className="ui-status-words-dot" aria-hidden="true" />
-      {children}
-    </span>
-  );
-}
