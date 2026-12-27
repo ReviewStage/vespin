@@ -229,6 +229,11 @@ test("a phone's box rests on one line until its field is focused, and again once
   expect(resting()).toBe(false);
   expect(document.activeElement).toBe(field);
 
+  const question = document.body.appendChild(document.createElement("div"));
+  question.setAttribute("role", "alertdialog");
+  press(question);
+  expect(resting()).toBe(false);
+
   press(document.body);
   expect(resting()).toBe(true);
 

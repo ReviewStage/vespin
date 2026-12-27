@@ -71,7 +71,7 @@ import { type HandedDrop, useHandedDrops } from "./handed-drops.js";
 import { copiedFiles, linkedFiles } from "./pasted-files.js";
 import type { DictationControl } from "./use-dictation.js";
 
-const FLOATS_OVER_BOX = '[role="menu"], [role="dialog"], [role="listbox"]';
+const FLOATS_OVER_BOX = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]';
 
 const EDITOR_LOAD_FAILED = "The message box could not be loaded.";
 

@@ -372,16 +372,24 @@ function MacChip({
 function CloudMenuPanel({
   agent,
   onBack,
+  onClose,
   onReset,
 }: {
   agent: PlacedAgent;
   onBack: () => void;
+  onClose: () => void;
   onReset: () => void;
 }): React.JSX.Element {
   const { facts, menu } = useCloudPlace(agent, false, onReset);
 
   return (
-    <ChipPopoverMenuPanel title={PLACE_WORDS.TITLE} facts={facts} menu={menu} onBack={onBack} />
+    <ChipPopoverMenuPanel
+      title={PLACE_WORDS.TITLE}
+      facts={facts}
+      menu={menu}
+      onBack={onBack}
+      onClose={onClose}
+    />
   );
 }
 
@@ -390,11 +398,13 @@ function MacMenuPanel({
   mac,
   owner,
   onBack,
+  onClose,
 }: {
   agentId: string;
   mac: NonNullable<AgentSummary["mac"]>;
   owner: AgentSummary["startedBy"];
   onBack: () => void;
+  onClose: () => void;
 }): React.JSX.Element {
   const { glyph, words, teammate } = useMacPlace(mac, owner);
   const reachable = useReachableMachines(agentId, false);
@@ -406,6 +416,7 @@ function MacMenuPanel({
       facts={[]}
       menu={placeMenu(runsIn, reachable)}
       onBack={onBack}
+      onClose={onClose}
     />
   );
 }
@@ -438,10 +449,8 @@ export function placeMenuPanel(
         <CloudMenuPanel
           agent={agent}
           onBack={back}
-          onReset={() => {
-            close();
-            resetDoor.current?.ask();
-          }}
+          onClose={close}
+          onReset={() => resetDoor.current?.ask()}
         />
       ),
     };
@@ -452,6 +461,8 @@ export function placeMenuPanel(
   return {
     label: RUNS_ON_WORDS.LABEL,
     icon: <MacGlyph mac={mac} owner={owner} />,
-    panel: ({ back }) => <MacMenuPanel agentId={agent.id} mac={mac} owner={owner} onBack={back} />,
+    panel: ({ back, close }) => (
+      <MacMenuPanel agentId={agent.id} mac={mac} owner={owner} onBack={back} onClose={close} />
+    ),
   };
 }

@@ -211,6 +211,7 @@ function InMenu(): React.JSX.Element {
         onPick: setPlace,
       }}
       onBack={() => undefined}
+      onClose={() => undefined}
     />
   );
 }

@@ -101,16 +101,25 @@ function bodyRows(menu: ChipPopoverMenu, close: () => void): readonly MenuRow[] 
   }));
 }
 
+function pickIn(menu: ChipPopoverMenu, close: () => void, id: string): void {
+  if (menu.onPick === undefined) return;
+
+  if (menu.checked === undefined) close();
+  menu.onPick(id);
+}
+
 export function ChipPopoverMenuPanel({
   title,
   facts,
   menu,
   onBack,
+  onClose,
 }: {
   title: string;
   facts: readonly ChipPopoverFact[];
   menu: ChipPopoverMenu;
   onBack: () => void;
+  onClose: () => void;
 }): React.JSX.Element {
   return (
     <SearchableMenu
@@ -118,7 +127,7 @@ export function ChipPopoverMenuPanel({
       id={useId()}
       label={title}
       lead={facts.length === 0 ? undefined : <PopoverFacts facts={facts} />}
-      rows={bodyRows(menu, () => undefined)}
+      rows={bodyRows(menu, onClose)}
       search={menu.search}
       value={menu.value}
       checked={menu.checked}
@@ -127,7 +136,7 @@ export function ChipPopoverMenuPanel({
       foot={menu.foot}
       lastLine={menu.lastLine}
       replayUnmasked
-      onPick={(id) => menu.onPick?.(id)}
+      onPick={(id) => pickIn(menu, onClose, id)}
       onClose={onBack}
       onLeave={() => undefined}
     />
@@ -244,14 +253,7 @@ export function ChipPopover({
           align={POPOVER_ALIGN.START}
           width={menu.width ?? POPOVER_WIDTH.REGULAR}
           replayUnmasked
-          onPick={(id) => {
-            const { onPick } = menu;
-
-            if (onPick === undefined) return;
-
-            if (menu.checked === undefined) close();
-            onPick(id);
-          }}
+          onPick={(id) => pickIn(menu, close, id)}
           onClose={close}
           onLeave={left}
         />

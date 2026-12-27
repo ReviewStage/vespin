@@ -126,6 +126,7 @@ test("Reset sandbox in the + menu closes the menu and still resets once confirme
   assert.ok(machine);
   await act(async () => machine.click());
   await press(RESET);
+  assert.equal(pressable("Agent runs in"), undefined);
 
   const confirm = [
     ...document.body.querySelectorAll<HTMLElement>('[role="alertdialog"] button'),
