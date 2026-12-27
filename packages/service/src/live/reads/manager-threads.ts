@@ -41,7 +41,6 @@ import { Effect } from "effect";
 import {
   THREAD_LAST_ACTIVE,
   THREAD_LATEST_SEQ,
-  THREAD_MENTIONS_UNREAD,
   THREAD_PINNED,
   THREAD_PINNED_AT,
   THREAD_READ_THROUGH,
@@ -51,6 +50,7 @@ import {
   THREAD_ROOT_MESSAGE_ID,
   THREAD_UNREAD,
   threadAsksReader,
+  threadMentionsUnread,
   threadReminderFor,
   threadsMemberIsIn,
   threadsPinnedOn,
@@ -92,7 +92,7 @@ function claimsFor(request: Request): string {
 function claimsReader(userId: string, claims: string): SQL {
   return (
     or(
-      THREAD_MENTIONS_UNREAD,
+      threadMentionsUnread(userId),
       sql`${threadReminderFor(userId).remindAt} is not null`,
       threadAsksReader(userId),
       claims === MANAGER_THREADS_CLAIMS.PINS ? THREAD_PINNED : undefined,
@@ -141,7 +141,7 @@ function threadColumns(userId: string) {
       managerTitle: agentTable.title,
       managerFace: agentTable.face,
       unread: THREAD_UNREAD,
-      mentionsUnread: THREAD_MENTIONS_UNREAD,
+      mentionsUnread: threadMentionsUnread(userId),
       asksReader: threadAsksReader(userId),
       pinned: THREAD_PINNED,
       markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,

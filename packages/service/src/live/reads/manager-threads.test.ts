@@ -591,6 +591,83 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
     }),
   );
 
+  it.effect(
+    "counts a member as mentioned only by an unread reply after their own last reply or answer",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const mention = `Ready? [@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+
+        const replied = yield* say(owner, manager, "Ship the fix?", 0);
+        yield* say(owner, manager, mention, 1, replied);
+        yield* say(reader, manager, "Ship it", 2, replied);
+
+        const mentionedAgain = yield* say(owner, manager, "Ship the docs?", 3);
+        yield* say(owner, manager, mention, 4, mentionedAgain);
+        yield* say(reader, manager, "Ship it", 5, mentionedAgain);
+        yield* say(owner, manager, mention, 6, mentionedAgain);
+
+        const answeredAt = (key: string, minutes: number, by = reader) =>
+          Effect.gen(function* () {
+            const id = yield* askKeyedBy(owner, workspace, manager, key, by, { by });
+            yield* (yield* Database)
+              .update(inboxItem)
+              .set({ settledAt: at(minutes) })
+              .where(eq(inboxItem.id, id));
+          });
+
+        const answered = yield* say(owner, manager, "Ship the icon?", 7);
+        yield* say(owner, manager, mention, 8, answered);
+        yield* answeredAt(answered, 9);
+
+        const answeredInside = yield* say(owner, manager, "Ship the copy?", 10);
+        const ask = yield* say(owner, manager, "Approve it?", 11, answeredInside);
+        yield* say(owner, manager, mention, 12, answeredInside);
+        yield* answeredAt(ask, 13);
+
+        const answeredBefore = yield* say(owner, manager, "Ship the banner?", 14);
+        yield* answeredAt(answeredBefore, 15);
+        yield* say(owner, manager, mention, 16, answeredBefore);
+
+        const answeredByOutsider = yield* say(owner, manager, "Ship the page?", 17);
+        yield* say(owner, manager, mention, 18, answeredByOutsider);
+        yield* answeredAt(answeredByOutsider, 19, outsider);
+
+        const mentioned = (yield* threadsOf(reader)).map((thread) => [
+          thread.rootId,
+          thread.mentionsUnread,
+          thread.unread,
+        ]);
+
+        assert.deepEqual(yield* threadsOf(outsider), []);
+        assert.deepEqual(mentioned, [
+          [answeredByOutsider, true, true],
+          [answeredBefore, true, true],
+          [answeredInside, false, true],
+          [answered, false, true],
+          [mentionedAgain, true, true],
+          [replied, false, true],
+        ]);
+
+        yield* markThreadRead(
+          reader,
+          { agentId: manager, kind: THREAD_KIND.MANAGER_CHAT, threadId: mentionedAgain },
+          at(6),
+        );
+        assert.deepEqual(
+          (yield* threadsOf(reader))
+            .filter((thread) => thread.mentionsUnread)
+            .map((thread) => thread.rootId),
+          [answeredByOutsider, answeredBefore],
+        );
+      }),
+  );
+
   it.effect("loads a thread that mentions a member past the first page", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount("Dean Stratakos");
