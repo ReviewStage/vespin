@@ -117,6 +117,7 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
         "tracker",
       ]);
       expect(yield* readConnectedCustomMcpServer(charles, "tracker")).toBeUndefined();
+      expect(yield* readConnectedCustomMcpTools(charles, "tracker")).toBeUndefined();
     }),
   );
 
