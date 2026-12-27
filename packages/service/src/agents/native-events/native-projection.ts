@@ -3,6 +3,12 @@ import { nativeTurnId, reasoningItemId } from "@repo/database/models/ids";
 import { connectionLostProviderOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { CLAUDE_CODE_UNRECORDED_TOOL, UNKNOWN_TOOL } from "@repo/features/agent-tools";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
+import {
+  NOTHING_HEARD,
+  thinkingActivity,
+  thinkingHeard,
+  toolActivity,
+} from "@repo/features/turn-activity";
 import { failureKind } from "@repo/runtime/effect";
 import {
   isRecord,
@@ -83,6 +89,11 @@ const SubagentSchema = Schema.Struct({
   settled: Schema.optionalKey(Schema.Boolean),
 });
 
+const HeardThinkingSchema = Schema.Struct({
+  line: Schema.String,
+  heading: Schema.optionalKey(Schema.String),
+});
+
 const TurnSchema = Schema.Struct({
   id: Schema.String,
   openedAt: Schema.optionalKey(Schema.Number),
@@ -91,6 +102,9 @@ const TurnSchema = Schema.Struct({
   step: Schema.optionalKey(StepSchema),
   calls: Schema.Record(Schema.String, Schema.String),
   running: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+  labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+  heard: Schema.optionalKey(HeardThinkingSchema),
+  activity: Schema.optionalKey(Schema.String),
   waiting: Schema.optionalKey(Schema.Boolean),
   reconnecting: Schema.optionalKey(Schema.Number),
   subagents: Schema.optionalKey(Schema.Record(Schema.String, SubagentSchema)),
@@ -228,6 +242,8 @@ function reopened(turn: Turn): Turn {
     compactionFailed: _compaction,
     limited: _limited,
     waiting: _waiting,
+    labels: _labels,
+    heard: _heard,
     ...kept
   } = turn;
 
@@ -361,8 +377,33 @@ function withSettledSubagents(turn: Turn, callId: string): Turn {
   return { ...turn, subagents };
 }
 
+function withoutLabel(turn: Turn, callId: string): Turn {
+  if (turn.labels?.[callId] === undefined) return turn;
+  const { [callId]: _settled, ...labels } = turn.labels;
+
+  return { ...turn, labels, heard: NOTHING_HEARD };
+}
+
+function activityOf(turn: Turn): string | undefined {
+  if (turn.waiting === true || turn.retrying === true) return undefined;
+  const calls = Object.entries(turn.labels ?? {});
+
+  if (calls.length > 0) {
+    const startedAt = (callId: string) => turn.running?.[callId] ?? 0;
+
+    return calls
+      .flatMap(([callId, label]) => (label === null ? [] : [{ label, at: startedAt(callId) }]))
+      .reduce<{ label: string; at: number } | undefined>(
+        (newest, each) => (newest === undefined || each.at >= newest.at ? each : newest),
+        undefined,
+      )?.label;
+  }
+
+  return turn.heard === undefined ? undefined : thinkingActivity(turn.heard);
+}
+
 function withSettledCall(turn: Turn, callId: string): Turn {
-  const subagentsSettled = withSettledSubagents(turn, callId);
+  const subagentsSettled = withSettledSubagents(withoutLabel(turn, callId), callId);
   const { outOfMemory, ...settled } = subagentsSettled;
   const { [callId]: _marked, ...stillKilled } = outOfMemory ?? {};
   const kept = outOfMemory === undefined ? settled : { ...settled, outOfMemory: stillKilled };
@@ -382,6 +423,18 @@ function unknownCall(called: string, input: UnparsedWireValue): UnknownCallResul
   };
 }
 
+function eventWrite(turn: Turn, conversationId: string, body: RunEventBody): NativeWrite {
+  return {
+    kind: NATIVE_WRITE.EVENT,
+    event: {
+      ...body,
+      conversationId: sessionKey(conversationId),
+      turnId: turn.id,
+      sequence: turn.told + 1,
+    },
+  };
+}
+
 class Fold {
   state: NativeProjection;
   readonly writes: NativeWrite[] = [];
@@ -398,18 +451,9 @@ class Fold {
   }
 
   #tell(turn: Turn, body: RunEventBody): Turn {
-    const told = turn.told + 1;
-    this.writes.push({
-      kind: NATIVE_WRITE.EVENT,
-      event: {
-        ...body,
-        conversationId: sessionKey(this.#context.conversationId),
-        turnId: turn.id,
-        sequence: told,
-      },
-    });
+    this.writes.push(eventWrite(turn, this.#context.conversationId, body));
 
-    return { ...turn, told };
+    return { ...turn, told: turn.told + 1 };
   }
 
   turn(): Turn {
@@ -490,8 +534,13 @@ class Fold {
     return next;
   }
 
+  #hear(text: string): void {
+    const { waiting: _waiting, ...turn } = this.turn();
+    this.#setTurn({ ...turn, heard: thinkingHeard(turn.heard ?? NOTHING_HEARD, text) });
+  }
+
   #words(grow: (draft: Draft) => Draft): void {
-    const turn = this.#thought(this.#step(undefined));
+    const { heard: _heard, ...turn } = this.#thought(this.#step(undefined));
     const step = turn.step;
 
     if (step === undefined) return;
@@ -570,7 +619,14 @@ class Fold {
       ...this.#canonical(moment.callId, moment.name),
     });
 
-    const held = { ...told, calls: { ...told.calls, [moment.callId]: name } };
+    const label = toolActivity(moment.summary) ?? null;
+
+    const held = {
+      ...told,
+      calls: { ...told.calls, [moment.callId]: name },
+      labels: { ...told.labels, [moment.callId]: label },
+    };
+
     this.#setTurn(
       told.running === undefined
         ? held
@@ -629,7 +685,10 @@ class Fold {
     if (turn.subagents?.[moment.key]?.settled === true) return;
     const { callId, input } = moment;
     const subagent = input === undefined ? { callId } : { callId, input };
-    this.#setTurn({ ...turn, subagents: { ...turn.subagents, [moment.key]: subagent } });
+    this.#setTurn({
+      ...withoutLabel(turn, callId),
+      subagents: { ...turn.subagents, [moment.key]: subagent },
+    });
   }
 
   #subagentEnded(
@@ -943,11 +1002,17 @@ class Fold {
 
         return;
       case NATIVE_MOMENT.REASONING:
+        this.#hear(`\n${moment.text}\n`);
         this.#reasoning(moment.text);
 
         return;
       case NATIVE_MOMENT.REASONING_DELTA:
+        this.#hear(moment.text);
         this.#thinking(moment.text);
+
+        return;
+      case NATIVE_MOMENT.THINKING_HEARD:
+        this.#hear(moment.text);
 
         return;
       case NATIVE_MOMENT.OPEN_CALLS_SETTLED:
@@ -1246,4 +1311,31 @@ export function projectMoments(
   for (const moment of moments) fold.fold(moment);
 
   return { state: fold.state, writes: fold.writes };
+}
+
+export function activityTold(state: NativeProjection, conversationId: string): Projected {
+  const { turn } = state;
+
+  if (turn === undefined) return { state, writes: [] };
+  const { activity: told, ...rest } = turn;
+  const activity = activityOf(turn);
+
+  if (activity === told) return { state, writes: [] };
+
+  return {
+    state: {
+      ...state,
+      turn: {
+        ...rest,
+        told: turn.told + 1,
+        ...(activity === undefined ? undefined : { activity }),
+      },
+    },
+    writes: [
+      eventWrite(turn, conversationId, {
+        kind: RUN_EVENT.ACTIVITY_CHANGED,
+        activity: activity ?? null,
+      }),
+    ],
+  };
 }

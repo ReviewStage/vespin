@@ -89,6 +89,7 @@ export interface AcpDialect {
   readonly tools: Readonly<
     Record<"COMMAND" | "READ" | "EDIT" | "DELETE" | "MOVE" | "PLAN" | "TOOL", string>
   >;
+  readonly summary: (call: AcpToolCall) => string | undefined;
   readonly mcpCall: (call: AcpToolCall) => AcpStoredCall | undefined;
   readonly commandLine: (call: AcpToolCall) => string | undefined;
   readonly commandOutput: (
@@ -223,6 +224,8 @@ function toolCallMoments(
 
   const stored = heldName === undefined ? storedCall(call, dialect) : heldCall(heldName);
 
+  const summary = dialect.summary(call);
+
   const started: readonly NativeMoment[] =
     heldName !== undefined
       ? []
@@ -232,6 +235,7 @@ function toolCallMoments(
             callId: call.toolCallId,
             name: stored.name,
             input: stored.input,
+            ...(summary === undefined ? undefined : { summary }),
           },
         ];
 

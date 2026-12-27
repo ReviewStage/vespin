@@ -49,7 +49,12 @@ const decodeChat = EffectSchema.decodeUnknownOption(shareChatSchema);
 export function shareChatOf(chat: ShareChat): ShareChat {
   return chat.kind === SHARE_CHAT_KIND.MANAGER
     ? { ...chat, messages: chat.messages.slice(0, SHARE_CHAT_BOUNDS.MESSAGES) }
-    : { kind: chat.kind, messages: chat.messages.slice(-SHARE_CHAT_BOUNDS.MESSAGES) };
+    : {
+        kind: chat.kind,
+        messages: chat.messages
+          .slice(-SHARE_CHAT_BOUNDS.MESSAGES)
+          .map(({ activity: _live, ...message }) => message),
+      };
 }
 
 export interface ShareThread {

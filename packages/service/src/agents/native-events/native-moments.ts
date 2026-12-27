@@ -18,6 +18,7 @@ export const NATIVE_MOMENT = {
   TEXT: "text",
   REASONING: "reasoning",
   REASONING_DELTA: "reasoning_delta",
+  THINKING_HEARD: "thinking_heard",
   TOOL_STARTED: "tool_started",
   TOOL_SETTLED: "tool_settled",
   OPEN_CALLS_SETTLED: "open_calls_settled",
@@ -57,6 +58,7 @@ const FROM_MODEL = {
   [NATIVE_MOMENT.TEXT]: true,
   [NATIVE_MOMENT.REASONING]: true,
   [NATIVE_MOMENT.REASONING_DELTA]: true,
+  [NATIVE_MOMENT.THINKING_HEARD]: true,
   [NATIVE_MOMENT.TOOL_STARTED]: true,
   [NATIVE_MOMENT.TOOL_SETTLED]: true,
   [NATIVE_MOMENT.OPEN_CALLS_SETTLED]: false,
@@ -156,6 +158,7 @@ export type NativeMoment =
   | { readonly kind: typeof NATIVE_MOMENT.TEXT; readonly text: string }
   | { readonly kind: typeof NATIVE_MOMENT.REASONING; readonly text: string }
   | { readonly kind: typeof NATIVE_MOMENT.REASONING_DELTA; readonly text: string }
+  | { readonly kind: typeof NATIVE_MOMENT.THINKING_HEARD; readonly text: string }
   | {
       readonly kind: typeof NATIVE_MOMENT.OPEN_CALLS_SETTLED;
       readonly settlement: ToolCallSettlement;
@@ -165,6 +168,7 @@ export type NativeMoment =
       readonly callId: string;
       readonly name: string;
       readonly input: UnparsedWireValue;
+      readonly summary?: string;
     }
   | {
       readonly kind: typeof NATIVE_MOMENT.TOOL_SETTLED;
