@@ -26,6 +26,6 @@
   background-size: calc(200% + var(--_spread) * 2) 100%;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: tw-shimmer 2s steps(10) infinite;
+  animation: tw-shimmer 2s linear infinite;
   animation-play-state: var(--ui-loop-motion);
 }
