@@ -79,7 +79,10 @@ export function useManagerMembers(agentId: string): ManagerMembers {
       done,
     });
 
-  const reread = () => void client.invalidateQueries({ queryKey });
+  const reread = () => {
+    void client.invalidateQueries({ queryKey });
+    shown.retry();
+  };
 
   const change = (
     act: () => PromiseLike<ManagerMembersAnswerView>,

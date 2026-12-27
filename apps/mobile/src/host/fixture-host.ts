@@ -1542,7 +1542,11 @@ function keepChoice(state: FixtureState, act: PortActCall): void {
 }
 
 function keepFollowers(state: FixtureState, kind: PortActKind): void {
-  if (kind === ACT_KIND.AGENTS_FOLLOW || kind === ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES)
+  if (
+    kind === ACT_KIND.AGENTS_FOLLOW ||
+    kind === ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES ||
+    kind === ACT_KIND.AGENTS_HAND_OVER
+  )
     stageFixture(state);
 }
 

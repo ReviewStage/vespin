@@ -59,4 +59,7 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Charles Pan"
 - assertNotVisible: "Remove access"
+- assertVisible:
+    id: "manager-machines"
+    enabled: true
 - takeScreenshot: manager-sharing-handed-over
