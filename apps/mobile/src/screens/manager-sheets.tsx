@@ -1,4 +1,4 @@
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, type ListedAgent } from "@repo/features/agent-wire";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -9,6 +9,7 @@ import {
   managerEveryoneWords,
   managerSharedToggled,
 } from "@repo/features/manager-members-view";
+import { MANAGER_USAGE_WORDS } from "@repo/features/manager-usage-view";
 import { agentName } from "@repo/features/model-label";
 import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
@@ -59,6 +60,7 @@ import {
 } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
+import { useManagerUsage } from "../agents/use-manager-usage.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -440,6 +442,36 @@ function NewManagerForm({
   );
 }
 
+function UsageSection({
+  agent,
+  settled,
+}: {
+  readonly agent: ListedAgent;
+  readonly settled: boolean;
+}) {
+  const usage = useManagerUsage(agent);
+
+  return (
+    <ListSection
+      footer={usage.note ?? usage.line}
+      footerTone={usage.note === undefined ? undefined : FOOTER_TONE.FAILURE}
+    >
+      {usage.canChange ? (
+        <MenuPickRow
+          key={usage.refusals}
+          label={MANAGER_USAGE_WORDS.LABEL}
+          options={usage.options}
+          picked={usage.picked}
+          onPick={usage.pick}
+          disabled={!settled}
+        />
+      ) : (
+        <ValueRow label={MANAGER_USAGE_WORDS.LABEL} value={usage.pickedLabel} />
+      )}
+    </ListSection>
+  );
+}
+
 export function ManagerSettingsScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
@@ -481,7 +513,7 @@ export function ManagerSettingsScreen() {
         onCancel={leave}
       />
       <Screen>
-        <SettingsForm>
+        <SettingsForm privateContent>
           {agent === undefined ? (
             <ListSection>
               {standing === SHOWN_AGENT.UNREAD ? (
@@ -529,6 +561,7 @@ export function ManagerSettingsScreen() {
                   disabled={!settled}
                 />
               </ListSection>
+              <UsageSection agent={agent} settled={settled} />
               <ListSection title={WORDS.INSTRUCTIONS} footer={WORDS.INSTRUCTIONS_LINE}>
                 {kept !== undefined ? (
                   <WordsField

@@ -33,7 +33,9 @@ import {
   listSectionSpacing,
   menuIndicator,
   menuStyle,
+  monospacedDigit,
   padding,
+  progressViewStyle,
   resizable,
   scrollContentBackground,
   scrollDismissesKeyboard,
@@ -649,6 +651,52 @@ export function ValueRow({ label, value }: { readonly label: string; readonly va
   );
 }
 
+export function MeterRow({
+  label,
+  value,
+  share,
+  full,
+  line,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly share: number;
+  readonly full: boolean;
+  readonly line?: string | undefined;
+}) {
+  const colors = useColors();
+
+  return (
+    <VStack
+      alignment="leading"
+      spacing={SPACE_OFF_GRID.S1_5}
+      modifiers={[
+        listRowBackground(colors.RAISED),
+        accessibilityElement("ignore"),
+        accessibilityLabel(label),
+        ...spokenValue(value, line),
+      ]}
+    >
+      <HStack>
+        <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
+        <Spacer />
+        <Text modifiers={[foregroundStyle(VALUE_INK), monospacedDigit()]}>{value}</Text>
+      </HStack>
+      <ProgressView
+        value={Math.min(share, 1)}
+        modifiers={[progressViewStyle("linear"), tint(full ? colors.ATTENTION : colors.WORKING)]}
+      />
+      {line === undefined ? null : (
+        <Text
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
+        >
+          {line}
+        </Text>
+      )}
+    </VStack>
+  );
+}
+
 export function CodeRow({ code, testId }: { readonly code: string; readonly testId?: string }) {
   const colors = useColors();
   const spelled = [...code].filter((letter) => letter !== "-").join(" ");
@@ -781,7 +829,7 @@ export function ReadFailedSection({
   words,
   onRetry,
 }: {
-  readonly title: string;
+  readonly title?: string | undefined;
   readonly words: string;
   readonly onRetry: () => void;
 }) {
