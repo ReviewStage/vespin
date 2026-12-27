@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { GEMINI_SESSION_UPDATE, RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
-import type { WireValue } from "@repo/wire";
+import { AGENT_BOUNDS, PART_CUT_FIELD } from "@repo/features/agent-wire";
+import { MESSAGE_ROLE, type WireValue } from "@repo/wire";
 import { Duration } from "effect";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
+import { cutMessage } from "../coder-host/part-cut.js";
 import { geminiMoments } from "./gemini-moments.js";
 import { limitResetAt, NATIVE_MOMENT, type NativeHeld, PLAN_STATUS } from "./native-moments.js";
 
@@ -19,6 +21,7 @@ const ARGUMENTS = { text: "The bill dropped 12% this week." };
 
 function toolCall(fields: {
   readonly name: string;
+  readonly kind?: string;
   readonly rawInput: WireValue;
   readonly status?: string;
   readonly content?: WireValue;
@@ -108,5 +111,26 @@ describe("a Gemini plan's individual quota refusal", () => {
     assert.deepEqual(plans, [
       [PLAN_STATUS.LIMIT_REACHED, Duration.toMillis(Duration.fromInputUnsafe(after))],
     ]);
+  });
+});
+
+describe("a Gemini agent's fetch of a web page", () => {
+  it("is cut in a transcript once the page is long", () => {
+    const parts = geminiMoments(
+      toolCall({
+        name: "read_url_content",
+        kind: "read",
+        rawInput: { Url: "https://example.com/" },
+      }),
+      HELD,
+    ).flatMap((moment) =>
+      moment.kind === NATIVE_MOMENT.TOOL_STARTED
+        ? [{ type: `tool-${moment.name}`, output: "a".repeat(AGENT_BOUNDS.MAX_PART_CHARS + 1) }]
+        : [],
+    );
+
+    const cut = cutMessage({ id: "message-1", role: MESSAGE_ROLE.ASSISTANT, parts });
+
+    expect(cut.cutParts).toMatchObject([{ index: 0, field: PART_CUT_FIELD.OUTPUT }]);
   });
 });
