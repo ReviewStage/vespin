@@ -38,6 +38,8 @@ readonly SHARED_FILES=/tmp/shared
 readonly STATE_FOLDER=/workspace/.agent
 readonly AGY_HOME_FOLDER=.gemini/antigravity-cli
 readonly AGY_SESSIONS=(conversations brain)
+readonly MACHINE_SETTINGS=/etc/instabox
+readonly NO_SWAP="$MACHINE_SETTINGS/no-swap"
 
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
@@ -395,6 +397,16 @@ provision_workspace() {
   fi
 }
 
+provision_no_swap() {
+  local files
+  if [ -d "$MACHINE_SETTINGS" ]; then touch "$NO_SWAP"; fi
+  mapfile -t files < <(awk 'NR > 1 && $2 == "file" { print $1 }' /proc/swaps)
+  swapoff -a
+  if [ -f /etc/fstab ]; then sed -Ei '/^[^#[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+swap[[:space:]]/d' /etc/fstab; fi
+  if [ "${#files[@]}" -gt 0 ]; then rm -f -- "${files[@]}"; fi
+  [ "$(wc -l < /proc/swaps)" -le 1 ]
+}
+
 hold_service_starts
 step provision_base
 step provision_packages
@@ -410,3 +422,4 @@ if [ "$agent_user" = made ]; then
   step provision_agent_layout
 fi
 step provision_workspace
+step provision_no_swap

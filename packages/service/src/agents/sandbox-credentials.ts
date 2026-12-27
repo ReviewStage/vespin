@@ -8,6 +8,7 @@ import {
 } from "@repo/sandbox";
 import { Effect } from "effect";
 import { BARRIER_HELD_EXIT, SEAL_LIFTED, SEALED } from "./credential-barrier.js";
+import { OWN_MEMORY_HOME } from "./credential-folder.js";
 import { GITHUB_CREDENTIAL_HOME_FILES } from "./github-credential.js";
 import { PORT_PROXY } from "./sandbox-port-proxy.js";
 
@@ -23,9 +24,22 @@ const CREDENTIAL_FILES: readonly string[] = [
   GH_SIGN_IN,
   AGY_SIGN_IN.TOKEN,
   AGY_SIGN_IN.AUTH_STATE,
+  `${AGY_FOLDER.IN_HOME}/${AGY_PIN.MCP_SIGN_INS}`,
+  ...AGY_PIN.PLUGIN_SIGN_INS.FILES.map((name) => `${AGY_PIN.PLUGIN_SIGN_INS.FOLDER}/${name}`),
   `${PORT_PROXY.BEARER_FILE}*`,
   `${PORT_PROXY.ROUTE_TOKEN_FILE}*`,
 ];
+
+const AGY_MCP_CONFIG = `${AGY_FOLDER.CONFIG}/mcp_config.json`;
+
+const RELAY_BEARER = "VESPIN_AGY_MCP_BEARER";
+
+const RELAY_BEARER_CLEARED = [
+  `config="$HOME/${AGY_MCP_CONFIG}"`,
+  `if grep -qs ${RELAY_BEARER} "$config"; then`,
+  `  jq 'del(.mcpServers[].env.${RELAY_BEARER})' "$config" > "$config.cleared" && mv -f -- "$config.cleared" "$config" || exit 1`,
+  "fi",
+].join("\n");
 
 const CREDENTIALS_CLEAR_MARK = "credentials-cleared";
 
@@ -33,8 +47,11 @@ const CLEAR_SCRIPT = [
   "set -u",
   SEALED,
   "gh auth logout --hostname github.com > /dev/null 2>&1",
-  'for file in "$@"; do rm -f -- "$HOME"/$file || exit 1; done',
-  'for file in "$@"; do for left in "$HOME"/$file; do [ ! -e "$left" ] || exit 1; done; done',
+  `memory="${OWN_MEMORY_HOME}"`,
+  'for file in "$@"; do rm -f -- "$HOME"/$file "$memory"/$file || exit 1; done',
+  `rm -f -- "$memory/${AGY_MCP_CONFIG}" || exit 1`,
+  RELAY_BEARER_CLEARED,
+  'for file in "$@"; do for left in "$HOME"/$file "$memory"/$file; do [ ! -e "$left" ] || exit 1; done; done',
 ].join("\n");
 
 const SUDO_LOG_CLEAR_MARK = "sudo-log-cleared";
