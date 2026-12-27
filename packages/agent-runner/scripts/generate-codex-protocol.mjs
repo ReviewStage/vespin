@@ -43,6 +43,7 @@ const USED_METHODS = {
   ClientRequest: [
     "initialize",
     "account/login/start",
+    "account/rateLimits/read",
     "skills/extraRoots/set",
     "thread/start",
     "thread/resume",
@@ -58,6 +59,7 @@ const USED_METHODS = {
     "turn/interrupt",
   ],
   ServerNotification: [
+    "account/rateLimits/updated",
     "thread/goal/updated",
     "thread/goal/cleared",
     "turn/started",

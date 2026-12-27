@@ -1148,10 +1148,10 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       detail:
         "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h3m14s.",
       resetsAt: GEMINI_RESET.STATED,
-      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
+      turn: [TURN_STATUS.PAUSED, GEMINI_RESET.STATED, null],
     },
   ])(
-    "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset agy read, and agy's read replaces the plan's bars",
+    "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset Google named, and agy's read replaces the plan's bars",
     ({ windows, detail, resetsAt, turn }) =>
       Effect.gen(function* () {
         const post = yield* standing;

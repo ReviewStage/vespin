@@ -159,6 +159,7 @@ import {
   requeueUntaken,
   startTurn,
   stopTurn,
+  type TurnHold,
 } from "./turn-state.js";
 
 function unknownOutcome(reason: string) {
@@ -514,7 +515,7 @@ export interface StoreWriter {
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   holdTurn(
     target: ConversationTarget,
-    hold: { readonly turnId: string; readonly until: Date },
+    hold: TurnHold,
   ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   holdQueuedTurns(
     target: ConversationTarget,
@@ -3338,7 +3339,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         Effect.map(
           heldPausing(
             context,
-            TURN_PAUSE.PLAN_LIMIT,
+            hold.onCap === true ? TURN_PAUSE.USAGE_CAP : TURN_PAUSE.PLAN_LIMIT,
             Effect.map(holdTurn(context.target, hold), (held) => (held ? [hold.turnId] : [])),
           ),
           (held) => Result.succeed(held.length > 0),
