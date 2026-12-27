@@ -1,6 +1,7 @@
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
 import { HOST_CONNECT_WORDS } from "@repo/features/host-connect-words";
 import { PUSH_NOTIFICATIONS_TITLE } from "@repo/features/push-device-model";
+import { WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { SETTINGS_PAGE_TITLE, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   SheetFitContext,
@@ -135,6 +136,7 @@ export default function SettingsLayout() {
             name="workspace"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.WORKSPACE] }}
           />
+          <Stack.Screen name="workspace-url" options={{ title: WORKSPACE_URL_WORDS.LABEL }} />
           <Stack.Screen
             name="billing"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.BILLING] }}

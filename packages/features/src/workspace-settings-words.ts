@@ -1,4 +1,5 @@
 import { dayText } from "./time-format.js";
+import { IRREVERSIBLE_WORDS } from "./words.js";
 import {
   INVITATION_ROLE,
   WORKSPACE_INVITE_REFUSAL,
@@ -112,8 +113,8 @@ export const LEAVE_WORDS = {
   OWNER: "You're its owner. Make an admin the owner first, then you can leave.",
   OWNER_NO_ADMIN:
     "You're its owner. Make a member an admin, then make them the owner, and you can leave.",
-  OWNER_ALONE_ELSEWHERE:
-    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it on the desktop or the web.",
+  OWNER_ALONE:
+    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete the workspace.",
   OWN: (name: string | undefined) =>
     name === undefined
       ? "Your own workspace isn't affected."
@@ -130,6 +131,29 @@ export const TRANSFER_WORDS = {
 export function transferQuestionTitle(workspace: string, heir: string | undefined): string {
   return `Transfer ownership of ${workspace}${heir === undefined ? "" : ` to ${heir}`}?`;
 }
+
+export const WORKSPACE_DELETE_WORDS = {
+  PRESS: "Delete",
+  VERB: "Delete workspace",
+  RUNNING: "Deleting",
+  QUESTION: (name: string) => `Delete ${name}?`,
+  DELETED: (name: string) => `${name} was deleted`,
+  LINE: `Deletes it and everything in it for every member. ${IRREVERSIBLE_WORDS}`,
+  GONE: "Its tasks, agents and their transcripts, automations, memory, and invitations are deleted for everyone.",
+  AGENTS: "Agents still working in it stop.",
+  STAYS: "The GitHub App, the Slack bot, and the Sentry integration stay installed.",
+  INSTALLED:
+    "The GitHub App, the Slack bot, and the Sentry integration stay installed on GitHub, Slack, and Sentry. Remove them there if you no longer need them.",
+} as const;
+
+export const WORKSPACE_URL_WORDS = {
+  LABEL: "Workspace URL",
+  ROW: "URL",
+  FIELD: "URL path",
+  CHANGE: "Change URL",
+  SAVE: "Save",
+  SAVING: "Saving",
+} as const;
 
 export const WORKSPACE_PHOTO_EDGE = 256;
 
