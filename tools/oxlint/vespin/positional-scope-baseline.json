@@ -475,10 +475,7 @@
     "listWorkspaceVariables",
     "openWorkspaceEnvironmentNamingSecrets"
   ],
-  "packages/database/src/models/workspace-experiment-store.ts": [
-    "graduatedOnSince",
-    "workspaceExperimentOn"
-  ],
+  "packages/database/src/models/workspace-experiment-store.ts": ["graduatedOnSince"],
   "packages/database/src/models/workspace-repositories.ts": [
     "carryOverUnchecked",
     "checkedAppRepositoryIds",
