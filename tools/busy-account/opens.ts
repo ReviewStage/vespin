@@ -32,7 +32,7 @@ function median(values: readonly number[]): number | null {
   const upper = sorted[Math.floor(sorted.length / 2)];
   const lower = sorted[Math.ceil(sorted.length / 2) - 1];
 
-  return upper === undefined || lower === undefined ? null : Math.round((lower + upper) / 2);
+  return upper === undefined || lower === undefined ? null : (lower + upper) / 2;
 }
 
 function times(opens: readonly OpenMark[]) {
@@ -61,11 +61,14 @@ function kindOf(kind: string, marks: readonly OpenMark[]) {
 
 type KindTimes = ReturnType<typeof kindOf>;
 
-function misses({ kind, cold, warm, ...counts }: KindTimes): readonly string[] {
+function misses({ kind, cold, warm, ...counts }: KindTimes, rounds: number): readonly string[] {
+  const opens = cold.opens + warm.opens;
+
   if (warm.opens === 0) return [`${kind}: no warm open was timed`];
   const { push_ms: push, content_ms: content } = warm;
 
   return [
+    ...(opens < rounds ? [`${kind}: timed ${opens} of ${rounds} opens`] : []),
     ...(push !== null && push >= PUSH_BUDGET_MS
       ? [`${kind}: tap to push ${push} ms, budget under ${PUSH_BUDGET_MS} ms`]
       : []),
@@ -77,24 +80,23 @@ function misses({ kind, cold, warm, ...counts }: KindTimes): readonly string[] {
       : []),
     ...(counts.unpushed > 0 ? [`${kind}: ${counts.unpushed} opens timed no push`] : []),
     ...(counts.undrawn > 0 ? [`${kind}: ${counts.undrawn} opens drew no content`] : []),
-    ...(counts.held < cold.opens + warm.opens
-      ? [`${kind}: ${cold.opens + warm.opens - counts.held} opens held nothing`]
-      : []),
+    ...(counts.held < opens ? [`${kind}: ${opens - counts.held} opens held nothing`] : []),
   ];
 }
 
 function main(): void {
-  const [directory] = process.argv.slice(2);
+  const [directory, named] = process.argv.slice(2);
+  const rounds = Number(named);
 
-  if (directory === undefined) {
-    process.stderr.write("usage: opens.ts <lane directory>\n");
+  if (directory === undefined || !Number.isInteger(rounds) || rounds < 1) {
+    process.stderr.write("usage: opens.ts <lane directory> <rounds>\n");
     process.exit(2);
   }
 
   // SAFETY: the file is the app's own, written as this shape by the build the lane ran (`rig-opens.ts`).
   const marks = JSON.parse(readFileSync(join(directory, "opens.json"), "utf8")) as OpenMark[];
   const kinds = KINDS.map((kind) => kindOf(kind, marks));
-  const missed = kinds.flatMap(misses);
+  const missed = kinds.flatMap((kind) => misses(kind, rounds));
 
   const rows = kinds.map(
     ({ kind, cold, warm, held, placeholders }) =>

@@ -136,9 +136,9 @@ function sinceTap({ snapshot }: OpenRun, at: number | undefined): number | undef
 }
 
 function contentMs(run: OpenRun): number | undefined {
-  if (run.content === undefined) return undefined;
+  if (run.content === undefined || run.pushedAt === undefined) return undefined;
 
-  return sinceTap(run, Math.max(run.content.at, run.pushedAt ?? run.content.at));
+  return sinceTap(run, Math.max(run.content.at, run.pushedAt));
 }
 
 function openingOf({ snapshot }: OpenRun, { family, kind, sync }: SurfaceTimed): SurfaceOpening {

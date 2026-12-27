@@ -291,9 +291,7 @@ import { ManagerPinsList } from "./manager-pins-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
 
-const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
-
-const CHAT_SURFACES = [SURFACE_KIND.CHAT] as const;
+const CONVERSATION_SURFACES = [SURFACE_KIND.CHAT, SURFACE_KIND.TRANSCRIPT] as const;
 
 const MEDIA_REACH = 5;
 
@@ -783,7 +781,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   if (views?.view === MANAGER_VIEW.OVERVIEW) return <ManagerOverviewPage id={id} views={views} />;
 
   return (
-    <FocusedPlaceholderScope surfaces={manager ? CHAT_SURFACES : TRANSCRIPT_SURFACES}>
+    <FocusedPlaceholderScope surfaces={CONVERSATION_SURFACES}>
       <AgentConversation
         id={id}
         {...opening}

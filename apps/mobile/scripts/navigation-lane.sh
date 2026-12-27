@@ -33,4 +33,4 @@ opens="$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data)/Documents/hos
 cp "$opens" "$output/opens.json"
 xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
 
-pnpm --dir "$REPOSITORY" --filter @repo/busy-account opens "$output"
+pnpm --dir "$REPOSITORY" --filter @repo/busy-account opens "$output" "$rounds"

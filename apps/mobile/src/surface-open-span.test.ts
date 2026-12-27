@@ -204,6 +204,8 @@ it("never counts content as painted before the push that shows it", async () => 
   await screen.push();
 
   expect(screen.marks()).toMatchObject([{ push_ms: 25, content_ms: 25 }]);
+  expect(screen.spans).toHaveLength(1);
+  expect(screen.spans[0]).not.toHaveProperty([SURFACE_OPEN_ATTRIBUTE.CONTENT_MS]);
 });
 
 it.each([
