@@ -5,6 +5,7 @@ const PHONE_WIDTH = 390;
 const PHONE_INSET = 24;
 const WIDE_GUTTER = 48;
 const MARKER_ROOM = 24;
+const TOUCH_TARGET = 44;
 
 Object.assign(document.documentElement.dataset, { uiProfile: "web", uiDensity: "compact" });
 
@@ -19,6 +20,7 @@ function drawn(room: "narrow" | "wide", commented: boolean) {
       <div class="description-body">
         <div class="task-row">Accept page</div>
         <div class="description-unit"><p>Only an admin can add someone</p></div>
+        <div class="comment-block-button"><div style="width: var(--ui-touch-target)">+</div></div>
       </div>
     </div>`;
 
@@ -55,4 +57,10 @@ test("a wide window keeps the comment gutter beside its document, commented or n
   const wide = { left: PHONE_INSET, right: WIDE_GUTTER };
   expect(drawn("wide", false)(".task-row")).toEqual(wide);
   expect(drawn("wide", true)(".description-unit > p")).toEqual(wide);
+});
+
+test("a phone's Comment button is centered in the margin, clear of the words beside it", () => {
+  const button = drawn("narrow", false)(".comment-block-button");
+  expect(PHONE_WIDTH - (button.left + button.right)).toBe(TOUCH_TARGET);
+  expect(button.right + TOUCH_TARGET / 2).toBe(PHONE_INSET / 2);
 });

@@ -1990,6 +1990,10 @@ svg.lucide {
   left: auto;
 }
 
+:where(:root)[data-ui-room="narrow"] .desktop-document .comment-block-button {
+  right: calc(-0.5 * (var(--comment-gutter) + var(--ui-touch-target)));
+}
+
 .comment-block-button:focus-within {
   opacity: 1;
 }
