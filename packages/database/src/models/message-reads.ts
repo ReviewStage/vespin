@@ -665,23 +665,31 @@ export function messageCursorNow(
   return Effect.map(messageStandingNow(userId, conversationId), ({ cursor }) => cursor);
 }
 
+const newestMessage = alias(messages, "newest_message");
+
 const findNewestJournalOf = findRows({
   Request: Schema.Struct({ conversationIds: Schema.Array(Schema.String) }),
   decode: MESSAGE_ROW_DECODERS,
   execute: ({ conversationIds }) =>
-    Database.use((db) =>
-      db
-        .selectDistinctOn([messages.conversationId], MESSAGE_FIELDS)
-        .from(messages)
-        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
+    Database.use((db) => {
+      const newest = db
+        .selectDistinctOn([newestMessage.conversationId], { id: newestMessage.id })
+        .from(newestMessage)
         .where(
           and(
-            inArray(messages.conversationId, [...conversationIds]),
-            eq(messages.role, MESSAGE_ROLE.ASSISTANT),
+            inArray(newestMessage.conversationId, [...conversationIds]),
+            eq(newestMessage.role, MESSAGE_ROLE.ASSISTANT),
+            standingLine(newestMessage),
           ),
         )
-        .orderBy(messages.conversationId, desc(messages.seq)),
-    ),
+        .orderBy(newestMessage.conversationId, desc(newestMessage.seq));
+
+      return db
+        .select(MESSAGE_FIELDS)
+        .from(messages)
+        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
+        .where(inArray(messages.id, newest));
+    }),
 });
 
 export function newestJournalsOfReached(
