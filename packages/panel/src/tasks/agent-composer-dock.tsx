@@ -1,12 +1,14 @@
 import type { ComputerApps } from "@repo/features/agent-parts";
 import type { AgentSummary } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { AGENT_ENTER, EXPERIMENT } from "@repo/settings";
+import { AGENT_ENTER } from "@repo/settings";
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode, type RefObject } from "react";
 import type { Actor } from "../actor-model.js";
+import { useFeatureFlag } from "../feature-flags.js";
 import { agentSuggestionQuery } from "../live-reads.js";
-import { selectAppSettingsView, selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
 import type { CallRoute } from "./agent-machines.js";
@@ -47,8 +49,6 @@ function unarchivingSend(
     send: () => shared.unarchiveThen(composer.send),
   };
 }
-
-const SELECT_SUGGESTED_REPLIES = selectExperiment(EXPERIMENT.SUGGESTED_REPLIES);
 
 function DrawnComposerDock({
   agent,
@@ -110,7 +110,7 @@ function DrawnComposerDock({
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
 
-  const suggestsReplies = useAppStateSlice(SELECT_SUGGESTED_REPLIES) === true;
+  const suggestsReplies = useFeatureFlag(FEATURE_FLAG.SUGGESTED_REPLIES) === true;
 
   const followsSuggestion =
     suggestsReplies &&

@@ -79,7 +79,7 @@ function underHold(bootstrap: SessionReplayBootstrap): SessionReplayBootstrap {
   if (bootstrap.accountId === undefined) held.signedOutSince = true;
   else if (held.signedOutSince) held = undefined;
 
-  return held === undefined ? bootstrap : { ...bootstrap, permitted: false };
+  return held === undefined ? bootstrap : { ...bootstrap, permitted: false, flags: false };
 }
 
 const channel = new BroadcastChannel(RECORDING_CHANNEL);
@@ -88,7 +88,7 @@ channel.addEventListener("message", (event) => {
   if (event.data !== RECORDING_NOTICE.ACCOUNT_DELETED) return;
   held = { signedOutSince: latest !== undefined && latest.accountId === undefined };
 
-  if (latest !== undefined) recording.apply({ ...latest, permitted: false });
+  if (latest !== undefined) recording.apply({ ...latest, permitted: false, flags: false });
 });
 
 function deletionLanded(bootstrap: SessionReplayBootstrap): boolean {

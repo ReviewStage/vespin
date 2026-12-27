@@ -17,6 +17,7 @@ import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
 import {
+  type FollowedAccount,
   recordsReplay,
   replayFollower,
   SESSION_REPLAY_CONFIG,
@@ -70,12 +71,12 @@ function replayClient(): PostHog | undefined {
   });
 }
 
-const replay = replayClient();
+export const replay = replayClient();
 
-function recordedAccount(state: AppStateSnapshot): string | undefined {
-  const bootstrap = sessionReplayBootstrap(state, sharesUsageData(state));
+function followedAccount(state: AppStateSnapshot): FollowedAccount | undefined {
+  const { flags, permitted, accountId } = sessionReplayBootstrap(state, sharesUsageData(state));
 
-  return bootstrap.permitted ? bootstrap.accountId : undefined;
+  return flags && accountId !== undefined ? { accountId, sharing: permitted } : undefined;
 }
 
 const UNVERSIONED = "0.0.0";
@@ -89,8 +90,12 @@ export function captureAppEvent(event: ProductEvent): void {
   follower?.capture(event);
 }
 
+export function enrollInFeature(flag: string, on: boolean): void {
+  void follower?.enroll(flag, on);
+}
+
 export function useSessionReplay(): void {
-  const { data: accountId, isSuccess } = useQuery({ ...appStateQuery, select: recordedAccount });
+  const { data: account, isSuccess } = useQuery({ ...appStateQuery, select: followedAccount });
   const { data: sharing } = useQuery({ ...appStateQuery, select: sharesUsageData });
   const workspaceId = useTasksWorkspace()?.id;
   const screen = screenNameOf(useSegments());
@@ -100,8 +105,8 @@ export function useSessionReplay(): void {
   }, [sharing]);
 
   useEffect(() => {
-    if (follower !== undefined && isSuccess) void follower.follow(accountId);
-  }, [accountId, isSuccess]);
+    if (follower !== undefined && isSuccess) void follower.follow(account);
+  }, [account, isSuccess]);
 
   useEffect(() => {
     if (follower !== undefined) void follower.showWorkspace(workspaceId);

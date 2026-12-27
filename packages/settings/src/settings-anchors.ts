@@ -48,7 +48,6 @@ export const SETTINGS_SEARCH_ROW = {
   SKILLS_PERSONAL: "skills-personal",
   WORKSPACE_RENAME: "workspace-rename",
   WORKSPACE_SLUG: "workspace-slug",
-  EXPERIMENTS_WORKSPACE: "experiments-workspace",
   EXPERIMENTS_ACCOUNT: "experiments-account",
   BILLING_USAGE: "billing-usage",
   BILLING_MEMBERS: "billing-members",

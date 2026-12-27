@@ -1,234 +1,96 @@
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { dateOfText } from "@repo/features/time-format";
-import { SIGNED_OUT_WORDS } from "@repo/features/words";
-import {
-  WORKSPACE_ROLE,
-  type Workspace,
-  type WorkspaceExperimentChoice,
-} from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
-import { type ExperimentChoices, type ExperimentEntry, experimentSwitchOn } from "@repo/settings";
-import {
-  EXPERIMENTAL_WORDS,
-  experimentChangedLine,
-  experimentFlipAsk,
-  experimentGroups,
-  experimentTurnedWords,
-  type WorkspaceExperimentEntry,
-} from "@repo/settings/experimental-page";
+import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
+import { isExperiment } from "@repo/settings";
+import { EXPERIMENTAL_WORDS, featuresByName } from "@repo/settings/experimental-page";
 import { EXPERIMENT_ANCHOR } from "@repo/settings/settings-anchors";
 import {
-  CONFIRM_LOSS,
-  ConfirmDialog,
-  type DialogQuestion,
   EmptyState,
+  SETTINGS_SKELETON_CONTROL,
+  type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
+  SettingsRowsSkeleton,
   SettingsSection,
   TEXT_BUTTON_TONE,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextButton,
-  useConfirmDialog,
-  useMinute,
 } from "@repo/ui";
-import { ACTION_RESULT_STATUS, type ActionResult, actionRefused } from "@repo/wire";
-import { useMutation } from "@tanstack/react-query";
 import { FlaskConicalIcon } from "lucide-react";
-import { useState } from "react";
-import { actMutation } from "../act-mutations.js";
-import { ActorLine, ActorRef } from "../actor-ref.js";
-import { useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
-import { MemberDirectory, usePerson } from "../member-directory.js";
+import type { EarlyAccessFeature } from "posthog-js/dist/module.no-external";
+import { enrollInFeature, useEarlyAccessFeatures, useFeatureFlag } from "../feature-flags.js";
 import { useOpenFeedback } from "../open-feedback.js";
-import { rowWrite } from "./row-write.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
 
-const SIGN_IN_NOTE = SIGNED_OUT_WORDS;
+const EXPERIMENTS_SKELETON: readonly SettingsRowSkeletonLayout[] = [
+  { described: true, controls: [SETTINGS_SKELETON_CONTROL.SWITCH] },
+];
 
-function flipQuestion(
-  entry: WorkspaceExperimentEntry,
-  on: boolean,
-  workspace: Pick<Workspace, "name" | "memberCount">,
-): DialogQuestion {
-  return {
-    ...experimentFlipAsk(entry, on, workspace),
-    loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-    titleReplayMasked: true,
-    bodyReplayMasked: true,
-  };
-}
-
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
-
-function ExperimentDetail({ entry }: { entry: ExperimentEntry }): React.JSX.Element {
+function FeatureRow({
+  feature,
+  flag,
+}: {
+  feature: EarlyAccessFeature;
+  flag: string;
+}): React.JSX.Element {
+  const on = useFeatureFlag(flag) === true;
   const openFeedback = useOpenFeedback();
-
-  return (
-    <>
-      {entry.detail}
-      <SettingsRowStateLine block>
-        <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => openFeedback(entry.key)}>
-          {EXPERIMENTAL_WORDS.SEND_FEEDBACK}
-        </TextButton>
-      </SettingsRowStateLine>
-    </>
-  );
-}
-
-function ChangedLine({ choice }: { choice: WorkspaceExperimentChoice }): React.JSX.Element {
-  const now = useMinute();
-  const { changedBy } = choice;
-
-  const person = usePerson(
-    changedBy === null ? undefined : { userId: changedBy.id, name: changedBy.name },
-  );
-
-  return (
-    <SettingsRowStateLine block wrap>
-      {changedBy === null ? (
-        experimentChangedLine(choice, now)
-      ) : (
-        <ActorLine>
-          {`${experimentTurnedWords(choice)} by `}
-          <ActorRef actor={person} sentence />
-          {` on ${dateOfText(choice.changedAt, now)}`}
-        </ActorLine>
-      )}
-    </SettingsRowStateLine>
-  );
-}
-
-function WorkspaceExperimentRow({
-  entry,
-  workspace,
-}: {
-  entry: WorkspaceExperimentEntry;
-  workspace: Workspace;
-}): React.JSX.Element {
-  const choice = workspace.experiments?.find((each) => each.experiment === entry.key);
-  const on = choice?.on === true;
-  const admin = workspace.role !== WORKSPACE_ROLE.MEMBER;
-  const [asked, setAsked] = useState<boolean | undefined>(undefined);
-  const mutation = useMutation(actMutation(ACT_KIND.WORKSPACE_EXPERIMENT_SET));
-
-  const act = useConfirmAct(mutation, {
-    send: () =>
-      mutation.mutateAsync({
-        workspaceId: workspace.id,
-        experiment: entry.key,
-        on: asked === true,
-      }),
-    answered: () => ACCEPTED,
-    failed: (error) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason: error.message }),
-  });
-
-  const confirm = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.WORKSPACE_EXPERIMENT), {
-    subject: asked !== undefined,
-  });
-
-  return (
-    <>
-      <SwitchRow
-        label={entry.name}
-        anchor={EXPERIMENT_ANCHOR[entry.key]}
-        detail={
-          <>
-            <ExperimentDetail entry={entry} />
-            {choice === undefined ? null : <ChangedLine choice={choice} />}
-          </>
-        }
-        checked={on}
-        locked={admin ? undefined : EXPERIMENTAL_WORDS.LOCKED}
-        onChange={(next) => {
-          setAsked(next);
-          confirm.ask();
-        }}
-      />
-      <ConfirmDialog
-        open={asked !== undefined}
-        confirm={confirm}
-        question={flipQuestion(entry, asked === true, workspace)}
-      />
-    </>
-  );
-}
-
-function AccountExperimentRow({
-  entry,
-  on,
-}: {
-  entry: ExperimentEntry;
-  on: boolean;
-}): React.JSX.Element {
-  const mutation = useMutation(actMutation(ACT_KIND.EXPERIMENT_SET));
+  const experiment = isExperiment(flag) ? flag : undefined;
 
   return (
     <SwitchRow
-      label={entry.name}
-      anchor={EXPERIMENT_ANCHOR[entry.key]}
-      detail={<ExperimentDetail entry={entry} />}
+      label={feature.name}
+      {...(experiment === undefined ? undefined : { anchor: EXPERIMENT_ANCHOR[experiment] })}
+      detail={
+        <>
+          {feature.description}
+          {experiment === undefined ? null : (
+            <SettingsRowStateLine block>
+              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => openFeedback(experiment)}>
+                {EXPERIMENTAL_WORDS.SEND_FEEDBACK}
+              </TextButton>
+            </SettingsRowStateLine>
+          )}
+        </>
+      }
       checked={on}
-      write={rowWrite(mutation, {
-        ask: (next: boolean) => ({ experiment: entry.key, on: next }),
-        refused: actionRefused,
-        drawn: (asked) => asked.on,
-      })}
+      onChange={(next) => enrollInFeature(flag, next)}
     />
   );
 }
 
-export function ExperimentalPage({
-  entries,
-  experiments,
-  signedIn,
-  workspace,
-  readerId,
-}: {
-  entries: readonly ExperimentEntry[];
-  experiments: ExperimentChoices;
-  signedIn: boolean;
-  workspace: Workspace | undefined;
-  readerId: string | undefined;
-}): React.JSX.Element {
+export function ExperimentalPage({ signedIn }: { signedIn: boolean }): React.JSX.Element {
+  const { data: features = [], isLoading, isError } = useEarlyAccessFeatures();
+
   if (!signedIn) {
     return (
       <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {SIGN_IN_NOTE}
+        {SIGNED_OUT_WORDS}
       </Text>
     );
   }
 
-  if (entries.length === 0) {
-    return <EmptyState icon={<FlaskConicalIcon />}>{EXPERIMENTAL_WORDS.NO_EXPERIMENTS}</EmptyState>;
+  if (isLoading) {
+    return (
+      <SettingsRowsSkeleton label={loadingWords("your experiments")} rows={EXPERIMENTS_SKELETON} />
+    );
   }
 
-  const { workspace: workspaceEntries, account: accountEntries } = experimentGroups(entries);
+  if (features.length === 0) {
+    return (
+      <EmptyState icon={<FlaskConicalIcon />}>
+        {isError ? EXPERIMENTAL_WORDS.READ_FAILED : EXPERIMENTAL_WORDS.NO_EXPERIMENTS}
+      </EmptyState>
+    );
+  }
 
   return (
-    <>
-      {workspace === undefined || workspaceEntries.length === 0 ? null : (
-        <MemberDirectory workspace={workspace} readerId={readerId}>
-          <SettingsSection {...settingsSectionHead(SECTION.EXPERIMENTS_WORKSPACE, { workspace })}>
-            {workspaceEntries.map((entry) => (
-              <WorkspaceExperimentRow key={entry.key} entry={entry} workspace={workspace} />
-            ))}
-          </SettingsSection>
-        </MemberDirectory>
+    <SettingsSection {...settingsSectionHead(SECTION.EXPERIMENTS_ACCOUNT)}>
+      {featuresByName(features).map((feature) =>
+        feature.flagKey === null ? null : (
+          <FeatureRow key={feature.flagKey} feature={feature} flag={feature.flagKey} />
+        ),
       )}
-      {accountEntries.length === 0 ? null : (
-        <SettingsSection {...settingsSectionHead(SECTION.EXPERIMENTS_ACCOUNT)}>
-          {accountEntries.map((entry) => (
-            <AccountExperimentRow
-              key={entry.key}
-              entry={entry}
-              on={experimentSwitchOn(experiments, entry.key)}
-            />
-          ))}
-        </SettingsSection>
-      )}
-    </>
+    </SettingsSection>
   );
 }

@@ -41,6 +41,7 @@ export const QUERY_ROOT = {
   COMMENT_VERSIONS: "comment-versions",
   MESSAGE_PREVIEW: "message-preview",
   GITHUB_EDIT_HISTORY: "github-edit-history",
+  EARLY_ACCESS_FEATURES: "early-access-features",
   APP_STATE: "appState",
   LINK_PREVIEW: "link-preview",
   PAGE_SOURCE: "page-source",

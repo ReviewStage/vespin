@@ -129,14 +129,8 @@ import {
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import {
-  APP_SETTING_SCHEMA,
-  EXPERIMENT,
-  SETTING_TIER,
-  SOUND_WHEN,
-  WORKING_STYLE,
-} from "@repo/settings";
-import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { APP_SETTING_SCHEMA, SETTING_TIER, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { THREAD_LINE_EVENT, TURN_STATUS, type WireBoundaryInput, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
@@ -2308,18 +2302,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       outcome: "their Change applies it",
       key: "agentPermissionMode",
       to: AGENT_PERMISSION_MODE.AUTO,
-      taken: false,
-    },
-    {
-      outcome: "their Change turns their own experiment on",
-      key: EXPERIMENT_ANCHOR[EXPERIMENT.SUGGESTED_REPLIES],
-      to: true,
-      taken: false,
-    },
-    {
-      outcome: "their Change turns the workspace's experiment on",
-      key: EXPERIMENT_ANCHOR[EXPERIMENT.QUIET_TASK_NUDGES],
-      to: true,
       taken: false,
     },
     {

@@ -7,11 +7,9 @@ import {
 import { effortLabel } from "@repo/features/model-effort";
 import { modelLabel } from "@repo/features/model-label";
 import { sandboxSizeWords } from "@repo/features/sandbox-size";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Schema } from "effect";
 import { HOST_CAPABILITY } from "./capabilities.js";
 import {
-  EXPERIMENT_SCOPE,
   type Experiment,
   type ExperimentEntry,
   LISTED_EXPERIMENTS,
@@ -142,11 +140,9 @@ function experimentSetting(entry: ExperimentEntry): TieredSetting {
   return {
     key: anchor,
     label: entry.name,
-    tier: SETTING_TIER.ASK,
+    tier: SETTING_TIER.CLICK_ELSEWHERE,
     reach: SETTING_REACH.ROW,
     place: { link: { page: SETTINGS_PAGE.EXPERIMENTAL }, anchor },
-    ...(entry.scope === EXPERIMENT_SCOPE.WORKSPACE ? { role: WORKSPACE_ROLE.ADMIN } : undefined),
-    experiment: entry.key,
   };
 }
 

@@ -1,7 +1,6 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { accountExperimentOn } from "@repo/database/models/account-store";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type ClaimedThreadReply,
@@ -13,12 +12,13 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { AGENT_SUGGESTION_BOUNDS } from "@repo/features/agent-suggestion-live";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { failureKind } from "@repo/runtime/effect";
-import { EXPERIMENT } from "@repo/settings";
 import { generateText, type LanguageModel } from "ai";
 import { Clock, Duration, Effect, Option, Redacted } from "effect";
 import { HostedEnvironment } from "../../environment.js";
+import { featureEnabled } from "../../providers/feature-flags.js";
 
 const NEXT_REPLY = {
   MAX_OUTPUT_TOKENS: 160,
@@ -136,7 +136,12 @@ export function startThreadSuggestion(
     const { suggestionsOpenAiApiKey } = yield* HostedEnvironment;
 
     if (suggestionsOpenAiApiKey === undefined) return Option.none();
-    const on = yield* accountExperimentOn(yield* memberDb(userId), EXPERIMENT.SUGGESTED_REPLIES);
+
+    const on = yield* featureEnabled(
+      FEATURE_FLAG.SUGGESTED_REPLIES,
+      userId,
+      manager.organizationId,
+    );
 
     if (!on) return Option.none();
     const readAt = new Date(yield* Clock.currentTimeMillis);

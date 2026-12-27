@@ -14,7 +14,10 @@ export function posthogServing(flag: FeatureFlag) {
   const answered = async (url: string, init?: RequestInit) => {
     if (!new URL(url).pathname.startsWith("/flags")) return Response.json({});
     const asked = JSON.parse(String(init?.body));
-    const enabled = on.has(asked.groups?.[WORKSPACE_GROUP_TYPE] ?? asked.distinct_id);
+
+    const enabled = [asked.distinct_id, asked.groups?.[WORKSPACE_GROUP_TYPE]].some((id) =>
+      on.has(id),
+    );
 
     return Response.json({
       flags: { [flag]: { key: flag, enabled, reason: {}, metadata: { id: 1, version: 1 } } },

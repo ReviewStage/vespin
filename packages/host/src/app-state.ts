@@ -1789,12 +1789,11 @@ export function sessionReplayBootstrap(
   state: Pick<AppState, "run" | "sessionReplay">,
   usageData: boolean | undefined,
 ): SessionReplayBootstrap {
+  const flags = state.run.packaged && state.sessionReplay.permitted && !state.sessionReplay.halted;
+
   return {
-    permitted:
-      state.run.packaged &&
-      usageData === true &&
-      state.sessionReplay.permitted &&
-      !state.sessionReplay.halted,
+    permitted: flags && usageData === true,
+    flags,
     appVersion: state.run.appVersion,
     packaged: state.run.packaged,
     ...(state.sessionReplay.accountId ? { accountId: state.sessionReplay.accountId } : undefined),
