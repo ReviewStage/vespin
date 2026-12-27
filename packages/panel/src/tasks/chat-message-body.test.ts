@@ -140,7 +140,7 @@ async function drawReply(
 
 const thumbOf = (container: HTMLElement) =>
   container.querySelector<HTMLElement>(
-    "[data-comment-line] [data-mention-ref] .ui-media-comment-chip-thumb",
+    "[data-comment-line] [data-mention-ref] .ui-attachment-ref-thumb",
   );
 
 const headOf = (container: HTMLElement) =>
@@ -159,9 +159,7 @@ test("a Manager's reply on a boxed comment names the picture and draws the box c
 
   const thumb = thumbOf(container);
   expect(thumb?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
-  expect(thumb?.style.width).toBe("26px");
-  expect(thumb?.style.height).toBe("16px");
-  expect(Number.parseFloat(thumb?.querySelector("img")?.style.width ?? "")).toBeCloseTo(64);
+  expect(thumb?.querySelector("img")?.style.width).toBe("250%");
   expect(container.querySelectorAll("img")).toHaveLength(1);
   expect(iconOf(container)).toBeNull();
 });
@@ -173,8 +171,8 @@ test.each([
   const { container } = await drawReply([threadOn(media)]);
   const thumb = thumbOf(container);
 
-  expect(thumb?.style.width).toBe("26px");
-  expect(Number.parseFloat(thumb?.querySelector("img")?.style.width ?? "")).toBeCloseTo(26, 0);
+  expect(thumb?.tagName).toBe("IMG");
+  expect(thumb?.className).toContain("object-cover");
 });
 
 test("a picture without a name is called a picture, and a comment that is gone keeps the comment icon", async () => {

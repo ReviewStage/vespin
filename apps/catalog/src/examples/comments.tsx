@@ -1,5 +1,6 @@
 import { TIME_LOOK } from "@repo/features/time-look";
 import {
+  AttachmentThumb,
   AVATAR_OUTLINE,
   Badge,
   BUTTON_SIZE,
@@ -15,7 +16,6 @@ import {
   GAP,
   INLINE_REF_LOOK,
   InlineRef,
-  MediaCommentChipThumb,
   MediaCommentSurface,
   MediaCommentThumb,
   MoreButton,
@@ -209,8 +209,8 @@ function Comments(): React.JSX.Element {
             <InlineRef
               look={INLINE_REF_LOOK.PILL}
               glyph={
-                <MediaCommentChipThumb
-                  src={PICTURE}
+                <AttachmentThumb
+                  image={PICTURE}
                   region={{ x: 0.2, y: 0.15, width: 0.6, height: 0.5 }}
                 />
               }

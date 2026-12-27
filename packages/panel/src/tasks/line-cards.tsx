@@ -21,10 +21,10 @@ import {
 } from "@repo/features/transcript-lines";
 import { heldValue } from "@repo/host/held-read";
 import {
+  AttachmentThumb,
   DISCLOSURE_FILL,
   type EventNote,
   EventNotes,
-  MediaCommentChipThumb,
   OneLine,
   SUBJECT_FIT,
   type SubjectFit,
@@ -239,9 +239,7 @@ export function MediaCommentReplyHead({
       agentId={agentId}
       subject={thread === undefined ? undefined : commentedMediaName(thread)}
       glyph={
-        drawn ? (
-          <MediaCommentChipThumb src={picture.url} region={thread.media?.region} />
-        ) : undefined
+        drawn ? <AttachmentThumb image={picture.url} region={thread.media?.region} /> : undefined
       }
     />
   );

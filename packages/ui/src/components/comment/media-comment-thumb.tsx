@@ -16,7 +16,12 @@ interface ThumbBounds {
 
 const THREAD_THUMB: ThumbBounds = { maxWidth: 224, maxHeight: 88, minWidth: 44, minHeight: 36 };
 
-const CHIP_THUMB: ThumbBounds = { maxWidth: 32, maxHeight: 16, minWidth: 16, minHeight: 16 };
+const PERCENT_SQUARE: ThumbBounds = {
+  maxWidth: 100,
+  maxHeight: 100,
+  minWidth: 100,
+  minHeight: 100,
+};
 
 export interface MediaThumbDimensions {
   readonly width: number;
@@ -131,8 +136,6 @@ const FRAME = `ui-media-comment-thumb ${REPLAY_PRIVATE} relative block rounded-c
 const INTERACTIVE =
   "cursor-press transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-fill";
 
-const CHIP_FRAME = `ui-media-comment-chip-thumb ${REPLAY_PRIVATE} relative block rounded-media-comment-chip-thumb bg-well`;
-
 interface RegionPicture {
   readonly layout: MediaThumbLayout;
   readonly image: React.JSX.Element;
@@ -142,6 +145,7 @@ function useRegionPicture(
   src: string,
   region: MediaRegionBox | undefined,
   bounds: ThumbBounds,
+  length: (value: number) => string = (px) => `${px}px`,
 ): RegionPicture {
   const [loaded, setLoaded] = useState<
     { readonly src: string; readonly width: number; readonly height: number } | undefined
@@ -168,10 +172,10 @@ function useRegionPicture(
       draggable={false}
       className="pointer-events-none absolute max-w-none select-none"
       style={{
-        width: layout.imageWidth,
-        height: layout.imageHeight,
-        left: layout.imageLeft,
-        top: layout.imageTop,
+        width: length(layout.imageWidth),
+        height: length(layout.imageHeight),
+        left: length(layout.imageLeft),
+        top: length(layout.imageTop),
       }}
       onLoad={(event) => readNatural(event.currentTarget)}
     />
@@ -180,23 +184,14 @@ function useRegionPicture(
   return { layout, image };
 }
 
-export function MediaCommentChipThumb({
+export function RegionSquare({
   src,
   region,
 }: {
   src: string;
-  region?: MediaRegionBox | undefined;
+  region: MediaRegionBox;
 }): React.JSX.Element {
-  const { layout, image } = useRegionPicture(src, region, CHIP_THUMB);
-
-  return (
-    <span className={CHIP_FRAME} style={{ width: layout.frameWidth, height: layout.frameHeight }}>
-      <EdgeClip as={EDGE_CLIP_ELEMENT.SPAN} layout={EDGE_CLIP_LAYOUT.FILL}>
-        {image}
-      </EdgeClip>
-      <span className="pointer-events-none absolute inset-0 rounded-inherit inset-ring inset-ring-border-strong" />
-    </span>
-  );
+  return useRegionPicture(src, region, PERCENT_SQUARE, (percent) => `${percent}%`).image;
 }
 
 export function MediaCommentThumb({
