@@ -7,9 +7,19 @@ tags: [integrations]
 - tapOn: "Integrations"
 - waitForAnimationToEnd
 - assertVisible: "Connected"
-- assertVisible: "Not connected"
-- assertVisible: "Notion · Relay"
+- assertVisible: "Relay and Personal, Personal: Couldn't load the tools."
+- assertVisible: "Your Slack"
+- assertVisible: "Stage · Your replies and reactions stay in Vespin. Connect to send them to Slack as you."
+- assertVisible: "Relay · Your replies and reactions from Vespin show in Slack as you, through the Slack sign-in your agents use."
 - takeScreenshot: settings-integrations
+- tapOn: "Connect"
+- assertVisible: "Stage · Your replies and reactions from Vespin show in Slack as you."
+- waitForAnimationToEnd
+- takeScreenshot: settings-integrations-slack-connected
+- tapOn: "Disconnect"
+- assertVisible: "Stage · Your replies and reactions stay in Vespin. Connect to send them to Slack as you."
+- scrollUntilVisible:
+    element: "Not connected"
 - tapOn: "Sentry"
 - waitForAnimationToEnd
 - assertVisible: "Sign-in expired"
@@ -21,6 +31,7 @@ tags: [integrations]
 - tapOn: "Linear"
 - waitForAnimationToEnd
 - assertVisible: "Connected"
+- assertVisible: "Issues, projects, and cycles"
 - scrollUntilVisible:
     element: "Disconnect"
 - tapOn: "Disconnect"
@@ -31,3 +42,16 @@ tags: [integrations]
     file: subflows/dismiss-ask.yaml
     env:
       QUESTION: "Disconnect Linear?"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- swipe:
+    start: "50%, 70%"
+    end: "50%, 40%"
+    duration: 600
+- waitForAnimationToEnd
+- tapOn: "Gmail"
+- waitForAnimationToEnd
+- assertVisible: "Read mail and write drafts"
+- assertVisible: "Connect"
+- takeScreenshot: settings-integration-connect

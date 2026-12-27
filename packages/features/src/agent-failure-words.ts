@@ -11,7 +11,7 @@ import {
   type DeviceLaunchStep,
   type DeviceLaunchUnstarted,
 } from "./device-agent-wire.js";
-import { HARNESS_SPEC } from "./harness-spec.js";
+import { HARNESS_SPEC, type HarnessSpec } from "./harness-spec.js";
 
 export const LIMIT_REACHED_WORDS = "Usage limit reached";
 
@@ -126,12 +126,15 @@ export function agentFailureWords(
   continuable = false,
   runtime?: AgentRuntime,
 ): string | undefined {
-  if (failure === AGENT_FAILURE.PLAN_INELIGIBLE && runtime === AGENT_RUNTIME.CLAUDE_CODE) {
+  const spec: HarnessSpec | undefined =
+    runtime === undefined || runtime === AGENT_RUNTIME.RETIRED ? undefined : HARNESS_SPEC[runtime];
+
+  if (failure === AGENT_FAILURE.PLAN_INELIGIBLE && spec?.planNeedsOrganization === true) {
     return claudePlanRefusedByOrgWords(holder);
   }
 
-  if (failure === AGENT_FAILURE.MODEL_NOT_IN_PLAN && runtime === AGENT_RUNTIME.GEMINI) {
-    return "the Google plan or key this agent runs on doesn't include its model; choose another model";
+  if (failure === AGENT_FAILURE.MODEL_NOT_IN_PLAN && spec?.modelNotInPlan !== undefined) {
+    return spec.modelNotInPlan;
   }
 
   if (holder !== undefined && failure === AGENT_FAILURE.PROVIDER_KEY) {

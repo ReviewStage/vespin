@@ -1,3 +1,4 @@
+import { STATUS_TONE, type StatusTone } from "@repo/brand/status-tone";
 import { DEVICE_STANDING, type DeviceStanding } from "./agent-wire.js";
 import { DEVICE_SETUP, HOST_UPDATE } from "./device-agent-wire.js";
 import type { HostLine } from "./host-live.js";
@@ -50,6 +51,16 @@ export const MACHINE_STANDING_WORDS = {
   [DEVICE_STANDING.SETUP_INTERRUPTED]: "Setup interrupted",
   [DEVICE_STANDING.FAILED]: "Failed",
 } as const satisfies Partial<Record<DeviceStanding, string>>;
+
+export const DEVICE_STANDING_TONE = {
+  [DEVICE_STANDING.ONLINE]: STATUS_TONE.COMPLETE,
+  [DEVICE_STANDING.OFFLINE]: STATUS_TONE.NEUTRAL,
+  [DEVICE_STANDING.UNKNOWN]: STATUS_TONE.ATTENTION,
+  [DEVICE_STANDING.CHECKING]: STATUS_TONE.NEUTRAL,
+  [DEVICE_STANDING.SETTING_UP]: STATUS_TONE.WORKING,
+  [DEVICE_STANDING.SETUP_INTERRUPTED]: STATUS_TONE.ATTENTION,
+  [DEVICE_STANDING.FAILED]: STATUS_TONE.DANGER,
+} as const satisfies Record<DeviceStanding, StatusTone>;
 
 export type HostStanding = keyof typeof MACHINE_STANDING_WORDS;
 

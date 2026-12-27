@@ -15,6 +15,8 @@ export { exactBodyInput, exactInput } from "./exact-input.js";
 
 export { type ToolDefinition, UnknownTool } from "./exposed-tools.js";
 
+export { isMutation } from "./mutation-meta.js";
+
 export { isNavigable, type Navigable, navigable } from "./navigable.js";
 
 export {

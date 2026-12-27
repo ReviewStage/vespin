@@ -209,7 +209,14 @@ const OVERDUE_ROW = {
     return taskId;
   }),
   [DUE_CHECK_KIND.HOST_VM_IDLE]: Effect.gen(function* () {
-    const sandbox = hostSandboxOn(yield* openHost(yield* openAccount), {});
+    const host = yield* openHost(yield* openAccount);
+    const sandbox = hostSandboxOn(host, {});
+    yield* Database.use((db) =>
+      db
+        .update(device)
+        .set({ lastSeenAt: new Date(NOW) })
+        .where(eq(device.id, host.deviceId)),
+    );
     yield* Database.use((db) => db.insert(hostSandboxTable).values(sandbox));
 
     return sandbox.name;

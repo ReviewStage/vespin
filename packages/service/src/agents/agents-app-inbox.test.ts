@@ -1524,7 +1524,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const { lines } = yield* transcript();
         const answer = lines.find((line) => line?.includes("Thread answer on")) ?? "";
         const reply = lines.find((line) => line?.includes("Thread message on")) ?? "";
-        const noted = `(key ${key}; this ask stands on your chat message ${key}: reply with chat_send in thread_ts ${key}):`;
+        const noted = `(key ${key}; this ask stands on your chat message ${key}: reply with chat_send in thread ${key}):`;
 
         assert.ok(answer.includes(noted), answer);
         assert.ok(reply.includes(noted), reply);
@@ -1805,6 +1805,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -2382,6 +2383,36 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     }),
   );
 
+  it.effect(
+    "a turn with several causes still posts a setting's card, which names none to pick",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, db, settings } = yield* managerOpened;
+
+        const turnId = yield* openRunningTurn(
+          { userId: owner, conversationId: manager.conversationId },
+          [],
+        );
+
+        yield* takeChatLine(manager, { member: owner, chatId: "a1a1a1a1", turnId });
+        yield* takeChatLine(manager, { member: owner, chatId: "b2b2b2b2", turnId });
+
+        const set = yield* settings({
+          action: "set",
+          key: "agentPermissionMode",
+          value: AGENT_PERMISSION_MODE.AUTO,
+        });
+
+        const cards = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        expect(set.status, JSON.stringify(set)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(cards.length).toBe(1);
+      }),
+  );
+
   it.effect("machine commands read each of the member's own machines at its mode now", () =>
     Effect.gen(function* () {
       const { owner, other, task, settings } = yield* managerOpened;
@@ -2715,6 +2746,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           organizationId: manager.organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -3072,16 +3104,19 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, run } = yield* managerOpened;
 
-      yield* addCustomMcpServer(yield* memberDb(owner), {
-        id: randomUUID(),
-        name: "Docs",
-        url: "https://mcp.example.com/sse?key=held-in-the-address",
-        auth: CUSTOM_MCP_AUTH.NONE,
-        status: CUSTOM_MCP_STATUS.CONNECTED,
-        sealed: undefined,
-        tools: [],
-        at: new Date(0),
-      });
+      yield* addCustomMcpServer(
+        { organizationId: manager.organizationId, userId: owner },
+        {
+          id: randomUUID(),
+          name: "Docs",
+          url: "https://mcp.example.com/sse?key=held-in-the-address",
+          auth: CUSTOM_MCP_AUTH.NONE,
+          status: CUSTOM_MCP_STATUS.CONNECTED,
+          sealed: undefined,
+          tools: [],
+          at: new Date(0),
+        },
+      );
 
       const listed = JSON.stringify(
         yield* run(

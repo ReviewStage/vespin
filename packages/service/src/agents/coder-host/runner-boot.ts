@@ -22,6 +22,7 @@ import type { MachineLayout, ResumedPlace, SandboxSetup } from "../machine/agent
 import { takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { repositoryFolderOf } from "../repository-folder.js";
 import { agentPlacedSandbox } from "../sandbox-placement.js";
+import { recordedSandboxBootFailed } from "../sandbox-use.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
 import { savedSetups } from "../worked-repositories.js";
 import { connectedRepositories } from "../workspace-drive.js";
@@ -190,7 +191,12 @@ export const openedPlace = (
                   layout,
                   first,
                   paid,
-                  resumedSessionOf(ctx, agent, layout, ctx.harness.sessionsInPlace !== true),
+                  resumedSessionOf(
+                    ctx,
+                    agent,
+                    layout,
+                    !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace,
+                  ),
                   undefined,
                   credentials,
                 ),
@@ -244,29 +250,31 @@ export const relaunched = <PE, PR>(
     Effect.gen(function* () {
       const target = { userId: ctx.userId, conversationId: agent.conversationId };
       const created = yield* Deferred.make<boolean>();
+      const credential = yield* ctx.harness.launch(agent, layout);
 
       const [place, made] = yield* Effect.all(
         [
           placed.pipe(
             Effect.tap((place) =>
-              Deferred.succeed(created, ctx.harness.sessionsInPlace !== true && place.created),
+              Deferred.succeed(
+                created,
+                !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace && place.created,
+              ),
             ),
           ),
           Effect.exit(
-            Effect.flatMap(ctx.harness.launch(agent, layout), (credential) =>
-              prepared(
-                ctx,
-                agent,
-                sessionId,
-                kind,
-                layout,
-                sent,
-                credential,
-                replayed
-                  ? Effect.succeed({ replay: true } satisfies ResumedSession)
-                  : resumedSessionWhen(ctx, agent, layout, Deferred.await(created)),
-                queuedFirst,
-              ),
+            prepared(
+              ctx,
+              agent,
+              sessionId,
+              kind,
+              layout,
+              sent,
+              credential,
+              replayed
+                ? Effect.succeed({ replay: true } satisfies ResumedSession)
+                : resumedSessionWhen(ctx, agent, layout, Deferred.await(created)),
+              queuedFirst,
             ),
           ),
         ],
@@ -284,7 +292,9 @@ export const relaunched = <PE, PR>(
         );
       }
 
-      yield* Effect.flatMap(made, (ready) =>
+      const readied = made.pipe(Effect.tapError(() => recordedSandboxBootFailed(running.name)));
+
+      yield* Effect.flatMap(readied, (ready) =>
         launch(
           ctx,
           agent,

@@ -38,7 +38,6 @@ import {
   IOS_TAB,
   iosAgentRoute,
   iosAppRouteOf,
-  iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { taskActivity } from "@repo/features/ios-system-activity";
@@ -47,7 +46,6 @@ import {
   type LinkDestination,
   linkOf,
   linkWorkspaceStep,
-  pullRequestAddressOf,
   readLink,
   taskLinkStep,
   taskNumberOf,
@@ -66,6 +64,7 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { withAskStatus } from "@repo/features/status-ask-model";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
@@ -257,11 +256,12 @@ import {
 } from "../member-pictures.js";
 import { useMenuPhotos } from "../menu-photos.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
-import { openInSafari, useOpenLink } from "../open-link.js";
+import { openInSafari, useOpenLink, useOpenPullRequest } from "../open-link.js";
 import { usePushStarted, usePushStood } from "../push-stood.js";
+import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
+import { SwitcherBarLead, useAccountBarItem, useRailSwitcher } from "../settings-button.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
 import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
@@ -279,6 +279,7 @@ import {
   useSectionIconAsk,
 } from "../tasks/section-icon-ask.js";
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
+import { taskOpenTiming } from "../tasks/task-open.js";
 import {
   useAgentPullRequestRow,
   useAgentPullRequestsOf,
@@ -2701,8 +2702,7 @@ function AgentLineRow({
   readonly nest: AgentTreeNest;
 }) {
   const { agent, needsYou, unread } = line;
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
+  const openPullRequest = useOpenPullRequest();
   const name = agentName(agent);
   const harness = providerOf(agent.model);
   const state = shownGlyphState(agent);
@@ -2725,18 +2725,12 @@ function AgentLineRow({
               symbol: GLYPH.PULL_REQUEST,
               detail: `#${pullRequest.number} · ${pullRequestMarkLabel(pullRequest)}`,
               tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => {
-                const named = pullRequestAddressOf(pullRequest.url);
-
-                if (named === undefined) {
-                  openInSafari(pullRequest.url);
-
-                  return;
-                }
-
-                const key = { workspaceId: agent.workspaceId, ...named };
-                router.push(onOwnTab(iosRepositoryPullRequestRoute(key, agent.id)));
-              },
+              onPress: () =>
+                openPullRequest({
+                  url: pullRequest.url,
+                  workspaceId: agent.workspaceId,
+                  agentId: agent.id,
+                }),
             },
           ],
         ];
@@ -2797,8 +2791,7 @@ export function TaskAgentRow({
   readonly named?: boolean | undefined;
   readonly asking?: AgentAsking | undefined;
 }) {
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
+  const openPullRequest = useOpenPullRequest();
   const { agent, waiting, pullRequest } = line;
   const step = useHeldAgentStep(agent.id, agent.status);
   const name = agentName(agent);
@@ -2833,18 +2826,12 @@ export function TaskAgentRow({
               queued: pullRequest.queued,
               additions: pullRequest.additions,
               deletions: pullRequest.deletions,
-              onPress: () => {
-                const named = pullRequestAddressOf(pullRequest.url);
-
-                if (named === undefined) {
-                  openInSafari(pullRequest.url);
-
-                  return;
-                }
-
-                const key = { workspaceId: agent.workspaceId, ...named };
-                router.push(onOwnTab(iosRepositoryPullRequestRoute(key, agent.id)));
-              },
+              onPress: () =>
+                openPullRequest({
+                  url: pullRequest.url,
+                  workspaceId: agent.workspaceId,
+                  agentId: agent.id,
+                }),
             }
       }
       {...acts}
@@ -3631,6 +3618,7 @@ function TasksStackList({
   const ownBar = !pushed && !appSidebar;
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const account = useAccountBarItem();
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
@@ -3650,11 +3638,12 @@ function TasksStackList({
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      {ownBar ? <SettingsBarButton switcher={switcher} /> : null}
+      {ownBar ? <SwitcherBarLead switcher={switcher} /> : null}
       {appSidebar && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
         {stackBarMenu(viewMenu)}
+        {ownBar ? account : null}
       </Stack.Toolbar>
       <Screen>
         <TasksTree
@@ -3853,6 +3842,8 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
   );
 }
 
+const TASK_SURFACES = [SURFACE_KIND.TASK] as const;
+
 export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
@@ -3902,6 +3893,23 @@ export function TaskScreen() {
   const stood = usePushStood();
   const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
   useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
+  const described = held?.document !== undefined;
+
+  const taskOpenDrawn = useScreenOpenSpan(
+    taskOpenTiming({
+      routeId: id,
+      taskId: handing,
+      handed,
+      document: described ? { live: held.documentLive } : undefined,
+    }),
+  );
+
+  useEffect(() => {
+    if (!described) return;
+    const frame = requestAnimationFrame(taskOpenDrawn);
+
+    return () => cancelAnimationFrame(frame);
+  }, [described, taskOpenDrawn]);
 
   return (
     <>
@@ -3935,18 +3943,20 @@ export function TaskScreen() {
       </InlineBar>
       <InlineDock chrome={chrome}>
         <Screen>
-          {overview !== undefined ? (
-            <OverviewPage
-              overview={overview}
-              onRefresh={refreshTasks}
-              asking={asking}
-              drawn={drawn}
-              chrome={chrome}
-              onHeadUnderBar={setHeadUnder}
-            />
-          ) : (
-            <TaskMissing taskId={id} workspace={workspace} />
-          )}
+          <FocusedPlaceholderScope surfaces={TASK_SURFACES}>
+            {overview !== undefined ? (
+              <OverviewPage
+                overview={overview}
+                onRefresh={refreshTasks}
+                asking={asking}
+                drawn={drawn}
+                chrome={chrome}
+                onHeadUnderBar={setHeadUnder}
+              />
+            ) : (
+              <TaskMissing taskId={id} workspace={workspace} />
+            )}
+          </FocusedPlaceholderScope>
         </Screen>
       </InlineDock>
       <StatusQuestionAsk question={question} />

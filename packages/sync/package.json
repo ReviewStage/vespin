@@ -21,7 +21,8 @@
   "dependencies": {
     "@repo/wire": "workspace:*",
     "@tanstack/db": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "uuid": "14.0.2"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

@@ -42,6 +42,7 @@ import {
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
+import type { ConnectAgent } from "@repo/features/write-via";
 import {
   createContext,
   Fragment,
@@ -61,8 +62,10 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, menuActContent, menuLabel } from "./glyph-label.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
+import { TILE_MARK_SCALE } from "./mark-look.js";
 import {
   AgentTile,
+  ConnectAppMark,
   MANAGER_FACE_SEAT,
   ManagerFace,
   PRIVATE_WORD,
@@ -291,6 +294,7 @@ export function BarMenuItem({ menu }: { readonly menu: BarMenu }) {
 export type StackTitleFace = {
   readonly face: ManagerFaceValue | undefined;
   readonly harness?: ModelProvider | undefined;
+  readonly app?: ConnectAgent | undefined;
   readonly working: boolean;
   readonly isPrivate?: boolean | undefined;
 };
@@ -322,7 +326,9 @@ export function StackTitleMenu({
   const hostStyle = useTitleMenuHostStyle();
 
   const lead =
-    face !== undefined && (face.face !== undefined || face.harness !== undefined) ? (
+    face?.app !== undefined ? (
+      <ConnectAppMark agent={face.app} size={tile * TILE_MARK_SCALE} />
+    ) : face !== undefined && (face.face !== undefined || face.harness !== undefined) ? (
       <AgentTile face={face.face} harness={face.harness} working={face.working} size={tile} />
     ) : null;
 

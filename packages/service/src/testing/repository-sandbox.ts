@@ -2,6 +2,7 @@ import { CHECKOUT_IDENTITY_VARIABLE } from "@repo/features/checkout-identity";
 import type { CommandRun } from "@repo/sandbox";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 import type { RepositorySandbox, SandboxRunOptions } from "../agents/repository-shell.js";
+import { openedSecrets } from "./credential-folder.js";
 
 interface SandboxRun {
   readonly command: string;
@@ -31,7 +32,9 @@ export function sandboxDouble(): SandboxDouble {
     clones: [],
     identities: [],
     run: (run: SandboxRunOptions) => {
-      const env = run.env;
+      const env =
+        run.secrets === undefined ? run.env : { ...run.env, ...openedSecrets(run.secrets) };
+
       double.runs.push({ command: run.command, workingDirectory: run.workingDirectory, env });
 
       if (env?.[VARIABLE.URL] === undefined && env?.[VARIABLE.REPOSITORY] !== undefined) {

@@ -43,6 +43,7 @@ export interface AgentBox {
   readonly owner: Actor | undefined;
   readonly servers: AgentServersControl | undefined;
   readonly mode: AgentModeControl | undefined;
+  readonly managerMode: AgentModeControl | undefined;
   readonly onClear: (() => Promise<boolean>) | undefined;
   readonly approvalsWaiting: number;
   readonly tools: (narrow: boolean) => ReactNode;
@@ -57,6 +58,7 @@ export function threadReplyBox(box: AgentBox): AgentBox {
     stoppable: false,
     model: undefined,
     mode: undefined,
+    managerMode: undefined,
     onClear: undefined,
     servers: undefined,
     tools: NO_TOOLS,
@@ -79,7 +81,7 @@ export function useAgentBox(input: {
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
   const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
-  const permissionMode = agent?.kind === AGENT_KIND.MANAGER ? undefined : agent?.permissionMode;
+  const permissionMode = agent?.permissionMode;
 
   const switchReach = useMemo(
     () =>
@@ -106,7 +108,9 @@ export function useAgentBox(input: {
     [modelId, modelRuntime, manager],
   );
 
-  const mode = useAgentPermissionMode({ agent, write: agents.onPermissionMode });
+  const permissions = useAgentPermissionMode({ agent, write: agents.onPermissionMode });
+  const mode = manager ? undefined : permissions;
+  const managerMode = manager ? permissions : undefined;
 
   const servers = useSteadyDoors(
     useAgentServers({
@@ -165,6 +169,7 @@ export function useAgentBox(input: {
       owner,
       servers: shownServers,
       mode,
+      managerMode,
       onClear,
       approvalsWaiting,
       tools,
@@ -183,6 +188,7 @@ export function useAgentBox(input: {
       owner,
       shownServers,
       mode,
+      managerMode,
       onClear,
       approvalsWaiting,
       tools,

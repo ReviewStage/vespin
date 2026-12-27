@@ -4,14 +4,19 @@ import { type AnyProcedure, ORPCError, type Router } from "@orpc/server";
 import { ResponseHeadersHandlerPlugin } from "@orpc/server/plugins";
 import type { StandardHandlerInterceptor } from "@orpc/server/standard";
 import { IDEMPOTENCY_KEY } from "@repo/features";
-import { type PresentedClient, presentedClient } from "@repo/features/client-identity";
+import {
+  HOSTED_API_VERSION,
+  type PresentedClient,
+  presentedClient,
+} from "@repo/features/client-identity";
 import { getBodyCap, type HostedContract, isNavigable } from "@repo/features/contract";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
-import { Clock, Context, Effect, Option } from "effect";
+import { isMutation } from "@repo/wire/operation";
+import { Clock, Context, Effect, Metric, Option } from "effect";
 import { answeredWithSessionCookies, SessionCookies } from "../auth/session-cookies.js";
-import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
+import { recordServerEvent, SERVER_EVENT, utcDay } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -42,8 +47,6 @@ const SAME_ORIGIN_ANSWER = {
 const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
 const HOSTED_API_FLOOR = 36;
-
-const UPGRADE_COUNTED_EVERY_MS = 24 * 60 * 60_000;
 
 const KEEPS_REFUSED_WRITES_API_VERSION = 27;
 
@@ -130,6 +133,46 @@ const bodyCapInterceptor: StandardHandlerInterceptor<HostedContext> = ({
   return next();
 };
 
+const MUTATIONS_ANSWERED = Metric.counter("app.mutation.answered", {
+  description: "Mutations answered, by whether the request carried an idempotency key",
+  incremental: true,
+});
+
+function countedApiVersion(client: PresentedClient | undefined): string {
+  const served =
+    client !== undefined &&
+    client.apiVersion >= HOSTED_API_FLOOR &&
+    client.apiVersion <= HOSTED_API_VERSION;
+
+  return served ? String(client.apiVersion) : "other";
+}
+
+const mutationKeyInterceptor: StandardHandlerInterceptor<HostedContext> = async ({
+  next,
+  procedure,
+  context,
+}) => {
+  const answered = await next();
+
+  if (isMutation(procedure)) {
+    const { headers } = context.request;
+    const client = presentedClient(headers);
+
+    Effect.runSyncWith(context["effect/context"])(
+      Metric.update(
+        Metric.withAttributes(MUTATIONS_ANSWERED, {
+          keyed: String(headers.has(IDEMPOTENCY_KEY.HEADER)),
+          client: client?.platform ?? "unnamed",
+          api_version: countedApiVersion(client),
+        }),
+        1,
+      ),
+    );
+  }
+
+  return answered;
+};
+
 interface MatchedProcedure {
   readonly path: readonly string[];
   readonly procedure: AnyProcedure;
@@ -190,7 +233,7 @@ function sameOriginOnly(response: Response): Response {
 }
 
 function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
-  const countedAt = new Map<PresentedClient["platform"], Map<string, number>>();
+  const countedOn = new Map<PresentedClient["platform"], Map<string, string>>();
 
   return (request: Request, client: PresentedClient): Effect.Effect<void> =>
     afterResponse(
@@ -200,12 +243,11 @@ function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
 
         if (Option.isNone(caller)) return;
         const userId = caller.value;
-        const now = yield* Clock.currentTimeMillis;
-        const accounts = countedAt.get(client.platform) ?? new Map<string, number>();
-        const last = accounts.get(userId);
+        const today = utcDay(yield* Clock.currentTimeMillis);
+        const accounts = countedOn.get(client.platform) ?? new Map<string, string>();
 
-        if (last !== undefined && now - last < UPGRADE_COUNTED_EVERY_MS) return;
-        countedAt.set(client.platform, accounts.set(userId, now));
+        if (accounts.get(userId) === today) return;
+        countedOn.set(client.platform, accounts.set(userId, today));
         yield* recordServerEvent(
           SERVER_EVENT.CLIENT_UPGRADE_REQUIRED,
           { userId },
@@ -214,6 +256,7 @@ function upgradeRequiredCounting(resolveUserId: UserIdResolver) {
             api_version: client.apiVersion,
             minimum_api_version: HOSTED_API_FLOOR,
           },
+          client.platform,
         );
       }),
     );
@@ -225,7 +268,7 @@ export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver)
   const handler = new OpenAPIHandler<HostedContext>(router, {
     errorStatusMap: HOSTED_ERROR_STATUS,
     customErrorResponseBodyEncoder: encodeHostedError,
-    interceptors: [bodyCapInterceptor],
+    interceptors: [bodyCapInterceptor, mutationKeyInterceptor],
     plugins: [new ResponseHeadersHandlerPlugin()],
   });
 

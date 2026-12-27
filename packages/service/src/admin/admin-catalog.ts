@@ -232,7 +232,8 @@ function tools(): AdminCatalogTool[] {
     description: tool.description,
     inputSchema: JSON.stringify(tool.inputSchema, null, SCHEMA_INDENT),
     definitionChars: tool.description.length + JSON.stringify(tool.inputSchema).length,
-    loading: tool.alwaysLoad ? ADMIN_TOOL_LOADING.FIRST_TURN : ADMIN_TOOL_LOADING.SEARCH,
+    loading:
+      tool.loadsFirstFor === undefined ? ADMIN_TOOL_LOADING.SEARCH : ADMIN_TOOL_LOADING.FIRST_TURN,
     gate: tool.gates?.join(", ") ?? null,
   }));
 }

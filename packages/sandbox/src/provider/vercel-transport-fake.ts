@@ -35,7 +35,7 @@ const CommandBodySchema = Schema.Struct({
 
 const CreateBodySchema = Schema.Struct({
   name: Schema.String,
-  env: EnvSchema,
+  env: Schema.optionalKey(EnvSchema),
   ports: Schema.Array(Schema.Number),
   timeout: Schema.Number,
   source: Schema.optionalKey(Schema.Struct({ snapshotId: Schema.String })),
@@ -178,7 +178,7 @@ export function vercelTransport(
 
     const box: BoxRecord = {
       name: body.name,
-      env: body.env,
+      env: body.env ?? {},
       ports: body.ports,
       timeout: body.timeout,
       files: new Map(source?.files),
@@ -192,6 +192,9 @@ export function vercelTransport(
   };
 
   const ran = (box: BoxRecord, { command, args, env }: typeof CommandBodySchema.Type) => {
+    const asked = args.at(-1) ?? "";
+    const printed = /exec 'printenv' (.+)$/u.exec(asked)?.[1]?.replaceAll("'", "").split(" ") ?? [];
+
     const id = nextId("cmd");
     const encoder = new TextEncoder();
 
@@ -217,9 +220,9 @@ export function vercelTransport(
 
         line({ command: started });
 
-        if (command === "sleep") return;
+        if (asked.includes("exec 'sleep'")) return;
 
-        if (command === "sh") {
+        if (asked.includes("exit 3")) {
           line({ stream: "stdout", data: "out" });
           line({ stream: "stderr", data: "err" });
           ended(3);
@@ -229,7 +232,7 @@ export function vercelTransport(
 
         const values = new Map(Object.entries({ ...box.env, ...env }));
 
-        line({ stream: "stdout", data: args.map((name) => `${values.get(name)}\n`).join("") });
+        line({ stream: "stdout", data: printed.map((name) => `${values.get(name)}\n`).join("") });
         ended(0);
       },
     });

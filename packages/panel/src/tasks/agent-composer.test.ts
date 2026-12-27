@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { AGENT_PAYER, AGENT_STATUS } from "@repo/features/agent-wire";
+import { AGENT_PAYER, AGENT_RUNTIME, AGENT_STATUS } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { Effect } from "effect";
 import { act, type ComponentProps, createElement, useState } from "react";
@@ -148,4 +148,40 @@ test("a thread's reply box, which offers no model, opens Usage on who pays, then
   );
 
   expect(masked).toEqual(["Your Claude plan", "$12.40 at API prices"]);
+});
+
+test("Usage names the picked provider's plan before a send, not the last run's", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(Composer, {
+          payer: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+          spender: {
+            provider: MODEL_PROVIDER.ANTHROPIC,
+            runtime: AGENT_RUNTIME.CODEX,
+            manager: false,
+          },
+          context: {
+            windowTokens: 200_000,
+            compactionThresholdTokens: 160_000,
+            inputTokens: 84_000,
+            outputTokens: 1_240,
+            estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
+            measuredAt: 0,
+          },
+        }),
+      ),
+    ),
+  );
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Usage"]')?.click());
+  const panel = container.querySelector('[role="dialog"]');
+
+  expect(panel?.querySelector("[data-provider]")?.getAttribute("data-provider")).toBe(
+    MODEL_PROVIDER.ANTHROPIC,
+  );
+  expect(panel?.textContent).toContain("Your Claude plan");
+  expect(panel?.textContent).not.toContain("Codex");
 });

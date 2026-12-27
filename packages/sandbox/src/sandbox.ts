@@ -33,6 +33,7 @@ export interface SandboxService {
   readonly defaultVcpus: SandboxVcpus;
   readonly untouchedLifetime: Duration.Duration | undefined;
   readonly snapshotRetention: Duration.Duration | undefined;
+  readonly pausedSavedAfter: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
   readonly portAuth: SandboxPortAuth;
   readonly gitCredential: SandboxGitCredential;

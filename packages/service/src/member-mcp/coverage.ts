@@ -227,7 +227,6 @@ type MemberMcpExclusions = {
 export const MEMBER_MCP_EXCLUSIONS = {
   account: {
     access: INTERNAL,
-    rollouts: INTERNAL,
     active: INTERNAL,
     writeTimeZone: INTERNAL,
     sound: SCREEN_ONLY,
@@ -253,6 +252,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     startChatGptDeviceLogin: NEEDS_BROWSER,
     pollChatGptDeviceLogin: NEEDS_BROWSER,
     cancelChatGptDeviceLogin: NEEDS_BROWSER,
+    startClaudeLogin: NEEDS_BROWSER,
+    finishClaudeLogin: NEEDS_BROWSER,
     startGeminiPlanLogin: NEEDS_BROWSER,
     pollGeminiPlanLogin: NEEDS_BROWSER,
     sendGeminiPlanLoginCode: NEEDS_BROWSER,

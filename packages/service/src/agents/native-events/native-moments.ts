@@ -114,16 +114,21 @@ export type PlanStatus = (typeof PLAN_STATUS)[keyof typeof PLAN_STATUS];
 
 export const LIMIT_RESET = {
   AFTER: "after",
+  STATED: "stated",
   MIDNIGHT: "midnight",
 } as const;
 
 export type LimitReset =
-  | { readonly kind: typeof LIMIT_RESET.AFTER; readonly after: Duration.Duration }
+  | {
+      readonly kind: typeof LIMIT_RESET.AFTER | typeof LIMIT_RESET.STATED;
+      readonly after: Duration.Duration;
+    }
   | { readonly kind: typeof LIMIT_RESET.MIDNIGHT; readonly timeZone: DateTime.TimeZone };
 
 export function limitResetAt(reset: LimitReset, now: number): number {
   switch (reset.kind) {
     case LIMIT_RESET.AFTER:
+    case LIMIT_RESET.STATED:
       return now + Duration.toMillis(reset.after);
     case LIMIT_RESET.MIDNIGHT:
       return DateTime.toEpochMillis(

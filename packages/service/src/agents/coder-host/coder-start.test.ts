@@ -64,7 +64,6 @@ import { temporaryDirectory } from "@repo/wire/testing";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
-import { vi } from "vitest";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
@@ -107,7 +106,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { DeviceWithoutVms, HOST_VM_FALLBACK } from "./device-vm-fallback.js";
 import { startManager } from "./manager-start.js";
-import { acceptedAgentChoice, type StartAsk, startAgent, startRequestedAgent } from "./start.js";
+import { acceptedAgentChoice, requestedAsk, type StartAsk, startAgent } from "./start.js";
 
 const COPIED = { commit: "c".repeat(40), head: "a".repeat(40) } as const;
 
@@ -496,7 +495,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Send exactly these as separate messages in your chat, filling in the braces:",
             "Hi, I'm Billing.",
             "I'll be in charge of {one line on what your instructions have you own}.",
-            'Call `chat_send` once per line, in this order, each with `thread_ts` "new", `intent` `quiet`, and no ask.',
+            'Call `chat_send` once per line, in this order, each with `thread` "new", `intent` `quiet`, and no ask.',
           ].join("\n"),
           "a new Manager says hi and the charge its instructions give it, asking the member nothing",
         );
@@ -1083,10 +1082,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const sideName = `${side.owner}/${side.name}`;
         const onToken = workspaceCheckout(root, sideName);
         writeFileSync(join(onToken.checkout, "invites.ts"), "export const ttl = 9;\n");
-        vi.stubEnv("BETTER_AUTH_SECRET", "fixture-session-secret-of-the-carry-test");
-        t.onTestFinished(() => {
-          vi.unstubAllEnvs();
-        });
 
         const github = githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (request) =>
           new URL(request.url).pathname.toLowerCase() === `/repos/${sideName}` &&
@@ -1595,15 +1590,16 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
         const before = opened.length;
 
-        const started = yield* startRequestedAgent(
-          agentSessions,
+        const asked = yield* requestedAsk(
           owner,
-          { taskId: task.id },
           { idempotencyKey: randomUUID(), prompt: TASK },
-          undefined,
-          undefined,
-          manager,
-        ).pipe(Effect.provide(services));
+          { startedFor: manager },
+        );
+
+        const started = yield* startAgent(agentSessions, owner, {
+          ...asked,
+          taskId: task.id,
+        }).pipe(Effect.provide(services));
 
         const agent = Option.getOrThrow(yield* readAgent(owner, started.agent.id));
         const handed = opened.slice(before);

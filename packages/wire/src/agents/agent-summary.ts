@@ -23,12 +23,7 @@ export const AGENT_RUNTIME = {
 
 export type AgentRuntime = (typeof AGENT_RUNTIME)[keyof typeof AGENT_RUNTIME];
 
-export const NATIVE_AGENT_RUNTIMES = [
-  AGENT_RUNTIME.CLAUDE_CODE,
-  AGENT_RUNTIME.CODEX,
-  AGENT_RUNTIME.CURSOR,
-  AGENT_RUNTIME.GEMINI,
-] as const;
+export const NATIVE_AGENT_RUNTIMES = Object.values(RUNNER_HARNESS);
 
 export type NativeAgentRuntime = (typeof NATIVE_AGENT_RUNTIMES)[number];
 

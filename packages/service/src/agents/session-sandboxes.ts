@@ -258,21 +258,23 @@ function unusedSince(now: number): Date {
 function releaseBounds(now: number): AgentSandboxReleaseBounds {
   return {
     usedBy: unusedSince(now),
+    savedUsedBy: new Date(now - Duration.toMillis(SANDBOX_RELEASE.SAVED_FOR)),
     archivedBy: new Date(now - Duration.toMillis(SANDBOX_RELEASE.ARCHIVED_FOR)),
   };
 }
 
 function sandboxReleaseDue(
-  row: Pick<AgentSandboxRelease, "usedAt" | "archivedAt">,
+  row: Pick<AgentSandboxRelease, "usedAt" | "archivedAt" | "saved">,
   now: number,
   turnOpen: boolean,
 ): boolean {
-  const { usedBy, archivedBy } = releaseBounds(now);
+  const { usedBy, savedUsedBy, archivedBy } = releaseBounds(now);
 
   const archivedLongEnough =
     row.archivedAt !== null && row.archivedAt.getTime() <= archivedBy.getTime();
 
-  const releasableBy = archivedLongEnough ? archivedBy : usedBy;
+  const unarchivedBy = row.saved ? savedUsedBy : usedBy;
+  const releasableBy = archivedLongEnough ? archivedBy : unarchivedBy;
 
   return !turnOpen && row.usedAt.getTime() <= releasableBy.getTime();
 }

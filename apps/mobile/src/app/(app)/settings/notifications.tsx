@@ -1,5 +1,6 @@
 import {
   PUSH_NOTIFICATIONS_STATE,
+  PUSH_NOTIFICATIONS_TITLE,
   PUSH_NOTIFY_CHOICES,
   PUSH_NOTIFY_FOOTER,
   PUSH_NOTIFY_TITLE,
@@ -13,7 +14,6 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
-  ValueRow,
 } from "@repo/ui-native";
 import {
   NOTIFICATION_STANDING,
@@ -30,8 +30,6 @@ import {
 } from "../../../push-device.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
-
-const NOTIFICATIONS_LABEL = "Notifications";
 
 const NOTIFICATIONS_OFF = `${NOTIFICATION_WORDS.OFF}.`;
 
@@ -52,7 +50,13 @@ export default function NotificationsScreen() {
       <SettingsForm>
         {allowed ? (
           <ListSection>
-            <ValueRow label={NOTIFICATIONS_LABEL} value={PUSH_NOTIFICATIONS_STATE.ON} />
+            <PushRow
+              label={PUSH_NOTIFICATIONS_TITLE}
+              detail={PUSH_NOTIFICATIONS_STATE.ON}
+              goes={PUSH_ROW_GOES.OUT}
+              onPress={openNotificationSettings}
+              testId="notifications-ios-settings"
+            />
           </ListSection>
         ) : notifications.standing === NOTIFICATION_STANDING.REFUSED ? (
           <ListSection footer={NOTIFICATIONS_OFF}>
@@ -81,15 +85,6 @@ export default function NotificationsScreen() {
             />
           </ListSection>
         )}
-        {allowed ? (
-          <ListSection>
-            <PushRow
-              label="Open iOS notification settings"
-              goes={PUSH_ROW_GOES.OUT}
-              onPress={openNotificationSettings}
-            />
-          </ListSection>
-        ) : null}
       </SettingsForm>
     </Screen>
   );

@@ -40,6 +40,7 @@ import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
+import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import {
   STARTED_STANDING,
   type StartedAgentsStanding,
@@ -91,6 +92,7 @@ import {
   RowTime,
   rowPlacement,
   StatusRing,
+  TaskRowLookContext,
   useNestColumn,
   useOnHomeColumn,
 } from "./list-row.js";
@@ -101,10 +103,11 @@ import { useAgeWhile } from "./minute.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import type { PictureRef } from "./picture-source.js";
+import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { ProblemLine } from "./problem-line.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { useRollingCount } from "./rolling-count.js";
-import { RowGroupedContext } from "./row-open.js";
+import { RowGroupedContext, RowSystemLookContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
 import { useImageInk, useRowInk } from "./selection-ink.js";
 import { Text } from "./text.js";
@@ -757,7 +760,9 @@ export function LinkRow({
   const grouped = useContext(RowGroupedContext);
   const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
   const ink = linkInk(colors, tone);
-  const home = useOnHomeColumn() && given === undefined;
+  const inTree = useContext(TaskRowLookContext) === ROW_HEAD_LOOK.AGENTS && given === undefined;
+  const system = useContext(RowSystemLookContext) && inTree;
+  const home = inTree && !grouped;
   const rowLook = given ?? (home ? LINK_ROW_LOOK.HOME : LINK_ROW_LOOK.LIST);
   const look = home ? ROW_HEAD_LOOK.AGENTS : LINK_HEAD_LOOK[rowLook];
 
@@ -768,6 +773,8 @@ export function LinkRow({
     column: grouped ? LEAD_COLUMN.RAIL : look.column,
     vertical: grouped ? ROW_INSET.CARD_VERTICAL : look.vertical,
     grouped,
+    system,
+    sidebarVertical: look.sidebarVertical,
     rule: look.rule,
   });
 
@@ -1211,6 +1218,8 @@ type WordsRowProps = {
 };
 
 export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, true);
+
   return <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />;
 }
 

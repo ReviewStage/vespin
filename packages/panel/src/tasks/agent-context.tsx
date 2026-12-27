@@ -1,4 +1,10 @@
-import { agentPayerParts, paidByOf } from "@repo/features/agent-payer-model";
+import { agentPayerParts, payingOf } from "@repo/features/agent-payer-model";
+import {
+  contextFullLine,
+  contextShare,
+  contextTotalLine,
+  USAGE_WORDS,
+} from "@repo/features/agent-usage-model";
 import type { AgentBrief, AgentContext, AgentPayer, AgentUsage } from "@repo/features/agent-wire";
 import {
   AnchoredPopover,
@@ -26,23 +32,14 @@ import {
   CONTEXT_PART,
   type ContextLevel,
   type ContextPart,
-  contextFullLine,
   contextHint,
   contextLevel,
   contextRows,
-  contextShare,
   contextStats,
-  contextTotalLine,
   rowCount,
   rowWidth,
 } from "./agent-context-model.js";
-import { PayerLimits, usePayerPlan } from "./agent-payer.js";
-
-export const USAGE_LABEL = "Usage";
-
-const MANAGER_COST = "This Manager's cost";
-
-const AGENT_COST = "This agent's cost";
+import { PayerLimits, usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 
 export interface AgentUsageRead {
   readonly usage: AgentUsage | undefined;
@@ -85,10 +82,16 @@ function ContextBody({
   const now = useMinute();
   const rows = contextRows(context, brief);
   const { usage, payer, payerSubscriptionId, spender, owner } = spending;
-  const paying = paidByOf(payer, usage, spender?.runtime);
-  const unread = (payer ?? usage?.payer) === undefined;
-  const paidFrom = usePayerPlan(paying, payerSubscriptionId, unread, owner);
-  const paid = agentPayerParts(paying, spender?.provider, usage?.costUsd, paidFrom?.words);
+
+  const paying = payingOf({
+    recorded: payer ?? usage?.payer,
+    subscriptionId: payerSubscriptionId,
+    runtime: spender?.runtime,
+    provider: spender?.provider,
+  });
+
+  const paidFrom = usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner);
+  const paid = agentPayerParts(paying.payer, spender?.provider, usage?.costUsd, paidFrom?.words);
 
   return (
     <>
@@ -141,7 +144,11 @@ function ContextBody({
       </Facts>
       {paid?.cost === undefined ? null : (
         <Facts ruled>
-          <Fact label={spending.spender?.manager === true ? MANAGER_COST : AGENT_COST}>
+          <Fact
+            label={
+              spending.spender?.manager === true ? USAGE_WORDS.MANAGER_COST : USAGE_WORDS.AGENT_COST
+            }
+          >
             <ReplayPrivate>{paid.cost}</ReplayPrivate>
           </Fact>
         </Facts>
@@ -167,11 +174,13 @@ function ContextPopover({
   onClose: () => void;
   onLeave: (left: EventTarget | null) => void;
 }): React.JSX.Element {
+  usePlanUsageReread(open);
+
   return (
     <PopoverPanel
       open={open}
       id={id}
-      title={USAGE_LABEL}
+      title={USAGE_WORDS.USAGE}
       replayUnmasked
       closeLabel="Close"
       onDismiss={onClose}
@@ -216,7 +225,7 @@ export function AgentContextRing({
           <IconButton
             ref={trigger}
             icon={<ContextRingIcon context={context} />}
-            label={USAGE_LABEL}
+            label={USAGE_WORDS.USAGE}
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls={open ? popoverId : undefined}

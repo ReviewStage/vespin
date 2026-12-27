@@ -15,35 +15,26 @@ env:
     visible: "Chief of Staff"
     timeout: 30000
 - runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "More"
-      - extendedWaitUntil:
-          visible: "New Manager"
-          timeout: 10000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - runFlow:
-          file: subflows/tree-row.yaml
-          env:
-            ROW: "Managers"
-            ROW_ID: "none"
-      - longPressOn: "Managers(, [0-9]+)?"
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "New Manager"
+      ROW_ID: "none"
 - tapOn: "New Manager"
 - extendedWaitUntil:
-    visible: "Visibility"
+    visible: "Access"
     timeout: 10000
 - inputText: "Launch captain"
 - pressKey: Enter
 - waitForAnimationToEnd
 - takeScreenshot: manager-visibility-public
-- tapOn: "Public"
-- tapOn: "Private"
+- assertVisible:
+    text: "Everyone at Stage"
+    selected: true
+- tapOn: "Everyone at Stage"
 - extendedWaitUntil:
-    visible: "Members"
+    visible:
+      text: "Everyone at Stage"
+      selected: false
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -65,20 +56,31 @@ env:
     timeout: 10000
 - tapOn: "Settings…"
 - scrollUntilVisible:
-    element: "Make private"
+    element: "Sharing"
     direction: DOWN
     timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: manager-visibility-settings
-- tapOn: "Make private"
+- tapOn: "Sharing"
 - extendedWaitUntil:
-    visible: "Make Release manager private\\?"
+    visible: "Everyone at .*"
     timeout: 10000
 - waitForAnimationToEnd
-- takeScreenshot: manager-visibility-confirm
-- tapOn:
-    text: "Make private"
-    index: 0
+- takeScreenshot: manager-visibility-sharing-public
+- tapOn: "Everyone at .*"
+- tapOn: "Remove access"
 - extendedWaitUntil:
-    notVisible: "Mak(e|ing) private"
+    notVisible: "Everyone at .*"
     timeout: 10000
+- assertVisible: "Charles Pan"
+- waitForAnimationToEnd
+- takeScreenshot: manager-visibility-sharing-private
+- tapOn: "Add people"
+- extendedWaitUntil:
+    visible: "Everyone at .*"
+    timeout: 10000
+- tapOn: "Everyone at .*"
+- extendedWaitUntil:
+    visible: "Charles Pan"
+    timeout: 10000
+- assertVisible: "Everyone at .*"

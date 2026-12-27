@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { credentialsLine, keyLineWords } from "./agent-credentials-model.js";
-import { PROVIDER_KEY_PROVIDER, PROVIDER_KEY_STATUS } from "./provider-key-wire.js";
+import {
+  anyHarnessReady,
+  type CredentialProvider,
+  credentialsLine,
+  HARNESSES_DRAWN,
+  keepsPlan,
+  keyLineWords,
+  PLAN_DISCONNECT_WORDS,
+  planLineWords,
+  providerSections,
+} from "./agent-credentials-model.js";
+import {
+  PLAN_NAME,
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+  type ProviderKeyStatus,
+} from "./provider-key-wire.js";
+import { dueText } from "./time-format.js";
 
 const plan = (id: string, addedAt: number, email?: string) => ({
   id,
@@ -51,5 +68,129 @@ describe("keyLineWords", () => {
         0,
       ),
     ).toBe("Paid Grok Build plan required");
+  });
+});
+
+describe("PLAN_DISCONNECT_WORDS", () => {
+  it("names the provider's own plan when its disconnect fails", () => {
+    for (const provider of HARNESSES_DRAWN.filter(keepsPlan)) {
+      expect(PLAN_DISCONNECT_WORDS[provider].failed).toContain(PLAN_NAME[provider]);
+    }
+  });
+});
+
+describe("anyHarnessReady", () => {
+  const only = (provider: CredentialProvider) => ({
+    keys: [
+      { provider, hint: "…7f2c", addedAt: 0, status: PROVIDER_KEY_STATUS.VERIFIED, statusAt: 0 },
+    ],
+  });
+
+  it("takes a key for any one provider, and nothing less", () => {
+    expect(anyHarnessReady({ keys: [] })).toBe(false);
+
+    for (const provider of Object.values(PROVIDER_KEY_PROVIDER)) {
+      expect(anyHarnessReady(only(provider))).toBe(true);
+    }
+  });
+});
+
+describe("providerSections", () => {
+  const held = (
+    status: ProviderKeyStatus,
+    hint: string,
+    provider: CredentialProvider = PROVIDER_KEY_PROVIDER.GOOGLE,
+  ) => ({
+    id: hint,
+    provider,
+    hint,
+    addedAt: 0,
+    status,
+    statusAt: 0,
+  });
+
+  const sections = (...keys: ReturnType<typeof held>[]) => providerSections({ keys }, 0);
+
+  const line = (...keys: ReturnType<typeof held>[]) => sections(...keys)[0]?.rows[0]?.line;
+
+  const works = held(PROVIDER_KEY_STATUS.VERIFIED, "…7f2c");
+  const refused = held(PROVIDER_KEY_STATUS.INVALID, "…91ab");
+
+  it("parts the connected providers from the rest, leaving out a section nothing is in", () => {
+    const parted = (...keys: ReturnType<typeof held>[]) =>
+      sections(...keys).map(({ heading, rows }) => [heading, rows.map((row) => row.provider)]);
+
+    const others = HARNESSES_DRAWN.filter((one) => one !== PROVIDER_KEY_PROVIDER.GOOGLE);
+
+    expect(parted()).toEqual([["Not connected", HARNESSES_DRAWN]]);
+    expect(parted(works)).toEqual([
+      ["Connected", [PROVIDER_KEY_PROVIDER.GOOGLE]],
+      ["Not connected", others],
+    ]);
+    expect(
+      parted(...HARNESSES_DRAWN.map((one) => held(PROVIDER_KEY_STATUS.VERIFIED, "…7f2c", one))),
+    ).toEqual([["Connected", HARNESSES_DRAWN]]);
+  });
+
+  it("says what is connected, and what is wrong only once nothing works", () => {
+    expect(line()).toBeUndefined();
+    expect(line(works)).toBe("API key · …7f2c");
+    expect(line(works, refused)).toBe("2 API keys");
+    expect(line(refused)).toBe("Gemini rejected this key.");
+  });
+});
+
+describe("planLineWords", () => {
+  const NOW = Date.UTC(2026, 11, 1, 12);
+  const LATER = NOW + 3_600_000;
+  const limited = { status: PROVIDER_KEY_STATUS.LIMIT_REACHED };
+  const full = [{ usedPercent: 100, windowMins: 300, resetsAt: LATER }];
+
+  it.each([
+    { said: "a plan with room", plan: {}, words: undefined },
+    {
+      said: "a limit with its reset",
+      plan: { ...limited, limitResetsAt: LATER },
+      words: `At its limit, back at ${dueText(LATER, NOW)}`,
+    },
+    {
+      said: "a limit whose full window alone names the reset",
+      plan: { ...limited, usageWindows: full },
+      words: `At its limit, back at ${dueText(LATER, NOW)}`,
+    },
+    { said: "a limit with no reset", plan: limited, words: "At its limit" },
+    {
+      said: "a limit whose reset has passed",
+      plan: { ...limited, limitResetsAt: NOW - 1 },
+      words: undefined,
+    },
+    {
+      said: "a plan stopped at its cap",
+      plan: { stopAtPercent: 80, usageWindows: full },
+      words: `Stopped at 80%, back at ${dueText(LATER, NOW)}`,
+    },
+    {
+      said: "a plan to sign in to again",
+      plan: { status: PROVIDER_KEY_STATUS.INVALID, stopAtPercent: 80, usageWindows: full },
+      words: "Sign-in expired",
+    },
+  ])("says $said", ({ plan, words }) => {
+    expect(
+      planLineWords(
+        PROVIDER_KEY_PROVIDER.OPENAI,
+        {
+          id: "plan",
+          provider: PROVIDER_KEY_PROVIDER.OPENAI,
+          kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+          hint: "",
+          position: 0,
+          addedAt: 0,
+          status: PROVIDER_KEY_STATUS.VERIFIED,
+          statusAt: 0,
+          ...plan,
+        },
+        NOW,
+      ),
+    ).toBe(words);
   });
 });

@@ -47,6 +47,7 @@ import {
   THREAD_READ_THROUGH,
   THREAD_REPLY_COUNT,
   THREAD_ROOT,
+  THREAD_ROOT_AGENT_ID,
   THREAD_ROOT_MESSAGE_ID,
   THREAD_UNREAD,
   threadAsksReader,
@@ -378,7 +379,7 @@ function markedThreadsOf(moved: SyncMoved): SQL {
     or(
       rootsAmong(liveKeysIn(inboxMessage.id, moved.keys(laterItemSync, laterItem.messageId))),
       liveKeysIn(THREAD_ROOT.id, moved.keys(threadReadSync, threadRead.threadId)),
-      liveKeysIn(THREAD_ROOT.agentId, moved.keys(agentSync, agentTable.id)),
+      liveKeysIn(THREAD_ROOT_AGENT_ID, moved.keys(agentSync, agentTable.id)),
     ) ?? sql`false`
   );
 }

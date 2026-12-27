@@ -481,7 +481,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
         ? {
-            mintKey: kernel.createId,
             replayedForMs: IDEMPOTENCY_KEY.REPLAYED_FOR_MS,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
@@ -1364,7 +1363,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       drain,
       accountInboxFollow: agents.accountInboxFollow,
       taskListMoves: tasks.taskListMoves,
-      readRollouts: served(agentClient.readRollouts()),
       queuedWrites: Effect.gen(function* () {
         if (backend === undefined || !kernel.runMode.requiresAccount) return 0;
         const signedInId = signedInAccountId(yield* Effect.orDie(settings.store.accountSnapshot()));
@@ -1378,6 +1376,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         sessionCredential: account.sessionCredential,
         accountId,
       }),
+      shownWorkspace: settings.shownWorkspace,
+      workspaceShown: settings.workspaceShown,
       agentsListed: tasks.agentsListed,
     };
 

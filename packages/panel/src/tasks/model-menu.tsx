@@ -2,6 +2,7 @@ import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
+  CONTEXT_WORD,
   choiceAtModel,
   choiceOn,
   contextWindowsOf,
@@ -9,13 +10,14 @@ import {
   effortLabel,
   effortsOf,
   FAST_WORD,
+  longWindowNote,
   SPEED_LABEL,
   SPEED_WORD,
+  windowLabel,
   windowOf,
 } from "@repo/features/model-effort";
 import {
   choiceModelId,
-  fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
   type ModelChoiceRead,
@@ -55,15 +57,12 @@ import {
   modeMenuRows,
 } from "./agent-approvals.js";
 import {
-  CONTEXT_WORD,
   type ConnectFailure,
   choiceWords,
-  longWindowNote,
   MODELS_READ_FAILED,
   modelConnectFailure,
   modelConnectWords,
   unrunnableChoice,
-  windowLabel,
 } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 
@@ -242,9 +241,9 @@ export function ModelMenu(props: {
   };
 
   const speedRow = (read: ModelChoiceRead, chosen: ModelChoice): FootRow[] => {
-    if (props.offersFast === false || models === undefined) return [];
+    if (props.offersFast === false || offered === undefined) return [];
 
-    if (offered?.ultrafast !== undefined) {
+    if (offered.ultrafast !== undefined) {
       return [
         {
           id: FOOT_ROW.SPEED,
@@ -266,6 +265,7 @@ export function ModelMenu(props: {
       ];
     }
 
+    if (offered.fast === undefined) return [];
     const fast = read.speed === MODEL_SPEED.FAST;
 
     return [
@@ -277,7 +277,6 @@ export function ModelMenu(props: {
           onToggle: () =>
             chooseSpeed(fast ? MODEL_SPEED.STANDARD : MODEL_SPEED.FAST, chosen.effort),
         },
-        disabled: fastRestingNote(read.base, offered, models),
       },
     ];
   };

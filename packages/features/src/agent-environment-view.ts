@@ -28,6 +28,9 @@ export type AgentEnvironmentAnswerView = typeof agentEnvironmentAnswerViewSchema
 
 export const MANAGER_VARIABLES_WORDS = {
   SECRET_DETAIL: "Its value is hidden once it's saved. The Manager still gets it.",
+  CONFIG_DETAIL: "Its value stays visible to everyone with access to this Manager.",
+  SEAL_BODY:
+    "Its value will be hidden from everyone with access, for good. The Manager still gets it.",
   UNSAVED: "The variables weren't saved.",
   UNDELETED: "The variable wasn't deleted.",
 } as const;

@@ -1,4 +1,6 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { SERVER_SECTION, type ServerSection } from "./agent-servers-model.js";
+import type { ProviderKeysAnswerView } from "./agent-view.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
@@ -20,6 +22,7 @@ import {
   type ProviderKeyStatus,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
+  planLimitResetsAt,
   planNamesOf,
   planStopped,
   planStoppedUntil,
@@ -117,11 +120,6 @@ export function keepsPlan(provider: CredentialProvider): provider is PlanProvide
   return HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined;
 }
 
-export const HARNESSES: readonly CredentialProvider[] = [
-  PROVIDER_KEY_PROVIDER.ANTHROPIC,
-  PROVIDER_KEY_PROVIDER.OPENAI,
-];
-
 export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
 export const CREDENTIAL_WORDS = {
@@ -160,7 +158,6 @@ export const CREDENTIAL_WORDS = {
   ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
-  SAVING_TOKEN: "Saving the token",
   CHECKING: "Checking",
   ACCEPTED: "Connected",
   DISCONNECT: "Disconnect",
@@ -168,13 +165,14 @@ export const CREDENTIAL_WORDS = {
   DELETE_KEY: "Delete key",
   DELETING: "Deleting",
   REPLACE_KEY: "Replace key",
-  REPLACE_TOKEN: "Replace token",
   RUN_SETUP_TOKEN: "Run this in a terminal",
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
   RUN_THEN_PASTE: "Run in a terminal, then paste the token",
   TOKEN: "Token",
+  OR_PASTE_SETUP_TOKEN: "Or paste a setup token",
+  OR_SIGN_IN_CLAUDE: "Or sign in with Claude",
   KEY: "Key",
   ANTHROPIC_KEY_CHECK: `${PRODUCT_NAME} sends Anthropic a small request to check the key.`,
   AUTH_TOKEN: "Auth token",
@@ -186,16 +184,15 @@ export const CREDENTIAL_WORDS = {
   SETUP_TOKEN_COMMAND: "claude setup-token",
   SETUP_TOKEN_COMMAND_LABEL: "Setup-token command",
   COMMAND: "command",
-  TOKEN_INVALID: "Anthropic rejected this token. Paste a new one.",
+  TOKEN_INVALID: "Token rejected",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
-  TOKEN_UNREADABLE: "This token can no longer be read. Paste a new one.",
+  TOKEN_UNREADABLE: "This sign-in can no longer be read. Sign in again.",
   TOKEN_REFUSED_BY_ORG:
     "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
-  CHATGPT_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
+  SIGN_IN_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
   CHATGPT_UNREADABLE: "This sign-in can no longer be read.",
   CHATGPT_INELIGIBLE:
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
-  GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
   GEMINI_FREE_TIER:
     "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
   CURSOR_FREE_PLAN: "Paid Grok Build plan required",
@@ -215,6 +212,7 @@ export interface CredentialRemovalWords {
   readonly body: string;
   readonly verb: string;
   readonly running: string;
+  readonly failed: string;
 }
 
 export const PLAN_DISCONNECT_WORDS = {
@@ -223,18 +221,21 @@ export const PLAN_DISCONNECT_WORDS = {
     body: `Claude agents stop running on your Claude plan, and ${PRODUCT_NAME} deletes its token.`,
     verb: "Disconnect Claude plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
+    failed: CREDENTIAL_WORDS.CLAUDE_DISCONNECT_FAILED,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
     title: "Disconnect your Codex plan?",
     body: `Codex agents stop running on this plan, and ${PRODUCT_NAME} signs out of it.`,
     verb: "Disconnect Codex plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
+    failed: CREDENTIAL_WORDS.CHATGPT_DISCONNECT_FAILED,
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     title: "Disconnect your Google AI plan?",
     body: `Gemini agents stop running on this plan, and ${PRODUCT_NAME} deletes its sign-in.`,
     verb: "Disconnect Google AI plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
+    failed: CREDENTIAL_WORDS.GEMINI_DISCONNECT_FAILED,
   },
 } as const satisfies Record<PlanProvider, CredentialRemovalWords>;
 
@@ -246,6 +247,7 @@ export function keyRemovalWords(provider: CredentialProvider): CredentialRemoval
     body: harness.keyLoss,
     verb: CREDENTIAL_WORDS.DELETE_KEY,
     running: CREDENTIAL_WORDS.DELETING,
+    failed: CREDENTIAL_WORDS.DELETE_KEY_FAILED,
   };
 }
 
@@ -289,10 +291,22 @@ export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialPro
   );
 }
 
-function limitWords(plan: Pick<ProviderKeySummary, "limitResetsAt">, now: number): string {
-  return plan.limitResetsAt === undefined
+export function anyHarnessReady(answer: ProviderKeysAnswer): boolean {
+  return HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
+}
+
+function limitWords(resetsAt: number | undefined, now: number): string {
+  return resetsAt === undefined
     ? CREDENTIAL_WORDS.AT_LIMIT
-    : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(plan.limitResetsAt, now)}`;
+    : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(resetsAt, now)}`;
+}
+
+function planLimitWords(plan: SubscriptionKeySummary, now: number): string | undefined {
+  if (plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return undefined;
+  const resetsAt = planLimitResetsAt(plan, now);
+  const lifted = plan.limitResetsAt !== undefined && resetsAt === undefined;
+
+  return lifted ? undefined : limitWords(resetsAt, now);
 }
 
 function tokenWords(plan: SubscriptionKeySummary): string {
@@ -315,7 +329,7 @@ function signInWords(plan: SubscriptionKeySummary): string {
     case PROVIDER_KEY_STATUS.INELIGIBLE:
       return CREDENTIAL_WORDS.CHATGPT_INELIGIBLE;
     default:
-      return CREDENTIAL_WORDS.CHATGPT_EXPIRED;
+      return CREDENTIAL_WORDS.SIGN_IN_EXPIRED;
   }
 }
 
@@ -335,7 +349,7 @@ function stopAtLabel(percent: number): string {
   return `${String(percent)}%`;
 }
 
-export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
+function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
   if (plan.stopAtPercent === undefined) return undefined;
   const at = stopAtLabel(plan.stopAtPercent);
 
@@ -348,14 +362,14 @@ export function planStopWords(plan: SubscriptionKeySummary, now: number): string
     : `${stopped}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(until, now)}`;
 }
 
-export function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
+function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
       return tokenWords(plan);
     case PROVIDER_KEY_PROVIDER.OPENAI:
       return signInWords(plan);
     case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return CREDENTIAL_WORDS.GEMINI_SIGNED_OUT;
+      return CREDENTIAL_WORDS.SIGN_IN_EXPIRED;
   }
 }
 
@@ -364,11 +378,18 @@ export function planProblemWords(
   plan: SubscriptionKeySummary,
   now: number,
 ): string | undefined {
-  if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED) return limitWords(plan, now);
+  return planStanding(plan) ? planLimitWords(plan, now) : planDownWords(provider, plan);
+}
 
-  if (planStanding(plan)) return undefined;
-
-  return planDownWords(provider, plan);
+export function planLineWords(
+  provider: PlanProvider,
+  plan: SubscriptionKeySummary,
+  now: number,
+): string | undefined {
+  return (
+    planProblemWords(provider, plan, now) ??
+    (planStanding(plan) ? planStopWords(plan, now) : undefined)
+  );
 }
 
 export function apiKeyDetail(
@@ -396,7 +417,7 @@ export function keyLineWords(
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:
       return key.limitResetsAt === undefined
         ? `Out of credit at ${name}.`
-        : `${limitWords(key, now)}.`;
+        : `${limitWords(key.limitResetsAt, now)}.`;
     case PROVIDER_KEY_STATUS.INELIGIBLE:
       if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) return CREDENTIAL_WORDS.GEMINI_FREE_TIER;
 
@@ -481,6 +502,35 @@ export function pastedKeyRejectionWords(
     : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
 }
 
+export const CLAUDE_LOGIN_WORDS = {
+  STARTING: "Getting Claude's sign-in link",
+  SIGN_IN: "Sign in with Claude",
+  CODE: "Code",
+  SENDING: "Signing in",
+  START_FAILED: "Couldn't start Claude's sign-in. Try again.",
+  FINISH_FAILED: "Couldn't finish signing in. Try again.",
+} as const;
+
+export function claudeLoginRejection(finish: {
+  readonly isError: boolean;
+  readonly data: ProviderKeysAnswerView | undefined;
+}): ProviderKeyRejection | undefined {
+  return finish.isError || (finish.data !== undefined && "failure" in finish.data)
+    ? PROVIDER_KEY_REJECTION.UNREACHABLE
+    : finish.data?.rejected;
+}
+
+export function claudeLoginRejectionWords(rejection: ProviderKeyRejection): string {
+  switch (rejection) {
+    case PROVIDER_KEY_REJECTION.INVALID:
+      return "Claude didn't take this code. Sign in again for a new one.";
+    case PROVIDER_KEY_REJECTION.TOO_MANY_TRIES:
+      return tokenRejectionWords(rejection);
+    default:
+      return CLAUDE_LOGIN_WORDS.FINISH_FAILED;
+  }
+}
+
 export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";
 
 export const CHATGPT_DEVICE_WORDS = {
@@ -528,4 +578,47 @@ export function credentialsLine(
     ...counted(keys.length - endpoints, CREDENTIAL_WORDS.API_KEY, "API keys"),
     ...counted(endpoints, CREDENTIAL_WORDS.CUSTOM_ENDPOINT, "custom endpoints"),
   ].join(" · ");
+}
+
+function connectedLine(
+  provider: CredentialProvider,
+  answer: ProviderKeysAnswer,
+  now: number,
+): string | undefined {
+  const plans = plansOf(answer, provider);
+  const keys = keysOf(answer, provider);
+
+  if (plans.length + keys.length === 0) return undefined;
+
+  if (harnessReady(answer, provider)) return credentialsLine(provider, plans, keys);
+
+  const problems = [
+    ...(keepsPlan(provider) ? plans.map((plan) => planProblemWords(provider, plan, now)) : []),
+    ...keys.map((key) => keyLineWords(provider, key, now)),
+  ];
+
+  return problems.find((words) => words !== undefined) ?? credentialsLine(provider, plans, keys);
+}
+
+export interface ProviderSection {
+  readonly heading: ServerSection;
+  readonly rows: readonly {
+    readonly provider: CredentialProvider;
+    readonly line: string | undefined;
+  }[];
+}
+
+export function providerSections(
+  answer: ProviderKeysAnswer,
+  now: number,
+): readonly ProviderSection[] {
+  const rows = HARNESSES_DRAWN.map((provider) => ({
+    provider,
+    line: connectedLine(provider, answer, now),
+  }));
+
+  return [
+    { heading: SERVER_SECTION.CONNECTED, rows: rows.filter((row) => row.line !== undefined) },
+    { heading: SERVER_SECTION.NOT_CONNECTED, rows: rows.filter((row) => row.line === undefined) },
+  ].filter((section) => section.rows.length > 0);
 }

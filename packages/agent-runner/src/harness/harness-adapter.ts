@@ -28,7 +28,7 @@ export function openingOf(
 }
 
 export interface HarnessLaunch<Config>
-  extends Pick<LaunchContext<Config>, "config" | "env" | "bearer" | "trace"> {
+  extends Pick<LaunchContext<Config>, "config" | "lines" | "env" | "bearer" | "trace"> {
   readonly opening: HarnessOpening;
   readonly withhold: EventSink["withhold"];
 }
@@ -38,8 +38,6 @@ export class HarnessUnlaunched extends Data.TaggedError("HarnessUnlaunched")<{
 }> {}
 
 export interface HarnessSession {
-  readonly send: (line: string) => Effect.Effect<void>;
-  readonly closeInput: Effect.Effect<void>;
   readonly events: Stream.Stream<RunnerMessage>;
   readonly stop: (why: string) => Effect.Effect<void>;
   readonly outcome: Effect.Effect<LaunchOutcome>;

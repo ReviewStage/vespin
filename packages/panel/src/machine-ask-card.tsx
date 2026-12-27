@@ -84,7 +84,7 @@ export function MachineAskCard(): React.JSX.Element | null {
 
   if (ask === undefined) return null;
 
-  const machineName = names.get(ask.deviceId) ?? SOME_MACHINE;
+  const machine = { id: ask.deviceId, name: names.get(ask.deviceId) ?? SOME_MACHINE };
   const open = shown?.id === ask.id;
 
   const answer = (decision: MachineAskDecision, note?: string) => {
@@ -104,7 +104,7 @@ export function MachineAskCard(): React.JSX.Element | null {
         open={open}
         onExited={onExited}
         command={subject.command}
-        machineName={machineName}
+        machine={machine}
         onAllowOnce={() => answer(MACHINE_ASK_DECISION.ALLOW_ONCE)}
         onAllowAlways={() => answer(MACHINE_ASK_DECISION.ALLOW_ALWAYS)}
         onDeny={deny}
@@ -121,7 +121,7 @@ export function MachineAskCard(): React.JSX.Element | null {
       open={open}
       onExited={onExited}
       app={{ ...subject.app, iconSrc: macAppIconAddress(subject.app.iconPng) }}
-      machineName={machineName}
+      machine={machine}
       onAllowOnce={() => answer(MACHINE_ASK_DECISION.ALLOW_ONCE)}
       onAllowAlways={() => answer(MACHINE_ASK_DECISION.ALLOW_ALWAYS)}
       onDeny={deny}

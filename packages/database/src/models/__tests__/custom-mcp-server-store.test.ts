@@ -3,10 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { Effect } from "effect";
-import { Database } from "../../core/query.js";
-import { memberDb } from "../../core/scoped-db.js";
-import { user } from "../../schemas/auth.js";
-import { getTestDB } from "../../testing/index.js";
+import { getTestDB, openAccount, openWorkspace } from "../../testing/index.js";
 import {
   addCustomMcpServer,
   beginCustomMcpSignIn,
@@ -20,12 +17,10 @@ import {
   replaceCustomMcpServer,
 } from "../custom-mcp-server-store.js";
 
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
+const openOwner = Effect.gen(function* () {
+  const userId = yield* openAccount;
 
-  return id;
+  return { organizationId: yield* openWorkspace(userId), userId };
 });
 
 const TOOLS = [{ name: "search" }];
@@ -46,8 +41,8 @@ function serverOf(name: string, at: number) {
 it.layer(getTestDB())("a member's own MCP servers", (it) => {
   it.effect("each member lists and removes only their own, and a name is held once", () =>
     Effect.gen(function* () {
-      const dean = yield* memberDb(yield* openAccount);
-      const charles = yield* memberDb(yield* openAccount);
+      const dean = yield* openOwner;
+      const charles = yield* openOwner;
 
       assert.equal(yield* addCustomMcpServer(dean, serverOf("tracker", 2)), true);
       assert.equal(yield* addCustomMcpServer(dean, serverOf("docs", 1)), true);
@@ -55,7 +50,7 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
       assert.equal(yield* addCustomMcpServer(charles, serverOf("tracker", 4)), true);
 
       const listed = (yield* listCustomMcpServers(dean)).map(
-        ({ id: _id, sealed: _sealed, ...server }) => server,
+        ({ id: _id, sealedServerId: _sealedFor, sealed: _sealed, ...server }) => server,
       );
 
       assert.deepEqual(listed, [
@@ -92,8 +87,8 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
 
   it.effect("each member renames and replaces only their own", () =>
     Effect.gen(function* () {
-      const dean = yield* memberDb(yield* openAccount);
-      const charles = yield* memberDb(yield* openAccount);
+      const dean = yield* openOwner;
+      const charles = yield* openOwner;
       const held = serverOf("tracker", 1);
       yield* addCustomMcpServer(dean, held);
       const before = yield* readCustomMcpServer(dean, "tracker");
@@ -109,8 +104,8 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
 
   it.effect("each member's agents reach only that member's connected servers", () =>
     Effect.gen(function* () {
-      const dean = yield* memberDb(yield* openAccount);
-      const charles = yield* memberDb(yield* openAccount);
+      const dean = yield* openOwner;
+      const charles = yield* openOwner;
       yield* addCustomMcpServer(dean, serverOf("tracker", 1));
       yield* addCustomMcpServer(charles, serverOf("docs", 1));
 
@@ -123,8 +118,8 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
 
   it.effect("each member begins a sign-in only on their own server", () =>
     Effect.gen(function* () {
-      const dean = yield* memberDb(yield* openAccount);
-      const charles = yield* memberDb(yield* openAccount);
+      const dean = yield* openOwner;
+      const charles = yield* openOwner;
 
       const held = {
         ...serverOf("tracker", 1),
@@ -142,7 +137,7 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
 
   it.effect("tools listed at an address since replaced are not kept", () =>
     Effect.gen(function* () {
-      const dean = yield* memberDb(yield* openAccount);
+      const dean = yield* openOwner;
       const held = { ...serverOf("tracker", 1), sealed: undefined };
       yield* addCustomMcpServer(dean, held);
       const url = "https://moved.example.test/mcp";

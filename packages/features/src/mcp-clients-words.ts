@@ -11,6 +11,8 @@ export const MCP_CLIENTS_WORDS = {
   READ_FAILED: "Couldn't load the connected apps.",
   NONE: noneYetWords(CONNECTED_APP),
   UNNAMED: "Unnamed app",
+  CONNECT_APP: "Connect an app",
+  SERVER: "Server URL",
   DISCONNECT: "Disconnect",
   DISCONNECTED: "Disconnected",
   THIS_COMPUTER: "This computer",

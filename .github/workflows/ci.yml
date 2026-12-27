@@ -23,15 +23,6 @@ jobs:
       id-token: write
     env:
       TURNSTILE_SELECT_URL: https://select.withturnstile.com
-      APPLY_PLAN: "false"
-    outputs:
-      apply: ${{ steps.plan.outputs.apply }}
-      portable: ${{ steps.plan.outputs.portable }}
-      tests: ${{ steps.plan.outputs.tests }}
-      postgres: ${{ steps.plan.outputs.postgres }}
-      agent_image: ${{ steps.plan.outputs.agent_image }}
-      agent_image_host: ${{ steps.plan.outputs.agent_image_host }}
-      slices: ${{ steps.plan.outputs.slices }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -41,8 +32,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile --ignore-scripts --filter vespin
-      - id: plan
-        name: Ask Turnstile Select which jobs and test slices this change can affect
+      - name: Ask Turnstile Select which jobs and test slices this change can affect
         run: |
           plan=$(pnpm exec tu-select-js jobs) || plan=
           printf '%s\n' "$plan"
@@ -52,21 +42,8 @@ jobs:
             slices=$(jq -c --arg slice "$slice" --argjson run "$(test "$run" = false && echo false || echo true)" '.[$slice] = $run' <<< "$slices")
           done < <(node --input-type=module -e 'import { readFileSync } from "node:fs"; import { parse } from "yaml"; for (const { slice, task } of parse(readFileSync(".github/workflows/ci.yml", "utf8")).jobs.tests.strategy.matrix.include) console.log(`${slice}\t${task}`);')
           echo "Test slices: $slices"
-          if [ "$APPLY_PLAN" != true ]; then
-            echo "Report-only: every job and test slice runs"
-            plan=
-            slices='{}'
-          fi
-          echo "apply=$APPLY_PLAN" >> "$GITHUB_OUTPUT"
-          for job in portable tests postgres agent-image agent-image-host; do
-            value=$(sed -n "s/^run_$job=//p" <<< "$plan")
-            echo "${job//-/_}=$(test "$value" = false && echo false || echo true)" >> "$GITHUB_OUTPUT"
-          done
-          echo "slices=$slices" >> "$GITHUB_OUTPUT"
 
   portable:
-    needs: [select-jobs]
-    if: ${{ !cancelled() && needs.select-jobs.outputs.portable != 'false' }}
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -91,8 +68,6 @@ jobs:
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   tests:
-    needs: [select-jobs]
-    if: ${{ !cancelled() && needs.select-jobs.outputs.tests != 'false' }}
     name: Tests (${{ matrix.slice }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -106,18 +81,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - slice: service 1/6
-            task: test:vitest --filter=@repo/service -- --shard=1/6
-          - slice: service 2/6
-            task: test:vitest --filter=@repo/service -- --shard=2/6
-          - slice: service 3/6
-            task: test:vitest --filter=@repo/service -- --shard=3/6
-          - slice: service 4/6
-            task: test:vitest --filter=@repo/service -- --shard=4/6
-          - slice: service 5/6
-            task: test:vitest --filter=@repo/service -- --shard=5/6
-          - slice: service 6/6
-            task: test:vitest --filter=@repo/service -- --shard=6/6
+          - slice: service 1/10
+            task: test:vitest --filter=@repo/service -- --shard=1/10
+          - slice: service 2/10
+            task: test:vitest --filter=@repo/service -- --shard=2/10
+          - slice: service 3/10
+            task: test:vitest --filter=@repo/service -- --shard=3/10
+          - slice: service 4/10
+            task: test:vitest --filter=@repo/service -- --shard=4/10
+          - slice: service 5/10
+            task: test:vitest --filter=@repo/service -- --shard=5/10
+          - slice: service 6/10
+            task: test:vitest --filter=@repo/service -- --shard=6/10
+          - slice: service 7/10
+            task: test:vitest --filter=@repo/service -- --shard=7/10
+          - slice: service 8/10
+            task: test:vitest --filter=@repo/service -- --shard=8/10
+          - slice: service 9/10
+            task: test:vitest --filter=@repo/service -- --shard=9/10
+          - slice: service 10/10
+            task: test:vitest --filter=@repo/service -- --shard=10/10
           - slice: panel 1/2
             task: test:vitest --filter=@repo/panel -- --shard=1/2
           - slice: panel 2/2
@@ -126,31 +109,19 @@ jobs:
             task: test:vitest --filter=@repo/web
           - slice: database
             task: test:vitest --filter=@repo/database
+          - slice: ui, host, desktop and mobile
+            task: test:vitest --filter=@repo/ui --filter=@repo/host --filter=@repo/desktop --filter=@repo/mobile
           - slice: the rest
-            task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database
+            task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database --filter=!@repo/ui --filter=!@repo/host --filter=!@repo/desktop --filter=!@repo/mobile
     steps:
-      - id: slice
-        name: Read this slice's plan
-        run: echo "run=$(jq -r --arg slice "$SLICE" '(type == "object" and .[$slice] == false) | not' <<< "${SLICES:-null}" || echo true)" >> "$GITHUB_OUTPUT"
-        env:
-          SLICE: ${{ matrix.slice }}
-          SLICES: ${{ needs.select-jobs.outputs.slices }}
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        if: steps.slice.outputs.run != 'false'
       - uses: ./.github/actions/setup
-        if: steps.slice.outputs.run != 'false'
-      - name: Keep test runs that skip tests out of the Turborepo cache
-        if: needs.select-jobs.outputs.apply == 'true' && steps.slice.outputs.run != 'false'
-        run: pnpm exec tu-select-js turbo-prep
-      - if: steps.slice.outputs.run != 'false'
-        run: node scripts/turbo.mjs run --concurrency=1 ${{ matrix.task }}
+      - run: node scripts/turbo.mjs run --concurrency=1 ${{ matrix.task }}
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   postgres:
-    needs: [select-jobs]
-    if: ${{ !cancelled() && needs.select-jobs.outputs.postgres != 'false' }}
     name: Postgres migrations and store
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -201,91 +172,7 @@ jobs:
       - name: The migrations end at the declared schema
         run: pnpm exec vitest run apps/web/tests/storage-schema.test.ts apps/web/tests/drizzle-schema.test.ts
 
-  agent-image:
-    name: Agent image
-    needs: [select-jobs]
-    if: ${{ !cancelled() && needs.select-jobs.outputs.agent_image != 'false' && github.event_name != 'pull_request' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: ./.github/actions/setup
-      - name: Stage the build context
-        id: stage
-        run: |
-          pnpm --filter @repo/agent-runner build
-          tag=$(pnpm --silent --filter @repo/web agent-image "$RUNNER_TEMP/agent-image" | tail -n 1)
-          repository="vcr.vercel.com/$TEAM/$PROJECT/agent-image"
-          echo "image=$repository:$tag" >> "$GITHUB_OUTPUT"
-          echo "run-image=$repository:$tag-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-        env:
-          TEAM: ${{ vars.VERCEL_TEAM_SLUG }}
-          PROJECT: ${{ vars.VERCEL_PROJECT_SLUG }}
-      - name: Log in to VCR
-        uses: vercel/vcr-action/login@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
-        with:
-          team: ${{ vars.VERCEL_TEAM_ID }}
-      - name: Look for the image
-        id: pushed
-        run: |
-          if docker buildx imagetools inspect "$IMAGE" > /dev/null 2>&1; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          fi
-        env:
-          IMAGE: ${{ steps.stage.outputs.image }}
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-        if: steps.pushed.outputs.found != 'true'
-        with:
-          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
-      - name: Build
-        if: steps.pushed.outputs.found != 'true'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: ${{ runner.temp }}/agent-image
-          platforms: linux/amd64
-          provenance: false
-          tags: ${{ steps.stage.outputs.run-image }}
-          outputs: type=cacheonly
-      - name: Log in to VCR again
-        if: steps.pushed.outputs.found != 'true'
-        uses: vercel/vcr-action/login@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
-        with:
-          team: ${{ vars.VERCEL_TEAM_ID }}
-      - name: Push this run's tag
-        if: steps.pushed.outputs.found != 'true'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: ${{ runner.temp }}/agent-image
-          platforms: linux/amd64
-          provenance: false
-          tags: ${{ steps.stage.outputs.run-image }}
-          outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
-      - name: Wait for Vercel to prepare it
-        id: optimized
-        if: steps.pushed.outputs.found != 'true'
-        uses: vercel/vcr-action/wait-for-optimized-image@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
-        with:
-          image: ${{ steps.stage.outputs.run-image }}
-          timeout-seconds: 1800
-      - name: Log in to VCR to promote
-        if: steps.pushed.outputs.found != 'true'
-        uses: vercel/vcr-action/login@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
-        with:
-          team: ${{ vars.VERCEL_TEAM_ID }}
-      - name: Promote the checked image to its content tag
-        if: steps.pushed.outputs.found != 'true'
-        run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE" "${RUN_IMAGE%:*}@$DIGEST"
-        env:
-          IMAGE: ${{ steps.stage.outputs.image }}
-          RUN_IMAGE: ${{ steps.stage.outputs.run-image }}
-          DIGEST: ${{ steps.optimized.outputs.digest }}
-
   agent-image-host:
-    needs: [select-jobs]
-    if: ${{ !cancelled() && needs.select-jobs.outputs.agent_image_host != 'false' }}
     name: Agent image (host, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -478,7 +365,7 @@ jobs:
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [portable, tests, postgres, agent-image, agent-image-host, agent-image-host-publish, merge-group-head]
+    needs: [portable, tests, postgres, agent-image-host, agent-image-host-publish, merge-group-head]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

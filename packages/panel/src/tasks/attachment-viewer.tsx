@@ -549,7 +549,10 @@ function ViewerVideo({
       data-rail-open={phone || railOpen}
       {...DIALOG_VEIL}
     >
-      <div className="attachment-viewer-video-stage grid grid-cols-1 min-h-0 min-w-0 flex-auto place-items-center overflow-hidden bg-veil">
+      <div
+        className="attachment-viewer-video-stage grid grid-cols-1 min-h-0 min-w-0 flex-auto place-items-center overflow-hidden bg-veil"
+        {...DIALOG_VEIL}
+      >
         <VideoPlayer
           hasSound={recordingHasSound}
           ref={player}

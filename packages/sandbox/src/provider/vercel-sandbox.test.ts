@@ -93,7 +93,10 @@ function snapshotOf(status: VercelSnapshot["status"]) {
 
 function vercelSandboxOn(open: () => ReturnType<typeof vercel>) {
   return Effect.gen(function* () {
-    const entry = (yield* cloudSandboxEntries).find((each) => each.key === SANDBOX_PROVIDER.VERCEL);
+    const entry = (yield* Effect.orDie(cloudSandboxEntries)).find(
+      (each) => each.key === SANDBOX_PROVIDER.VERCEL,
+    );
+
     assert.isDefined(entry);
 
     const registry = yield* sandboxRegistry([{ ...entry, open }], {

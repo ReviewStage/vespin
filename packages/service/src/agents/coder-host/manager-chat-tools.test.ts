@@ -307,6 +307,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* recordSlackAgentThread({
@@ -370,6 +371,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       yield* recordSlackAgentThread({
@@ -432,12 +434,13 @@ it.layer(getTestDB())("chat_edit", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
         const sent = yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey },
-          unparsedWire({ text: "On it", channel: SLACK_THREAD.channelId }),
+          unparsedWire({ text: "On it", channel: SLACK_THREAD.channelId, thread: "new" }),
           () => Promise.reject(new Error("the sandbox was opened")),
         ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
 

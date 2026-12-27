@@ -8,6 +8,7 @@ import {
   type WireRecord,
 } from "@repo/wire";
 import type {
+  CanonicalToolCall,
   CompactedNotice,
   ConnectionLostNotice,
   GoalNotice,
@@ -113,6 +114,7 @@ export type RunEventBody =
       readonly callId: string;
       readonly name: string;
       readonly input: UnparsedWireValue;
+      readonly canonical?: CanonicalToolCall;
     }
   | {
       readonly kind: typeof RUN_EVENT.TOOL_CALL_SETTLED;
@@ -120,6 +122,7 @@ export type RunEventBody =
       readonly name: string;
       readonly settlement: ToolCallSettlement;
       readonly input?: UnparsedWireValue;
+      readonly canonical?: CanonicalToolCall;
     }
   | {
       readonly kind: typeof RUN_EVENT.REASONING_COMPLETED;

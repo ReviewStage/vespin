@@ -1208,6 +1208,17 @@ const updateConversationRuntime = SqlSchema.findAll({
     ),
 });
 
+const clearPayer = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ payer: null, subscriptionId: null })
+        .where(reachableAgent(userId, agentId)),
+    ),
+});
+
 const findNativeHanded = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
   Result: Schema.Struct({ handed: Schema.NullOr(WireValueSchema) }),
@@ -3702,7 +3713,9 @@ export function recordConversationRuntime(
   runtime: ConversationRuntime,
 ): AgentStoreEffect<boolean> {
   return Effect.map(
-    updateConversationRuntime({ userId, agentId, runtime }),
+    Effect.tap(updateConversationRuntime({ userId, agentId, runtime }), () =>
+      clearPayer({ userId, agentId }),
+    ),
     (rows) => rows.length > 0,
   );
 }

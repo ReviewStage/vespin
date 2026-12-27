@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, asc, eq, gte, isNull, lt } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -115,6 +116,19 @@ const deleteOne = SqlSchema.void({
     Database.use((db) => db.delete(agentWakeupTable).where(eq(agentWakeupTable.id, id))),
 });
 
+const moveOne = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String, at: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ id, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentWakeupTable)
+        .set({ id: randomUUID(), dueAt: at })
+        .where(eq(agentWakeupTable.id, id))
+        .returning({ id: agentWakeupTable.id }),
+    ),
+});
+
 export function bookAgentWakeup(agentId: string, wakeup: AgentWakeup): WakeupEffect<string> {
   return transactionArmingDueChecks(
     Effect.gen(function* () {
@@ -163,6 +177,21 @@ export function overdueAgentWakeups(
   limit: number,
 ): WakeupEffect<readonly OverdueAgentWakeup[]> {
   return findOverdue({ dueSince, before, limit });
+}
+
+export function moveAgentWakeup(id: string, at: Date): WakeupEffect<void> {
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const moved = yield* moveOne({ id, at });
+
+      if (Option.isNone(moved)) return;
+      yield* armDueCheck({
+        kind: DUE_CHECK_KIND.AGENT_WAKEUP,
+        id: moved.value.id,
+        dueAt: at.getTime(),
+      });
+    }),
+  );
 }
 
 export function deleteAgentWakeup(id: string): WakeupEffect<void> {

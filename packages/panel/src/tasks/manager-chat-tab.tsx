@@ -70,7 +70,7 @@ import {
   paneNewLineOf,
   wroteThroughOf,
 } from "@repo/features/new-line-model";
-import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
+import { OLDER_READ } from "@repo/features/older-reads";
 import { unreadThroughOf } from "@repo/features/read-mark";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
@@ -204,11 +204,7 @@ import {
 } from "./manager-chat-looks.js";
 import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
-import {
-  type ChatOlderAsk,
-  type ThreadOlderAsk,
-  useManagerChatReads,
-} from "./manager-chat-reads.js";
+import { type ThreadOlderAsk, useManagerChatReads } from "./manager-chat-reads.js";
 import {
   type ChatThreadDelete,
   threadDeleteOffer,
@@ -231,7 +227,7 @@ import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selec
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { SlackUnsentLine } from "./slack-unsent-line.js";
-import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
+import { olderStanding, type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { newestThreadMessage, useThreadSuggestAsk } from "./thread-suggest.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
@@ -903,26 +899,22 @@ function ChatGap({ agentId, gap }: { agentId: string; gap: ManagerChatGap }): Re
 }
 
 function ThreadGap({
-  agentId,
-  root,
-  gap,
+  pooled,
+  ask,
 }: {
-  agentId: string;
-  root: string;
-  gap: ManagerChatGap;
+  pooled: ThreadOlder<ThreadOlderAsk> | undefined;
+  ask: ThreadOlderAsk;
 }): ReactNode {
-  const { mutate, isPending, isError, data } = useMutation(
-    actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER),
-  );
-
-  const unanswered = data !== undefined && "failure" in data;
+  const live = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
+  const older: ThreadOlder<ThreadOlderAsk> = pooled ?? live;
+  const standing = olderStanding(older, ask);
 
   return (
     <LogGap
-      at={String(gap.above)}
-      onRead={() => mutate({ agentId, root, before: gap.above })}
-      reading={isPending}
-      failed={isError || unanswered}
+      at={String(ask.before)}
+      onRead={() => older.mutate(ask)}
+      reading={standing === OLDER_READ.READING}
+      failed={standing === OLDER_READ.FAILED}
     />
   );
 }
@@ -1206,6 +1198,9 @@ function useManagerChatBox({
     retryThread,
     chat,
     threadPage,
+    older,
+    threadOlder,
+    threadOlderAsk,
   } = useManagerChatReads(agent.id, true, thread);
 
   useThreadSuggestAsk(
@@ -1219,8 +1214,6 @@ function useManagerChatBox({
 
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
-  const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
-  const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
 
   const threadFailure: ChatReadFailure | undefined = (() => {
     if (threadOnDevice) {
@@ -1232,8 +1225,6 @@ function useManagerChatBox({
       : undefined;
   })();
 
-  const older: ThreadOlder<ChatOlderAsk> = fromDevice ? pooled.older : heldOlder;
-
   const failure: ChatReadFailure | undefined = (() => {
     if (fromDevice) return pooled.failed ? { cause: undefined, retry: pooled.retry } : undefined;
 
@@ -1241,10 +1232,6 @@ function useManagerChatBox({
       ? { cause: read.cause, retry: retryChat }
       : undefined;
   })();
-
-  const threadOlder: ThreadOlder<ThreadOlderAsk> = threadOnDevice
-    ? pooledThread.older
-    : heldThreadOlder;
 
   const sending = (threadOnDevice ? pooledThread.chat?.sending : chat?.sending) ?? NONE_SENDING;
   const starter = teammateStarter(agent.startedBy, control.me);
@@ -1532,6 +1519,7 @@ function useManagerChatBox({
     threadPage,
     threadFailure,
     threadOlder,
+    threadOlderAsk,
     chat,
     older,
     fromDevice,
@@ -1615,13 +1603,7 @@ function ManagerChatTabBody({
     standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
   );
 
-  const {
-    mutate: readOlder,
-    isPending: olderOut,
-    isError: olderErred,
-    variables: olderAsked,
-    data: olderAnswer,
-  } = older;
+  const { mutate: readOlder, isPending: olderOut, variables: olderAsked } = older;
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
@@ -1697,10 +1679,8 @@ function ManagerChatTabBody({
   const before = chat?.before;
 
   const olderFailed =
-    olderAskedHere(
-      { pending: olderOut, threw: olderErred, answer: olderAnswer, of: olderAsked },
-      before === undefined ? undefined : { agentId: agent.id, before },
-    ) === OLDER_READ.FAILED;
+    olderStanding(older, before === undefined ? undefined : { agentId: agent.id, before }) ===
+    OLDER_READ.FAILED;
 
   const onOlder = before === undefined ? undefined : () => readOlder({ agentId: agent.id, before });
 
@@ -2211,7 +2191,8 @@ function ManagerThreadTabBody({
   takesFocus?: boolean | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
-  const { failure, threadRead, threadPage, threadFailure, threadOlder, chat } = chatBox;
+  const { failure, threadRead, threadPage, threadFailure, chat } = chatBox;
+  const { threadOlder, threadOlderAsk } = chatBox;
   const { composer, box, pictures, marks, view, drawLine, doors, fromDevice } = chatBox;
 
   useMessagesOpenSpan({
@@ -2223,14 +2204,6 @@ function ManagerThreadTabBody({
     heldNewest: fromDevice ? threadPage !== undefined : threadRead.standing === HELD_STANDING.LIVE,
     rows: threadPage?.messages.length ?? 0,
   });
-
-  const {
-    mutate: readOlder,
-    isError: olderErred,
-    isPending: olderOut,
-    variables: olderAsked,
-    data: olderAnswer,
-  } = threadOlder;
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
@@ -2248,14 +2221,7 @@ function ManagerThreadTabBody({
   );
 
   const thread = threadPage;
-  const before = thread?.before;
-  const next = thread?.gaps?.[0]?.above ?? before;
-
-  const olderFailed =
-    olderAskedHere(
-      { pending: olderOut, threw: olderErred, answer: olderAnswer, of: olderAsked },
-      next === undefined ? undefined : { agentId: agent.id, root, before: next },
-    ) === OLDER_READ.FAILED;
+  const older = olderStanding(threadOlder, threadOlderAsk);
 
   const selectSlice = useMemo(
     () => selectMessageSlice({ agentId: agent.id, root }),
@@ -2347,11 +2313,11 @@ function ManagerThreadTabBody({
     agentId: agent.id,
     shown,
     caughtUp: rootLine !== undefined && ready,
-    whole: before === undefined && (thread?.gaps?.length ?? 0) === 0,
-    olderFailed,
+    whole: threadOlderAsk === undefined,
+    olderFailed: older === OLDER_READ.FAILED,
     loadOlder: () => {
-      if (next === undefined || (olderOut && olderAsked?.before === next)) return;
-      readOlder({ agentId: agent.id, root, before: next });
+      if (threadOlderAsk === undefined || older === OLDER_READ.READING) return;
+      threadOlder.mutate(threadOlderAsk);
     },
     pages: thread?.messages.length ?? 0,
     settled: false,
@@ -2386,7 +2352,12 @@ function ManagerThreadTabBody({
       return null;
 
     if (row.kind === CHAT_ROW.GAP)
-      return <ThreadGap agentId={agent.id} root={root} gap={row.gap} />;
+      return (
+        <ThreadGap
+          pooled={fromDevice ? threadOlder : undefined}
+          ask={{ agentId: agent.id, root, before: row.gap.above }}
+        />
+      );
 
     if (row.kind === CHAT_ROW.ANSWER) {
       return asks === undefined ? null : (

@@ -258,7 +258,6 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   return {
     harness: RUNNER_HARNESS.CODEX,
-    sessionsOnDisk: true,
     launch,
     config,
     ahead,

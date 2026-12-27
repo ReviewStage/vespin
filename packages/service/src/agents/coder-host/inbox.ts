@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { readAgent } from "@repo/database/models/agent-store";
+import { readAgent, readReachedAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { isManagerMember } from "@repo/database/models/workspace-store";
@@ -58,7 +58,6 @@ import {
 import { textLinksPage } from "@repo/features/page-ask";
 import { PAGE_OWNER } from "@repo/features/page-wire";
 import { cutLine } from "@repo/features/plain-words";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { isWireArray } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -101,7 +100,7 @@ import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentViewer, agentViewer, answerableAgentIds } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
-import { causeRequesterOf, type WorkCause } from "./from-message.js";
+import type { WorkCause } from "./from-message.js";
 import {
   type InboxSandboxDoor,
   type SandboxImageRefusals,
@@ -128,38 +127,33 @@ function threadReachWords(slackOn: boolean): string {
   if (!slackOn) return `${reach}. `;
 
   return (
-    `${reach}: where a Slack ping is worth it, such as an ask that blocks your work, ` +
-    `DM them yourself with ${AGENT_TOOL.SEND_SLACK_MESSAGE}, in your own words. `
+    `${reach}: where an ask blocks your work, ` +
+    `also DM them with ${AGENT_TOOL.SEND_SLACK_MESSAGE}. `
   );
 }
 
 export function askWords(words: string): string {
   return (
-    "ask types: " +
-    `decide (2–${INBOX_BOUNDS.MAX_OPTIONS} options with short label and optional detail; always set recommended to the label you would pick, so the reader can accept it in one tap; multiple allows multi-pick with recommended as a list; ` +
-    `for designs/variants give each option its own media, max ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}/option and ${INBOX_BOUNDS.MAX_ASK_MEDIA} total with ${words}'s pictures, ` +
-    `as {path, caption} (sandbox path, or a picture id as in embeds), {page, version} (show_page; a page on no task also needs its link in ${words}), or {url, label} (https preview); ` +
-    `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
-    `media options auto-add "${NONE_OF_THESE}" (never add it; arrives as "Chose ${NONE_OF_THESE.toLowerCase()}."); ` +
-    "for a single-step go-ahead use two options like Approve / Request changes), " +
-    "do (manual action only they can take, e.g. GitHub setting, adding a secret, manual test; at least one step, steps giving exact instructions with fenced commands after stating where to run them), " +
-    "or answer (typed fields by label with required if mandatory — text for one exact value like an ID/name/price, never an opinion/pick; number; " +
-    "select with concrete action options like Count it / Set it aside, not Yes/No, plus recommended; " +
-    "boolean for true yes/no only, never named alternatives which belong in select, with recommended Yes/No — " +
-    `or omit fields for free text; every ask already has a reply box, and >${INBOX_BOUNDS.MAX_OPTIONS} choices use free-text answer). ` +
-    "Never request credentials/secrets in a form (answers enter your transcript); use do. " +
-    'Any reply from the addressee closes the ask (free text arrives as "Answered in their own words."; if they asked a question instead, answer and re-ask). ' +
-    "One open ask per thread: another is refused with the open ask's text, so combine all remaining questions into one ask with replaces set to the open ask's key. "
+    "ask is one of three types. " +
+    "decide: they pick among options; always set recommended to the label you would pick (a list with multiple). " +
+    `Give design options their own media, at most ${INBOX_BOUNDS.MAX_ASK_MEDIA} pieces with ${words}'s pictures: a path as in embeds, a ${AGENT_TOOL.SHOW_PAGE} page and version ` +
+    `(a page on no task also needs its link in ${words}), or an https url; never repeat that media in ${words}. ` +
+    `"${NONE_OF_THESE}" is added beside media options, so never add it. For a go-ahead, offer two options like Approve / Request changes. ` +
+    "do: what only they can do by hand, such as a GitHub setting, adding a secret, or a manual test; steps give exact instructions, saying where to run a fenced command. " +
+    "answer: typed fields, or none for free text. text takes one exact value like a name or price, never an opinion; " +
+    "select takes concrete actions like Count it / Set it aside, not Yes/No; boolean takes only a true yes or no; more choices than select holds go in free text. " +
+    "Never ask for a secret in a field, since answers enter your transcript; use do. " +
+    "Any reply from the addressee closes the ask; if they asked a question instead, answer it and ask again. " +
+    "A thread holds one open ask: to ask more, combine every question in one ask with replaces set to the open ask's key. "
   );
 }
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id (the whole 36-character id, never a prefix), the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in; never an Inbox thread's file address): ` +
+    `Embed media as ![alt](<path> "caption"), where <path> is a sandbox path, a ${AGENT_TOOL.SHOW_MEDIA} id (all 36 characters), the id of a picture in your conversation, or a ${AGENT_TOOL.READ_TASK} picture address (never an Inbox thread's): ` +
     `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
     (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
-    `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} per message (adjacent items show side by side). ` +
-    "An embed that does not resolve refuses the whole call, naming each and why. "
+    `; at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message. An embed that does not resolve refuses the whole call. `
   );
 }
 
@@ -168,24 +162,20 @@ export interface PostThreadStanding {
 }
 
 const postThreadWords = ({ slackOn }: PostThreadStanding) =>
-  "Post a message to the developer's inbox, which is where they look for anything that needs them. " +
-  "Use it whenever you need something from them or have something ready for them to look at, and when someone writes to you on a thread, reply on that same thread. " +
-  "key is your own short lowercase slug, such as branch-protection: the first post under a key opens its thread and must name its title, " +
-  "and a later one adds a message to that thread, a title it names renaming it. " +
-  `to is the member the thread waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it: the first post under a key must name it, and a later one without it keeps the thread's. ` +
-  `body is Markdown, at most ${INBOX_BOUNDS.MAX_MESSAGE_CHARS} characters. ` +
-  `Write a file, a pull request, or an issue in it as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>), so ${PRODUCT_NAME} draws it as a chip, ` +
-  "and put a link alone on its own line to show it as a card, its mention never followed by its bare address. " +
-  "A card shows code from a blob link at the full 40-character commit you read it at, one already on GitHub, " +
-  `ending #L<start>-L<end>, at most ${INBOX_BOUNDS.MAX_CODE_LINES} lines. ` +
+  "Post to the developer's inbox, where they look for anything that needs them: whenever you need something from them or have something ready to look at. " +
+  "When someone writes to you on a thread, reply on it. " +
+  "key is your own lowercase slug, such as branch-protection: the first post under a key opens its thread and must name title and to, and a later one adds to it. " +
+  `to is the member the thread waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it. ` +
+  `body is Markdown. Name a file, a pull request, or an issue as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). ` +
+  "A link alone on its own line shows as a card, never beside its mention; " +
+  `a blob link at a full 40-character commit on GitHub, ending #L<start>-L<end>, shows that code, at most ${INBOX_BOUNDS.MAX_CODE_LINES} lines. ` +
   pictureWords({ pdf: true }) +
-  "Draw the picture a message is about in it, since the thread's reader never sees a transcript. " +
+  "Embed any picture you refer to, since the reader never sees your transcript. " +
   askWords("body") +
-  "A post without ask asks nothing: a note, or your reply on the thread. " +
-  "A post on a settled thread opens it again, as a note waiting on them where it asks nothing. " +
+  "A post without ask is a note or a reply, and opens a settled thread again. " +
   "Every answer reaches you as a message. " +
   threadReachWords(slackOn) +
-  "The call answers with the thread and one line for each other thread of yours still open.";
+  "The call answers with the thread and your other open ones.";
 
 export function postThreadToolOf(standing: PostThreadStanding) {
   return {
@@ -206,10 +196,9 @@ export function withdrawToolOf(manager: boolean) {
     name: INBOX_TOOL.WITHDRAW,
     description:
       withdrawnWhose(manager) +
-      "you no longer need it, you found the answer yourself, " +
-      "or you checked that the to-do is done. Write why to the member, in second person: it shows " +
-      "under the withdrawn ask, so send no other message repeating it. That closes the thread, and its messages stay; a thread " +
-      "already answered, closed, or withdrawn answers how it was.",
+      "you no longer need it, found the answer yourself, or checked that the to-do is done. Write it to " +
+      "the member, in second person: it shows under the ask, so send no other message repeating it. " +
+      "That closes the thread.",
     inputSchema: inboxWithdrawInputSchema,
   };
 }
@@ -220,9 +209,9 @@ export const INBOX_TOOLS = {
   LIST: {
     name: INBOX_TOOL.LIST,
     description:
-      `List threads one line each: every one still open, then the latest ${INBOX_BOUNDS.MAX_SETTLED_TOLD} settled, each the latest changed first, with its id, which ${INBOX_TOOL.READ} takes, where it stands, and an open ask or an answer. ` +
-      `of names whose threads: an agent of your workspace as {agentId}, your own agentId for your own threads, or a task as {taskId}, by its id or its key, such as ACME-42; status lists only those standing there. ` +
-      `You only read another agent's threads: ${INBOX_TOOL.POST} and ${INBOX_TOOL.WITHDRAW} keep to your own, and a member's answer there reaches that agent, never you. ` +
+      `List threads one line each, with the id ${INBOX_TOOL.READ} takes: every open one, then the latest ${INBOX_BOUNDS.MAX_SETTLED_TOLD} settled, the latest changed first. ` +
+      "of names whose: an agent, your own agentId for yours, or a task by its id or key, such as ACME-42. " +
+      "You only read another agent's threads, and an answer there never reaches you. " +
       "List them to learn what the developer already decided or is still asked, rather than asking again.",
     inputSchema: inboxListInputSchema,
   },
@@ -389,7 +378,8 @@ export const INBOX_REFUSAL = {
   ADDRESSEE_CANNOT_SEE: `Not posted: the member you addressed cannot see your task, so they would never see the thread; address someone who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
   NOT_YOUR_MEMBER:
     "Not posted: you are your member's Chief of Staff, which no one else sees, so you ask only them; " +
-    `leave to out, or name them. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
+    `name them in to. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
+  CHAT_UNSEEN: `Not posted: the member you addressed cannot see your chat; name a member of your workspace who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
   NOT_MANAGER_MEMBER:
     "Not posted: only your private Manager's members can see what you post, and the member you addressed is none of them; name one who is.",
   NO_AGENT: "Not done: this conversation is no agent's.",
@@ -1180,10 +1170,10 @@ function addresseeOf(to: string): string | undefined {
   return mention?.kind === MENTION_KIND.PERSON ? mention.userId : undefined;
 }
 
-function servedPlace(
+function servedPlace<Place extends ThreadPlace>(
   agent: ThreadPoster,
-  place: Result.Result<ThreadPlace, string>,
-): Result.Result<ThreadPlace, string> {
+  place: Result.Result<Place, string>,
+): Result.Result<Place, string> {
   if (agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF || Result.isFailure(place)) return place;
   const { addresseeId } = place.success;
 
@@ -1202,10 +1192,10 @@ function placeOf(
   );
 }
 
-function membersPlace(
+function membersPlace<Place extends ThreadPlace>(
   agent: ThreadPoster,
-  place: Result.Result<ThreadPlace, string>,
-): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
+  place: Result.Result<Place, string>,
+): InboxStoreEffect<Result.Result<Place, string>> {
   const addresseeId = Result.isSuccess(place) ? place.success.addresseeId : undefined;
 
   if (addresseeId === undefined) return Effect.succeed(place);
@@ -1222,12 +1212,12 @@ function membersPlace(
   });
 }
 
-export function chatAddressee(agent: ThreadPoster, cause: WorkCause | undefined) {
-  const requester = cause === undefined ? undefined : Option.getOrNull(causeRequesterOf(cause));
+function placeAddressed(to: string): Result.Result<Required<ThreadPlace>, string> {
+  const addresseeId = addresseeOf(to.trim());
 
-  return requester == null
-    ? askAddressee({ userId: agent.userId, conversationId: agent.conversationId })
-    : Effect.succeed(requester);
+  return addresseeId === undefined
+    ? Result.fail(INBOX_REFUSAL.NO_MEMBER)
+    : Result.succeed({ addresseeId });
 }
 
 function placeNamed(
@@ -1235,19 +1225,7 @@ function placeNamed(
   post: UnkeyedPost,
   key: string | undefined,
 ): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
-  if (post.to !== undefined) {
-    const addresseeId = addresseeOf(post.to.trim());
-
-    return Effect.succeed(
-      addresseeId === undefined
-        ? Result.fail(INBOX_REFUSAL.NO_MEMBER)
-        : Result.succeed({ addresseeId }),
-    );
-  }
-
-  if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
-    return Effect.succeed(Result.succeed({ addresseeId: agent.userId }));
-  }
+  if (post.to !== undefined) return Effect.succeed(placeAddressed(post.to));
 
   const standingOf = key === undefined ? Effect.succeedNone : agentInboxItemOfKey(agent, key);
 
@@ -1267,8 +1245,9 @@ function placeNamed(
       if (agent.taskId !== null)
         return Effect.succeed(Result.fail(INBOX_REFUSAL.NO_ADDRESSEE_NAMED));
 
-      return Effect.map(chatAddressee(agent, post.cause), (addresseeId) =>
-        Result.succeed({ addresseeId }),
+      return Effect.map(
+        askAddressee({ userId: agent.userId, conversationId: agent.conversationId }),
+        (addresseeId) => Result.succeed({ addresseeId }),
       );
     },
   );
@@ -1439,8 +1418,34 @@ export function postToInbox(
   );
 }
 
+function seenPlace<Place extends ThreadPlace>(
+  agent: ThreadPoster,
+  place: Result.Result<Place, string>,
+): InboxStoreEffect<Result.Result<Place, string>> {
+  const addresseeId = Result.isSuccess(place) ? place.success.addresseeId : undefined;
+
+  if (addresseeId === undefined) return Effect.succeed(place);
+
+  return Effect.gen(function* () {
+    const sees = yield* readReachedAgent(yield* memberDb(addresseeId), agent.agentId);
+
+    return Option.isSome(sees) ? place : Result.fail(INBOX_REFUSAL.CHAT_UNSEEN);
+  });
+}
+
 export function placeChatAsk(agent: ThreadPoster, input: UnparsedWireValue, post: UnkeyedPost) {
-  return placedPost(agent, input, post, undefined);
+  return Effect.flatMap(placedPost(agent, input, post, undefined), (place) =>
+    seenPlace(agent, place),
+  );
+}
+
+export function placeChatNotice(
+  agent: ThreadPoster,
+  to: string,
+): InboxStoreEffect<Result.Result<Required<ThreadPlace>, string>> {
+  return Effect.flatMap(membersPlace(agent, servedPlace(agent, placeAddressed(to))), (place) =>
+    seenPlace(agent, place),
+  );
 }
 
 export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {

@@ -11,9 +11,11 @@ import {
   PROVIDER_KEY_STATUS,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { signedInAs, stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
@@ -59,6 +61,7 @@ const roots: Root[] = [];
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   fakeAppPlatform(QUIET_PANEL);
+  fakeActPort({});
   holdPlans(plan("plan-first", 0, 50, 60), plan(PAYING_PLAN, 1, 80, 86));
 });
 
@@ -133,6 +136,18 @@ test("a cap raised past the plan's usage is not named as the one holding the age
   holdPlans(plan(PAYING_PLAN, 0, 95, 86));
 
   expect(drawn({}).words).toContain("Claude at usage cap. Resets ");
+});
+
+test("a hold reads the plans again as it lands, so a menu already open shows the usage that holds it", async () => {
+  holdPlans(plan(PAYING_PLAN, 0, 80, 62));
+  const reread = vi.fn(async () => holdPlans(plan(PAYING_PLAN, 0, 80, 86)));
+  fakeActPort({ [ACT_KIND.PROVIDER_KEYS_RETRY]: reread });
+
+  const dock = drawn({});
+  expect(dock.words).toContain("Claude at usage cap. Resets ");
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Claude at 80% cap. Resets "));
+  expect(reread).toHaveBeenCalledTimes(1);
 });
 
 test("the limit is the paying plan's, though another provider's model is already picked", () => {

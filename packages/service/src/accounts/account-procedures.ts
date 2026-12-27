@@ -12,11 +12,10 @@ import {
   newAgentServersOffFrom,
   newAgentServersOffJsonOf,
 } from "@repo/settings";
-import { Clock, Effect, Predicate, Redacted } from "effect";
+import { Clock, Effect, Predicate } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
 import { idleCheckInsResumed } from "../agents/idle-check-ins.js";
 import { standingSupportAccess } from "../auth/auth-policy.js";
-import { HostedEnvironment } from "../environment.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -24,7 +23,6 @@ import {
 } from "../http/http-effect.js";
 import { accountMiddleware, type HostedProcedureContext, hostedPart } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
-import { readFlagsEffect } from "../providers/posthog.js";
 import {
   type AccountPreferenceSeams,
   readOwnPreferences,
@@ -69,26 +67,6 @@ export function accountProcedures(
         admin: isAdminRole(access.role),
         supportAccessUntil: standingSupportAccess(access.supportAccessUntil, now),
       };
-    }),
-
-    rollouts: handle(hostedOperations["account.rollouts"], function* ({ userId, request }) {
-      const environment = yield* HostedEnvironment;
-      const key = environment.posthogProjectApiKey;
-
-      if (key === undefined) return {};
-      const client = presentedClient(request.headers);
-
-      const rollouts = yield* readFlagsEffect(
-        {
-          api_key: Redacted.value(key),
-          distinct_id: userId,
-          person_properties:
-            client === undefined ? {} : { platform: client.platform, app_version: client.version },
-        },
-        environment.posthogIngestHost,
-      );
-
-      return rollouts === undefined ? {} : { rollouts };
     }),
 
     active: handle(hostedOperations["account.active"], function* ({ userId }) {

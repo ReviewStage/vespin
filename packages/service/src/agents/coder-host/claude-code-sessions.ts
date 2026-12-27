@@ -173,7 +173,6 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
   return {
     harness: RUNNER_HARNESS.CLAUDE_CODE,
-    sessionsOnDisk: true,
     launch: (agent) =>
       Effect.gen(function* () {
         const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.ANTHROPIC);

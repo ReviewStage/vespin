@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { Clock, Duration, Effect, Option, Queue, Stream } from "effect";
-import type { LaunchContext, LaunchOutcome } from "./launch.js";
+import { Clock, Duration, Effect, Option, Queue } from "effect";
+import type { LaunchOutcome } from "./launch.js";
 import {
   type ContentBlock,
   type ResolvedContentBlock,
@@ -9,15 +9,6 @@ import {
   RUNNER_WARM,
   type RunnerEnd,
 } from "./protocol.js";
-
-export const LOOP_SIGNAL = {
-  LINE: "line",
-  INPUT_CLOSED: "input_closed",
-} as const;
-
-type LoopSignal =
-  | { readonly kind: typeof LOOP_SIGNAL.LINE; readonly text: string }
-  | { readonly kind: typeof LOOP_SIGNAL.INPUT_CLOSED };
 
 export interface Heard {
   at: number;
@@ -99,17 +90,6 @@ export const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) =>
 
 export function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
   return { end, failure };
-}
-
-export function forwardLines(
-  context: Pick<LaunchContext<unknown>, "lines">,
-  signals: Queue.Enqueue<LoopSignal>,
-) {
-  return Stream.fromQueue(context.lines).pipe(
-    Stream.runForEach((text) => Queue.offer(signals, { kind: LOOP_SIGNAL.LINE, text })),
-    Effect.andThen(Queue.offer(signals, { kind: LOOP_SIGNAL.INPUT_CLOSED })),
-    Effect.forkScoped,
-  );
 }
 
 export const controlLoop = Effect.fnUntraced(function* <Signal, E, R>(

@@ -23,7 +23,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { useResetCreditOffer } from "../reset-credit.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
-import { usePayerPlan } from "./agent-payer.js";
+import { usePayerPlan, usePlanUsageReread } from "./agent-payer.js";
 
 export function UsageHoldMark({ hold }: { readonly hold: UsageHold }): React.JSX.Element {
   const now = useMinute();
@@ -67,6 +67,7 @@ export function UsageHoldDock({
   const provider = harness === undefined ? undefined : HARNESS_SPEC[harness].provider;
   const agent = harness === undefined ? undefined : usageLimitAgentOf(harness);
   const plan = useHoldingPlan(harness, subscriptionId);
+  usePlanUsageReread(hold.resetsAt);
   const capPercent = plan !== undefined && planStopped(plan, now) ? plan.stopAtPercent : undefined;
 
   const reset = useResetCreditOffer(

@@ -8,6 +8,7 @@ import {
 } from "@repo/sandbox";
 import { Effect } from "effect";
 import { BARRIER_HELD_EXIT, SEAL_LIFTED, SEALED } from "./credential-barrier.js";
+import { OWN_MEMORY_HOME } from "./credential-folder.js";
 import { GITHUB_CREDENTIAL_HOME_FILES } from "./github-credential.js";
 import { PORT_PROXY } from "./sandbox-port-proxy.js";
 
@@ -23,9 +24,22 @@ const CREDENTIAL_FILES: readonly string[] = [
   GH_SIGN_IN,
   AGY_SIGN_IN.TOKEN,
   AGY_SIGN_IN.AUTH_STATE,
+  `${AGY_FOLDER.IN_HOME}/${AGY_PIN.MCP_SIGN_INS}`,
+  ...AGY_PIN.PLUGIN_SIGN_INS.FILES.map((name) => `${AGY_PIN.PLUGIN_SIGN_INS.FOLDER}/${name}`),
   `${PORT_PROXY.BEARER_FILE}*`,
   `${PORT_PROXY.ROUTE_TOKEN_FILE}*`,
 ];
+
+const AGY_MCP_CONFIG = `${AGY_FOLDER.CONFIG}/mcp_config.json`;
+
+const RELAY_BEARER = "VESPIN_AGY_MCP_BEARER";
+
+const RELAY_BEARER_CLEARED = [
+  `config="$HOME/${AGY_MCP_CONFIG}"`,
+  `if grep -qs ${RELAY_BEARER} "$config"; then`,
+  `  jq 'del(.mcpServers[].env.${RELAY_BEARER})' "$config" > "$config.cleared" && mv -f -- "$config.cleared" "$config" || exit 1`,
+  "fi",
+].join("\n");
 
 const CREDENTIALS_CLEAR_MARK = "credentials-cleared";
 
@@ -33,8 +47,11 @@ const CLEAR_SCRIPT = [
   "set -u",
   SEALED,
   "gh auth logout --hostname github.com > /dev/null 2>&1",
-  'for file in "$@"; do rm -f -- "$HOME"/$file || exit 1; done',
-  'for file in "$@"; do for left in "$HOME"/$file; do [ ! -e "$left" ] || exit 1; done; done',
+  `memory="${OWN_MEMORY_HOME}"`,
+  'for file in "$@"; do rm -f -- "$HOME"/$file "$memory"/$file || exit 1; done',
+  `rm -f -- "$memory/${AGY_MCP_CONFIG}" || exit 1`,
+  RELAY_BEARER_CLEARED,
+  'for file in "$@"; do for left in "$HOME"/$file "$memory"/$file; do [ ! -e "$left" ] || exit 1; done; done',
 ].join("\n");
 
 const SUDO_LOG_CLEAR_MARK = "sudo-log-cleared";
@@ -108,21 +125,31 @@ export const credentialsCleared = (api: SandboxService, place: SandboxRunning) =
     { discard: true },
   );
 
-const sealLiftLogged = (api: SandboxService, place: SandboxRunning, ask: CommandAsk) =>
-  api.run(place, ask).pipe(
-    Effect.flatMap((ran) =>
-      ran.exitCode === 0
-        ? Effect.void
-        : Effect.logWarning(
+const sealLifted = (api: SandboxService, place: SandboxRunning, ask: CommandAsk) =>
+  Effect.flatMap(api.run(place, ask), (ran) =>
+    ran.exitCode === 0
+      ? Effect.void
+      : Effect.andThen(
+          Effect.logWarning(
             `${SEAL_NOT_LIFTED}: exit ${ran.exitCode}, stderr: ${scrubbedOutput(ran.stderr).slice(-CLEAR_STDERR_CHARS)}`,
           ),
-    ),
-    Effect.catch((failure) => Effect.logWarning(`${SEAL_NOT_LIFTED}: ${failure._tag}`)),
+          Effect.fail(new SandboxUnavailable({ retryable: true, detail: SEAL_NOT_LIFTED })),
+        ),
+  );
+
+export const credentialsUnsealedOrFailed = (api: SandboxService, place: SandboxRunning) =>
+  Effect.forEach(
+    inBothHomes(SEAL_LIFTED, SEAL_LIFT_MARK, []),
+    (ask) => sealLifted(api, place, ask),
+    { discard: true },
   );
 
 export const credentialsUnsealed = (api: SandboxService, place: SandboxRunning) =>
   Effect.forEach(
     inBothHomes(SEAL_LIFTED, SEAL_LIFT_MARK, []),
-    (ask) => sealLiftLogged(api, place, ask),
+    (ask) =>
+      sealLifted(api, place, ask).pipe(
+        Effect.catch((failure) => Effect.logWarning(`${SEAL_NOT_LIFTED}: ${failure._tag}`)),
+      ),
     { discard: true },
   );

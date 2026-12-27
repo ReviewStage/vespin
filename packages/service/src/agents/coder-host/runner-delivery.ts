@@ -1,4 +1,4 @@
-import { INPUT_LINE, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { INPUT_LINE } from "@repo/agent-runner/protocol";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
@@ -12,7 +12,8 @@ import { underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { holdingAgentLines, runnerLineWaitingSince } from "@repo/database/models/runner-line-store";
 import { turnStarted } from "@repo/database/models/turn-standing";
 import { storeWriter, unsentTurnLines } from "@repo/database/models/writer";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { causeKind, failureKind } from "@repo/runtime/effect";
@@ -22,6 +23,7 @@ import { SERVER_HANDOFF_PATH } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { type FoundPlace, LaunchRefused } from "../machine/agent-machine.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { onSessionSandbox } from "../sandbox-placement.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
@@ -142,7 +144,7 @@ const deliveredHolding = (ctx: RunnerContext, sessionId: string, delivered: Agen
     const found = yield* ctx.machine.findPlace(ctx.userId, sessionId);
 
     const checkPickup =
-      ctx.harness.harness === RUNNER_HARNESS.GEMINI && agent.machine === AGENT_MACHINE.VERCEL;
+      HARNESS_SPEC[ctx.harness.harness].checksPickup && agent.machine === AGENT_MACHINE.VERCEL;
 
     if (Option.isNone(found)) {
       const opened = yield* openedForWaiting(ctx, sessionId, agent);
@@ -226,7 +228,15 @@ const unsentLinesSent = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
 
           if (taken.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return Option.none<string>();
           session = taken.sessionId;
-          yield* Effect.logWarning("a queued turn's line had never been sent and was sent again");
+
+          const mayGather =
+            line.sender === MESSAGE_SENDER.AGENT &&
+            agent.kind === AGENT_KIND.MANAGER &&
+            runsInSandbox(agent);
+
+          yield* mayGather
+            ? Effect.logInfo("an agent's line to a Manager was sent at its turn's delivery")
+            : Effect.logWarning("a queued turn's line had never been sent and was sent again");
         }
 
         return Option.some(session);
@@ -406,7 +416,7 @@ const warmHolding = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
     const turn = yield* latestTurnOfReached(conversationId);
 
     if (turn !== undefined && turnStarted(turn)) return;
-    const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId);
+    const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId, ctx.harness.ahead(agent));
 
     if (Option.isNone(found) || found.value.agentId !== agent.id) return;
 

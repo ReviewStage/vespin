@@ -58,6 +58,7 @@ export const WRITE_SUBJECT = {
   AGENT_PIN: "agent-pin",
   AGENT_NAME: "agent-name",
   AGENT_DEFAULT_MACHINE: "agent-default-machine",
+  DEFAULT_MACHINE: "default-machine",
   AGENT_READ: "agent-read",
   TASK_READ: "task-read",
   TASK_NAME: "task-name",
@@ -69,6 +70,7 @@ export const WRITE_SUBJECT = {
   SANDBOX_SIZE: "sandbox-size",
   AUTOMATION_SWITCH: "automation-switch",
   LATER: "later",
+  SETTING: "setting",
 } as const;
 
 type WriteSubjectKind = (typeof WRITE_SUBJECT)[keyof typeof WRITE_SUBJECT];
@@ -247,10 +249,12 @@ type Said = { words?: string };
 export function refusalOf<Answer>(
   write: Write,
   act: () => PromiseLike<Answer>,
+  refused?: (answer: Answer) => string | undefined,
 ): Promise<string | undefined> {
   const said: Said = {};
 
   return write(act, {
+    refused,
     inPlace: (words) => {
       said.words = words;
     },

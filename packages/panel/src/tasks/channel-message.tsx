@@ -9,7 +9,6 @@ import { TIME_LOOK } from "@repo/features/time-look";
 import {
   ChevronRightIcon,
   type ContextMenuProps,
-  MessageActions,
   MessageFrame,
   MetaReason,
   type MetaReasonValue,
@@ -22,6 +21,7 @@ import {
 import { GLYPH, PencilLineIcon } from "@repo/ui/icons";
 import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { MessageActions } from "../ai-elements/message.js";
 import { Time } from "../time.js";
 import { EditedMark, type EditHistory } from "./edit-history.js";
 import { LATER_MARK, type LaterMark, LaterMarkShown, ReminderGlyph } from "./reminder-mark.js";
