@@ -44,7 +44,6 @@ function settleDeckCard(
   { resolve, marks, acts, onDeck }: DeckDoneDoors,
 ): void {
   const act = deckDone(card);
-  removeDueOf(card, acts.clearDue)?.();
   const unhandled = () => onDeck((held) => deckUnhandled(held, card));
 
   if (act.kind === DECK_DONE.RESOLVE) {
@@ -52,6 +51,8 @@ function settleDeckCard(
 
     return;
   }
+
+  removeDueOf(card, acts.clearDue)?.();
 
   if (act.items.length > 0) marks.onMarkEach(act.items, unhandled);
 

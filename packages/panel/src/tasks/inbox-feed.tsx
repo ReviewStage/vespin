@@ -852,9 +852,8 @@ function settleEntry(
   acts: FeedActs,
   resolve: InboxResolver,
 ): void {
-  removeDueOf(entry, acts.clearDue)?.();
-
   if (settle === undefined) {
+    removeDueOf(entry, acts.clearDue)?.();
     readEntry(entry, acts);
 
     return;
