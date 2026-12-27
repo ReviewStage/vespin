@@ -29,13 +29,14 @@ import { type ManagerChatAttachment, SLACK_UNSENT } from "@repo/features/manager
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
-import { isLowercaseUuid, type WireRecord } from "@repo/wire";
+import { isLowercaseUuid, isRecord, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
-import { Clock, Effect, Option, Result, Schema } from "effect";
+import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import {
   type AgentCall,
   agentToolRejected,
   callerAgent,
+  NEW_THREAD,
   orStoreRefusal,
 } from "../agents/agent-tools.js";
 import { agentViewer, sharedAbroad } from "../agents/answer-reach.js";
@@ -90,7 +91,9 @@ const SLACK_MESSAGE_FILES = 10;
 const SLACK_MESSAGE_REFUSAL = {
   UNREADABLE: `Not sent: pass text, one short message of at most ${SLACK_MESSAGE_CHARS} characters, at most one of channel and member, and at most ${SLACK_MESSAGE_FILES} files.`,
   NO_THREAD:
-    "Not sent: no Slack thread speaks for you, so name a channel or a member, or answer in your final message as you would anywhere else.",
+    "Not sent: no Slack thread speaks for you, so name a channel or a member, with thread, or answer in your final message as you would anywhere else.",
+  PLACE_WITHOUT_THREAD: `Not sent: thread is required with channel or member: pass the ts of a message to reply under, or "${NEW_THREAD}" to post at the top level of that channel or DM.`,
+  NEW_WITHOUT_PLACE: `Not sent: thread "${NEW_THREAD}" needs a channel or a member to post in: name one, or leave thread out to reply in your own Slack thread.`,
   NOT_MEMBER: "Not sent: that member is no member of your workspace.",
   NOT_POSTED: "Not sent: Slack did not take the message; send it again.",
   NO_APP:
@@ -141,7 +144,8 @@ const SEND_SLACK_MESSAGE_INPUT = Schema.Struct({
   thread: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty()),
-      "The `ts` of a message to reply under, in the channel, the DM, or your own thread's channel.",
+      `Required with channel or member: the \`ts\` of a message to reply under, or "${NEW_THREAD}" to post at the top level of that channel or DM. ` +
+        "With neither, leave it out to reply in your own Slack thread, or pass the `ts` of another message in its channel.",
     ),
   ),
   files: Schema.optionalKey(
@@ -181,7 +185,8 @@ export const SEND_SLACK_MESSAGE_TOOL = {
   description:
     "Send one message as the Slack bot: in the Slack thread you were started from or last " +
     "written in where you name no place, in a channel the bot is in, or to a workspace member " +
-    "as a DM, at the top level or under `thread`, with any `files` you made shared under it. " +
+    "as a DM. With a channel or a member, `thread` says which message to reply under or that " +
+    "yours is a new one. Any `files` you made are shared under it. " +
     "Nothing reaches Slack unless you send it: not your inbox threads, and not what you show " +
     `with ${AGENT_TOOL.SHOW_MEDIA}. DM a member yourself only where a ping is worth it, such ` +
     "as an ask that blocks your work, in your own words. A reply in the thread your message " +
@@ -249,7 +254,8 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   };
 
   let posted: Option.Option<SlackMessage>;
-  let threadTs = input.thread;
+  const under = input.thread === NEW_THREAD ? undefined : input.thread;
+  let threadTs = under;
   let keptFor: string;
 
   if (input.member !== undefined) {
@@ -258,7 +264,7 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
     if (Option.isNone(member)) return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NOT_MEMBER);
     keptFor = member.value;
 
-    posted = yield* sentOrNone(bot.dm(member.value, content, input.thread));
+    posted = yield* sentOrNone(bot.dm(member.value, content, under));
   } else {
     keptFor = reach.agent.userId;
     const current = Option.getOrUndefined(reach.thread);
@@ -543,11 +549,19 @@ const unsentInChat = Effect.fn("web/slackAgentUnsent")(function* (
   return agentToolRejected(SLACK_MESSAGE_REFUSAL.NO_APP);
 });
 
-export function runSendSlackMessage(
-  call: Pick<AgentCall, "caller" | "clientKey">,
-  input: UnparsedWireValue,
-  sandbox: InboxSandboxDoor,
-): Effect.Effect<WireRecord, never, SlackBot | DatabaseServices> {
+function readSend(input: UnparsedWireValue): Result.Result<SendSlackMessageInput, string> {
+  if (isRecord(input)) {
+    const { channel, member, thread } = input;
+    const placed = channel !== undefined || member !== undefined;
+    const said = Predicate.isString(thread) ? thread.trim() : "";
+
+    if (placed && said === "") return Result.fail(SLACK_MESSAGE_REFUSAL.PLACE_WITHOUT_THREAD);
+
+    if (!placed && said === NEW_THREAD) {
+      return Result.fail(SLACK_MESSAGE_REFUSAL.NEW_WITHOUT_PLACE);
+    }
+  }
+
   const read = readInput(input);
 
   if (
@@ -556,8 +570,20 @@ export function runSendSlackMessage(
     (read.success.files?.length ?? 0) + (read.success.comparisons?.length ?? 0) >
       SLACK_MESSAGE_FILES
   ) {
-    return Effect.succeed(agentToolRejected(SLACK_MESSAGE_REFUSAL.UNREADABLE));
+    return Result.fail(SLACK_MESSAGE_REFUSAL.UNREADABLE);
   }
+
+  return Result.succeed(read.success);
+}
+
+export function runSendSlackMessage(
+  call: Pick<AgentCall, "caller" | "clientKey">,
+  input: UnparsedWireValue,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<WireRecord, never, SlackBot | DatabaseServices> {
+  const read = readSend(input);
+
+  if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(read.failure));
 
   const agent = callerAgent(call.caller);
 

@@ -45,7 +45,7 @@ import * as Updates from "expo-updates";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
-import type { HomeTurn } from "./home-turn-model.js";
+import { type HomeTurn, type HomeTurnLook, homeTurnEnd } from "./home-turn-model.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import {
   LAUNCH_SENTRY_TEST,
@@ -350,13 +350,28 @@ export function reportReplayFailure(cause: unknown): void {
   captureException(cause, { mechanism: MECHANISM.REPLAY });
 }
 
-export function reportHomeTurn({ turnedCovered, ...sizes }: HomeTurn): void {
+function lookExtra({ views, ...sizes }: HomeTurnLook) {
+  return {
+    ...sizes,
+    views: views.map(({ name, x, y, width, height }) => `${name} ${x},${y} ${width}x${height}`),
+  };
+}
+
+export function reportHomeTurn(turn: HomeTurn): void {
+  const end = homeTurnEnd(turn);
+
   withScope((scope) => {
     scope.addEventProcessor((event) => ({ ...event, breadcrumbs: [] }));
     captureMessage("A turn left Home at its old size", {
       level: "warning",
-      fingerprint: ["ios.home_turn"],
-      extra: { ...sizes, turned_covered: turnedCovered, app_build: INSTALLED_BUILD_NUMBER },
+      fingerprint: ["ios.home_turn", end],
+      tags: { home_turn_end: end },
+      extra: {
+        first: lookExtra(turn.first),
+        later: turn.later && lookExtra(turn.later),
+        turned_away: turn.turnedAway,
+        app_build: INSTALLED_BUILD_NUMBER,
+      },
     });
   });
 }

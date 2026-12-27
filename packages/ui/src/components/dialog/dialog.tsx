@@ -66,7 +66,7 @@ export type DialogSize = (typeof DIALOG_SIZE)[keyof typeof DIALOG_SIZE];
 
 type DialogName =
   | {
-      title: string;
+      title: ReactNode;
       subtitle?: string | undefined;
       closeLabel?: string | undefined;
       labelledBy?: undefined;
@@ -111,7 +111,7 @@ const CARD_LOOK = [
 ].join(" ");
 
 const MIDDLE =
-  "flex min-h-0 flex-1 flex-col gap-[inherit] overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden data-[size=split]:-mx-px data-[size=split]:px-px room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
+  "-m-ring-reach flex min-h-0 flex-1 flex-col gap-[inherit] p-ring-reach overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden data-[size=split]:-mx-px data-[size=split]:my-0 data-[size=split]:px-px data-[size=split]:py-0 room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
 
 const COLUMNS =
   "ui-dialog-columns grid min-h-0 flex-1 grid-cols-dialog-split grid-rows-[minmax(0,1fr)] gap-section-gap room-narrow:flex-none room-narrow:grid-cols-1 room-narrow:grid-rows-none";
@@ -122,6 +122,19 @@ const COLUMN =
 const VEIL_ATTRIBUTE = "data-dialog-veil";
 
 export const DIALOG_VEIL = { [VEIL_ATTRIBUTE]: "" } as const;
+
+const DIALOG_ROOM = '[data-slot="dialog-viewport"]';
+
+export function dialogRoomOf(within: Element | null): HTMLElement | null {
+  return within?.closest<HTMLElement>(DIALOG_ROOM) ?? null;
+}
+
+export function isDialogVeil(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    (target.hasAttribute(VEIL_ATTRIBUTE) || target.matches(DIALOG_ROOM))
+  );
+}
 
 export function DialogCard({
   hug = false,
@@ -166,16 +179,14 @@ function DialogHead({
   subtitle,
   closeLabel,
   titleReplayMasked,
-  subtitleReplayMasked,
   onClose,
 }: {
   titleId: string;
   subtitleId: string;
-  title: string;
+  title: ReactNode;
   subtitle: string | undefined;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
-  subtitleReplayMasked: boolean;
   onClose: () => void;
 }): React.JSX.Element {
   const words = (
@@ -192,7 +203,7 @@ function DialogHead({
         {words}
         {subtitle === undefined ? null : (
           <Text id={subtitleId} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            <ReplayWords masked={subtitleReplayMasked}>{subtitle}</ReplayWords>
+            {subtitle}
           </Text>
         )}
       </div>
@@ -213,7 +224,7 @@ function PageSheetHead({
   onClose,
 }: {
   titleId: string;
-  title: string;
+  title: ReactNode;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
   onClose: () => void;
@@ -257,7 +268,6 @@ export type DialogProps = DialogName & {
   size?: DialogSize | undefined;
   describedBy?: string | undefined;
   titleReplayMasked?: boolean | undefined;
-  subtitleReplayMasked?: boolean | undefined;
   busy?: boolean | undefined;
   refused?: boolean | undefined;
   holding?: boolean | undefined;
@@ -448,7 +458,6 @@ export function Dialog({
   labelledBy,
   describedBy,
   titleReplayMasked = false,
-  subtitleReplayMasked = false,
   busy = false,
   refused = false,
   holding = false,
@@ -637,7 +646,6 @@ export function Dialog({
             subtitle={subtitle}
             closeLabel={closeLabel}
             titleReplayMasked={titleReplayMasked}
-            subtitleReplayMasked={subtitleReplayMasked}
             onClose={dismiss}
           />
         )}

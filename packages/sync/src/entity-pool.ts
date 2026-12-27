@@ -24,6 +24,7 @@ import {
   Stream,
   Struct,
 } from "effect";
+import { v7 as uuidv7 } from "uuid";
 import { type Ephemeral, ephemeral, keptOf, NOT_KEPT } from "./read-keeping.js";
 import { QUEUED_WRITE_REPLAYED_FOR_MS } from "./replay-age.js";
 import {
@@ -256,7 +257,7 @@ export interface QueuedWrite<Input, Answer> {
 }
 
 export interface Sent {
-  readonly key: string | undefined;
+  readonly key: string;
   readonly waited: boolean;
 }
 
@@ -352,7 +353,7 @@ export interface PoolStore {
 }
 
 export interface PoolOptions {
-  readonly mintKey: () => string;
+  readonly mintKey?: () => string;
   readonly replayedForMs?: number;
   readonly replayRefused: Effect.Effect<void>;
   readonly holder?: (() => string | undefined) | undefined;
@@ -2008,6 +2009,7 @@ function written<Row extends object, Change, Input, Answer>(
 
   return Effect.gen(function* () {
     const { reset } = queue;
+    const key = restored?.key ?? (queue.options?.mintKey ?? uuidv7)();
     const departed = () => Deferred.isDoneUnsafe(reset);
 
     const untilReset = (step: Effect.Effect<void>) =>
@@ -2099,15 +2101,10 @@ function written<Row extends object, Change, Input, Answer>(
     const askedAs = queue.options?.holder?.();
     const stillAsked = () => !departed() && queue.options?.holder?.() === askedAs;
 
-    const mintKey = queue.options?.mintKey;
-
-    const key =
-      plan === undefined || mintKey === undefined ? undefined : (restored?.key ?? mintKey());
-
     const laidAt = restored?.laidAt ?? (yield* Clock.currentTimeMillis);
 
     const entry =
-      plan === undefined || key === undefined
+      plan === undefined || queue.options === undefined
         ? undefined
         : Result.getOrUndefined(
             Result.map(Schema.encodeResult(plan.input)(input), (kept) => ({

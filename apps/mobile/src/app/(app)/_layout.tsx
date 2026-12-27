@@ -1,9 +1,12 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { USAGE_WORDS } from "@repo/features/agent-usage-model";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { SETUP_GATE } from "@repo/settings";
 import {
   BAR_TITLE,
   ElevatedGround,
   NO_GROUND,
+  useBarScheme,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -74,9 +77,12 @@ const SHEET_ROUTE = {
   NEW_WORKSPACE: "new-workspace",
   NEW_MANAGER: "new-manager",
   MANAGER_SETTINGS: "manager-settings",
+  MANAGER_USAGE: "manager-usage",
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
-  VARIABLE_VALUE: "variable-value",
+  CLAUDE_SIGN_IN: "claude-sign-in",
+  GITHUB_TOKEN: "github-token",
+  INVITE_PEOPLE: "invite-people",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
 
@@ -195,6 +201,7 @@ export default function GuardedScreens() {
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
+  const statusBarStyle = useBarScheme() === "dark" ? "light" : "dark";
   const sheetPresentation = regular ? "formSheet" : "modal";
 
   const shortSheet = regular
@@ -216,6 +223,7 @@ export default function GuardedScreens() {
         UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
           headerShown: false,
+          statusBarStyle,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,
@@ -274,12 +282,20 @@ export default function GuardedScreens() {
             options={{ presentation: "modal", title: "Manager settings" }}
           />
           <Stack.Screen
+            name={SHEET_ROUTE.MANAGER_USAGE}
+            options={{ ...shortSheet, title: USAGE_WORDS.USAGE }}
+          />
+          <Stack.Screen
             name={SHEET_ROUTE.AUTOMATION_EDITOR}
             options={{ presentation: sheetPresentation, title: "Automation" }}
           />
           <Stack.Screen
-            name={SHEET_ROUTE.VARIABLE_VALUE}
-            options={{ ...shortSheet, title: "Add variable" }}
+            name={SHEET_ROUTE.GITHUB_TOKEN}
+            options={{ presentation: sheetPresentation, title: GITHUB_TOKEN_WORDS.TITLE }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.INVITE_PEOPLE}
+            options={{ presentation: sheetPresentation, title: "Invite people" }}
           />
           <Stack.Protected guard={launchPillField()}>
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
@@ -302,6 +318,10 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.CHATGPT_SIGN_IN}
             options={{ presentation: sheetPresentation, title: "Codex plan" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.CLAUDE_SIGN_IN}
+            options={{ presentation: sheetPresentation, title: "Claude plan" }}
           />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn && !updateNeeded}>

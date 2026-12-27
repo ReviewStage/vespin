@@ -1,6 +1,12 @@
+import type { Harness } from "@repo/agent-runner/protocol";
 import { PLAN_PAYER_WORDS } from "./agent-refusal-words.js";
-import { AGENT_PAYER, type AgentPayer, type AgentRuntime, type AgentUsage } from "./agent-wire.js";
-import { HARNESS_SPEC, harnessOfProvider, planPayerOf } from "./harness-spec.js";
+import { AGENT_PAYER, AGENT_RUNTIME, type AgentPayer, type AgentRuntime } from "./agent-wire.js";
+import {
+  HARNESS_SPEC,
+  harnessOfProvider,
+  planPayerOf,
+  planPayerOfHarness,
+} from "./harness-spec.js";
 import type { ModelProvider } from "./models-wire.js";
 import { formatUsd } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
@@ -10,6 +16,7 @@ import {
   PROVIDER_KEY_STATUS,
   type ProviderKeyKind,
   planNamesOf,
+  planStopped,
   type SubscriptionKeySummary,
 } from "./provider-key-wire.js";
 
@@ -49,8 +56,9 @@ export function payerPlanOf(
           .toSorted((a, b) => a.position - b.position)
           .find(
             (one) =>
-              one.status === PROVIDER_KEY_STATUS.VERIFIED ||
-              one.status === PROVIDER_KEY_STATUS.UNVERIFIED,
+              (one.status === PROVIDER_KEY_STATUS.VERIFIED ||
+                one.status === PROVIDER_KEY_STATUS.UNVERIFIED) &&
+              !planStopped(one, Date.now()),
           )
       : undefined;
 }
@@ -134,10 +142,48 @@ export function agentPayerParts(
   };
 }
 
-export function paidByOf(
-  payer: AgentPayer | undefined,
-  usage: AgentUsage | undefined,
-  runtime: AgentRuntime | undefined,
-): AgentPayer | undefined {
-  return payer ?? usage?.payer ?? planPayerOf(runtime);
+export function payerWords(parts: PayerParts, teammate?: string | undefined): string {
+  if (!parts.owned) return parts.words;
+
+  return `${teammate === undefined ? "Your" : `${teammate}’s`} ${parts.words}`;
+}
+
+export interface Paying {
+  readonly payer: AgentPayer | undefined;
+  readonly subscriptionId: string | undefined;
+  readonly next: boolean;
+}
+
+function paysFor(payer: AgentPayer, harness: Harness, runtime: AgentRuntime | undefined): boolean {
+  if (planPayer(payer)) return planPayerOfHarness(harness) === payer;
+
+  if (payer !== AGENT_PAYER.API_KEY) return true;
+
+  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED || runtime === harness;
+}
+
+export function payingOf({
+  recorded,
+  subscriptionId,
+  runtime,
+  provider,
+}: {
+  readonly recorded: AgentPayer | undefined;
+  readonly subscriptionId: string | undefined;
+  readonly runtime: AgentRuntime | undefined;
+  readonly provider: ModelProvider | undefined;
+}): Paying {
+  const harness = provider === undefined ? undefined : harnessOfProvider(provider);
+
+  if (recorded !== undefined && (harness === undefined || paysFor(recorded, harness, runtime)))
+    return { payer: recorded, subscriptionId, next: false };
+
+  const unrouted =
+    recorded === undefined && (runtime === undefined || runtime === AGENT_RUNTIME.RETIRED);
+
+  return {
+    payer: unrouted || harness === undefined ? planPayerOf(runtime) : planPayerOfHarness(harness),
+    subscriptionId: undefined,
+    next: true,
+  };
 }

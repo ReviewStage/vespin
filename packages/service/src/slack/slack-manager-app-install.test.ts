@@ -99,7 +99,12 @@ function slackApi(installedTeam: string, appId: string, redirectUri: string) {
     }
 
     if (method === "auth.test" && authorization === `Bearer ${BOT_TOKEN}`) {
-      return Response.json({ ok: true, team_id: installedTeam, bot_id: "B0MANAGER" });
+      return Response.json({
+        ok: true,
+        url: "https://team.slack.com/",
+        team_id: installedTeam,
+        bot_id: "B0MANAGER",
+      });
     }
 
     return Response.json({ ok: false, error: "not_authed" });
@@ -123,6 +128,7 @@ const managerInstall = (installedTeam: string) =>
       organizationId: workspaceId,
       teamId: TEAM_ID,
       teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId,
     });
 

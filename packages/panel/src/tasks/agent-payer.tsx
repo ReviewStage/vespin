@@ -5,6 +5,7 @@ import {
   type PayerMark,
   type PayerParts,
   payerPlanOf,
+  payerWords,
   planWordsOf,
 } from "@repo/features/agent-payer-model";
 import { AGENT_PAYER, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
@@ -15,7 +16,8 @@ import { GLYPH_INK, GlyphSlot, type MenuLastLine, OutsideLink, useMinute } from 
 import { ICON_SIZE, KeyRoundIcon, LaptopIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
-import { usePreferencesWorkspace } from "../account-choices.js";
+import { useEffect } from "react";
+import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import type { Actor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { HarnessMark } from "../harness-mark.js";
@@ -27,8 +29,6 @@ import { useOpenLink } from "./use-open-link.js";
 const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
 const MANAGE_USAGE = "Manage usage";
-
-const YOUR = "Your";
 
 function ManageUsageLink(): React.JSX.Element {
   const openLink = useOpenLink();
@@ -62,9 +62,7 @@ function PayerWords({
   parts: PayerParts;
   owner: Actor | undefined;
 }): React.JSX.Element {
-  if (!parts.owned) return <>{parts.words}</>;
-
-  if (owner === undefined) return <>{`${YOUR} ${parts.words}`}</>;
+  if (!parts.owned || owner === undefined) return <>{payerWords(parts)}</>;
 
   return (
     <ActorLine>
@@ -94,6 +92,14 @@ export function usePayerPlan(
   const plan = payerPlanOf(payer, subscriptions, subscriptionId, next, owner !== undefined);
 
   return plan === undefined ? undefined : { plan, words: planWordsOf(plan, subscriptions) };
+}
+
+export function usePlanUsageReread(shownAt: number | boolean): void {
+  const { retry } = useProviderKeys(usePreferencesWorkspace());
+
+  useEffect(() => {
+    if (shownAt !== false) void retry();
+  }, [shownAt, retry]);
 }
 
 export function payerLastLine(

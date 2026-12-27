@@ -27,6 +27,12 @@ public final class KeyboardDockModule: Module {
       }
     }
 
+    View(KeyboardDockHeadView.self) {
+      Prop("stands") { (view: KeyboardDockHeadView, stands: Bool) in
+        view.stands = stands
+      }
+    }
+
     View(KeyboardDeckView.self) {
       Events("onOverlap")
 
@@ -81,6 +87,10 @@ final class KeyboardDockView: ExpoView {
   private weak var lifted: UIView?
 
   private let edge = UIScrollEdgeElementContainerInteraction()
+
+  private let headEdge = UIScrollEdgeElementContainerInteraction()
+
+  private weak var head: UIView?
 
   private var looksLeft = edgeLooks
   private var lookPending = false
@@ -276,7 +286,26 @@ final class KeyboardDockView: ExpoView {
       scroller.bottomEdgeEffect.style = .soft
       bar.addInteraction(edge)
     }
+    standHead()
     looksLeft = edgeLooks
+  }
+
+  func stand(head view: UIView) {
+    head = view
+    standHead()
+  }
+
+  func letGo(head view: UIView) {
+    guard head === view else { return }
+    head = nil
+    standHead()
+  }
+
+  private func standHead() {
+    if let was = headEdge.view, was !== head { was.removeInteraction(headEdge) }
+    headEdge.edge = .top
+    headEdge.scrollView = head == nil ? nil : edge.scrollView
+    if let head, headEdge.view !== head { head.addInteraction(headEdge) }
   }
 
   private func keepTopEdge() {
@@ -302,6 +331,7 @@ final class KeyboardDockView: ExpoView {
     held.bottomEdgeEffect.style = .automatic
     edge.view?.removeInteraction(edge)
     edge.scrollView = nil
+    standHead()
     looksLeft = edgeLooks
   }
 
@@ -415,6 +445,31 @@ final class KeyboardDockScrollView: ExpoView {
     dock = holder
     found = scroller
     holder?.room(scroller, for: self)
+  }
+}
+
+final class KeyboardDockHeadView: ExpoView {
+  var stands = false {
+    didSet {
+      if stands != oldValue { tell() }
+    }
+  }
+
+  private weak var dock: KeyboardDockView?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    tell()
+  }
+
+  private func tell() {
+    dock?.letGo(head: self)
+    dock = nil
+    guard stands, window != nil else { return }
+    var above = superview
+    while let view = above, !(view is KeyboardDockView) { above = view.superview }
+    dock = above as? KeyboardDockView
+    dock?.stand(head: self)
   }
 }
 

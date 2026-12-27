@@ -896,6 +896,7 @@ it.layer(getTestDB())(
               organizationId: ours,
               teamId: "T0001",
               teamName: "Ours",
+              teamUrl: "https://team.slack.com/",
               userId: member,
             });
             yield* (yield* Database).insert(integrationConnection).values({
@@ -984,6 +985,7 @@ it.layer(getTestDB())(
                 organizationId,
                 teamId: "T0001",
                 teamName: "T",
+                teamUrl: "https://team.slack.com/",
                 userId: member,
               });
             }

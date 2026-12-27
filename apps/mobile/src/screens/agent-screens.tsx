@@ -41,7 +41,6 @@ import {
   IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   iosAppRouteOf,
-  iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { agentActivity } from "@repo/features/ios-system-activity";
 import {
@@ -70,6 +69,7 @@ import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
+import { fullestLimitWords } from "@repo/features/plan-usage-model";
 import {
   MERGE_ACTION,
   MERGE_WORDS,
@@ -196,7 +196,11 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { useDraftedThreads } from "../agents/composer-drafts.js";
-import { managerBarGroups, useOpenManagerSettings } from "../agents/manager-menu.js";
+import {
+  managerBarGroups,
+  useOpenManagerSettings,
+  useOpenManagerUsage,
+} from "../agents/manager-menu.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
 import { undeliveredLine } from "../agents/undelivered-line.js";
@@ -231,6 +235,7 @@ import { useAgentEndLine } from "../agents/use-agent-end-line.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { type OfferedRunAction, RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
+import { useAgentUsage } from "../agents/use-agent-usage.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatEditHistory } from "../agents/use-chat-edit-history.js";
 import { useChatReact } from "../agents/use-chat-react.js";
@@ -260,7 +265,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
-import { openInSafari, useOpenLink } from "../open-link.js";
+import { openInSafari, useOpenLink, useOpenPullRequest } from "../open-link.js";
 import {
   type PullRequestKey,
   usePullRequestsRead,
@@ -838,6 +843,7 @@ const AgentConversation = memo(function AgentConversation({
   useSurfaceOpen(shown === undefined ? undefined : surface, id);
 
   const openLink = useOpenLink(shown?.workspaceId);
+  const openPullRequestOf = useOpenPullRequest();
   const pullRequests = useAgentPullRequests(id);
 
   const workspaceId = shown?.workspaceId;
@@ -1426,6 +1432,8 @@ const AgentConversation = memo(function AgentConversation({
   const overviewShown = shown !== undefined && chat && views === undefined;
 
   const openSettings = useOpenManagerSettings();
+  const openUsage = useOpenManagerUsage();
+  const usage = useAgentUsage(id, chat ? agent : undefined);
 
   const openOverview = overviewShown
     ? () =>
@@ -1602,18 +1610,8 @@ const AgentConversation = memo(function AgentConversation({
     readChatGap,
   ]);
 
-  const openPullRequest = (url: string, from?: ProductOpenedFrom) => {
-    const key = keyOf(url);
-
-    if (key === undefined) {
-      openInSafari(url);
-
-      return;
-    }
-
-    if (from !== undefined) notePick(from);
-    router.push(onOwnTab(iosRepositoryPullRequestRoute(key, id)));
-  };
+  const openPullRequest = (url: string, from?: ProductOpenedFrom) =>
+    openPullRequestOf({ url, workspaceId, agentId: id, from });
 
   const archived = shown?.archivedAt !== undefined && !actions.broughtBack;
 
@@ -1941,6 +1939,13 @@ const AgentConversation = memo(function AgentConversation({
       stopping: actions.stopping,
       onSettings: () => openSettings(agent),
       onPin: actions.pin,
+      usage:
+        usage === undefined
+          ? undefined
+          : {
+              detail: usage.plan === undefined ? undefined : fullestLimitWords(usage.plan),
+              onOpen: () => openUsage(agent),
+            },
       onCopyLink: address === undefined ? undefined : actions.copyLink,
       onStop: managerStoppable ? actions.stop : undefined,
       onArchive: askArchive,

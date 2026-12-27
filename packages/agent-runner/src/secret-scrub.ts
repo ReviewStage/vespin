@@ -1,5 +1,3 @@
-import { isRecord, isWireArray, isWireString, type WireValue } from "@repo/wire";
-
 const SECRET_REDACTED = "[redacted]";
 
 const NAMED_SECRET_MIN_LENGTH = 8;
@@ -41,20 +39,5 @@ export function redactedText(text: string, secrets: readonly string[]): string {
   return CREDENTIAL_PATTERNS.reduce(
     (scrubbing, pattern) => scrubbing.replace(pattern, SECRET_REDACTED),
     named,
-  );
-}
-
-export function redactedJson(value: WireValue, secrets: readonly string[]): WireValue {
-  if (isWireString(value)) return redactedText(value, secrets);
-
-  if (isWireArray(value)) return value.map((each) => redactedJson(each, secrets));
-
-  if (!isRecord(value)) return value;
-
-  return Object.fromEntries(
-    Object.entries(value).map(([key, each]) => [
-      redactedText(key, secrets),
-      redactedJson(each, secrets),
-    ]),
   );
 }

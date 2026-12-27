@@ -189,6 +189,26 @@ function readStoredMessages(
   return Result.succeed(stored);
 }
 
+function withCanonicalFields(
+  read: readonly ValidatedMessage[],
+  rows: readonly UnparsedWireValue[],
+): readonly ValidatedMessage[] {
+  return read.map((message, messageIndex) => {
+    const row = rows[messageIndex];
+    const stored = isRecord(row) && isWireArray(row.parts) ? row.parts : [];
+
+    const parts = message.parts.map((part, partIndex) => {
+      const held = stored[partIndex];
+
+      return isRecord(held) && isRecord(held.canonical) && toolPartName(part.type) !== undefined
+        ? { ...part, canonical: held.canonical }
+        : part;
+    });
+
+    return { ...message, parts };
+  });
+}
+
 function readStoredUIMessagesEither(
   rows: UnparsedWireValue,
   tools: ToolSet,
@@ -220,7 +240,9 @@ function readStoredUIMessagesEither(
   );
 
   return Effect.map(validated, (result) =>
-    result.success ? readStoredMessages(result.data) : refuse(SCHEMA_REFUSAL.MALFORMED, []),
+    result.success
+      ? readStoredMessages(withCanonicalFields(result.data, messages))
+      : refuse(SCHEMA_REFUSAL.MALFORMED, []),
   );
 }
 

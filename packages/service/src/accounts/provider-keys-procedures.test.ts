@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
@@ -17,7 +17,6 @@ import {
   type ChatGptDeviceStartAnswer,
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
-  FAST_ACCESS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_QUERY,
@@ -49,6 +48,7 @@ import {
   Option,
   Redacted,
   Result,
+  Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -61,6 +61,7 @@ import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CODEX_DEVICE_OAUTH } from "./chatgpt-credentials.js";
 import { CHATGPT_USAGE_URL } from "./chatgpt-usage.js";
+import { CLAUDE_OAUTH } from "./claude-login.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -116,7 +117,9 @@ const openAiAuth =
     return new Response(null, { status: HTTP_STATUS.OK });
   };
 
-const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
+const ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models";
+
+const CLAUDE_USAGE_URL = "https://api.anthropic.com/v1/messages";
 
 const CURSOR_MODELS_URL = "https://api.cursor.com/v1/models";
 
@@ -147,16 +150,17 @@ function keyOf(headers: Headers): string {
   );
 }
 
-type FastAnswers = ReadonlyMap<string, Response>;
+type ClaudeUsageAnswers = ReadonlyMap<string, Response>;
 
 const openAccounts = (
   options: {
     ring?: string;
     provider?: ProviderAnswers;
-    fast?: FastAnswers;
+    claudeUsage?: ClaudeUsageAnswers;
     cursor?: Response;
     auth?: (request: RecordedRequest) => Response;
     usage?: (request: RecordedRequest) => Response;
+    claudeLogin?: () => Response;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -182,11 +186,13 @@ const openAccounts = (
         ? (options.auth ?? openAiAuth())(request)
         : request.url === CHATGPT_USAGE_URL
           ? (options.usage?.(request) ?? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED))
-          : request.url === FAST_CHECK_URL
-            ? (options.fast?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
-            : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
-              ? options.cursor.clone()
-              : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
+          : request.url === CLAUDE_USAGE_URL
+            ? (options.claudeUsage?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
+            : request.url === CLAUDE_OAUTH.TOKEN_URL && options.claudeLogin !== undefined
+              ? options.claudeLogin()
+              : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
+                ? options.cursor.clone()
+                : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
     );
 
     const logged: string[] = [];
@@ -429,6 +435,34 @@ function keysOf(answered: Answer): ProviderKeysAnswer {
   return read.success;
 }
 
+const CLAUDE_LOGIN_PATH = {
+  START: "/api/account/claude/login",
+  FINISH: "/api/account/claude/login/finish",
+} as const;
+
+const CLAUDE_CODE = "test-claude-authorization-code-0000000000cod";
+
+const claudeConnects = () => jsonResponse({ access_token: SETUP_TOKEN });
+
+const startClaude = (userId: string) =>
+  request(userId, { method: "POST", path: CLAUDE_LOGIN_PATH.START });
+
+const finishClaude = (userId: string, body: WireBoundaryInput) =>
+  request(userId, { method: "POST", path: CLAUDE_LOGIN_PATH.FINISH, body });
+
+function claudeStartOf(answered: Answer) {
+  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
+
+  const { authorizeUrl, challengeToken } = Schema.decodeUnknownSync(
+    Schema.Struct({ authorizeUrl: Schema.String, challengeToken: Schema.String }),
+  )(answered.body);
+
+  const address = new URL(authorizeUrl);
+  const state = address.searchParams.get("state");
+
+  return { address, state, finish: { challengeToken, code: `${CLAUDE_CODE}#${state}` } };
+}
+
 const refusal = (status: number, error: string) => ({ status, body: { error } });
 
 const ANALYTICS = recordingProductAnalytics();
@@ -445,10 +479,9 @@ const countedRejections = (userId: string) =>
 
 it.layer(getTestDB())("the provider keys route", (it) => {
   it.effect(
-    "a key is kept and answered as its hint, unverified, at the instant it was saved, and never as itself; an Anthropic key is asked about fast mode alone",
+    "a key is kept and answered as its hint, unverified, at the instant it was saved, and never as itself; its provider is asked for its model list alone",
     () =>
       Effect.gen(function* () {
-        const db = yield* Database;
         const { owner, ask, checks } = yield* openAccounts({ ring: KEK.ONE });
         yield* TestClock.adjust("1 hour");
         const savedAt = yield* Clock.currentTimeMillis;
@@ -476,16 +509,8 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(countedProviders(owner), [{ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC }]);
         assert.deepEqual(
           checks.map((check) => [check.url, keyOf(check.headers)]),
-          [[FAST_CHECK_URL, KEY.ANTHROPIC]],
-          "the provider is asked once, about fast mode, and never whether it accepts the key",
+          [[ANTHROPIC_MODELS_URL, KEY.ANTHROPIC]],
         );
-
-        const rows = yield* db
-          .select({ fastAccess: accountProviderKey.fastAccess })
-          .from(accountProviderKey)
-          .where(eq(accountProviderKey.userId, owner));
-
-        assert.deepEqual(rows, [{ fastAccess: FAST_ACCESS.ENABLED }]);
       }),
   );
 
@@ -508,7 +533,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a key its provider answers with a bare 403 is still kept: OpenAI and Gemini say it is invalid, Anthropic and Cursor leave it unverified",
+    "a key its provider refuses is rejected as invalid, counted, never logged, and nothing is kept, while a bare 403 from Anthropic leaves the key unverified",
     () =>
       Effect.gen(function* () {
         const googleKey = `${"AIza"}${"0".repeat(31)}rfsd`;
@@ -516,94 +541,100 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         const refusing: ProviderAnswers = new Map([
           [KEY.ANTHROPIC, HTTP_STATUS.FORBIDDEN],
           [KEY.OPENAI, HTTP_STATUS.FORBIDDEN],
-          [KEY.CURSOR, HTTP_STATUS.FORBIDDEN],
+          [KEY.CURSOR, HTTP_STATUS.UNAUTHORIZED],
           [googleKey, HTTP_STATUS.FORBIDDEN],
         ]);
 
-        const { owner, ask, checks } = yield* openAccounts({
+        const { owner, ask, checks, logged } = yield* openAccounts({
           ring: KEK.ONE,
           provider: refusing,
-          fast: new Map([[KEY.ANTHROPIC, jsonResponse({}, HTTP_STATUS.FORBIDDEN)]]),
         });
 
-        const saves = [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC, PROVIDER_KEY_STATUS.UNVERIFIED],
-          [PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI, PROVIDER_KEY_STATUS.INVALID],
-          [PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR, PROVIDER_KEY_STATUS.UNVERIFIED],
-          [PROVIDER_KEY_PROVIDER.GOOGLE, googleKey, PROVIDER_KEY_STATUS.INVALID],
+        const unnamed = keysOf(
+          yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
+        );
+
+        assert.equal(unnamed.rejected, undefined);
+        assert.deepEqual(
+          unnamed.keys.map((kept) => kept.status),
+          [PROVIDER_KEY_STATUS.UNVERIFIED],
+        );
+
+        const refusedSaves = [
+          [PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI],
+          [PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR],
+          [PROVIDER_KEY_PROVIDER.GOOGLE, googleKey],
         ] as const;
 
-        for (const [provider, key, stands] of saves) {
-          const saved = keysOf(yield* ask(save(owner, provider, key)));
+        for (const [provider, key] of refusedSaves) {
+          const answered = keysOf(yield* ask(save(owner, provider, key)));
 
-          assert.equal(saved.rejected, undefined, provider);
           assert.deepEqual(
-            saved.keys.filter((kept) => kept.provider === provider).map((kept) => kept.status),
-            [stands],
+            answered,
+            { ...unnamed, rejected: PROVIDER_KEY_REJECTION.INVALID },
             provider,
           );
+          assert.deepEqual(countedRejections(owner).at(-1), {
+            provider,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            rejection: PROVIDER_KEY_REJECTION.INVALID,
+          });
+          assert.ok(logged.every((line) => !line.includes(key)));
         }
 
         assert.deepEqual(
           checks.map((check) => check.url),
-          [FAST_CHECK_URL, OPENAI_MODELS_URL, CURSOR_MODELS_URL, GEMINI_MODELS_URL],
+          [ANTHROPIC_MODELS_URL, OPENAI_MODELS_URL, CURSOR_MODELS_URL, GEMINI_MODELS_URL],
           "each provider is asked once about its own key",
         );
       }),
   );
 
   it.effect.each([
-    {
-      status: 401,
-      type: "authentication_error",
-      message: "invalid x-api-key",
-      stands: PROVIDER_KEY_STATUS.INVALID,
-    },
-    {
-      status: 403,
-      type: "permission_error",
-      message: "Your API key does not have permission to use the specified resource.",
-      stands: PROVIDER_KEY_STATUS.INVALID,
-    },
-    {
-      status: 402,
-      type: "billing_error",
-      message: "There is an issue with your billing.",
-      stands: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
-    },
-    {
-      status: 400,
-      type: "invalid_request_error",
-      message: "Your credit balance is too low to access the Anthropic API.",
-      stands: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
-    },
-    {
-      status: 529,
-      type: "overloaded_error",
-      message: "Overloaded",
-      stands: PROVIDER_KEY_STATUS.UNVERIFIED,
-    },
+    { status: HTTP_STATUS.UNAUTHORIZED, rejected: PROVIDER_KEY_REJECTION.INVALID, stands: [] },
+    { status: 529, rejected: undefined, stands: [PROVIDER_KEY_STATUS.UNVERIFIED] },
   ])(
-    "an Anthropic key answered $status $type is kept, and the save itself answers it $stands",
-    ({ status, type, message, stands }) =>
+    "an Anthropic key answered $status is rejected as $rejected and stands as $stands",
+    ({ status, rejected, stands }) =>
       Effect.gen(function* () {
         const { owner, ask } = yield* openAccounts({
           ring: KEK.ONE,
-          fast: new Map([
-            [KEY.ANTHROPIC, jsonResponse({ type: "error", error: { type, message } }, status)],
-          ]),
+          provider: new Map([[KEY.ANTHROPIC, status]]),
         });
 
         const saved = keysOf(
           yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
         );
 
-        assert.equal(saved.rejected, undefined);
+        assert.equal(saved.rejected, rejected);
         assert.deepEqual(
           saved.keys.map((kept) => kept.status),
-          [stands],
+          stands,
         );
       }),
+  );
+
+  it.effect("a refused replacement leaves the saved key as it stood", () =>
+    Effect.gen(function* () {
+      const replacement = "sk-proj-refused-key-00000000000000000refd";
+      const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
+      const saved = keysOf(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI)));
+
+      const answered = keysOf(
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: {
+              provider: PROVIDER_KEY_PROVIDER.OPENAI,
+              key: replacement,
+              subscriptionId: saved.keys[0]?.id ?? "",
+            },
+          }),
+        ),
+      );
+
+      assert.deepEqual(answered, { ...saved, rejected: PROVIDER_KEY_REJECTION.INVALID });
+    }),
   );
 
   it.effect(
@@ -920,8 +951,8 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         );
         assert.deepEqual(
           askedUrls(),
-          [FAST_CHECK_URL],
-          "a key without a gateway is asked about fast mode alone",
+          [ANTHROPIC_MODELS_URL],
+          "a key without a gateway is checked with the provider",
         );
         assert.ok(logged.every((line) => !line.includes(token) && !line.includes(gateway)));
       }),
@@ -938,7 +969,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         const { owner, other, ask, checks, logged } = yield* openAccounts({
           ring: KEK.ONE,
-          fast: new Map([
+          claudeUsage: new Map([
             [
               SETUP_TOKEN,
               new Response("{}", {
@@ -1001,7 +1032,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(removed, { keys: [] });
         assert.deepEqual(
           checks.map((check) => check.url),
-          [FAST_CHECK_URL],
+          [CLAUDE_USAGE_URL],
           "the save reads the plan's usage once",
         );
         assert.ok(!saved.text.includes(SETUP_TOKEN));
@@ -2143,5 +2174,156 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.equal(keysOf(ownerDelete).workspaceKeys, undefined);
         assert.ok(logged.every((line) => !line.includes(KEY.ANTHROPIC)));
       }),
+  );
+
+  it.effect("a Claude sign-in trades the pasted code for a token and seals it", () =>
+    Effect.gen(function* () {
+      const { owner, ownerWorkspace, ask, checks, logged } = yield* openAccounts({
+        ring: KEK.ONE,
+        claudeLogin: claudeConnects,
+      });
+
+      const started = yield* ask(startClaude(owner));
+      const { address, state, finish } = claudeStartOf(started);
+      const { code_challenge: codeChallenge, ...asked } = Object.fromEntries(address.searchParams);
+
+      expect(`${address.origin}${address.pathname}`).toBe(CLAUDE_OAUTH.AUTHORIZE_URL);
+      expect(asked).toEqual({
+        code: "true",
+        client_id: CLAUDE_OAUTH.CLIENT_ID,
+        response_type: "code",
+        redirect_uri: CLAUDE_OAUTH.REDIRECT_URI,
+        scope: "user:inference",
+        code_challenge_method: "S256",
+        state,
+      });
+
+      const finished = yield* ask(finishClaude(owner, finish));
+      expect(keysOf(finished).rejected).toBeUndefined();
+
+      const exchange = checks.find((sent) => sent.url === CLAUDE_OAUTH.TOKEN_URL);
+      const sent = yield* Effect.promise(() => new Response(exchange?.init.body).json());
+      const verifier = String(sent.code_verifier);
+      expect(sent).toEqual({
+        grant_type: "authorization_code",
+        code: CLAUDE_CODE,
+        redirect_uri: CLAUDE_OAUTH.REDIRECT_URI,
+        client_id: CLAUDE_OAUTH.CLIENT_ID,
+        code_verifier: verifier,
+        state,
+        expires_in: 31_536_000,
+      });
+      expect(createHash("sha256").update(verifier).digest("base64url")).toBe(codeChallenge);
+
+      const db = yield* Database;
+
+      const [row] = yield* db
+        .select()
+        .from(accountProviderKey)
+        .where(eq(accountProviderKey.userId, owner));
+
+      assert(row !== undefined);
+      expect(row.organizationId).toBe(ownerWorkspace);
+
+      const opened = openProviderKey(
+        Result.getOrThrow(parseKeyRing(Redacted.make(KEK.ONE))),
+        {
+          userId: owner,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        },
+        row,
+      );
+
+      expect(Redacted.value(Result.getOrThrow(opened))).toBe(SETUP_TOKEN);
+      expect(countedProviders(owner)).toEqual([{ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC }]);
+
+      const told = [started.text, finished.text, ...logged].join("\n");
+
+      for (const secret of [verifier, SETUP_TOKEN, CLAUDE_CODE]) expect(told).not.toContain(secret);
+    }),
+  );
+
+  it.effect("a Claude sign-in adds a plan, and one naming a plan replaces that one", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts({ ring: KEK.ONE, claudeLogin: claudeConnects });
+      yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN));
+
+      const signIn = (placement: { readonly add: true } | { readonly subscriptionId: string }) =>
+        Effect.gen(function* () {
+          const { finish } = claudeStartOf(yield* ask(startClaude(owner)));
+          const finished = yield* ask(finishClaude(owner, { ...finish, ...placement }));
+
+          return (keysOf(finished).subscriptions ?? []).map((plan) => plan.id);
+        });
+
+      const added = yield* signIn({ add: true });
+      assert.equal(added.length, 2);
+      expect(yield* signIn({ subscriptionId: added[1] ?? "" })).toEqual(added);
+    }),
+  );
+
+  it.effect("a Claude sign-in finishes only for its member, with its own code, in time", () =>
+    Effect.gen(function* () {
+      const { owner, other, ownerWorkspace, ask, checks } = yield* openAccounts({
+        ring: KEK.ONE,
+        claudeLogin: claudeConnects,
+      });
+
+      const { finish } = claudeStartOf(yield* ask(startClaude(owner)));
+      const another = claudeStartOf(yield* ask(startClaude(owner)));
+
+      const rejectedOf = (userId: string, body: WireBoundaryInput) =>
+        Effect.map(ask(finishClaude(userId, body)), (answered) => keysOf(answered).rejected);
+
+      const rejections = [
+        yield* rejectedOf(other, finish),
+        yield* rejectedOf(owner, { ...finish, challengeToken: "not-a-challenge" }),
+        yield* rejectedOf(owner, { ...finish, code: another.finish.code }),
+        yield* rejectedOf(owner, { ...finish, code: CLAUDE_CODE }),
+      ];
+
+      yield* TestClock.adjust(Duration.minutes(31));
+      rejections.push(yield* rejectedOf(owner, finish));
+
+      expect(rejections).toEqual(rejections.map(() => PROVIDER_KEY_REJECTION.INVALID));
+
+      const { finish: elsewhere } = claudeStartOf(yield* ask(startClaude(other)));
+
+      const outside = yield* ask(
+        finishClaude(other, { ...elsewhere, workspaceId: ownerWorkspace }),
+      );
+
+      assert.equal(outside.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+      expect(checks.filter((sent) => sent.url === CLAUDE_OAUTH.TOKEN_URL)).toEqual([]);
+    }),
+  );
+
+  it.effect.each([
+    {
+      named: "a refused code",
+      answer: () => jsonResponse({ error: "invalid_grant" }, HTTP_STATUS.BAD_REQUEST),
+      rejected: PROVIDER_KEY_REJECTION.INVALID,
+    },
+    {
+      named: "a server error",
+      answer: () => jsonResponse({}, HTTP_STATUS.SERVER_ERROR),
+      rejected: PROVIDER_KEY_REJECTION.UNREACHABLE,
+    },
+    {
+      named: "a page in place of a token",
+      answer: () => new Response("<html>"),
+      rejected: PROVIDER_KEY_REJECTION.UNREACHABLE,
+    },
+  ])("$named saves no Claude plan", ({ answer, rejected }) =>
+    Effect.gen(function* () {
+      const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE, claudeLogin: answer });
+      const { finish } = claudeStartOf(yield* ask(startClaude(owner)));
+      const keys = keysOf(yield* ask(finishClaude(owner, finish)));
+
+      expect(keys.rejected).toBe(rejected);
+      expect(keys.subscriptions).toBeUndefined();
+      expect(logged.join("\n")).not.toContain(CLAUDE_CODE);
+    }),
   );
 });

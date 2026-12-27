@@ -25,5 +25,8 @@ tags: [asks]
 - extendedWaitUntil:
     visible: "You resolved this without an answer.*"
     timeout: 5000
+- extendedWaitUntil:
+    visible: "3 options, none picked"
+    timeout: 5000
 - waitForAnimationToEnd
 - takeScreenshot: resolve-ask-resolved

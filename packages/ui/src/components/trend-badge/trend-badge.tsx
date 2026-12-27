@@ -29,11 +29,10 @@ export function TrendBadge({
   return (
     <Badge
       tone={TREND_TONE[direction]}
-      tinted
       icon={
         direction === TREND_DIRECTION.FLAT ? undefined : (
           <span
-            className="inline-flex flex-none [transition:rotate_var(--ui-duration-fast)_var(--ui-motion-roll)] data-[trend=down]:rotate-180"
+            className="grid size-full [&>svg]:size-full [transition:rotate_var(--ui-duration-fast)_var(--ui-motion-roll)] data-[trend=down]:rotate-180"
             data-trend={direction}
             aria-hidden="true"
           >

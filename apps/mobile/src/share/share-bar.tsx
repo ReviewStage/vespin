@@ -4,18 +4,18 @@ import { Stack } from "expo-router";
 import { useMemo } from "react";
 import type { SharePageBarProps } from "./share-page.js";
 
-export function StackShareBar({ title, onBack, onCancel }: SharePageBarProps) {
+export function StackShareBar({ title, hidden, onBack, onCancel }: SharePageBarProps) {
   const colors = useColors();
 
   const options = useMemo(
     () => ({
-      headerShown: true,
+      headerShown: !hidden,
       title,
       headerTintColor: colors.TEXT,
       headerShadowVisible: false,
       contentStyle: { backgroundColor: colors.GROUND },
     }),
-    [colors, title],
+    [colors, title, hidden],
   );
 
   const lead =
@@ -26,15 +26,17 @@ export function StackShareBar({ title, onBack, onCancel }: SharePageBarProps) {
   return (
     <>
       <Stack.Screen options={options} />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(lead.glyph)}
-          accessibilityLabel={lead.words}
-          onPress={lead.onPress}
-        >
-          {lead.words}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      {hidden ? null : (
+        <Stack.Toolbar placement="left">
+          <Stack.Toolbar.Button
+            icon={glyphSymbol(lead.glyph)}
+            accessibilityLabel={lead.words}
+            onPress={lead.onPress}
+          >
+            {lead.words}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      )}
     </>
   );
 }

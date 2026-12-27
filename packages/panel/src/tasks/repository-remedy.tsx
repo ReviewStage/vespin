@@ -1,5 +1,5 @@
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
-import { agentKeyLink, SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { agentKeyLink, GITHUB_TOKEN_LINK } from "@repo/settings/settings-views";
 import { createContext, useContext } from "react";
 import { useOpenSettings } from "../open-settings.js";
 
@@ -40,7 +40,7 @@ export function useRepositoryRemedy(): (
       case FAILURE_REASON.ADD_REPOSITORY:
         return () => doors.openGitHub(failure.settingsUrl);
       case FAILURE_REASON.GITHUB_TOKEN:
-        return () => openSettings({ page: SETTINGS_VIEW.ACCOUNT });
+        return () => openSettings(GITHUB_TOKEN_LINK);
       case FAILURE_REASON.AUTHORIZE_TOKEN:
         return () => doors.openGitHub(failure.authorizeUrl);
       case FAILURE_REASON.CONNECT_AGENTS:

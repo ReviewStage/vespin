@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { ToolDifferenceSchema, toolDifference } from "../../testing/tool-parity.js";
 import { type CatalogTool, TOOL_CATALOG } from "./catalog.js";
+import { modelNode } from "./model-input-schema.js";
 
 const PARITY_FILE = fileURLToPath(
   new URL("../../../fixtures/agent-tool-parity.json", import.meta.url),
@@ -38,7 +39,7 @@ function differenceOf(tool: CatalogTool, generated: ToolDefinition): Difference 
   return {
     operation: generated.operation,
     ...(tool.variant === undefined ? undefined : { variesByStanding: true as const }),
-    ...toolDifference(tool, generated),
+    ...toolDifference(tool, generated, modelNode),
   };
 }
 

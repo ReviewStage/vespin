@@ -93,6 +93,12 @@ export function installScopes(
   return [mine, { value: INSTALLED_SKILL_SCOPE.WORKSPACE, label: everyoneIn(workspace) }];
 }
 
+export function startingScope(workspace: Pick<Workspace, "personal">): InstalledSkillScope {
+  return workspace.personal === true
+    ? INSTALLED_SKILL_SCOPE.PERSONAL
+    : INSTALLED_SKILL_SCOPE.WORKSPACE;
+}
+
 export function leftOutLine(leftOut: number): string | undefined {
   return leftOut === 0 ? undefined : SKILLS_LINE.LEFT_OUT;
 }

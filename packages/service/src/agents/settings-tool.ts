@@ -347,7 +347,7 @@ export function setupCardPosted(
       ask,
       intent: MANAGER_CHAT_INTENT.ASK,
       to: writtenMention({ kind: MENTION_KIND.PERSON, userId: manager.userId }, "member", step),
-      ...(thread === undefined ? undefined : { thread_ts: thread }),
+      ...(thread === undefined ? undefined : { thread }),
     };
 
     const posted = yield* sentToUser(call, send, unparsedWire(send), sandbox);

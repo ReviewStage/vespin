@@ -55,6 +55,7 @@
     "./task-sections": "./src/task-sections/index.js",
     "./tasks": "./src/tasks/index.js",
     "./testing": "./src/testing/index.js",
+    "./thread": "./src/thread/index.js",
     "./ui-messages": "./src/ui-messages/index.js",
     "./voice": "./src/voice/index.js",
     "./well-formed": "./src/well-formed.js",

@@ -77,56 +77,43 @@ export const AGENT_LIST_FILTER_REFUSAL = {
 
 export const AGENT_LIST_INPUT = Schema.Struct({
   taskId: Schema.optionalKey(
-    describeWire(
-      TASK_REF_INPUT,
-      "Only the agents on this task, by the id a listed agent's task answered or its key, such as ACME-42; leave it out for the whole workspace.",
-    ),
+    describeWire(TASK_REF_INPUT, "Only agents on this task, by its id or key, such as ACME-42."),
   ),
   words: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(AGENT_BOUNDS.MAX_SEARCH_CHARS)),
-      "Only the agents whose title, task's name, repository, or (for a Manager) instructions " +
-        "hold each of these words, " +
-        "whatever their case and punctuation, so a project's name finds its Manager and tasks; " +
-        "leave it out for every agent.",
+      "Only agents whose title, task's name, repository, or (for a Manager) instructions hold each of " +
+        "these words, so a project's name finds its Manager and tasks.",
     ),
   ),
   repository: Schema.optionalKey(
     describeWire(
       githubRepositoryFullNameSchema,
-      "Only the agents working in this repository, as owner/name; leave it out for every repository.",
+      "Only agents working in this repository, as owner/name.",
     ),
   ),
   archived: Schema.optionalKey(
-    describeWire(
-      Schema.Boolean,
-      "true for only the archived agents, false for only those not archived; leave it out for both.",
-    ),
+    describeWire(Schema.Boolean, "true for only archived agents, false for only the others."),
   ),
   startedBy: Schema.optionalKey(
     describeWire(
       memberLinkWrittenSchema,
-      "Only the agents this member started, by their mention link, `[@Name](…/person/<id>)`, " +
-        "or its address alone; leave it out for every member's.",
+      "Only agents this member started, by their mention link, `[@Name](…/person/<id>)`.",
     ),
   ),
   manager: Schema.optionalKey(
-    describeWire(
-      Schema.Boolean,
-      "true for only the Managers, false for only the coding agents; leave it out for both.",
-    ),
+    describeWire(Schema.Boolean, "true for only Managers, false for only coding agents."),
   ),
   automation: Schema.optionalKey(
     describeWire(
       Schema.Boolean,
-      "true for only the agents an automation's run started, false for only those started " +
-        "otherwise; leave it out for both.",
+      "true for only agents an automation started, false for only the others.",
     ),
   ),
   automationId: Schema.optionalKey(
     describeWire(
       wireUuidSchema,
-      `Only the agents this automation's runs started, by the id ${AGENT_TOOL.LIST_AUTOMATIONS} answered.`,
+      `Only agents this automation started, by its id from ${AGENT_TOOL.LIST_AUTOMATIONS}.`,
     ),
   ),
   status: Schema.optionalKey(
@@ -135,12 +122,11 @@ export const AGENT_LIST_INPUT = Schema.Struct({
         Schema.isMinLength(1),
         Schema.isMaxLength(AGENT_STATUSES.length),
       ),
-      'Only the agents whose status is one of these, such as ["running"] for those at work ' +
-        `now. ${COMPLETED_STATUS_WORDS}; leave it out for every status.`,
+      `Only agents of these statuses; ${COMPLETED_STATUS_WORDS}.`,
     ),
   ),
   taskStatus: Schema.optionalKey(
-    describeWire(taskStatusSchema, "Only the agents on a task that stands here, such as done."),
+    describeWire(taskStatusSchema, "Only agents on a task of this status."),
   ),
   pullRequest: Schema.optionalKey(
     describeWire(
@@ -148,15 +134,13 @@ export const AGENT_LIST_INPUT = Schema.Struct({
         repository: githubRepositoryFullNameSchema,
         number: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
       }),
-      "Only the agents behind this pull request, which opened it or work on its branch, by its " +
-        "repository as owner/name and its number; their task says what it was for.",
+      "Only agents that opened this pull request or work on its branch; repository is owner/name.",
     ),
   ),
   offset: Schema.optionalKey(
     describeWire(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-      "How many of the matching agents to pass over: the nextOffset an earlier list answered, " +
-        "to read the next page; leave it out for the first.",
+      "The nextOffset an earlier list answered, for its next page.",
     ),
   ),
 });
@@ -181,7 +165,7 @@ export interface AgentListFilter
   readonly offset: number;
 }
 
-const RETIRED_LIST_KEYS = [
+export const RETIRED_LIST_KEYS = [
   { key: "thisTask", refusal: AGENT_LIST_FILTER_REFUSAL.THIS_TASK_KEY },
   { key: "mine", refusal: AGENT_LIST_FILTER_REFUSAL.MINE_KEY },
 ] as const;

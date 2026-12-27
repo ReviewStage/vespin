@@ -68,7 +68,7 @@ import {
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
-import type { StoredUIMessage } from "@repo/wire/ui-messages";
+import { CANONICAL_CALLS_KEY, CANONICAL_TOOL, type StoredUIMessage } from "@repo/wire/ui-messages";
 import { asc, eq, sql } from "drizzle-orm";
 import { Clock, Duration, Effect, ErrorReporter, Layer, Metric, Option } from "effect";
 import { HttpRouter } from "effect/http";
@@ -91,6 +91,7 @@ import { agentPaidBy } from "../../testing/agent-payer.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
+import { coderInstructionsWith } from "../coder-host/native-agent-sessions.js";
 import { NATIVE_SESSION_PREFIX } from "../coder-host/native-runtime.js";
 import {
   NativeAgentSessions,
@@ -101,6 +102,7 @@ import {
 import { settledTurnListener } from "../coder-host/settled-turns.js";
 import { agentFailureOf } from "../coder-host/status.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
+import { recordNativePromptHeld } from "../coder-host/turn-message.js";
 import {
   MACHINE_UP,
   SESSION_CANCEL_OUTCOME,
@@ -466,6 +468,21 @@ it.layer(SUITE)("the runner events route", (it) => {
         const events = workflowTurn(agent.lineId);
         yield* updateTask(agent.userId, agent.taskId, { status: TASK_STATUS.DONE });
 
+        const launched = yield* coderInstructionsWith(
+          agent.userId,
+          Option.getOrThrow(yield* readAgent(agent.userId, agent.agentId)),
+          CONVERSATION_RUNTIME.CLAUDE_CODE,
+          { cwd: "/work", checkoutPath: "/work", sharedFiles: "/tmp/shared" },
+          Effect.succeed({
+            authorship: undefined,
+            unconnected: [],
+            connections: [],
+            repositories: [],
+          }),
+        );
+
+        yield* recordNativePromptHeld(agent.target, launched.held, true);
+
         const first = yield* post(agent.bearer, events.slice(0, 11));
         const midway = yield* transcriptOf(agent.target.conversationId);
         const reopened = yield* taskStatusOf(agent.userId, agent.taskId);
@@ -522,10 +539,10 @@ it.layer(SUITE)("the runner events route", (it) => {
         const routing = yield* readAgentRouting(agent.userId, agent.agentId);
         assert.equal(Option.getOrThrow(routing).nativeSession, SESSION);
         const context = yield* readAgentContext(agent.userId, agent.agentId);
-        assert.equal(
-          Option.getOrThrow(context).lastStep?.briefTokens,
-          Math.ceil(Buffer.byteLength(JSON.stringify(BRIEF)) / 4),
-        );
+        const step = Option.getOrThrow(context).lastStep;
+        assert.equal(step?.briefTokens, Math.ceil(Buffer.byteLength(JSON.stringify(BRIEF)) / 4));
+        assert.equal(step?.systemPromptTokens, Math.ceil(Buffer.byteLength(launched.text) / 4));
+        assert.ok((step?.toolDefinitionTokens ?? 0) > 1_000);
         assert.deepEqual(
           ANALYTICS.recorded
             .filter(
@@ -540,6 +557,97 @@ it.layer(SUITE)("the runner events route", (it) => {
             },
           ],
         );
+      }),
+  );
+
+  it.effect("a call's canonical shape is stored beside its native one, running and settled", () =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentWithBearer;
+      const input = { filePath: `agent-probe/${NONCE}.txt`, content: NONCE };
+      const write = { tool: CANONICAL_TOOL.WRITE_FILE, input, traits: { name: "Write" } };
+      const written = { ...write, output: "File created" };
+
+      const wake = { tool: CANONICAL_TOOL.OTHER, input: {}, traits: { name: "ScheduleWakeup" } };
+
+      const calls = new Map<number, WireValue>([
+        [2, { toolu_Write: write }],
+        [3, { toolu_Write: written }],
+        [6, { toolu_Bash: { tool: "a tool named later", input: {}, traits: { name: "Bash" } } }],
+        [7, { toolu_wake: wake }],
+      ]);
+
+      const events = workflowTurn(agent.lineId).map((event) => ({
+        ...event,
+        message: { ...event.message, [CANONICAL_CALLS_KEY]: calls.get(event.sequence) },
+      }));
+
+      const canonicalOf = Effect.map(
+        transcriptOf(agent.target.conversationId),
+        ({ rows }) =>
+          new Map(
+            rows
+              .flatMap((row) => row.parts)
+              .flatMap((part) =>
+                "toolCallId" in part
+                  ? [[part.toolCallId, "canonical" in part ? part.canonical : undefined] as const]
+                  : [],
+              ),
+          ),
+      );
+
+      yield* post(agent.bearer, events.slice(0, 3));
+      const running = yield* canonicalOf;
+      yield* post(agent.bearer, events.slice(3, 7));
+      const settled = yield* canonicalOf;
+      yield* post(agent.bearer, events.slice(7));
+      const ended = yield* canonicalOf;
+
+      assert.deepEqual(running.get("toolu_Write"), write);
+      assert.deepEqual(settled.get("toolu_Write"), written);
+      assert.deepEqual(settled.get("toolu_inbox"), undefined);
+      assert.deepEqual(settled.get("toolu_Bash"), {
+        tool: CANONICAL_TOOL.OTHER,
+        input: {},
+        traits: { name: "Bash" },
+      });
+      assert.deepEqual(ended.get("toolu_wake"), wake);
+    }),
+  );
+
+  it.effect(
+    "a call the service settles as unanswered keeps the canonical shape it started with",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.CURSOR, ["Find the queue."]);
+        const args = { command: "ls" };
+        const canonical = { tool: CANONICAL_TOOL.BASH, input: args, traits: { name: "shell" } };
+
+        const messagesOfTurn: readonly WireValue[] = [
+          { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+          {
+            type: "tool_call",
+            agent_id: "agent-cursor",
+            call_id: "call-shell",
+            name: "shell",
+            status: "running",
+            args,
+            [CANONICAL_CALLS_KEY]: { "call-shell": canonical },
+          },
+          { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED },
+        ];
+
+        yield* post(
+          agent.bearer,
+          // SAFETY: each message above is one the Cursor runner emits, written in its JSON shape.
+          messagesOfTurn.map((message, sequence) => ({ sequence, message }) as RunnerEvent),
+        );
+
+        const { rows } = yield* transcriptOf(agent.target.conversationId);
+        const call = rows.flatMap((row) => row.parts).find((part) => "toolCallId" in part);
+
+        expect(call).toMatchObject({ state: "output-error", canonical });
       }),
   );
 
@@ -1005,6 +1113,58 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   const GEMINI_EXHAUSTED =
     "⚠ Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED";
 
+  const GEMINI_INDIVIDUAL_QUOTA =
+    "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h3m14s.";
+
+  it.effect(
+    "a Gemini turn on an API key fails at its limit even where the refusal states a reset",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
+
+        const key = yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+          sealed: { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-key" },
+          hint: "AI…",
+          fastAccess: null,
+          now: new Date(0),
+        });
+
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
+
+        yield* post(
+          agent.bearer,
+          (
+            [
+              { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+              { type: GEMINI_EVENT.SESSION, sessionId: "agy-session", made: true, modelId: "m" },
+              {
+                type: RUNNER_EVENT.END,
+                reason: RUNNER_END.FAILED,
+                detail: GEMINI_INDIVIDUAL_QUOTA,
+              },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: each message above is one the Gemini runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
+
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({ status: turns.status, waitsUntil: turns.waitsUntil })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        assert.deepEqual(written, [{ status: TURN_STATUS.FAILED, waitsUntil: null }]);
+      }),
+  );
+
   it.effect.each([
     {
       said: "the reset of its spent Gemini window",
@@ -1037,13 +1197,12 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     {
       said: "the reset its individual quota's refusal states",
       windows: [],
-      detail:
-        "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h3m14s.",
+      detail: GEMINI_INDIVIDUAL_QUOTA,
       resetsAt: GEMINI_RESET.STATED,
-      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
+      turn: [TURN_STATUS.PAUSED, GEMINI_RESET.STATED, null],
     },
   ])(
-    "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset agy read, and agy's read replaces the plan's bars",
+    "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset Google named, and agy's read replaces the plan's bars",
     ({ windows, detail, resetsAt, turn }) =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -1129,13 +1288,13 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
   it.effect.each([
     {
-      said: "refuses it fails the turn saying so and marks the key invalid",
+      said: "refuses it fails the turn saying so and leaves the key unverified",
       ending: {
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.FAILED,
         detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
       },
-      status: PROVIDER_KEY_STATUS.INVALID,
+      status: PROVIDER_KEY_STATUS.UNVERIFIED,
       failed: true,
     },
     {
@@ -1307,7 +1466,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     {
       said: "refused",
       detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
-      status: PROVIDER_KEY_STATUS.INVALID,
+      status: PROVIDER_KEY_STATUS.UNVERIFIED,
     },
     {
       said: "on Cursor's free plan",
@@ -1315,7 +1474,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       status: PROVIDER_KEY_STATUS.INELIGIBLE,
     },
   ])(
-    "a Cursor API key $said before the launch accepts its line fails as a model error, marks the key $status, and opens no issue",
+    "a Cursor API key $said before the launch accepts its line fails as a model error, leaves the key $status, and opens no issue",
     ({ detail, status }) =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
@@ -1391,7 +1550,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
-    "a runner launched before an API key is replaced cannot mark the replacement key invalid when its turn opens after the replacement, and a later turn finished on the key verifies it",
+    "a runner launched before an API key is replaced cannot mark the replacement key out of credit when its turn opens after the replacement, and a later turn finished on the key verifies it",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -1437,7 +1596,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           placement: { subscriptionId: key },
         });
 
-        const refused401 = (lineId: string, from: number): readonly RunnerEvent[] =>
+        const outOfCredit = (lineId: string, from: number): readonly RunnerEvent[] =>
           (
             [
               { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
@@ -1445,17 +1604,19 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
                 type: "assistant",
                 message: {
                   id: "msg_refused",
-                  content: [{ type: "text", text: "API Error: 401 invalid x-api-key" }],
+                  content: [
+                    { type: "text", text: "API Error: 400 Your credit balance is too low" },
+                  ],
                 },
-                error: "authentication_failed",
-                api_error_status: 401,
+                error: "billing_error",
+                api_error_status: 400,
               },
               {
                 type: "result",
                 subtype: "success",
                 is_error: true,
-                api_error_status: 401,
-                result: "API Error: 401 invalid x-api-key",
+                api_error_status: 400,
+                result: "API Error: 400 Your credit balance is too low",
               },
               { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
             ] satisfies readonly WireValue[]
@@ -1465,7 +1626,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           );
 
         yield* TestClock.setTime(3_000);
-        yield* post(agent.bearer, refused401(agent.lineId, 0));
+        yield* post(agent.bearer, outOfCredit(agent.lineId, 0));
 
         const afterStale = yield* listProviderKeyRows(
           agent.userId,
@@ -1482,7 +1643,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(relaunched));
 
         yield* TestClock.setTime(5_000);
-        yield* post(relaunched, refused401(agent.lineIds[1] ?? "", 4), RECORDED_LAUNCH + 1);
+        yield* post(relaunched, outOfCredit(agent.lineIds[1] ?? "", 4), RECORDED_LAUNCH + 1);
 
         const afterFresh = yield* listProviderKeyRows(
           agent.userId,
@@ -1491,7 +1652,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         );
 
         expect(afterFresh.map((row) => [row.sealedKey, row.status])).toEqual([
-          ["sealed-new-key", PROVIDER_KEY_STATUS.INVALID],
+          ["sealed-new-key", PROVIDER_KEY_STATUS.QUOTA_EXCEEDED],
         ]);
 
         yield* TestClock.setTime(6_000);

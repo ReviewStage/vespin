@@ -29,6 +29,7 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/chatgpt-device-login/data-key",
     SECRET: "luke/chatgpt-device-login/codes",
   },
+  CLAUDE_LOGIN: { DATA_KEY: "luke/claude-login/data-key", SECRET: "luke/claude-login/challenge" },
   WORKSPACE_ENVIRONMENT: {
     DATA_KEY: "luke/workspace-environment/data-key",
     SECRET: "luke/workspace-environment/value",
@@ -204,6 +205,10 @@ export interface SandboxRequestOwner {
 export interface DeviceLoginOwner {
   readonly userId: string;
   readonly loginId: string;
+}
+
+export interface ClaudeLoginOwner {
+  readonly userId: string;
 }
 
 export interface SealOwner {
@@ -627,6 +632,22 @@ export function openSandboxRequestOutcome(
     sandboxRequestNames(owner),
     column,
   );
+}
+
+export function sealClaudeLogin(
+  ring: KeyRing,
+  owner: ClaudeLoginOwner,
+  challenge: Redacted.Redacted<string>,
+): string {
+  return encodeSealedColumn(sealSecret(ring, SEAL_PURPOSE.CLAUDE_LOGIN, [owner.userId], challenge));
+}
+
+export function openClaudeLogin(
+  ring: KeyRing,
+  owner: ClaudeLoginOwner,
+  sealed: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return openSealedColumn(ring, SEAL_PURPOSE.CLAUDE_LOGIN, [owner.userId], sealed);
 }
 
 export function sealChatGptDeviceCodes(

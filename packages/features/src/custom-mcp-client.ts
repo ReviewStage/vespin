@@ -1,6 +1,7 @@
 import type { HostedServiceOptions } from "./account-call.js";
 import type {
   CustomMcpAddParams,
+  CustomMcpListParams,
   CustomMcpRemoveParams,
   CustomMcpSignInParams,
   CustomMcpUpdateParams,
@@ -19,8 +20,8 @@ export class HostedCustomMcpClient {
     });
   }
 
-  list() {
-    return hostedCall(this.#hosted.customMcpServers.list, undefined);
+  list(params: CustomMcpListParams) {
+    return hostedCall(this.#hosted.customMcpServers.list, params);
   }
 
   add(params: CustomMcpAddParams) {

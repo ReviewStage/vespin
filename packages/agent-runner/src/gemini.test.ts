@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -25,6 +26,7 @@ import { withInstructions } from "./launch-loop.js";
 import { AGY_PIN } from "./pins.js";
 import {
   APPROVAL_DECISION,
+  GEMINI_EFFORT,
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
@@ -43,12 +45,18 @@ import {
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
-import { FAKE_SESSION, type FakeAgyScript, fakeAgy, receivedParams } from "./testing/fake-agy.js";
+import {
+  FAKE_SESSION,
+  type FakeAgyScript,
+  fakeAgy,
+  receivedParams,
+  recordedGeminiSession,
+} from "./testing/fake-agy.js";
 import { fakeCheckoutSnapshots, fakeSnapshotOf } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
 import { fakeSentry, SENTRY_TRACE, sentSpan } from "./testing/fake-sentry.js";
-import { makeFakeService } from "./testing/fake-service.js";
+import { canonicalToolsOf, makeFakeService, nativeEvents } from "./testing/fake-service.js";
 import { RUNNER_SPAN } from "./trace.js";
 
 const BEARER = "runner-bearer-for-tests";
@@ -189,6 +197,80 @@ function postedOf(events: readonly RunnerEvent[], type: string) {
   return messagesOf(events).filter((posted) => JSON.stringify(posted).includes(`"type":"${type}"`));
 }
 
+const RECORDED = {
+  SESSION: "00000000-0000-4000-8000-000000000001",
+  REQUEST_ID: "00000000-0000-4000-8000-000000000004",
+} as const;
+
+it.effect.each([
+  {
+    recorded: "fresh",
+    said: "Write the notes.",
+    uuid: "00000000-0000-4000-8000-000000000002",
+    asks: true,
+    opened: {},
+  },
+  {
+    recorded: "resumed",
+    said: "Where are they?",
+    uuid: "00000000-0000-4000-8000-000000000005",
+    asks: false,
+    opened: { session: RECORDED.SESSION },
+  },
+])(
+  "sends agy what a recorded Gemini session sent it, and posts that session's events as they were recorded: $recorded",
+  ({ recorded, said, uuid, asks, opened }) =>
+    Effect.gen(function* () {
+      const { script, sent, posted } = recordedGeminiSession(recorded);
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const { agy, write, run } = yield* launch([script], service);
+      const { agentId: _unsnapshotted, ...config } = CONFIG;
+
+      yield* write({
+        ...config,
+        ...opened,
+        cwd: "/workspace/repository",
+        effort: GEMINI_EFFORT.LOW,
+        permissionMode: PERMISSION_MODE.ASK,
+        warm: true,
+      });
+      yield* write(message(said, uuid));
+
+      if (asks) {
+        const asked = () =>
+          messagesOf(service.applied).flatMap((event) =>
+            "type" in event && event.type === RUNNER_EVENT.APPROVAL_REQUESTED
+              ? [event.requestId]
+              : [],
+          )[0];
+
+        yield* until(() => asked() !== undefined);
+        yield* write({
+          type: INPUT_LINE.APPROVAL,
+          requestId: asked() ?? "",
+          decision: APPROVAL_DECISION.ALLOW,
+        });
+      }
+
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.RETIRE });
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+      assert.deepEqual(agy.spawned[0]?.received, sent);
+      assert.deepEqual(
+        nativeEvents(service.applied).map(({ sequence, message: event }) => ({
+          sequence,
+          message: "requestId" in event ? { ...event, requestId: RECORDED.REQUEST_ID } : event,
+        })),
+        posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["bash running", "bash answered"] : [],
+      );
+    }),
+);
+
 it.effect(
   "runs a multi-turn conversation on the key alone: agy installed and spawned without the bearer or another key, the agent's model and thinking level set through agy's config options, instructions leading the first prompt only, every update and each prompt's usage posted, and the key never posted",
   () =>
@@ -261,7 +343,7 @@ it.effect(
       assert.equal(prompts.length, 2);
       assert.ok(prompts[0]?.includes(INSTRUCTIONS) && prompts[0].includes("Run the tests."));
       assert.ok(!prompts[1]?.includes(INSTRUCTIONS) && prompts[1]?.includes("Again."));
-      const posted = messagesOf(service.applied);
+      const posted = messagesOf(nativeEvents(service.applied));
       assert.deepEqual(posted[0], {
         type: GEMINI_EVENT.SESSION,
         sessionId: FAKE_SESSION,
@@ -430,6 +512,128 @@ it.effect(
       assert.ok(!existsSync(stale), "a sign-in file the machine no longer holds is not kept");
       assert.ok(existsSync(join(geminiDir, "config/mcp_config.json")));
       assert.ok(!existsSync(join(machine.HOME, ".gemini/config")));
+    }),
+);
+
+it.effect(
+  "with a credential folder, a plan's sign-in and the relays' bearer are written there alone, beside the member's own settings, servers, and conversations from the disk home, where the files agy changes are kept once that folder is emptied, and a later edit there outlasts the next turn",
+  () =>
+    Effect.gen(function* () {
+      const disk = sandboxEnv();
+      const memory = mkdtempSync(join(tmpdir(), "gemini-credentials-"));
+      homes.push(memory);
+      const inDisk = (path: string) => join(disk.HOME, ".gemini", path);
+      const inMemory = (path: string) => join(memory, ".gemini", path);
+      const token = join("antigravity-cli", AGY_PIN.LOGIN_FILES.TOKEN);
+      const conversation = "antigravity-cli/conversations/kept.db";
+      const servers = "config/mcp_config.json";
+      mkdirSync(inDisk("antigravity-cli/conversations"), { recursive: true });
+      mkdirSync(inDisk("config"), { recursive: true });
+      writeFileSync(inDisk(token), "signed in before");
+      writeFileSync(inDisk(conversation), "an old conversation");
+      writeFileSync(
+        inDisk("antigravity-cli/settings.json"),
+        JSON.stringify({ theme: "member-theme" }),
+      );
+      const settings = "antigravity-cli/settings.json";
+      const pluginSignIns = ".config/antigravity/plugin-secrets.json";
+      mkdirSync(join(disk.HOME, ".config/antigravity"), { recursive: true });
+      writeFileSync(join(disk.HOME, pluginSignIns), "a plugin's sign-in");
+      const signIns = "antigravity-cli/mcp_oauth_tokens.json";
+
+      const changes = [
+        {
+          [settings]: JSON.stringify({ theme: "changed-theme" }),
+          [signIns]: "renewed",
+          [token]: "plan-token-renewed",
+        },
+        {},
+      ];
+
+      const memberServers = JSON.stringify({ mcpServers: { mine: { command: "my-server" } } });
+      writeFileSync(inDisk(servers), memberServers);
+
+      const launched = Effect.gen(function* () {
+        const { agy, write, run } = yield* launch(
+          [{ prompts: [{ replaces: changes.shift() ?? {} }] }],
+          fakeService(),
+          {
+            ...disk,
+            [RUNNER_ENV.AGY_TOKEN]: "plan-token-fixture",
+            [RUNNER_ENV.CREDENTIAL_HOME]: memory,
+          },
+        );
+
+        yield* write({ ...CONFIG, plan: true });
+        yield* write(message("Go on.", LINE.FIRST));
+        assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+
+        const held = JSON.parse(readFileSync(inMemory(servers), "utf8")).mcpServers;
+
+        return {
+          geminiDir: agy.spawned[0]?.args.at(-1),
+          servers: Object.keys(held).toSorted(),
+          conversation: readFileSync(inMemory(conversation), "utf8"),
+          theme: JSON.parse(readFileSync(inMemory(settings), "utf8")).theme,
+          themeOnDisk: JSON.parse(readFileSync(inDisk(settings), "utf8")).theme,
+          signInsOnDisk: existsSync(inDisk(signIns)),
+          tokenOnDisk: existsSync(inDisk(token)),
+          serversOnDisk: readFileSync(inDisk(servers), "utf8"),
+        };
+      });
+
+      const expected = {
+        geminiDir: join(memory, ".gemini"),
+        servers: ["mine", "team"],
+        conversation: "an old conversation",
+        theme: "changed-theme",
+        themeOnDisk: "changed-theme",
+        signInsOnDisk: false,
+        tokenOnDisk: false,
+        serversOnDisk: memberServers,
+      };
+
+      expect(yield* launched).toEqual(expected);
+      assert.equal(readFileSync(inMemory(token), "utf8"), "plan-token-renewed");
+      assert.equal(readFileSync(inMemory(signIns), "utf8"), "renewed");
+      assert.equal(readFileSync(join(memory, pluginSignIns), "utf8"), "a plugin's sign-in");
+      assert.equal(
+        realpathSync(join(disk.HOME, pluginSignIns)),
+        realpathSync(join(memory, pluginSignIns)),
+      );
+      rmSync(join(memory, ".gemini"), { recursive: true });
+      writeFileSync(inDisk(signIns), "signed in from a terminal");
+      expect(yield* launched).toEqual(expected);
+      assert.equal(readFileSync(inMemory(token), "utf8"), "plan-token-fixture");
+      assert.equal(readFileSync(inMemory(signIns), "utf8"), "signed in from a terminal");
+
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const projects = "antigravity-cli/cache/projects.json";
+
+      const running = yield* launch(
+        [{ prompts: [{ replaces: { [settings]: "{}", [projects]: "from agy" } }, {}] }],
+        service,
+        {
+          ...disk,
+          [RUNNER_ENV.AGY_TOKEN]: "plan-token-fixture",
+          [RUNNER_ENV.CREDENTIAL_HOME]: memory,
+        },
+      );
+
+      yield* running.write({ ...CONFIG, plan: true, warm: true });
+      yield* running.write(message("Go on.", LINE.FIRST));
+      yield* service.seen;
+      yield* until(() => readFileSync(inDisk(settings), "utf8") === "{}");
+      const edited = JSON.stringify({ theme: "edited-on-disk" });
+      writeFileSync(inDisk(settings), edited);
+      writeFileSync(inDisk(projects), "edited on disk");
+      yield* running.write(message("Again.", LINE.SECOND));
+      yield* until(() => postedOf(service.applied, RUNNER_EVENT.IDLE).length === 2);
+      yield* running.write({ type: INPUT_LINE.RETIRE });
+      assert.equal(yield* Fiber.join(running.run), RUNNER_END.IDLED);
+      assert.equal(readFileSync(inDisk(settings), "utf8"), edited);
+      assert.equal(readFileSync(inMemory(settings), "utf8"), edited);
+      assert.equal(readFileSync(inDisk(projects), "utf8"), "edited on disk");
     }),
 );
 
@@ -624,14 +828,18 @@ it.effect(
       const service = fakeService();
 
       const usage = JSON.stringify({
-        groups: [
-          {
-            name: "Gemini",
-            buckets: [
-              { window: "5h", remaining_fraction: 0.75, reset_time: "2026-12-10T02:00:00Z" },
+        command: {
+          data: {
+            groups: [
+              {
+                name: "Gemini",
+                buckets: [
+                  { window: "5h", remaining_fraction: 0.75, reset_time: "2026-12-10T02:00:00Z" },
+                ],
+              },
             ],
           },
-        ],
+        },
       });
 
       const ran = yield* launch([{ prompts: [{}] }], service, planEnv, { usage });
@@ -1028,17 +1236,24 @@ it.effect(
     }),
 );
 
-it.effect(
-  "ends the launch's first request and startup once the prompt is handed to agy, leaving a prompt agy refuses before streaming unanswered on its first chunk alone",
-  () =>
+it.effect.each([
+  {
+    name: "answered on its first chunk where agy streams and ends the prompt at once",
+    prompt: { updates: RECORDED_TURN },
+    chunked: "ok",
+  },
+  {
+    name: "unanswered on its first chunk alone where agy refuses it before streaming",
+    prompt: { error: { code: -32603, message: "the model is unavailable" } },
+    chunked: "error",
+  },
+])(
+  "ends the launch's first request and startup once the prompt is handed to agy, leaving the prompt $name",
+  ({ prompt, chunked }) =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
       const service = fakeService();
-
-      const { write, run } = yield* launch(
-        [{ prompts: [{ error: { code: -32603, message: "the model is unavailable" } }] }],
-        service,
-      );
+      const { write, run } = yield* launch([{ prompts: [prompt] }], service);
 
       yield* write(tracedConfig(sentry.dsn));
       yield* write(message("Still there?", LINE.FIRST));
@@ -1050,7 +1265,7 @@ it.effect(
           sentSpan(sentry.spans, RUNNER_SPAN.STARTUP)?.status,
           sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.status,
         ],
-        ["ok", "ok", "error"],
+        ["ok", "ok", chunked],
       );
     }),
 );
