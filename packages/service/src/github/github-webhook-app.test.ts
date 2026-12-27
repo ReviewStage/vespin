@@ -17,7 +17,10 @@ import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-
 import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
+import {
+  claimGitHubMentionTurn,
+  recordGitHubMentionAgent,
+} from "@repo/database/models/github-mention-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import {
   claimedRedPullRequestNotice,
@@ -41,6 +44,7 @@ import {
   updateTask,
 } from "@repo/database/testing";
 import { noDatabase } from "@repo/database/testing/no-database";
+import { PermanentError, RetryableError } from "@repo/durable-agent";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import {
   AGENT_MILESTONE,
@@ -170,6 +174,10 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
 
   return (sent: SentToGitHub): Response | undefined => {
     const url = new URL(sent.url);
+
+    if (sent.method === "POST" && url.pathname === `${base}/issues/${number}/comments`) {
+      return Response.json({ id: 1 }, { status: 201 });
+    }
 
     if (url.pathname === "/graphql" && pull.githubDown === true) {
       return Response.json({ message: "Server Error" }, { status: 502 });
@@ -1068,6 +1076,107 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(JSON.parse(posted.body).body).toContain(
           `Pushed with [redacted] after curl -H "Authorization: [redacted] passed.\n\nThe fix is in [expiry.ts](${link}), as ${pull} did.\n\n[Open in `,
         );
+      }),
+  );
+  it.effect(
+    "a settled turn's GitHub comment GitHub refuses for a while is posted once when tried again, never twice, and one GitHub refuses outright is not tried again, while another member's claim stays theirs",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+
+        const task = yield* startTask(owner, {
+          name: "Teammate invitations",
+          repository: RELAY_FULL_NAME,
+        });
+
+        yield* connectAgentApiKeys(owner);
+
+        const installation = installationOfRelay();
+        yield* connectWorkspaceGitHub(task.workspaceId, installation);
+
+        const outages = [503];
+
+        const github = githubReaching([installation], undefined, undefined, (sent) => {
+          const { pathname } = new URL(sent.url);
+
+          if (sent.method !== "POST" || !pathname.endsWith("/issues/9/comments")) return undefined;
+          const status = outages.shift();
+
+          return status === undefined
+            ? Response.json({ id: 1 }, { status: 201 })
+            : Response.json({ message: "Service Unavailable" }, { status });
+        });
+
+        const mentionedAgent = (userId: string, taskId: string, number: number) =>
+          Effect.gen(function* () {
+            const started = yield* createAgent(userId, {
+              taskId,
+              idempotencyKey: randomUUID(),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: "# Teammate invitations\n",
+              prompt: null,
+              repository: RELAY_FULL_NAME,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              payer: AGENT_PAYER.API_KEY,
+            });
+
+            const agent = Option.getOrElse(started, () =>
+              assert.fail("the start made no agent"),
+            ).agent;
+
+            yield* recordGitHubMentionAgent({
+              agentId: agent.id,
+              userId,
+              repository: RELAY_FULL_NAME,
+              number,
+            });
+
+            return agent;
+          });
+
+        const mentioned = (number: number, turnId: string = randomUUID()) =>
+          Effect.gen(function* () {
+            const agent = yield* mentionedAgent(owner, task.id, number);
+
+            const turn = {
+              userId: owner,
+              conversationId: agent.conversationId,
+              turnId,
+              status: TURN_STATUS.FAILED,
+              failure: null,
+              failureDetail: null,
+              ranMs: 0,
+            };
+
+            return postTurnToGitHub(turn, Option.some(agent)).pipe(Effect.provide(github.layer));
+          });
+
+        const tries = (number: number) =>
+          appWrites(github).filter((write) => write.path === `/${number}/comments`).length;
+
+        const other = yield* openGithubUser();
+        const otherTask = yield* startTask(other, { name: "Teammate invitations" });
+        yield* connectAgentApiKeys(other);
+        const theirs = yield* mentionedAgent(other, otherTask.id, 11);
+        const turnId = randomUUID();
+        assert.ok(Option.isSome(yield* claimGitHubMentionTurn(theirs.id, turnId)));
+
+        const flaky = yield* mentioned(9, turnId);
+        const unavailable = yield* Effect.flip(flaky);
+        yield* flaky;
+        yield* flaky;
+
+        expect(unavailable).toBeInstanceOf(RetryableError);
+        expect(tries(9)).toBe(2);
+        expect(Option.isNone(yield* claimGitHubMentionTurn(theirs.id, turnId))).toBe(true);
+
+        const gone = yield* mentioned(10);
+        const notFound = yield* Effect.flip(gone);
+        yield* gone;
+
+        expect(notFound).toBeInstanceOf(PermanentError);
+        expect(tries(10)).toBe(1);
       }),
   );
   it.effect(

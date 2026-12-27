@@ -37,7 +37,7 @@ export class GitHubRejected extends Schema.TaggedError<GitHubRejected>()("GitHub
 
 export class GitHubUnavailable extends Schema.TaggedError<GitHubUnavailable>()(
   "GitHubUnavailable",
-  { message: Schema.String },
+  { message: Schema.String, status: Schema.optional(Schema.Number) },
 ) {}
 
 export class GitHubUnreadable extends Schema.TaggedError<GitHubUnreadable>()("GitHubUnreadable", {

@@ -3,6 +3,7 @@ import { type Agent, readChosenIdHolder } from "@repo/database/models/agent-stor
 import {
   claimSlackThreadTurn,
   recordSlackAgentThread,
+  releaseSlackThreadTurn,
   type SlackThread,
   slackAgentThreadAt,
   slackMessagePostedAs,
@@ -10,13 +11,19 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { type SettledAgentTurn, turnOpeningLine } from "@repo/database/models/writer";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import { PermanentError, RetryableError } from "@repo/durable-agent";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { causeKind } from "@repo/runtime/effect";
 import { EXCESS_KEYS, MESSAGE_CHANNEL, TURN_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Exit, Option, Predicate, Result } from "effect";
+import {
+  releasedUnlessPosted,
+  retryablePost,
+  type TurnPostFailure,
+  turnPostFailureOf,
+} from "../agents/turn-post-failure.js";
 import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import {
@@ -29,7 +36,14 @@ import {
   threadOf,
 } from "./slack-addressed.js";
 import { earlierInThread, sendToAgent, startFromSlack } from "./slack-agent-sends.js";
-import { SlackBot, type SlackMessageContent, type SlackTeammate } from "./slack-bot.js";
+import {
+  SlackBot,
+  SlackBotFailure,
+  type SlackMessageContent,
+  type SlackSendFailure,
+  type SlackTeammate,
+  type SlackWorkspaceBot,
+} from "./slack-bot.js";
 import { type EventCallback, EventCallbackSchema } from "./slack-event-callback.js";
 import { actOnSlackEdit, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
@@ -335,10 +349,58 @@ const openedInThread = (turn: SettledAgentTurn, thread: SlackThread) =>
     ),
   );
 
+const SLACK_TRANSIENT_CODE = {
+  RATE_LIMITED: "ratelimited",
+  SERVICE_UNAVAILABLE: "service_unavailable",
+  REQUEST_TIMEOUT: "request_timeout",
+} as const;
+
+const SLACK_TRANSIENT_CODES: ReadonlySet<string> = new Set(Object.values(SLACK_TRANSIENT_CODE));
+
+const SLACK_TURN_POST = "an agent's turn was not posted in Slack";
+
+function slackPostFailure(failure: SlackSendFailure): TurnPostFailure {
+  const transient =
+    failure instanceof SlackBotFailure &&
+    failure.code !== undefined &&
+    SLACK_TRANSIENT_CODES.has(failure.code);
+
+  return transient
+    ? new RetryableError(`${SLACK_TURN_POST}: ${failure.message}`)
+    : new PermanentError(`${SLACK_TURN_POST}: ${failure.message}`);
+}
+
+const postClaimedTurnToSlack = Effect.fnUntraced(function* (
+  turn: SettledAgentTurn,
+  agent: Agent,
+  bot: SlackWorkspaceBot,
+  thread: SlackThread,
+) {
+  const link = yield* agentLink(turn.userId, agent.organizationId, agent.id).pipe(
+    Effect.mapError(retryablePost(SLACK_TURN_POST)),
+  );
+
+  const opened =
+    agent.kind === AGENT_KIND.MANAGER
+      ? yield* openedInThread(turn, thread).pipe(Effect.mapError(retryablePost(SLACK_TURN_POST)))
+      : true;
+
+  const notice = opened ? turnNotice(turn) : Option.none();
+
+  if (Option.isNone(notice)) return;
+
+  yield* bot
+    .reply(thread.channelId, thread.threadTs, {
+      text: notice.value.text,
+      blocks: [...notice.value.blocks, slackOpenInBlock(link)],
+    })
+    .pipe(Effect.mapError(slackPostFailure));
+});
+
 export function postTurnToSlack(
   turn: SettledAgentTurn,
   agent: Option.Option<Agent>,
-): Effect.Effect<void, never, DatabaseServices | SlackBot> {
+): Effect.Effect<void, TurnPostFailure, DatabaseServices | SlackBot> {
   return Effect.gen(function* () {
     const slack = yield* SlackBot;
 
@@ -352,23 +414,11 @@ export function postTurnToSlack(
 
     if (Option.isNone(thread)) return;
 
-    const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
-    const { channelId, threadTs } = thread.value;
-
-    const notice =
-      agent.value.kind === AGENT_KIND.MANAGER && !(yield* openedInThread(turn, thread.value))
-        ? Option.none()
-        : turnNotice(turn);
-
-    if (Option.isSome(notice)) {
-      yield* bot.reply(channelId, threadTs, {
-        text: notice.value.text,
-        blocks: [...notice.value.blocks, slackOpenInBlock(link)],
-      });
-    }
-  }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("an agent's turn was not posted in Slack", { failure: causeKind(cause) }),
-    ),
-  );
+    yield* postClaimedTurnToSlack(turn, agent.value, bot, thread.value).pipe(
+      releasedUnlessPosted(
+        SLACK_TURN_POST,
+        releaseSlackThreadTurn({ ...thread.value, turnId: turn.turnId }),
+      ),
+    );
+  }).pipe(Effect.mapError(turnPostFailureOf(SLACK_TURN_POST)));
 }

@@ -442,7 +442,7 @@ function failureOf(rejection: Rejection, identity: GitHubIdentityKind, now: numb
 
   if (status === STATUS.NOT_FOUND) return new GitHubNotFound({ message });
 
-  if (status >= STATUS.FIRST_SERVER_ERROR) return new GitHubUnavailable({ message });
+  if (status >= STATUS.FIRST_SERVER_ERROR) return new GitHubUnavailable({ message, status });
 
   return new GitHubRejected({ status, message });
 }
