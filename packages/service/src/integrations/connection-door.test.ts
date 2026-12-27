@@ -20,7 +20,6 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import {
-  asMember,
   getTestDB,
   joinManager,
   joinWorkspace,
@@ -206,13 +205,14 @@ function trackerFetch(heard: string[]): typeof globalThis.fetch {
   };
 }
 
-const trackerOf = (userId: string) => {
+const trackerOf = (userId: string, organizationId: string) => {
   const serverId = randomUUID();
   const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
   const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
 
-  return asMember(userId, (db) =>
-    addCustomMcpServer(db, {
+  return addCustomMcpServer(
+    { organizationId, userId },
+    {
       id: serverId,
       name: "tracker",
       url: TRACKER,
@@ -221,7 +221,7 @@ const trackerOf = (userId: string) => {
       sealed: sealCredential(ring, { userId, serverId }, header),
       tools: [],
       at: new Date(0),
-    }),
+    },
   );
 };
 
@@ -661,10 +661,10 @@ it.layer(SUITE)("the integrations' door", (it) => {
     "a private Manager keeps every server its owner allowed it once it has a second member",
     () =>
       Effect.gen(function* () {
-        const { owner, dean, admitted, managerId } = yield* managerAskedByDean;
+        const { owner, dean, workspace, admitted, managerId } = yield* managerAskedByDean;
         const services = doorServices(linearTokenOf(owner), hearing(), []);
         const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
-        yield* trackerOf(owner);
+        yield* trackerOf(owner, workspace);
         yield* madePrivate(managerId, owner);
         yield* allowManagerServers(yield* memberDb(owner), managerId, [LINEAR, "tracker"]);
         expect(yield* handed).toEqual([LINEAR, "tracker"]);
@@ -814,10 +814,45 @@ it.layer(SUITE)("the integrations' door", (it) => {
     }),
   );
 
+  it.effect("a member's server kept in another workspace is not handed to the agent", () =>
+    Effect.gen(function* () {
+      const member = yield* memberWithLinear;
+      const elsewhere = yield* openWorkspace(member.userId);
+
+      yield* addCustomMcpServer(
+        { organizationId: elsewhere, userId: member.userId },
+        {
+          id: randomUUID(),
+          name: "tracker",
+          url: TRACKER,
+          auth: CUSTOM_MCP_AUTH.NONE,
+          status: CUSTOM_MCP_STATUS.CONNECTED,
+          sealed: undefined,
+          tools: [{ name: "search" }],
+          at: new Date(0),
+        },
+      );
+
+      const keys: string[] = [];
+
+      const services = Layer.mergeAll(
+        doorServices(linearTokenOf(member.userId), hearing(), []),
+        Layer.succeed(MemberServerFetch, trackerFetch(keys)),
+      );
+
+      const called = yield* callConnectionTool(member.admitted, "tracker", "search", {}).pipe(
+        Effect.provide(services),
+      );
+
+      assert.ok(Result.isFailure(called));
+      assert.deepEqual(keys, []);
+    }),
+  );
+
   it.effect("a member's own server is called with its header at the service", () =>
     Effect.gen(function* () {
       const member = yield* memberWithLinear;
-      yield* trackerOf(member.userId);
+      yield* trackerOf(member.userId, member.workspaceId);
 
       const keys: string[] = [];
 

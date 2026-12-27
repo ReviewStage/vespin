@@ -2,6 +2,7 @@ import {
   CUSTOM_MCP_CALL_FAILURE,
   customMcpAddParamsSchema,
   customMcpAddViewSchema,
+  customMcpListParamsSchema,
   customMcpRemoveParamsSchema,
   customMcpServersViewSchema,
   customMcpSignInParamsSchema,
@@ -25,7 +26,6 @@ import {
 } from "@repo/features/mcp-client-view";
 import { tasksWorkspaceParamsSchema } from "@repo/features/tasks-view";
 import { ACT } from "@repo/sync";
-import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
@@ -67,7 +67,7 @@ export const INTEGRATION_ACTS = declaredActs({
     unanswered: UNANSWERED,
   }),
   CUSTOM_MCP_SERVERS_READ: hostAct({
-    input: EffectSchema.Undefined,
+    input: customMcpListParamsSchema,
     output: customMcpServersViewSchema,
     refusal: "Could not read your MCP servers on this system.",
     panelOnly: true,
