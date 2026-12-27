@@ -40,6 +40,7 @@ import {
   quietTaskChecksTried,
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
+import { markAskSettledInThread } from "@repo/database/models/thread-reads";
 import {
   agentReachableBy,
   agentReadableBy,
@@ -4104,6 +4105,7 @@ function closeAsMember(
 
           yield* finishSettledAsksLater(withdrawn);
           yield* upsertRead({ db, itemId });
+          yield* markAskSettledInThread(db, itemId);
           yield* writeReceiptKept;
           const { txid } = closed.value;
 
@@ -4589,6 +4591,7 @@ function answerAsk(
 
         if (Option.isNone(answered)) return standing(INBOX_ASK_ANSWER.NOT_OPEN);
         yield* upsertRead({ db, itemId });
+        yield* markAskSettledInThread(db, itemId);
         yield* keepAnswer({
           userId: db.userId,
           itemId,

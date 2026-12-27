@@ -20,6 +20,7 @@ import {
   datePickerStyle,
   disabled,
   frame,
+  keyboardType,
   lineLimit,
   listRowBackground,
   menuIndicator,
@@ -67,6 +68,7 @@ type WordsFieldProps = {
   readonly label?: string | undefined;
   readonly disabled?: boolean | undefined;
   readonly verbatim?: boolean | undefined;
+  readonly email?: boolean | undefined;
   readonly look?: WordsLook | undefined;
   readonly maxLength?: number | undefined;
 };
@@ -81,6 +83,7 @@ export function WordsField({
   label,
   disabled = false,
   verbatim = false,
+  email = false,
   look = WORDS_LOOK.ROW,
   maxLength,
 }: WordsFieldProps) {
@@ -143,6 +146,7 @@ export function WordsField({
         ...marks,
         ...bounds,
         ...(verbatim ? [autocorrectionDisabled(), textInputAutocapitalization("never")] : []),
+        ...(email ? [keyboardType("email-address")] : []),
       ]}
     />
   );

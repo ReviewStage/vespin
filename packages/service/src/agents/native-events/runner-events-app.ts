@@ -139,7 +139,7 @@ import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapt
 import { estimatedTokens } from "../coder-host/prefix-tokens.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
-import { turnRetried } from "../coder-host/steer.js";
+import { turnRetryLogged } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import {
@@ -1414,13 +1414,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     const what = replay === true ? "a turn whose session was lost" : "a limited turn";
     yield* afterResponse(
       `${what}'s retry`,
-      turnRetried({ ...target, turnId }, replay === true).pipe(
-        Effect.flatMap((went) =>
-          went ? Effect.void : Effect.logWarning(`runner-events: ${what} was not retried`),
-        ),
-        Effect.catch((failure) =>
-          Effect.logWarning(`runner-events: ${what} was not retried: ${failure._tag}`),
-        ),
+      turnRetryLogged(`runner-events: ${what}`, { ...target, turnId }, replay === true).pipe(
         Effect.annotateLogs({
           agentId: agent.value.id,
           conversationId: target.conversationId,

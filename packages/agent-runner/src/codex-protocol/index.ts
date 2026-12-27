@@ -11,6 +11,15 @@
  */
 type AbsolutePathBuf = string;
 
+/**
+ * Sparse rolling rate-limit update.
+ *
+ * Clients should merge available values into the most recent `account/rateLimits/read` response
+ * or refetch that snapshot. Nullable account metadata may be unavailable in a rolling update and
+ * does not clear a previously observed value.
+ */
+type AccountRateLimitsUpdatedNotification = { rateLimits: RateLimitSnapshot, };
+
 type AdditionalFileSystemPermissions = {
 /**
  * This will be removed in favor of `entries`.
@@ -72,6 +81,7 @@ type ClientInfo = { name: string, title: string | null, version: string, };
 export type ClientRequest =
   | { "method": "initialize", id: RequestId, params: InitializeParams, }
   | { "method": "account/login/start", id: RequestId, params: LoginAccountParams, }
+  | { "method": "account/rateLimits/read", id: RequestId, params?: GetAccountRateLimitsParams | undefined, }
   | { "method": "skills/extraRoots/set", id: RequestId, params: SkillsExtraRootsSetParams, }
   | { "method": "thread/start", id: RequestId, params: ThreadStartParams, }
   | { "method": "thread/resume", id: RequestId, params: ThreadResumeParams, }
@@ -110,6 +120,8 @@ type CommandExecutionSource = "agent" | "userShell" | "unifiedExecStartup" | "un
 
 type CommandExecutionStatus = "inProgress" | "completed" | "failed" | "declined";
 
+type CreditsSnapshot = { hasCredits: boolean, unlimited: boolean, balance: string | null, };
+
 type DynamicToolCallOutputContentItem = { "type": "inputText", text: string, } | { "type": "inputImage", imageUrl: string, } | { "type": "inputAudio", audioUrl: string, };
 
 type DynamicToolCallStatus = "inProgress" | "completed" | "failed";
@@ -138,6 +150,25 @@ type FunctionCallOutputContentItem = { "type": "input_text", text: string, } | {
  * How the sender classifies a tool output for display. This grants no authority.
  */
 type FunctionCallOutputKind = "toolResult" | "delegation" | "automation";
+
+/**
+ * Provider selection and client capabilities for an account rate-limit read.
+ */
+type GetAccountRateLimitsParams = {
+/**
+ * Use the loaded thread's provider for this account-wide read. Omit for the default provider.
+ */
+threadId?: string | null,
+/**
+ * The client supports automatic Luna Reserve fallback. For eligible ChatGPT CLI users,
+ * allow the backend to record experiment exposure after ordinary usage is blocked.
+ */
+supportsLunaReserve?: boolean,
+/**
+ * Skip the separate reset-credit detail lookup for background usage polls. The usage
+ * response still includes the available count; omitted/false preserves detailed reads.
+ */
+excludeResetCreditDetails?: boolean, };
 
 /**
  * [UNSTABLE] Temporary approval auto-review payload used by
@@ -422,10 +453,26 @@ type PatchChangeKind = { "type": "add" } | { "type": "delete" } | { "type": "upd
  */
 type Personality = "none" | "friendly" | "pragmatic";
 
+type PlanType = "free" | "go" | "plus" | "pro" | "prolite" | "promax" | "team" | "self_serve_business_prolite" | "self_serve_business_usage_based" | "business" | "ent26" | "hc_consumption" | "law" | "finserv" | "enterprise_cbp_automation" | "enterprise_cbp_usage_based" | "enterprise" | "edu" | "edu_plus" | "edu_pro" | "sci" | "sci_plus" | "unknown";
+
 /**
  * Wellbeing results for a single scored input item.
  */
 type PromptWellbeingResult = { inputItemId: string, scores: Record<string, number>, labels: Array<string>, };
+
+type RateLimitReachedType = "rate_limit_reached" | "workspace_owner_credits_depleted" | "workspace_member_credits_depleted" | "workspace_owner_usage_limit_reached" | "workspace_member_usage_limit_reached";
+
+type RateLimitSnapshot = { limitId: string | null, limitName: string | null,
+/**
+ * Normal model whose display name and reasoning options describe this quota alias.
+ */
+normalModelSlug: string | null, primary: RateLimitWindow | null, secondary: RateLimitWindow | null, credits: CreditsSnapshot | null, individualLimit: SpendControlLimitSnapshot | null,
+/**
+ * Backend-reported spend-control state. `None` is unavailable, not a sparse-update recovery.
+ */
+spendControlReached: boolean | null, planType: PlanType | null, rateLimitReachedType: RateLimitReachedType | null, };
+
+type RateLimitWindow = { usedPercent: number, windowDurationMins: number | null, resetsAt: number | null, };
 
 /**
  * See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning
@@ -448,6 +495,7 @@ export type SandboxMode = "read-only" | "workspace-write" | "danger-full-access"
 export type SandboxPolicy = { "type": "dangerFullAccess" } | { "type": "readOnly", networkAccess: boolean, } | { "type": "externalSandbox", networkAccess: NetworkAccess, } | { "type": "workspaceWrite", writableRoots: Array<AbsolutePathBuf>, networkAccess: boolean, excludeTmpdirEnvVar: boolean, excludeSlashTmp: boolean, };
 
 export type ServerNotification =
+  | { "method": "account/rateLimits/updated", "params": AccountRateLimitsUpdatedNotification }
   | { "method": "thread/goal/updated", "params": ThreadGoalUpdatedNotification }
   | { "method": "thread/goal/cleared", "params": ThreadGoalClearedNotification }
   | { "method": "turn/started", "params": TurnStartedNotification }
@@ -467,6 +515,22 @@ type SkillsExtraRootsSetParams = { extraRoots: Array<AbsolutePathBuf>, };
 type SleepItem = { id: string, durationMs: number, };
 
 type SortDirection = "asc" | "desc";
+
+type SpendControlLimitSnapshot = {
+/**
+ * Unit of `used` and any numeric `limit`. Older servers omit this for credits.
+ */
+unit: SpendControlUnit,
+/**
+ * Decimal amount, or "unlimited" when the provider has no spend cap.
+ */
+limit: string, used: string,
+/**
+ * For an unlimited cap this is 100 for compatibility. Ignore it for display and warnings.
+ */
+remainingPercent: number, resetsAt: number, };
+
+type SpendControlUnit = "credit" | "usd";
 
 type SubAgentActivityKind = "started" | "interacted" | "interrupted" | "completed";
 

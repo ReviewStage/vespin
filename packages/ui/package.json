@@ -89,6 +89,7 @@
     "mdast-util-newline-to-break": "2.0.0",
     "motion": "15.0.3",
     "pdfjs-dist": "6.5.438",
+    "qrcode.react": "4.2.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "recharts": "catalog:",

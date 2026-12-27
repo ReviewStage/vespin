@@ -3,16 +3,18 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { signedInAs, stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
@@ -65,6 +67,7 @@ function holdPlans(...subscriptions: readonly SubscriptionKeySummary[]): void {
 
 beforeEach(() => {
   fakeAppPlatform(QUIET_PANEL);
+  fakeActPort({});
   installScrollIntoView();
   holdPlans(CLAUDE_PLAN, CODEX_PLAN);
 });
@@ -75,7 +78,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function openedOn(model: string, payer: AgentPayer) {
+function openedOn(model: string, payer: AgentPayer, models: readonly CatalogModel[] = []) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   act(() =>
@@ -89,7 +92,7 @@ function openedOn(model: string, payer: AgentPayer) {
               choose: () => undefined,
               runtime: RUNNER_HARNESS.CODEX,
             },
-            models: [],
+            models,
             modelsFailed: false,
             readModels: () => undefined,
             usage: undefined,
@@ -118,6 +121,19 @@ test("a Codex agent's menu shows the Codex plan that pays for it", () => {
   expect(menu.words).toContain("73%");
 });
 
+test("opening the menu reads the plans again, so its meters are not the ones read before the limit", async () => {
+  fakeActPort({
+    [ACT_KIND.PROVIDER_KEYS_RETRY]: async () => {
+      holdPlans({ ...CODEX_PLAN, usageWindows: [{ usedPercent: 100, windowMins: 300 }] });
+    },
+  });
+
+  openedOn("openai/gpt-5.6", AGENT_PAYER.CHATGPT_SUBSCRIPTION);
+
+  await vi.waitFor(() => expect(document.body.textContent).toContain("100%"));
+  expect(document.body.textContent).not.toContain("73%");
+});
+
 test.each([AGENT_PAYER.CHATGPT_SUBSCRIPTION, AGENT_PAYER.API_KEY])(
   "a model picked on another provider moves the logo, plan, and usage together off %s before a send",
   (payer) => {
@@ -144,4 +160,27 @@ test("a plan stopped at the member's cap is passed over for the next one that ca
   const menu = openedOn("anthropic/claude-opus-5.6", AGENT_PAYER.CHATGPT_SUBSCRIPTION);
 
   expect(menu.words).toContain("Your Claude plan (Claude Max)");
+});
+
+test.each([
+  { model: "openai/gpt-6.3-astra", switches: ["Fast"] },
+  { model: "openai/gpt-6-luna", switches: [] },
+])("the menu offers Fast only on a model with a Fast version: $model", ({ model, switches }) => {
+  const listed = (id: string): CatalogModel => ({
+    id,
+    name: id,
+    provider: MODEL_PROVIDER.OPENAI,
+    efforts: ["high"],
+  });
+
+  openedOn(model, AGENT_PAYER.API_KEY, [
+    listed("openai/gpt-6.3-astra"),
+    listed("openai/gpt-6.3-astra-fast"),
+    listed("openai/gpt-6-luna"),
+  ]);
+
+  expect(document.body.textContent).toContain("Effort");
+  expect(
+    [...document.body.querySelectorAll('[role="switch"]')].map((each) => each.textContent),
+  ).toEqual(switches);
 });

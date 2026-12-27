@@ -21,7 +21,8 @@ import {
   type PoolKindRows,
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
-import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
+import { type ReadWindow, WINDOW_READ, windowRows } from "@repo/host/read-window";
+import { threadMissesReplies } from "@repo/host/thread-view";
 import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -226,16 +227,17 @@ interface RowsOlderRead {
 interface RowsRead {
   readonly window: ReadWindow<PooledMessage>;
   readonly held: string | undefined;
+  readonly mayHoldOlder: boolean;
   readonly retry: () => void;
   readonly readOlder: (answered: (more: boolean) => void) => void;
   readonly olderRead: RowsOlderRead;
 }
 
 function useRowsChat<Ask extends OlderAsk>(read: RowsRead): ThreadRows<Ask> {
-  const { window, held, retry, readOlder, olderRead } = read;
+  const { window, held, mayHoldOlder, retry, readOlder, olderRead } = read;
   const [whole, setWhole] = useState<string | undefined>(undefined);
   const [asked, setAsked] = useState<Ask | undefined>(undefined);
-  const more = held !== undefined && whole !== held;
+  const more = mayHoldOlder && held !== undefined && whole !== held;
   const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
 
   const chat = useMemo(
@@ -289,7 +291,14 @@ export function useThreadRows<Ask extends OlderAsk>(
     [readEarlier, index, value],
   );
 
-  return useRowsChat<Ask>({ window, held: value, retry, readOlder, olderRead });
+  return useRowsChat<Ask>({
+    window,
+    held: value,
+    mayHoldOlder: true,
+    retry,
+    readOlder,
+    olderRead,
+  });
 }
 
 export function usePoolThread<Ask extends OlderAsk>(
@@ -308,7 +317,12 @@ export function usePoolThread<Ask extends OlderAsk>(
     [readEarlier, agentId, root],
   );
 
-  return useRowsChat<Ask>({ window, held: root, retry, readOlder, olderRead });
+  const mayHoldOlder = useMemo(
+    () => root !== undefined && threadMissesReplies(windowRows(window), root),
+    [window, root],
+  );
+
+  return useRowsChat<Ask>({ window, held: root, mayHoldOlder, retry, readOlder, olderRead });
 }
 
 export interface MessagesOpen {

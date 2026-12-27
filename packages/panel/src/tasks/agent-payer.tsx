@@ -15,7 +15,8 @@ import { GLYPH_INK, GlyphSlot, type MenuLastLine, OutsideLink, useMinute } from 
 import { ICON_SIZE, KeyRoundIcon, LaptopIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
-import { usePreferencesWorkspace } from "../account-choices.js";
+import { useEffect } from "react";
+import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import type { Actor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { HarnessMark } from "../harness-mark.js";
@@ -94,6 +95,14 @@ export function usePayerPlan(
   const plan = payerPlanOf(payer, subscriptions, subscriptionId, next, owner !== undefined);
 
   return plan === undefined ? undefined : { plan, words: planWordsOf(plan, subscriptions) };
+}
+
+export function usePlanUsageReread(shownAt: number | boolean): void {
+  const { retry } = useProviderKeys(usePreferencesWorkspace());
+
+  useEffect(() => {
+    if (shownAt !== false) void retry();
+  }, [shownAt, retry]);
 }
 
 export function payerLastLine(

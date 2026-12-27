@@ -4,6 +4,7 @@ import {
   BAR_TITLE,
   ElevatedGround,
   NO_GROUND,
+  useBarScheme,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -76,6 +77,8 @@ const SHEET_ROUTE = {
   MANAGER_SETTINGS: "manager-settings",
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
+  CLAUDE_SIGN_IN: "claude-sign-in",
+  INVITE_PEOPLE: "invite-people",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
 
@@ -194,6 +197,7 @@ export default function GuardedScreens() {
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
+  const statusBarStyle = useBarScheme() === "dark" ? "light" : "dark";
   const sheetPresentation = regular ? "formSheet" : "modal";
 
   const shortSheet = regular
@@ -215,6 +219,7 @@ export default function GuardedScreens() {
         UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
           headerShown: false,
+          statusBarStyle,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,
@@ -276,6 +281,10 @@ export default function GuardedScreens() {
             name={SHEET_ROUTE.AUTOMATION_EDITOR}
             options={{ presentation: sheetPresentation, title: "Automation" }}
           />
+          <Stack.Screen
+            name={SHEET_ROUTE.INVITE_PEOPLE}
+            options={{ presentation: sheetPresentation, title: "Invite people" }}
+          />
           <Stack.Protected guard={launchPillField()}>
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
           </Stack.Protected>
@@ -297,6 +306,10 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.CHATGPT_SIGN_IN}
             options={{ presentation: sheetPresentation, title: "Codex plan" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.CLAUDE_SIGN_IN}
+            options={{ presentation: sheetPresentation, title: "Claude plan" }}
           />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn && !updateNeeded}>
