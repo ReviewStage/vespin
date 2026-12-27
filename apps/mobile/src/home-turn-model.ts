@@ -33,17 +33,30 @@ export interface HomeTurn {
 
 export const HOME_TURN_END = { STUCK: "stuck", LATE: "late", UNSEEN: "unseen" } as const;
 
+const LEAST_SHARE_OF_FRAME = 0.6;
+
 type HomeTurnEnd = (typeof HOME_TURN_END)[keyof typeof HOME_TURN_END];
 
 export function isLandscape({ width, height }: Size): boolean {
   return width > height;
 }
 
-export function turnLeftBehind(look: HomeTurnLook): boolean {
-  const landscape = isLandscape(look.frame);
+function farApart(a: number, b: number): boolean {
+  return Math.min(a, b) < LEAST_SHARE_OF_FRAME * Math.max(a, b);
+}
 
-  return [look.laidOut, look.windowDrawn, look.windowNow, ...look.views].some(
-    (size) => isLandscape(size) !== landscape,
+export function turnLeftBehind({
+  frame,
+  laidOut,
+  windowDrawn,
+  windowNow,
+  views,
+}: HomeTurnLook): boolean {
+  return [laidOut, windowDrawn, windowNow, ...views].some(
+    (size) =>
+      isLandscape(size) !== isLandscape(frame) ||
+      farApart(size.width, frame.width) ||
+      farApart(size.height, frame.height),
   );
 }
 

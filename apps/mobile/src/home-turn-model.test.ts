@@ -34,6 +34,10 @@ describe("turnLeftBehind", () => {
     ["a window size Home has not drawn", { ...LANDED, windowDrawn: PORTRAIT }],
     ["a window size that missed the turn", { ...LANDED, windowNow: PORTRAIT }],
     ["a native view left at the old size", CLIPPED],
+    [
+      "a native view left at the old width alone",
+      { ...LANDED, views: [{ name: "HostView", x: 0, y: 0, width: 430, height: 366 }] },
+    ],
   ])("finds %s", (_, look) => {
     expect(turnLeftBehind(look)).toBe(true);
   });

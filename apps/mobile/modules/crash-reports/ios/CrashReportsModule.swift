@@ -75,11 +75,11 @@ private func framesAround(_ mark: UIView) -> [ViewFrame] {
 
 @MainActor
 private func largest(in view: UIView, besides mark: UIView) -> UIView? {
-  func area(_ view: UIView) -> CGFloat { view.bounds.width * view.bounds.height }
+  let held = view.bounds.size
 
   return view.subviews
-    .filter { $0 !== mark && area($0) * 2 > area(view) }
-    .max { area($0) < area($1) }
+    .filter { $0 !== mark && $0.bounds.width * 3 > held.width && $0.bounds.height * 3 > held.height }
+    .max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
 }
 
 public final class CrashReportsModule: Module {
