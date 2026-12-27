@@ -321,6 +321,6 @@ env:
 - tapOn:
     id: "notifications-ios-settings"
 - extendedWaitUntil:
-    visible: "Allow Notifications"
+    visible: "Accessibility"
     timeout: 10000
 - takeScreenshot: settings-notifications-ios
