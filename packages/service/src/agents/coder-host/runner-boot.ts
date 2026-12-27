@@ -190,7 +190,12 @@ export const openedPlace = (
                   layout,
                   first,
                   paid,
-                  resumedSessionOf(ctx, agent, layout, ctx.harness.sessionsInPlace !== true),
+                  resumedSessionOf(
+                    ctx,
+                    agent,
+                    layout,
+                    !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace,
+                  ),
                   undefined,
                   credentials,
                 ),
@@ -249,7 +254,10 @@ export const relaunched = <PE, PR>(
         [
           placed.pipe(
             Effect.tap((place) =>
-              Deferred.succeed(created, ctx.harness.sessionsInPlace !== true && place.created),
+              Deferred.succeed(
+                created,
+                !HARNESS_SPEC[ctx.harness.harness].sessions.inPlace && place.created,
+              ),
             ),
           ),
           Effect.exit(

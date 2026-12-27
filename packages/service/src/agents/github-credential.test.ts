@@ -18,6 +18,7 @@ import {
   GITHUB_SETUP_SCRIPT,
   githubCredentialSetup,
   githubHeaderFiles,
+  sandboxCredentialOf,
 } from "./github-credential.js";
 
 const run = promisify(execFile);
@@ -140,28 +141,33 @@ it.effect(
     }),
 );
 
-it.effect.each([
-  { kind: "the App's", access: { kind: GITHUB_ACCESS.APP }, username: "x-access-token" },
-  {
-    kind: "a member's",
-    access: {
-      kind: GITHUB_ACCESS.TOKEN,
-      githubLogin: "octo-member",
-      githubUserId: "4242",
-      markInvalid: Effect.void,
-    },
-    username: "octo-member",
-  },
-])(
-  "git reading the header file sends $kind token to the agent's repository and each other owner's own token to that owner",
-  ({ access: own, username }, t) =>
+it.effect(
+  "git reading the header file sends the App's token to the agent's repository and each other owner's own token to that owner, and a repository on a member's token to the proxy",
+  (t) =>
     Effect.promise(async () => {
       const root = await temporaryDirectory(t, "git-header-file-");
       const config = join(root, "github.gitconfig");
       const app = { kind: GITHUB_ACCESS.APP } as const;
 
+      const proxied = sandboxCredentialOf(
+        {
+          token: Redacted.make("ghp_member_fixture"),
+          fullName: "Acme/Held",
+          access: {
+            kind: GITHUB_ACCESS.TOKEN,
+            githubLogin: "octo-member",
+            githubUserId: "4242",
+            markInvalid: Effect.void,
+          },
+        },
+        { url: "https://app.test/proxy/", token: Redacted.make("proxy_fixture") },
+      );
+
+      assert.ok(proxied !== undefined);
+
       const files = githubHeaderFiles([
-        { token: Redacted.make("own_fixture"), fullName: "Acme/Relay", access: own },
+        { token: Redacted.make("own_fixture"), fullName: "Acme/Relay", access: app },
+        proxied,
         { token: Redacted.make("beta_fixture"), fullName: "Beta", access: app },
       ]);
 
@@ -186,9 +192,22 @@ it.effect.each([
         `Authorization: Basic ${Buffer.from(`${user}:${token}`).toString("base64")}`;
 
       expect([await headerFor("Acme/Relay"), await headerFor("Beta/Core")]).toEqual([
-        basic(username, "own_fixture"),
+        basic("x-access-token", "own_fixture"),
         basic("x-access-token", "beta_fixture"),
       ]);
+
+      const held = await run(
+        "git",
+        ["ls-remote", "--get-url", "https://github.com/Acme/Held.git"],
+        {
+          cwd: root,
+          env: { ...process.env, GIT_CONFIG_GLOBAL: config },
+        },
+      );
+
+      expect(held.stdout.trim()).toBe("https://app.test/proxy/Acme/Held.git");
+      expect(Redacted.value(written)).toContain("Bearer proxy_fixture");
+      expect(Redacted.value(written)).not.toContain("ghp_member_fixture");
     }),
 );
 

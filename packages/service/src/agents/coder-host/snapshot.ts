@@ -19,7 +19,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { agentUserCommand } from "../agent-user-command.js";
 import { boxGitEnv } from "../box-git-env.js";
-import { githubCommandEnv } from "../github-credential.js";
+import { githubCommandEnv, sandboxCredentialOf } from "../github-credential.js";
 import { ownFolderOf, repositoryFolderOf } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type { BoxClaims } from "../sandbox-git-credential-token.js";
@@ -284,7 +284,7 @@ const pushEnv = Effect.fnUntraced(function* (
 
   const minted = yield* agentRepositoryToken(target, source, repository);
 
-  return githubCommandEnv(repositoryCredentialOf(minted));
+  return githubCommandEnv(sandboxCredentialOf(repositoryCredentialOf(minted)));
 });
 
 const TAKEN_UP = { CONTINUED: "continued", FORKED: "forked" } as const;

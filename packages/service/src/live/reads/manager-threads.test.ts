@@ -424,6 +424,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         organizationId: workspace,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       yield* recordSlackAgentThread({

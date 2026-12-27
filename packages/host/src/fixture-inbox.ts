@@ -198,9 +198,10 @@ import {
   type MessageSearchWireFilters,
   messageSearchFiltersSchema,
 } from "@repo/features/message-search-query";
-import { modelLabel } from "@repo/features/model-label";
+import { modelLabel, providerOf } from "@repo/features/model-label";
 import {
   AGENT_FALLBACK_CHOICE,
+  type CatalogModel,
   MODEL_PROVIDER,
   MODEL_SPEED,
   MODEL_SPEED_SUFFIX,
@@ -4777,6 +4778,16 @@ export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): App
   return { ...state, [LIVE_READ.TRANSCRIPT]: laid };
 }
 
+function listedModel(id: string, name: string, listed: Partial<CatalogModel> = {}): CatalogModel {
+  return {
+    id,
+    name,
+    provider: providerOf(id) ?? MODEL_PROVIDER.ANTHROPIC,
+    efforts: ["low", "medium", "high"],
+    ...listed,
+  };
+}
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -4790,6 +4801,7 @@ const MODELS: ModelsAnswer = {
       id: MODEL,
       name: `Claude ${modelLabel(MODEL)}`,
       provider: MODEL_PROVIDER.ANTHROPIC,
+      featured: true,
       efforts: ["low", "medium", "high", "xhigh", "max"],
     },
     {
@@ -4802,12 +4814,14 @@ const MODELS: ModelsAnswer = {
       id: "anthropic/claude-sonnet-5.5",
       name: "Claude Sonnet 5.5",
       provider: MODEL_PROVIDER.ANTHROPIC,
+      featured: true,
       efforts: ["low", "medium", "high"],
     },
     {
       id: CODEX_MODEL,
       name: "GPT-6.1 Sol",
       provider: MODEL_PROVIDER.OPENAI,
+      featured: true,
       efforts: ["low", "medium", "high", "xhigh"],
     },
     {
@@ -4822,6 +4836,15 @@ const MODELS: ModelsAnswer = {
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
     },
+    listedModel("anthropic/claude-fable-5.2", "Claude Fable 5.2", { featured: true }),
+    listedModel("anthropic/claude-opus-5.5", "Claude Opus 5.5"),
+    listedModel("anthropic/claude-haiku-5.5", "Claude Haiku 5.5"),
+    listedModel("openai/gpt-6.3-astra", "GPT-6.3 Astra", { featured: true }),
+    listedModel("openai/gpt-6-luna", "GPT-6 Luna"),
+    listedModel("openai/gpt-6.1-terra", "GPT-6.1 Terra"),
+    listedModel("google/gemini-4-neon", "Gemini 4 Neon", { featured: true }),
+    listedModel("google/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+    listedModel("google/gemini-4-carbon", "Gemini 4 Carbon"),
   ],
 };
 

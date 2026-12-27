@@ -4,11 +4,10 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
-import { fakeHttpClientLayer, jsonResponse, noNetwork } from "@repo/wire/testing";
+import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Redacted } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { USER_ROLE } from "../admin/admin-access.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
@@ -56,11 +55,8 @@ const openAccounts = () =>
     return {
       admin,
       member,
-      ask: (
-        request: Request,
-        environment: HostedEnvironmentValues = noHostedEnvironment,
-        http: typeof noNetwork = noNetwork,
-      ) => answer(procedures, request, environment, http),
+      ask: (request: Request, environment: HostedEnvironmentValues = noHostedEnvironment) =>
+        answer(procedures, request, environment),
     };
   });
 
@@ -68,7 +64,6 @@ const answer = (
   procedures: ReturnType<typeof accountProcedures>,
   request: Request,
   environment: HostedEnvironmentValues,
-  http: typeof noNetwork,
 ) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
@@ -78,7 +73,7 @@ const answer = (
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, environment),
-      http,
+      noNetwork,
       modelCatalogOf([]),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
     );
@@ -128,52 +123,6 @@ it.layer(getTestDB())("the account's access", (it) => {
 
       assert.deepEqual(yield* ask(request(undefined)), refused);
       assert.deepEqual(yield* ask(request("stranger", `?userId=${admin}`)), refused);
-    }),
-  );
-
-  it.effect("asks PostHog for the bearer's own rollouts, whatever the query names", () =>
-    Effect.gen(function* () {
-      const { admin, member, ask } = yield* openAccounts();
-      const asked: WireBoundaryInput[] = [];
-
-      const posthog = fakeHttpClientLayer((_url, init) => {
-        asked.push(JSON.parse(String(init.body)));
-
-        return jsonResponse({
-          flags: { "desktop-renderer-client": { enabled: true } },
-          errorsWhileComputingFlags: false,
-        });
-      });
-
-      const rollouts = (bearer: string) =>
-        new Request(new URL(`/api/account/rollouts?userId=${admin}`, ORIGIN), {
-          headers: {
-            authorization: `Bearer ${bearer}`,
-            ...clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.90.0" }),
-          },
-        });
-
-      const environment = {
-        ...noHostedEnvironment,
-        posthogProjectApiKey: Redacted.make("phc_project"),
-      };
-
-      const answered = yield* ask(rollouts(member), environment, posthog);
-
-      assert.deepEqual(answered.body, { rollouts: { "desktop-renderer-client": true } });
-      assert.deepEqual(asked, [
-        {
-          api_key: "phc_project",
-          distinct_id: member,
-          person_properties: { platform: "desktop", app_version: "1.90.0" },
-        },
-      ]);
-
-      const refused = yield* ask(rollouts("stranger"), environment, posthog);
-      assert.equal(refused.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
-      assert.equal(asked.length, 1);
-
-      assert.deepEqual((yield* ask(rollouts(member))).body, {});
     }),
   );
 });

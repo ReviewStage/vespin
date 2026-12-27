@@ -19,6 +19,7 @@ import {
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -773,5 +774,9 @@ test("a message from another agent draws the reaction this agent gave it", async
 
   const line = tab.container.querySelector("[data-agent-message]");
   expect(line?.textContent).toContain("The digest is out.");
-  expect(line?.querySelector('[aria-label="Reactions"]')?.textContent).toBe("👍1");
+  const reactions = line?.querySelector('[aria-label="Reactions"]');
+
+  for (const drum of reactions?.querySelectorAll(`[${FIND_SKIP_ATTRIBUTE}]`) ?? []) drum.remove();
+
+  expect(reactions?.textContent).toBe("👍1");
 });

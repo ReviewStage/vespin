@@ -173,7 +173,9 @@ const checkOut = (
   sandbox: ReturnType<typeof sandboxDouble>,
 ) =>
   Effect.tap(agentRepositoryRead(target, agent), (read) =>
-    cloneAgentRepository(agent, sandbox, read),
+    cloneAgentRepository(agent, sandbox, read, [
+      { token: read.bearer.token, fullName: read.fullName, access: { kind: GITHUB_ACCESS.APP } },
+    ]),
   );
 
 const finish = (

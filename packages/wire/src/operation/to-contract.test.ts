@@ -9,6 +9,7 @@ import {
   exactBodyInput,
   getBodyCap,
   type HostedErrorMap,
+  isMutation,
   mutation,
   OPERATION_SCOPE,
   OPERATION_STRUCTURE,
@@ -62,6 +63,7 @@ describe("toContract", () => {
   it("nests each operation under its resource with its declared path, method and schemas", () => {
     expect(Object.keys(contract)).toEqual(["notes"]);
     expect(Object.keys(contract.notes)).toEqual(["list", "change"]);
+    expect(Object.values(contract.notes).map(isMutation)).toEqual([false, true]);
     expect(declared(contract.notes.list)).toEqual({
       method: HTTP_METHOD.GET,
       path: "/fixture/notes",

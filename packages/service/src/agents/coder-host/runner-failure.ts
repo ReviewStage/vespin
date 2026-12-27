@@ -193,6 +193,7 @@ export const failed = (ctx: RunnerContext, call: string) => (failure: { readonly
     {
       outcome: SESSION_SEND_OUTCOME.FAILED,
       status: failedStatus(failure),
+      provider: HARNESS_SPEC[ctx.harness.harness].provider,
       ...launchRefusalsOf(failure),
     } as const,
   );

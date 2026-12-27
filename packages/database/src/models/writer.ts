@@ -41,10 +41,10 @@ import {
   type TurnTerminalStatus,
   type TypedAskMetadata,
   UNKNOWN_ACTION_STATUS,
-  type UnparsedWireValue,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
+  type CanonicalPartField,
   COMPACTED_PART,
   CONNECTION_LOST_PART,
   type ConnectionLostNotice,
@@ -449,7 +449,13 @@ export interface LineRefused {
 
 export const LINE_WAITS_ON_DEVICE = "waits-on-device";
 
-export type LineDispatched = boolean | LineRefused | typeof LINE_WAITS_ON_DEVICE;
+export const LINE_GATHERS = "gathers";
+
+export type LineDispatched =
+  | boolean
+  | LineRefused
+  | typeof LINE_WAITS_ON_DEVICE
+  | typeof LINE_GATHERS;
 
 type LineResent = boolean | typeof LINE_WAITS_ON_DEVICE;
 
@@ -956,12 +962,17 @@ const reviseJournal = SqlSchema.void({
   },
 });
 
-function pendingToolPart(name: string, callId: string, input: UnparsedWireValue): ToolPart {
+function pendingToolPart(
+  event: Extract<RunEvent, { kind: typeof RUN_EVENT.TOOL_CALL_STARTED }>,
+): ToolPart & CanonicalPartField {
+  const { name, callId, input, canonical } = event;
+
   return {
     type: toolPartType(name),
     toolCallId: callId,
     state: TOOL_PART_STATE.INPUT_AVAILABLE,
     input,
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 }
 
@@ -974,13 +985,19 @@ const UNANSWERED_REASON = {
 
 type UnansweredReason = (typeof UNANSWERED_REASON)[keyof typeof UNANSWERED_REASON];
 
-function unansweredToolPart(part: StoredToolPart, reason: UnansweredReason): ToolPart {
+function unansweredToolPart(
+  part: StoredToolPart & CanonicalPartField,
+  reason: UnansweredReason,
+): ToolPart & CanonicalPartField {
+  const { canonical } = part;
+
   return {
     type: part.type,
     toolCallId: part.toolCallId,
     state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input: part.input,
     output: unknownOutcome(reason),
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 }
 
@@ -1432,10 +1449,7 @@ const toolCallStarted = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row.finishedAt !== null) return Result.fail({ refusal: STORE_WRITE_REFUSAL.FINISHED });
 
-  return yield* amendJournal(context, event.turnId, row, [
-    ...row.parts,
-    pendingToolPart(event.name, event.callId, event.input),
-  ]);
+  return yield* amendJournal(context, event.turnId, row, [...row.parts, pendingToolPart(event)]);
 });
 
 const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -1460,6 +1474,7 @@ const toolCallSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   const settled = settledToolPart(
     event.input === undefined ? found.part : { ...found.part, input: event.input },
     event.settlement,
+    event.canonical,
   );
 
   if (isSettledToolPartState(found.part.state)) {
@@ -2303,7 +2318,7 @@ const markLineWithdrawn = SqlSchema.void({
 });
 
 function refusalKept(
-  dispatched: LineDispatched,
+  dispatched: Exclude<LineDispatched, typeof LINE_GATHERS>,
   claimed: { readonly queuedTurnId: string | undefined; readonly adopted?: readonly string[] },
 ): { readonly turnId: string; readonly refused: LineRefused["refused"] } | undefined {
   if (dispatched === true || dispatched === false || dispatched === LINE_WAITS_ON_DEVICE) {
@@ -3170,6 +3185,12 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         yield* recordedLine(target, written, waits);
 
         return waits ? answer : Result.succeed(Option.none());
+      }
+
+      if (dispatched === LINE_GATHERS) {
+        yield* recordedLine(target, written, true);
+
+        return answer;
       }
 
       const refusal = refusalKept(dispatched, written);

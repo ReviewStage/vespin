@@ -138,6 +138,7 @@ const openAgent = (kind: AgentKind) =>
       organizationId,
       teamId: TEAM,
       teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId: member,
     });
 

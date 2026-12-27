@@ -196,6 +196,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* recordSlackAgentThread({
@@ -292,6 +293,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 

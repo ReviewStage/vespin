@@ -39,7 +39,7 @@ import {
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
-import { ANSWER, makeFakeService } from "./testing/fake-service.js";
+import { ANSWER, canonicalToolsOf, makeFakeService, nativeEvents } from "./testing/fake-service.js";
 
 const BEARER = "runner-bearer-for-tests";
 const EVENTS_URL = "https://app.test/runner/events";
@@ -310,12 +310,129 @@ it.effect.each([
       assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
       assert.deepEqual(spawned[0]?.received, sent);
       assert.deepEqual(
-        service.applied.map(({ sequence, message: event }) => ({
+        nativeEvents(service.applied).map(({ sequence, message: event }) => ({
           sequence,
           message: "requestId" in event ? { ...event, requestId: RECORDED_REQUEST_ID } : event,
         })),
         posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
       );
+      assert.deepEqual(
+        canonicalToolsOf(service.applied),
+        recorded === "fresh" ? ["bash running", "bash answered"] : [],
+      );
+    }),
+);
+
+const forbids = (allowed: string) =>
+  "invalid thread settings override: invalid value for `sandbox_mode`: `DangerFullAccess` is not " +
+  `in the allowed set [${allowed}] (set by enterprise-managed requirements Baseline)`;
+
+const refusedTurn = (allowed: string): Exchange => ({
+  method: "turn/start",
+  reply: [{ id: 0, error: { code: -32600, message: forbids(allowed) } }],
+});
+
+const AUTO_TURN = {
+  approvalPolicy: "on-request",
+  approvalsReviewer: "auto_review",
+  sandboxPolicy: { type: "workspaceWrite" },
+};
+
+const FULL_ACCESS_TURN = {
+  approvalPolicy: "never",
+  sandboxPolicy: { type: "dangerFullAccess" },
+};
+
+it.effect(
+  "a full access launch whose plan's policy allows only workspace-write runs its turns in Auto, is refused once, and hands on what Codex asks",
+  () =>
+    Effect.gen(function* () {
+      const { exchanges, sent } = recordedCodexSession("fresh");
+      const later = recordedCodexSession("resumed");
+      const opens = exchanges.findIndex(({ method }) => method === "turn/start");
+
+      const [first, second] = [sent, later.sent].map(
+        (messages) => received({ received: messages }, "turn/start")[0]?.clientUserMessageId ?? "",
+      );
+
+      const service = fakeService(RUNNER_EVENT.IDLE);
+
+      const { spawned, write, run } = yield* launch(
+        [
+          {
+            exchanges: [
+              ...exchanges.slice(0, opens),
+              refusedTurn("ReadOnly, WorkspaceWrite"),
+              ...exchanges.slice(opens),
+              exchange(later.exchanges, opens),
+            ],
+          },
+        ],
+        service,
+      );
+
+      yield* write({ ...CONFIG, warm: true });
+      yield* write(message("Run the probe.", first));
+
+      let requestId: string | undefined;
+
+      while (requestId === undefined) {
+        yield* Effect.yieldNow;
+        requestId = service.applied.flatMap(({ message }) =>
+          "type" in message && message.type === RUNNER_EVENT.APPROVAL_REQUESTED
+            ? [message.requestId]
+            : [],
+        )[0];
+      }
+
+      yield* write({
+        type: INPUT_LINE.APPROVAL,
+        requestId,
+        decision: APPROVAL_DECISION.ALLOW,
+      });
+      yield* service.seen;
+      yield* write(message("And again.", second));
+
+      while (received(spawned[0], "turn/start").length < 3) yield* Effect.yieldNow;
+      yield* write({ type: INPUT_LINE.RETIRE });
+
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.IDLED);
+      expect(received(spawned[0], "turn/start")).toMatchObject([
+        { ...FULL_ACCESS_TURN, clientUserMessageId: first },
+        { ...AUTO_TURN, clientUserMessageId: first },
+        { ...AUTO_TURN, clientUserMessageId: second },
+      ]);
+    }),
+);
+
+it.effect.each([
+  { policy: "allows only read-only", refusals: ["ReadOnly"], turns: [FULL_ACCESS_TURN] },
+  {
+    policy: "refuses Auto too",
+    refusals: ["ReadOnly, WorkspaceWrite", "ReadOnly, WorkspaceWrite"],
+    turns: [FULL_ACCESS_TURN, AUTO_TURN],
+  },
+])(
+  "a full access launch fails with Codex's words, without another try, when the plan's policy $policy",
+  ({ refusals, turns }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { spawned, write, run } = yield* launch(
+        [{ exchanges: [...OPEN, ...refusals.map(refusedTurn)] }],
+        service,
+      );
+
+      yield* write(CONFIG);
+      yield* write(message("Run the probe.", LINE.FIRST));
+
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+      expect(received(spawned[0], "turn/start")).toMatchObject(turns);
+      expect(service.applied.at(-1)?.message).toEqual({
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: `turn/start: ${forbids(refusals.at(-1) ?? "")}`,
+      });
     }),
 );
 

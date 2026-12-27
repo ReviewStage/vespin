@@ -1,9 +1,9 @@
 import {
   agentPayerParts,
   type PayerParts,
-  paidByOf,
   payerPlanOf,
   payerWords,
+  payingOf,
   planWordsOf,
 } from "@repo/features/agent-payer-model";
 import { teammateStarter } from "@repo/features/agent-starter";
@@ -36,12 +36,19 @@ export function useAgentUsage(
 
   if (agent === undefined) return undefined;
   const { payer, usage, payerSubscriptionId, context } = word ?? {};
-  const paying = paidByOf(payer, usage, agent.runtime);
-  const unread = (payer ?? usage?.payer) === undefined;
-  const plan = payerPlanOf(paying, subscriptions, payerSubscriptionId, unread, !own);
-  const planWords = plan === undefined ? undefined : planWordsOf(plan, subscriptions ?? []);
   const provider = providerOf(agent.model);
-  const parts = agentPayerParts(paying, provider, usage?.costUsd, planWords);
+
+  const paying = payingOf({
+    recorded: payer ?? usage?.payer,
+    subscriptionId: payerSubscriptionId,
+    runtime: agent.runtime,
+    provider,
+  });
+
+  const plan = payerPlanOf(paying.payer, subscriptions, paying.subscriptionId, paying.next, !own);
+
+  const planWords = plan === undefined ? undefined : planWordsOf(plan, subscriptions ?? []);
+  const parts = agentPayerParts(paying.payer, provider, usage?.costUsd, planWords);
 
   if (word !== undefined && parts === undefined && context === undefined) return undefined;
 

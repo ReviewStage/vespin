@@ -28,7 +28,8 @@ import {
   selectMachineCommandDevice,
   useAppStateSlice,
 } from "../use-app-state.js";
-import { OnMachine, useMacOwner } from "./transcript-blocks.js";
+import { OnMachine } from "./on-machine.js";
+import { useMacOwner } from "./transcript-blocks.js";
 
 const OPEN_SYSTEM_SETTINGS = "Open System Settings";
 

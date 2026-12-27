@@ -312,6 +312,7 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Acme",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* recordSlackAgentThread({

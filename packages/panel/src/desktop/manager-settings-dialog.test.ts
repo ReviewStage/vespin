@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_ENVIRONMENT_FAILURE,
   type AgentEnvironmentAnswerView,
 } from "@repo/features/agent-environment-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
+  AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentPage,
   type AgentSummary,
@@ -737,4 +740,46 @@ test("a Manager's usage names whose plans and keys it counts against: yours, its
     chosen: "Workspace",
     line: "Uses workspace API keys in Settings › Agents.",
   });
+});
+
+function permissionsField(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[role="combobox"][aria-label="Permissions"]');
+}
+
+async function permissionOptions(): Promise<HTMLElement[]> {
+  await act(async () => permissionsField()?.click());
+
+  return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+}
+
+test("a Manager's settings change its permission mode among those its harness takes, and say so when refused", async () => {
+  HTMLElement.prototype.scrollIntoView = () => undefined;
+
+  const onPermissionMode = vi.fn(
+    (): Promise<AgentActAnswer> => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+  );
+
+  const draw = (change: Partial<AgentSummary>) =>
+    drawBody({ agent: { ...MANAGER, ...change }, agents: { ...AGENTS, onPermissionMode } });
+
+  draw({ runtime: AGENT_RUNTIME.CLAUDE_CODE });
+  expect(permissionsField()?.textContent).toContain("Full access");
+
+  const options = await permissionOptions();
+  expect(options).toHaveLength(3);
+  await act(async () =>
+    options.find((option) => option.textContent?.includes("Ask for approval"))?.click(),
+  );
+
+  expect(onPermissionMode).toHaveBeenCalledWith(MANAGER.id, AGENT_PERMISSION_MODE.ASK);
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("The permission mode could not be changed."),
+  );
+
+  draw({ runtime: AGENT_RUNTIME.CURSOR, permissionMode: AGENT_PERMISSION_MODE.AUTO });
+  expect(permissionsField()?.textContent).toContain("Approve for me");
+  expect(await permissionOptions()).toHaveLength(2);
+
+  draw({});
+  expect(permissionsField()).toBeNull();
 });

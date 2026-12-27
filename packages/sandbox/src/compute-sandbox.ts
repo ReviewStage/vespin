@@ -368,7 +368,14 @@ function startedLate(started: NativeProcess, signal: AbortSignal): Promise<never
     .then(() => Promise.reject(signal.reason));
 }
 
-export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
+export interface ComputeSandboxService extends SandboxService {
+  readonly forgetHandle: (name: string) => void;
+}
+
+export function computeSandbox(
+  provider: Provider,
+  config: ComputeSandboxConfig,
+): ComputeSandboxService {
   const lifetime = provider.instances.lifetime;
   const providerName = config.name ?? provider.name;
   const commands = config.commands ?? SHELL_TIER_COMMANDS;
@@ -1021,6 +1028,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   return {
+    forgetHandle: forgetReached,
     provider: providerName,
     namespace: "",
     ids: config.ids ?? SANDBOX_IDS.LABELED,

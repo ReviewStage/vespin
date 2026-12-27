@@ -22,15 +22,6 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import type { ChildProcessSpawner } from "effect/process";
 import { type AppServer, type AppServerListener, spawnAppServer } from "../app-server.js";
-import {
-  type Approvals,
-  cutInput,
-  denyForMessage,
-  denyWaiting,
-  holdAsk,
-  openApprovals,
-  settleAsk,
-} from "../approvals.js";
 import { CheckoutSnapshots } from "../checkout-snapshot.js";
 import {
   decodeGoalAnswer,
@@ -66,22 +57,8 @@ import {
 import { askPlanTokens, type CodexTokenFailed } from "../codex-token.js";
 import type { EventSink } from "../events.js";
 import { JsonRpcError, type JsonRpcRequest, JsonRpcRequestFailed } from "../json-rpc.js";
-import {
-  handsGateway,
-  installedSkillsPath,
-  type LaunchContext,
-  type LaunchOutcome,
-  runsOnHost,
-  toolEnvOf,
-  withheldExcept,
-} from "../launch.js";
-import {
-  controlLoop,
-  ended,
-  forwardLines,
-  LOOP_SIGNAL,
-  resolveContentBlocks,
-} from "../launch-loop.js";
+import { installedSkillsPath, type LaunchOutcome, runsOnHost, toolEnvOf } from "../launch.js";
+import { controlLoop, ended, resolveContentBlocks } from "../launch-loop.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "../mcp-servers.js";
 import { codexMemoryWatch } from "../out-of-memory.js";
 import {
@@ -101,16 +78,14 @@ import {
   codexErrorKind,
   connectionLostFailure,
   GATEWAY_ENV,
-  INPUT_LINE,
+  type INPUT_LINE,
   INSTALLED_SKILLS,
-  InputLineSchema,
   PERMISSION_MODE,
   type PermissionMode,
   type ResolvedContentBlock,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
-  type RunnerApprovalRequested,
   type RunnerMessage,
   type TurnFilesSummary,
 } from "../protocol.js";
@@ -125,16 +100,34 @@ import {
 import { RUNNER_SPAN } from "../trace.js";
 import { transcriptStore } from "../transcripts.js";
 import {
+  type Approvals,
+  denyForMessage,
+  denyWaiting,
+  holdAsk,
+  openApprovals,
+  settleAsk,
+  takeApproval,
+} from "./approvals.js";
+import { codexCanonicalizer } from "./canonical-calls.js";
+import { handedValue, handsGateway, withheldExcept } from "./credentials.js";
+import {
   HARNESS_OPENING,
   type HarnessAdapter,
   type HarnessLaunch,
   type HarnessSession,
 } from "./harness-adapter.js";
+import {
+  forwardLines,
+  type LineOf,
+  LOOP_SIGNAL,
+  type MessageQueue,
+  messageQueue,
+  takeInputLine,
+} from "./input-queue.js";
 
 type AdaptedConfig = Omit<CodexConfig, "threadId" | "fork" | "rewindBefore">;
 
 interface SessionContext extends HarnessLaunch<AdaptedConfig> {
-  readonly lines: LaunchContext<AdaptedConfig>["lines"];
   readonly sink: Pick<EventSink, "emit">;
 }
 
@@ -264,9 +257,12 @@ const TurnsPageSchema = Schema.Struct({
 const decodeThreadAnswer = Schema.decodeUnknownOption(ThreadAnswerSchema);
 
 const PROVIDER_MISMATCH = /model\s*provider\s*mismatch/i;
+
+const FULL_ACCESS_FORBIDDEN =
+  /sandbox_mode`?: `?DangerFullAccess`? is not in the allowed set \[[^\]]*\bWorkspaceWrite\b/;
+
 const decodeTurnsPage = Schema.decodeUnknownOption(TurnsPageSchema);
 const decodeTurnAnswer = Schema.decodeUnknownOption(TurnAnswerSchema);
-const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
 
 const decodeRefusalData = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -547,6 +543,10 @@ function providerMismatch(error: JsonRpcError): boolean {
   return PROVIDER_MISMATCH.test(`${error.detail} ${JSON.stringify(error.data ?? null)}`);
 }
 
+function fullAccessForbidden(error: JsonRpcError): boolean {
+  return FULL_ACCESS_FORBIDDEN.test(error.detail);
+}
+
 function userInput(content: readonly ResolvedContentBlock[]): UserInput[] {
   return content.map((block) =>
     block.type === "text"
@@ -563,15 +563,14 @@ interface CodexLaunch {
   threadId: string;
   state: LaunchState;
   readonly sent: Map<string, Outgoing>;
-  waiting: Outgoing[];
+  readonly queue: MessageQueue<Outgoing>;
   compactNext: Outgoing | undefined;
   goal: GoalSeen | undefined;
   goalWait: boolean;
   awaitedGoal: { readonly goal: GoalSeen | undefined } | undefined;
   goalWaits: number;
-  readonly accepted: Set<string>;
   readonly auth: CodexAuth;
-  readonly permissions: CodexPermissions;
+  readonly permissions: { current: CodexPermissions };
   readonly approvals: Approvals;
   model: string;
   effort: CodexEffort | undefined;
@@ -604,7 +603,7 @@ interface ThreadSeen {
   readonly context: SessionContext;
   readonly signals: Queue.Queue<Signal>;
   readonly approvals: Approvals;
-  readonly asks: boolean;
+  readonly permissions: CodexLaunch["permissions"];
   threadId: string | undefined;
   readonly heard: { count: number };
 }
@@ -680,21 +679,20 @@ function servedAsk(
     Object.entries({ command, cwd, grantRoot }).filter(([, value]) => Predicate.isString(value)),
   );
 
-  const requested: RunnerApprovalRequested = {
-    type: RUNNER_EVENT.APPROVAL_REQUESTED,
+  const ask = {
     requestId,
     toolUseId: itemId,
     toolName,
     title,
     ...(Predicate.isString(reason) && reason !== "" ? { description: reason } : undefined),
-    input: cutInput(input),
+    input,
   };
 
   const key = String(request.id);
 
   return Effect.sync(() => asked.set(key, requestId)).pipe(
     Effect.andThen(
-      holdAsk(seen.approvals, requested, (decision, by) => ({
+      holdAsk(seen.approvals, ask, (decision, by) => ({
         decision: codexDecisionOf(decision, by),
       })),
     ),
@@ -757,7 +755,9 @@ function listenerFor(
 
       if (request.method === METHOD.MCP_ELICITATION) return Effect.succeed(DECLINED_ELICITATION);
 
-      if (!seen.asks || !isApprovalMethod(request.method)) return undefined;
+      if (seen.permissions.current === FULL_ACCESS || !isApprovalMethod(request.method)) {
+        return undefined;
+      }
 
       return servedAsk(seen, asked, { ...request, method: request.method });
     },
@@ -865,13 +865,13 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
 
   const tokens = tokensOf(false);
 
-  const { permissions } = launch;
+  const permissions = launch.permissions.current;
 
   const seen: ThreadSeen = {
     context: launch.context,
     signals: launch.signals,
     approvals: launch.approvals,
-    asks: permissions !== FULL_ACCESS,
+    permissions: launch.permissions,
     threadId: opening.kind === HARNESS_OPENING.RESUME ? opening.session : undefined,
     heard: launch.heard,
   };
@@ -1032,22 +1032,6 @@ const revertedBefore = Effect.fn("agent-runner/codex/revertedBefore")(function* 
   }
 });
 
-const accepted = Effect.fn("agent-runner/codex/accepted")(function* (
-  launch: CodexLaunch,
-  outgoing: Outgoing,
-) {
-  for (const uuid of outgoing.lines) {
-    if (launch.accepted.has(uuid)) continue;
-    launch.accepted.add(uuid);
-    const opening = uuid === outgoing.lines[0] ? outgoing.snapshot : undefined;
-    yield* launch.context.sink.emit({
-      type: RUNNER_EVENT.ACCEPTED,
-      uuid,
-      ...(opening === undefined ? undefined : { snapshot: opening }),
-    });
-  }
-});
-
 const startTurn = Effect.fn("agent-runner/startTurn")(function* (
   launch: CodexLaunch,
   messages: readonly Outgoing[],
@@ -1068,20 +1052,33 @@ const startTurn = Effect.fn("agent-runner/startTurn")(function* (
   launch.open = true;
   const outgoing: Outgoing = { ...merged, snapshot };
 
-  const answer = decodeTurnAnswer(
-    yield* launch.server.request(METHOD.TURN_START, {
+  const request = Effect.suspend(() => {
+    const { approvalPolicy, approvalsReviewer, sandboxPolicy } = launch.permissions.current;
+
+    return launch.server.request(METHOD.TURN_START, {
       threadId: launch.threadId,
       clientUserMessageId: outgoing.clientId,
       input: [...outgoing.input],
       model: launch.model,
       effort: launch.effort ?? null,
-      approvalPolicy: launch.permissions.approvalPolicy,
-      ...(launch.permissions.approvalsReviewer === undefined
-        ? undefined
-        : { approvalsReviewer: launch.permissions.approvalsReviewer }),
-      sandboxPolicy: launch.permissions.sandboxPolicy,
+      approvalPolicy,
+      ...(approvalsReviewer === undefined ? undefined : { approvalsReviewer }),
+      sandboxPolicy,
       serviceTier: turnTierOf(launch),
-    }),
+    });
+  });
+
+  const answer = decodeTurnAnswer(
+    yield* request.pipe(
+      Effect.catchIf(fullAccessForbidden, () => {
+        launch.permissions.current = permissionsOf(PERMISSION_MODE.AUTO);
+
+        return Effect.andThen(
+          Effect.logWarning("agent-runner: Codex's policy forbids full access, so it runs in Auto"),
+          request,
+        );
+      }),
+    ),
   );
 
   if (Option.isNone(answer)) {
@@ -1094,7 +1091,7 @@ const startTurn = Effect.fn("agent-runner/startTurn")(function* (
   launch.state = { kind: LAUNCH_STATE.TURN, id: answer.value.turn.id, stopping: false };
   launch.goalWait = false;
   launch.sent.set(outgoing.clientId, outgoing);
-  yield* accepted(launch, outgoing);
+  yield* launch.queue.accept(outgoing.lines, outgoing.snapshot);
 });
 
 const COMPACTION_TURN = "";
@@ -1109,141 +1106,116 @@ const startCompaction = Effect.fn("agent-runner/codex/startCompaction")(function
 ) {
   yield* launch.server.request(METHOD.THREAD_COMPACT_START, { threadId: launch.threadId });
   launch.state = { kind: LAUNCH_STATE.TURN, id: COMPACTION_TURN, stopping: false };
-  yield* accepted(launch, outgoing);
+  yield* launch.queue.accept(outgoing.lines, outgoing.snapshot);
 });
 
-const takeLine = Effect.fn("agent-runner/codex/takeLine")(function* (
+const takeMessage = Effect.fn("agent-runner/codex/takeMessage")(function* (
   launch: CodexLaunch,
-  text: string,
+  line: LineOf<typeof INPUT_LINE.MESSAGE>,
 ) {
-  const line = decodeLine(text);
+  yield* launch.context.trace.taken;
+  const content = resolveContentBlocks(line.content);
+  yield* denyForMessage(launch.approvals, content);
+  const uuid = line.uuid ?? randomUUID();
+  const outgoing: Outgoing = { clientId: uuid, input: userInput(content), lines: [uuid] };
+  const { state } = launch;
 
-  if (Option.isNone(line)) {
-    yield* Effect.logWarning("agent-runner: skipped a stdin line it could not read");
+  if (line.goal === true) return yield* askGoal(launch, outgoing, content);
+
+  if (line.compact === true) {
+    if (state.kind === LAUNCH_STATE.IDLE) yield* startCompaction(launch, outgoing);
+    else launch.compactNext = outgoing;
 
     return undefined;
   }
 
-  const value = line.value;
+  if (state.kind === LAUNCH_STATE.IDLE) {
+    yield* startTurn(launch, [outgoing]);
 
-  switch (value.type) {
-    case INPUT_LINE.MESSAGE: {
-      yield* launch.context.trace.taken;
-      const content = resolveContentBlocks(value.content);
-      yield* denyForMessage(launch.approvals, content);
-      const uuid = value.uuid ?? randomUUID();
-      const outgoing: Outgoing = { clientId: uuid, input: userInput(content), lines: [uuid] };
-      const { state } = launch;
+    return undefined;
+  }
 
-      if (value.goal === true) return yield* askGoal(launch, outgoing, content);
+  if (state.kind === LAUNCH_STATE.RECONNECTING || state.stopping) {
+    launch.queue.hold(outgoing);
 
-      if (value.compact === true) {
-        if (state.kind === LAUNCH_STATE.IDLE) yield* startCompaction(launch, outgoing);
-        else launch.compactNext = outgoing;
+    return undefined;
+  }
 
-        return undefined;
-      }
+  const steered = yield* launch.server
+    .request(METHOD.TURN_STEER, {
+      threadId: launch.threadId,
+      expectedTurnId: state.id,
+      clientUserMessageId: outgoing.clientId,
+      input: [...outgoing.input],
+    })
+    .pipe(
+      Effect.as(true),
+      Effect.catchIf(steerWaits, () => Effect.succeed(false)),
+    );
 
-      if (state.kind === LAUNCH_STATE.IDLE) {
-        yield* startTurn(launch, [outgoing]);
+  if (!steered) {
+    launch.queue.hold(outgoing);
 
-        return undefined;
-      }
+    return undefined;
+  }
 
-      if (state.kind === LAUNCH_STATE.RECONNECTING || state.stopping) {
-        launch.waiting.push(outgoing);
+  launch.sent.set(outgoing.clientId, outgoing);
+  yield* launch.queue.accept(outgoing.lines, outgoing.snapshot);
 
-        return undefined;
-      }
+  return undefined;
+});
 
-      const steered = yield* launch.server
-        .request(METHOD.TURN_STEER, {
-          threadId: launch.threadId,
-          expectedTurnId: state.id,
-          clientUserMessageId: outgoing.clientId,
-          input: [...outgoing.input],
-        })
-        .pipe(
-          Effect.as(true),
-          Effect.catchIf(steerWaits, () => Effect.succeed(false)),
-        );
+const takeStop = Effect.fn("agent-runner/codex/takeStop")(function* (launch: CodexLaunch) {
+  const { state } = launch;
 
-      if (!steered) {
-        launch.waiting.push(outgoing);
+  if (state.kind !== LAUNCH_STATE.TURN) return ended(RUNNER_END.STOPPED);
+  launch.state = { ...state, stopping: true };
 
-        return undefined;
-      }
+  const interrupted = yield* launch.server
+    .request(METHOD.TURN_INTERRUPT, { threadId: launch.threadId, turnId: state.id })
+    .pipe(
+      Effect.as(true),
+      Effect.catch(() =>
+        Effect.logWarning("agent-runner: turn/interrupt failed").pipe(Effect.as(false)),
+      ),
+    );
 
-      launch.sent.set(outgoing.clientId, outgoing);
-      yield* accepted(launch, outgoing);
+  return interrupted ? undefined : ended(RUNNER_END.STOPPED);
+});
 
-      return undefined;
-    }
+const takeModel = Effect.fn("agent-runner/codex/takeModel")(function* (
+  launch: CodexLaunch,
+  line: LineOf<typeof INPUT_LINE.MODEL>,
+) {
+  if (line.model !== undefined) launch.model = line.model;
 
-    case INPUT_LINE.STOP: {
-      if (value.launch !== undefined && value.launch !== launch.context.config.firstSequence) {
-        yield* Effect.logWarning("agent-runner: skipped a stop for another launch");
+  if (line.fast !== undefined || line.ultrafast !== undefined) {
+    launch.tier = serviceTierOf(line.fast, line.ultrafast);
+  }
 
-        return undefined;
-      }
-
-      const { state } = launch;
-
-      if (state.kind !== LAUNCH_STATE.TURN) return ended(RUNNER_END.STOPPED);
-      launch.state = { ...state, stopping: true };
-
-      const interrupted = yield* launch.server
-        .request(METHOD.TURN_INTERRUPT, { threadId: launch.threadId, turnId: state.id })
-        .pipe(
-          Effect.as(true),
-          Effect.catch(() =>
-            Effect.logWarning("agent-runner: turn/interrupt failed").pipe(Effect.as(false)),
-          ),
-        );
-
-      return interrupted ? undefined : ended(RUNNER_END.STOPPED);
-    }
-
-    case INPUT_LINE.RETIRE: {
-      const { state } = launch;
-
-      if (state.kind === LAUNCH_STATE.IDLE && state.warm && launch.waiting.length === 0) {
-        return ended(RUNNER_END.IDLED);
-      }
-
-      yield* Effect.logWarning("agent-runner: skipped a retire for a launch at work");
-
-      return undefined;
-    }
-
-    case INPUT_LINE.WARM:
-      return undefined;
-    case INPUT_LINE.APPROVAL: {
-      const { requestId, decision, message } = value;
-
-      if (!(yield* settleAsk(launch.approvals, requestId, decision, APPROVAL_BY.MEMBER, message))) {
-        yield* Effect.logWarning("agent-runner: skipped an approval for no waiting call");
-      }
-
-      return undefined;
-    }
-
-    case INPUT_LINE.MODEL: {
-      if (value.model !== undefined) launch.model = value.model;
-
-      if (value.fast !== undefined || value.ultrafast !== undefined) {
-        launch.tier = serviceTierOf(value.fast, value.ultrafast);
-      }
-
-      if (value.effort !== undefined && isCodexEffort(value.effort)) launch.effort = value.effort;
-      else if (value.effort !== undefined) {
-        yield* Effect.logWarning("agent-runner: skipped an effort Codex does not take");
-      }
-
-      return undefined;
-    }
+  if (line.effort !== undefined && isCodexEffort(line.effort)) launch.effort = line.effort;
+  else if (line.effort !== undefined) {
+    yield* Effect.logWarning("agent-runner: skipped an effort Codex does not take");
   }
 });
+
+function isWarm({ state }: CodexLaunch): boolean {
+  return state.kind === LAUNCH_STATE.IDLE && state.warm;
+}
+
+function takeLine(launch: CodexLaunch, text: string) {
+  return takeInputLine<LaunchOutcome, JsonRpcError, Scope.Scope>(text, {
+    firstSequence: launch.context.config.firstSequence,
+    message: (line) => takeMessage(launch, line),
+    stop: takeStop(launch),
+    retire: Effect.succeed(
+      isWarm(launch) && launch.queue.isEmpty() ? ended(RUNNER_END.IDLED) : undefined,
+    ),
+    warm: Effect.void,
+    approval: (line) => takeApproval(launch.approvals, line),
+    model: (line) => takeModel(launch, line),
+  });
+}
 
 function mirrored(launch: Pick<CodexLaunch, "mirror">) {
   if (launch.mirror === undefined) return Effect.void;
@@ -1264,9 +1236,8 @@ const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(func
   yield* mirrored(launch);
 
   if (state.stopping) {
-    const waiting = launch.waiting;
+    const waiting = launch.queue.takeAll();
     launch.sent.clear();
-    launch.waiting = [];
 
     if (waiting.length === 0) return ended(RUNNER_END.STOPPED);
     yield* startTurn(launch, waiting);
@@ -1285,9 +1256,8 @@ const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(func
     return ended(RUNNER_END.FAILED, signal.error ?? "the turn was interrupted");
   }
 
-  const unanswered = [...launch.sent.values(), ...launch.waiting];
+  const unanswered = [...launch.sent.values(), ...launch.queue.takeAll()];
   launch.sent.clear();
-  launch.waiting = [];
 
   if (unanswered.length > 0) {
     yield* startTurn(launch, unanswered);
@@ -1445,7 +1415,7 @@ const askGoal = Effect.fn("agent-runner/codex/askGoal")(function* (
     ),
   );
 
-  yield* accepted(launch, { ...outgoing, snapshot });
+  yield* launch.queue.accept(outgoing.lines, snapshot);
 
   if (answer !== undefined) launch.awaitedGoal = { goal: answer.goal ?? undefined };
 
@@ -1541,8 +1511,7 @@ const connectionProbed = Effect.fn("agent-runner/codex/connectionProbed")(functi
   }
 
   launch.carriedOnAt = launch.heard.count;
-  const waiting = launch.waiting;
-  launch.waiting = [];
+  const waiting = launch.queue.takeAll();
 
   if (waiting.length > 0) yield* startTurn(launch, waiting);
   yield* launch.context.sink.emit({
@@ -1566,7 +1535,7 @@ function takeSignal(
     case SIGNAL.LINE:
       return takeLine(launch, signal.text);
     case SIGNAL.INPUT_CLOSED: {
-      const idle = launch.state.kind !== LAUNCH_STATE.TURN && launch.waiting.length === 0;
+      const idle = launch.state.kind !== LAUNCH_STATE.TURN && launch.queue.isEmpty();
 
       return Effect.succeed(idle ? ended(RUNNER_END.INPUT_CLOSED) : undefined);
     }
@@ -1612,31 +1581,25 @@ function takeSignal(
   }
 }
 
-function onApiKey(context: SessionContext): boolean {
-  const key = context.env[RUNNER_ENV.OPENAI_API_KEY];
-
-  return key !== undefined && key !== "";
-}
-
 const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (context: SessionContext) {
-  if (onApiKey(context)) {
+  if (handedValue(context.env, RUNNER_ENV.OPENAI_API_KEY) !== undefined) {
     const baseUrl = handsGateway(context.env)
-      ? context.env[GATEWAY_ENV.OPENAI_BASE_URL]
+      ? handedValue(context.env, GATEWAY_ENV.OPENAI_BASE_URL)
       : undefined;
 
     return {
       kind: CODEX_AUTH.API_KEY,
-      ...(baseUrl === undefined || baseUrl === "" ? undefined : { baseUrl }),
+      ...(baseUrl === undefined ? undefined : { baseUrl }),
       catalog: yield* catalogFile(ultrafastCatalog()),
     } as const;
   }
 
   if (runsOnHost(context.env)) {
-    const baseUrl = context.env[GATEWAY_ENV.OPENAI_BASE_URL];
+    const baseUrl = handedValue(context.env, GATEWAY_ENV.OPENAI_BASE_URL);
 
     return {
       kind: CODEX_AUTH.MACHINE_LOGIN,
-      ...(baseUrl === undefined || baseUrl === "" ? undefined : { baseUrl }),
+      ...(baseUrl === undefined ? undefined : { baseUrl }),
       catalog: yield* catalogFile(planCatalog()),
     } as const;
   }
@@ -1696,7 +1659,7 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
 
   const heard = { count: 0 };
   const provider = providerOf(auth);
-  const permissions = permissionsOf(config.permissionMode);
+  const permissions = { current: permissionsOf(config.permissionMode) };
   const approvals = yield* openApprovals(context.sink);
 
   const opened = yield* openAppServer(
@@ -1769,13 +1732,12 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     ...server,
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
     sent: new Map(),
-    waiting: [],
+    queue: messageQueue(context.sink),
     compactNext: undefined,
     goal: standing,
     awaitedGoal: resumed ? { goal: standing } : undefined,
     goalWait: false,
     goalWaits: 0,
-    accepted: new Set(),
     auth,
     permissions,
     approvals,
@@ -1796,12 +1758,12 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
   };
 
-  yield* forwardLines(context, signals);
+  yield* forwardLines(context.lines, signals);
 
   const outcome = yield* controlLoop({
     signals,
     config,
-    warm: () => launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm,
+    warm: () => isWarm(launch),
     take: (signal: Signal) => takeSignal(launch, signal),
   }).pipe(
     Effect.catch((error: JsonRpcError) =>
@@ -1820,22 +1782,21 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
 const launchCodex = Effect.fn("agent-runner/launchCodex")(function* (
   launch: HarnessLaunch<AdaptedConfig>,
 ) {
-  const lines = yield* Queue.unbounded<string, Cause.Done>();
   const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
   const signals = yield* Queue.unbounded<Signal>();
 
+  const canonicalized = codexCanonicalizer();
+
   const sink: Pick<EventSink, "emit"> = {
-    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+    emit: (message) => Effect.asVoid(Queue.offer(events, canonicalized(message))),
   };
 
-  const running = yield* runCodex({ ...launch, lines, sink }, signals).pipe(
+  const running = yield* runCodex({ ...launch, sink }, signals).pipe(
     Effect.tap(() => Queue.end(events)),
     Effect.forkScoped,
   );
 
   return {
-    send: (line) => Effect.asVoid(Queue.offer(lines, line)),
-    closeInput: Effect.asVoid(Queue.end(lines)),
     events: Stream.fromQueue(events),
     stop: (why) => Effect.asVoid(Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
     outcome: Fiber.join(running),

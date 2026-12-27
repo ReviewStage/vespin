@@ -8,7 +8,6 @@ import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { pictureTypeSchema } from "@repo/features/picture-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
-import { emitJsonSchema } from "@repo/wire/effect";
 import { Effect, Exit, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { DRAFT_MCP_SERVER_TOOL, runDraftMcpServer } from "../../custom-mcp/draft-tool.js";
@@ -195,6 +194,7 @@ import {
   TOOL_GATE,
   type ToolGate,
 } from "./gates.js";
+import { modelInputSchema } from "./model-input-schema.js";
 
 type WorkspaceMcpToolResult = { readonly status?: string } & object;
 
@@ -235,14 +235,21 @@ type Door = (
   context: DoorContext,
 ) => Effect.Effect<WorkspaceMcpToolResult, StoreFailure, WorkspaceMcpToolServices>;
 
+const LOADS_FIRST_FOR = {
+  EVERY_AGENT: "every-agent",
+  CODER: "coder",
+  MANAGER: "manager",
+} as const;
+
+type LoadsFirstFor = (typeof LOADS_FIRST_FOR)[keyof typeof LOADS_FIRST_FOR];
+
 export interface CatalogTool<Name extends string = string> {
   readonly name: Name;
   readonly description: string;
   readonly input: Schema.Top;
   readonly inputSchema: object;
   readonly gates?: readonly ToolGate[];
-  readonly alwaysLoad?: true;
-  readonly deferredFor?: ToolGate;
+  readonly loadsFirstFor?: LoadsFirstFor;
   readonly closedFor?: readonly { readonly gate: ToolGate; readonly refusal: string }[];
   readonly run: Door;
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
@@ -261,8 +268,7 @@ interface ToolSpec<Name extends string> {
 type Served = Pick<
   CatalogTool,
   | "gates"
-  | "alwaysLoad"
-  | "deferredFor"
+  | "loadsFirstFor"
   | "closedFor"
   | "content"
   | "watched"
@@ -280,7 +286,7 @@ function served<const Name extends string>(
     name: spec.name,
     description: spec.description,
     input: spec.inputSchema,
-    inputSchema: emitJsonSchema(spec.inputSchema),
+    inputSchema: modelInputSchema(spec.inputSchema),
     run,
     ...options,
   };
@@ -482,11 +488,13 @@ function setupTool<const Name extends string>(
   });
 }
 
-const LOADED: Served = { alwaysLoad: true };
+const LOADED: Served = { loadsFirstFor: LOADS_FIRST_FOR.EVERY_AGENT };
 
-const CODER_LOADED: Served = { alwaysLoad: true, deferredFor: TOOL_GATE.MANAGER };
+const CODER_LOADED: Served = { loadsFirstFor: LOADS_FIRST_FOR.CODER };
 
-const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
+const MANAGER_LOADED: Served = { loadsFirstFor: LOADS_FIRST_FOR.MANAGER };
+
+const OWN_THREADS_LOADED: Served = { ...CODER_LOADED, gates: OWN_THREAD_GATES };
 
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
@@ -501,7 +509,6 @@ const PUBLIC_ONLY = {
 } as const satisfies Served;
 
 const CODER_ONLY = {
-  ...LOADED,
   closedFor: [
     {
       gate: TOOL_GATE.MANAGER,
@@ -551,7 +558,6 @@ const CATALOG = [
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.WITHDRAW, input }),
     {
       ...OWN_THREADS_LOADED,
-      deferredFor: TOOL_GATE.MANAGER,
       variant: (open) => withdrawToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
@@ -589,15 +595,12 @@ const CATALOG = [
   served(
     CODER_SHOW_PAGE_TOOL,
     (admitted, input, { sandbox }) => runAgentShowPage(admitted, input, sandbox),
-    {
-      ...CODER_LOADED,
-      variant: (open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)),
-    },
+    { variant: (open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)) },
   ),
-  agentTool(READ_PAGE_TOOL, runReadPage, CODER_LOADED),
-  agentTool(START_AGENT_TOOL, runStartAgent, LOADED),
+  agentTool(READ_PAGE_TOOL, runReadPage),
+  agentTool(START_AGENT_TOOL, runStartAgent, MANAGER_LOADED),
   agentTool(STOP_AGENT_TOOL, runStopAgent),
-  agentTool(LIST_AGENTS_TOOL, runListAgents, LOADED),
+  agentTool(LIST_AGENTS_TOOL, runListAgents, MANAGER_LOADED),
   agentTool(CODER_READ_AGENT_TOOL, runReadAgent, LOADED),
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
   agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, { ...LOADED, linkedKeys: SENT_TEXT }),
@@ -747,13 +750,19 @@ export function listedTool(
   if (tool.variant === undefined) return tool;
   const spec = tool.variant(standing.open);
 
-  return { description: spec.description, inputSchema: emitJsonSchema(spec.inputSchema) };
+  return { description: spec.description, inputSchema: modelInputSchema(spec.inputSchema) };
 }
 
 export function loadsFirst(tool: CatalogTool, standing: AgentStanding): boolean {
-  if (tool.alwaysLoad !== true) return false;
+  const { loadsFirstFor } = tool;
 
-  return tool.deferredFor === undefined || !standing.open.has(tool.deferredFor);
+  if (loadsFirstFor === undefined) return false;
+
+  const own = standing.open.has(TOOL_GATE.MANAGER)
+    ? LOADS_FIRST_FOR.MANAGER
+    : LOADS_FIRST_FOR.CODER;
+
+  return loadsFirstFor === LOADS_FIRST_FOR.EVERY_AGENT || loadsFirstFor === own;
 }
 
 export function offeredTools(standing: AgentStanding): readonly CatalogTool<ServedTool>[] {

@@ -136,20 +136,20 @@ const SEND_TO_USER_REFUSAL = {
 const SEND_TO_USER_INPUT = Schema.Struct({
   text: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_CHARS)),
-    "One message, in Markdown, as people will read it in your chat: a line or two making one point, with mention links for what they can open.",
+    "One message in Markdown: a line or two making one point, with mention links for what they can open.",
   ),
   thread_ts: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_ID_CHARS)),
-    `The parent message's id, to make this message a reply in its thread, or "${NEW_THREAD}", to start a new topic at the top of your chat.`,
+    `The parent message's id, to reply in its thread, or "${NEW_THREAD}", only for a new topic.`,
   ),
   intent: describeWire(
     managerChatIntentSchema,
-    "What the message is for, so it reaches people the right way:\n" +
-      `- \`${MANAGER_CHAT_INTENT.ASK}\`: a person must decide, answer, approve, or do something, which goes on an ask; always the intent of a message with an ask, and never of one without.\n` +
+    "What the message is for:\n" +
+      `- \`${MANAGER_CHAT_INTENT.ASK}\`: always with an ask, and never without one.\n` +
       `- \`${MANAGER_CHAT_INTENT.ANSWER}\`: answers what a person asked.\n` +
       `- \`${MANAGER_CHAT_INTENT.RESULT}\`: finished work a person can use.\n` +
       `- \`${MANAGER_CHAT_INTENT.ALERT}\`: something went wrong or changed, with nothing to answer.\n` +
-      `- \`${MANAGER_CHAT_INTENT.QUIET}\`: an "On it" line, a handoff, or a note that something small merged or is done; it leaves no Inbox card.`,
+      `- \`${MANAGER_CHAT_INTENT.QUIET}\`: an "On it" line, a handoff, or a note that something small is done; it leaves no Inbox card.`,
   ),
   ask: inboxThreadPostInputSchema.fields.ask,
   to: inboxThreadPostInputSchema.fields.to,
@@ -169,33 +169,31 @@ const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 const CHAT_EMBEDS: EmbedTerms = { lead: "Not sent:", pdf: false };
 
 const CHAT_THREAD_WORDS =
-  "Reply in threads: answering or following up on a top-level message <id> takes thread_ts <id>, and on one in a thread, that thread's id; " +
-  `pass thread_ts "${NEW_THREAD}" only for a new topic.`;
+  "Follow up on a message in its thread: thread_ts is the top-level message's id, or the id of the thread it is in.";
 
 const SLACK_THREAD_WORDS =
-  " Mirrored Slack threads deliver Slack replies here and mirror your thread_ts replies back under your name, " +
-  `so reply here rather than via ${AGENT_TOOL.SEND_SLACK_MESSAGE}.`;
+  " A thread that mirrors a Slack thread carries messages both ways, " +
+  `so reply here rather than with ${AGENT_TOOL.SEND_SLACK_MESSAGE}.`;
 
 const SLACK_MIRRORED = "Also posted in the Slack thread this thread mirrors.";
 
 const SEND_TO_USER_WORDS =
-  `Send a message to your chat — the only way your words reach people (only people's messages and these appear, never plain text or tool calls). ` +
-  "Everyone who can open you sees the same chat, marked unread until opened. " +
-  "Call it to answer, report what's done, or state what you're waiting on; sending nothing shows nothing. " +
-  `For a plain ack with nothing new, react 👍 with ${AGENT_TOOL.REACT_CHAT} instead. ` +
-  "Write like a coworker on Slack: short one-point messages, concise, no greeting/filler/recap, and no headers or long lists unless needed. " +
+  "Send a message to your chat, the only way your words reach people: they never see your plain text or tool calls. " +
+  "Call it to answer, report what's done, or say what you're waiting on; " +
+  `for an acknowledgment with nothing new, react 👍 with ${AGENT_TOOL.REACT_CHAT} instead. ` +
+  "Write like a coworker on Slack: one short point a message, no greeting, filler, or recap, and no headers or long lists unless needed. " +
   pictureWords({ pdf: false }) +
-  "Embed any picture you refer to (readers never see transcripts). " +
+  "Embed any picture you refer to. " +
   CHAT_THREAD_WORDS +
   SLACK_THREAD_WORDS;
 
 const CHAT_ASK_WORDS =
-  "Whenever you need someone to decide, answer, approve, or do something (even a small question), attach an ask rather than asking in prose alone: " +
-  "it appears in chat and their Inbox, and their reply arrives with the message id as thread_ts (reply in that thread). " +
-  `to is their [@Name](link) from ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} (default: whoever triggered the turn); ` +
-  "title names it in Inbox (default: first line of text). " +
+  "Whenever you need someone to decide, answer, approve, or do something, even a small question, attach an ask rather than asking in prose: " +
+  "it shows in chat and their Inbox, and their reply arrives with the message id as thread_ts. " +
+  `to is their [@Name](link) from ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} (default: whoever triggered the turn), and ` +
+  "title its name in the Inbox (default: the first line of text). " +
   askWords("text") +
-  `Withdraw unneeded asks via ${INBOX_TOOL.WITHDRAW} (key = message id).`;
+  `Withdraw an ask you no longer need with ${INBOX_TOOL.WITHDRAW} (key = message id).`;
 
 export const SEND_TO_USER_TOOL = {
   name: AGENT_TOOL.SEND_TO_USER,

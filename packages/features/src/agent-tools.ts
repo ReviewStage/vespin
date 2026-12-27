@@ -1,6 +1,9 @@
 import {
   CLAUDE_CODE_TOOL,
   CLAUDE_CODE_UNRECORDED_TOOL,
+  CODEX_TOOL,
+  CURSOR_TOOL,
+  GEMINI_TOOL,
   mcpToolPrefix,
 } from "@repo/agent-runner/protocol";
 import { WORKSPACE_MCP_SERVER_NAMES } from "@repo/wire";
@@ -189,7 +192,7 @@ export function isShowMediaTool(tool: string): boolean {
   return tool === AGENT_TOOL.SHOW_MEDIA || tool === RETIRED_TOOL.SHOW_IMAGE;
 }
 
-export { CLAUDE_CODE_TOOL, CLAUDE_CODE_UNRECORDED_TOOL };
+export { CLAUDE_CODE_TOOL, CLAUDE_CODE_UNRECORDED_TOOL, CODEX_TOOL, CURSOR_TOOL, GEMINI_TOOL };
 
 export const UNKNOWN_TOOL = "unknown_tool";
 
@@ -204,43 +207,3 @@ export function claudeCodeWorkspaceTool(name: string): string | undefined {
 
   return undefined;
 }
-
-export const CODEX_TOOL = {
-  COMMAND_EXECUTION: "commandExecution",
-  FILE_CHANGE: "fileChange",
-  MCP_TOOL_CALL: "mcpToolCall",
-  WEB_SEARCH: "webSearch",
-  TODO_LIST: "todoList",
-  SUBAGENT: "collabAgentToolCall",
-  IMAGE_VIEW: "imageView",
-  SLEEP: "clockSleep",
-} as const;
-
-export const CURSOR_TOOL = {
-  SHELL: "cursorShell",
-  READ: "cursorRead",
-  WRITE: "cursorWrite",
-  EDIT: "cursorEdit",
-  DELETE: "cursorDelete",
-  LS: "cursorLs",
-  GLOB: "cursorGlob",
-  GREP: "cursorGrep",
-  SEM_SEARCH: "cursorSemSearch",
-  READ_LINTS: "cursorReadLints",
-  WEB_SEARCH: "cursorWebSearch",
-  WEB_FETCH: "cursorWebFetch",
-  UPDATE_TODOS: "cursorUpdateTodos",
-  CREATE_PLAN: "cursorCreatePlan",
-  TASK: "cursorTask",
-  MCP: "cursorMcp",
-} as const;
-
-export const GEMINI_TOOL = {
-  COMMAND: "geminiCommand",
-  READ: "geminiRead",
-  EDIT: "geminiEdit",
-  DELETE: "geminiDelete",
-  MOVE: "geminiMove",
-  PLAN: "geminiPlan",
-  TOOL: "geminiTool",
-} as const;

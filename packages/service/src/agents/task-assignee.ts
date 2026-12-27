@@ -1,4 +1,3 @@
-import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { MENTION_KIND, memberMentionOf } from "@repo/features/mention-link";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -9,10 +8,8 @@ import { writtenMention } from "./written-mentions.js";
 const MAX_ASSIGNEE_CHARS = 2_000;
 
 const TASK_ASSIGNEE_WORDS =
-  "The member the task is assigned to, who is on it now, by their mention link as " +
-  `${AGENT_TOOL.LIST_TASKS} or another read names them, ` +
-  `\`[@Name](${LINK_ORIGIN}/<workspace>/person/<id>)\`, or its ` +
-  "address alone; a member of the task's workspace. null for no one.";
+  "The member on it now, by their mention link, " +
+  `\`[@Name](${LINK_ORIGIN}/<workspace>/person/<id>)\`, or its address alone; null for no one.`;
 
 export const memberLinkWrittenSchema = Schema.Trim.check(
   Schema.isNonEmpty(),

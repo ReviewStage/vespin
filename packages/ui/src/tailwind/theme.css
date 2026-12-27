@@ -513,10 +513,6 @@
   --color-banner-strip: color-mix(in srgb, var(--ui-tone-ink) 9%, var(--ui-color-ground));
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
   --color-tone-tint: var(--ui-tone-tint);
-  --color-tone-wash: light-dark(
-    color-mix(in srgb, var(--ui-tone-ink) 7%, transparent),
-    var(--ui-tone-tint)
-  );
   --spacing-banner-strip-block: var(--ui-space-2);
   --spacing-button-prominent: calc(var(--ui-space-32) + var(--ui-space-4));
   --spacing-button-prominent-inset: var(--ui-space-16);
@@ -532,10 +528,6 @@
   --spacing-banner-mark-row: var(--ui-type-label-leading);
   --spacing-banner-words-gap: var(--ui-space-2);
   --spacing-banner-row-inset: calc((var(--ui-control-height) - var(--ui-type-body-leading)) / 2);
-  --spacing-pagination-gap: var(--ui-space-4);
-  --spacing-pagination-steps-gap: var(--ui-space-16);
-  --spacing-pagination-item: calc(var(--ui-type-caption-leading) + 2 * var(--ui-space-6));
-  --spacing-pagination-item-inset: var(--ui-space-8);
 
   --color-complete: var(--ui-color-complete);
   --color-working: var(--ui-color-working);
@@ -573,9 +565,6 @@
   --color-ink: var(--ui-color-ink);
   --color-ink-foreground: var(--ui-color-ink-inverse);
   --color-merged: var(--ui-color-merged);
-  --color-badge-fill: light-dark(var(--ui-badge-fill-light), var(--ui-badge-fill-dark));
-  --color-badge-fill-edge: light-dark(var(--ui-badge-edge-light), var(--ui-badge-edge-dark));
-  --color-badge-fill-words: light-dark(var(--ui-badge-words-light), var(--ui-badge-words-dark));
   --spacing-chip-inset: var(--ui-chip-inset);
   --spacing-chip-lead: calc(var(--ui-chip-inset) + 1px);
   --spacing-chip-inset-wide: var(--ui-space-12);
@@ -589,12 +578,7 @@
   --spacing-chip-field: var(--ui-select-field-width);
   --spacing-chip-field-half: calc(var(--ui-select-field-width) / 2);
   --spacing-chip-min-field: min(var(--ui-select-field-width), 100%);
-  --spacing-badge-block: var(--ui-space-2);
-  --spacing-badge-inline: var(--ui-badge-inline);
-  --spacing-badge-glyph: var(--ui-type-caption-size);
-  --spacing-badge-swatch: var(--ui-space-8);
   --spacing-status-dot: 7px;
-  --radius-badge: calc(var(--ui-type-caption-leading) / 2 + var(--ui-space-2));
 
   --spacing-avatar-mark: 14px;
   --spacing-avatar-inline: var(--ui-space-16);
@@ -735,8 +719,6 @@
   --color-link-underline: color-mix(in srgb, currentColor 32%, transparent);
   --spacing-glyph: var(--ui-glyph-size, var(--ui-space-16));
   --spacing-glyph-inset: calc(var(--ui-glyph-size, var(--ui-space-16)) - var(--ui-space-2));
-  --color-shortcut-ink: var(--ui-shortcut-ink, var(--ui-color-text-muted));
-  --text-shortcut: var(--ui-shortcut-text, var(--ui-type-caption-size));
   --spacing-working-mark: var(--ui-working-mark-size, var(--ui-space-16));
   --color-mark-strip-ink: var(--ui-mark-strip-ink);
   --color-code: var(--ui-color-code-text);
@@ -901,7 +883,6 @@
   --color-auth-badge-danger: var(--ui-color-danger-fill);
   --color-auth-badge-on-danger: var(--ui-color-on-danger);
 
-  --container-empty-state: min(280px, 100%);
   --spacing-state-row-inset: calc((var(--ui-control-height) - var(--ui-type-caption-leading)) / 2);
   --spacing-group-header-mark: var(--ui-icon-12);
 
@@ -1031,7 +1012,6 @@
   --grid-template-columns-option-media: repeat(auto-fill, minmax(max(min(112px, 100%), 22%), 1fr));
   --spacing-comment-margin: calc(100% + var(--comment-margin-gap));
   --spacing-comment-card: var(--comment-card-width);
-  --spacing-comment-indent: calc(16px + 5px);
   --color-comment-mark-edge: var(--comment-mark-edge);
   --color-quote-strike: color-mix(in srgb, currentColor 45%, transparent);
 }

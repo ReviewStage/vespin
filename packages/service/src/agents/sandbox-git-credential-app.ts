@@ -25,6 +25,7 @@ import {
   GIT_CREDENTIAL_ACCESS_PARAM,
   type GitCredentialAccess,
   githubCredentialAnswer,
+  sandboxCredentialOf,
 } from "./github-credential.js";
 import {
   type BoxClaims,
@@ -161,10 +162,9 @@ const gitCredentialEndpoint = /* @__PURE__ */ Effect.fn("web/gitCredentialEndpoi
 
   const credential = minted instanceof CheckoutRefused ? undefined : minted;
 
-  const answer =
-    credential === undefined ? undefined : githubCredentialAnswer(credential, ask.path);
+  const held = credential === undefined ? undefined : sandboxCredentialOf(credential);
 
-  return credentialText(answer ?? "");
+  return credentialText(held === undefined ? "" : githubCredentialAnswer(held));
 });
 
 export function gitCredentialApp(): WebRoutes<

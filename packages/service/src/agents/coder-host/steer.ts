@@ -39,10 +39,15 @@ import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { withdrawRunnerLine } from "@repo/database/models/runner-line-store";
 import { readTaskDescription } from "@repo/database/models/task-store";
 import { turnStarted } from "@repo/database/models/turn-standing";
-import type { AwaitingRunner, WaitedTurn } from "@repo/database/models/turn-state";
+import {
+  type AwaitingRunner,
+  queuedTurnOf,
+  type WaitedTurn,
+} from "@repo/database/models/turn-state";
 import { readAccountName } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
+  LINE_GATHERS,
   LINE_WAITS_ON_DEVICE,
   type LineDispatched,
   type LineRefused,
@@ -54,6 +59,7 @@ import {
   storeWriter,
   turnOpeningLine,
   turnWaitingLines,
+  unsentTurnLines,
 } from "@repo/database/models/writer";
 import { type ConversationRuntime, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { runsGoal } from "@repo/features/agent-goal-model";
@@ -87,6 +93,7 @@ import { handedForMember } from "../agent-reach.js";
 import { agentViewer } from "../answer-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
 import { memberMessaged } from "../idle-check-ins.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
@@ -127,6 +134,7 @@ export interface SteerLine {
   readonly handedFor?: string | undefined;
   readonly pressedBy?: string | undefined;
   readonly waitsOutLimit?: true | undefined;
+  readonly gathers?: true | undefined;
 }
 
 export interface SteerChat {
@@ -334,6 +342,7 @@ interface HandOverOutcome {
   kept: LineRefused | undefined;
   waitsOnDevice: boolean;
   waitsForReset: boolean;
+  gathers: boolean;
   ended: boolean;
 }
 
@@ -343,6 +352,7 @@ function nothingHandedOver(): HandOverOutcome {
     kept: undefined,
     waitsOnDevice: false,
     waitsForReset: false,
+    gathers: false,
     ended: false,
   };
 }
@@ -390,6 +400,24 @@ const handedToHarness = (
 
     return taken;
   });
+
+const gathered = /* @__PURE__ */ Effect.fnUntraced(function* (
+  target: ConversationTarget,
+  unsent: readonly LostLine[],
+) {
+  const queued = yield* queuedTurnOf(target.conversationId);
+
+  if (Option.isNone(queued)) return false;
+  const waiting = yield* turnWaitingLines(target, queued.value);
+
+  if (waiting.length !== unsent.length) return false;
+
+  if (waiting.length === 1) {
+    yield* turnPublished({ ...target, turnId: queued.value }, TURN_PUBLISH.GATHERED);
+  }
+
+  return true;
+});
 
 const heldTaskOf = (userId: string, { taskId }: Agent) =>
   taskId === null
@@ -646,7 +674,36 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     lineId: sentLineId(line.clientKey),
   };
 
-  const send = handedToHarness(agentSessions, sessionId, message, outcome);
+  const send = Effect.gen(function* () {
+    if (agent.kind !== AGENT_KIND.MANAGER || !runsInSandbox(agent)) {
+      return yield* handedToHarness(agentSessions, sessionId, message, outcome);
+    }
+
+    let session = sessionId;
+    const unsent = yield* unsentTurnLines(target, agent.id);
+
+    if (line.gathers === true && session !== undefined && (yield* gathered(target, unsent))) {
+      outcome.gathers = true;
+
+      return false;
+    }
+
+    for (const earlier of unsent) {
+      if (earlier.sender !== MESSAGE_SENDER.AGENT || earlier.clientId === message.lineId) continue;
+
+      const taken = yield* handedToHarness(
+        agentSessions,
+        session,
+        yield* lostLineMessage(target, agent, earlier),
+        outcome,
+      );
+
+      if (!taken) return false;
+      session = yield* recordedRuntimeSession(target);
+    }
+
+    return yield* handedToHarness(agentSessions, session, message, outcome);
+  });
 
   const handOver = Effect.flatMap(refusalNow(userId, agent, line.handedFor), (refusal) => {
     if (refusal === undefined) return send;
@@ -680,6 +737,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
         taken ||
         (line.waitsOutLimit === true && outcome.waitsForReset) ||
         (outcome.waitsOnDevice && LINE_WAITS_ON_DEVICE) ||
+        (outcome.gathers && LINE_GATHERS) ||
         (keepsRefused ? (outcome.kept ?? false) : false),
     ),
     Effect.provide(services),
@@ -792,6 +850,32 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
     return message;
   });
 
+const refusedTurnSettled = (
+  writer: StoreWriter,
+  turn: { readonly conversationId: string; readonly turnId: string },
+  refused: LineRefused["refused"] | undefined,
+) =>
+  Effect.gen(function* () {
+    const failureDetail = refused?.failureDetail ?? REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE;
+
+    const failure =
+      refused === undefined
+        ? TURN_FAILURE.SANDBOX
+        : refused.failure === TURN_FAILURE.PLAN_LIMIT
+          ? TURN_FAILURE.PLAN_LIMIT
+          : TURN_FAILURE.MODEL;
+
+    yield* Effect.logWarning(`a waiting turn was refused: ${failureDetail}`);
+    yield* settleRunnerLostTurns(
+      writer,
+      turn.conversationId,
+      yield* Clock.currentTimeMillis,
+      failureDetail,
+      new Set([turn.turnId]),
+      failure,
+    );
+  });
+
 export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function* (
   turn: {
     readonly userId: string;
@@ -826,6 +910,16 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   const message = yield* lostLineMessage(target, agent.value, first);
   const sessions = yield* reached.value;
   const sent = yield* sessions.retry(sessionId, message, replayed);
+
+  if (
+    sent.outcome === SESSION_SEND_OUTCOME.FAILED &&
+    (sent.planRefusal !== undefined || sent.keyRefusal !== undefined)
+  ) {
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* refusedTurnSettled(writer, turn, refusedLineEnd(sent)?.refused);
+
+    return false;
+  }
 
   if (sent.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return false;
 
@@ -862,32 +956,6 @@ export const handWaitedTurnsOn = (released: readonly WaitedTurn[]) =>
     { discard: true },
   );
 
-const refusedOnReturn = (
-  writer: StoreWriter,
-  turn: AwaitingRunner,
-  refused: LineRefused["refused"] | undefined,
-) =>
-  Effect.gen(function* () {
-    const failureDetail = refused?.failureDetail ?? REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE;
-
-    const failure =
-      refused === undefined
-        ? TURN_FAILURE.SANDBOX
-        : refused.failure === TURN_FAILURE.PLAN_LIMIT
-          ? TURN_FAILURE.PLAN_LIMIT
-          : TURN_FAILURE.MODEL;
-
-    yield* Effect.logWarning(`a returned device's waiting turn was refused: ${failureDetail}`);
-    yield* settleRunnerLostTurns(
-      writer,
-      turn.conversationId,
-      yield* Clock.currentTimeMillis,
-      failureDetail,
-      new Set([turn.turnId]),
-      failure,
-    );
-  });
-
 const waitingLinesHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
   sessionsFor: QueueSessions,
   turn: AwaitingRunner,
@@ -920,7 +988,7 @@ const waitingLinesHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
 
     if (index === 0) {
-      yield* refusedOnReturn(writer, turn, outcome.kept?.refused);
+      yield* refusedTurnSettled(writer, turn, outcome.kept?.refused);
 
       return false;
     }
