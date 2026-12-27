@@ -1605,6 +1605,8 @@ type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
   readonly app?: ConnectAgent | undefined;
+  readonly harness?: ModelProvider | undefined;
+  readonly ground?: RowGround | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly act?:
     | {
@@ -1614,6 +1616,7 @@ type ConnectionRowProps = {
       }
     | undefined;
   readonly menu?: readonly MemberRowAct[] | undefined;
+  readonly swipeSymbols?: boolean | undefined;
   readonly warning?: string | undefined;
   readonly onOpen?: (() => void) | undefined;
   readonly goes?: PushRowGoes | undefined;
@@ -1703,15 +1706,18 @@ export function ConnectionRow({
   name,
   mark,
   app,
+  harness,
+  ground = ROW_GROUND.RAISED,
   lines,
   act,
   menu = [],
+  swipeSymbols = false,
   warning,
   onOpen,
   goes = PUSH_ROW_GOES.PAGE,
 }: ConnectionRowProps) {
   const colors = useColors();
-  const appSize = useScaledSize(LEAD_COLUMN.FORM.mark);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1725,7 +1731,11 @@ export function ConnectionRow({
       lead={
         app !== undefined ? (
           <RowLead>
-            <ConnectAppMark agent={app} size={appSize} />
+            <ConnectAppMark agent={app} size={leadSize} />
+          </RowLead>
+        ) : harness !== undefined ? (
+          <RowLead>
+            <HarnessMark provider={harness} size={leadSize} />
           </RowLead>
         ) : mark === undefined ? null : (
           <ConnectionMark mark={mark} />
@@ -1771,7 +1781,7 @@ export function ConnectionRow({
     );
   }
 
-  const placed = [listRowBackground(colors.RAISED), ...spokenValue(said)];
+  const placed = [...rowGround(ground, colors), ...spokenValue(said)];
 
   if (menu.length === 0) return <HStack modifiers={placed}>{drawn}</HStack>;
 
@@ -1792,7 +1802,13 @@ export function ConnectionRow({
       {held}
       <SwipeActions.Actions edge="trailing" allowsFullSwipe={false}>
         {swiped.map((each) => (
-          <SwipeRemove key={each.label} label={each.label} onPress={each.onPress} colors={colors} />
+          <SwipeRemove
+            key={each.label}
+            label={each.label}
+            symbol={swipeSymbols ? each.symbol : undefined}
+            onPress={each.onPress}
+            colors={colors}
+          />
         ))}
       </SwipeActions.Actions>
     </SwipeActions>

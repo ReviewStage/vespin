@@ -20,7 +20,7 @@ tags: [settings, account]
 - scrollUntilVisible:
     element: "Grok Build"
 - assertVisible: "Connected"
-- assertVisible: "Claude plan · API key"
+- assertVisible: "2 Claude plans · API key"
 - assertVisible: "Codex plan · API key"
 - assertVisible: "Not connected"
 - takeScreenshot: settings-provider-accounts
@@ -28,7 +28,46 @@ tags: [settings, account]
 - waitForAnimationToEnd
 - assertVisible: "Claude plan"
 - assertVisible: "API key · …4d1a"
+- assertVisible: "Work plan"
+- assertVisible: "Token rejected"
 - takeScreenshot: settings-provider-accounts-claude
+- longPressOn: "Work plan"
+- waitForAnimationToEnd
+- assertVisible: "Rename"
+- assertVisible: "Move up"
+- assertNotVisible: "Move down"
+- takeScreenshot: settings-provider-accounts-claude-menu
+- tapOn: "Move up"
+- waitForAnimationToEnd
+- takeScreenshot: settings-provider-accounts-reordered
+- longPressOn: "Work plan"
+- waitForAnimationToEnd
+- assertVisible: "Move down"
+- tapOn: "Rename"
+- waitForAnimationToEnd
+- assertVisible: "Plan name"
+- takeScreenshot: settings-provider-accounts-rename
+- eraseText
+- inputText: "Team plan"
+- tapOn: "Rename"
+- waitForAnimationToEnd
+- assertVisible: "Team plan"
+- assertNotVisible: "Work plan"
+- takeScreenshot: settings-provider-accounts-renamed
+- tapOn: "Reconnect"
+- waitForAnimationToEnd
+- assertVisible: "Or paste a setup token"
+- takeScreenshot: settings-provider-accounts-reconnect
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- longPressOn: "API key · …4d1a"
+- waitForAnimationToEnd
+- tapOn: "Replace key"
+- waitForAnimationToEnd
+- assertVisible: "Anthropic API key"
+- takeScreenshot: settings-provider-accounts-replace
+- tapOn: "Cancel"
+- waitForAnimationToEnd
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
@@ -36,6 +75,8 @@ tags: [settings, account]
 - waitForAnimationToEnd
 - assertVisible: "ChatGPT Pro"
 - assertVisible: "API key · …91ab"
+- assertVisible: "OpenAI rejected this key."
+- assertVisible: "Replace key"
 - takeScreenshot: settings-provider-accounts-codex
 - longPressOn: "ChatGPT Pro"
 - waitForAnimationToEnd

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   anyHarnessReady,
   type CredentialProvider,
+  credentialMoved,
+  credentialRenamed,
   credentialsLine,
+  credentialsOf,
   HARNESSES_DRAWN,
   keepsPlan,
   keyLineWords,
@@ -192,5 +195,46 @@ describe("planLineWords", () => {
         NOW,
       ),
     ).toBe(words);
+  });
+});
+
+describe("credentialsOf", () => {
+  const at = { status: PROVIDER_KEY_STATUS.VERIFIED, statusAt: 1, addedAt: 1, hint: "…7f2c" };
+  const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+
+  const claude = (id: string, position: number) => ({
+    ...at,
+    provider,
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    id,
+    position,
+    forAgents: true,
+  });
+
+  const credentials = credentialsOf(
+    [claude("first", 0), claude("last", 2)],
+    [{ ...at, provider, id: "key", position: 1 }],
+  );
+
+  it("orders plans and keys together, by place", () => {
+    expect(credentials.map(({ id }) => id)).toEqual(["first", "key", "last"]);
+  });
+
+  it("asks to move an account among all of them, and nothing where it stays", () => {
+    expect(credentialMoved(provider, credentials, 2, 0)).toEqual({
+      provider,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      subscriptionIds: ["last", "first", "key"],
+    });
+    expect(credentialMoved(provider, credentials, 1, 1)).toBeUndefined();
+  });
+
+  it("renames a plan as its plan and a key as a key", () => {
+    expect(credentialRenamed(provider, credentials, "last", "Work").kind).toBe(
+      PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    );
+    expect(credentialRenamed(provider, credentials, "key", "Work").kind).toBe(
+      PROVIDER_KEY_KIND.API_KEY,
+    );
   });
 });

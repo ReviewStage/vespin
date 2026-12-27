@@ -40,6 +40,11 @@ export const TERM = {
   UPDATE: { one: "update", many: "updates" },
 } as const satisfies Record<string, Noun>;
 
+export const MOVE_WORDS = {
+  UP: "Move up",
+  DOWN: "Move down",
+} as const;
+
 export const VERB = {
   SIGN_OUT: "Sign out",
   TRY_AGAIN: "Try again",
