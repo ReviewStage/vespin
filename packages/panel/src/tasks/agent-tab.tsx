@@ -372,6 +372,7 @@ import {
   useMessageAsked,
   useMessageReveal,
 } from "./message-links.js";
+import { FallbackQuoteHolder } from "./message-preview-read.js";
 import { MessageReactionsOn } from "./message-reactions.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
@@ -536,8 +537,16 @@ function useLiveDoors(
 }
 
 function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): ReactNode {
+  const agentId = useContext(TranscriptAgent);
+  const messageId = message.clientId ?? message.id;
+
+  const holder = useMemo(
+    () => (agentId === undefined ? undefined : { agentId, messageId }),
+    [agentId, messageId],
+  );
+
   const sent = agentMessageOf(message);
-  const reactions = useContext(MessageReactionsOn).get(message.clientId ?? message.id);
+  const reactions = useContext(MessageReactionsOn).get(messageId);
 
   if (sent === undefined) return null;
   const text = messageWords(message);
@@ -564,7 +573,9 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
       />
       {words === "" ? null : (
         <ChatBubble side={CHAT_SIDE.RECEIVED} run={CHAT_RUN.ALONE}>
-          <TranscriptWords text={words} />
+          <FallbackQuoteHolder value={holder}>
+            <TranscriptWords text={words} />
+          </FallbackQuoteHolder>
         </ChatBubble>
       )}
       {reactions === undefined ? null : <AgentReactions reactions={reactions} />}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { privateLinksIn, QUOTE_PLACE } from "./message-preview-wire.js";
+import {
+  messageLinksIn,
+  privateLinksIn,
+  QUOTE_PLACE,
+  withoutMessageLinks,
+} from "./message-preview-wire.js";
 
 const MANAGER = "7d3f0c1e-2b4a-4c8d-9e6f-1a2b3c4d5e6f";
 const OTHER = "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9";
@@ -31,4 +36,13 @@ describe("a sent message's private links", () => {
   ])("$name", ({ text, place, private: expected }) => {
     expect(privateLinksIn(text, place)).toEqual(expected);
   });
+});
+
+it("words without message links keep every other link and leave no message to read", () => {
+  const other = "https://github.com/acme/web/pull/1";
+  const text = `See [this](${link(OTHER, "a1")}), ${link(OTHER, "a2")}. And ${other}`;
+  const left = withoutMessageLinks(text);
+
+  expect(messageLinksIn(left)).toEqual([]);
+  expect(left).toContain(`And ${other}`);
 });

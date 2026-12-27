@@ -38,6 +38,7 @@ import {
   orStoreRefusal,
 } from "../agent-tools.js";
 import { agentViewer, PUBLIC_READ_ONLY, privateToAnother, writesAgent } from "../answer-reach.js";
+import { keepForwardedCopies } from "../message-quotes.js";
 import { workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import {
@@ -45,6 +46,7 @@ import {
   forwardedImages,
   forwardedImagesInput,
 } from "./forwarded-images.js";
+import { FORWARD_INPUT, forwardAsked, readForwards, withForwards } from "./forwarded-messages.js";
 import { carriedChatIds, causeOfRelay, type WorkCause } from "./from-message.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 
@@ -148,6 +150,7 @@ const MESSAGE_AGENT_INPUT = Schema.Struct({
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_MESSAGE_WORDS_CHARS)),
     "What to tell it, short and complete.",
   ),
+  forward: FORWARD_INPUT,
   images: Schema.optionalKey(forwardedImagesInput("with this message")),
   fromMessage: FROM_MESSAGE_INPUT,
 });
@@ -161,6 +164,7 @@ const readFromMessage = Schema.decodeUnknownResult(MESSAGE_AGENT_INPUT.fields.fr
 interface MessageAsked {
   readonly agentId: AgentIdAsked;
   readonly text: string;
+  readonly forward: readonly string[];
   readonly images: readonly string[];
   readonly fromMessage: string | undefined;
 }
@@ -201,6 +205,10 @@ function readMessage(input: UnparsedWireValue): Result.Result<MessageAsked, stri
     return Result.fail(MESSAGE_AGENT_REFUSAL.TOO_LONG(text.length));
   }
 
+  const forward = forwardAsked(input.forward);
+
+  if (Result.isFailure(forward)) return Result.fail(forward.failure);
+
   const images = input.images === undefined ? Result.succeed([]) : readImages(input.images);
 
   if (Result.isFailure(images)) return Result.fail(MESSAGE_AGENT_REFUSAL.IMAGES);
@@ -215,6 +223,7 @@ function readMessage(input: UnparsedWireValue): Result.Result<MessageAsked, stri
   return Result.succeed({
     agentId: agentId.value,
     text,
+    forward: forward.success,
     images: images.success,
     fromMessage: fromMessage.success,
   });
@@ -380,7 +389,7 @@ export function runMessageAgent(
   const asked = readMessage(input);
 
   if (Result.isFailure(asked)) return Effect.succeed(agentToolRejected(asked.failure));
-  const { agentId, text, images, fromMessage } = asked.success;
+  const { agentId, text, forward, images, fromMessage } = asked.success;
   const { caller } = call;
   const sender = callerAgent(caller);
 
@@ -418,6 +427,10 @@ export function runMessageAgent(
 
       if (target.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
 
+      const forwards = yield* readForwards(sender, forward);
+
+      if (Result.isFailure(forwards)) return agentToolRejected(forwards.failure);
+
       const attachments = yield* forwardedImages(
         { userId, organizationId: workspace.value, conversationId: sender.conversationId },
         images,
@@ -441,18 +454,20 @@ export function runMessageAgent(
         sender,
         target,
         workspace.value,
-        text,
+        yield* withForwards(sender, text, forwards.success),
         attachments.success,
         cause.success,
         answerable,
       );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
+      const messageId = sentLineId(call.clientKey);
+      yield* keepForwardedCopies({ agentId: target.id, messageId }, forwards.success);
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         delivery: sent.success,
-        messageId: sentLineId(call.clientKey),
+        messageId,
         agent: {
           id: target.id,
           title: agentName(target),

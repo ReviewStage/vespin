@@ -642,6 +642,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
             task,
             workspaceId: agent.organizationId,
             viewer: { ...agentViewer(agent), userId },
+            senderWords:
+              line.sender.kind === MESSAGE_SENDER.SLACK ? "" : (line.serverWords ?? pointed),
           }),
         ),
   );

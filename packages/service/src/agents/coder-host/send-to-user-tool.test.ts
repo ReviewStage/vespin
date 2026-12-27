@@ -8,11 +8,13 @@ import { createAutomation, recordAutomationRun } from "@repo/database/models/aut
 import { keepConversationPictures } from "@repo/database/models/conversation-pictures";
 import {
   MANAGER_CHAT_OUTCOME,
+  readManagerChatMessage,
   readManagerChatMessageByKey,
   readManagerChatPage,
   readRunningTurnCallThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { recordOrigin } from "@repo/database/models/origins";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
 import {
@@ -61,6 +63,7 @@ import {
 } from "@repo/features/automation-wire";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
@@ -88,11 +91,13 @@ import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
+import { posthogConfigured, posthogServing } from "../../testing/posthog-flags.js";
 import { sandboxWith } from "../../testing/sandbox-files.js";
 import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { keptHandedImages } from "../attached-files.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import { FORWARD_REFUSAL } from "./forwarded-messages.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { spokenLineChat } from "./manager-chat-line.js";
 import { runEditChat } from "./manager-chat-tools.js";
@@ -2074,5 +2079,135 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
           elsewhere: null,
         });
       }),
+  );
+});
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("a message chat_send forwards", (it) => {
+  const LINKED = "a1a1a1a1";
+  const turnForwarding = posthogServing(FEATURE_FLAG.MESSAGE_FORWARDING);
+
+  const forwardedFrom = (manager: Agent, source: Agent, input: WireRecord = NEW_QUIET) =>
+    Effect.gen(function* () {
+      const forward =
+        source.id === manager.id
+          ? LINKED
+          : `https://vespin.dev/acme/agent/${source.id}/message/${LINKED}`;
+
+      const answer = yield* runSendToUser(
+        callOf(manager, randomUUID()),
+        unparsedWire({ ...input, text: "See this.", forward: [forward] }),
+        sandboxWithScreenshot,
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(posthogConfigured));
+
+      const messageId = String(answer.message_id);
+
+      const said = Option.getOrUndefined(
+        yield* readManagerChatMessage(yield* memberDb(manager.userId), manager.id, messageId),
+      );
+
+      const quoteFor = (holderMessageId: string) =>
+        readMessageQuote(manager.userId, {
+          holder: { agentId: manager.id, messageId: holderMessageId },
+          linked: { agentId: source.id, messageId: LINKED },
+        });
+
+      return { answer, messageId, said, quoteFor };
+    });
+
+  it.effect("is kept as a copy from a public Manager's chat or its own, and from no other", () =>
+    Effect.gen(function* () {
+      const owner = yield* openGithubUser();
+      const shared = yield* openManagerAgent(owner);
+      const workspace = shared.organizationId;
+      const other = yield* openManagerAgent(owner, workspace);
+      const secret = yield* openPrivateManager(owner, workspace);
+      const chief = yield* openChiefOfStaff(owner, workspace);
+
+      for (const manager of [shared, other, secret, chief]) {
+        yield* takeChatLine(manager, { member: owner, chatId: LINKED, turnId: null });
+      }
+
+      expect((yield* forwardedFrom(shared, other)).answer).toEqual({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: FORWARD_REFUSAL.OFF,
+      });
+      turnForwarding(owner, true);
+
+      const kept = yield* Effect.forEach(
+        [
+          [shared, other],
+          [shared, shared],
+          [secret, shared],
+          [secret, secret],
+          [chief, chief],
+          [chief, secret],
+        ] as const,
+        ([holder, source]) =>
+          Effect.gen(function* () {
+            const { answer, messageId, said, quoteFor } = yield* forwardedFrom(holder, source);
+            assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(answer));
+            assert.match(
+              said?.text ?? "",
+              new RegExp(`^See this\\.\\n\\n\\[@Forwarded message\\]\\(\\S+/${LINKED}\\)$`, "u"),
+            );
+
+            return Option.isSome(yield* quoteFor(messageId));
+          }),
+      );
+
+      expect(kept).toEqual([true, true, true, true, true, false]);
+
+      for (const source of [secret, chief]) {
+        const { answer } = yield* forwardedFrom(shared, source);
+        expect(answer.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+      }
+
+      const four = yield* runSendToUser(
+        callOf(shared, randomUUID()),
+        unparsedWire({
+          ...NEW_QUIET,
+          text: "See this.",
+          forward: Array.from({ length: 4 }, () => LINKED),
+        }),
+        sandboxWithScreenshot,
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(posthogConfigured));
+
+      expect(four).toEqual({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: FORWARD_REFUSAL.MALFORMED,
+      });
+    }),
+  );
+
+  it.effect("goes in a thread, and is read from an ask's Inbox message too", () =>
+    Effect.gen(function* () {
+      const owner = yield* openGithubUser();
+      const shared = yield* openManagerAgent(owner);
+      const other = yield* openManagerAgent(owner, shared.organizationId);
+      turnForwarding(owner, true);
+      yield* takeChatLine(other, { member: owner, chatId: LINKED, turnId: null });
+      yield* takeChatLine(shared, { member: owner, chatId: "b2b2b2b2", turnId: null });
+
+      const { answer, messageId, quoteFor } = yield* forwardedFrom(shared, other, {
+        thread: "b2b2b2b2",
+        intent: MANAGER_CHAT_INTENT.ASK,
+        to: `[@Ada](https://vespin.dev/acme/person/${owner})`,
+        ask: { type: INBOX_ASK.DECIDE, options: [{ label: "Yes" }, { label: "No" }] },
+      });
+
+      expect(answer, JSON.stringify(answer)).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        thread: "b2b2b2b2",
+      });
+
+      const [row] = yield* Database.use((db) =>
+        db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, shared.id), eq(inboxMessage.chatId, messageId))),
+      );
+
+      expect(Option.isSome(yield* quoteFor(row?.id ?? ""))).toBe(true);
+    }),
   );
 });

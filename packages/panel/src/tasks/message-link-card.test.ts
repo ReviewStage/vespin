@@ -29,6 +29,7 @@ import { MessageChipCard, UnreadMessageCard } from "./chip-cards.js";
 import { ChipCards } from "./chip-cards-place.js";
 import { ClosedChipCard } from "./chip-reach.js";
 import { MessageWords } from "./inbox-message.js";
+import { FallbackQuoteHolder } from "./message-preview-read.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { OpenLinkProvider } from "./use-open-link.js";
 
@@ -554,4 +555,35 @@ test("no-op echo hover pills are suppressed when a chip has no extra metadata", 
   const chip = container.querySelector("[data-mention-ref]");
   expect(chip).not.toBeNull();
   expect(chip?.hasAttribute("data-carded")).toBe(false);
+});
+
+test("a line another agent sent draws its forwarded message live, and from its kept copy where the original is closed", async () => {
+  const holder = { agentId: MANAGER_ID, messageId: "line-1" };
+
+  for (const closed of [false, true]) {
+    handState({});
+    const asked: boolean[] = [];
+
+    fakeActPort({
+      [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: (params: { readonly holderMessageId?: string }) => {
+        const kept = params.holderMessageId === holder.messageId;
+        asked.push(kept);
+
+        return Promise.resolve(
+          closed && !kept ? { failure: AGENT_CALL_FAILURE.NOT_FOUND } : { preview: PREVIEW },
+        );
+      },
+    });
+
+    const container = await mount(
+      createElement(
+        FallbackQuoteHolder,
+        { value: holder },
+        createElement(TranscriptWords, { text: `${MESSAGE_URL}${closed ? "1" : "2"}` }),
+      ),
+    );
+
+    expect(drawnIn(container)).toEqual(["card"]);
+    expect(asked.includes(true)).toBe(closed);
+  }
 });
