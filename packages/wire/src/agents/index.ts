@@ -252,8 +252,6 @@ export {
   type PullRequestState,
 } from "./pull-request-state.js";
 
-export type { ReplyButtonAction } from "./reply-button-wire.js";
-
 export {
   type RunActionOutputAnswer,
   type ShellExit,
