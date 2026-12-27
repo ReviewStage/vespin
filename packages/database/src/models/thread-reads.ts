@@ -107,11 +107,45 @@ const setDone = SqlSchema.findAll({
     ),
 });
 
-const markSettled = SqlSchema.findAll({
-  Request: Schema.Struct({ db: MemberDatabaseSchema, itemId: Schema.String }),
-  Result: TxidRowSchema,
-  execute: ({ db, itemId }) =>
-    Database.use((store) =>
+export const ASK_MARK = {
+  READ: "read",
+  SEEN: "seen",
+  UNREAD: "unread",
+  SETTLED: "settled",
+} as const;
+
+type AskMarkKind = (typeof ASK_MARK)[keyof typeof ASK_MARK];
+
+const READ_KEPT = sql`greatest(${threadRead.readThrough}, excluded.read_through)`;
+
+function askMarkMoves(mark: AskMarkKind, unreadThrough: Date | null) {
+  switch (mark) {
+    case ASK_MARK.SEEN:
+      return { readThrough: READ_KEPT };
+    case ASK_MARK.READ:
+      return { readThrough: READ_KEPT, markedUnread: false };
+    case ASK_MARK.SETTLED:
+      return { readThrough: READ_KEPT, markedUnread: false, doneThrough: DONE_KEPT };
+    case ASK_MARK.UNREAD:
+      return unreadThrough === null
+        ? { markedUnread: true }
+        : { readThrough: sql`excluded.read_through`, markedUnread: true };
+  }
+}
+
+const moveAskMark = SqlSchema.void({
+  Request: Schema.Struct({
+    db: MemberDatabaseSchema,
+    itemId: Schema.String,
+    mark: Schema.Literals(Object.values(ASK_MARK)),
+    unreadThrough: Schema.NullOr(Schema.Date),
+  }),
+  execute: ({ db, itemId, mark, unreadThrough }) => {
+    const unread = mark === ASK_MARK.UNREAD;
+    const askedAt = sql<Date>`${chatColumns.createdAt}`;
+    const through = sql<Date>`${unreadThrough?.toISOString() ?? null}::timestamptz`;
+
+    return Database.use((store) =>
       store
         .insert(threadRead)
         .select(
@@ -126,8 +160,12 @@ const markSettled = SqlSchema.findAll({
                 threadId: sql<string>`coalesce(${chatColumns.threadRoot}, ${chatColumns.id})`.as(
                   threadRead.threadId.name,
                 ),
-                readThrough: sql<Date>`${chatColumns.createdAt}`.as(threadRead.readThrough.name),
-                doneThrough: sql<Date>`${chatColumns.createdAt}`.as(threadRead.doneThrough.name),
+                readThrough: (unread ? through : askedAt).as(threadRead.readThrough.name),
+                markedUnread: sql<boolean>`${unread}::boolean`.as(threadRead.markedUnread.name),
+                doneThrough: (mark === ASK_MARK.SETTLED
+                  ? askedAt
+                  : sql<Date>`null::timestamptz`
+                ).as(threadRead.doneThrough.name),
               },
               eq(inboxItem.id, itemId),
             )
@@ -136,16 +174,9 @@ const markSettled = SqlSchema.findAll({
               and(eq(chatColumns.agentId, inboxItem.agentId), eq(chatColumns.id, inboxItem.key)),
             ),
         )
-        .onConflictDoUpdate({
-          target: THREAD_KEY,
-          set: {
-            readThrough: sql`greatest(${threadRead.readThrough}, excluded.read_through)`,
-            markedUnread: false,
-            doneThrough: DONE_KEPT,
-          },
-        })
-        .returning(TXID_RETURNING),
-    ),
+        .onConflictDoUpdate({ target: THREAD_KEY, set: askMarkMoves(mark, unreadThrough) }),
+    );
+  },
 });
 
 const MarksRequestSchema = Schema.Struct({
@@ -234,8 +265,13 @@ export function markThreadUnread(
   return Effect.map(markUnread({ ...threadRequest(userId, thread), through }), txidOf);
 }
 
-export function markAskSettledInThread(db: MemberDatabase, itemId: string): AgentStoreEffect<void> {
-  return Effect.asVoid(markSettled({ db, itemId }));
+export function markAskInThread(
+  db: MemberDatabase,
+  itemId: string,
+  mark: AskMarkKind,
+  unreadThrough: Date | null = null,
+): AgentStoreEffect<void> {
+  return moveAskMark({ db, itemId, mark, unreadThrough });
 }
 
 export interface ThreadDoneKept {

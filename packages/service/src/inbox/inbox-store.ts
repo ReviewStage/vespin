@@ -40,7 +40,7 @@ import {
   quietTaskChecksTried,
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
-import { markAskSettledInThread } from "@repo/database/models/thread-reads";
+import { ASK_MARK, markAskInThread } from "@repo/database/models/thread-reads";
 import {
   agentReachableBy,
   agentReadableBy,
@@ -2815,6 +2815,32 @@ const upsertUnreadThrough = SqlSchema.findOneOption({
     ),
 });
 
+type ReaderItem = typeof ReaderItemSchema.Type;
+
+function inThreadToo<A>(
+  marked: InboxStoreEffect<A>,
+  { db, itemId }: ReaderItem,
+  mark: Parameters<typeof markAskInThread>[2],
+  unreadThrough?: Date,
+): InboxStoreEffect<A> {
+  return Effect.tap(marked, () => markAskInThread(db, itemId, mark, unreadThrough));
+}
+
+const markItemRead = (request: ReaderItem) =>
+  inThreadToo(upsertRead(request), request, ASK_MARK.READ);
+
+const markItemSettled = (request: ReaderItem) =>
+  inThreadToo(upsertRead(request), request, ASK_MARK.SETTLED);
+
+const markItemSeen = (request: ReaderItem) =>
+  inThreadToo(upsertSeen(request), request, ASK_MARK.SEEN);
+
+const markItemUnread = (request: ReaderItem) =>
+  inThreadToo(upsertUnread(request), request, ASK_MARK.UNREAD);
+
+const markItemUnreadThrough = (request: ReaderItem, through: Date) =>
+  inThreadToo(upsertUnreadThrough({ ...request, through }), request, ASK_MARK.UNREAD, through);
+
 const findReaderUnread = SqlSchema.findOneOption({
   Request: ReaderItemSchema,
   Result: Schema.Struct({ unread: Schema.Boolean }),
@@ -3842,7 +3868,7 @@ export function markInboxItemRead(
 ): InboxStoreEffect<InboxMarked | false> {
   const request = { db, itemId };
 
-  return Effect.flatMap(upsertRead(request), (marked) => markerFound(marked, request));
+  return Effect.flatMap(markItemRead(request), (marked) => markerFound(marked, request));
 }
 
 export function markInboxItemUnread(
@@ -3851,7 +3877,7 @@ export function markInboxItemUnread(
 ): InboxStoreEffect<InboxMarked | false> {
   const request = { db, itemId };
 
-  return Effect.flatMap(upsertUnread(request), (marked) => markerFound(marked, request));
+  return Effect.flatMap(markItemUnread(request), (marked) => markerFound(marked, request));
 }
 
 export function markInboxItemSeen(
@@ -3861,7 +3887,7 @@ export function markInboxItemSeen(
   const request = { db, itemId };
 
   return Effect.gen(function* () {
-    const marked = yield* markerFound(yield* upsertSeen(request), request);
+    const marked = yield* markerFound(yield* markItemSeen(request), request);
 
     if (marked === false) return false;
     const read = yield* findReaderUnread(request);
@@ -3880,7 +3906,7 @@ export function markInboxItemUnreadFrom(
 
     if (Option.isNone(sent)) return false;
     const through = new Date(unreadThroughOf(sent.value.createdAt.getTime()));
-    const marked = yield* upsertUnreadThrough({ db, itemId, through });
+    const marked = yield* markItemUnreadThrough({ db, itemId }, through);
 
     return yield* markerFound(marked, { db, itemId });
   });
@@ -4012,7 +4038,7 @@ export function withdrawInboxAnswer(
         yield* deleteMessage({ itemId, clientKey: answerKey });
       }
 
-      yield* upsertRead({ db, itemId });
+      yield* markItemRead({ db, itemId });
       yield* receipt;
 
       return Option.map(yield* findItem({ db, itemId }), (row) => storedItem(row, db.userId).item);
@@ -4104,8 +4130,7 @@ function closeAsMember(
           });
 
           yield* finishSettledAsksLater(withdrawn);
-          yield* upsertRead({ db, itemId });
-          yield* markAskSettledInThread(db, itemId);
+          yield* markItemSettled({ db, itemId });
           yield* writeReceiptKept;
           const { txid } = closed.value;
 
@@ -4204,7 +4229,7 @@ export function withdrawInboxClose(
       yield* deleteMessage({ itemId, clientKey: closeKey });
 
       if (openAsk !== null) yield* reopenAskOrNone(itemId, openAsk);
-      yield* upsertRead({ db, itemId });
+      yield* markItemRead({ db, itemId });
       yield* receipt;
 
       return Option.map(yield* findItem({ db, itemId }), (row) => storedItem(row, db.userId).item);
@@ -4269,7 +4294,7 @@ export function handOffInboxItem(
         });
 
         yield* finishSettledAsksLater(withdrawn);
-        yield* upsertRead({ db, itemId });
+        yield* markItemRead({ db, itemId });
         yield* writeReceiptKept;
         const { txid } = handed.value;
 
@@ -4404,7 +4429,7 @@ export function acknowledgeInboxItem(
         const nodded = yield* acknowledgeNotice({ db, itemId, revision, answerKey, now });
 
         if (Option.isNone(nodded)) return Option.none();
-        yield* upsertRead({ db, itemId });
+        yield* markItemRead({ db, itemId });
         yield* writeReceiptKept;
         const { txid } = nodded.value;
 
@@ -4590,8 +4615,7 @@ function answerAsk(
         });
 
         if (Option.isNone(answered)) return standing(INBOX_ASK_ANSWER.NOT_OPEN);
-        yield* upsertRead({ db, itemId });
-        yield* markAskSettledInThread(db, itemId);
+        yield* markItemSettled({ db, itemId });
         yield* keepAnswer({
           userId: db.userId,
           itemId,
@@ -5148,7 +5172,7 @@ function wroteMessage(
     if (member !== undefined) {
       const { userId, clientKey: answerKey, revision } = member;
       const db = yield* memberDb(userId);
-      yield* upsertRead({ db, itemId });
+      yield* markItemRead({ db, itemId });
 
       if (revision !== undefined) {
         yield* acknowledgeNotice({ db, itemId, revision, answerKey, now });
@@ -5518,7 +5542,7 @@ function startThread(
             now,
           })),
         );
-        yield* upsertRead({ db, itemId });
+        yield* markItemRead({ db, itemId });
         const item = yield* itemAsWritten(db.userId, itemId, db.userId);
 
         return Option.some({ item, outcome: INBOX_MESSAGE_OUTCOME.WRITTEN });

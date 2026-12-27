@@ -46,6 +46,7 @@ import {
   managerThreadsPageOf,
 } from "@repo/features/manager-threads-live";
 import { MANAGER_CHAT_PIN_ROWS_READ, MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
+import { unreadThroughOf } from "@repo/features/read-mark";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -53,6 +54,10 @@ import {
   answerInboxAsk,
   closeInboxItemAsMember,
   INBOX_ASK_ANSWER,
+  markInboxItemRead,
+  markInboxItemSeen,
+  markInboxItemUnread,
+  markInboxItemUnreadFrom,
   postInboxThread,
 } from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -908,7 +913,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   );
 
   it.effect(
-    "answering or resolving a thread's ask reads the thread and marks it done through the ask for the member who settled it alone, a reply after the ask staying new, and an account outside the workspace moves no mark",
+    "answering or resolving a thread's ask reads the thread and marks it done through the ask for the member who settled it alone, a reply after the ask staying new, every read mark on the ask moves the thread's too, and an account outside the workspace moves no mark",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -1036,6 +1041,42 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           [followed, true, false],
           [last, false, true],
         ]);
+
+        const marked = yield* say(reader, manager, "Ship the banner?", 21);
+        const markedAsk = yield* askedIn(marked, 22);
+        const askMessage = markedAsk.ask;
+
+        const markOf = (userId: string) =>
+          Effect.map(
+            readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
+              { agentId: manager, threadId: marked },
+            ]),
+            ([mark]) => [mark?.readThrough, mark?.markedUnread, mark?.doneThrough],
+          );
+
+        const outsiderDb = yield* memberDb(outsider);
+        assert.equal(yield* markInboxItemRead(outsiderDb, markedAsk.id), false);
+        assert.equal(yield* markInboxItemSeen(outsiderDb, markedAsk.id), false);
+        assert.equal(yield* markInboxItemUnread(outsiderDb, markedAsk.id), false);
+        assert.equal(yield* markInboxItemUnreadFrom(outsiderDb, markedAsk.id, askMessage), false);
+        assert.deepEqual(yield* markOf(outsider), [null, false, null]);
+
+        const db = yield* memberDb(reader);
+        yield* markInboxItemSeen(db, markedAsk.id);
+        assert.deepEqual(yield* markOf(reader), [at(22), false, null]);
+        yield* markInboxItemUnread(db, markedAsk.id);
+        assert.deepEqual(yield* markOf(reader), [at(22), true, null]);
+        yield* markInboxItemSeen(db, markedAsk.id);
+        assert.deepEqual(yield* markOf(reader), [at(22), true, null], "a glance keeps it unread");
+        yield* markInboxItemRead(db, markedAsk.id);
+        assert.deepEqual(yield* markOf(reader), [at(22), false, null]);
+        yield* markInboxItemUnreadFrom(db, markedAsk.id, askMessage);
+        assert.deepEqual(yield* markOf(reader), [
+          new Date(unreadThroughOf(at(22).getTime())),
+          true,
+          null,
+        ]);
+        assert.deepEqual(yield* markOf(owner), [null, false, null]);
       }).pipe(Effect.provide(memoryBlobStore().layer)),
   );
 
