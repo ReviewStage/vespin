@@ -44,7 +44,6 @@ import { lookLane } from "./sync/lane.js";
 import { syncTail } from "./sync/tail.js";
 import { linearAppFromEnvironment } from "./triggers/linear/linear-app-config.js";
 import { sentryAppFromEnvironment } from "./triggers/sentry/sentry-app-config.js";
-import { voiceCallLeasesFromEnvironment } from "./voice/voice-call-lease.js";
 
 const webConfigProvider = ConfigProvider.layer(Effect.sync(() => ConfigProvider.fromEnv()));
 
@@ -128,7 +127,6 @@ export const webServices = Layer.mergeAll(
   baseSnapshotBuildsFromEnvironment,
   githubDeliveryReadsFromEnvironment,
   slackInboundFromEnvironment,
-  voiceCallLeasesFromEnvironment,
   modelCatalogLayer,
   cursorModelCatalogLayer.pipe(
     Layer.provide(Layer.merge(FetchHttpClient.layer, hostedEnvironment)),

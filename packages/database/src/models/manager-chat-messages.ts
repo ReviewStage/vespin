@@ -16,6 +16,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -27,7 +28,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, inTransaction, queryBuilder } from "../core/query.js";
@@ -405,14 +406,14 @@ const settleGrowing = SqlSchema.void({
 });
 
 const findCallOn = SqlSchema.findAll({
-  Request: Schema.String,
+  Request: Schema.Struct({ agentId: Schema.String, now: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: (agentId) =>
+  execute: ({ agentId, now }) =>
     Database.use((db) =>
       db
         .select({ id: voiceCallTable.id })
         .from(voiceCallTable)
-        .where(eq(voiceCallTable.agentId, agentId))
+        .where(and(eq(voiceCallTable.agentId, agentId), gt(voiceCallTable.leaseUntil, now)))
         .limit(1),
     ),
 });
@@ -1024,7 +1025,8 @@ export function growManagerChatLine(
         if (Option.isNone(chat)) return { status: MANAGER_CHAT_OUTCOME.NO_CHAT } as const;
         const manager = chat.value;
         const outcome = yield* lineWritten(db, manager, { ...line, text });
-        const calls = yield* findCallOn(manager.id);
+        const now = new Date(yield* Clock.currentTimeMillis);
+        const calls = yield* findCallOn({ agentId: manager.id, now });
 
         if (calls.length === 0) yield* settleGrowing(manager.id);
 

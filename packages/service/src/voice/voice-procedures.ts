@@ -1,14 +1,16 @@
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, runAsSystem } from "@repo/database/core/scoped-db";
 import { readAgentRouting, readReachedAgent } from "@repo/database/models/agent-store";
 import { listRecentMessages } from "@repo/database/models/message-reads";
 import { readTaskHeader, type TaskHeader } from "@repo/database/models/task-store";
-import { deleteVoiceCall, insertVoiceCall } from "@repo/database/models/voice-calls";
+import { insertVoiceCall } from "@repo/database/models/voice-calls";
 import { readAccountName } from "@repo/database/models/workspace-store";
 import { hostedOperations } from "@repo/features/contract";
-import { Clock, Effect, Option } from "effect";
+import { causeKind } from "@repo/runtime/effect";
+import { Clock, Duration, Effect, Option } from "effect";
 import { messageCredentialMissing } from "../agents/coder-host/agent-runtime-choice.js";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import type { SandboxDeleteReach } from "../agents/session-sandboxes.js";
 import {
   credentialMissing,
   HOSTED_REFUSAL,
@@ -17,16 +19,19 @@ import {
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
+import { outsideTransaction } from "../queues/in-process-delivery.js";
 import { createLiveSession, LIVE_INPUT } from "./live-session.js";
-import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
-import { VoiceCallLeases } from "./voice-call-lease.js";
+import { VOICE_CALL_LIMIT } from "./voice-call-bounds.js";
+import { voiceCallDelegations } from "./voice-call-delegations.js";
+import { holdVoiceCall } from "./voice-call-hold.js";
 import { voiceHistory, voiceInstructions } from "./voice-instructions.js";
 import { vespinVoiceKey } from "./voice-key.js";
 
-const MS_PER_SECOND = 1_000;
+const VOICE_CALL_JOB = "voice-calls";
 
 export interface VoiceProcedureSeams {
   resolveUserId: UserIdResolver;
+  keepAwake: SandboxDeleteReach["keepAwake"];
 }
 
 const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -115,25 +120,20 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
           agentId: agent.id,
           voice: input.voice,
           startedAt: new Date(now),
-          leaseUntil: new Date(now + VOICE_CALL_LEASE.MAX_DURATION_SECONDS * MS_PER_SECOND),
+          leaseUntil: new Date(now + Duration.toMillis(VOICE_CALL_LIMIT.FUNCTION)),
         }),
       );
 
-      const leases = yield* VoiceCallLeases;
-
-      yield* leases
-        .publish({ callId: call.id, callerId: call.callerId, epoch: call.leaseEpoch })
-        .pipe(
-          Effect.tapError((failed) =>
-            Effect.logWarning(`A voice call's first lease was not published: ${failed.reason}`),
+      yield* seams.keepAwake(
+        holdVoiceCall(call, key.value, voiceCallDelegations).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logError(`a voice call was let go: ${causeKind(cause)}`),
           ),
-          Effect.catch(() =>
-            Effect.andThen(
-              hostedStoreOrUnavailable(deleteVoiceCall(db, call.id)),
-              Effect.fail(HOSTED_REFUSAL.UNAVAILABLE),
-            ),
-          ),
-        );
+          Effect.annotateLogs({ callId: call.id }),
+          runAsSystem(VOICE_CALL_JOB),
+          outsideTransaction,
+        ),
+      );
 
       return { callId: call.id, sdp: created.sdp };
     }),

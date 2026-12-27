@@ -99,6 +99,10 @@
     "dest": "/api/pull-request-chapters.js?route=pull-requests/chapters&route-path=pull-requests/chapters"
   },
   {
+    "src": "/api/voice/session",
+    "dest": "/api/voice-call.js?route=voice/session&route-path=voice/session"
+  },
+  {
     "src": "/api/inbox/([^/]+)/attachments/([^/]+)",
     "dest": "/api/default.js?route=inbox/attachment&id=$1&attachment=$2"
   },
