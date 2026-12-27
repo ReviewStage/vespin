@@ -403,6 +403,64 @@ test.each<{ read: string; thread: DeviceThreads }>([
   },
 );
 
+const EARLIER_MESSAGES = "Earlier messages";
+
+const THREAD_REPLY = {
+  text: "Yes, after the last fix lands.",
+  threadRoot: "a1b2c3d4",
+  topLevel: false,
+} as const;
+
+const ANSWERED_ASK = {
+  ...THREAD_REPLY,
+  itemId: "3c9e7a10-2b4d-4f6e-8a1c-5d7f9b0e2a4c",
+  settlesAsk: true,
+} as const;
+
+test.each<{ held: string; count: number | null; replies: readonly Message[]; earlier: boolean }>([
+  { held: "no replies", count: null, replies: [], earlier: false },
+  {
+    held: "every reply",
+    count: 2,
+    replies: [kept("reply-3", "c3", 3, THREAD_REPLY), kept("reply-2", "c2", 2, THREAD_REPLY)],
+    earlier: false,
+  },
+  {
+    held: "every reply, one of them an ask's withdraw note",
+    count: 2,
+    replies: [kept("note-3", "c3", 3, ANSWERED_ASK), kept("reply-2", "c2", 2, THREAD_REPLY)],
+    earlier: false,
+  },
+  {
+    held: "fewer replies than its root counts",
+    count: 2,
+    replies: [kept("reply-3", "c3", 3, THREAD_REPLY)],
+    earlier: true,
+  },
+  {
+    held: "fewer replies than its root counts beside an answer the count leaves out",
+    count: 2,
+    replies: [
+      kept("answer-4", "c4", 4, { ...ANSWERED_ASK, author: INBOX_MESSAGE_AUTHOR.MEMBER }),
+      kept("reply-3", "c3", 3, THREAD_REPLY),
+    ],
+    earlier: true,
+  },
+])(
+  "a thread whose device holds $held says it has earlier messages: $earlier",
+  async ({ count, replies, earlier }) => {
+    const root = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+      text: "Cut the release tonight?",
+      thread: count === null ? null : { count, lastAt: null, repliers: [], asked: [] },
+    });
+
+    const { text } = await threadOnDevice([root], { a1b2c3d4: { rows: [...replies, root] } });
+
+    expect(text).toContain("Cut the release tonight?");
+    expect(text.includes(EARLIER_MESSAGES)).toBe(earlier);
+  },
+);
+
 test("a thread is gone only once the service confirmed the device's empty read of it", async () => {
   const painted = await threadOnDevice([], { a1b2c3d4: { rows: [], kept: true } });
   expect(painted.gone).not.toHaveBeenCalled();

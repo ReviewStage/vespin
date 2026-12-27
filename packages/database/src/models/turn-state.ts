@@ -647,6 +647,7 @@ const holdRunning = SqlSchema.findAll({
     turnId: Schema.String,
     conversationId: Schema.String,
     until: Schema.Date,
+    onCap: Schema.Boolean,
   }),
   Result: IdSchema,
   execute: (row) =>
@@ -656,7 +657,7 @@ const holdRunning = SqlSchema.findAll({
         .set({
           status: TURN_STATUS.PAUSED,
           waitsUntil: row.until,
-          waitsOnCap: false,
+          waitsOnCap: row.onCap,
           capFrom: row.until,
           leaseUntil: new Date(row.until.getTime() + TURN_DEADLINE.PROGRESS_MS),
         })
@@ -1490,11 +1491,19 @@ export function pausedTurnIds(conversationId: string): TurnStateEffect<readonly 
   return Effect.map(findPausedTurns(conversationId), (rows) => rows.map((row) => row.id));
 }
 
-export function holdTurn(
-  target: TurnTarget,
-  hold: { readonly turnId: string; readonly until: Date },
-): TurnStateEffect<boolean> {
-  return holdRunning({ ...hold, conversationId: target.conversationId }).pipe(
+export interface TurnHold {
+  readonly turnId: string;
+  readonly until: Date;
+  readonly onCap?: boolean | undefined;
+}
+
+export function holdTurn(target: TurnTarget, hold: TurnHold): TurnStateEffect<boolean> {
+  return holdRunning({
+    turnId: hold.turnId,
+    until: hold.until,
+    onCap: hold.onCap === true,
+    conversationId: target.conversationId,
+  }).pipe(
     Effect.flatMap((held) => waitsArmed(held, hold.until)),
     Effect.map((held) => held.length > 0),
   );

@@ -175,6 +175,8 @@ export {
 
 export { SEEN_IDS_MAX, seenIdsFrom, seenIdsUnion, seenIdsWith } from "./seen-ids.js";
 
+export { NO_OPTIONS_MATCH, settingOptionGroups } from "./setting-option-groups.js";
+
 export {
   joinedTeamOf,
   SETUP_GATE,
