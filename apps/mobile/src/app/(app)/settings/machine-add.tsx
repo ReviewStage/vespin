@@ -1,9 +1,13 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { hostInstallCommand, hostUserCodeOf } from "@repo/features/host-wire";
 import { ADD_MACHINE_WORDS } from "@repo/features/machines-settings-words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
+import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
   ActionRow,
+  EmptyState,
   GLYPH,
   ListSection,
   LOADING_ROW_LOOK,
@@ -19,6 +23,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { appStateQuery } from "../../../host/app-state-query.js";
+import { useHostActs } from "../../../host/host-provider.js";
 import { useKeeping } from "../../../keeping.js";
 import { MachineRow } from "../../../machine-row.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
@@ -45,9 +50,29 @@ export default function MachineAddScreen() {
 }
 
 function MachineAdd({ accountId }: { readonly accountId: string }) {
-  const { listed, installScriptUrl } = useYourMachines(accountId);
+  const acts = useHostActs();
+  const { listed, installScriptUrl, hostsStanding } = useYourMachines(accountId);
 
-  if (listed === undefined || installScriptUrl === undefined) return null;
+  if (listed === undefined || installScriptUrl === undefined) {
+    return (
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        {hostsStanding === HELD_STANDING.NEVER_FAILED ? (
+          <EmptyState
+            title={readFailedWords("your machines")}
+            symbol={GLYPH.FAILED}
+            readFailed
+            retry={() =>
+              void acts[ACT_KIND.HOSTS_RETRY]().catch((cause: unknown) =>
+                console.error("Failed to refetch machines.", cause),
+              )
+            }
+          />
+        ) : (
+          <EmptyState title={loadingWords("your machines")} symbol={GLYPH.HOST} loading />
+        )}
+      </Screen>
+    );
+  }
 
   return (
     <MachineAddPage
@@ -74,7 +99,7 @@ function MachineAddPage({
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
-      <SettingsForm>
+      <SettingsForm privateContent>
         <ListSection title={ADD_MACHINE_WORDS.INSTALL}>
           <ScriptRow script={command} />
           <ActionRow
