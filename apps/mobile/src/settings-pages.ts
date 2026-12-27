@@ -1,5 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { CLI_WORDS } from "@repo/features/cli-words";
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
+import { MCP_CLIENTS_WORDS } from "@repo/features/mcp-clients-words";
 import {
   PUSH_NOTIFICATIONS_STATE,
   PUSH_NOTIFICATIONS_TITLE,
@@ -102,7 +104,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.MCP]: {
     route: SETTINGS_ROUTE.MCP,
     symbol: GLYPH.PRODUCT,
-    words: [],
+    words: [MCP_CLIENTS_WORDS.CONNECT_APP, CLI_WORDS.INSTALL_LABEL],
   },
   [SETTINGS_VIEW.SKILLS]: { route: SETTINGS_ROUTE.SKILLS, symbol: GLYPH.SKILL, words: [] },
   [SETTINGS_VIEW.THIS_MAC]: {

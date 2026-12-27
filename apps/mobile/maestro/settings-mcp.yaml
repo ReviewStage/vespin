@@ -1,5 +1,5 @@
 appId: dev.vespin.ios
-tags: [integrations]
+tags: [integrations, settings]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
@@ -35,8 +35,22 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
+- tapOn: "Connect an app"
+- waitForAnimationToEnd
+- assertVisible: "VS Code"
+- takeScreenshot: settings-mcp-connect-menu
+- tapOn: "Codex"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "mcp-connect-code"
+- assertVisible: "Run in a terminal, then sign in from your browser."
+- takeScreenshot: settings-mcp-connect
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Copy install command"
+    element: "Sign in from your terminal"
     centerElement: true
-- assertVisible: ".*npm i -g vespin.*"
+- assertVisible:
+    id: "cli-install"
 - takeScreenshot: settings-mcp-cli

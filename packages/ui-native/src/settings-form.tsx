@@ -16,6 +16,7 @@ import {
   accessibilityAddTraits,
   accessibilityElement,
   accessibilityHidden,
+  accessibilityHint,
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
@@ -122,6 +123,8 @@ export const PUSH_ROW_GOES = {
 export type PushRowGoes = (typeof PUSH_ROW_GOES)[keyof typeof PUSH_ROW_GOES];
 
 const ROW_MORE_LABEL = "More";
+
+const COPY_HINT = "Copies it";
 
 const ROW_MORE_REACH = SPACE.S3;
 
@@ -665,6 +668,72 @@ export function CodeRow({ code, testId }: { readonly code: string; readonly test
     >
       {code}
     </Text>
+  );
+}
+
+type CopyRowProps = {
+  readonly step?: number | undefined;
+  readonly label: string;
+  readonly code: string;
+  readonly line?: string | undefined;
+  readonly onCopy: () => void;
+  readonly testId?: string | undefined;
+};
+
+export function CopyRow({ step, label, code, line, onCopy, testId }: CopyRowProps) {
+  const colors = useColors();
+  const copySize = useScaledSize(GLYPH_SIZE);
+
+  return (
+    <SwiftUIButton
+      onPress={onCopy}
+      modifiers={[
+        accessibilityLabel(label),
+        ...spokenValue(code, line),
+        accessibilityHint(COPY_HINT),
+        listRowBackground(colors.RAISED),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+      ]}
+    >
+      <HStack
+        spacing={SPACE_OFF_GRID.S2_5}
+        alignment="firstTextBaseline"
+        modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+      >
+        {step === undefined ? null : (
+          <RowLead>
+            <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{String(step)}</Text>
+          </RowLead>
+        )}
+        <VStack alignment="leading" spacing={SPACE.S1}>
+          <Text
+            modifiers={[foregroundStyle(colors.TEXT), alignmentGuide("listRowSeparatorLeading", 0)]}
+          >
+            {label}
+          </Text>
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
+              foregroundStyle(colors.TEXT_BODY),
+            ]}
+          >
+            {code}
+          </Text>
+          {line === undefined ? null : (
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(colors.TEXT_MUTED),
+              ]}
+            >
+              {line}
+            </Text>
+          )}
+        </VStack>
+        <Spacer />
+        <Image {...glyphImage(GLYPH.COPY)} size={copySize} color={colors.TEXT_MUTED} />
+      </HStack>
+    </SwiftUIButton>
   );
 }
 
