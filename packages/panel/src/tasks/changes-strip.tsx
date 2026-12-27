@@ -10,7 +10,7 @@ export interface StripPeek {
   readonly onPointerLeave: (event: React.PointerEvent<HTMLElement>) => void;
 }
 
-function statusTone(status: ChangedFileStatus): StatusTone {
+export function statusTone(status: ChangedFileStatus): StatusTone {
   switch (status) {
     case CHANGED_FILE_STATUS.ADDED:
       return STATUS_TONE.COMPLETE;

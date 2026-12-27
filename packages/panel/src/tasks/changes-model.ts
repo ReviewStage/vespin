@@ -1,7 +1,6 @@
 import {
   type AgentChangedFile,
   CHANGED_FILE_STATUS,
-  type ChangedFileStatus,
   DIFF_SIDE,
   type DiffSide,
   PATCH_OMITTED,
@@ -32,13 +31,6 @@ import {
   type DiffFileTexts,
   type DiffSelection,
 } from "../diff-view/contract.js";
-import {
-  FILE_MARK,
-  type FileMark,
-  type FileMarkStatus,
-  type FolderEntry,
-  type ReadFolder,
-} from "../file-tree/contract.js";
 
 export const EXPANSION_REFUSAL = {
   NOT_TEXT: "not-text",
@@ -60,13 +52,6 @@ export const DIFF_LOAD_REFUSED_WORDS = {
   [EXPANSION_REFUSAL.CHANGED]: "Cannot load its diff: it changed since these changes were read.",
   [EXPANSION_REFUSAL.UNAVAILABLE]: "Cannot load its diff just now.",
 } as const satisfies Record<ExpansionRefusal, string>;
-
-const STATUS_MARK = {
-  [CHANGED_FILE_STATUS.ADDED]: FILE_MARK.ADDED,
-  [CHANGED_FILE_STATUS.MODIFIED]: FILE_MARK.MODIFIED,
-  [CHANGED_FILE_STATUS.DELETED]: FILE_MARK.DELETED,
-  [CHANGED_FILE_STATUS.RENAMED]: FILE_MARK.RENAMED,
-} as const satisfies Record<ChangedFileStatus, FileMarkStatus>;
 
 const NO_SIDE = "/dev/null";
 
@@ -270,49 +255,70 @@ export function threadsOn(
   return { placed: placed.map(sided), above: above.map(sided) };
 }
 
-export function changeMarks(
-  files: readonly AgentChangedFile[],
-  beside: {
-    readonly threads?: readonly ReviewThread[] | undefined;
-    readonly viewed?: ((path: string) => boolean) | undefined;
-  } = {},
-): readonly FileMark[] {
-  const threads = new Map<string, number>();
+export function threadCounts(threads: readonly ReviewThread[] = []): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
 
-  for (const thread of beside.threads ?? []) {
-    threads.set(thread.path, (threads.get(thread.path) ?? 0) + 1);
-  }
+  for (const thread of threads) counts.set(thread.path, (counts.get(thread.path) ?? 0) + 1);
 
-  return files.map((file) => ({
-    path: file.path,
-    status: STATUS_MARK[file.status],
-    lines: { additions: file.additions, deletions: file.deletions },
-    threads: threads.get(file.path) ?? 0,
-    viewed: beside.viewed?.(file.path),
-  }));
+  return counts;
 }
 
-export function changedFolders(paths: readonly string[]): ReadFolder {
-  const folders = new Map<string, Map<string, boolean>>();
+export const CHANGED_NODE = {
+  FOLDER: "folder",
+  FILE: "file",
+} as const;
 
-  for (const path of paths) {
-    const segments = path.split("/");
-    segments.forEach((name, at) => {
-      const folder = segments.slice(0, at).join("/");
-      const entries = folders.get(folder) ?? new Map<string, boolean>();
-      folders.set(folder, entries);
-      entries.set(name, entries.get(name) === true || at < segments.length - 1);
-    });
+interface ChangedFolder {
+  readonly kind: typeof CHANGED_NODE.FOLDER;
+  readonly path: string;
+  readonly name: string;
+  readonly children: readonly ChangedNode[];
+}
+
+export type ChangedNode =
+  | ChangedFolder
+  | { readonly kind: typeof CHANGED_NODE.FILE; readonly file: AgentChangedFile };
+
+export function changedTree(
+  ordered: readonly AgentChangedFile[],
+  within = "",
+): readonly ChangedNode[] {
+  const folders = new Map<string, AgentChangedFile[]>();
+  const files: ChangedNode[] = [];
+
+  for (const file of ordered) {
+    const rest = file.path.slice(within.length);
+    const slash = rest.indexOf("/");
+
+    if (slash === -1) {
+      files.push({ kind: CHANGED_NODE.FILE, file });
+      continue;
+    }
+
+    const name = rest.slice(0, slash);
+    const held = folders.get(name) ?? [];
+    folders.set(name, held);
+    held.push(file);
   }
 
-  return (path) => {
-    const entries: FolderEntry[] = [...(folders.get(path) ?? [])].map(([name, folder]) => ({
-      name,
-      folder,
-    }));
+  return [
+    ...[...folders].map(([name, held]): ChangedFolder => {
+      const path = `${within}${name}`;
+      const children = changedTree(held, `${path}/`);
+      const [lone, ...others] = children;
 
-    return Promise.resolve({ entries, truncated: false });
-  };
+      return lone?.kind === CHANGED_NODE.FOLDER && others.length === 0
+        ? { ...lone, name: `${name}/${lone.name}` }
+        : { kind: CHANGED_NODE.FOLDER, path, name, children };
+    }),
+    ...files,
+  ];
+}
+
+export function changedFolderPaths(nodes: readonly ChangedNode[]): readonly string[] {
+  return nodes.flatMap((node) =>
+    node.kind === CHANGED_NODE.FOLDER ? [node.path, ...changedFolderPaths(node.children)] : [],
+  );
 }
 
 function filePatch(file: AgentChangedFile): string | undefined {

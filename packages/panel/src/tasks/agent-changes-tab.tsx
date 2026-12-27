@@ -83,6 +83,7 @@ import {
 } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { pullRequestChangesQueryOptions } from "./agent-reads.js";
+import { ChangedFilesPane } from "./changed-files-pane.js";
 import {
   type ChangesList,
   FileHead,
@@ -94,8 +95,6 @@ import {
 } from "./changes-list.js";
 import {
   blobShaOf,
-  changedFolders,
-  changeMarks,
   commentLines,
   commentLinesLabel,
   DIFF_LOAD_REFUSED_WORDS,
@@ -134,7 +133,6 @@ import {
 } from "./diff-list.js";
 import { useDiffLook, useSplitRoom } from "./file-diff.js";
 import { useSaveText } from "./file-menu.js";
-import { FileTreePane } from "./file-tree-pane.js";
 import {
   barMenuItems,
   paneToggleAction,
@@ -1649,9 +1647,8 @@ export function AgentChangesTab({
 
   const changed = useMemo(() => {
     const drawn = files ?? pullRequest?.files ?? [];
-    const paths = drawn.map((file) => file.path);
 
-    return { files: drawn, paths, ordered: treeOrder(drawn), folders: changedFolders(paths) };
+    return { files: drawn, ordered: treeOrder(drawn) };
   }, [pullRequest, files]);
 
   const viewSettings = useFileViewSettings();
@@ -1660,11 +1657,6 @@ export function AgentChangesTab({
     viewSettings.change("diffMinimizeComments", !viewSettings.settings.diffMinimizeComments);
 
   const list = useChangesList(changed.files, viewedFiles.marks, minimize, room.toggle);
-
-  const marks = useMemo(
-    () => changeMarks(changed.files, { threads: threads?.list, viewed: list.viewed }),
-    [changed.files, threads?.list, list.viewed],
-  );
 
   const answered = reads.count;
 
@@ -1818,11 +1810,10 @@ export function AgentChangesTab({
       null,
       <>
         <ChangedFilesSkeleton label={CHANGES_WORDS.READING} count={count} boxRef={setDiffBox} />
-        <FileTreePane
+        <ChangedFilesPane
           {...treeFrame}
-          file={shownFile?.path ?? ""}
-          only={changed.paths}
-          listFolder={changed.folders}
+          files={list.kept}
+          current={shownFile?.path ?? ""}
           search={search}
           onOpen={choose}
           reading={count}
@@ -1891,12 +1882,12 @@ export function AgentChangesTab({
         flash={flash}
         overscroll={overscroll}
       />
-      <FileTreePane
+      <ChangedFilesPane
         {...treeFrame}
-        file={shownFile.path}
-        only={changed.paths}
-        marks={marks}
-        listFolder={changed.folders}
+        files={list.kept}
+        current={shownFile.path}
+        threads={threads?.list}
+        viewed={list.viewed}
         search={search}
         onOpen={choose}
         onViewed={list.markViewed}
