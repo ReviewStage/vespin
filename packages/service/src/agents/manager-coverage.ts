@@ -194,7 +194,6 @@ type ManagerRowExclusions = {
 export const MANAGER_EXCLUSIONS = {
   account: {
     access: INTERNAL,
-    rollouts: INTERNAL,
     active: INTERNAL,
     writeTimeZone: INTERNAL,
     providerKeys: SECRET,

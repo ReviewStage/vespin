@@ -141,7 +141,7 @@ import {
   type TurnOpenStatus,
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import {
   Clock,
   type Context,
@@ -261,15 +261,20 @@ import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-se
 import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
 import { settledTurnListener } from "./settled-turns.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
+import { agentLineSender, type SteerLine, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import {
   queuedTurnListener,
+  TURN_PUBLISH,
   TURN_SENT,
   TurnQueue,
   type TurnQueueService,
 } from "./turn-delivery.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 import { readNativeTurnHanded } from "./turn-message.js";
+
+const ONE_PIXEL_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -3237,6 +3242,168 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
+  const gatheringManager = Effect.gen(function* () {
+    const api = runnerSandboxApi();
+    const blobs = memoryBlobStore();
+    const { userId, agent } = yield* openAgent;
+    yield* madeManagerInPlace(agent.id);
+    const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+    const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Hello."));
+    assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+    yield* runnerTook(agent.id);
+    yield* Database.use((db) =>
+      db
+        .update(messages)
+        .set({ turnId: messages.awaitsTurnId })
+        .where(eq(messages.conversationId, agent.conversationId)),
+    );
+    yield* openTurnsEnded(agent);
+    const manager = Option.getOrThrow(yield* readAgent(agent.userId, agent.id));
+    const published: { readonly turnId: string; readonly how: string }[] = [];
+
+    const queue: TurnQueueService = {
+      publish: ({ turnId }, how) =>
+        Effect.sync(() => {
+          published.push({ turnId, how });
+
+          return TURN_SENT.SENT;
+        }),
+    };
+
+    const steered = (line: Omit<SteerLine, "clientKey">) =>
+      steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), agent.userId, manager, {
+        ...line,
+        clientKey: randomUUID(),
+      }).pipe(
+        Effect.provideService(TurnQueue, queue),
+        Effect.provide(Layer.merge(services(api), blobs.layer)),
+      );
+
+    const reported = (from: Agent, text: string, attachments: SteerLine["attachments"] = []) =>
+      steered({
+        text,
+        attachments,
+        sender: agentLineSender(from),
+        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE, origins: [`origin of ${text}`] },
+        gathers: true,
+      });
+
+    const handed = Effect.gen(function* () {
+      const [launch] = api.commands;
+      assert.ok(launch !== undefined);
+
+      return (yield* sandboxLaunch(agent.userId, launch)).texts;
+    });
+
+    const stored = Database.use((db) =>
+      db
+        .select({
+          sender: messages.senderAgentId,
+          awaits: messages.awaitsTurnId,
+          metadata: messages.metadata,
+          parts: messages.parts,
+        })
+        .from(messages)
+        .where(
+          and(eq(messages.conversationId, agent.conversationId), isNotNull(messages.senderAgentId)),
+        )
+        .orderBy(asc(messages.seq)),
+    );
+
+    return {
+      manager,
+      published,
+      steered,
+      reported,
+      handed,
+      stored,
+      delivered: sessions
+        .deliverTurn(opened.sessionId, agent.conversationId)
+        .pipe(Effect.provide(blobs.layer)),
+    };
+  });
+
+  it.effect(
+    "agents' messages to an idle Manager gather behind one delayed delivery, then go to its runner together in order, each keeping its sender, origins, and picture",
+    () =>
+      Effect.gen(function* () {
+        const { published, reported, handed, stored, delivered } = yield* gatheringManager;
+        const { agent: first } = yield* openAgent;
+        const { agent: second } = yield* openAgent;
+        const before = yield* handed;
+
+        yield* reported(first, "The fix is up.");
+        yield* reported(second, "The tests are red.", [
+          { name: "red.png", mediaType: "image/png", data: ONE_PIXEL_PNG },
+        ]);
+        yield* reported(first, "The fix is merged.");
+
+        const lines = yield* stored;
+        const [turnId] = lines.map((line) => line.awaits);
+        assert.deepEqual(yield* handed, before);
+        assert.deepEqual(
+          published.filter(({ how }) => how !== TURN_PUBLISH.GUARD),
+          [{ turnId, how: TURN_PUBLISH.GATHERED }],
+        );
+        assert.deepEqual(
+          lines.map(({ sender, awaits, metadata }) => ({ sender, awaits, metadata })),
+          [
+            [first.id, "The fix is up."],
+            [second.id, "The tests are red."],
+            [first.id, "The fix is merged."],
+          ].map(([sender, text]) => ({
+            sender,
+            awaits: turnId,
+            metadata: {
+              channel: MESSAGE_CHANNEL.AGENT_MESSAGE,
+              origins: [`origin of ${text}`],
+            },
+          })),
+        );
+        assert.equal(
+          lines[1]?.parts.some((part) => part.type === "file"),
+          true,
+        );
+
+        yield* delivered;
+        const texts = (yield* handed).slice(before.length);
+        const [picture] = texts.splice(2, 1);
+        assert.match(picture ?? "", /^Image red\.png is attachment [0-9a-f-]{36}$/u);
+        assert.deepEqual(texts, ["The fix is up.", "The tests are red.", "The fix is merged."]);
+
+        yield* delivered;
+        assert.equal((yield* handed).length, before.length + 4);
+      }),
+  );
+
+  it.effect(
+    "a member's message to a Manager gathering agents' messages goes at once behind them, and an agent's message after it waits no more",
+    () =>
+      Effect.gen(function* () {
+        const { manager, published, steered, reported, handed, delivered } =
+          yield* gatheringManager;
+
+        const { agent: worker } = yield* openAgent;
+        const before = yield* handed;
+
+        yield* reported(worker, "The fix is up.");
+        yield* steered({
+          text: "Where does this stand?",
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
+        });
+        yield* reported(worker, "The fix is merged.");
+
+        const texts = (yield* handed).slice(before.length);
+        assert.equal(texts[0], "The fix is up.");
+        assert.ok(texts.includes("Where does this stand?"), JSON.stringify(texts));
+        assert.equal(texts.at(-1), "The fix is merged.");
+        yield* delivered;
+        assert.deepEqual((yield* handed).slice(before.length), texts);
+        assert.equal(texts.filter((text) => text === "The fix is up.").length, 1);
+        assert.equal(published.filter(({ how }) => how === TURN_PUBLISH.GATHERED).length, 1);
+      }),
+  );
+
   it.effect(
     "a Manager's runner gone idle after a member's message stays warm for five minutes, and its sandbox stops once the runner ends",
     () =>
@@ -4325,6 +4492,63 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           [true],
         );
         assert.ok((config.warmForMs ?? 0) > Duration.toMillis(Duration.hours(24)));
+      }),
+  );
+
+  it.effect.each([SANDBOX_STATUS.STARTING, SANDBOX_STATUS.STOPPING])(
+    "a message to a frozen runner whose sandbox reads as %s wakes it rather than launching another",
+    (status) =>
+      Effect.gen(function* () {
+        const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
+
+        const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+          ...memorySandboxEntry(SANDBOX_PROVIDER.SAIL, placed.memory, true),
+          sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+        });
+
+        const { userId, agent } = yield* openAgent;
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.SAIL);
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(placed, sandboxes)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        expect.assert(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        yield* openTurnsEnded(agent);
+
+        yield* runnerIdled({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 1,
+        }).pipe(Effect.provide(services(placed, sandboxes)));
+
+        const midway = registrySlowed((sandbox) => ({
+          ...sandbox,
+          get: (name) =>
+            Effect.map(sandbox.get(name), (listed) =>
+              listed?.status === SANDBOX_STATUS.STOPPED ? { ...listed, status } : listed,
+            ),
+        })).pipe(Layer.provide(sandboxes));
+
+        const during = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(placed, Layer.merge(sandboxes, midway))),
+        );
+
+        const sent = yield* during.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        yield* during.deliverTurn(opened.sessionId, agent.conversationId);
+
+        expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        expect(placed.commands.map((command) => command.exitCode)).toEqual([null]);
       }),
   );
 

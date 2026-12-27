@@ -34,6 +34,7 @@ const catalogModelSchema = EffectSchema.Struct({
   contextWindows: EffectSchema.optionalKey(contextWindowsSchema),
   fastNotEnabled: EffectSchema.optionalKey(EffectSchema.Boolean),
   credentialMissing: EffectSchema.optionalKey(EffectSchema.Boolean),
+  featured: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type CatalogModel = typeof catalogModelSchema.Type;

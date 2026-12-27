@@ -142,13 +142,13 @@ const REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
 const MESSAGE_AGENT_INPUT = Schema.Struct({
   agentId: describeWire(
     wireUuidSchema,
-    `The agent's id, as ${AGENT_TOOL.LIST_AGENTS} answered it or a message from it named it.`,
+    `The agent's id, from ${AGENT_TOOL.LIST_AGENTS} or a message from it.`,
   ),
   text: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_MESSAGE_WORDS_CHARS)),
-    "What to tell the agent, as a message it reads in its own conversation, short and complete.",
+    "What to tell it, short and complete.",
   ),
-  images: Schema.optionalKey(forwardedImagesInput("with this message, which it sees as images")),
+  images: Schema.optionalKey(forwardedImagesInput("with this message")),
   fromMessage: FROM_MESSAGE_INPUT,
 });
 
@@ -223,15 +223,13 @@ function readMessage(input: UnparsedWireValue): Result.Result<MessageAsked, stri
 export const MESSAGE_AGENT_TOOL = {
   name: AGENT_TOOL.MESSAGE_AGENT,
   description:
-    "Send another agent of your workspace a message, by its id, on any task. It lands in that agent's " +
-    "conversation under your name, opening with your mention link and closing with how to answer you where it can reach you, and " +
-    "only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; " +
-    `an archived agent is refused: bring it back with ${AGENT_TOOL.UNARCHIVE_AGENT} first. An agent whose task is done or canceled is refused, since a tool never ` +
-    `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. Hand it pictures by images: a picture ` +
-    `a member put in your chat, by the attachment id its line names, or one ${AGENT_TOOL.SHOW_MEDIA} answered. ` +
-    "The call answers once its session took it, without waiting for a reply. " +
-    `Every message wakes its receiver, so never send one that only acknowledges, such as "On it", "Got it", or "Thanks": ` +
-    `react 👍 to the message with ${AGENT_TOOL.REACT_TO_AGENT} instead, which wakes no one.`,
+    "Send another agent of your workspace a message, on any task, which only the two of you see. " +
+    "A running agent reads it at its next step, an idle one starts a turn on it, and an idle " +
+    "Manager first waits 30 seconds, so what reaches it meanwhile is read in the same turn, except from " +
+    "the Chief of Staff; the call does not wait for a reply. An archived agent is refused until " +
+    `${AGENT_TOOL.UNARCHIVE_AGENT}, and one whose task is done or canceled until ${AGENT_TOOL.UPDATE_TASK} moves the task. ` +
+    'Every message wakes its receiver, so never send one that only acknowledges, such as "On it" or "Thanks": ' +
+    `react 👍 with ${AGENT_TOOL.REACT_TO_AGENT} instead.`,
   inputSchema: MESSAGE_AGENT_INPUT,
 } as const;
 
@@ -298,6 +296,7 @@ const steerAgentMessage = (
             : { origins: cause.origins.map((each) => each.originId) }),
         },
         ...(handedAs(userId, target) === userId ? undefined : { handedFor: userId }),
+        ...(isChiefOfStaff(sender) ? undefined : { gathers: true }),
       },
     ).pipe(Effect.result);
   });

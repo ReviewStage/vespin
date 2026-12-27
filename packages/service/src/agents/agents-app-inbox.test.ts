@@ -3074,16 +3074,19 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, run } = yield* managerOpened;
 
-      yield* addCustomMcpServer(yield* memberDb(owner), {
-        id: randomUUID(),
-        name: "Docs",
-        url: "https://mcp.example.com/sse?key=held-in-the-address",
-        auth: CUSTOM_MCP_AUTH.NONE,
-        status: CUSTOM_MCP_STATUS.CONNECTED,
-        sealed: undefined,
-        tools: [],
-        at: new Date(0),
-      });
+      yield* addCustomMcpServer(
+        { organizationId: manager.organizationId, userId: owner },
+        {
+          id: randomUUID(),
+          name: "Docs",
+          url: "https://mcp.example.com/sse?key=held-in-the-address",
+          auth: CUSTOM_MCP_AUTH.NONE,
+          status: CUSTOM_MCP_STATUS.CONNECTED,
+          sealed: undefined,
+          tools: [],
+          at: new Date(0),
+        },
+      );
 
       const listed = JSON.stringify(
         yield* run(

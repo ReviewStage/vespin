@@ -59,6 +59,7 @@ import {
   type AgentMachineKind,
   type AgentPayer,
 } from "@repo/features/agent-wire";
+import { DEFAULT_HARNESS } from "@repo/features/harness-spec";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
@@ -134,12 +135,17 @@ import {
 } from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
 import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
+import { estimatedTokens } from "../coder-host/prefix-tokens.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
-import { compactNativeTurnHanded, landNativeTurnHandedValue } from "../coder-host/turn-message.js";
+import {
+  compactNativeTurnHanded,
+  landNativeTurnHandedValue,
+  readNativeTurnHanded,
+} from "../coder-host/turn-message.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
@@ -169,8 +175,6 @@ import { redactKeepingPlanCodes, storableValue } from "./runner-moments.js";
 export const RUNNER_EVENTS_PATH = "/api/agents/runner-events";
 
 const MAX_BODY_BYTES = RUNNER_EVENTS_MAX_BYTES;
-
-const BYTES_PER_TOKEN = 4;
 
 const RUNNER_ATTACHES = Metric.counter("app.runner.attaches", {
   description: "Launches whose first events landed, by whether their runner sent a handshake",
@@ -218,15 +222,11 @@ function storable(batch: RunnerEventBatch): RunnerEventBatch {
   };
 }
 
-function estimatedTokens(jsonBytes: number): number {
-  return Math.ceil(jsonBytes / BYTES_PER_TOKEN);
-}
-
 type PostingHarness = Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED>;
 
 function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness {
   return runtime === undefined || runtime === CONVERSATION_RUNTIME.RETIRED
-    ? CONVERSATION_RUNTIME.CLAUDE_CODE
+    ? DEFAULT_HARNESS
     : runtime;
 }
 
@@ -569,13 +569,15 @@ function landWrite(
         compactNativeTurnHanded(target),
       );
     case NATIVE_WRITE.CONTEXT:
-      return recordAgentStep(target.userId, applying.agentId, {
-        ...write.usage,
-        systemPromptTokens: 0,
-        toolDefinitionTokens: 0,
-        briefTokens: estimatedTokens(applying.briefJsonBytes),
-        at: now,
-      });
+      return Effect.flatMap(readNativeTurnHanded(target), ({ prefixTokens }) =>
+        recordAgentStep(target.userId, applying.agentId, {
+          ...write.usage,
+          systemPromptTokens: prefixTokens?.systemPrompt ?? 0,
+          toolDefinitionTokens: prefixTokens?.toolDefinitions ?? 0,
+          briefTokens: estimatedTokens(applying.briefJsonBytes),
+          at: now,
+        }),
+      );
     case NATIVE_WRITE.FAILED:
       return write.unopened === true
         ? Effect.asVoid(
@@ -601,6 +603,9 @@ function landWrite(
       );
     case NATIVE_WRITE.PLAN_STATUS: {
       const ownKey = applying.payer === AGENT_PAYER.API_KEY;
+
+      if (ownKey && write.status === PROVIDER_KEY_STATUS.INVALID) return Effect.void;
+
       const { subscriptionId } = applying;
 
       const row = ownKey

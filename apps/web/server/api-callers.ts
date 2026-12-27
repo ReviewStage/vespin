@@ -114,6 +114,10 @@ const SMOLVM_LOCAL_API = "/api/v1/";
 const FOREIGN_API_PREFIXES: readonly string[] = [SMOLVM_LOCAL_API];
 const RELATIVE_PATH_START = "api/";
 
+const UNSERVED_DECLARATIONS: ReadonlySet<string> = new Set([
+  "packages/wire/src/thread/operations.ts",
+]);
+
 const PATH_END = /[?#\s"'`<>()\\]/u;
 
 interface Literal {
@@ -626,6 +630,28 @@ async function buildOutputAliases(web: string): Promise<readonly string[]> {
     .sort();
 }
 
+function withoutUnservedDeclarations(callers: ResolvedCallers): ResolvedCallers {
+  const declaresUnserved = (site: CallerSite) => UNSERVED_DECLARATIONS.has(site.file);
+
+  const served = callers.resolved.flatMap(({ caller }) => caller.sites.filter(declaresUnserved));
+
+  if (served.length > 0) {
+    throw new Error(
+      `${served.map((site) => `${site.file}:${site.line}`).join(", ")} declares a path that is served now; take the file out of UNSERVED_DECLARATIONS`,
+    );
+  }
+
+  return {
+    resolved: callers.resolved,
+    refused: callers.refused.flatMap((refusal) => {
+      if (refusal.reason !== REFUSAL.NO_ROUTE) return [refusal];
+      const sites = refusal.sites.filter((site) => !declaresUnserved(site));
+
+      return sites.length === 0 ? [] : [{ ...refusal, sites }];
+    }),
+  };
+}
+
 export async function checkApiCallers(input: {
   readonly repoRoot: string;
   readonly web: string;
@@ -642,11 +668,8 @@ export async function checkApiCallers(input: {
   const sites = [...scan.sites, ...evaluated.sites];
   const ownSites = sites.filter((site) => !isForeign(site.token));
 
-  const { resolved, refused } = resolveCallers(
-    ownSites,
-    rewrites,
-    hostedProcedureRoutes(),
-    aliases,
+  const { resolved, refused } = withoutUnservedDeclarations(
+    resolveCallers(ownSites, rewrites, hostedProcedureRoutes(), aliases),
   );
 
   return {

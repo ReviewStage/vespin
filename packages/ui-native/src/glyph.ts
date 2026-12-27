@@ -155,6 +155,7 @@ export const GLYPH = {
   FAILED: lucide(LUCIDE_SYMBOL.CIRCLE_ALERT),
   NOT_FOUND: lucide(LUCIDE_SYMBOL.SEARCH_X),
   OFFLINE: lucide(LUCIDE_SYMBOL.WIFI_OFF),
+  CATCHING_UP: catalogLucide("RefreshCw"),
   TIME: system("clock"),
   LATER: lucide(LUCIDE_SYMBOL.BOOKMARK),
   TOMORROW: system("sunrise"),

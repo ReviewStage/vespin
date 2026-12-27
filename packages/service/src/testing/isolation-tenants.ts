@@ -275,16 +275,19 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
       agentId: null,
       at: now,
     });
-    yield* addCustomMcpServer(yield* memberDb(userId), {
-      id: randomUUID(),
-      name: `${mark}-server`,
-      url: `https://${mark}.test/mcp`,
-      auth: CUSTOM_MCP_AUTH.NONE,
-      status: CUSTOM_MCP_STATUS.CONNECTED,
-      sealed: undefined,
-      tools: [],
-      at: now,
-    });
+    yield* addCustomMcpServer(
+      { organizationId: workspaceId, userId },
+      {
+        id: randomUUID(),
+        name: `${mark}-server`,
+        url: `https://${mark}.test/mcp`,
+        auth: CUSTOM_MCP_AUTH.NONE,
+        status: CUSTOM_MCP_STATUS.CONNECTED,
+        sealed: undefined,
+        tools: [],
+        at: now,
+      },
+    );
     const manager = yield* openPrivateManager(userId, workspaceId);
     yield* joinManager(manager.id, teammateId);
     yield* openChiefOfStaff(userId, workspaceId);

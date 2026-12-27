@@ -8,7 +8,7 @@ import {
 } from "@repo/database/models/claude-session-entries";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readSentLine } from "@repo/database/models/writer";
-import { HARNESS_SPEC } from "@repo/features/harness-spec";
+import { HARNESS_SPEC, TRANSCRIPT_HARNESS } from "@repo/features/harness-spec";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -54,10 +54,9 @@ const AHEAD_PLACE = {
   (ahead: ContentBlock, content: readonly ContentBlock[]) => readonly ContentBlock[]
 >;
 
-const FLATTENING_HARNESSES: ReadonlySet<SentTurnHarness> = new Set([
-  SENT_TURN_HARNESS.CURSOR,
-  SENT_TURN_HARNESS.GEMINI,
-]);
+function flattensTurn(harness: SentTurnHarness): boolean {
+  return harness !== SENT_TURN_HARNESS.UNKNOWN && HARNESS_SPEC[harness].flattensTurn;
+}
 
 function decodedBase64(data: string): Uint8Array {
   return new Uint8Array(Buffer.from(data, "base64"));
@@ -236,7 +235,7 @@ export const sentTurn = (userId: string, agent: Agent, messageId: string) =>
     const harness: SentTurnHarness =
       read === undefined
         ? (harnessOf(Option.getOrUndefined(routing)?.runtime) ?? SENT_TURN_HARNESS.UNKNOWN)
-        : SENT_TURN_HARNESS.CLAUDE_CODE;
+        : TRANSCRIPT_HARNESS;
 
     const source: SentTurnSource =
       read === undefined ? SENT_TURN_SOURCE.REBUILT : SENT_TURN_SOURCE.TRANSCRIPT;
@@ -252,9 +251,7 @@ export const sentTurn = (userId: string, agent: Agent, messageId: string) =>
       source,
       harness,
       blocks:
-        source === SENT_TURN_SOURCE.REBUILT && FLATTENING_HARNESSES.has(harness)
-          ? flattened(blocks)
-          : blocks,
+        source === SENT_TURN_SOURCE.REBUILT && flattensTurn(harness) ? flattened(blocks) : blocks,
       instructions: yield* rebuiltInstructions(userId, agent, harness),
     };
 

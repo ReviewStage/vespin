@@ -2,7 +2,6 @@ export const ACCOUNT_PATH = {
   FEEDBACK: "/api/account/feedback",
   PREFERENCES: "/api/account/preferences",
   ACCESS: "/api/account/access",
-  ROLLOUTS: "/api/account/rollouts",
   PROVIDER_KEYS: "/api/account/provider-keys",
   PROVIDER_KEYS_COPY: "/api/account/provider-keys/copy",
   SOUNDS: "/api/account/sounds",

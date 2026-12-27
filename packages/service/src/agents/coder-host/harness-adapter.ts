@@ -27,9 +27,6 @@ type AdapterFailure = LaunchRefused | { readonly _tag: string };
 
 export interface LaunchAdapter {
   readonly harness: Harness;
-  readonly sessionsOnDisk: boolean;
-  readonly sessionsInPlace?: true;
-  readonly cutsSession?: false;
   readonly launch: (
     agent: Agent,
     layout: MachineLayout,

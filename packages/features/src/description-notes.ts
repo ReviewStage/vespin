@@ -76,8 +76,8 @@ export type NoteMiss =
 
 export const descriptionNoteSectionSchema = describeWire(
   trimmedText(DESCRIPTION_SECTION_BOUNDS.MAX_HEADING_CHARS),
-  "The heading the point goes under, copied exactly from the description's text, without its #s. " +
-    "A heading the text does not hold opens a new section at its end.",
+  "The heading it goes under, without its #s; one the description does not hold opens a new section " +
+    "at its end.",
 );
 
 const addNoteSchema = EffectSchema.Struct({
@@ -85,8 +85,7 @@ const addNoteSchema = EffectSchema.Struct({
   section: descriptionNoteSectionSchema,
   text: describeWire(
     trimmedText(TASK_BOUNDS.MAX_BODY_CHARS),
-    "The new point, added at the end of the section: Markdown, a bullet where the section " +
-      "is a list.",
+    "The point in Markdown, a bullet where the section is a list.",
   ),
 });
 
@@ -94,13 +93,12 @@ const replaceNoteSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(NOTE_KIND.REPLACE),
   find: describeWire(
     trimmedText(TASK_BOUNDS.MAX_BODY_CHARS),
-    "Text copied exactly from the description's saved text, as much as names one place: a phrase, " +
-      "lines, or whole sections, headings and their #s included.",
+    "Text copied exactly from the description, enough to name one place: a phrase, lines, or whole " +
+      "sections, headings and their #s included.",
   ),
   text: describeWire(
     EffectSchema.Trim.check(EffectSchema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS)),
-    "What that text becomes, which may open headings of its own; empty to delete it, and a " +
-      "line the deletion leaves empty is taken out.",
+    "What it becomes, which may open headings of its own; empty to delete it.",
   ),
 });
 

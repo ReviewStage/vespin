@@ -71,6 +71,7 @@ import {
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
 import { DRIVE_TO_DISK, ownDriveOf } from "./drive-era.js";
 import { githubCredentialSetup } from "./github-credential.js";
+import { listedState } from "./machine/sandbox-state.js";
 import { homeOf } from "./sandbox-home.js";
 
 const PRODUCTION = memorySandbox().service;
@@ -1152,6 +1153,26 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         );
 
         assert.equal(met._tag, "SandboxEnding");
+      }),
+  );
+
+  it.effect.each([SANDBOX_STATUS.STARTING, SANDBOX_STATUS.STOPPING])(
+    "a command in a paused sandbox read as %s waits for its resume",
+    (status) =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ pauses: true });
+        sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
+        const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
+        assert.ok(standing !== undefined);
+
+        const running = yield* recordedSandboxRunning(sandboxes.service, sessionId, {
+          ...standing,
+          status,
+          state: listedState({ status }),
+        }).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
+
+        assert.equal(running?.name, name);
       }),
   );
 

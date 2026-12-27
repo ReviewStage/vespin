@@ -98,6 +98,10 @@ const FIRST_MESSAGE: InputLine = {
   ],
 };
 
+function compactionFailed(words: string) {
+  return { type: "system", subtype: "status", compact_result: "failed", compact_error: words };
+}
+
 function fakeService(answers: readonly Answer[] = [], watchFor?: string) {
   return makeFakeService({
     url: EVENTS_URL,
@@ -281,6 +285,31 @@ it.effect.each([
     }),
 );
 
+it.effect("applies the first of two answers to one ask, and skips the second", () =>
+  Effect.gen(function* () {
+    const service = fakeService([], BASH_ASK.requestId);
+    const { cli, write, run } = yield* launch(ASKED_STOPPED_TURN, service);
+    const { requestId } = BASH_ASK;
+    yield* write(ASK_CONFIG);
+    yield* write(FIRST_MESSAGE);
+    yield* service.seen;
+    yield* write({ type: INPUT_LINE.APPROVAL, requestId, decision: APPROVAL_DECISION.ALLOW });
+    yield* write({ type: INPUT_LINE.APPROVAL, requestId, decision: APPROVAL_DECISION.DENY });
+    yield* write({ type: INPUT_LINE.STOP });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+    assert.deepEqual(cli.permissions, [{ behavior: "allow", updatedInput: BASH_ASK.input }]);
+    assert.deepEqual(asks(service.applied).slice(1), [
+      {
+        type: RUNNER_EVENT.APPROVAL_RESOLVED,
+        requestId,
+        decision: APPROVAL_DECISION.ALLOW,
+        by: APPROVAL_BY.MEMBER,
+      },
+    ]);
+  }),
+);
+
 it.effect("denies a call waiting on the member when Vespin's stop withdraws its ask", () =>
   Effect.gen(function* () {
     const service = fakeService([], BASH_ASK.requestId);
@@ -391,7 +420,7 @@ it.effect.each([
     }),
 );
 
-it.effect("takes the launch's secrets out of every event it posts", () =>
+it.effect("takes the launch's secrets out of what the service logs, never out of a reply", () =>
   Effect.gen(function* () {
     const service = fakeService();
     const planToken = "agy-plan-token-fixture";
@@ -399,23 +428,25 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
     const workspaceSecret = "workspace-secret-variable-fixture";
     const longerSecret = `${workspaceSecret}-and-more`;
 
-    const leak: Step = {
+    const words = [
+      `${CLAUDE_TOKEN} ${BEARER}`,
+      `${planToken} Authorization: Bearer ${proxyBearer}`,
+      `deploy with ${workspaceSecret} to production`,
+      `then ${longerSecret}`,
+      "a literal \\n stays",
+    ].join("; ");
+
+    const reply: Step = {
       emit: {
         type: "assistant",
-        message: {
-          content: [
-            { type: "text", text: `${CLAUDE_TOKEN} ${BEARER}` },
-            { type: "text", text: `${planToken} Authorization: Bearer ${proxyBearer}` },
-            { type: "text", text: `deploy with ${workspaceSecret} to production` },
-            { type: "text", text: `then ${longerSecret}` },
-            { type: "text", text: "a literal \\n stays" },
-          ],
-        },
+        message: { content: [{ type: "text", text: words }] },
         parent_tool_use_id: null,
       },
     };
 
-    const { write, run } = yield* launch([leak, ...SHORT_TURN], service, {
+    const failure: Step = { emit: compactionFailed(words) };
+
+    const { write, run } = yield* launch([reply, failure, ...SHORT_TURN], service, {
       ...ENV,
       [RUNNER_ENV.AGY_TOKEN]: planToken,
       GIT_CONFIG_COUNT: "1",
@@ -432,29 +463,19 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
     yield* write(FIRST_MESSAGE);
     yield* Fiber.join(run);
 
-    assert.deepEqual(withoutAccepted(service.applied)[0]?.message, {
-      type: "assistant",
-      message: {
-        content: [
-          { type: "text", text: "[redacted] [redacted]" },
-          { type: "text", text: "[redacted] Authorization: Bearer [redacted]" },
-          { type: "text", text: "deploy with [redacted] to production" },
-          { type: "text", text: "then [redacted]" },
-          { type: "text", text: "a literal \\n stays" },
-        ],
-      },
-      parent_tool_use_id: null,
-    });
-    const posted = JSON.stringify(service.applied);
-
-    for (const secret of [CLAUDE_TOKEN, BEARER, planToken, proxyBearer, longerSecret]) {
-      assert.ok(!posted.includes(JSON.stringify(secret).slice(1, -1)));
-    }
+    const [said, failed] = withoutAccepted(service.applied).map(({ message }) => message);
+    assert.deepEqual(said, reply.emit);
+    assert.deepEqual(
+      failed,
+      compactionFailed(
+        "[redacted] [redacted]; [redacted] Authorization: Bearer [redacted]; deploy with [redacted] to production; then [redacted]; a literal \\n stays",
+      ),
+    );
   }),
 );
 
 it.effect(
-  "runs a host's Claude Code on the gateway its user's settings name over their shell's, reading nothing else of the settings, and takes the gateway's token and header credentials out of every event",
+  "runs a host's Claude Code on the gateway its user's settings name over their shell's, reading nothing else of the settings, and takes the gateway's token and header credentials out of what the service logs",
   () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
@@ -476,13 +497,7 @@ it.effect(
         }),
       );
 
-      const leak: Step = {
-        emit: {
-          type: "assistant",
-          message: { content: [{ type: "text", text: `${token} ${headerKey} for prod` }] },
-          parent_tool_use_id: null,
-        },
-      };
+      const leak: Step = { emit: compactionFailed(`${token} ${headerKey} for prod`) };
 
       const service = fakeService();
 
@@ -503,11 +518,10 @@ it.effect(
       assert.equal(env?.ANTHROPIC_AUTH_TOKEN, token);
       assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
       assert.deepEqual(cli.options?.settingSources, ["project"]);
-      assert.deepEqual(withoutAccepted(service.applied)[0]?.message, {
-        type: "assistant",
-        message: { content: [{ type: "text", text: "[redacted] [redacted] for prod" }] },
-        parent_tool_use_id: null,
-      });
+      assert.deepEqual(
+        withoutAccepted(service.applied)[0]?.message,
+        compactionFailed("[redacted] [redacted] for prod"),
+      );
     }),
 );
 
@@ -581,19 +595,13 @@ it.effect(
 );
 
 it.effect(
-  "a launch on an Anthropic API key hands the key to the CLI and takes it out of every event",
+  "a launch on an Anthropic API key hands the key to the CLI and takes it out of what the service logs",
   () =>
     Effect.gen(function* () {
       const apiKey = "account-api-key-for-tests";
       const service = fakeService();
 
-      const leak: Step = {
-        emit: {
-          type: "assistant",
-          message: { content: [{ type: "text", text: `key ${apiKey}` }] },
-          parent_tool_use_id: null,
-        },
-      };
+      const leak: Step = { emit: compactionFailed(`key ${apiKey}`) };
 
       const { cli, write, run } = yield* launch([leak, ...SHORT_TURN], service, {
         [RUNNER_ENV.BEARER]: BEARER,
