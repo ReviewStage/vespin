@@ -321,10 +321,10 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const handedOnResend = handed();
         const retried = yield* send({ text, clientKey, retry: true });
 
-        assert.deepEqual(
-          refused,
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT),
-        );
+        assert.deepEqual(refused, {
+          status: HOSTED_HTTP_STATUS.CONFLICT,
+          body: { error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT, messageKept: true },
+        });
         assert.deepEqual(stood, {
           said: [SNAPSHOT, text],
           status: AGENT_STATUS.FAILED,
@@ -338,6 +338,36 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual([handedOnResend.length, handed().length], [1, 1]);
         assert.deepEqual(yield* said(), [SNAPSHOT, text]);
       }),
+  );
+
+  it.effect.each([
+    { row: "kept", running: false, kept: { messageKept: true }, chat: ["Ship the invite links."] },
+    { row: "deleted", running: true, kept: undefined, chat: [] },
+  ])("a Manager chat message the plan refuses says its row is $row", ({ running, kept, chat }) =>
+    Effect.gen(function* () {
+      const agentSessions = fakeAgentSessions({ refusing: () => PLAN_REFUSAL.UNREADABLE });
+      const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running });
+      yield* madeManagerInPlace(agent.id);
+
+      const refused = yield* ask(
+        request(AGENT_CHAT_MESSAGES, owner, {
+          method: "POST",
+          id: agent.id,
+          body: { text: "Ship the invite links.", clientKey: randomUUID() },
+        }),
+      );
+
+      assert.deepEqual(refused, {
+        status: HOSTED_HTTP_STATUS.CONFLICT,
+        body: { error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT, ...kept },
+      });
+      assert.deepEqual(
+        (yield* readManagerChatPage(yield* memberDb(owner), agent.id, { limit: 10 })).map(
+          (message) => message.text,
+        ),
+        chat,
+      );
+    }),
   );
 
   it.effect(
@@ -1615,10 +1645,10 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const lost = randomUUID();
         const next = randomUUID();
 
-        assert.deepEqual(
-          yield* send(lost, "Cut the release."),
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT),
-        );
+        assert.deepEqual(yield* send(lost, "Cut the release."), {
+          status: HOSTED_HTTP_STATUS.CONFLICT,
+          body: { error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT, messageKept: true },
+        });
         refusing = undefined;
 
         const landed = readAnswer(

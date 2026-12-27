@@ -101,6 +101,7 @@ export type HostedRefusal = {
   readonly heldUntil?: number;
   readonly hostRemoved?: true;
   readonly approvalStatus?: ApprovalStatus;
+  readonly messageKept?: true;
 };
 
 export type UserIdResolver<Input = Request> = (

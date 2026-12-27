@@ -427,6 +427,7 @@ type AwaitingLineWritten = Result.Result<
     readonly id: string;
     readonly effect: StoreWriteEffect;
     readonly txid?: string;
+    readonly keptRefused?: true;
   }>,
   typeof NO_CONVERSATION | typeof CONVERSATION_BUSY | MessageRefused | ChatRefused
 >;
@@ -3161,9 +3162,8 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
       if (!("claim" in written)) return Result.succeed(Option.some(written));
 
-      const answer = Result.succeed(
-        Option.some({ id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid }),
-      );
+      const stored = { id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid };
+      const answer = Result.succeed(Option.some(stored));
 
       if (written.waitsOnDevice) {
         yield* recordedLine(target, written, true);
@@ -3205,6 +3205,8 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         ));
 
       yield* recordedLine(target, written, dispatched === true || kept);
+
+      if (kept) return Result.succeed(Option.some({ ...stored, keptRefused: true as const }));
 
       if (dispatched !== true) return Result.succeed(Option.none());
 

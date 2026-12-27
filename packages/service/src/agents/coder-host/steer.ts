@@ -787,8 +787,14 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   if (outcome.ended && running !== undefined) yield* settledEnded(writer, agent, running);
 
-  if (Option.isNone(written.success))
-    return yield* Effect.fail(outcome.refused ?? HOSTED_REFUSAL.UNAVAILABLE);
+  const refused = outcome.refused ?? HOSTED_REFUSAL.UNAVAILABLE;
+
+  if (Option.isNone(written.success)) return yield* Effect.fail(refused);
+
+  if (written.success.value.keptRefused === true) {
+    return yield* Effect.fail({ ...refused, messageKept: true as const });
+  }
+
   const { txid, effect, id } = written.success.value;
 
   if (outcome.ended && running !== undefined) {
