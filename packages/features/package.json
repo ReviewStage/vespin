@@ -60,6 +60,8 @@
     "./task-move-model": "./src/task-move-model.js",
     "./time-zone-wire": "./src/time-zone-wire.js",
     "./trailing-newlines": "./src/trailing-newlines.js",
+    "./memory-list-model": "./src/memory-list-model.js",
+    "./people-filter-model": "./src/people-filter-model.js",
     "./memory-settings-words": "./src/memory-settings-words.js",
     "./member-mcp-tool": "./src/member-mcp-tool.js",
     "./member-order": "./src/member-order.js",

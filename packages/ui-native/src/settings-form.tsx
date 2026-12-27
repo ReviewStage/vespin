@@ -1282,6 +1282,8 @@ const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
 
 type NoteAct = { readonly label: string; readonly onPress: () => void };
 
+type NoteRowAct = Omit<RowAction, "tone">;
+
 type NoteRowProps = {
   readonly code?: boolean;
   readonly symbol?: Glyph | undefined;
@@ -1293,7 +1295,10 @@ type NoteRowProps = {
   readonly onPress?: (() => void) | undefined;
   readonly edit?: NoteAct | undefined;
   readonly remove?: NoteAct | undefined;
+  readonly acts?: readonly NoteRowAct[] | undefined;
 };
+
+const NO_NOTE_ACTS: readonly NoteRowAct[] = [];
 
 export function NoteRow({
   code = false,
@@ -1306,6 +1311,7 @@ export function NoteRow({
   onPress,
   edit,
   remove,
+  acts = NO_NOTE_ACTS,
 }: NoteRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
@@ -1375,7 +1381,7 @@ export function NoteRow({
     accessibilityValue([detail, line].filter((part) => part !== undefined).join(", ")),
   ];
 
-  if (edit === undefined && remove === undefined) {
+  if (edit === undefined && remove === undefined && acts.length === 0) {
     return <HStack modifiers={placed}>{drawn}</HStack>;
   }
 
@@ -1393,6 +1399,7 @@ export function NoteRow({
                   onPress: edit.onPress,
                 },
               ]),
+          ...acts.map((act) => ({ ...act, tone: ROW_ACTION_TONE.NEUTRAL })),
           ...(remove === undefined
             ? []
             : [
