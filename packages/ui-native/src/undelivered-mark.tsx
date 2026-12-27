@@ -6,7 +6,7 @@ import {
   foregroundStyle,
   lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
-import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
+import { UNDELIVERED_WORDS, WAITING_SEND_WORDS } from "@repo/features/inbox-undelivered";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { font } from "./font.js";
@@ -16,6 +16,7 @@ import { actContent } from "./glyph-label.js";
 import { heldItem, useMessageActsHere } from "./held-menu.js";
 import { MenuButton } from "./menu-button.js";
 import { NativeText } from "./native-text.js";
+import { useServiceReached } from "./offline-read-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -131,6 +132,53 @@ export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
         </Section>
       ))}
     </Menu>
+  );
+}
+
+function useWaitingWords(): string {
+  return useServiceReached() ? WAITING_SEND_WORDS.SENDING : WAITING_SEND_WORDS.OFFLINE;
+}
+
+export function NativeWaitingMark() {
+  const colors = useColors();
+  const words = useWaitingWords();
+
+  return (
+    <View accessible accessibilityLabel={words} style={styles.label}>
+      <SymbolView
+        name={glyphSymbol(GLYPH.TIME)}
+        size={glyphBox(GLYPH.TIME, MARK_SIZE.INLINE_GLYPH)}
+        tintColor={colors.TEXT_MUTED}
+      />
+      <NativeText style={[styles.words, { color: colors.TEXT_MUTED }]}>{words}</NativeText>
+    </View>
+  );
+}
+
+export function WaitingMark() {
+  const colors = useColors();
+  const words = useWaitingWords();
+
+  return (
+    <HStack
+      spacing={GLYPH_GAP.COMPACT}
+      modifiers={[accessibilityElement("ignore"), accessibilityLabel(words)]}
+    >
+      <Image
+        {...glyphImage(GLYPH.TIME)}
+        size={MARK_SIZE.INLINE_GLYPH}
+        color={colors.TEXT_MUTED}
+        modifiers={[accessibilityHidden(true)]}
+      />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
+          foregroundStyle(colors.TEXT_MUTED),
+        ]}
+      >
+        {words}
+      </Text>
+    </HStack>
   );
 }
 

@@ -153,7 +153,7 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
-import { UndeliveredMark } from "./undelivered-mark.js";
+import { UndeliveredMark, WaitingMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
 import { ViaMark } from "./via-mark.js";
 import { Video } from "./video.js";
@@ -278,6 +278,7 @@ export type ThreadMessage = {
   readonly settles?: SettledSaid | undefined;
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
   readonly undelivered?: UndeliveredLine | undefined;
+  readonly waiting?: boolean | undefined;
   readonly pending?: boolean | undefined;
   readonly reactions?: readonly ReactionPill[] | undefined;
   readonly edited?: boolean | undefined;
@@ -1210,9 +1211,13 @@ function MessageView({
                   <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
                 </HostedCard>
               )}
-              {message.undelivered === undefined ? null : (
+              {message.undelivered === undefined && message.waiting !== true ? null : (
                 <HStack>
-                  <UndeliveredMark line={message.undelivered} />
+                  {message.undelivered === undefined ? (
+                    <WaitingMark />
+                  ) : (
+                    <UndeliveredMark line={message.undelivered} />
+                  )}
                   <Spacer />
                 </HStack>
               )}

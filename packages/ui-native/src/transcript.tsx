@@ -181,7 +181,7 @@ import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { REVEAL_POSITION, useTranscriptScroll } from "./transcript-scroll.js";
 import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TurnEndLine } from "./turn-end-line.js";
-import { NativeUndeliveredMark } from "./undelivered-mark.js";
+import { NativeUndeliveredMark, NativeWaitingMark } from "./undelivered-mark.js";
 import type { UndeliveredLine } from "./undelivered-menu-model.js";
 import { Video } from "./video.js";
 
@@ -613,7 +613,8 @@ function ChannelSaid({
   const asked = item.inbox === undefined ? drawing.chatAskWaiting?.(item.place.row) : undefined;
   const ground = useMessageGround();
   const undelivered = drawing.undelivered?.(item.place.row);
-  const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
+  const waiting = drawing.waiting?.(item.place.row);
+  const undeliveredUnder = <UndeliveredUnder line={undelivered} waiting={waiting} />;
   const wordsShown = !wordless && inboxReply === undefined;
 
   const menu = chatMessageMenu({
@@ -1756,12 +1757,20 @@ function ThoughtRow({
 
 function UndeliveredUnder({
   line,
+  waiting,
   atEnd = false,
 }: {
   readonly line: UndeliveredLine | undefined;
+  readonly waiting: boolean | undefined;
   readonly atEnd?: boolean | undefined;
 }) {
-  if (line === undefined) return null;
+  if (line === undefined) {
+    return waiting === true ? (
+      <View style={[styles.undelivered, atEnd ? styles.atEnd : null]}>
+        <NativeWaitingMark />
+      </View>
+    ) : null;
+  }
 
   return (
     <OwnPresses style={[styles.undelivered, atEnd ? styles.atEnd : null]}>
@@ -1810,6 +1819,7 @@ interface RowDrawing {
   readonly heldCall?: ((callId: string) => HeldCall | undefined) | undefined;
   readonly placeCall?: ((callId: string, row: HostInstance | null) => void) | undefined;
   readonly undelivered?: ((lineId: string) => UndeliveredLine | undefined) | undefined;
+  readonly waiting?: ((lineId: string) => boolean) | undefined;
   readonly channel?: MessageFaces | undefined;
   readonly look: TranscriptLook;
   readonly writers?: TranscriptWriters | undefined;
@@ -2227,7 +2237,11 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
   const subject = item.app === true && named !== undefined ? item.head : undefined;
   const words = item.drawn ?? item.words;
   const undelivered = drawing.undelivered?.(item.place.row);
-  const undeliveredUnder = <UndeliveredUnder line={undelivered} atEnd={!item.received} />;
+  const waiting = drawing.waiting?.(item.place.row);
+
+  const undeliveredUnder = (
+    <UndeliveredUnder line={undelivered} waiting={waiting} atEnd={!item.received} />
+  );
 
   return (
     <View
@@ -2316,7 +2330,8 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
   const { writers } = drawing;
   const carried = <SaidCarried item={item} atEnd={false} drawing={drawing} />;
   const undelivered = drawing.undelivered?.(item.place.row);
-  const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
+  const waiting = drawing.waiting?.(item.place.row);
+  const undeliveredUnder = <UndeliveredUnder line={undelivered} waiting={waiting} />;
 
   if (item.card !== undefined) {
     return (

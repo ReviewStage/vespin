@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { liveRowsInSlices } from "@repo/features/live-read";
-import { LIVE_POLL_URL, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_POLL_URL } from "@repo/features/live-wire";
 import { WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -164,7 +165,7 @@ it.effect(
           Effect.sync(() => {
             asked.push(userId);
 
-            return { ...LIVE_SIGNED_OUT };
+            return { failure: AGENT_CALL_FAILURE.UNANSWERED };
           }),
         ),
         rows: AGENT_SUGGESTION_READ.rows,
@@ -180,6 +181,6 @@ it.effect(
 
       expect(whileAda).toBeGreaterThan(1);
       expect(new Set(asked)).toEqual(new Set(["ada"]));
-      expect(published).toBe(asked.length);
+      expect(published).toBe(asked.length + 1);
     }),
 );
