@@ -46,6 +46,7 @@ export const SETTINGS_ROUTE = {
   SKILL: "/settings/skill",
   SKILL_EDIT: "/settings/skill-edit",
   WORKSPACE: "/settings/workspace",
+  WORKSPACE_URL: "/settings/workspace-url",
 } as const;
 
 export const EDITABLE = "true";

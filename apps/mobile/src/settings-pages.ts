@@ -6,7 +6,13 @@ import {
   pushNotifyLabel,
 } from "@repo/features/push-device-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import type { Workspace } from "@repo/features/workspace-wire";
+import {
+  LEAVE_WORDS,
+  TRANSFER_WORDS,
+  WORKSPACE_DELETE_WORDS,
+  WORKSPACE_URL_WORDS,
+} from "@repo/features/workspace-settings-words";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { byDesign, type ClientGapCell, notYet } from "@repo/host/contract";
 import { HELD_STANDING } from "@repo/host/held-read";
@@ -43,6 +49,16 @@ import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-button.js";
 const GIT_WORDS = TOUCH_GIT_FIELDS.flatMap((field) => settingLabel(field) ?? []);
 
 const ABOUT_WORDS = ["Version", "What's new", "Help", "Email us"];
+
+function ownedWords(workspace: Workspace | undefined): readonly string[] {
+  if (workspace === undefined) return [];
+
+  if (workspace.role !== WORKSPACE_ROLE.OWNER) return [LEAVE_WORDS.LABEL];
+
+  return workspace.personal === true
+    ? [WORKSPACE_URL_WORDS.LABEL]
+    : [WORKSPACE_URL_WORDS.LABEL, TRANSFER_WORDS.VERB, WORKSPACE_DELETE_WORDS.VERB];
+}
 
 interface PhonePage {
   readonly route: SettingsRoute;
@@ -267,6 +283,7 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
         page.title,
         ...settingsPageFormerTitles(row),
         ...page.words,
+        ...(row === SETTINGS_VIEW.WORKSPACE ? ownedWords(chosen) : []),
         ...sections.flatMap((entry) =>
           entry.page === row ? [entry.label, ...entry.haystack] : [],
         ),

@@ -13,12 +13,14 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
   autocorrectionDisabled,
   buttonStyle,
   datePickerStyle,
   disabled,
+  foregroundStyle,
   frame,
   lineLimit,
   listRowBackground,
@@ -66,6 +68,7 @@ type WordsFieldProps = {
   readonly verbatim?: boolean | undefined;
   readonly look?: WordsLook | undefined;
   readonly maxLength?: number | undefined;
+  readonly prefix?: string | undefined;
 };
 
 export function WordsField({
@@ -80,6 +83,7 @@ export function WordsField({
   verbatim = false,
   look = WORDS_LOOK.ROW,
   maxLength,
+  prefix,
 }: WordsFieldProps) {
   const colors = useColors();
   const text = useNativeState(words ?? initialWords);
@@ -124,7 +128,7 @@ export function WordsField({
     [WORDS_LOOK.LINE]: [listRowBackground(colors.RAISED)],
   }[look];
 
-  return (
+  const typed = (
     <TextField
       ref={field}
       text={text}
@@ -142,6 +146,23 @@ export function WordsField({
         ...(verbatim ? [autocorrectionDisabled(), textInputAutocapitalization("never")] : []),
       ]}
     />
+  );
+
+  if (prefix === undefined) return typed;
+
+  return (
+    <HStack spacing={0} modifiers={[listRowBackground(colors.RAISED)]}>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+          foregroundStyle(colors.TEXT_MUTED),
+          accessibilityHidden(true),
+        ]}
+      >
+        {prefix}
+      </Text>
+      {typed}
+    </HStack>
   );
 }
 

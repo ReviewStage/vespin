@@ -1,7 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import { LINK_HOME } from "@repo/features/link-home";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { readerFirst } from "@repo/features/member-order";
 import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
 import {
   linearReachable,
@@ -17,7 +19,9 @@ import {
   PHOTO_WORDS,
   TRANSFER_WORDS,
   transferQuestionTitle,
+  WORKSPACE_DELETE_WORDS,
   WORKSPACE_READ_FAILED,
+  WORKSPACE_URL_WORDS,
 } from "@repo/features/workspace-settings-words";
 import {
   WORKSPACE_ROLE,
@@ -43,6 +47,7 @@ import {
   ListSection,
   LoadingRow,
   MemberRow,
+  MenuPickRow,
   MenuRow,
   PUSH_ROW_GOES,
   PushRow,
@@ -80,12 +85,14 @@ const RENAME_WORDS = {
 const ASKING = {
   LEAVE: "leave",
   TRANSFER: "transfer",
+  DELETE: "delete",
   PHOTO_REMOVE: "photo-remove",
 } as const;
 
 type Asking =
   | { readonly kind: typeof ASKING.LEAVE }
   | { readonly kind: typeof ASKING.TRANSFER; readonly member: WorkspaceMember }
+  | { readonly kind: typeof ASKING.DELETE }
   | { readonly kind: typeof ASKING.PHOTO_REMOVE };
 
 function leaveMessage(workspace: Workspace): string {
@@ -97,6 +104,13 @@ function leaveMessage(workspace: Workspace): string {
     ...(workspace.role === WORKSPACE_ROLE.ADMIN ? [LEAVE_WORDS.INVITATIONS] : []),
   ].join(" ");
 }
+
+const DELETE_MESSAGE = [
+  WORKSPACE_DELETE_WORDS.LINE,
+  WORKSPACE_DELETE_WORDS.GONE,
+  WORKSPACE_DELETE_WORDS.AGENTS,
+  WORKSPACE_DELETE_WORDS.INSTALLED,
+].join(" ");
 
 const OUTSIDE_SERVICES = [
   INTEGRATION_PROVIDER.SLACK,
@@ -213,11 +227,13 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
   const membersFailed = membersHeld.standing === HELD_STANDING.NEVER_FAILED;
   const invitationsFailed = invitationsHeld.standing === HELD_STANDING.NEVER_FAILED;
   const [asking, setAsking] = useState<Asking | undefined>(undefined);
+  const [heirId, setHeirId] = useState<string | undefined>(undefined);
   const write = useWrite();
   const rename = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const invite = useLatestWrites(() => ACT_UNREACHED_WORDS);
   const leave = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const transfer = useAsyncAction(() => ACT_UNREACHED_WORDS);
+  const deletion = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const photo = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const hasPhoto = workspace.photoVersion !== undefined && workspace.photoVersion !== null;
 
@@ -240,7 +256,13 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
     );
 
   const dismiss = () => setAsking(undefined);
-  const heir = members?.find((member) => member.role === WORKSPACE_ROLE.ADMIN);
+
+  const admins = readerFirst(
+    (members ?? []).filter((member) => member.role === WORKSPACE_ROLE.ADMIN),
+    undefined,
+  );
+
+  const heir = admins.find((admin) => admin.userId === heirId) ?? admins[0];
   const ownerAlone = owner && !personal && members !== undefined && heir === undefined;
 
   const openMember = (member: WorkspaceMember) =>
@@ -315,6 +337,18 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
                 }
               />
             ) : null}
+            {owner ? (
+              <PushRow
+                label={WORKSPACE_URL_WORDS.LABEL}
+                symbol={GLYPH.LINK}
+                detail={
+                  workspace.slug === undefined ? undefined : `${LINK_HOME.HOST}/${workspace.slug}`
+                }
+                goes={PUSH_ROW_GOES.PAGE}
+                onPress={() => router.push(SETTINGS_ROUTE.WORKSPACE_URL)}
+                testId="workspace-url"
+              />
+            ) : null}
           </ListSection>
           <ListSection
             title="Members"
@@ -324,7 +358,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
                 ? WORKSPACE_READ_FAILED.MEMBERS
                 : ownerAlone
                   ? members?.length === 1
-                    ? LEAVE_WORDS.OWNER_ALONE_ELSEWHERE
+                    ? LEAVE_WORDS.OWNER_ALONE
                     : LEAVE_WORDS.OWNER_NO_ADMIN
                   : undefined
             }
@@ -408,8 +442,20 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               footer={transfer.refusal ?? LEAVE_WORDS.OWNER}
               footerTone={footerToneOf(transfer.refusal)}
             >
+              <MenuPickRow
+                label={TRANSFER_WORDS.NEW_OWNER}
+                options={admins.map((admin) => ({
+                  id: admin.userId,
+                  label: admin.name,
+                  act: admin.email,
+                }))}
+                picked={heir.userId}
+                onPick={setHeirId}
+                disabled={transfer.running}
+              />
               <ActionRow
                 label={TRANSFER_WORDS.VERB}
+                disabled={transfer.running}
                 onPress={() => setAsking({ kind: ASKING.TRANSFER, member: heir })}
               />
             </ListSection>
@@ -424,6 +470,17 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               />
             </ListSection>
           )}
+          {owner && !personal ? (
+            <ListSection footer={deletion.refusal} footerTone={footerToneOf(deletion.refusal)}>
+              <ActionRow
+                label={WORKSPACE_DELETE_WORDS.VERB}
+                destructive
+                centered
+                disabled={deletion.running}
+                onPress={() => setAsking({ kind: ASKING.DELETE })}
+              />
+            </ListSection>
+          ) : null}
         </SettingsForm>
       </Screen>
       <ConfirmAsk
@@ -443,6 +500,23 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
           void transfer.run(() =>
             refusalOf(write, () => acts[ACT_KIND.WORKSPACE_TRANSFER]({ workspaceId, userId })),
           );
+        }}
+      />
+      <ConfirmAsk
+        title={WORKSPACE_DELETE_WORDS.QUESTION(workspace.name)}
+        message={DELETE_MESSAGE}
+        act={WORKSPACE_DELETE_WORDS.VERB}
+        destructive
+        gate={workspace.name}
+        presented={asking?.kind === ASKING.DELETE}
+        onDismiss={dismiss}
+        onAct={() => {
+          dismiss();
+          void deletion
+            .run(() => refusalOf(write, () => acts[ACT_KIND.WORKSPACE_DELETE]({ workspaceId })))
+            .then((deleted) => {
+              if (deleted) router.back();
+            });
         }}
       />
       <ConfirmAsk

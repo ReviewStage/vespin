@@ -1,7 +1,7 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINE_SETTINGS_WORDS } from "@repo/features/machines-settings-words";
 import { bySyncSwitch } from "@repo/features/sync-families";
-import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
+import { NEW_WORKSPACE_WORDS, WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { EXPERIMENT, type Experiment } from "./experiments.js";
 import { MACHINE_COMMAND_MODE_OPTIONS } from "./machine-commands.js";
@@ -100,7 +100,7 @@ export const ANCHORED_SETTING = {
     role: WORKSPACE_ROLE.ADMIN,
   },
   [SETTINGS_SEARCH_ROW.WORKSPACE_SLUG]: {
-    label: "Workspace URL",
+    label: WORKSPACE_URL_WORDS.LABEL,
     page: SETTINGS_PAGE.WORKSPACE,
     tier: SETTING_TIER.ASK,
     role: WORKSPACE_ROLE.OWNER,

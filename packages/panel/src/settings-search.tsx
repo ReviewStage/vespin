@@ -5,7 +5,7 @@ import { searchHit } from "@repo/features/search-score";
 import { type MatchRange, searchTokens } from "@repo/features/search-tokens";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { LEAVE_WORDS } from "@repo/features/workspace-settings-words";
+import { LEAVE_WORDS, WORKSPACE_URL_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
@@ -276,7 +276,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.workspace?.role === WORKSPACE_ROLE.OWNER
       ? {
           id: SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
-          label: "Workspace URL",
+          label: WORKSPACE_URL_WORDS.LABEL,
           page: SETTINGS_VIEW.WORKSPACE,
           haystack: ["Change URL slug link address workspace"],
         }

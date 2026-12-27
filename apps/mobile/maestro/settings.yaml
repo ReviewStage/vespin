@@ -309,3 +309,59 @@ env:
 - assertNotVisible:
     id: "settings-about"
 - takeScreenshot: settings-search-feedback
+- launchApp:
+    stopApp: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Bramble, 4 members"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Workspace settings"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "workspace-url"
+- takeScreenshot: settings-workspace-owner
+- tapOn:
+    id: "workspace-url"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "workspace-url-path"
+- takeScreenshot: settings-workspace-url
+- tapOn:
+    id: "workspace-url-path"
+- inputText: "-"
+- assertVisible: "Use lowercase letters and numbers.*"
+- takeScreenshot: settings-workspace-url-refused
+- eraseText: 1
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Delete workspace"
+- assertVisible: "Transfer ownership"
+- takeScreenshot: settings-workspace-owner-foot
+- tapOn: "New owner.*|Marco Silva"
+- waitForAnimationToEnd
+- takeScreenshot: settings-workspace-new-owner
+- tapOn: "Priya Shah.*"
+- waitForAnimationToEnd
+- tapOn: "Transfer ownership"
+- waitForAnimationToEnd
+- assertVisible: "Transfer ownership of Bramble to Priya Shah\\?"
+- takeScreenshot: settings-workspace-transfer
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- tapOn: "Delete workspace"
+- waitForAnimationToEnd
+- assertVisible: "Delete Bramble\\?"
+- takeScreenshot: settings-workspace-delete
+- tapOn: "Cancel"
+- waitForAnimationToEnd
