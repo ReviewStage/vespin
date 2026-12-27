@@ -257,7 +257,20 @@ env:
     id: "settings-git"
 - waitForAnimationToEnd
 - assertVisible: "Commit author"
+- assertVisible: "Wake agents on GitHub activity"
+- assertVisible: "Merges and closes"
 - takeScreenshot: settings-git
+- tapOn:
+    id: "github-wake-comment"
+    point: "84%, 50%"
+- assertVisible:
+    id: "github-wake-comment"
+    checked: false
+- assertVisible:
+    id: "github-wake-review"
+    checked: true
+- waitForAnimationToEnd
+- takeScreenshot: settings-git-wake-off
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
