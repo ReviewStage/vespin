@@ -431,6 +431,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(managerText).toContain(
           `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`quiet\` for "On it" lines`,
         );
+        expect(managerText).toContain(
+          "On every one but `quiet`, name in `to` the member it is for, by their mention",
+        );
         expect(managerText).toContain("with Linear's hygiene");
         expect(managerText).toContain("Open each brief with \"You're an agent started by");
         expect(managerText).toContain(
