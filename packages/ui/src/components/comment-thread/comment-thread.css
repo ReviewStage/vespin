@@ -127,6 +127,7 @@
   }
 
   .ui-ct__name {
+    display: flex;
     min-width: 0;
     color: var(--ui-thread-strong);
     font-size: var(--ui-thread-text-size);

@@ -1,4 +1,4 @@
-import { type HTMLAttributes, type ReactNode, useEffect, useRef } from "react";
+import { type HTMLAttributes, type ReactNode, useLayoutEffect, useRef } from "react";
 import { CheckIcon, ChevronDownIcon } from "../../icons/icons.js";
 import { drawsSomething } from "../../said.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
@@ -37,10 +37,15 @@ export function CommentThread({
   const listRef = useRef<HTMLDivElement>(null);
   const drawnRef = useRef(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const list = listRef.current;
 
-    if (list !== null && messages > drawnRef.current) list.scrollTop = list.scrollHeight;
+    if (list !== null && messages > drawnRef.current) {
+      if (drawnRef.current === 0) list.style.scrollBehavior = "auto";
+      list.scrollTop = list.scrollHeight;
+      list.style.scrollBehavior = "";
+    }
+
     drawnRef.current = messages;
   }, [messages]);
 
