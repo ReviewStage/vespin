@@ -4,6 +4,8 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import type { MenuPhotoFile } from "./row-menu-model.js";
 import { useColors } from "./tokens/colors.js";
 
+const STAND_IN_SCALE = 0.7;
+
 export function AppIconMark({
   icon,
   size,
@@ -16,9 +18,9 @@ export function AppIconMark({
   return icon === undefined ? (
     <Image
       {...glyphImage(GLYPH.APP_ICON_MISSING)}
-      size={size}
+      size={size * STAND_IN_SCALE}
       color={colors.TEXT_MUTED}
-      modifiers={[accessibilityHidden()]}
+      modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
     />
   ) : (
     <Image
