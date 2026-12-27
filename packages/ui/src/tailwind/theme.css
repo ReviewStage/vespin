@@ -1059,18 +1059,20 @@
 }
 
 @utility scroll-fade-x {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 var(--scroll-fade-start),
-    #000 calc(100% - var(--scroll-fade-end)),
-    transparent
-  );
-  animation:
-    scroll-fade-start linear both,
-    scroll-fade-end linear both;
-  animation-timeline: scroll(self inline);
-  animation-range:
-    0 var(--ui-space-32),
-    calc(100% - var(--ui-space-32)) 100%;
+  @supports (animation-timeline: scroll()) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--scroll-fade-start),
+      #000 calc(100% - var(--scroll-fade-end)),
+      transparent
+    );
+    animation:
+      scroll-fade-start linear both,
+      scroll-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0 var(--ui-space-32),
+      calc(100% - var(--ui-space-32)) 100%;
+  }
 }
