@@ -359,7 +359,7 @@ patchedDependencies:
     hash: bbe9e8f9bb3faf639cef86aa99fb444f851027a5a8799644bb29866b1734a253
     path: patches/@shopify__flash-list@2.3.2.patch
   '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5':
-    hash: 3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc
+    hash: fcfe0246533d762f140138f7bf54901d772159cce9b0d280f1b271c488d2bfd9
     path: patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.5.patch
   '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5':
     hash: ffa146dc8840661caa36c048687a084fe8e2b5ad6f8a72a7c860c41fb64a6a11
@@ -1514,7 +1514,7 @@ importers:
         version: 4.8.2
       '@tanstack/browser-db-sqlite-persistence':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
+        version: 1.0.0-rc.1.5(patch_hash=fcfe0246533d762f140138f7bf54901d772159cce9b0d280f1b271c488d2bfd9)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
       '@tanstack/db':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
@@ -2262,7 +2262,7 @@ importers:
         version: link:../../packages/host
       '@tanstack/browser-db-sqlite-persistence':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
+        version: 1.0.0-rc.1.5(patch_hash=fcfe0246533d762f140138f7bf54901d772159cce9b0d280f1b271c488d2bfd9)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -16329,7 +16329,7 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
 
-  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5(patch_hash=3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)':
+  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5(patch_hash=fcfe0246533d762f140138f7bf54901d772159cce9b0d280f1b271c488d2bfd9)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)':
     dependencies:
       '@journeyapps/wa-sqlite': 1.7.2
       '@tanstack/db-sqlite-persistence-core': 1.0.0-rc.1.5(patch_hash=ffa146dc8840661caa36c048687a084fe8e2b5ad6f8a72a7c860c41fb64a6a11)(typescript@7.0.2)
