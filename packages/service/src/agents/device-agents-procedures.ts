@@ -3,7 +3,6 @@ import type { DeviceDatabase } from "@repo/database/core/scoped-db";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
-  answerDeviceAgentRequest,
   claimDeviceAgentRequest,
   openDeviceAgentLaunches,
   stepDeviceAgentLaunch,
@@ -68,6 +67,7 @@ import {
   pairingHostMiddleware,
   pollSecretMiddleware,
 } from "../orpc/base.js";
+import { storeDeviceAgentAnswer } from "../storage/queue-bytes.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { bootBecameReady } from "./coder-host/boot.js";
 import { hostWriteCarriedOn } from "./coder-host/carry-on.js";
@@ -445,9 +445,7 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       yield* followed(context.db, input.deviceId);
 
       return yield* keptOrNotFound(
-        yield* hostedStoreOrUnavailable(
-          answerDeviceAgentRequest(context.db, input.id, input.answer),
-        ),
+        yield* hostedStoreOrUnavailable(storeDeviceAgentAnswer(context.db, input.id, input.answer)),
       );
     }),
     sandboxRequests: deviceAgents.sandboxRequests.effect(function* ({ context, input }) {

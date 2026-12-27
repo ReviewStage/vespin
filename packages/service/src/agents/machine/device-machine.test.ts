@@ -4,7 +4,6 @@ import { Database } from "@repo/database/core/query";
 import { scopedDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
-  answerDeviceAgentRequest,
   claimDeviceAgentRequest,
   deviceAgentRequestsWaiting,
 } from "@repo/database/models/device-agent-store";
@@ -25,6 +24,7 @@ import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION } from "../../storage/blob-store.js";
+import { storeDeviceAgentAnswer } from "../../storage/queue-bytes.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
@@ -77,7 +77,7 @@ const hostAnswered = (userId: string, deviceId: string, answer: DeviceAgentAnswe
       scopedDb(yield* Database).for(Viewer.cases.Device.make({ userId, deviceId })),
       request.id,
     );
-    yield* answerDeviceAgentRequest(yield* deviceDb(userId, deviceId), request.id, answer);
+    yield* storeDeviceAgentAnswer(yield* deviceDb(userId, deviceId), request.id, answer);
     yield* TestClock.adjust("1 second");
 
     return { kind: request.kind, args: request.args };
