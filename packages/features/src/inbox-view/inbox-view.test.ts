@@ -202,9 +202,9 @@ describe("waiting on the viewer", () => {
       need: undefined,
     },
     {
-      where: "an unread post sent as an ask",
+      where: "an unread post sent as an ask with no open ask on the thread",
       row: chatRow("a", [said(1), said(2)], intents([2, ASK])),
-      need: FEED_NEED.ASK,
+      need: undefined,
     },
     {
       where: "a post sent as an ask whose thread says it waits on someone else",
