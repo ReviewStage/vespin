@@ -7,6 +7,7 @@ import {
 } from "@repo/database/models/recorded-session";
 import type { LineRefused } from "@repo/database/models/writer";
 import { type AgentMachineKind, LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { TURN_FAILURE, type TurnFailure } from "@repo/features/turn-run";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxProviderKey } from "@repo/wire";
@@ -14,6 +15,7 @@ import { Context, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
+  credentialMissing,
   HOSTED_REFUSAL,
   type HostedRefusal,
   localAgentRefused,
@@ -403,19 +405,22 @@ export function failedCallRefusal(failed: {
   readonly planResetsAt?: number | undefined;
   readonly planCapped?: true | undefined;
   readonly keyRefusal?: KeyRefusal | undefined;
+  readonly provider?: ModelProvider | undefined;
 }): HostedRefusal {
+  if (failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED) {
+    return planLimitReached(failed.planResetsAt, failed.planCapped === true);
+  }
+
   if (failed.keyRefusal === KEY_REFUSAL.UNREADABLE) return HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE;
 
   if (failed.keyRefusal !== undefined || failed.planRefusal === PLAN_REFUSAL.NONE) {
-    return HOSTED_REFUSAL.AGENT_CREDENTIAL_MISSING;
+    return failed.provider === undefined
+      ? HOSTED_REFUSAL.AGENT_CREDENTIAL_MISSING
+      : credentialMissing(failed.provider);
   }
 
   if (failed.planRefusal === PLAN_REFUSAL.UNREACHABLE) {
     return HOSTED_REFUSAL.AGENT_PLAN_UNREACHABLE;
-  }
-
-  if (failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED) {
-    return planLimitReached(failed.planResetsAt, failed.planCapped === true);
   }
 
   if (failed.planRefusal === PLAN_REFUSAL.INELIGIBLE) return HOSTED_REFUSAL.AGENT_PLAN_INELIGIBLE;
@@ -449,12 +454,12 @@ export function refusedLineEnd(failed: {
   readonly planRefusal?: PlanRefusal | undefined;
   readonly keyRefusal?: KeyRefusal | undefined;
 }): LineRefused | undefined {
-  if (failed.keyRefusal !== undefined) {
-    return refusedWith(TURN_FAILURE.MODEL, HANDOVER_REFUSAL.KEY[failed.keyRefusal]);
-  }
-
   if (failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED) {
     return refusedWith(TURN_FAILURE.PLAN_LIMIT, HANDOVER_REFUSAL.PLAN[failed.planRefusal]);
+  }
+
+  if (failed.keyRefusal !== undefined) {
+    return refusedWith(TURN_FAILURE.MODEL, HANDOVER_REFUSAL.KEY[failed.keyRefusal]);
   }
 
   if (failed.planRefusal !== undefined) {

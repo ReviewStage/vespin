@@ -411,6 +411,9 @@ const startedFromFields = {
   steps: Schema.Number,
   totalSteps: Schema.Number,
   branch: Schema.optionalKey(Schema.String),
+  copies: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ repository: Schema.String, branch: Schema.String })),
+  ),
   snapshot: Schema.optionalKey(Schema.String),
   snapshotNamespace: Schema.optionalKey(Schema.String),
   snapshotProvider: optionalReadingUnknown(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
@@ -1202,6 +1205,17 @@ const updateConversationRuntime = SqlSchema.findAll({
         .set({ runtime })
         .where(reachableAgentConversation(userId, agentId))
         .returning({ id: conversations.id }),
+    ),
+});
+
+const clearPayer = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ payer: null, subscriptionId: null })
+        .where(reachableAgent(userId, agentId)),
     ),
 });
 
@@ -3699,7 +3713,9 @@ export function recordConversationRuntime(
   runtime: ConversationRuntime,
 ): AgentStoreEffect<boolean> {
   return Effect.map(
-    updateConversationRuntime({ userId, agentId, runtime }),
+    Effect.tap(updateConversationRuntime({ userId, agentId, runtime }), () =>
+      clearPayer({ userId, agentId }),
+    ),
     (rows) => rows.length > 0,
   );
 }

@@ -258,14 +258,14 @@ export interface AgentMachineService {
   readonly writeGitHubCredentials: <E, R>(
     place: MachinePlace,
     credentials: Effect.Effect<readonly RepositoryCredential[], E, R>,
-  ) => Effect.Effect<void, E | SandboxError, R>;
+  ) => Effect.Effect<void, E | SandboxError, R | HostedEnvironment>;
   readonly resume: (
     found: FoundPlace,
     agent: Agent,
   ) => Effect.Effect<
     ResumedPlace,
     SandboxError | CheckoutRefused | AgentImageMissing,
-    AgentImage | DatabaseServices
+    AgentImage | DatabaseServices | HostedEnvironment
   >;
   readonly wake: (found: FoundPlace) => Effect.Effect<void, SandboxError, DatabaseServices>;
   readonly stop: (place: MachinePlace) => Effect.Effect<void, SandboxError>;
@@ -290,7 +290,7 @@ export interface AgentMachineService {
     agent: Agent,
     setup: Effect.Effect<SandboxSetup | undefined> | undefined,
     setUpDue: boolean,
-  ) => Effect.Effect<void, CheckoutRefused | SandboxError, CheckoutServices>;
+  ) => Effect.Effect<void, CheckoutRefused | SandboxError, CheckoutServices | HostedEnvironment>;
   readonly launchRunner: <A, E, R, EL, RL, ES = never, RS = never>(
     place: MachinePlace,
     launch: RunnerLaunch<A, E, R, EL, RL, ES, RS>,

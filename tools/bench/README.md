@@ -24,8 +24,8 @@ git worktree add ../vespin-before origin/main      # then ./scripts/bootstrap.sh
 # in each worktree, with /tmp/bench-before and port 4310 in ../vespin-before:
 sed -i.bak 's/if (!import.meta.env.DEV) return undefined;/if (false) return undefined;/' \
   apps/web/src/app/web-fixture.ts
-(cd apps/web && NODE_OPTIONS=--max-old-space-size=8192 npx vite build --minify false --outDir /tmp/bench-after)
-(cd apps/web && npx vite preview --outDir /tmp/bench-after --port 4311 --strictPort) &
+(cd apps/web && NODE_OPTIONS=--max-old-space-size=8192 npx vite build --configLoader runner --minify false --outDir /tmp/bench-after)
+(cd apps/web && npx vite preview --configLoader runner --outDir /tmp/bench-after --port 4311 --strictPort) &
 mv apps/web/src/app/web-fixture.ts.bak apps/web/src/app/web-fixture.ts
 ```
 
@@ -85,6 +85,7 @@ These bounds held when last run, and each caught a real regression:
 | Scene | `--press` | Bound |
 | --- | --- | --- |
 | Another agent's row | `nav[aria-label="Other agents"] li.ui-list-row:not([data-current]) .ui-list-row-main` | `--expect AgentListRow:6` |
+| Inbox from an agent, with `--back "$AGENTS"` | `.sidebar-places > button:first-child` | `--expect TaskThreadCard:16` |
 | Inbox from the Inbox | `.sidebar-places > button:first-child` | `--expect-drawn FeedEntryCard:14` |
 | Back to the Inbox, with `--back 'section[aria-label="Inbox"] button.ui-inline-ref'` | `.sidebar-places > button:first-child` | `--expect FeedEntryCard:5`, `--expect-drawn AgentComposer:15` |
 

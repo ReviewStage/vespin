@@ -131,6 +131,7 @@ export const MANAGER_COVERAGE = {
       workspaceSandboxSize: ["read", "put"],
       integrations: ["statuses", "connect"],
       github: ["connection"],
+      hosts: ["changeMachine"],
     },
     rows: [
       SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
@@ -193,7 +194,6 @@ type ManagerRowExclusions = {
 export const MANAGER_EXCLUSIONS = {
   account: {
     access: INTERNAL,
-    rollouts: INTERNAL,
     active: INTERNAL,
     writeTimeZone: INTERNAL,
     providerKeys: SECRET,
@@ -332,7 +332,6 @@ export const MANAGER_EXCLUSIONS = {
     allowedApps: SECURITY,
     appIcon: SCREEN_ONLY,
     remove: INTERNAL,
-    changeMachine: SECURITY,
     answerMachineAsk: MEMBER_ONLY,
     removeMachine: INTERNAL,
     readPairing: INTERNAL,

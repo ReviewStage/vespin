@@ -17,6 +17,7 @@ import {
   POPOVER_PANEL_LOOK,
   POPOVER_WIDTH,
   PopoverPanel,
+  ReactionButton,
   ReactionChip,
   ReactionRow,
   Tooltip,
@@ -171,7 +172,7 @@ function AddReaction({
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const panelId = useId();
-  const root = useRef<HTMLLIElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const first = useRef<HTMLButtonElement>(null);
 
@@ -201,9 +202,9 @@ function AddReaction({
   };
 
   return (
-    <li className="relative" ref={root}>
+    <div className="relative flex" ref={root}>
       <Tooltip label={ADD_REACTION} fixedCopy>
-        <IconButton
+        <ReactionButton
           ref={trigger}
           icon={<SmilePlusIcon aria-hidden="true" />}
           label={ADD_REACTION}
@@ -257,7 +258,7 @@ function AddReaction({
           </div>
         </PopoverPanel>
       </AnchoredPopover>
-    </li>
+    </div>
   );
 }
 
@@ -298,7 +299,7 @@ export function Reactions({
   };
 
   return (
-    <>
+    <div className="pt-tight-gap">
       <ReactionRow>
         {drawn.map((reaction) => (
           <ReactionPill
@@ -319,6 +320,6 @@ export function Reactions({
         {pressable ? <AddReaction mine={mine} waiting={waiting} onPick={send} /> : null}
       </ReactionRow>
       <PullRequestWriteNote writes={writes} className="pull-request-reaction-note" />
-    </>
+    </div>
   );
 }

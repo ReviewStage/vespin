@@ -59,7 +59,10 @@ interface Pane {
 
 function makePane(took: Map<string, Dropped>) {
   return function DropPane({ name, takes, open, children }: Pane): React.JSX.Element {
-    const drop = useDropTarget((dropped) => took.set(name, dropped), { takes, open });
+    const drop = useDropTarget((dropped) => took.set(name, dropped), {
+      takes,
+      open: open === undefined ? undefined : () => open,
+    });
 
     return createElement(
       "div",

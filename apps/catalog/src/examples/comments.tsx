@@ -1,3 +1,4 @@
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   AVATAR_OUTLINE,
   Badge,
@@ -6,6 +7,11 @@ import {
   Comment,
   CommentPin,
   CommentQuote,
+  CommentThread,
+  CommentThreadFold,
+  CommentThreadMessage,
+  CommentThreadReplies,
+  CommentThreadStatus,
   GAP,
   MediaCommentSurface,
   MediaCommentThumb,
@@ -67,6 +73,38 @@ function Comments(): React.JSX.Element {
               time={<Time at={now - 2 * MINUTE} now={now} />}
             />
           </Stack>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="comment-thread-card" title="A thread on one card">
+        <div className="catalog-frame">
+          <CommentThread title="Comment" count="2 messages" messages={2}>
+            <CommentThreadMessage
+              author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
+              time={<Time at={now - 3 * 60 * MINUTE} now={now} look={TIME_LOOK.AGO} />}
+            >
+              Can the retry wait for the queue to drain first?
+            </CommentThreadMessage>
+            <CommentThreadMessage
+              author={{ name: "Grace Hopper", id: "user-grace" }}
+              time={<Time at={now - 40 * MINUTE} now={now} look={TIME_LOOK.AGO} />}
+            >
+              Yes. It waits on the drain now.
+            </CommentThreadMessage>
+            <CommentThreadStatus
+              time={<Time at={now - 2 * MINUTE} now={now} look={TIME_LOOK.AGO} />}
+            >
+              Ada Lovelace resolved this
+            </CommentThreadStatus>
+          </CommentThread>
+          <CommentThreadFold>
+            <CommentThreadMessage
+              author={{ name: "Grace Hopper", id: "user-grace" }}
+              time={<Time at={now - 5 * MINUTE} now={now} look={TIME_LOOK.AGO} />}
+            >
+              Nice, merging once CI is green.
+            </CommentThreadMessage>
+            <CommentThreadReplies>2 replies</CommentThreadReplies>
+          </CommentThreadFold>
         </div>
       </CatalogSection>
       <CatalogSection id="comment-pin" title="Pinned to what they are on">

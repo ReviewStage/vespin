@@ -17,6 +17,7 @@ export interface SupportedModel {
   readonly id: string;
   readonly name: string;
   readonly provider: ModelProvider;
+  readonly featured?: true;
   readonly efforts: readonly string[];
   readonly defaultEffort?: string;
   readonly credentials: readonly ProviderKeyKind[];
@@ -65,6 +66,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "anthropic/claude-opus-5.6",
     name: "Claude Opus 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
+    featured: true,
     efforts: CLAUDE_EFFORTS,
     credentials: CLAUDE_CREDENTIALS,
     contextWindow: CLAUDE_WINDOW,
@@ -107,6 +109,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "anthropic/claude-fable-5.2",
     name: "Claude Fable 5.2",
     provider: MODEL_PROVIDER.ANTHROPIC,
+    featured: true,
     efforts: CLAUDE_EFFORTS,
     credentials: CLAUDE_CREDENTIALS,
     contextWindow: CLAUDE_WINDOW,
@@ -135,6 +138,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "anthropic/claude-sonnet-5.6",
     name: "Claude Sonnet 5.6",
     provider: MODEL_PROVIDER.ANTHROPIC,
+    featured: true,
     efforts: CLAUDE_EFFORTS,
     credentials: CLAUDE_CREDENTIALS,
     contextWindow: CLAUDE_WINDOW,
@@ -164,6 +168,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "openai/gpt-6.3-astra",
     name: "GPT-6.3 Astra",
     provider: MODEL_PROVIDER.OPENAI,
+    featured: true,
     efforts: GPT_PERSISTENT_EFFORTS,
     defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
@@ -239,6 +244,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "openai/gpt-6.2-sol",
     name: "GPT-6.2 Sol",
     provider: MODEL_PROVIDER.OPENAI,
+    featured: true,
     efforts: GPT_EFFORTS,
     defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
@@ -346,6 +352,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "google/gemini-4-neon",
     name: "Gemini 4 Neon",
     provider: MODEL_PROVIDER.GOOGLE,
+    featured: true,
     efforts: GEMINI_EFFORTS,
     credentials: GEMINI_CREDENTIALS,
     contextWindow: 512_000,

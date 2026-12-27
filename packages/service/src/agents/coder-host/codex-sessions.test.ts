@@ -361,6 +361,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
 
         assert.deepEqual(unasked, {
           outcome: SESSION_SEND_OUTCOME.FAILED,
+          provider: "openai",
           status: 422,
           runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED,
         });

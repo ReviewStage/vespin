@@ -54,6 +54,8 @@ const AT = "2026-12-24T00:00:00.000Z";
 
 const moved = { id: "note-1", at: new Date(AT) };
 
+const KEYED = { idempotencyKey: "key-1" };
+
 class Refused extends Data.TaggedError("Refused")<{ readonly status: number }> {}
 
 function clientAnswering(answer: Effect.Effect<unknown, Refused>) {
@@ -77,18 +79,18 @@ describe("operationClient", () => {
 
     const note = { ...moved, color: COLOR.RED };
 
-    expect(
-      await Effect.runPromise(client["notes.move"](moved, { idempotencyKey: "key-1" })),
-    ).toEqual(note);
+    expect(await Effect.runPromise(client["notes.move"](moved, KEYED))).toEqual(note);
     expect(await Effect.runPromise(client["notes.latest"]())).toEqual(note);
     expect(sent).toEqual([
-      { name: "notes.move", input: { id: "note-1", at: AT }, sent: { idempotencyKey: "key-1" } },
+      { name: "notes.move", input: { id: "note-1", at: AT }, sent: KEYED },
       { name: "notes.latest", input: undefined, sent: {} },
     ]);
     expectTypeOf(client["notes.move"]).returns.toEqualTypeOf<
       Effect.Effect<typeof noteSchema.Type, Refused | OperationMismatch>
     >();
-    expectTypeOf(client["notes.move"]).parameter(0).toEqualTypeOf<typeof moveSchema.Type>();
+    expectTypeOf(client["notes.move"]).parameters.toEqualTypeOf<
+      [input: typeof moveSchema.Type, sent: { readonly idempotencyKey: string }]
+    >();
     expectTypeOf(client["notes.latest"]).parameters.toEqualTypeOf<[]>();
   });
 
@@ -105,11 +107,11 @@ describe("operationClient", () => {
       return Effect.succeed({ id: "note-1", at: AT, color: COLOR.RED });
     });
 
-    await Effect.runPromise(client["notes.clear"](undefined, { idempotencyKey: "key-1" }));
+    await Effect.runPromise(client["notes.clear"](undefined, KEYED));
 
-    expect(sent).toEqual([{ idempotencyKey: "key-1" }]);
+    expect(sent).toEqual([KEYED]);
     expectTypeOf(client["notes.clear"]).parameters.toEqualTypeOf<
-      [input?: undefined, sent?: OperationSent]
+      [input: undefined, sent: { readonly idempotencyKey: string }]
     >();
   });
 
@@ -127,12 +129,12 @@ describe("operationClient", () => {
     const refused = new Refused({ status: 409 });
     const { client } = clientAnswering(Effect.fail(refused));
 
-    expect(await Effect.runPromise(Effect.flip(client["notes.move"](moved)))).toBe(refused);
+    expect(await Effect.runPromise(Effect.flip(client["notes.move"](moved, KEYED)))).toBe(refused);
   });
 
   it("names the operation and the part its schema refuses, and sends no refused input", async () => {
     const { client, sent } = clientAnswering(Effect.succeed({ id: "note-1" }));
-    const input = client["notes.move"]({ ...moved, id: "" });
+    const input = client["notes.move"]({ ...moved, id: "" }, KEYED);
 
     expect(await Effect.runPromise(Effect.flip(input))).toEqual(
       new OperationMismatch({ operation: "notes.move", part: OPERATION_PART.INPUT }),

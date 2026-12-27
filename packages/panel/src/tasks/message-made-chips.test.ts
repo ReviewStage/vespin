@@ -140,28 +140,17 @@ test("folds a single started agent to its singular count and expands on click", 
   expect(drawn.textContent).toContain("Docs manager");
 });
 
-test("folds three started items of mixed kinds and expands to show all pills", async () => {
+test("folds started items of mixed kinds and expands to show all pills", async () => {
   const drawn = await mount([
-    taskThing(TASK_ID, [
-      { kind: MADE_KIND.PULL_REQUEST, url: PULL_URL },
-      {
-        kind: MADE_KIND.THREAD,
-        itemId: "ask-invite",
-        title: "Who can withdraw an invite?",
-        agentId: AGENT_ID,
-        taskId: TASK_ID,
-        workspaceId: WORKSPACE_ID,
-      },
-    ]),
+    taskThing(TASK_ID, [{ kind: MADE_KIND.PULL_REQUEST, url: PULL_URL }]),
   ]);
 
   const toggle = drawn.querySelector("button");
 
-  expect(toggle?.textContent?.trim()).toBe("1 task, 1 PR, 1 ask");
+  expect(toggle?.textContent?.trim()).toBe("1 task, 1 PR");
   expect(toggle?.getAttribute("aria-expanded")).toBe("false");
   expect(drawn.textContent).not.toContain("Weekly digest email");
   expect(drawn.textContent).not.toContain("#128");
-  expect(drawn.textContent).not.toContain("Who can withdraw an invite?");
 
   await act(async () => {
     toggle?.click();
@@ -170,7 +159,6 @@ test("folds three started items of mixed kinds and expands to show all pills", a
   expect(toggle?.getAttribute("aria-expanded")).toBe("true");
   expect(drawn.textContent).toContain("Weekly digest email");
   expect(drawn.textContent).toContain("#128");
-  expect(drawn.textContent).toContain("Who can withdraw an invite?");
 });
 
 test("folds five started tasks behind counts and paginates past four lines", async () => {

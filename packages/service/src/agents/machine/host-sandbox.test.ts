@@ -72,6 +72,7 @@ import {
 import { TestClock } from "effect/testing";
 import { DUE_CHECK_ACTED, dueCheckMoved } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
+import { HostedEnvironment } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import {
   answeredUntilDone,
@@ -81,6 +82,7 @@ import {
   macSeenNow,
   requestOf,
 } from "../../testing/host-mac-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { removeAccountHost } from "../hosts-procedures.js";
 import { copyCredentialsWritten } from "../repository-copies.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
@@ -1409,10 +1411,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           );
 
         yield* through(
-          sandboxMachine(() => assert.fail("no checkout runs"), context).writeGitHubCredentials(
-            place,
-            Effect.succeed([github]),
-          ),
+          sandboxMachine(() => assert.fail("no checkout runs"), context)
+            .writeGitHubCredentials(place, Effect.succeed([github]))
+            .pipe(Effect.provideService(HostedEnvironment, noHostedEnvironment)),
         );
         yield* through(copyCredentialsWritten(api, place, "run-1", [clone]));
 

@@ -13,6 +13,7 @@ import {
   SETUP_ACT,
   SETUP_NAMED,
   type SetupAct,
+  setupActPrimary,
   setupAnsweredWords,
   setupAskCard,
   setupManagerFace,
@@ -154,6 +155,21 @@ describe("setupAskCard", () => {
   });
 });
 
+describe("setupActPrimary", () => {
+  it("fills the act a waiting card asks for, and no act that removes, undoes, or was dismissed", () => {
+    const primary = (card: InboxSetupReadAsk["card"], key: string, reply?: InboxReplyKind) =>
+      setupActPrimary(setupAskCard(ask(card, key, "Card", reply !== undefined), reply));
+
+    expect(primary(SETUP_CARD.CONNECT, "gmail")).toBe(true);
+    expect(primary(SETUP_CARD.CONFIRM, "environment-sandbox")).toBe(true);
+    expect(primary(SETUP_CARD.HAND_OFF, "api-key-openai")).toBe(true);
+    expect(primary(SETUP_CARD.CONFIRM, WORKSPACE_SETUP_KEY.MEMBER_REMOVE)).toBe(false);
+    expect(primary(SETUP_CARD.CONFIRM, WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE)).toBe(false);
+    expect(primary(SETUP_CARD.CONNECT, "gmail", INBOX_REPLY.DECLINED)).toBe(false);
+    expect(setupActPrimary({ act: SETUP_ACT.UNDO, quiet: false })).toBe(false);
+  });
+});
+
 describe("setupResultCard", () => {
   it("offers Undo on a Done card and words the change with the given labels", () => {
     const drawn = setupResultCard(
@@ -171,6 +187,37 @@ describe("setupResultCard", () => {
       "Was Off",
       SETUP_ACT.UNDO,
     ]);
+  });
+});
+
+describe("a confirm card's button", () => {
+  const confirm = (key: string, from: string, to: string) => {
+    const card = setupAskCard(
+      {
+        type: INBOX_ASK.SETUP,
+        card: SETUP_CARD.CONFIRM,
+        key,
+        title: "Release desk",
+        change: { from, to },
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+      undefined,
+      {
+        valueLabel: (_key, value) => `<${value}>`,
+        actLabel: (named, value) => (named === "soundWhen" ? `<${value}>` : undefined),
+      },
+    );
+
+    return [card.actLabel, card.detail];
+  };
+
+  it("names the value it sets, and says Change with both values where it has no name", () => {
+    expect(confirm("soundWhen", "off", "always")).toEqual(["<always>", "Now: <off>"]);
+    expect(confirm("workspace-rename", "Acme", "Acme Labs")).toEqual([
+      "Change",
+      "<Acme> → <Acme Labs>",
+    ]);
+    expect(confirm(WORKSPACE_SETUP_KEY.MEMBER_ROLE, "member", "admin")[0]).toBe("Make admin");
   });
 });
 

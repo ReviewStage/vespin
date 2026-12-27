@@ -4,7 +4,6 @@ import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   VOICE_CALL_FAILURE,
-  VOICE_EVENTS_CHANNEL,
   type VoiceCallConnected,
   type VoiceCallFailure,
   type VoiceCallInto,
@@ -19,6 +18,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { type CallLevel, type CallLevels, STATUS_TONE } from "@repo/ui";
 import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
 import { useQueryClient } from "@tanstack/react-query";
+import { OpenAILiveWebRTC } from "openai/live/webrtc";
 import {
   createContext,
   type ReactNode,
@@ -30,6 +30,7 @@ import {
 } from "react";
 import { sendAct } from "./act.js";
 import { appPlatform } from "./app-platform.js";
+import { liveNegotiation } from "./call/live-negotiation.js";
 import {
   canShareWindow,
   captureWindow,
@@ -173,7 +174,8 @@ async function connectWindow(
   }
 
   const microphone = opened.stream;
-  const peer = new RTCPeerConnection();
+  const live = new OpenAILiveWebRTC();
+  const peer = live.peerConnection;
   const speaker = new Audio();
   speaker.autoplay = true;
 
@@ -189,32 +191,19 @@ async function connectWindow(
     if (meters !== undefined) meters.voice = analyzerOf(meters.context, voice);
   };
 
-  peer.onconnectionstatechange = () => {
-    if (peer.connectionState === "failed") events.onFailed();
-  };
-
   for (const track of microphone.getTracks()) peer.addTrack(track, microphone);
 
   const screen = peer.addTransceiver("video", { direction: VIDEO_SENDS });
 
-  const channel = peer.createDataChannel(VOICE_EVENTS_CHANNEL);
-  channel.onmessage = (message) => events.onMessage(String(message.data));
-  channel.onopen = () => events.onChannelOpen();
-  channel.onclose = () => events.onChannelClosed();
+  live.onEvent((event) => events.onEvent(event.type));
   onMeters(meters);
 
   return {
     peer: {
-      offer: async () => {
-        const offer = await peer.createOffer();
-        await peer.setLocalDescription(offer);
-
-        return offer.sdp ?? "";
-      },
-      answer: (sdp) => peer.setRemoteDescription({ type: "answer", sdp }),
-      channelOpen: () => channel.readyState === "open",
-      send: (text) => channel.send(text),
-      closeChannel: () => channel.close(),
+      ...liveNegotiation(live, events),
+      channelOpen: () => live.dataChannel.readyState === "open",
+      send: (event) => live.send(event),
+      closeChannel: () => live.dataChannel.close(),
       silenceMicrophone: (muted) => {
         for (const track of microphone.getTracks()) track.enabled = !muted;
       },
@@ -223,7 +212,7 @@ async function connectWindow(
       },
       screen: screen.sender,
       release: () => {
-        peer.close();
+        live.close();
 
         for (const track of microphone.getTracks()) track.stop();
         speaker.srcObject = null;

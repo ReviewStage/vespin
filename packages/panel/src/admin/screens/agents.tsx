@@ -29,13 +29,7 @@ const AGENTS_ERROR = readFailedWords("agents");
 const AGENTS_NOTE =
   "Coding agents' runs, failures, and list-price cost by the harness that ran them. A run is one turn of an agent's own; a worker's tokens count toward the agent it ran inside.";
 
-const RUNTIME_LABEL = {
-  [AGENT_RUNTIME.CLAUDE_CODE]: HARNESS_SPEC[AGENT_RUNTIME.CLAUDE_CODE].name,
-  [AGENT_RUNTIME.CODEX]: HARNESS_SPEC[AGENT_RUNTIME.CODEX].name,
-  [AGENT_RUNTIME.CURSOR]: HARNESS_SPEC[AGENT_RUNTIME.CURSOR].name,
-  [AGENT_RUNTIME.GEMINI]: HARNESS_SPEC[AGENT_RUNTIME.GEMINI].name,
-  [AGENT_RUNTIME.RETIRED]: "Retired runtime",
-} as const satisfies Record<AgentRuntime, string>;
+const RETIRED_RUNTIME_LABEL = "Retired runtime";
 
 const NO_RUNTIME_LABEL = "Not recorded";
 
@@ -56,7 +50,9 @@ interface HarnessRow {
 }
 
 function runtimeLabel(runtime: AgentRuntime | null): string {
-  return runtime === null ? NO_RUNTIME_LABEL : RUNTIME_LABEL[runtime];
+  if (runtime === null) return NO_RUNTIME_LABEL;
+
+  return runtime === AGENT_RUNTIME.RETIRED ? RETIRED_RUNTIME_LABEL : HARNESS_SPEC[runtime].name;
 }
 
 function harnessRows(read: AgentsRead): HarnessRow[] {
@@ -249,14 +245,10 @@ function AgentsSections({ read }: { read: AgentsRead | undefined }): React.JSX.E
       <AdminSection title="Why runs failed">
         <div className={CHART_PAIR_EVEN}>
           {read === undefined
-            ? Object.values(RUNTIME_LABEL)
+            ? Object.values(HARNESS_SPEC)
                 .slice(0, HARNESS_SKELETON_ROWS)
-                .map((label) => (
-                  <BreakdownChartSkeleton
-                    key={label}
-                    title={label}
-                    series={AGENT_FAILURES_SERIES}
-                  />
+                .map(({ name }) => (
+                  <BreakdownChartSkeleton key={name} title={name} series={AGENT_FAILURES_SERIES} />
                 ))
             : rows
                 .filter((row) => row.reliability !== undefined)

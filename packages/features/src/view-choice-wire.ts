@@ -3,14 +3,17 @@ import { VIEW_CHOICE_BOUNDS, VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/w
 import { Option, Schema } from "effect";
 import { AUTOMATIONS_ORDER } from "./automation-list-model.js";
 import { AUTOMATION_LIST_GROUP } from "./automation-wire.js";
+import { EMOJI_SKIN_TONE, EMOJI_TONES_MOST } from "./emoji-model.js";
+import { emojiSchema } from "./emoji-wire.js";
 import { INBOX_RUNS, INBOX_SHOW, INBOX_WHOSE } from "./inbox-list-model.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { mergeMethodSchema } from "./pull-request-write-wire.js";
-import { ASSIGNED_TO, TASK_GROUPING } from "./task-list-model.js";
+import { ASSIGNED_TO } from "./task-list-model.js";
 import { taskSectionIconSchema } from "./task-section-wire.js";
 import { TASK_PRIORITY_ORDER, TASK_STATUS, TASK_STATUS_ORDER } from "./task-wire.js";
 import {
   COMPLETED_WINDOW,
+  RETIRED_REPOSITORY,
   TASK_MAKER_ORDER,
   TASK_PROPERTY_ORDER,
   TASKS_GROUPING,
@@ -79,6 +82,11 @@ const inboxWhoseSchema = Schema.Union([
   }),
 ]);
 
+export const SIDEBAR_TASK_GROUPING = {
+  REPOSITORY: RETIRED_REPOSITORY,
+  NONE: "none",
+} as const;
+
 const foldedSchema = Schema.Boolean;
 
 const idsSchema = Schema.Array(Schema.String);
@@ -94,15 +102,19 @@ export const keptTasksFilterSchema = Schema.Struct({
   repository: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
 });
 
+const KEPT_TASK_PROPERTIES = [...TASK_PROPERTY_ORDER, RETIRED_REPOSITORY] as const;
+
 export const keptTasksDisplaySchema = Schema.Struct({
-  grouping: Schema.optionalKey(Schema.Literals(Object.values(TASKS_GROUPING))),
+  grouping: Schema.optionalKey(
+    Schema.Literals([...Object.values(TASKS_GROUPING), RETIRED_REPOSITORY]),
+  ),
   order: Schema.optionalKey(Schema.Literals(Object.values(TASKS_ORDER))),
   emptyGroups: Schema.optionalKey(Schema.Boolean),
   completed: Schema.optionalKey(Schema.Literals(Object.values(COMPLETED_WINDOW))),
   pinnedFirst: Schema.optionalKey(Schema.Boolean),
   subTasks: Schema.optionalKey(Schema.Boolean),
-  properties: Schema.optionalKey(Schema.Array(Schema.Literals(TASK_PROPERTY_ORDER))),
-  offered: Schema.optionalKey(Schema.Array(Schema.Literals(TASK_PROPERTY_ORDER))),
+  properties: Schema.optionalKey(Schema.Array(Schema.Literals(KEPT_TASK_PROPERTIES))),
+  offered: Schema.optionalKey(Schema.Array(Schema.Literals(KEPT_TASK_PROPERTIES))),
 });
 
 export const tasksListFoldsSchema = Schema.Struct({
@@ -137,7 +149,7 @@ export const VIEW_CHOICE = {
     VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW,
     VIEW_CHOICE_SCOPE.WORKSPACE,
     Schema.Struct({
-      grouping: Schema.Literals(Object.values(TASK_GROUPING)),
+      grouping: Schema.Literals(Object.values(SIDEBAR_TASK_GROUPING)),
       assignedTo: assignedToSchema,
       finishedSubTasks: Schema.Boolean,
     }),
@@ -290,6 +302,17 @@ export const VIEW_CHOICE = {
     VIEW_CHOICE_KEY.RECENT_MANAGER_FACES,
     VIEW_CHOICE_SCOPE.ACCOUNT,
     listOf(managerFaceSchema, VIEW_CHOICE_LIST_BOUNDS.RECENT),
+  ),
+  [VIEW_CHOICE_KEY.EMOJI_TONES]: viewChoice(
+    VIEW_CHOICE_KEY.EMOJI_TONES,
+    VIEW_CHOICE_SCOPE.ACCOUNT,
+    listOf(
+      Schema.Struct({
+        emoji: emojiSchema,
+        tone: Schema.Literals(Object.values(EMOJI_SKIN_TONE)),
+      }),
+      EMOJI_TONES_MOST,
+    ),
   ),
 } as const satisfies { readonly [Key in ViewChoiceKey]: ViewChoice<ViewChoiceSchema> };
 

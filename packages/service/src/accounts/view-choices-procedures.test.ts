@@ -10,6 +10,7 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { EMOJI_SKIN_TONE } from "@repo/features/emoji-model";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
@@ -108,6 +109,12 @@ it.layer(getTestDB())("the account's view choices", (it) => {
 
       yield* leaveWorkspace(workspaceId, teammate);
       assert.deepEqual(yield* liveChoicesOf(teammate), {});
+
+      const tones = [{ emoji: "👋", tone: EMOJI_SKIN_TONE.MEDIUM }];
+      yield* write(owner, { key: VIEW_CHOICE_KEY.EMOJI_TONES, workspaceId: null, value: tones });
+      yield* write(teammate, { key: VIEW_CHOICE_KEY.EMOJI_TONES, workspaceId: null, value: [] });
+      assert.deepEqual((yield* liveChoicesOf(owner)).account, tones);
+      assert.deepEqual(yield* liveChoicesOf(teammate), { account: [] });
     }),
   );
 });

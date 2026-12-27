@@ -390,12 +390,12 @@ export const MANAGER_FACE_SEAT = {
 
 export type ManagerFaceSeat = (typeof MANAGER_FACE_SEAT)[keyof typeof MANAGER_FACE_SEAT];
 
-const FACE_DISC_LEAST = MARK_SIZE.FACE_DISC_LEAST;
-
-const FACE_DISC_SCALE = 0.5;
-const FACE_DISC_MARK_SCALE = 2 / 3;
-
-const FACE_DISC_OUT = SPACE_OFF_GRID.S0_5;
+export const FACE_DISC = {
+  LEAST: MARK_SIZE.FACE_DISC_LEAST,
+  SCALE: 0.5,
+  MARK_SCALE: 2 / 3,
+  OUT: SPACE_OFF_GRID.S0_5,
+} as const;
 
 const FacesShowWorkContext = createContext(true);
 
@@ -422,7 +422,7 @@ export const ManagerFace = memo(function ManagerFace({
   const working = asked && showsWork;
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
+  const disc = Math.max(FACE_DISC.LEAST, size * FACE_DISC.SCALE);
   const edge = managerFaceEdge(dark);
   const glyph = managerFaceGlyph(face);
 
@@ -473,11 +473,11 @@ export const ManagerFace = memo(function ManagerFace({
         <ZStack
           modifiers={[
             frame({ width: disc, height: disc }),
-            offset({ x: FACE_DISC_OUT, y: FACE_DISC_OUT }),
+            offset({ x: FACE_DISC.OUT, y: FACE_DISC.OUT }),
           ]}
         >
           <Circle modifiers={[foregroundStyle(colors.GROUND)]} />
-          <WorkingMark side={disc * FACE_DISC_MARK_SCALE} />
+          <WorkingMark side={disc * FACE_DISC.MARK_SCALE} />
         </ZStack>
       ) : null}
     </ZStack>

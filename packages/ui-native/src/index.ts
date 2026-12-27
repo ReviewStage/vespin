@@ -457,6 +457,8 @@ export {
   type SpeedRowChoice,
 } from "./model-choice-sheet.js";
 
+export { MarksInFront } from "./native-marks.js";
+
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
@@ -472,6 +474,8 @@ export {
 } from "./offer-tree.js";
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
+
+export { OfflineStrip } from "./offline-strip.js";
 
 export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 

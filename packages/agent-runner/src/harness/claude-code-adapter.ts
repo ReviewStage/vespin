@@ -28,18 +28,11 @@ import {
   Ref,
   Result,
   Schema,
+  type Scope,
   Semaphore,
   Stream,
 } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import {
-  type Approvals,
-  canUseToolOf,
-  denyForMessage,
-  denyWaiting,
-  openApprovals,
-  settleAsk,
-} from "../approvals.js";
 import { CheckoutSnapshots } from "../checkout-snapshot.js";
 import { type GoalAsked, goalClearedBy, goalLineMove, goalSetIn } from "../claude-goals.js";
 import type { EventSink } from "../events.js";
@@ -71,9 +64,8 @@ import {
   EFFORT,
   type Effort,
   GATEWAY_ENV,
-  INPUT_LINE,
+  type INPUT_LINE,
   INSTALLED_SKILLS,
-  InputLineSchema,
   mcpServerRule,
   mcpToolPrefix,
   PERMISSION_MODE,
@@ -101,6 +93,15 @@ import {
 import { type LaunchTrace, RUNNER_SPAN } from "../trace.js";
 import { transcriptStore } from "../transcripts.js";
 import {
+  type Approvals,
+  canUseToolOf,
+  denyForMessage,
+  denyWaiting,
+  openApprovals,
+  takeApproval,
+} from "./approvals.js";
+import { claudeCodeCanonicalizer } from "./canonical-calls.js";
+import {
   HARNESS_OPENING,
   type HarnessAdapter,
   type HarnessLaunch,
@@ -108,6 +109,7 @@ import {
   type HarnessSession,
   HarnessUnlaunched,
 } from "./harness-adapter.js";
+import { type LineOf, takeInputLine } from "./input-queue.js";
 
 const CLAUDE_CODE_MCP_STARTUP_WAIT = "CLAUDE_CODE_MCP_STARTUP_WAIT_MS";
 
@@ -134,8 +136,6 @@ function isClaudeEffort(effort: string): effort is Effort {
 }
 
 type InFlight = Omit<RunnerWaiting, "type">;
-
-const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
 
 export type ClaudeCodeSession = AsyncIterable<SDKMessage> &
   Pick<Query, "interrupt" | "setModel" | "applyFlagSettings" | "close">;
@@ -482,122 +482,101 @@ const handToCli = Effect.fn("agent-runner/handToCli")(function* (
   yield* Queue.offer(launch.prompts, userMessage(prompt, content, running));
 });
 
-const takeLine = Effect.fn("agent-runner/takeLine")(function* (launch: Launch, text: string) {
-  const line = decodeLine(text);
+const takeMemberMessage = Effect.fn("agent-runner/takeMemberMessage")(function* (
+  launch: Launch,
+  line: LineOf<typeof INPUT_LINE.MESSAGE>,
+) {
+  const content = resolveContentBlocks(line.content);
+  // SAFETY: a line's uuid is checked against the UUID pattern as the line is read.
+  const uuid = (line.uuid as UUID | undefined) ?? randomUUID();
+  const prompt = line.resent === true ? randomUUID() : uuid;
 
-  if (Option.isNone(line)) {
-    return yield* Effect.logWarning("agent-runner: skipped a stdin line it could not read");
-  }
-
-  const value = line.value;
-
-  switch (value.type) {
-    case INPUT_LINE.MESSAGE: {
-      const content = resolveContentBlocks(value.content);
-      // SAFETY: a line's uuid is checked against the UUID pattern as the line is read.
-      const uuid = (value.uuid as UUID | undefined) ?? randomUUID();
-      const prompt = value.resent === true ? randomUUID() : uuid;
-
-      return yield* launch.admission.withPermit(
-        Effect.gen(function* () {
-          yield* launch.trace.taken;
-          yield* denyForMessage(launch.approvals, content);
-          const reconnecting = yield* Ref.get(launch.reconnecting);
-
-          if (reconnecting !== undefined) {
-            reconnecting.held.push({ uuid, prompt, content });
-
-            return;
-          }
-
-          if (movesGoal(content) && (yield* Ref.get(launch.turnRunning))) {
-            yield* Ref.update(launch.unanswered, (sent) => new Set(sent).add(prompt));
-
-            if (!(yield* control("interrupt", () => launch.session.interrupt()))) {
-              return yield* endFailed(launch, GOAL_UNINTERRUPTED);
-            }
-          }
-
-          yield* handToCli(launch, uuid, prompt, content);
-        }),
-      );
-    }
-
-    case INPUT_LINE.STOP: {
-      if (value.launch !== undefined && value.launch !== launch.firstSequence) {
-        return yield* Effect.logWarning("agent-runner: skipped a stop for another launch");
-      }
-
+  yield* launch.admission.withPermit(
+    Effect.gen(function* () {
+      yield* launch.trace.taken;
+      yield* denyForMessage(launch.approvals, content);
       const reconnecting = yield* Ref.get(launch.reconnecting);
 
       if (reconnecting !== undefined) {
-        yield* Fiber.interrupt(reconnecting.probe);
-        yield* Deferred.succeed(launch.ended, RUNNER_END.STOPPED);
+        reconnecting.held.push({ uuid, prompt, content });
 
         return;
       }
 
-      if (!(yield* Ref.get(launch.turnRunning))) {
-        yield* Deferred.succeed(launch.ended, RUNNER_END.STOPPED);
+      if (movesGoal(content) && (yield* Ref.get(launch.turnRunning))) {
+        yield* Ref.update(launch.unanswered, (sent) => new Set(sent).add(prompt));
 
-        return;
+        if (!(yield* control("interrupt", () => launch.session.interrupt()))) {
+          return yield* endFailed(launch, GOAL_UNINTERRUPTED);
+        }
       }
 
-      yield* Ref.set(launch.stopping, true);
+      yield* handToCli(launch, uuid, prompt, content);
+    }),
+  );
 
-      if (!(yield* control("interrupt", () => launch.session.interrupt()))) {
-        yield* Deferred.succeed(launch.ended, RUNNER_END.STOPPED);
-      }
+  return undefined;
+});
 
-      return;
-    }
+const takeStop = Effect.fn("agent-runner/takeStop")(function* (launch: Launch) {
+  const reconnecting = yield* Ref.get(launch.reconnecting);
 
-    case INPUT_LINE.RETIRE: {
-      return yield* launch.admission.withPermit(
-        Effect.gen(function* () {
-          if (!(yield* stillWarm(launch))) {
-            return yield* Effect.logWarning("agent-runner: skipped a retire for a launch at work");
-          }
+  if (reconnecting !== undefined) {
+    yield* Fiber.interrupt(reconnecting.probe);
 
-          yield* Deferred.succeed(launch.ended, RUNNER_END.IDLED);
-        }),
-      );
-    }
-
-    case INPUT_LINE.WARM:
-      return yield* rearmed(launch);
-    case INPUT_LINE.MODEL: {
-      const { model, effort, fast } = value;
-
-      if (model !== undefined) yield* control("setModel", () => launch.session.setModel(model));
-
-      if (effort !== undefined && !isClaudeEffort(effort)) {
-        yield* Effect.logWarning("agent-runner: skipped an effort Claude Code does not take");
-      }
-
-      const settings = {
-        ...(effort !== undefined && isClaudeEffort(effort) ? { effortLevel: effort } : undefined),
-        ...(fast === undefined ? undefined : { fastMode: fast }),
-      };
-
-      if (Object.keys(settings).length > 0) {
-        yield* control("applyFlagSettings", () => launch.session.applyFlagSettings(settings));
-      }
-
-      return;
-    }
-
-    case INPUT_LINE.APPROVAL: {
-      const { requestId, decision, message } = value;
-      const by = APPROVAL_BY.MEMBER;
-
-      if (!(yield* settleAsk(launch.approvals, requestId, decision, by, message))) {
-        yield* Effect.logWarning("agent-runner: skipped an approval for no waiting call");
-      }
-
-      return;
-    }
+    return RUNNER_END.STOPPED;
   }
+
+  if (!(yield* Ref.get(launch.turnRunning))) return RUNNER_END.STOPPED;
+  yield* Ref.set(launch.stopping, true);
+  const answered = yield* control("interrupt", () => launch.session.interrupt());
+
+  return answered ? undefined : RUNNER_END.STOPPED;
+});
+
+const takeRetire = Effect.fn("agent-runner/takeRetire")(function* (launch: Launch) {
+  return yield* launch.admission.withPermit(
+    Effect.gen(function* () {
+      if (!(yield* stillWarm(launch))) return undefined;
+      yield* Deferred.succeed(launch.ended, RUNNER_END.IDLED);
+
+      return RUNNER_END.IDLED;
+    }),
+  );
+});
+
+const takeModel = Effect.fn("agent-runner/takeModel")(function* (
+  launch: Launch,
+  { model, effort, fast }: LineOf<typeof INPUT_LINE.MODEL>,
+) {
+  if (model !== undefined) yield* control("setModel", () => launch.session.setModel(model));
+
+  if (effort !== undefined && !isClaudeEffort(effort)) {
+    yield* Effect.logWarning("agent-runner: skipped an effort Claude Code does not take");
+  }
+
+  const settings = {
+    ...(effort !== undefined && isClaudeEffort(effort) ? { effortLevel: effort } : undefined),
+    ...(fast === undefined ? undefined : { fastMode: fast }),
+  };
+
+  if (Object.keys(settings).length > 0) {
+    yield* control("applyFlagSettings", () => launch.session.applyFlagSettings(settings));
+  }
+});
+
+const takeLine = Effect.fn("agent-runner/takeLine")(function* (launch: Launch, text: string) {
+  const end = yield* takeInputLine<RunnerEnd, never, Scope.Scope>(text, {
+    firstSequence: launch.firstSequence,
+    message: (line) => takeMemberMessage(launch, line),
+    stop: takeStop(launch),
+    retire: takeRetire(launch),
+    warm: rearmed(launch),
+    approval: (line) => takeApproval(launch.approvals, line),
+    model: (line) => takeModel(launch, line),
+  });
+
+  if (end !== undefined) yield* Deferred.succeed(launch.ended, end);
 });
 
 const SDK_MESSAGE = {
@@ -886,12 +865,13 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
 ) {
   const claudeCode = yield* ClaudeCode;
   const snapshots = yield* CheckoutSnapshots;
-  const { config, opening, bearer, trace } = context;
-  const lines = yield* Queue.unbounded<string, Cause.Done>();
+  const { config, lines, opening, bearer, trace } = context;
   const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
 
+  const canonicalized = claudeCodeCanonicalizer();
+
   const sink: Pick<EventSink, "emit"> = {
-    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+    emit: (message) => Effect.asVoid(Queue.offer(events, canonicalized(message))),
   };
 
   const inFlight = MutableRef.make<InFlight | undefined>(undefined);
@@ -1045,8 +1025,6 @@ const launchClaudeCode = Effect.fn("agent-runner/launchClaudeCode")(function* (
   }).pipe(Effect.forkScoped);
 
   return {
-    send: (line) => Effect.asVoid(Queue.offer(lines, line)),
-    closeInput: Effect.asVoid(Queue.end(lines)),
     events: Stream.fromQueue(events),
     stop: (why) => endFailed(launch, why),
     outcome: Fiber.join(closing),

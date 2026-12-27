@@ -10,7 +10,7 @@ env:
     commands:
       - scrollUntilVisible:
           element:
-            id: "settings-about"
+            id: "settings-feedback"
           centerElement: true
 - runFlow:
     when:
@@ -18,15 +18,10 @@ env:
     commands:
       - scrollUntilVisible:
           element:
-            id: "settings-about"
+            id: "settings-feedback"
+- takeScreenshot: settings-feedback-row
 - tapOn:
-    id: "settings-about"
-- waitForAnimationToEnd
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Send feedback"
-- tapOn: "Send feedback"
+    id: "settings-feedback"
 - waitForAnimationToEnd
 - assertVisible: "Include my name and email"
 - assertVisible: "Dean Stratakos.*"
@@ -50,6 +45,5 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Email us"
-    direction: DOWN
+- assertVisible:
+    id: "settings-feedback"

@@ -58,7 +58,7 @@ function useHoldingPlan(
 ): SubscriptionKeySummary | undefined {
   const payer = harness === undefined ? undefined : planPayerOfHarness(harness);
 
-  return usePayerPlan(payer, subscriptionId, subscriptionId === undefined, undefined);
+  return usePayerPlan(payer, subscriptionId, subscriptionId === undefined, undefined)?.plan;
 }
 
 export function UsageHoldDock({

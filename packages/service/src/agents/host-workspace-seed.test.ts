@@ -26,6 +26,7 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
+import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import {
   HostSeedBuilds,
   type SeedRound,
@@ -104,7 +105,7 @@ const openSeedingMac = (reads: string[], installation: InstallationFixture) =>
       seedDeleted: () => Effect.void,
     });
 
-    const services = Layer.mergeAll(sandbox.layer, github.layer, mac);
+    const services = Layer.mergeAll(sandbox.layer, github.layer, mac, LOCAL_AGENT_ENVIRONMENT);
 
     return { key, sandbox, services, opened, published };
   });

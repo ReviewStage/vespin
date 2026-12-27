@@ -1,4 +1,5 @@
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { MARK_SIZE } from "./tokens/space.js";
 
 export const LETTER_SCALE = 0.5;
 
@@ -32,6 +33,6 @@ export const BRAND_MARK_ASSET = "BrandMark";
 
 export const REPOSITORY_CORNER = 0.25;
 
-export const WORKING_SIDE = 16;
+export const WORKING_SIDE = MARK_SIZE.WORKING.SIDE;
 
 export const STATUS_DOT_SCALE = 0.375;

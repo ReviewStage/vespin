@@ -46,6 +46,7 @@ import {
   openTask,
   PUBLISHED,
   PULL_REQUEST_NODE_ID,
+  placedInRelay,
   RELAY,
   RELAY_FULL_NAME,
   readAnswer,
@@ -120,6 +121,7 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
 
       if (options.otherJoins ?? true) yield* joinWorkspace(opened.task.workspaceId, opened.other);
       const { agent } = yield* startedAgent(opened.owner, opened.task.id, opened.ask);
+      yield* placedInRelay(agent.id);
       yield* updateAgentBranch(opened.owner, agent.id, PUBLISHED.branch);
 
       return { ...opened, agent, calls };
@@ -660,6 +662,7 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
         });
 
         const { agent } = yield* startedAgent(owner, task.id, ask);
+        yield* placedInRelay(agent.id);
         yield* recordAgentRepositoryHead(owner, agent.id, webName, PUBLISHED.branch);
 
         const toolReads = (userId: string, file?: { repository?: string; path: string }) =>

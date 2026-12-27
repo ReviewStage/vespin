@@ -54,7 +54,13 @@ const memberWithToken = (accessTokenExpiresAt: Date) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
     const organizationId = yield* openWorkspace(userId);
-    yield* linkSlackInstallation({ organizationId, teamId: "T0001", teamName: "Team", userId });
+    yield* linkSlackInstallation({
+      organizationId,
+      teamId: "T0001",
+      teamName: "Team",
+      teamUrl: "https://team.slack.com/",
+      userId,
+    });
 
     yield* saveSlackConfigToken(ring, yield* memberDb(userId), {
       workspaceId: organizationId,

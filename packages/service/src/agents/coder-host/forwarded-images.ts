@@ -45,11 +45,9 @@ function megabytes(bytes: number): string {
 export function forwardedImagesInput(handedWith: string) {
   return describeWire(
     Schema.Array(wireUuidSchema).check(Schema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS)),
-    `Pictures handed to the agent ${handedWith}: at most ` +
-      `${AGENT_BOUNDS.MAX_ATTACHMENTS} ids of pictures in your own conversation, such as one ` +
-      `${AGENT_TOOL.SHOW_MEDIA} kept, or that another agent of your workspace showed with ` +
-      `${AGENT_TOOL.SHOW_MEDIA}, by the id it answered, each at most ${megabytes(AGENT_BOUNDS.MAX_IMAGE_BYTES)} and all of them ` +
-      `${megabytes(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)} together; a larger one is refused.`,
+    `Pictures handed to the agent ${handedWith}: ids of pictures in your conversation, or that ` +
+      `${AGENT_TOOL.SHOW_MEDIA} answered you or another agent, each at most ${megabytes(AGENT_BOUNDS.MAX_IMAGE_BYTES)} ` +
+      `and ${megabytes(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)} together.`,
   );
 }
 

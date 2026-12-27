@@ -48,7 +48,7 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { loadingWords, NO_RESULTS_HINT, noResultsForWords } from "@repo/features/words";
 import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
-import type { SettingsView } from "@repo/settings/settings-views";
+import type { DeviceSettingsRow } from "@repo/settings/settings-views";
 import {
   AutomationRow,
   EmptyState,
@@ -114,7 +114,7 @@ import {
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
-import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
+import { phonePage, useFoundSettingsPages } from "../settings-pages.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab, useOwnTab } from "../tab-route.js";
@@ -451,7 +451,7 @@ function FoundAutomationRow({
   );
 }
 
-function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
+function FoundSettingsRow({ view }: { readonly view: DeviceSettingsRow }) {
   const openSettings = useOpenSettings();
   const page = phonePage(view);
 
@@ -460,7 +460,7 @@ function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
   return (
     <LinkRow
       symbol={page.symbol}
-      label={phonePageTitle(view, page)}
+      label={page.title}
       onPress={() => {
         lowerKeyboard();
         openSettings(page.route);
@@ -492,7 +492,7 @@ function FoundPersonRow({
 }
 
 type FoundHere = SearchFound & {
-  readonly settings: readonly SettingsView[];
+  readonly settings: readonly DeviceSettingsRow[];
   readonly settingsReading: boolean;
 };
 
@@ -500,7 +500,7 @@ function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
   const tokens = searchTokens(found.answered);
   const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
   const { groups, reading } = useFoundSettingsPages(tokens, active);
-  const settings = active ? groups.flatMap(({ pages }) => pages) : [];
+  const settings = active ? groups.flatMap(({ rows }) => rows) : [];
 
   return { ...found, settings, settingsReading: active && reading };
 }

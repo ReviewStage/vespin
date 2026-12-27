@@ -20,8 +20,7 @@ tags: [agents, messages]
     timeout: 5000
 - takeScreenshot: agent-undelivered
 - tapOn:
-    containsChild:
-      text: "Not delivered"
+    id: "undelivered-mark"
 - assertVisible: "Try again"
 - assertVisible: "Edit"
 - assertVisible: "Delete"
@@ -31,8 +30,7 @@ tags: [agents, messages]
     visible: "Not delivered.*"
     timeout: 5000
 - tapOn:
-    containsChild:
-      text: "Not delivered"
+    id: "undelivered-mark"
 - tapOn: "Edit"
 - extendedWaitUntil:
     notVisible: "Not delivered.*"
@@ -49,8 +47,7 @@ tags: [agents, messages]
     visible: "Not delivered.*"
     timeout: 5000
 - tapOn:
-    containsChild:
-      text: "Not delivered"
+    id: "undelivered-mark"
 - tapOn: "Delete"
 - extendedWaitUntil:
     notVisible: "Not delivered.*"

@@ -81,7 +81,6 @@ import {
   Redacted,
   Result,
 } from "effect";
-import { memberTokenRepositories } from "../../github/workspace-repository.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { isBlobStoreUnconfigured, logBlobStoreFailure } from "../../storage/blob-store.js";
@@ -104,6 +103,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { agentSetupRecorded, setupResultsFile } from "../agent-setup-record.js";
 import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
+import { boxCredentials, boxGitEnv } from "../box-git-env.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
 import { keptFailureWords } from "../coder-host/agent-log.js";
 import {
@@ -126,7 +126,6 @@ import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { carriesSourceWork } from "../coder-host/source-missed.js";
 import { ownDriveReleased } from "../drive-era.js";
 import {
-  boxRunnerEnv,
   cloneCommandEnv,
   githubCommandEnv,
   githubHeaderFiles,
@@ -148,11 +147,6 @@ import {
   GROUP_WRITES,
   REPOSITORY_REFUSAL,
 } from "../repository-shell.js";
-import {
-  boxGitCredential,
-  boxGitCredentialKey,
-  boxGitProxyToken,
-} from "../sandbox-git-credential-token.js";
 import { forkStartSnapshot, homeOf } from "../sandbox-home.js";
 import {
   HOST_NAME_RESOLVED_FIRST,
@@ -232,6 +226,7 @@ import {
 import {
   DOWN_CAUSE,
   hasEnded,
+  isAwaitingResume,
   listedState,
   SANDBOX_KNOWN,
   type SandboxState,
@@ -815,7 +810,6 @@ function foundOf(
   const running = serving === undefined ? undefined : sandboxPlace(session, sandbox.name, serving);
 
   const kept: KeptPlace = { userId, sandbox };
-  const ended = hasEnded(sandbox.state);
 
   return {
     machine: AGENT_MACHINE.VERCEL,
@@ -823,9 +817,10 @@ function foundOf(
     agentId: sandbox.agentId,
     name: nameOfSandbox(sandbox.name),
     running,
-    ended,
+    ended: hasEnded(sandbox.state),
     pauseKeepsRunner: keepsRunner,
-    frozen: keepsRunner && ended && own !== undefined && own.commandId !== null,
+    frozen:
+      keepsRunner && isAwaitingResume(sandbox.state) && own !== undefined && own.commandId !== null,
     ...runnerInSession(session, sandbox, own),
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.
@@ -997,13 +992,18 @@ const homeFilesWritten = (api: SandboxService, place: SandboxRunning, files: rea
     files.map((file) => ({ path: file.path, contents: homeFileContents(file) })),
   );
 
+const claimsOf = ({ session, name, running }: MachinePlace) => ({ session, name, running });
+
 const githubCredentialsWritten = <E, R>(
   api: SandboxService,
   place: MachinePlace,
   credentials: Effect.Effect<readonly RepositoryCredential[], E, R>,
 ) =>
   api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
-    ? Effect.flatMap(credentials, (held) => homeFilesWritten(api, place, githubHeaderFiles(held)))
+    ? credentials.pipe(
+        Effect.flatMap((held) => boxCredentials(claimsOf(place), held)),
+        Effect.flatMap((held) => homeFilesWritten(api, place, githubHeaderFiles(held))),
+      )
     : Effect.void;
 
 const boxEnv = (
@@ -1013,16 +1013,9 @@ const boxEnv = (
 ) =>
   Effect.gen(function* () {
     if (api.gitCredential !== SANDBOX_GIT_CREDENTIAL.HELPER) return undefined;
-    const claims = { session: place.session, name: place.name, running: place.running };
-    const helper = yield* boxGitCredential(claims);
-    const key = yield* boxGitCredentialKey;
-
-    if (helper === undefined || Option.isNone(key)) return undefined;
-
     const agent = yield* readAgent(userId, agentId);
-    const proxied = Option.isSome(agent) ? yield* memberTokenRepositories(agent.value) : [];
 
-    return boxRunnerEnv(helper, boxGitProxyToken(key.value, claims), proxied);
+    return yield* boxGitEnv(claimsOf(place), Option.getOrUndefined(agent));
   });
 
 function lifecycleOver(
@@ -1369,7 +1362,13 @@ function machineOver(
     Effect.gen(function* () {
       if (setup === undefined) return;
       const ranAt = yield* DateTime.nowAsDate;
-      const held = github === undefined ? {} : githubCommandEnv(github);
+
+      const [credential] = yield* boxCredentials(
+        claimsOf(opened),
+        github === undefined ? [] : [github],
+      );
+
+      const held = githubCommandEnv(credential);
       const environment = { ...setup.environment, ...held };
       const results = setupResultsFile();
 
@@ -1423,7 +1422,7 @@ function machineOver(
     agent: Agent,
     checkout: AgentCheckoutReads | undefined,
     attempt: CreateAttempt,
-    opened: SandboxRunning,
+    opened: MachinePlace,
     boot: BoxBoot,
     cloning: boolean,
   ) =>
@@ -1433,17 +1432,21 @@ function machineOver(
 
       const credential =
         api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
-          ? githubHeaderFiles(boot.credentials).map((file) => ({
-              path: file.path,
-              contents: homeFileContents(file),
-            }))
+          ? githubHeaderFiles(yield* boxCredentials(claimsOf(opened), boot.credentials)).map(
+              (file) => ({
+                path: file.path,
+                contents: homeFileContents(file),
+              }),
+            )
           : [];
 
       const cloned =
         checkout === undefined || boot.identity === undefined || cloning
           ? undefined
           : {
-              env: cloneCommandEnv([repositoryCredentialOf(checkout.read)]),
+              env: cloneCommandEnv(
+                yield* boxCredentials(claimsOf(opened), [repositoryCredentialOf(checkout.read)]),
+              ),
               script: bootCheckoutScript(
                 agentBootCheckout(
                   checkout.agent,
@@ -1638,7 +1641,7 @@ function machineOver(
               }
 
               const held = yield* boot;
-              yield* bootstrapped(agent, checkout, attempt, opened, held, cloning);
+              yield* bootstrapped(agent, checkout, attempt, place, held, cloning);
               yield* readiedRecorded(place, runnerDigestOf(held.runner));
 
               return held;
@@ -1801,7 +1804,7 @@ function machineOver(
     });
 
   const ownCheckoutRestored = (
-    place: SandboxRunning,
+    place: MachinePlace,
     target: ConversationTarget,
     agent: WithRepository<Agent>,
   ) =>
@@ -1821,7 +1824,12 @@ function machineOver(
 
       const [, identity] = yield* Effect.all(
         [
-          holds.exitCode === 0 ? Effect.void : cloneAgentRepository(agent, sandbox, read),
+          holds.exitCode === 0
+            ? Effect.void
+            : Effect.flatMap(
+                boxCredentials(claimsOf(place), [repositoryCredentialOf(read)]),
+                (credentials) => cloneAgentRepository(agent, sandbox, read, credentials),
+              ),
           identityOn(target, agent, read).pipe(
             Effect.mapError((failure) =>
               failure instanceof CheckoutRefused

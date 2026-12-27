@@ -30,7 +30,6 @@ import {
   type ProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   AGENT_MACHINE,
   AGENT_PAYER,
@@ -234,10 +233,11 @@ const hasRoom = (row: ProviderKeyRow, now: number): boolean =>
   !planStopped(row, now) &&
   (row.kind !== PROVIDER_KEY_KIND.API_KEY || row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED);
 
-function soonestReset(plans: readonly ProviderKeyRow[], now: number): ProviderKeyRow | undefined {
+function planOutOfRoom(plans: readonly ProviderKeyRow[], now: number): ProviderKeyRow | undefined {
+  const outOfRoom = plans.filter((row) => !UNUSABLE_STATUS.has(row.status) && !hasRoom(row, now));
   let soonest: { readonly row: ProviderKeyRow; readonly resetsAt: number } | undefined;
 
-  for (const row of plans) {
+  for (const row of outOfRoom) {
     const resetsAt = planRoomResetsAt(row, now);
 
     if (resetsAt !== undefined && (soonest === undefined || resetsAt < soonest.resetsAt)) {
@@ -245,7 +245,7 @@ function soonestReset(plans: readonly ProviderKeyRow[], now: number): ProviderKe
     }
   }
 
-  return soonest?.row ?? plans[0];
+  return soonest?.row ?? outOfRoom[0];
 }
 
 const keepsApiKey = (
@@ -539,13 +539,6 @@ export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   return [...offers.values()];
 });
 
-const MISSING_HARNESS_REFUSAL = {
-  [CONVERSATION_RUNTIME.CLAUDE_CODE]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
-  [CONVERSATION_RUNTIME.CODEX]: LOCAL_AGENT_REFUSAL.CODEX,
-  [CONVERSATION_RUNTIME.CURSOR]: LOCAL_AGENT_REFUSAL.CURSOR,
-  [CONVERSATION_RUNTIME.GEMINI]: LOCAL_AGENT_REFUSAL.NO_HARNESS,
-} as const satisfies Record<NativeRuntime, LocalAgentRefusal>;
-
 const SETUP_REFUSAL = {
   [DEVICE_SETUP.PREPARING]: LOCAL_AGENT_REFUSAL.PREPARING,
   [DEVICE_SETUP.FAILED]: LOCAL_AGENT_REFUSAL.SETUP_FAILED,
@@ -600,7 +593,7 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (!offer.providers.includes(HARNESS_SPEC[runtime].provider)) {
-    return yield* new LocalAgentRefused({ reason: MISSING_HARNESS_REFUSAL[runtime] });
+    return yield* new LocalAgentRefused({ reason: HARNESS_SPEC[runtime].missingOnMac });
   }
 
   if (inRepository && !(yield* signsInOwnGithub(userId, offer.deviceId))) {
@@ -619,7 +612,7 @@ export const deviceHarnessRefusal = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   if (offer?.providers.includes(HARNESS_SPEC[runtime].provider) === true) return undefined;
 
-  return MISSING_HARNESS_REFUSAL[runtime];
+  return HARNESS_SPEC[runtime].missingOnMac;
 });
 
 const ownLayoutOf = (userId: string, deviceId: string) =>
@@ -759,7 +752,11 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     ? yield* payersOf(userId, workspaceId, provider, reach, lookup, model)
     : stood;
 
-  const first = firstPayerRow(ordered, now) ?? keys[0];
+  const first =
+    firstPayerRow(ordered, now) ??
+    keys.find((row) => !UNUSABLE_STATUS.has(row.status)) ??
+    planOutOfRoom(plans, now) ??
+    keys[0];
 
   if (first !== undefined) return rowPayer(provider, first);
 
@@ -768,7 +765,7 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     ? { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined }
     : {
         payer: planPayerOfHarness(harnessOfProvider(provider)),
-        subscriptionId: soonestReset(plans, now)?.id,
+        subscriptionId: plans[0]?.id,
       };
 });
 
@@ -1124,19 +1121,45 @@ export const planStandsAhead = <E, R>(
     const recorded = yield* recordedPayer(userId, agent.id);
 
     if (recorded.payer === AGENT_PAYER.API_KEY) return;
+    const lookup = apiKeyLookupOf(agent);
+
+    const roomOrSoonest = (refused: LaunchRefused) =>
+      Effect.gen(function* () {
+        const { subscriptionId } = recorded;
+
+        const room = yield* roomAfterLimit(
+          userId,
+          workspaceId,
+          provider,
+          subscriptionId,
+          lookup,
+          agent.model,
+        );
+
+        if (room) return;
+
+        if (refused.planRefusal !== PLAN_REFUSAL.LIMIT_REACHED) return yield* refused;
+
+        const { plans, now } = yield* payersOf(
+          userId,
+          workspaceId,
+          provider,
+          KEY_REACH.CLOUD,
+          lookup,
+          agent.model,
+        );
+
+        const soonest = planOutOfRoom(plans, now);
+
+        if (soonest === undefined) return yield* refused;
+
+        yield* standing(soonest.id);
+      });
+
     yield* standing(recorded.subscriptionId).pipe(
-      Effect.catchTag("LaunchRefused", (refused) =>
-        Effect.flatMap(
-          roomAfterLimit(
-            userId,
-            workspaceId,
-            provider,
-            recorded.subscriptionId,
-            apiKeyLookupOf(agent),
-            agent.model,
-          ),
-          (room) => (room ? Effect.void : Effect.fail(refused)),
-        ),
+      Effect.catchIf(
+        (failure): failure is LaunchRefused => failure instanceof LaunchRefused,
+        roomOrSoonest,
       ),
     );
   });

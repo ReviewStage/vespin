@@ -307,6 +307,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* recordSlackAgentThread({
@@ -370,6 +371,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       yield* recordSlackAgentThread({
@@ -432,6 +434,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 

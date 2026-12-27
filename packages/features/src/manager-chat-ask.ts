@@ -918,11 +918,6 @@ export interface ChatAskSeed {
   readonly authorName: string;
 }
 
-interface AskSeededChat<Page extends ManagerChatPageView> {
-  readonly page: Page;
-  readonly root: string;
-}
-
 function askWordsOf(digest: InboxDigest): InboxMessage | undefined {
   return [...digest.openAsks, ...digest.tail]
     .filter((message) => message.author === INBOX_MESSAGE_AUTHOR.AGENT)
@@ -931,17 +926,11 @@ function askWordsOf(digest: InboxDigest): InboxMessage | undefined {
 
 export function askSeededChat<Page extends ManagerChatPageView>(
   page: Page,
-  named: string,
   ask: ChatAskSeed,
-): AskSeededChat<Page> {
-  const held = page.messages.find((message) => message.id === named);
-  const heldRoot = held === undefined ? undefined : (held.threadRoot ?? held.id);
+): Page {
   const words = askWordsOf(ask.digest);
 
-  if (words === undefined || page.messages.some((message) => message.id === ask.id))
-    return { page, root: heldRoot ?? named };
-
-  const threadRoot = ask.id !== named && heldRoot !== undefined ? heldRoot : null;
+  if (words === undefined || page.messages.some((message) => message.id === ask.id)) return page;
 
   const seeded: ManagerChatLiveMessage = {
     id: ask.id,
@@ -952,7 +941,7 @@ export function askSeededChat<Page extends ManagerChatPageView>(
     authorName: ask.authorName,
     text: words.text,
     attachments: [],
-    threadRoot,
+    threadRoot: null,
     broadcast: false,
     turnId: null,
     lineId: null,
@@ -960,8 +949,5 @@ export function askSeededChat<Page extends ManagerChatPageView>(
     editedAt: null,
   };
 
-  return {
-    page: { ...page, messages: [seeded, ...page.messages] },
-    root: threadRoot ?? ask.id,
-  };
+  return { ...page, messages: [seeded, ...page.messages] };
 }

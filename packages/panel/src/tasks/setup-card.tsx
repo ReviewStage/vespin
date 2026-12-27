@@ -24,7 +24,6 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import {
   SETUP_ACT,
-  SETUP_ACT_WORDS,
   SETUP_CARD_WORDS,
   SETUP_NAMED,
   SETUP_PRESS,
@@ -33,6 +32,7 @@ import {
   type SetupCardView,
   type SetupNamed,
   type SetupPress,
+  setupActPrimary,
   setupManagerFace,
   setupManagerId,
   setupManagerPrivate,
@@ -44,21 +44,25 @@ import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import {
   APP_SETTING_SCHEMA,
+  isPermissionMode,
   type SettingsRowsInput,
   settingFieldForId,
   settingIdVisible,
 } from "@repo/settings";
 import {
   isPreferenceSettingKey,
+  settingActLabel,
   settingValueLabel,
   setupPlaceOf,
 } from "@repo/settings/setting-tiers";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_VIEW, type SettingsView, settingsViewNamed } from "@repo/settings/settings-views";
 import { appSettingsView } from "@repo/settings/wire";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonVariant,
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
   InlineRef,
@@ -87,6 +91,7 @@ import {
   selectWorkspaces,
   useAppStateSlice,
 } from "../use-app-state.js";
+import { MODE_GLYPH } from "./agent-approvals.js";
 import type { InboxNote } from "./inbox-model.js";
 import { linkChip } from "./mention-chip.js";
 import { useOpenSkillFile } from "./open-skill-file.js";
@@ -103,7 +108,7 @@ import { useMentionDoors } from "./task-mentions.js";
 import { useAgentFace } from "./use-known-names.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
-const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
+const SETUP_WORDS = { valueLabel: settingValueLabel, actLabel: settingActLabel } as const;
 
 const SETTLED: ReadonlySet<string> = new Set([
   SETUP_STANDING.CONNECTED,
@@ -225,15 +230,32 @@ function leadingOf(
 
   if (card.key === APP_SETTING_SCHEMA.workingStyle.field) return <GLYPH.MANAGER />;
 
+  if (card.key === APP_SETTING_SCHEMA.agentPermissionMode.field && isPermissionMode(card.to)) {
+    const ModeGlyph = MODE_GLYPH[card.to];
+
+    return <ModeGlyph />;
+  }
+
+  if (card.key === SETTINGS_SEARCH_ROW.MACHINE_COMMANDS) return <GLYPH.TERMINAL />;
+
+  if (card.key === SETTINGS_SEARCH_ROW.AGENT_MODEL) return <GLYPH.MODEL />;
+
   const page = setupPageOf({ key: card.key, destination });
 
   return page === undefined ? <GLYPH.SETTINGS /> : settingsPageOf(page).icon;
 }
 
-function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
-  if (card.act === undefined) return null;
+function actVariant(card: SetupCardView): ButtonVariant {
+  if (setupActPrimary(card)) return BUTTON_VARIANT.INK;
 
-  if (card.act === SETUP_ACT.DOWNLOAD) return <MacDownloadLink size={BUTTON_SIZE.COMPACT} />;
+  return card.quiet ? BUTTON_VARIANT.QUIET : BUTTON_VARIANT.OUTLINE;
+}
+
+function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
+  if (card.actLabel === undefined) return null;
+
+  if (card.act === SETUP_ACT.DOWNLOAD)
+    return <MacDownloadLink size={BUTTON_SIZE.COMPACT} variant={actVariant(card)} />;
 
   if (doors.onAct === undefined) return null;
 
@@ -241,12 +263,12 @@ function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }):
     <>
       <Button
         size={BUTTON_SIZE.COMPACT}
-        variant={card.quiet ? BUTTON_VARIANT.QUIET : BUTTON_VARIANT.OUTLINE}
-        {...(doors.busy ? { busy: true, busyLabel: SETUP_ACT_WORDS[card.act] } : undefined)}
+        variant={actVariant(card)}
+        {...(doors.busy ? { busy: true, busyLabel: card.actLabel } : undefined)}
         disabled={doors.busy}
         onClick={doors.onAct}
       >
-        {SETUP_ACT_WORDS[card.act]}
+        {card.actLabel}
       </Button>
       {doors.onEdit === undefined ? null : (
         <Button

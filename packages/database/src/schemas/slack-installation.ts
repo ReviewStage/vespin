@@ -25,6 +25,7 @@ export const slackInstallation = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     teamId: text("team_id").notNull(),
     teamName: text("team_name").notNull(),
+    teamUrl: text("team_url"),
     defaultRepository: text("default_repository"),
     linkedByUserId: text("linked_by_user_id").references(() => user.id, {
       onDelete: "set null",

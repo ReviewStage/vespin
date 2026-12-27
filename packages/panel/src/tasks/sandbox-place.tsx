@@ -3,7 +3,7 @@ import {
   SANDBOX_STATE,
   type SandboxState,
 } from "@repo/features/agent-sandbox-wire";
-import { STATUS_TONE, StatusGlyph, type StatusTone, StatusWords, useMinute } from "@repo/ui";
+import { Badge, STATUS_TONE, StatusGlyph, type StatusTone, useMinute } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { Clock, Duration, Effect } from "effect";
 import { useEffect, useState } from "react";
@@ -53,5 +53,9 @@ export function SandboxStateGlyph({ state }: { state: SandboxState }): React.JSX
 }
 
 export function SandboxStateWords({ state }: { state: SandboxState }): React.JSX.Element {
-  return <StatusWords tone={STATE_TONE[state]}>{SANDBOX_STATE_WORDS[state]}</StatusWords>;
+  return (
+    <Badge tone={STATE_TONE[state]} live={state !== SANDBOX_STATE.OFF}>
+      {SANDBOX_STATE_WORDS[state]}
+    </Badge>
+  );
 }

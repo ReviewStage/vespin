@@ -229,6 +229,8 @@ function asksOf(
 const ANSWERS_WHAT_IT_KEPT: ReadonlySet<string> = new Set([
   "workspaceSandboxSetup.putRunActions",
   "memberTools.edit_run_action",
+  "agentTools.edit_run_action",
+  "agentTools.edit_sandbox_setup",
 ]);
 
 const worded = (input: UnparsedWireValue) => JSON.stringify(input) ?? "";

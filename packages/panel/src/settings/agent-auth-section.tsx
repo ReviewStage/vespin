@@ -31,6 +31,11 @@ import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
+  type PlanUsageMeters,
+  type PlanUsageRow,
+  planUsageMeters,
+} from "@repo/features/plan-usage-model";
+import {
   type AvailableConnection,
   apiKeyName,
   CREDENTIAL_SAVE_KIND,
@@ -50,6 +55,7 @@ import {
   readsPlanUsage,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
+  stopsAtUsage,
   takesGatewayBaseUrl,
   validatePastedKey,
 } from "@repo/features/provider-key-wire";
@@ -132,12 +138,11 @@ import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-m
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { refusalCause, refusedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
-import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
-import { SettingsRowUsage, SettingsRowUsageSkeleton, type UsageMeterRow } from "../usage-meters.js";
+import { SettingsRowUsage, SettingsRowUsageSkeleton } from "../usage-meters.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import {
@@ -1161,7 +1166,7 @@ function PlanRow({
   provider: PlanProvider;
   plan: AppSending<SubscriptionKeySummary>;
   name: string;
-  alignWith: readonly UsageMeterRow[];
+  alignWith: readonly PlanUsageRow[];
   open: typeof STEPS.REPLACE | undefined;
   onOpen: (steps: typeof STEPS.REPLACE) => void;
   onAddKey: () => void;
@@ -1192,6 +1197,7 @@ function PlanRow({
   };
 
   const readsUsage = readsPlanUsage(plan.kind);
+  const takesStopAt = stopsAtUsage(plan.kind);
   const usageUnread = readsUsage && usageNeverRead(plan);
   const readsFirstUsage = usageUnread && plan.sending !== true;
 
@@ -1209,7 +1215,7 @@ function PlanRow({
       ? [{ label: WORDS.REFRESH_USAGE, disabled: refresh.isPending, onSelect: refreshUsage }]
       : []),
     ...(acts.renamed ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }] : []),
-    ...(readsUsage ? [stop.entry] : []),
+    ...(takesStopAt ? [stop.entry] : []),
     ...(acts.replace === undefined
       ? []
       : [{ label: acts.replace, onSelect: () => onOpen(STEPS.REPLACE) }]),
@@ -1316,7 +1322,7 @@ function PlanRow({
       </SettingsRow>
       <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT_WORDS[provider]} />
       {offer?.dialog}
-      {readsUsage ? stop.dialog : null}
+      {takesStopAt ? stop.dialog : null}
     </>
   );
 }
@@ -1965,7 +1971,7 @@ function useCredentials({
 
 interface PageAlignment {
   readonly gutter: boolean;
-  readonly meters: readonly UsageMeterRow[];
+  readonly meters: readonly PlanUsageRow[];
 }
 
 function pageAlignment(

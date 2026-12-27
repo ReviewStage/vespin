@@ -65,11 +65,10 @@ import { createRateBrake } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hostedKeyRing, hostedPart, keyRingMiddleware } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
-import { cursorPlanRequired } from "../providers/cursor-models.js";
 import {
-  checkProviderKey,
   providerKeyHint,
   spelledForOther,
+  validateProviderApiKey,
 } from "../providers/provider-key-check.js";
 import {
   chatGptSigningKeys,
@@ -89,6 +88,7 @@ import {
   sendGeminiPlanLoginCode,
   startGeminiPlanLogin,
 } from "./gemini-plan-login.js";
+import { rereadGeminiUsage } from "./gemini-usage.js";
 import { refreshStalePlanUsage } from "./plan-usage-refresh.js";
 import { standingOf, usageOf } from "./plan-usage-setting.js";
 import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.js";
@@ -496,22 +496,27 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           });
         }
 
-        const planRequired =
-          provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
+        const checked = baseUrl === null ? yield* validateProviderApiKey(provider, key) : {};
 
-        const checked = baseUrl === null ? yield* checkProviderKey(provider, key) : {};
+        if (checked.refused === PROVIDER_KEY_STATUS.INVALID) {
+          return yield* rejectedKey(reader, {
+            provider,
+            kind,
+            rejection: PROVIDER_KEY_REJECTION.INVALID,
+          });
+        }
 
         const saved = {
           provider,
           hint: baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
-          fastAccess: checked.fastAccess ?? null,
+          fastAccess: null,
           now: yield* DateTime.nowAsDate,
           placement: {
             ...(input.subscriptionId === undefined
               ? undefined
               : { subscriptionId: input.subscriptionId }),
             baseUrl,
-            status: planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused,
+            status: checked.refused,
           },
         };
 
@@ -659,20 +664,26 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         const reader = yield* readerOf(db, input.workspaceId);
         const { workspaceId, ring } = reader;
 
-        const [codex, claude] = yield* hostedStoreOrUnavailable(
+        const [codex, claude, gemini] = yield* hostedStoreOrUnavailable(
           Effect.all([
             listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
             listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+            listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.GEMINI_PLAN),
           ]),
         );
 
         const mine = (row: ProviderKeyRow) => row.id === input.subscriptionId;
         const codexPlan = codex.find(mine);
         const claudePlan = claude.find(mine);
+        const geminiPlan = gemini.find(mine);
 
         if (codexPlan !== undefined) yield* rereadPlanUsage(userId, ring, codexPlan);
 
         if (claudePlan !== undefined) yield* rereadClaudeUsage(userId, ring, claudePlan);
+
+        if (geminiPlan !== undefined && seams.agentBase !== undefined) {
+          yield* rereadGeminiUsage(userId, ring, geminiPlan, seams.agentBase);
+        }
 
         return yield* keysAnswer(reader);
       },

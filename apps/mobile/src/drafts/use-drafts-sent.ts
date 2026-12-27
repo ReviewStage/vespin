@@ -1,5 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
+import { messageRefusalWords } from "@repo/features/agent-refusal-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import {
@@ -518,7 +518,8 @@ export function useDraftsSentActions(
           {
             acts,
             write,
-            refusedWords: (refused) => messageFailureWords(refused.failure),
+            refusedWords: (refused) =>
+              messageRefusalWords(refused, agentOf(send.agentId), accountId),
             inPlace: () => undefined,
           },
           send.agentId,
@@ -546,7 +547,7 @@ export function useDraftsSentActions(
 
       return sendInboxReply(sendWith, { ...line, revision });
     },
-    [acts, write, queryClient, inboxItems, workspaceId, accountId],
+    [acts, write, queryClient, inboxItems, workspaceId, accountId, agentOf],
   );
 
   const retryUnsent = useCallback(

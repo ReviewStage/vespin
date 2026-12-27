@@ -158,9 +158,6 @@ const DEVICE_START_FAILED_NOTE =
 const RELATION_START_FAILED_NOTE =
   "That workspace or task is gone, or you're no longer a member of the workspace.";
 
-const TREE_REPOSITORY_START_FAILED_NOTE =
-  "A task works in its tree's repository, so the two must share one.";
-
 const PARENT_HELD_START_FAILED_NOTE = "That task already has a parent. Choose another relation.";
 
 export function startFailureNote(failure: StartCallFailure): string {
@@ -169,8 +166,6 @@ export function startFailureNote(failure: StartCallFailure): string {
       return RELATION_START_FAILED_NOTE;
     case TASK_CALL_FAILURE.LOCAL_AGENT_REFUSED:
       return DEVICE_START_FAILED_NOTE;
-    case TASK_PARENT_FAILURE.REPOSITORY_DIFFERS:
-      return TREE_REPOSITORY_START_FAILED_NOTE;
     case TASK_PARENT_FAILURE.HELD:
       return PARENT_HELD_START_FAILED_NOTE;
     default:
@@ -408,16 +403,6 @@ export function settleFailedNote(status: TaskStatus, refused: number): string {
 
   return refused === 1 ? notes.failedOne : notes.failedMany;
 }
-
-export const REPOSITORY_TOP_WORDS = {
-  KEEP: "Keep at top",
-  STOP: "Stop keeping at top",
-} as const;
-
-export const REPOSITORY_PIN_FAILED_NOTES = {
-  PIN: "Couldn't pin the repository.",
-  UNPIN: "Couldn't unpin the repository.",
-} as const;
 
 export const AGENT_PIN_FAILED_NOTES = {
   PIN: "Couldn't pin the agent.",

@@ -2173,14 +2173,6 @@ function useThreadNewLine({
   };
 }
 
-const THREAD_USAGE = {
-  usage: undefined,
-  payer: undefined,
-  payerSubscriptionId: undefined,
-  switchReach: undefined,
-  context: undefined,
-} as const;
-
 const THREAD_GONE_WORDS = THREAD_WORDS.GONE;
 
 const THREAD_BOX_WORDS: ComposerWords = {
@@ -2513,10 +2505,11 @@ function ManagerThreadTabBody({
                   inThread={composer.sendWords}
                   askAt={logDrawn ? askAt : undefined}
                   takesFocus={takesFocus}
+                  read={chatBox.transcript}
                   chatBox={chatBox.dock({
                     box: threadReplyBox(box),
                     approvalsWaiting: chatBox.approvals.waiting,
-                    transcript: THREAD_USAGE,
+                    transcript: chatBox.transcript,
                     queue: undefined,
                     wording: THREAD_BOX_WORDS,
                     replyScope: logDrawn ? list : undefined,
@@ -2588,10 +2581,11 @@ export function ManagerThreadBox({
             agent={agent}
             replyScope={replyScope}
             inThread={chatBox.composer.sendWords}
+            read={chatBox.transcript}
             chatBox={chatBox.dock({
               box: threadReplyBox(chatBox.box),
               approvalsWaiting: chatBox.approvals.waiting,
-              transcript: THREAD_USAGE,
+              transcript: chatBox.transcript,
               queue: undefined,
               wording: THREAD_BOX_WORDS,
               replyScope,

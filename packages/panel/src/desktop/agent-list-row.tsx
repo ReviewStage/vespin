@@ -93,7 +93,6 @@ export type AgentRowLook = (typeof AGENT_ROW_LOOK)[keyof typeof AGENT_ROW_LOOK];
 
 export const AGENT_ROW_CELLS = [
   TASK_ROW_CELL.STATUS,
-  TASK_ROW_CELL.REPOSITORY,
   TASK_ROW_CELL.WAITING,
   TASK_ROW_CELL.SUB_TASKS,
   TASK_ROW_CELL.PULL_REQUESTS,
@@ -241,7 +240,7 @@ export function AgentListRow({
     (dropped) => {
       if (handDrop(agent.id, handedOf(dropped))) onPress();
     },
-    { takes: DROPPED_KINDS, open: takesDrops },
+    { takes: DROPPED_KINDS, open: () => takesDrops },
   );
 
   const drop = takesDrops ? { over: dropTarget.over, ...dropTarget.target } : undefined;

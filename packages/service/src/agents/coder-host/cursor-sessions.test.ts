@@ -203,6 +203,7 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
 
         assert.deepEqual(opened, {
           outcome: SESSION_SEND_OUTCOME.FAILED,
+          provider: "cursor",
           status: 422,
           runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED,
         });
