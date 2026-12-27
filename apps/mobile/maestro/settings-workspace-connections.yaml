@@ -49,9 +49,13 @@ env:
 - tapOn:
     id: "slack-access-token-field"
 - inputText: "fixture-access-token-0001"
+- runFlow: subflows/lower-keyboard.yaml
+- waitForAnimationToEnd
 - tapOn:
     id: "slack-refresh-token-field"
 - inputText: "fixture-refresh-token-0001"
+- runFlow: subflows/lower-keyboard.yaml
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Save tokens"
 - tapOn: "Save tokens"
