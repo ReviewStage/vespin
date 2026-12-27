@@ -1030,8 +1030,8 @@ test("Edit on a reader's resolve without an answer opens the ask's options, and 
   expect(text).toContain(INBOX_EVENT_WORDS.RESOLVED);
 
   const press = async (label: string) => {
-    const button = [...document.querySelectorAll<HTMLElement>("button, [role=radio]")].find(
-      (each) => [each.textContent?.trim(), each.getAttribute("aria-label")].includes(label),
+    const button = [...document.querySelectorAll<HTMLElement>("button, label")].find((each) =>
+      [each.textContent?.trim(), each.getAttribute("aria-label")].includes(label),
     );
 
     expect(button, label).toBeDefined();
@@ -1729,7 +1729,7 @@ test("a thread's box carries the reader's open ask in place of its message's inl
 
   await draw(new Map([[root.id, asked]]), true);
 
-  const cut = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find((each) =>
+  const cut = [...container.querySelectorAll<HTMLElement>("label")].find((each) =>
     (each.textContent ?? "").includes("Cut it"),
   );
 
@@ -2823,8 +2823,8 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
   expect(pickSend()?.textContent).toBe("Send");
   expect(pickSend()?.disabled).toBe(true);
 
-  const iOS = [...(pickBox?.querySelectorAll<HTMLElement>('[role="checkbox"]') ?? [])].find(
-    (each) => (each.closest("label")?.textContent ?? each.textContent ?? "").includes("iOS"),
+  const iOS = [...(pickBox?.querySelectorAll<HTMLElement>("label") ?? [])].find((each) =>
+    (each.textContent ?? "").includes("iOS"),
   );
 
   await act(async () => iOS?.click());

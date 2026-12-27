@@ -25,7 +25,6 @@ import {
   CHOICE_BAR_LOOK,
   CHOICE_DENSITY,
   CHOICE_LOOK,
-  CHOICE_SELECT,
   ChoiceBar,
   ChoiceList,
   type ChoiceOption,
@@ -44,6 +43,10 @@ import {
   PROVIDER_MARK_SIZE,
   ProductMark,
   ProviderMark,
+  Questionnaire,
+  QuestionnaireChoice,
+  QuestionnaireChoices,
+  QuestionnaireItem,
   SearchIcon,
   surfaceAttributes,
   TEXT_ELEMENT,
@@ -531,15 +534,22 @@ function ManagerHello({ beat }: { beat: number }): React.JSX.Element {
 
   const composer = reached(MANAGERS_BEAT.STARTERS) ? (
     <ChatComposer label="Add a note" tools={false}>
-      <ChoiceList
-        legend="Options"
-        options={STARTERS}
-        value={[]}
-        select={CHOICE_SELECT.ONE}
-        look={CHOICE_LOOK.MARKED}
-        numbered
-        onChange={still}
-      />
+      <Questionnaire shortcuts="numbers" onSubmit={(event) => event.preventDefault()}>
+        <QuestionnaireItem name="starter" role="radiogroup" aria-label="Options">
+          <QuestionnaireChoices>
+            {STARTERS.map((starter) => (
+              <QuestionnaireChoice
+                key={starter.value}
+                value={starter.value}
+                checked={false}
+                onChange={still}
+              >
+                {starter.label}
+              </QuestionnaireChoice>
+            ))}
+          </QuestionnaireChoices>
+        </QuestionnaireItem>
+      </Questionnaire>
     </ChatComposer>
   ) : (
     <ManagerComposer manager={MANAGER.BACKEND} />

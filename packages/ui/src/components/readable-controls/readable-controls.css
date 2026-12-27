@@ -11,6 +11,7 @@
     :is(
       .ui-choice-label,
       .ui-choice-detail,
+      [data-slot="questionnaire-choice-label"],
       .ui-checkbox-words,
       .ui-fld__label,
       .ui-fld__optional

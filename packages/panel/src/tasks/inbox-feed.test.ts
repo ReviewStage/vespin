@@ -985,11 +985,16 @@ test("Reply over an ask's selected words quotes them into the box that answers i
 });
 
 test.each([
-  { select: "one", multiple: false, afterSecond: ["news@acme.dev"] },
-  { select: "many", multiple: true, afterSecond: ["digest@acme.dev", "news@acme.dev"] },
+  { select: "one", multiple: false, afterSecond: ["news@acme.dev"], afterThird: [] },
+  {
+    select: "many",
+    multiple: true,
+    afterSecond: ["digest@acme.dev", "news@acme.dev"],
+    afterThird: ["digest@acme.dev"],
+  },
 ])(
   "number keys pick a Focus card's options where the reader may pick $select, and leave digits typed in its reply alone",
-  async ({ multiple, afterSecond }) => {
+  async ({ multiple, afterSecond, afterThird }) => {
     const labels = ["digest@acme.dev", "news@acme.dev", "team@acme.dev"];
 
     const asking: InboxItem = {
@@ -1017,8 +1022,8 @@ test.each([
 
     const picked = () =>
       labels.filter((label) =>
-        [...stack.querySelectorAll('[aria-checked="true"]')].some((row) =>
-          row.textContent?.includes(label),
+        [...stack.querySelectorAll<HTMLInputElement>("input:checked")].some((option) =>
+          option.closest("label")?.textContent?.includes(label),
         ),
       );
 
@@ -1040,6 +1045,9 @@ test.each([
 
     press(document.activeElement ?? document.body, "2");
     expect(picked()).toEqual(afterSecond);
+
+    press(document.activeElement ?? document.body, "2");
+    expect(picked(), "pressing a picked option again clears it").toEqual(afterThird);
   },
 );
 
@@ -1412,16 +1420,12 @@ test.each([
     assert.ok(stack, "Catch up draws its card");
 
     const options = () => [
-      ...stack.querySelectorAll<HTMLElement>(
-        '[data-inbox-options] [role="radio"], [data-inbox-options] [role="checkbox"]',
-      ),
+      ...stack.querySelectorAll<HTMLInputElement>("[data-inbox-options] input"),
     ];
 
     const chosen = () =>
       options().flatMap((option, at) =>
-        option.getAttribute("aria-checked") === "true"
-          ? [["digest@acme.dev", "news@acme.dev", "team@acme.dev"][at]]
-          : [],
+        option.checked ? [["digest@acme.dev", "news@acme.dev", "team@acme.dev"][at]] : [],
       );
 
     expect(chosen()).toEqual(picked);

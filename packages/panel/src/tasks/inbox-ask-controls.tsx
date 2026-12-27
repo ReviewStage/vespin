@@ -10,7 +10,6 @@ import {
   ALL_STEPS,
   type AllSteps,
   allStepsTicked,
-  askNumberedPick,
   EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
@@ -41,7 +40,6 @@ import {
   type InboxForm,
   type InboxMessage,
   type InboxPerson,
-  type InboxReadAsk,
   knownOptionMedia,
   NONE_OF_THESE,
   optionsCarryMedia,
@@ -56,12 +54,11 @@ import {
   BUTTON_VARIANT,
   Button,
   CHOICE_LOOK,
-  CHOICE_SELECT,
   Checkbox,
   ChoiceList,
-  type ChoiceOption,
   COMPOSER_LOOK,
   ComposerFrame,
+  cn,
   DISCLOSURE_SUMMARY,
   Disclosure,
   DisclosureBody,
@@ -72,6 +69,10 @@ import {
   GAP,
   Inline,
   LAYOUT_ELEMENT,
+  Questionnaire,
+  QuestionnaireChoice,
+  QuestionnaireChoices,
+  QuestionnaireItem,
   QuietWords,
   ReadableControls,
   Stack,
@@ -82,11 +83,11 @@ import {
   Text,
   TextField,
   useKeptShown,
-  type WordsDrawer,
   whileKeptShown,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { isTypingKey } from "@repo/ui/typing-target";
 import { isWireBoolean } from "@repo/wire";
 import { createContext, useCallback, useEffect, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
@@ -106,7 +107,7 @@ const CHOICE_LEGEND = "Options";
 
 const NONE_VALUE = "\u0000none";
 
-function useAskWords(): WordsDrawer {
+function useAskWords(): (written: string) => React.ReactNode {
   const openLink = useOpenLink();
   const link = useMentionLink();
 
@@ -120,50 +121,22 @@ function useAskWords(): WordsDrawer {
   );
 }
 
-function choiceOptions(
-  options: readonly (InboxChoice["options"][number] & { recommended: boolean })[],
-  cards: boolean,
-  words: WordsDrawer,
-): ChoiceOption<string>[] {
-  const drawn = options.map((option) => ({
-    value: option.label,
-    label: option.label,
-    ...(cards
-      ? {
-          state: option.detail === undefined ? undefined : words(option.detail),
-          below:
-            knownOptionMedia(option).length === 0 ? undefined : <OptionCardMedia option={option} />,
-        }
-      : { detail: option.detail }),
-    badge: option.recommended ? RECOMMENDED : undefined,
-  }));
-
-  return cards ? [...drawn, { value: NONE_VALUE, label: NONE_OF_THESE }] : drawn;
-}
-
-function cardValues(draft: InboxDraft): readonly string[] {
-  return picksNone(draft) ? [NONE_VALUE] : draft.choices;
-}
-
-function withCardValues(draft: InboxDraft, values: readonly string[]): InboxDraft {
-  const none = values.includes(NONE_VALUE);
-
-  if (none && !picksNone(draft)) return withNoneOfThese(draft);
-  const choices = values.filter((value) => value !== NONE_VALUE);
-
-  if (none && choices.length === 0) return draft;
-
-  return withPicks(picksNone(draft) ? withNoneOfThese(draft) : draft, choices);
-}
-
 const OPTIONS_ATTRIBUTE = "data-inbox-options";
 
-function optionRows(pane: HTMLElement): HTMLButtonElement[] {
-  return [
-    ...pane.querySelectorAll<HTMLButtonElement>(
-      `[${OPTIONS_ATTRIBUTE}] [role="radio"], [${OPTIONS_ATTRIBUTE}] [role="checkbox"]`,
-    ),
-  ];
+const OPTIONS_NAME = "options";
+
+const OPTION_INPUT = '[data-slot="questionnaire-choice-input"]';
+
+const OPTION_CARD =
+  "relative flex flex-col gap-2 rounded-control p-3 inset-ring inset-ring-border data-picked:inset-ring-border-selected [&_:is(a[href],button,[role='button'],[role='link'])]:relative [&_:is(a[href],button,[role='button'],[role='link'])]:z-1";
+
+const OPTION_CARD_CHOICE =
+  "bg-transparent p-0 after:absolute after:inset-0 after:rounded-control after:content-[''] hover:not-data-disabled:bg-transparent data-checked:bg-transparent";
+
+const READ_ONLY_CHOICE = "data-disabled:opacity-100";
+
+function optionInputs(pane: HTMLElement): HTMLInputElement[] {
+  return [...pane.querySelectorAll<HTMLInputElement>(`[${OPTIONS_ATTRIBUTE}] ${OPTION_INPUT}`)];
 }
 
 function ChoiceOptions({
@@ -174,7 +147,7 @@ function ChoiceOptions({
   readOnly = false,
   onDraft,
 }: {
-  choice: InboxChoice;
+  choice: Pick<InboxChoice, "options" | "multiple" | "recommended" | "recommendations">;
   draft: InboxDraft;
   disabled: boolean;
   numbered?: boolean;
@@ -183,34 +156,85 @@ function ChoiceOptions({
 }): React.JSX.Element {
   const cards = optionsCarryMedia(choice);
   const words = useAskWords();
+  const multiple = choice.multiple === true;
+  const recommended = recommendedLabels(choice);
+  const still = disabled || readOnly;
 
-  const options = choiceOptions(
-    choice.options.map((option) => ({
-      ...option,
-      recommended: recommendedLabels(choice).includes(option.label),
-    })),
-    cards,
-    words,
-  );
+  const items = [
+    {
+      name: OPTIONS_NAME,
+      choices: [
+        ...choice.options.map(({ label }) => ({ value: label, disabled: still })),
+        ...(cards ? [{ value: NONE_VALUE, disabled: still }] : []),
+      ],
+    },
+  ];
+
+  const press = (label: string) => {
+    const others = multiple ? draft.choices.filter((each) => each !== label) : [];
+
+    onDraft?.(withPicks(draft, draft.choices.includes(label) ? others : [...others, label]));
+  };
+
+  const pressed = (picked: boolean, onPress: () => void) => ({
+    checked: picked,
+    disabled: still,
+    onChange: onPress,
+    onClear: multiple ? undefined : onPress,
+    className: cn(cards && OPTION_CARD_CHOICE, readOnly && READ_ONLY_CHOICE),
+  });
 
   return (
-    <div {...(readOnly ? {} : { [OPTIONS_ATTRIBUTE]: "" })}>
-      <ChoiceList
-        legend={CHOICE_LEGEND}
-        options={options}
-        words={words}
-        value={cards ? cardValues(draft) : draft.choices}
-        select={choice.multiple === true ? CHOICE_SELECT.MANY : CHOICE_SELECT.ONE}
-        look={cards ? CHOICE_LOOK.CARD : CHOICE_LOOK.MARKED}
-        numbered={numbered && !readOnly && !cards}
-        clearable
-        disabled={disabled}
-        readOnly={readOnly}
-        onChange={(choices) =>
-          onDraft?.(cards ? withCardValues(draft, choices) : { ...draft, choices: [...choices] })
-        }
-      />
-    </div>
+    <Questionnaire
+      items={items}
+      onSubmit={(event) => event.preventDefault()}
+      {...(numbered && !readOnly && !cards ? { shortcuts: "numbers" } : {})}
+      {...(readOnly ? {} : { [OPTIONS_ATTRIBUTE]: "" })}
+    >
+      <QuestionnaireItem
+        name={OPTIONS_NAME}
+        multiple={multiple}
+        role={multiple ? undefined : "radiogroup"}
+        aria-label={CHOICE_LEGEND}
+      >
+        <QuestionnaireChoices className={cn(cards && "gap-2")}>
+          {choice.options.map((option) => {
+            const picked = draft.choices.includes(option.label);
+
+            const row = (
+              <QuestionnaireChoice
+                key={option.label}
+                value={option.label}
+                badge={recommended.includes(option.label) ? RECOMMENDED : undefined}
+                description={option.detail === undefined ? undefined : words(option.detail)}
+                {...pressed(picked, () => press(option.label))}
+              >
+                {words(option.label)}
+              </QuestionnaireChoice>
+            );
+
+            return cards ? (
+              <div key={option.label} className={OPTION_CARD} data-picked={picked ? "" : undefined}>
+                {row}
+                {knownOptionMedia(option).length === 0 ? null : <OptionCardMedia option={option} />}
+              </div>
+            ) : (
+              row
+            );
+          })}
+          {cards ? (
+            <div className={OPTION_CARD} data-picked={picksNone(draft) ? "" : undefined}>
+              <QuestionnaireChoice
+                value={NONE_VALUE}
+                {...pressed(picksNone(draft), () => onDraft?.(withNoneOfThese(draft)))}
+              >
+                {NONE_OF_THESE}
+              </QuestionnaireChoice>
+            </div>
+          ) : null}
+        </QuestionnaireChoices>
+      </QuestionnaireItem>
+    </Questionnaire>
   );
 }
 
@@ -430,13 +454,9 @@ function FormFields({
   );
 }
 
+const COMPOSER_FORM = ".inbox-answer > form";
+
 const WRITES_LINES = 'textarea, [contenteditable]:not([contenteditable="false"])';
-
-function takesTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-
-  return target.isContentEditable || target.matches(`input, select, ${WRITES_LINES}`);
-}
 
 function writesLines(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -449,7 +469,7 @@ function bareKey(event: { metaKey: boolean; ctrlKey: boolean; altKey: boolean })
 }
 
 export function sendFromPane(pane: HTMLElement | null): void {
-  pane?.querySelector<HTMLFormElement>("form.inbox-answer")?.requestSubmit();
+  pane?.querySelector<HTMLFormElement>(COMPOSER_FORM)?.requestSubmit();
 }
 
 const FIELD_CONTROL = 'input, [contenteditable="true"], button:not([tabindex="-1"]):not(:disabled)';
@@ -458,18 +478,14 @@ export function focusMissing(box: HTMLElement | null, missing: InboxMissing): vo
   if (box === null) return;
 
   switch (missing.kind) {
-    case INBOX_MISSING.OPTION: {
-      const rows = optionRows(box);
-
-      const option =
-        rows.find((row) => row.tabIndex === 0) ??
-        rows[0] ??
-        box.querySelector<HTMLElement>(`[${OPTIONS_ATTRIBUTE}] button`);
-
-      option?.focus();
+    case INBOX_MISSING.OPTION:
+      box
+        .querySelector<HTMLElement>(
+          `[${OPTIONS_ATTRIBUTE}] :is(${OPTION_INPUT}, [role="checkbox"], button)`,
+        )
+        ?.focus();
 
       return;
-    }
 
     case INBOX_MISSING.FIELD: {
       const field = [...box.querySelectorAll<HTMLElement>("[data-inbox-field-label]")].find(
@@ -482,9 +498,7 @@ export function focusMissing(box: HTMLElement | null, missing: InboxMissing): vo
     }
 
     case INBOX_MISSING.WORDS:
-      [...box.querySelectorAll<HTMLElement>('form.inbox-answer [contenteditable="true"]')]
-        .find((editor) => editor.closest("[data-inbox-draft-ask]") === null)
-        ?.focus();
+      box.querySelector<HTMLElement>(`${COMPOSER_FORM} [contenteditable="true"]`)?.focus();
   }
 }
 
@@ -521,44 +535,38 @@ export function useOptionKeysIn(page: React.RefObject<HTMLElement | null>): Opti
 
 export function useOptionNumbers({
   box,
-  ask,
-  draft,
-  onPicks,
+  numbered,
   hears,
 }: {
   box: React.RefObject<HTMLElement | null>;
-  ask: InboxReadAsk | undefined;
-  draft: InboxDraft;
-  onPicks: (draft: InboxDraft) => void;
-  hears: (event: KeyboardEvent) => boolean;
+  numbered: boolean;
+  hears: () => boolean;
 }): void {
-  const latest = useRef({ ask, draft, onPicks, hears });
-  latest.current = { ask, draft, onPicks, hears };
+  const latest = useRef(hears);
+  latest.current = hears;
   const shownPage = useKeptShown();
-  const numbered = ask !== undefined;
   useEffect(() => {
     if (!numbered) return undefined;
 
     return whileKeptShown(shownPage, () => {
       const onKey = (event: KeyboardEvent) => {
-        const { ask, draft, onPicks, hears } = latest.current;
         const shown = box.current;
 
         if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
 
-        if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
+        if (event.defaultPrevented || event.repeat || event.isComposing) return;
+
+        if (isTypingKey(event) || writesLines(event.target)) return;
 
         if (shown === null || document.querySelector('[aria-modal="true"]') !== null) return;
 
-        if (ask === undefined || !hears(event)) return;
-        const number = Number(event.key);
-        const row = optionRows(shown)[number - 1];
-        const picked = askNumberedPick(ask, draft, number);
+        if (!latest.current()) return;
+        const option = optionInputs(shown)[Number(event.key) - 1];
 
-        if (row === undefined || picked === undefined) return;
+        if (option === undefined || option.disabled) return;
         event.preventDefault();
-        onPicks(picked);
-        row.focus();
+        option.focus();
+        option.click();
       };
 
       document.addEventListener("keydown", onKey);

@@ -28,7 +28,10 @@ function drawStack(steps: string[]): HTMLTextAreaElement {
         next: { label: "Next card", onStep: () => steps.push("next") },
         acts: [],
         holdsKeys: () => true,
-        children: createElement("textarea", { "aria-label": "Reply" }),
+        children: [
+          createElement("textarea", { key: "reply", "aria-label": "Reply" }),
+          createElement("input", { key: "option", type: "radio", "aria-label": "Option" }),
+        ],
       }),
     ),
   );
@@ -57,4 +60,17 @@ test("arrows and Escape step through the stack, but not while typing in the card
   press(reply, "Escape");
 
   expect(steps).toEqual(["next", "previous", "next"]);
+});
+
+test("Escape on a picked option steps on, and its arrows stay with the options", () => {
+  const steps: string[] = [];
+  drawStack(steps);
+  const option = document.querySelector("input");
+
+  if (option === null) throw new Error("the card's option was not drawn");
+
+  press(option, "ArrowRight");
+  press(option, "Escape");
+
+  expect(steps).toEqual(["next"]);
 });

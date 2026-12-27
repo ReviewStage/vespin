@@ -411,9 +411,7 @@ export function ItemReplyBox({
 
   useOptionNumbers({
     box: pane,
-    ask: keys === undefined ? undefined : ask,
-    draft: inbox.draftOf(item),
-    onPicks: onDraft,
+    numbered: keys !== undefined && ask !== undefined,
     hears: () => keys?.() === true,
   });
 

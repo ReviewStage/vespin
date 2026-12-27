@@ -16,6 +16,8 @@ export const CARD_STACK_LOOK = {
 
 export type CardStackLook = (typeof CARD_STACK_LOOK)[keyof typeof CARD_STACK_LOOK];
 
+const CHOICE_INPUT = 'input:is([type="radio"], [type="checkbox"])';
+
 const TYPED_INTO = 'input, textarea, select, [contenteditable="true"], [role="textbox"]';
 
 const STACK_STEP = {
@@ -52,7 +54,12 @@ function stackStepOf(event: KeyboardEvent): StackStep | undefined {
   if (event.shiftKey) return undefined;
   const target = event.target;
 
-  if (target instanceof Element && target.closest(TYPED_INTO) !== null) return undefined;
+  const skipsFromChoice =
+    event.key === "Escape" && target instanceof Element && target.matches(CHOICE_INPUT);
+
+  if (!skipsFromChoice && target instanceof Element && target.closest(TYPED_INTO) !== null) {
+    return undefined;
+  }
 
   return STACK_KEYS.get(event.key);
 }
