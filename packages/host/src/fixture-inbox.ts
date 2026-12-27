@@ -2854,7 +2854,7 @@ const BRAMBLE_WORKSPACE: Workspace = {
   photoVersion: BRAMBLE_PHOTO.version,
 };
 
-const FIXTURE_PREFERENCE_WORKSPACES = [
+const LISTED_WORKSPACE_IDS = [
   FIXTURE_WORKSPACE.id,
   PERSONAL_WORKSPACE.id,
   TEAM_WORKSPACE.id,
@@ -5168,14 +5168,14 @@ function stagedInboxAppState(
     },
     [LIVE_READ.MODELS]: {
       [DEAN.userId]: Object.fromEntries(
-        FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [workspaceId, { rows: MODELS }]),
+        LISTED_WORKSPACE_IDS.map((workspaceId) => [workspaceId, { rows: MODELS }]),
       ),
     },
     [LIVE_READ.ACCOUNT_PREFERENCES]: {
       ...state[LIVE_READ.ACCOUNT_PREFERENCES],
       [DEAN.userId]: {
         ...Object.fromEntries(
-          FIXTURE_PREFERENCE_WORKSPACES.map((workspaceId) => [
+          LISTED_WORKSPACE_IDS.map((workspaceId) => [
             workspaceId,
             { rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])) },
           ]),
@@ -5250,7 +5250,7 @@ function stagedInboxAppState(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
     [LIVE_READ.TOKEN_REPOSITORIES]: {
-      ...noneHeldIn(workspaceIds),
+      ...noneHeldIn(LISTED_WORKSPACE_IDS),
       [FIXTURE_IDS.WORKSPACE]: { rows: TOKEN_REPOSITORIES },
     },
   };

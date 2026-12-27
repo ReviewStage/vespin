@@ -105,4 +105,5 @@ env:
 - tapOn: "GitHub(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: ".*GitHub approval requested.*"
+- assertVisible: "No repositories yet"
 - takeScreenshot: settings-workspace-github-approval
