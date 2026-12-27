@@ -1913,6 +1913,30 @@ it.effect("a stop cancels the running turn and its fork", () =>
   }),
 );
 
+it.effect("a stop still reports the usage of a fork's finished answer", () =>
+  Effect.gen(function* () {
+    const [mainGate, forkGate] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+
+    const manager = yield* managerAtWork({
+      working: [{ gate: mainGate }],
+      forks: [[{ gate: forkGate, usage: STEER_USAGE.OWN }, { hang: true }]],
+    });
+
+    const promptsEnded = () => postedOf(manager.service.applied, GEMINI_EVENT.PROMPT_ENDED);
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* manager.write(message("And the size?", LINE.FOURTH, THREAD.B));
+    yield* until(() => promptsTo(manager.agy, FORK).length === 1);
+    yield* Deferred.succeed(mainGate, undefined);
+    yield* until(() => promptsEnded().length === 2);
+    yield* Deferred.succeed(forkGate, undefined);
+    yield* until(() => promptsTo(manager.agy, FORK).length === 2);
+    yield* manager.write({ type: INPUT_LINE.STOP });
+
+    expect(yield* Fiber.join(manager.run)).toBe(RUNNER_END.STOPPED);
+    expect(promptsEnded().at(-1)).toMatchObject({ usage: STEER_USAGE.OWN });
+  }),
+);
+
 it.effect("a stop leaves a message queued behind a fork to the main session", () =>
   Effect.gen(function* () {
     const manager = yield* managerAtWork({

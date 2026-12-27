@@ -1736,6 +1736,8 @@ const closeLaunch = Effect.fn("agent-runner/acp/closeLaunch")(function* (
     );
   }
 
+  if (launch.forkUsage !== undefined) yield* sayEnded(launch, STOP_CANCELED, undefined, false);
+
   const files = yield* turnFilesOf(launch);
 
   return files === undefined ? outcome : { ...outcome, files };
