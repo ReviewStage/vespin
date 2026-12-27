@@ -34,6 +34,7 @@ export interface AgentMode {
   readonly mode: AgentPermissionMode;
   readonly modes: readonly ModeOption[];
   readonly note: string | undefined;
+  readonly refusals: number;
   readonly choose: (mode: string) => void;
 }
 
@@ -46,6 +47,7 @@ function useModeChoice(
   const keepChoice = useKeepAgentChoice(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
+  const [refusals, setRefusals] = useState(0);
 
   if (selection === undefined) return undefined;
 
@@ -55,6 +57,7 @@ function useModeChoice(
     mode,
     modes: modeOptions(modes),
     note,
+    refusals,
     choose: (id) => {
       const picked = modes.find((each) => each === id);
 
@@ -72,6 +75,7 @@ function useModeChoice(
         },
       }).then((went) => {
         if (went) keepChoice();
+        else if (write === writes.current) setRefusals((count) => count + 1);
       });
     },
   };

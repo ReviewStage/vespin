@@ -657,6 +657,7 @@ export function ManagerSettingsScreen() {
               {permissions === undefined ? null : (
                 <ListSection footer={permissions.note} footerTone={FOOTER_TONE.FAILURE}>
                   <MenuPickRow
+                    key={permissions.refusals}
                     label={PERMISSION_MODE_WORDS.GROUP}
                     options={permissions.modes}
                     picked={permissions.mode}
