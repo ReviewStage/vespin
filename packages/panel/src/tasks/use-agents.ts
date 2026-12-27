@@ -715,7 +715,6 @@ export interface AgentsControl {
     >,
   ) => void;
   onHandDraft: (taskId: string, handed: HandedDraft) => void;
-  onTaskStarted: (taskId: string, agent: AgentSummary) => void;
   onDraftHeld: HeldUpdate;
   onDiscardDraft: (draftId: string) => void;
   startPrompt: (start: PromptAgentStart) => Promise<StartFailure | undefined>;
@@ -1098,7 +1097,13 @@ export function useAgents(input: {
   const held = taskId !== undefined && started?.taskId === taskId ? seed : undefined;
   const collections = useTaskListCollections();
   const places = useAgentPlaces(collections, taskId);
-  const standing = useStanding<AgentPlace>(taskId, input.agentsFollowed ? places : undefined, held);
+  const listed = input.agentsFollowed ? places : undefined;
+
+  if (started !== undefined && listed?.some((agent) => agent.id === started.agent.id) === true) {
+    setStarted(undefined);
+  }
+
+  const standing = useStanding<AgentPlace>(taskId, listed, held);
 
   const pullRequestNow = useCallback(
     (agentId: string) => collections.agentPullRequests.get(agentId)?.pullRequest,
@@ -1215,8 +1220,9 @@ export function useAgents(input: {
     return sendStart({ ...where, ...asked }).catch(agentUnreached);
   };
 
-  const landed = (on: string, agent: Pick<AgentSummary, "id">) => {
+  const landed = (on: string, agent: AgentSummary) => {
     if (latest.current.taskId !== on) return;
+    setStarted({ taskId: on, agent });
     latest.current.onStarted(agent.id);
   };
 
@@ -1479,10 +1485,6 @@ export function useAgents(input: {
     });
   };
 
-  const onTaskStarted = (on: string, agent: AgentSummary) => {
-    setStarted({ taskId: on, agent });
-  };
-
   const onDraftHeld = heldUpdateOver(writeWords);
 
   const onDiscardDraft = (draftId: string) => {
@@ -1539,7 +1541,7 @@ export function useAgents(input: {
   const draftDoors = useRef<DraftDoors>({ taskId, draft, letGo, restore: restoreDraft });
   draftDoors.current = { taskId, draft, letGo, restore: restoreDraft };
 
-  const landDraft = (on: string, draftId: string, agent: Pick<AgentSummary, "id">) => {
+  const landDraft = (on: string, draftId: string, agent: AgentSummary) => {
     dropHeld(on, draftId);
     writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
     landed(on, agent);
@@ -1972,7 +1974,6 @@ export function useAgents(input: {
     onDropFork,
     onDraftChange,
     onHandDraft,
-    onTaskStarted,
     onDraftHeld,
     onDiscardDraft,
     startPrompt: steadyStartPrompt,

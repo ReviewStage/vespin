@@ -116,6 +116,8 @@ export function useChatEarlier(
       const userId = message.authorUserId ?? undefined;
       const onOpen = writerOpen(agentId, { agent: byAgent, userId });
 
+      const answered = chatAnswerShown({ message });
+
       const files =
         message.attachments.length - pictures.pictures.length - (pictures.wordPictures?.size ?? 0);
 
@@ -140,8 +142,9 @@ export function useChatEarlier(
         ...chatPictures(pictures, refOf, retry),
         pictureScope: scope,
         stamp:
-          chatAnswerShown({ message })?.stamp ??
+          answered?.stamp ??
           (files > 0 ? { words: countWords(files, FILE_NOUN), ahead: false } : undefined),
+        values: answered?.values,
       };
     }),
     older: thread.gap

@@ -41,6 +41,7 @@ export interface RunnerMessage {
   readonly fetches: boolean;
   readonly spoken: boolean;
   readonly timeZone: string | undefined;
+  readonly turnId: string | undefined;
 }
 
 type RoutedContentResult = {
@@ -331,5 +332,6 @@ export const messageLine = (
     fetches: layout.fetchesFiles,
     spoken: message.spoken === true,
     timeZone: message.timeZone,
+    turnId: message.turnId,
   };
 };

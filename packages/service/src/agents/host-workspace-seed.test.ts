@@ -1,20 +1,25 @@
 import assert from "node:assert/strict";
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { hostSandboxNamed, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import {
   hostWorkspaceSeed,
   hostWorkspaceSeedFailures,
   recordHostWorkspaceSeedImage,
   recordHostWorkspaceSeedPublished,
 } from "@repo/database/models/host-workspace-seeds";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { device } from "@repo/database/schemas/device";
-import { getTestDB, openHost } from "@repo/database/testing";
+import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
+import { getTestDB, hostSandboxOn, openHost } from "@repo/database/testing";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
+import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Layer, Option } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { keptAfterResponse } from "../http/after-response.js";
@@ -25,18 +30,20 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { answeredUntilDone, fakeMac, macAnswered, macSeenNow } from "../testing/host-mac-fake.js";
 import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import {
   HostSeedBuilds,
   type SeedRound,
   seedBuildClosed,
+  seedBuilderName,
   seedBuildOpened,
   seedRoundPolled,
   seedRoundStarted,
   workspaceSeedBuildsStarted,
 } from "./host-workspace-seed.js";
-import { HostSandbox } from "./machine/host-sandbox.js";
+import { HostSandbox, hostSandboxOf } from "./machine/host-sandbox.js";
 
 const EPOCH = new Date(0);
 
@@ -102,6 +109,7 @@ const openSeedingMac = (reads: string[], installation: InstallationFixture) =>
           Effect.sync(() => published.push(base)),
           SEED_BYTES,
         ),
+      seedBuilderDeleted: ({ name }) => Effect.orDie(sandbox.service.delete(name)),
       seedDeleted: () => Effect.void,
     });
 
@@ -109,6 +117,40 @@ const openSeedingMac = (reads: string[], installation: InstallationFixture) =>
 
     return { key, sandbox, services, opened, published };
   });
+
+const KEYS = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
+
+const RING = Result.getOrThrow(parseKeyRing(KEYS));
+
+const openRequestedMac = Effect.gen(function* () {
+  const { key, services } = yield* openSeedingMac([], ownInstallation());
+  const context = yield* Effect.context<DatabaseServices>();
+  const mac = fakeMac();
+  const image = Effect.succeed(`ghcr.io/reviewstage/agent-image@${PINNED}`);
+  const name = seedBuilderName(key);
+
+  const builderWanted = Effect.map(
+    hostSandboxNamed(name),
+    Option.map((row) => row.desiredState),
+  );
+
+  return {
+    key,
+    mac,
+    name,
+    builderWanted,
+    answering: Effect.andThen(
+      macSeenNow(key.deviceId),
+      macAnswered(RING, key.userId, key.deviceId, mac),
+    ),
+    services: Layer.merge(
+      services,
+      Layer.succeed(HostSandbox, hostSandboxOf({ context, keys: KEYS, image })),
+    ),
+  };
+});
+
+const MAC_SLEEP = Duration.minutes(2);
 
 const macSeedBuilt = (reads: string[]) =>
   Effect.gen(function* () {
@@ -200,10 +242,10 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
       const undeleted = yield* seedBuildOpened(key).pipe(
         Effect.provideService(HostSandbox, {
           ...mac,
-          delete: (name) =>
-            Effect.flatMap(mac.get(name), (standing) =>
+          seedBuilderDeleted: (row) =>
+            Effect.flatMap(mac.get(row.name), (standing) =>
               standing === undefined
-                ? mac.delete(name)
+                ? mac.seedBuilderDeleted(row)
                 : Effect.fail(new SandboxUnavailable({ detail: "the Mac went to sleep" })),
             ),
         }),
@@ -373,6 +415,76 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
         yield* seedBuildClosed(builder, grown).pipe(Effect.provide(services));
         expect(grown.landed).toEqual(["acme/relay"]);
         expect(published).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "ends inside its function's life with its builder wanted gone when the Mac goes silent as it makes it",
+    () =>
+      Effect.gen(function* () {
+        const { key, mac, builderWanted, answering, services } = yield* openRequestedMac;
+        mac.silentOn.add(SANDBOX_REQUEST_KIND.CREATE);
+        const from = yield* Clock.currentTimeMillis;
+
+        const opened = yield* answeredUntilDone(
+          seedBuildOpened(key).pipe(Effect.provide(services)),
+          answering,
+          Duration.seconds(2),
+        );
+
+        const tookSeconds = ((yield* Clock.currentTimeMillis) - from) / 1000;
+
+        expect(opened).toBeNull();
+        expect(tookSeconds).toBeLessThan(FUNCTION_DURATION_LIMIT_SECONDS);
+        expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.DELETED));
+      }),
+  );
+
+  it.effect(
+    "wants only its own builder gone from a sleeping Mac without failing, as it opens or closes",
+    () =>
+      Effect.gen(function* () {
+        const { key, mac, name, builderWanted, answering, services } = yield* openRequestedMac;
+
+        const { key: othersKey } = yield* openSeedingMac([], ownInstallation());
+        const othersName = seedBuilderName({ ...othersKey, organizationId: key.organizationId });
+
+        yield* Effect.forEach(
+          [
+            { ...hostSandboxOn(key, {}), name },
+            {
+              ...hostSandboxOn({ ...othersKey, organizationId: key.organizationId }, {}),
+              name: othersName,
+            },
+          ],
+          (row) =>
+            recordHostSandbox({
+              ...row,
+              kind: HOST_SANDBOX_KIND.WORKSPACE_SOURCE,
+              desiredState: HOST_SANDBOX_STATE.CREATING,
+            }),
+        );
+        yield* TestClock.adjust(MAC_SLEEP);
+
+        expect(yield* seedBuildOpened(key).pipe(Effect.provide(services))).toBeNull();
+        expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.DELETED));
+        expect(mac.seen).toEqual([]);
+
+        yield* macSeenNow(key.deviceId);
+
+        const builder = yield* answeredUntilDone(
+          seedBuildOpened(key).pipe(Effect.provide(services)),
+          answering,
+        );
+
+        assert.ok(builder !== null);
+        expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.RUNNING));
+        yield* TestClock.adjust(MAC_SLEEP);
+        yield* seedBuildClosed(builder, null).pipe(Effect.provide(services));
+        expect(yield* builderWanted).toEqual(Option.some(HOST_SANDBOX_STATE.DELETED));
+        expect(
+          Option.map(yield* hostSandboxNamed(othersName), ({ desiredState }) => desiredState),
+        ).toEqual(Option.some(HOST_SANDBOX_STATE.CREATING));
       }),
   );
 });

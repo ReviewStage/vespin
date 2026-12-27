@@ -53,7 +53,7 @@ async function answerInInbox(page: Page): Promise<void> {
   await box.fill(SENT.INBOX);
 
   await box.press("Enter");
-  await expect(card.getByText("Not delivered")).toBeVisible();
+  await expect(card.getByText("Not sent", { exact: true })).toBeVisible();
   await expect(box).toHaveText("");
 }
 

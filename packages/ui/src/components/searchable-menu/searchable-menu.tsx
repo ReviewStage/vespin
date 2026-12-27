@@ -228,7 +228,7 @@ const LAST_LINE =
   "ui-searchable-menu-last-line block flex-none border-t border-border p-menu-inset";
 
 const LAST_LINE_BODY =
-  "ui-searchable-menu-last-line-body flex items-center justify-between gap-ui-8 px-row-inset";
+  "ui-searchable-menu-last-line-body flex flex-wrap items-center justify-between gap-x-ui-8 gap-y-ui-4 px-row-inset";
 
 const LAST_LINE_END = "ui-searchable-menu-last-line-end flex-none whitespace-nowrap";
 

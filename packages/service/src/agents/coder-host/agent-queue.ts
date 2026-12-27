@@ -147,6 +147,9 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
       ...(message.line?.waitsOutLimit === undefined
         ? undefined
         : { waitsOutLimit: message.line.waitsOutLimit }),
+      ...(message.line?.failsAtOpenLimit === undefined
+        ? undefined
+        : { failsAtOpenLimit: message.line.failsAtOpenLimit }),
       ...(message.line?.chat === undefined ? undefined : { chat: message.line.chat }),
       ...(Option.isSome(handedFor) ? { handedFor: handedFor.value } : undefined),
     },

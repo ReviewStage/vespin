@@ -26,9 +26,8 @@ import {
   type NewAboveCount,
   NO_NEW_ABOVE,
   newAboveCounted,
-  rowsDrawn,
 } from "@repo/features/new-above-model";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -121,7 +120,7 @@ const RESTING = {
 
 export type ListNarrowing = readonly (string | boolean | undefined)[];
 
-function sameNarrowing(a: ListNarrowing, b: ListNarrowing): boolean {
+export function sameNarrowing(a: ListNarrowing, b: ListNarrowing): boolean {
   return a.length === b.length && a.every((value, at) => value === b[at]);
 }
 
@@ -299,34 +298,4 @@ export function useListNewAbove(
     rest: held.rest,
     motion: held.motion,
   };
-}
-
-export function useRowsHeldWhileMoving<Row>(
-  latest: readonly Row[],
-  narrowing: ListNarrowing,
-  { motion, drawn: shown }: Pick<ListNewAbove, "motion" | "drawn">,
-): readonly Row[] {
-  const moving = useSyncExternalStore(motion.onMove, motion.moving);
-
-  const [held, setHeld] = useState(() => ({ rows: latest, latest, moving, narrowing, shown }));
-
-  if (
-    held.latest === latest &&
-    held.moving === moving &&
-    held.narrowing === narrowing &&
-    held.shown === shown
-  ) {
-    return held.rows;
-  }
-
-  const rows = rowsDrawn({
-    drawn: held.rows,
-    latest,
-    moving,
-    released: held.shown !== shown || !sameNarrowing(held.narrowing, narrowing),
-  });
-
-  setHeld({ rows, latest, moving, narrowing, shown });
-
-  return rows;
 }

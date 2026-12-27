@@ -7,11 +7,10 @@ import {
   linearReachable,
   type WorkspaceIntegrations,
 } from "@repo/features/workspace-integrations-live";
-import { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import {
-  INVITATION_ROLES,
   INVITATION_WORDS,
+  invitationLine,
   LEAVE_WORDS,
   MEMBER_WORDS,
   PHOTO_WORDS,
@@ -32,7 +31,6 @@ import { SETTINGS_VIEW, WORKSPACE_CONNECTIONS_HEADING } from "@repo/settings/set
 import {
   ActionRow,
   askForName,
-  askForWords,
   ConfirmAsk,
   ConnectionRow,
   EmptyState,
@@ -44,14 +42,12 @@ import {
   LoadingRow,
   MemberRow,
   MenuRow,
+  NoteRow,
   PUSH_ROW_GOES,
-  PushRow,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
   useAsyncAction,
-  ValueRow,
-  WORDS_KIND,
   WorkspaceRow,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -65,7 +61,7 @@ import { useLiveFollow } from "../../../host/live-follow.js";
 import { useHeld } from "../../../host/use-held.js";
 import { openInSafari } from "../../../open-link.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
-import { refusalOf, useLatestWrites, useWrite } from "../../../use-write.js";
+import { refusalOf, useWrite } from "../../../use-write.js";
 import { heldInvitations, heldMembers } from "../../../workspace-people.js";
 import { pickWorkspacePhoto } from "../../../workspace-photo.js";
 import { selectPhotos, switcherWorkspace } from "../../../workspace-switcher.js";
@@ -215,7 +211,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
   const [asking, setAsking] = useState<Asking | undefined>(undefined);
   const write = useWrite();
   const rename = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  const invite = useLatestWrites(() => ACT_UNREACHED_WORDS);
   const leave = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const transfer = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const photo = useAsyncAction(() => ACT_UNREACHED_WORDS);
@@ -246,17 +241,10 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
   const openMember = (member: WorkspaceMember) =>
     router.push({ pathname: SETTINGS_ROUTE.MEMBER, params: { userId: member.userId } });
 
-  const sendInvite = (role: (typeof INVITATION_ROLES)[number]) => (email: string) => {
-    dismiss();
-    void invite.run(email, undefined, () =>
-      refusalOf(write, () => acts[ACT_KIND.WORKSPACE_INVITE]({ workspaceId, email, role })),
-    );
-  };
-
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm>
+        <SettingsForm privateContent>
           <ListSection
             footer={
               [rename.refusal, photo.refusal]
@@ -348,58 +336,32 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
             <ListSection
               title="Invitations"
               count={invitations?.length}
-              footer={
-                invitationsFailed
-                  ? WORKSPACE_READ_FAILED.INVITATIONS
-                  : invite.said.join(" ") || undefined
-              }
-              footerTone={invitationsFailed ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.FAILURE}
+              footer={invitationsFailed ? WORKSPACE_READ_FAILED.INVITATIONS : undefined}
+              footerTone={FOOTER_TONE.READ_FAILED}
             >
               <ActionRow
                 label={INVITATION_WORDS.INVITE}
                 symbol={GLYPH.ADD}
                 onPress={() =>
-                  askForWords({
-                    title: INVITATION_WORDS.INVITE_TITLE(workspace.name),
-                    kind: WORDS_KIND.EMAIL,
-                    acts: owner
-                      ? INVITATION_ROLES.map((role) => ({
-                          label: INVITATION_WORDS.INVITE_AS(WORKSPACE_ROLE_WORDS[role]),
-                          onWords: sendInvite(role),
-                        }))
-                      : [
-                          {
-                            label: INVITATION_WORDS.INVITE,
-                            onWords: sendInvite(INVITATION_ROLE.MEMBER),
-                          },
-                        ],
-                  })
+                  router.push({ pathname: SETTINGS_ROUTE.INVITE_PEOPLE, params: { workspaceId } })
                 }
               />
               {invitationsHeld.standing === HELD_STANDING.NEVER ? (
                 <LoadingRow words={loadingWords("the invitations")} />
               ) : null}
-              {(invitations ?? []).map((invitation) =>
-                invitation.sending === true ? (
-                  <ValueRow
-                    key={invitation.id}
-                    label={invitation.email}
-                    value={INVITATION_WORDS.INVITING}
-                  />
-                ) : (
-                  <PushRow
-                    key={invitation.id}
-                    label={invitation.email}
-                    goes={PUSH_ROW_GOES.PAGE}
-                    onPress={() =>
-                      router.push({
-                        pathname: SETTINGS_ROUTE.INVITATION,
-                        params: { invitation: invitation.id },
-                      })
-                    }
-                  />
-                ),
-              )}
+              {(invitations ?? []).map((invitation) => (
+                <NoteRow
+                  key={invitation.id}
+                  words={invitation.email}
+                  line={invitationLine(invitation)}
+                  onPress={() =>
+                    router.push({
+                      pathname: SETTINGS_ROUTE.INVITATION,
+                      params: { invitation: invitation.id },
+                    })
+                  }
+                />
+              ))}
             </ListSection>
           ) : null}
           <WorkspaceConnections workspace={workspace} />

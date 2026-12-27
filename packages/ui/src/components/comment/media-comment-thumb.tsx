@@ -7,10 +7,21 @@ import { isBoxRegion, type MediaRegionBox } from "./media-comment-surface.js";
 const DEFAULT_NATURAL_WIDTH = 1600;
 const DEFAULT_NATURAL_HEIGHT = 1000;
 
-const THUMB_MAX_WIDTH = 224;
-const THUMB_MAX_HEIGHT = 88;
-const THUMB_MIN_WIDTH = 44;
-const THUMB_MIN_HEIGHT = 36;
+interface ThumbBounds {
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+  readonly minWidth: number;
+  readonly minHeight: number;
+}
+
+const THREAD_THUMB: ThumbBounds = { maxWidth: 224, maxHeight: 88, minWidth: 44, minHeight: 36 };
+
+const PERCENT_SQUARE: ThumbBounds = {
+  maxWidth: 100,
+  maxHeight: 100,
+  minWidth: 100,
+  minHeight: 100,
+};
 
 export interface MediaThumbDimensions {
   readonly width: number;
@@ -33,24 +44,25 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function frameSizeForAspect(aspect: number): MediaThumbDimensions {
-  let height = THUMB_MAX_HEIGHT;
+function frameSizeForAspect(aspect: number, bounds: ThumbBounds): MediaThumbDimensions {
+  let height = bounds.maxHeight;
   let width = height * aspect;
 
-  if (width > THUMB_MAX_WIDTH) {
-    width = THUMB_MAX_WIDTH;
+  if (width > bounds.maxWidth) {
+    width = bounds.maxWidth;
     height = width / aspect;
   }
 
   return {
-    width: Math.round(clamp(width, THUMB_MIN_WIDTH, THUMB_MAX_WIDTH)),
-    height: Math.round(clamp(height, THUMB_MIN_HEIGHT, THUMB_MAX_HEIGHT)),
+    width: Math.round(clamp(width, bounds.minWidth, bounds.maxWidth)),
+    height: Math.round(clamp(height, bounds.minHeight, bounds.maxHeight)),
   };
 }
 
 export function mediaRegionThumbLayout(
   natural: MediaThumbDimensions | undefined,
   region: MediaRegionBox | undefined,
+  bounds: ThumbBounds = THREAD_THUMB,
 ): MediaThumbLayout {
   const natW = natural?.width ?? DEFAULT_NATURAL_WIDTH;
   const natH = natural?.height ?? DEFAULT_NATURAL_HEIGHT;
@@ -62,7 +74,7 @@ export function mediaRegionThumbLayout(
     const height = clamp(region.height, 0, 1 - y);
     const cropW = Math.max(width * natW, 1);
     const cropH = Math.max(height * natH, 1);
-    const frame = frameSizeForAspect(cropW / cropH);
+    const frame = frameSizeForAspect(cropW / cropH, bounds);
     const fitRegion = Math.min(frame.width / cropW, frame.height / cropH);
     const fillFrame = Math.max(frame.width / natW, frame.height / natH);
     const scale = Math.max(fitRegion, fillFrame);
@@ -91,7 +103,7 @@ export function mediaRegionThumbLayout(
     };
   }
 
-  const frame = frameSizeForAspect(natW / natH);
+  const frame = frameSizeForAspect(natW / natH, bounds);
   const scale = Math.max(frame.width / natW, frame.height / natH);
   const imageWidth = natW * scale;
   const imageHeight = natH * scale;
@@ -124,21 +136,23 @@ const FRAME = `ui-media-comment-thumb ${REPLAY_PRIVATE} relative block rounded-c
 const INTERACTIVE =
   "cursor-press transition-colors duration-(--ui-duration-hover) ease-motion-exit hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-fill";
 
-export function MediaCommentThumb({
-  src,
-  region,
-  show,
-}: {
-  src: string;
-  region?: MediaRegionBox | undefined;
-  show?: { readonly label: string; readonly onShow: () => void } | undefined;
-}): React.JSX.Element {
+interface RegionPicture {
+  readonly layout: MediaThumbLayout;
+  readonly image: React.JSX.Element;
+}
+
+function useRegionPicture(
+  src: string,
+  region: MediaRegionBox | undefined,
+  bounds: ThumbBounds,
+  length: (value: number) => string = (px) => `${px}px`,
+): RegionPicture {
   const [loaded, setLoaded] = useState<
     { readonly src: string; readonly width: number; readonly height: number } | undefined
   >(undefined);
 
   const natural = loaded?.src === src ? loaded : undefined;
-  const layout = mediaRegionThumbLayout(natural, region);
+  const layout = mediaRegionThumbLayout(natural, region, bounds);
 
   const readNatural = (element: HTMLImageElement | null) => {
     if (element === null || element.naturalWidth <= 0 || element.naturalHeight <= 0) return;
@@ -150,24 +164,51 @@ export function MediaCommentThumb({
     );
   };
 
+  const image = (
+    <img
+      ref={readNatural}
+      src={src}
+      alt=""
+      draggable={false}
+      className="pointer-events-none absolute max-w-none select-none"
+      style={{
+        width: length(layout.imageWidth),
+        height: length(layout.imageHeight),
+        left: length(layout.imageLeft),
+        top: length(layout.imageTop),
+      }}
+      onLoad={(event) => readNatural(event.currentTarget)}
+    />
+  );
+
+  return { layout, image };
+}
+
+export function RegionSquare({
+  src,
+  region,
+}: {
+  src: string;
+  region: MediaRegionBox;
+}): React.JSX.Element {
+  return useRegionPicture(src, region, PERCENT_SQUARE, (percent) => `${percent}%`).image;
+}
+
+export function MediaCommentThumb({
+  src,
+  region,
+  show,
+}: {
+  src: string;
+  region?: MediaRegionBox | undefined;
+  show?: { readonly label: string; readonly onShow: () => void } | undefined;
+}): React.JSX.Element {
+  const { layout, image } = useRegionPicture(src, region, THREAD_THUMB);
   const frameStyle = { width: layout.frameWidth, height: layout.frameHeight };
 
   const content = (
     <EdgeClip as={EDGE_CLIP_ELEMENT.SPAN} layout={EDGE_CLIP_LAYOUT.FILL}>
-      <img
-        ref={readNatural}
-        src={src}
-        alt=""
-        draggable={false}
-        className="pointer-events-none absolute max-w-none select-none"
-        style={{
-          width: layout.imageWidth,
-          height: layout.imageHeight,
-          left: layout.imageLeft,
-          top: layout.imageTop,
-        }}
-        onLoad={(event) => readNatural(event.currentTarget)}
-      />
+      {image}
       {layout.point === undefined ? null : (
         <span
           aria-hidden="true"
