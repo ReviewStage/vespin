@@ -1,3 +1,4 @@
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { isChatPinned } from "@repo/features/manager-chat-live";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
@@ -24,6 +25,20 @@ function sendingStill(reply: DrawnMessage): boolean {
 
 function shownReply(reply: DrawnMessage): boolean {
   return reply.settlesAsk !== true && (reply.itemId === null || reply.answers === null);
+}
+
+function inThreadCount(reply: DrawnMessage): boolean {
+  return !(reply.settlesAsk === true && reply.author === INBOX_MESSAGE_AUTHOR.MEMBER);
+}
+
+export function threadMissesReplies(rows: readonly DrawnMessage[], root: string): boolean {
+  const count = rows.find((row) => row.chatId === root)?.thread?.count ?? 0;
+
+  const held = rows.filter(
+    (row) => row.threadRoot === root && row.seq !== UNSEQUENCED && inThreadCount(row),
+  );
+
+  return count > held.length;
 }
 
 function keptNone(): boolean {
