@@ -192,6 +192,27 @@ tags: [inbox]
     timeout: 5000
 - assertVisible: ".*withdrawing one deletes it.*"
 - takeScreenshot: catch-up-previous
+- tapOn:
+    text: "Send"
+    below:
+      id: "catch-up-deck"
+- extendedWaitUntil:
+    visible: "9 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: ".*audit log line needs a schema change.*"
+- takeScreenshot: catch-up-sent-again
+- tapOn:
+    text: "Previous"
+    above:
+      id: "catch-up-deck"
+- extendedWaitUntil:
+    visible: "10 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: ".*withdrawing one deletes it.*"
 - tapOn: "Skip"
 - extendedWaitUntil:
     visible: "9 left"
