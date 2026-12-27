@@ -102,6 +102,12 @@ function workspaceConfig(projectRoot, options) {
     };
   };
 
+  // The tracer is part of each transform, so a cache kept before it changed is never read.
+  config.cacheVersion = `trace:${require("node:crypto")
+    .createHash("sha256")
+    .update(fs.readFileSync(path.join(__dirname, "trace-babel.js")))
+    .digest("hex")}`;
+
   const getPolyfills = config.serializer.getPolyfills;
   config.serializer.getPolyfills = (...args) => [
     path.join(__dirname, "src", "trace.js"),
