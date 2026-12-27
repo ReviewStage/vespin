@@ -1,13 +1,8 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import type { MachineLine } from "@repo/features/machine-live";
 import { listedMachineOf, machineName } from "@repo/features/machine-name";
-import {
-  MACHINE_SETTINGS_WORDS,
-  MACHINE_STANDING_WORDS,
-  MACHINES_WORDS,
-} from "@repo/features/machines-settings-words";
+import { MACHINE_SETTINGS_WORDS, MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
@@ -18,7 +13,6 @@ import {
   GLYPH,
   ListSection,
   MenuPickRow,
-  NoteRow,
   ReadFailedSection,
   SCREEN_GROUND,
   Screen,
@@ -29,6 +23,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { MachineRow } from "../../../machine-row.js";
 import { PLATFORM_SYMBOL } from "../../../machine-symbol.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite, WRITE_SUBJECT } from "../../../use-write.js";
@@ -136,12 +131,11 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
         )}
         <ListSection>
           {listed.map((machine) => (
-            <NoteRow
+            <MachineRow
               key={machine.id}
-              symbol={PLATFORM_SYMBOL[machine.platform]}
-              words={machine.label}
-              detail={DEVICE_PLATFORM_NAME[machine.platform]}
-              line={MACHINE_STANDING_WORDS[machine.standing]}
+              label={machine.label}
+              platform={machine.platform}
+              standing={machine.standing}
               onPress={() =>
                 router.push({ pathname: SETTINGS_ROUTE.MACHINE, params: { machine: machine.id } })
               }
