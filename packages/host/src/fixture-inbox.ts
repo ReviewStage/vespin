@@ -202,9 +202,11 @@ import { modelLabel, providerOf } from "@repo/features/model-label";
 import {
   AGENT_FALLBACK_CHOICE,
   type CatalogModel,
+  type ContextWindows,
   MODEL_PROVIDER,
   MODEL_SPEED,
   MODEL_SPEED_SUFFIX,
+  type ModelChoice,
   type ModelsAnswer,
 } from "@repo/features/models-wire";
 import { PAGE_OWNER, PAGE_SHOWER, type PageLine } from "@repo/features/page-wire";
@@ -4788,6 +4790,13 @@ function listedModel(id: string, name: string, listed: Partial<CatalogModel> = {
   };
 }
 
+const CODEX_WINDOWS: ContextWindows = {
+  standardTokens: 272_000,
+  longTokens: 1_050_000,
+  longInputPriceFactor: 2,
+  longOutputPriceFactor: 1.5,
+};
+
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -4823,18 +4832,21 @@ const MODELS: ModelsAnswer = {
       provider: MODEL_PROVIDER.OPENAI,
       featured: true,
       efforts: ["low", "medium", "high", "xhigh"],
+      contextWindows: CODEX_WINDOWS,
     },
     {
       id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
       name: "GPT-6.1 Sol Fast",
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
+      contextWindows: CODEX_WINDOWS,
     },
     {
       id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.ULTRAFAST]}`,
       name: "GPT-6.1 Sol Ultrafast",
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
+      contextWindows: CODEX_WINDOWS,
     },
     listedModel("anthropic/claude-fable-5.2", "Claude Fable 5.2", { featured: true }),
     listedModel("anthropic/claude-opus-5.5", "Claude Opus 5.5"),
@@ -5413,6 +5425,29 @@ export function viewChoicesAppState(
   if (accountId === undefined || held[accountId]?.rows === kept) return state;
 
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
+}
+
+export function agentDefaultAppState(
+  state: AppStateSnapshot,
+  agent: ModelChoice | undefined,
+): AppStateSnapshot {
+  const accountId = signedInAccountId(state.account);
+
+  if (accountId === undefined || agent === undefined) return state;
+  const held = state[LIVE_READ.ACCOUNT_PREFERENCES];
+
+  return {
+    ...state,
+    [LIVE_READ.ACCOUNT_PREFERENCES]: {
+      ...held,
+      [accountId]: Object.fromEntries(
+        Object.entries(held[accountId] ?? {}).map(([workspaceId, read]) => [
+          workspaceId,
+          read.rows === undefined ? read : { ...read, rows: { ...read.rows, agent } },
+        ]),
+      ),
+    },
+  };
 }
 
 export type KeptLater = readonly LaterLiveRow[];
@@ -7258,6 +7293,7 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, status: AGENT_STATUS.CANCELED } };
   },
+  [ACT_KIND.AGENTS_DEFAULT_WRITE]: (choice) => ({ choice }),
   [ACT_KIND.AGENTS_CHOOSE]: ({ agentId, model, effort }) => {
     const held = stagedAgent(agentId);
 

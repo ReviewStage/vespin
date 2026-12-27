@@ -205,7 +205,7 @@ type PickRowProps = {
   readonly disabled?: boolean | undefined;
 };
 
-function ActOption({
+function LinedOption({
   option,
   on,
   toneInk,
@@ -217,11 +217,12 @@ function ActOption({
   readonly onPress: () => void;
 }) {
   const look = optionLook(option);
+  const line = option.act ?? option.hint;
 
   return (
     <Toggle isOn={on} onIsOnChange={onPress}>
       <Text>{option.label}</Text>
-      {option.act === undefined ? null : <Text>{option.act}</Text>}
+      {line === undefined ? null : <Text>{line}</Text>}
       {look === undefined ? null : <LookIcon look={look} toneInk={toneInk} />}
     </Toggle>
   );
@@ -267,14 +268,14 @@ export function MenuPickRow({
         }
         modifiers={[menuIndicator("hidden"), tint(colors.TEXT_MUTED), disabled(off)]}
       >
-        {options.some((option) => option.act !== undefined) ? (
+        {options.some((option) => option.act !== undefined || option.hint !== undefined) ? (
           options.map((option) => (
-            <ActOption
+            <LinedOption
               key={option.id}
               option={option}
-              on={option.id === picked}
+              on={option.id === picker.selection}
               toneInk={toneInk}
-              onPress={() => onPick(option.id)}
+              onPress={() => picker.onSelectionChange(option.id)}
             />
           ))
         ) : (
