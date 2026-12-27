@@ -47,7 +47,7 @@ const MANAGER_OTHER_BOTS =
   "Tell the person plainly, once, to ask it directly, rather than waiting on it or asking again; where they already asked it, that exchange is theirs.";
 
 function managerReplyPlace(chatRoot: string): string {
-  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. For longer work, post one short \`${AGENT_TOOL.SEND_TO_USER}\` line there as you take it on and leave it as sent, then post the result as a new \`${AGENT_TOOL.SEND_TO_USER}\` reply once done.`;
+  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. For longer work, post one short \`${AGENT_TOOL.SEND_TO_USER}\` line there as you take it on and leave it as sent, then post the result as a new \`${AGENT_TOOL.SEND_TO_USER}\` reply once done.`;
 }
 
 export function threadLine(message: SlackThreadMessage): string {

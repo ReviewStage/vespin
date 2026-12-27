@@ -261,6 +261,8 @@ import {
 } from "./workspace-agents.js";
 import { workspaceNamingOf } from "./written-mentions.js";
 
+export const NEW_THREAD = "new";
+
 export const TASKS_LIST_LIMIT = 50;
 
 export const AGENT_TOOL_BOUNDS = {

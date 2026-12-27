@@ -1291,6 +1291,8 @@ const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
 
 type NoteAct = { readonly label: string; readonly onPress: () => void };
 
+type NoteRowAct = Omit<RowAction, "tone">;
+
 type NoteRowProps = {
   readonly code?: boolean;
   readonly symbol?: Glyph | undefined;
@@ -1302,7 +1304,10 @@ type NoteRowProps = {
   readonly onPress?: (() => void) | undefined;
   readonly edit?: NoteAct | undefined;
   readonly remove?: NoteAct | undefined;
+  readonly acts?: readonly NoteRowAct[] | undefined;
 };
+
+const NO_NOTE_ACTS: readonly NoteRowAct[] = [];
 
 export function NoteRow({
   code = false,
@@ -1315,6 +1320,7 @@ export function NoteRow({
   onPress,
   edit,
   remove,
+  acts = NO_NOTE_ACTS,
 }: NoteRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
@@ -1384,7 +1390,7 @@ export function NoteRow({
     accessibilityValue([detail, line].filter((part) => part !== undefined).join(", ")),
   ];
 
-  if (edit === undefined && remove === undefined) {
+  if (edit === undefined && remove === undefined && acts.length === 0) {
     return <HStack modifiers={placed}>{drawn}</HStack>;
   }
 
@@ -1402,6 +1408,7 @@ export function NoteRow({
                   onPress: edit.onPress,
                 },
               ]),
+          ...acts.map((act) => ({ ...act, tone: ROW_ACTION_TONE.NEUTRAL })),
           ...(remove === undefined
             ? []
             : [
@@ -1475,6 +1482,7 @@ type ConnectionRowProps = {
       }
     | undefined;
   readonly menu?: readonly MemberRowAct[] | undefined;
+  readonly warning?: string | undefined;
   readonly onOpen?: (() => void) | undefined;
   readonly goes?: PushRowGoes | undefined;
 };
@@ -1565,11 +1573,18 @@ export function ConnectionRow({
   lines,
   act,
   menu = [],
+  warning,
   onOpen,
   goes = PUSH_ROW_GOES.PAGE,
 }: ConnectionRowProps) {
   const colors = useColors();
-  const said = lines.map((line) => line.text).join(", ");
+
+  const said = [
+    ...lines.map((line) => line.text),
+    ...(warning === undefined ? [] : [warning]),
+  ].join(", ");
+
+  const more = menu.length > 0 ? <RowMoreMenu acts={menu} /> : null;
 
   const drawn = (
     <ConnectionBody
@@ -1578,19 +1593,29 @@ export function ConnectionRow({
       lines={lines}
       end={
         onOpen !== undefined ? (
-          <GoesMark goes={goes} />
+          <HStack spacing={SPACE_OFF_GRID.S2_5}>
+            {warning === undefined ? null : (
+              <GlyphImage
+                glyph={GLYPH.FAILED}
+                textStyle={TYPE_ROLE.ROW_LINE}
+                color={colors.ATTENTION}
+              />
+            )}
+            <GoesMark goes={goes} />
+          </HStack>
         ) : act === undefined ? (
-          menu.length > 0 ? (
-            <RowMoreMenu acts={menu} />
-          ) : null
+          more
         ) : (
-          <Button
-            label={act.label}
-            look={BUTTON_LOOK.BORDERED}
-            size={BUTTON_SIZE.SMALL}
-            disabled={act.disabled}
-            onPress={act.onPress}
-          />
+          <HStack spacing={SPACE_OFF_GRID.S2_5}>
+            <Button
+              label={act.label}
+              look={BUTTON_LOOK.BORDERED}
+              size={BUTTON_SIZE.SMALL}
+              disabled={act.disabled}
+              onPress={act.onPress}
+            />
+            {more}
+          </HStack>
         )
       }
     />

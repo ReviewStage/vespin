@@ -169,11 +169,20 @@ function rowLine(
   }
 }
 
-function RowLineText({ line }: { line: RowLine }): React.JSX.Element {
+function RowLineText({
+  line,
+  owner,
+}: {
+  line: RowLine;
+  owner?: string | undefined;
+}): React.JSX.Element {
   const state = (
     <SettingsRowStateLine state={ROW_STATE[line.state]} block={line.said !== undefined}>
       {line.state === LINE_STATE.WAITING ? <SpinnerRing size={SPINNER_SIZE.SMALL} /> : null}
-      {line.text}
+      <span>
+        {owner === undefined ? null : <ReplayPrivate>{`${owner}: `}</ReplayPrivate>}
+        {line.text}
+      </span>
     </SettingsRowStateLine>
   );
 
@@ -406,7 +415,6 @@ export function IntegrationRow({
   named,
   health,
   statuses,
-  tokens = NO_TOKENS,
   leaves = named === INTEGRATION_ROW_NAMED.PROVIDER,
   refusal,
   anchor = named === INTEGRATION_ROW_NAMED.PROVIDER ? row.connection : undefined,
@@ -416,7 +424,6 @@ export function IntegrationRow({
   named: IntegrationRowNamed;
   health: ConnectionHealth;
   statuses: IntegrationStatuses;
-  tokens?: readonly string[];
   leaves?: boolean;
   refusal?: string | undefined;
   anchor?: string | undefined;
@@ -511,15 +518,13 @@ export function IntegrationRow({
 
   const title = byProvider
     ? {
-        label: <Highlighted text={INTEGRATION_NAME[provider]} tokens={tokens} />,
+        label: INTEGRATION_NAME[provider],
         adornment:
           accountName === undefined
             ? undefined
             : renamable(
                 <AccountWords words={accountName}>
-                  <ReplayPrivate>
-                    <Highlighted text={accountName} tokens={tokens} />
-                  </ReplayPrivate>
+                  <ReplayPrivate>{accountName}</ReplayPrivate>
                 </AccountWords>,
                 account === undefined
                   ? accountName
@@ -596,10 +601,9 @@ function standingOf(
 }
 
 function neededLine({ row, status, health, signIn }: RowStanding): RowLine | undefined {
-  if (!heldStatus(status)) return undefined;
   const line = rowLine(row.provider, status, health, signIn);
 
-  return line?.state === LINE_STATE.ATTENTION || line?.state === LINE_STATE.WAITING
+  return status !== INTEGRATION_STATUS.CONNECTED || line?.state === LINE_STATE.ATTENTION
     ? line
     : undefined;
 }
@@ -623,7 +627,7 @@ export function IntegrationLinkRow({
 }): React.JSX.Element {
   const standings = rows.map((row) => standingOf(row, statuses, healthOf));
   const held = standings.filter((standing) => heldStatus(standing.status));
-  const needing = held.find((standing) => neededLine(standing) !== undefined);
+  const needing = standings.find((standing) => neededLine(standing) !== undefined);
   const subject = needing ?? held[0] ?? standings[0];
 
   const grant = useRowGrant(
@@ -636,7 +640,7 @@ export function IntegrationLinkRow({
   );
 
   const needed = needing === undefined ? undefined : neededLine(needing);
-  const owner = held.length > 1 ? needing?.row.accountName : undefined;
+  const owner = standings.length > 1 ? needing?.row.accountName : undefined;
 
   return (
     <SettingsLinkRow
@@ -651,25 +655,17 @@ export function IntegrationLinkRow({
           </AccountWords>
         )
       }
-      description={
-        needed === undefined ? (
-          INTEGRATION_PURPOSE[provider]
-        ) : (
-          <RowLineText
-            line={owner === undefined ? needed : { ...needed, text: `${owner}: ${needed.text}` }}
-          />
-        )
-      }
+      description={needed === undefined ? undefined : <RowLineText line={needed} owner={owner} />}
       error={refusedShown(grant.rejection, FAILURE_SURFACE.INTEGRATION_RECONNECT)}
       onOpen={onOpen}
       control={
-        needing === undefined
+        subject === undefined || (needing === undefined && held.length > 0)
           ? undefined
           : (ids) =>
               rowControl(
-                needing,
+                subject,
                 grant,
-                () => onRetryTools(needing.row.connection),
+                () => onRetryTools(subject.row.connection),
                 ids["aria-describedby"],
               )
       }

@@ -8,6 +8,7 @@ import {
   MEMORY_ACT,
   MEMORY_EDITOR_WORDS,
   MEMORY_GROUP,
+  MEMORY_KEEPER_FIELD,
   MEMORY_PAGE_WORDS,
   MEMORY_PINNED_CAPTION,
   MEMORY_PINS_FULL,
@@ -20,6 +21,7 @@ import {
 } from "@repo/features/memory-settings-words";
 import { MEMORY_BOUNDS, type MemorySummary } from "@repo/features/memory-wire";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
+import { FORMER_PEOPLE_KEY } from "@repo/features/people-filter-model";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TIME_LOOK } from "@repo/features/time-look";
@@ -109,7 +111,6 @@ import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
   type FilterPerson,
-  FORMER_PEOPLE_KEY,
   filterPeople,
   PeopleFilter,
   PeopleFilterChips,
@@ -131,8 +132,6 @@ const PAGE_LINE = {
   NO_MATCH: MEMORY_PAGE_WORDS.NO_MATCH,
   CLEAR: "Clear search and filter",
 } as const;
-
-const KEPT_BY = "Saved by";
 
 const MEMORY_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
@@ -928,9 +927,19 @@ function MemoryList({
               onEscape={() => setQuery("")}
               {...(found.length === 0 ? {} : { tally: { count: listed.length } })}
             />
-            <PeopleFilter field={KEPT_BY} people={keepers} kept={kept} onKept={setKept} />
+            <PeopleFilter
+              field={MEMORY_KEEPER_FIELD}
+              people={keepers}
+              kept={kept}
+              onKept={setKept}
+            />
           </SearchLine>
-          <PeopleFilterChips field={KEPT_BY} people={keepersOf(all)} kept={kept} onKept={setKept} />
+          <PeopleFilterChips
+            field={MEMORY_KEEPER_FIELD}
+            people={keepersOf(all)}
+            kept={kept}
+            onKept={setKept}
+          />
         </Stack>
         {listed.length === 0 ? (
           <NothingShown

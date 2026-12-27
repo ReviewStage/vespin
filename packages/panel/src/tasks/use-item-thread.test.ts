@@ -274,6 +274,40 @@ function AnsweredDrawn(): React.JSX.Element {
   );
 }
 
+const CARRYING: InboxItem = {
+  ...ITEM,
+  thread: [
+    ...(ITEM.thread ?? []),
+    {
+      id: SENT_KEY,
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      text: SENT.text,
+      clientKey: SENT_KEY,
+      createdAt: 2_000,
+    },
+  ],
+};
+
+const REPLYING = {
+  pendingReplies: new Map([
+    [ITEM.id, [{ key: SENT_KEY, text: SENT.text, attachments: [], at: 2_000 }]],
+  ]),
+  undelivered: [],
+};
+
+function CarriedReplyDrawn(): React.JSX.Element {
+  const { thread, pending } = useItemThread(CARRYING, CODER, undefined, REPLYING, "user-dana");
+
+  return createElement(
+    "output",
+    null,
+    JSON.stringify({
+      thread: thread.map((each) => each.id),
+      pending: pending.map((each) => each.key),
+    }),
+  );
+}
+
 async function drawn(
   switched: boolean,
   rows: readonly PoolKindRows[typeof POOL_KIND.MESSAGE][] = [SAID, SENT],
@@ -404,6 +438,36 @@ test("an answer on its way settles its ask in a pooled thread and draws once, be
     pending: [],
   });
 });
+
+test.each([
+  {
+    until: "while the service has not answered",
+    rows: [SAID, { ...SENT, delivered: undefined }],
+    thread: [SAID_ID],
+    pending: [SENT_KEY],
+  },
+  {
+    until: "once the service took it",
+    rows: [SAID, SENT],
+    thread: [SAID_ID],
+    pending: [SENT_KEY],
+  },
+  {
+    until: "once its own row lands",
+    rows: [SAID, { ...SENT, seq: 5, delivered: undefined }],
+    thread: [SAID_ID, SENT_KEY],
+    pending: [],
+  },
+])(
+  "a reply the Inbox carries before its message row lands draws once in a pooled thread $until",
+  async ({ rows, thread, pending }) => {
+    fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+
+    const container = await drawn(true, rows, CarriedReplyDrawn);
+
+    assert.deepEqual(JSON.parse(container.textContent ?? "null"), { thread, pending });
+  },
+);
 
 test("a Manager's answer with no chat twin reacts by its own id under device messages", async () => {
   const pressed: unknown[] = [];
