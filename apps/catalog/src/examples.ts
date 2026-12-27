@@ -66,6 +66,7 @@ import { EVENT_NOTES_EXAMPLE } from "./examples/event-notes";
 import { FACTS_EXAMPLE } from "./examples/facts";
 import { FILE_PICKERS_EXAMPLE } from "./examples/file-picker";
 import { FILE_TEXT_EXAMPLE } from "./examples/file-text";
+import { FILE_TREE_EXAMPLE } from "./examples/file-tree";
 import { FOLD_MOTION_EXAMPLE } from "./examples/fold-motion";
 import { FOLDING_BUTTONS_EXAMPLE } from "./examples/folding-buttons";
 import { FORM_FIELD_EXAMPLE } from "./examples/form-field";
@@ -248,6 +249,7 @@ export const EXAMPLES: readonly Example[] = [
   TURN_ENDS_EXAMPLE,
   FILE_PICKERS_EXAMPLE,
   FILE_TEXT_EXAMPLE,
+  FILE_TREE_EXAMPLE,
   FOLDING_BUTTONS_EXAMPLE,
   FORM_FIELD_EXAMPLE,
   GROUP_HEADERS_EXAMPLE,

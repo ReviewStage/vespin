@@ -83,7 +83,7 @@ test("a chain of folders holding one folder each is one row, and folding it hide
   expect(row("tree.tsx")).toBeUndefined();
 });
 
-test("a file opens on a press, in a new tab with a modifier, and V marks the focused file viewed", () => {
+test("a file opens on a press, in a new tab with a modifier, and V marks the focused file viewed, which a press on its mark leaves focused", () => {
   const { host, row, onOpen, onViewed } = draw();
   const file = row("tree.tsx");
   act(() => file?.click());
@@ -96,7 +96,10 @@ test("a file opens on a press, in a new tab with a modifier, and V marks the foc
   press(file, "v");
   expect(onViewed.mock.calls).toEqual([["packages/ui/src/tree.tsx"]]);
 
-  const checks = [...host.querySelectorAll('[role="checkbox"]')];
+  const checks = [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+  const pressed = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  act(() => checks[1]?.dispatchEvent(pressed));
+  expect(pressed.defaultPrevented).toBe(true);
   expect(checks.map((each) => each.getAttribute("aria-checked"))).toEqual([
     "false",
     "false",

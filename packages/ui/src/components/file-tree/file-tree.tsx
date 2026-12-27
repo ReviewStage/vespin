@@ -6,6 +6,7 @@ import {
   ForwardIcon,
   UncheckedIcon,
 } from "../../icons/lucide-glyphs.js";
+import { preventFocusMove } from "../../middle-press.js";
 import { Button } from "../../shadcn/button.js";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../shadcn/collapsible.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -20,10 +21,10 @@ const DETAIL =
 const MARKS = "flex flex-none items-center justify-end gap-ui-2 text-muted-foreground tabular-nums";
 
 const COVERED =
-  "group-focus-within/file:invisible group-hover/file:invisible group-data-checked/file:invisible";
+  "pointer-fine:group-focus-within/file:invisible pointer-fine:group-hover/file:invisible pointer-fine:group-data-checked/file:invisible";
 
 const ROOM =
-  "group-focus-within/file:min-w-ui-16 group-hover/file:min-w-ui-16 group-data-checked/file:min-w-ui-16";
+  "pointer-fine:group-focus-within/file:min-w-ui-16 pointer-fine:group-hover/file:min-w-ui-16 pointer-fine:group-data-checked/file:min-w-ui-16 pointer-coarse:mr-ui-24";
 
 export function FileTree({ children }: { children: ReactNode }): React.JSX.Element {
   const roving = useRovingKeys<HTMLDivElement>();
@@ -137,11 +138,12 @@ export function FileTreeFile({
       {check === undefined ? null : (
         <Button
           size="icon-compact"
-          className="absolute inset-y-0 right-ui-20 my-auto border-transparent bg-transparent text-muted-foreground opacity-0 cursor-press group-focus-within/file:opacity-100 group-hover/file:opacity-100 group-data-checked/file:text-complete group-data-checked/file:opacity-100 pointer-coarse:hidden pointer-coarse:group-data-checked/file:inline-flex [&_svg]:size-icon-12"
+          className="absolute inset-y-0 right-ui-20 my-auto border-transparent bg-transparent text-muted-foreground opacity-0 cursor-press group-focus-within/file:opacity-100 group-hover/file:opacity-100 group-data-checked/file:text-complete group-data-checked/file:opacity-100 pointer-coarse:h-touch pointer-coarse:w-ui-32 pointer-coarse:opacity-100 [&_svg]:size-icon-12"
           role="checkbox"
           aria-checked={checked}
           aria-label={check.label}
           tabIndex={-1}
+          onMouseDown={preventFocusMove}
           onClick={check.onToggle}
         >
           {checked ? <CircleCheckIcon /> : <UncheckedIcon />}
