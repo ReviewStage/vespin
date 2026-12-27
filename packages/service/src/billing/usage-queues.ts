@@ -1,5 +1,4 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { unsentSandboxChargeIds } from "@repo/database/models/usage-charges";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import { BeforeSandboxDelete, SANDBOX_LEASE_TTL, type SandboxDeleting } from "@repo/sandbox";
 import {
@@ -9,33 +8,14 @@ import {
 } from "@repo/sandbox/vercel-usage";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { send } from "@vercel/queue";
-import {
-  Array as Arr,
-  Cause,
-  Clock,
-  Context,
-  Data,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Schema,
-} from "effect";
-import type { HttpClient } from "effect/http";
+import { Cause, Clock, Context, Data, Duration, Effect, Layer, Option, Schema } from "effect";
 import { deliveredInProcess } from "../queues/in-process-delivery.js";
 import { publishesToVercel } from "../queues/publishes-to-vercel.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
-import { BillingEnvironment } from "./billing-environment.js";
-import { METRONOME } from "./metronome.js";
 import { chargedSessions, figuresAwaited } from "./sandbox-session-charges.js";
-import { SANDBOX_USAGE_CHECK, USAGE_SEND } from "./usage-queue-bounds.js";
-import { sendUsageCharges } from "./usage-sending.js";
+import { SANDBOX_USAGE_CHECK } from "./usage-queue-bounds.js";
 
-export type UsageQueueServices =
-  | DatabaseServices
-  | SandboxSessions
-  | BillingEnvironment
-  | HttpClient.HttpClient;
+export type UsageQueueServices = DatabaseServices | SandboxSessions;
 
 class UsageNotPublished extends Data.TaggedError("UsageNotPublished")<{
   readonly topic: string;
@@ -47,18 +27,14 @@ interface UsageQueuesService {
     sandboxName: string,
     delay: Duration.Duration,
   ) => Effect.Effect<void, UsageNotPublished>;
-  readonly send: (chargeIds: readonly string[]) => Effect.Effect<void, UsageNotPublished>;
 }
 
 const CheckMessageSchema = Schema.Struct({ sandboxName: Schema.String });
-
-const SendMessageSchema = Schema.Struct({ chargeIds: Schema.Array(Schema.String) });
 
 const FIRST_CHECK = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_USAGE_CHECK.STOP_MARGIN);
 
 const NOTHING_PUBLISHED: UsageQueuesService = {
   check: () => Effect.void,
-  send: () => Effect.void,
 };
 
 export const UsageQueues = Context.Reference<UsageQueuesService>("@repo/service/UsageQueues", {
@@ -101,25 +77,7 @@ const vercelQueues: UsageQueuesService = {
         ),
       ),
     ),
-  send: (chargeIds) =>
-    Effect.forEach(
-      Arr.chunksOf(chargeIds, METRONOME.INGEST_BATCH),
-      (batch) =>
-        published(USAGE_SEND.TOPIC, USAGE_SEND.PUBLISH_WAIT, () =>
-          send(
-            USAGE_SEND.TOPIC,
-            { chargeIds: batch },
-            { retentionSeconds: Math.ceil(Duration.toSeconds(USAGE_SEND.RETENTION)) },
-          ),
-        ),
-      { discard: true },
-    ),
 };
-
-const sendPublished = (chargeIds: readonly string[]) =>
-  chargeIds.length === 0
-    ? Effect.void
-    : Effect.flatMap(UsageQueues, (queues) => queues.send(chargeIds));
 
 function stillOpen(session: SandboxSession, now: number): boolean {
   if (session.ended === undefined) return true;
@@ -138,10 +96,6 @@ export const consumeSandboxUsageCheck = (sandboxName: string) =>
     const run = yield* chargedSessions(
       sessions.filter((session) => session.ended !== undefined && !figuresAwaited(session)),
     );
-
-    if ((yield* BillingEnvironment).metronome !== undefined) {
-      yield* sendPublished(yield* unsentSandboxChargeIds(sandboxName));
-    }
 
     const open = sessions.filter((session) => stillOpen(session, now));
     const givenUp = sessions.filter(figuresAwaited).length - open.filter(figuresAwaited).length;
@@ -175,17 +129,6 @@ function inProcessQueues(services: Context.Context<UsageQueueServices>): UsageQu
           label: "a usage message",
         }),
       ).pipe(Effect.provideContext(services), Effect.provideService(UsageQueues, queues)),
-    send: (chargeIds) =>
-      Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        deliveredInProcess({
-          job: USAGE_SEND.TOPIC,
-          consume: () => sendUsageCharges(chargeIds),
-          delay: Duration.zero,
-          until: now + Duration.toMillis(USAGE_SEND.RETENTION),
-          again: USAGE_SEND.FAILED_AGAIN,
-          label: "a usage message",
-        }),
-      ).pipe(Effect.provideContext(services)),
   };
 
   return queues;
@@ -203,13 +146,12 @@ export const usageQueuesFromEnvironment = Layer.effect(
 const endedCharged = (ended: EndedSessions) =>
   "unread" in ended
     ? Effect.logWarning(`a deleted sandbox's sessions were not read: ${ended.unread.message}`)
-    : Effect.flatMap(chargedSessions(ended.sessions), (run) => sendPublished(run.unsentIds));
+    : chargedSessions(ended.sessions);
 
 export const endedSessionsChargedOnDelete = Layer.effect(
   BeforeSandboxDelete,
   Effect.gen(function* () {
     const database = yield* Effect.context<DatabaseServices>();
-    const queues = yield* UsageQueues;
     const sessions = yield* SandboxSessions;
 
     return ({ name, provider }: SandboxDeleting) =>
@@ -218,10 +160,9 @@ export const endedSessionsChargedOnDelete = Layer.effect(
         : sessions.endedBeforeDelete(name).pipe(
             Effect.flatMap(endedCharged),
             Effect.provideContext(database),
-            Effect.provideService(UsageQueues, queues),
             Effect.catchCause((cause) =>
               Effect.logWarning(
-                `a deleted sandbox's sessions were not charged or sent: ${Cause.pretty(cause)}`,
+                `a deleted sandbox's sessions were not charged: ${Cause.pretty(cause)}`,
               ),
             ),
             Effect.asVoid,
@@ -254,33 +195,5 @@ export function sandboxUsageChecksHandler(
         return QUEUE_ACKNOWLEDGED;
       }),
     SANDBOX_USAGE_CHECK.FAILED_AGAIN,
-  );
-}
-
-export function usageSendsHandler(
-  services: Context.Context<UsageQueueServices>,
-): (request: Request) => Promise<Response> {
-  return queueConsumer(
-    services,
-    USAGE_SEND.TOPIC,
-    (message) =>
-      Effect.gen(function* () {
-        const sent = yield* Effect.option(Schema.decodeUnknownEffect(SendMessageSchema)(message));
-
-        if (Option.isNone(sent)) {
-          yield* Effect.logError("a usage-sends message did not decode; it is dropped");
-
-          return QUEUE_ACKNOWLEDGED;
-        }
-
-        yield* sendUsageCharges(sent.value.chargeIds).pipe(
-          Effect.tapCause((cause) =>
-            Effect.logWarning(`usage will be sent again: ${causeKind(cause)}`),
-          ),
-        );
-
-        return QUEUE_ACKNOWLEDGED;
-      }),
-    USAGE_SEND.FAILED_AGAIN,
   );
 }

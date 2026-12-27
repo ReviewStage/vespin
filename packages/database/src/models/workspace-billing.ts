@@ -7,8 +7,6 @@ import type { AgentStoreEffect } from "./agent-store.js";
 
 const BillingSchema = Schema.Struct({
   organizationId: Schema.String,
-  metronomeCustomerId: Schema.String,
-  metronomeContractId: Schema.NullOr(Schema.String),
   stripeCustomerId: Schema.NullOr(Schema.String),
   blockedAt: Schema.NullOr(Schema.Date),
 });
@@ -17,21 +15,9 @@ export type WorkspaceBilling = typeof BillingSchema.Type;
 
 const BILLING_COLUMNS = {
   organizationId: workspaceBillingTable.organizationId,
-  metronomeCustomerId: workspaceBillingTable.metronomeCustomerId,
-  metronomeContractId: workspaceBillingTable.metronomeContractId,
   stripeCustomerId: workspaceBillingTable.stripeCustomerId,
   blockedAt: workspaceBillingTable.blockedAt,
 };
-
-const CustomerSchema = Schema.Struct({
-  organizationId: Schema.String,
-  metronomeCustomerId: Schema.String,
-});
-
-const ContractSchema = Schema.Struct({
-  organizationId: Schema.String,
-  metronomeContractId: Schema.String,
-});
 
 const findBillings = SqlSchema.findAll({
   Request: Schema.Array(Schema.String),
@@ -45,41 +31,23 @@ const findBillings = SqlSchema.findAll({
     ),
 });
 
-const insertCustomer = SqlSchema.findAll({
-  Request: CustomerSchema,
-  Result: BillingSchema,
-  execute: (customer) =>
-    Database.use((db) =>
-      db
-        .insert(workspaceBillingTable)
-        .values(customer)
-        .onConflictDoUpdate({
-          target: workspaceBillingTable.organizationId,
-          set: { metronomeCustomerId: sql`${workspaceBillingTable.metronomeCustomerId}` },
-        })
-        .returning(BILLING_COLUMNS),
-    ),
-});
+const METRONOME_CUSTOMER_UNTIL_COLUMN_DROPS = "";
 
-const updateContract = SqlSchema.void({
-  Request: ContractSchema,
-  execute: ({ organizationId, metronomeContractId }) =>
-    Database.use((db) =>
-      db
-        .update(workspaceBillingTable)
-        .set({ metronomeContractId, updatedAt: sql`now()` })
-        .where(eq(workspaceBillingTable.organizationId, organizationId)),
-    ),
-});
-
-const updateStripeCustomer = SqlSchema.void({
+const upsertStripeCustomer = SqlSchema.void({
   Request: Schema.Struct({ organizationId: Schema.String, stripeCustomerId: Schema.String }),
   execute: ({ organizationId, stripeCustomerId }) =>
     Database.use((db) =>
       db
-        .update(workspaceBillingTable)
-        .set({ stripeCustomerId, updatedAt: sql`now()` })
-        .where(eq(workspaceBillingTable.organizationId, organizationId)),
+        .insert(workspaceBillingTable)
+        .values({
+          organizationId,
+          stripeCustomerId,
+          metronomeCustomerId: METRONOME_CUSTOMER_UNTIL_COLUMN_DROPS,
+        })
+        .onConflictDoUpdate({
+          target: workspaceBillingTable.organizationId,
+          set: { stripeCustomerId, updatedAt: sql`now()` },
+        }),
     ),
 });
 
@@ -130,31 +98,11 @@ export function workspaceBilling(
   );
 }
 
-export function recordMetronomeCustomer(
-  organizationId: string,
-  metronomeCustomerId: string,
-): AgentStoreEffect<WorkspaceBilling> {
-  return Effect.flatMap(insertCustomer({ organizationId, metronomeCustomerId }), (rows) => {
-    const row = rows[0];
-
-    return row === undefined
-      ? Effect.die(new Error("A workspace billing upsert answered no row"))
-      : Effect.succeed(row);
-  });
-}
-
-export function recordMetronomeContract(
-  organizationId: string,
-  metronomeContractId: string,
-): AgentStoreEffect<void> {
-  return updateContract({ organizationId, metronomeContractId });
-}
-
 export function recordStripeCustomer(
   organizationId: string,
   stripeCustomerId: string,
 ): AgentStoreEffect<void> {
-  return updateStripeCustomer({ organizationId, stripeCustomerId });
+  return upsertStripeCustomer({ organizationId, stripeCustomerId });
 }
 
 export function workspaceBillingOfStripeCustomer(
