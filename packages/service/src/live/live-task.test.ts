@@ -1280,9 +1280,11 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         const dana = yield* openUser;
         const eli = yield* openUser;
         const erin = yield* openUser;
+
         const { id: taskId, workspaceId } = yield* startTask(dana, {
           name: "Teammate invitations",
         });
+
         yield* joinWorkspace(workspaceId, eli);
         yield* openWorkspace(erin);
         const coderId = yield* openTaskAgent(dana, workspaceId, taskId);
