@@ -49,7 +49,7 @@ export function UndeliveredStatusLabel({
   status,
 }: {
   readonly newThread: boolean;
-  readonly status?: string | undefined;
+  readonly status: string | undefined;
 }) {
   const colors = useColors();
 
@@ -113,7 +113,7 @@ export function NativeUndeliveredMark({ line }: { readonly line: UndeliveredLine
 
 export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
   const groups = undeliveredMenu(line, useMessageActsHere());
-  const label = <UndeliveredStatusLabel newThread={line.newThread} />;
+  const label = <UndeliveredStatusLabel newThread={line.newThread} status={undefined} />;
   const spoken = accessibilityLabel(undeliveredHeard(line));
 
   if (groups.length === 0) {
