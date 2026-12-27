@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  anyHarnessReady,
+  type CredentialProvider,
   credentialsLine,
   HARNESSES_DRAWN,
   keepsPlan,
@@ -70,6 +72,22 @@ describe("PLAN_DISCONNECT_WORDS", () => {
   it("names the provider's own plan when its disconnect fails", () => {
     for (const provider of HARNESSES_DRAWN.filter(keepsPlan)) {
       expect(PLAN_DISCONNECT_WORDS[provider].failed).toContain(PLAN_NAME[provider]);
+    }
+  });
+});
+
+describe("anyHarnessReady", () => {
+  const only = (provider: CredentialProvider) => ({
+    keys: [
+      { provider, hint: "…7f2c", addedAt: 0, status: PROVIDER_KEY_STATUS.VERIFIED, statusAt: 0 },
+    ],
+  });
+
+  it("takes a key for any one provider, and nothing less", () => {
+    expect(anyHarnessReady({ keys: [] })).toBe(false);
+
+    for (const provider of Object.values(PROVIDER_KEY_PROVIDER)) {
+      expect(anyHarnessReady(only(provider))).toBe(true);
     }
   });
 });

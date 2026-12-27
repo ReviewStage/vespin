@@ -1,11 +1,11 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  anyHarnessReady,
   CREDENTIAL_WORDS,
   type CredentialProvider,
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
-  harnessReady,
   keepsPlan,
   keyLineWords,
   keyRemovalWords,
@@ -122,9 +122,7 @@ export function useAgentKeys(followed = true): AgentKeysRead {
 }
 
 export function agentConnected(answer: ProviderKeysAnswer | undefined): boolean | undefined {
-  return answer === undefined
-    ? undefined
-    : HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
+  return answer === undefined ? undefined : anyHarnessReady(answer);
 }
 
 function ProviderSections({

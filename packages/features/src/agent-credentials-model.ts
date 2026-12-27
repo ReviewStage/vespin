@@ -290,6 +290,10 @@ export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialPro
   );
 }
 
+export function anyHarnessReady(answer: ProviderKeysAnswer): boolean {
+  return HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
+}
+
 function limitWords(plan: Pick<ProviderKeySummary, "limitResetsAt">, now: number): string {
   return plan.limitResetsAt === undefined
     ? CREDENTIAL_WORDS.AT_LIMIT
