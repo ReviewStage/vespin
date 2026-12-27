@@ -85,6 +85,7 @@ export const accountProviderKey = pgTable(
       columns: [table.organizationId, table.userId],
       foreignColumns: [member.organizationId, member.userId],
     }).onDelete("cascade"),
+    index("account_provider_key_user_id").on(table.userId).where(sql`${table.userId} is not null`),
   ],
 );
 
@@ -108,6 +109,11 @@ export const accountChatGptDeviceLogin = pgTable(
       columns: [table.organizationId, table.userId],
       foreignColumns: [member.organizationId, member.userId],
     }).onDelete("cascade"),
+    index("account_chatgpt_device_login_organization_id_user_id").on(
+      table.organizationId,
+      table.userId,
+    ),
+    index("account_chatgpt_device_login_user_id").on(table.userId),
   ],
 );
 
@@ -135,5 +141,9 @@ export const accountGeminiPlanLogin = pgTable(
       columns: [table.organizationId, table.userId],
       foreignColumns: [member.organizationId, member.userId],
     }).onDelete("cascade"),
+    index("account_gemini_plan_login_organization_id_user_id").on(
+      table.organizationId,
+      table.userId,
+    ),
   ],
 );

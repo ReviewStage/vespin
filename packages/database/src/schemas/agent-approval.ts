@@ -49,5 +49,10 @@ export const agentApproval = pgTable(
       .on(table.agentId, table.createdAt)
       .where(sql`${table.settledAt} is null`),
     index("agent_approval_turn_pending").on(table.turnId).where(sql`${table.settledAt} is null`),
+    index("agent_approval_decided_by_user_id")
+      .on(table.decidedByUserId)
+      .where(sql`${table.decidedByUserId} is not null`),
+    index("agent_approval_agent_id").on(table.agentId),
+    index("agent_approval_turn_id").on(table.turnId),
   ],
 );

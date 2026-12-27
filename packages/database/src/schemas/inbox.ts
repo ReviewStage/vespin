@@ -1,4 +1,5 @@
 import type { InboxStatus } from "@repo/features/inbox-wire";
+import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
@@ -58,5 +59,15 @@ export const inboxItem = pgTable(
     index("inbox_item_user_status_updated").on(table.userId, table.status, table.updatedAt),
     index("inbox_item_search").using("gin", searchDocument(table.title)),
     index("inbox_item_search_trigram").using("gin", trigramIndexed(table.title)),
+    index("inbox_item_addressee_id")
+      .on(table.addresseeId)
+      .where(sql`${table.addresseeId} is not null`),
+    index("inbox_item_answered_by")
+      .on(table.answeredBy)
+      .where(sql`${table.answeredBy} is not null`),
+    index("inbox_item_closed_by").on(table.closedBy).where(sql`${table.closedBy} is not null`),
+    index("inbox_item_open_ask_message_id")
+      .on(table.openAskMessageId)
+      .where(sql`${table.openAskMessageId} is not null`),
   ],
 );

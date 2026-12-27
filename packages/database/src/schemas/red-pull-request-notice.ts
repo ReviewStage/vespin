@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
@@ -20,5 +21,8 @@ export const redPullRequestNotice = pgTable(
   (table) => [
     primaryKey({ columns: [table.organizationId, table.repository, table.number, table.day] }),
     index("red_pull_request_notice_day").on(table.day),
+    index("red_pull_request_notice_manager_agent_id")
+      .on(table.managerAgentId)
+      .where(sql`${table.managerAgentId} is not null`),
   ],
 );

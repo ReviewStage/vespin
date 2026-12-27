@@ -6,7 +6,7 @@ import { getColumns, getTableName, is } from "drizzle-orm";
 import { getTableConfig, PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { afterAll, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 
 const database = await openHostedStoreTestDatabase();
 
@@ -185,4 +185,69 @@ test("every declared column carries the type and the nullability the migrated da
   }
 
   assert.deepEqual(drift, []);
+});
+
+const UNINDEXED_FOREIGN_KEYS: ReadonlyArray<string> = [
+  "agent(automation_id)",
+  "agent(device_id)",
+  "agent(serves_user_id)",
+  "agent(started_by_agent_id)",
+  "agent(subscription_id)",
+  "agent(target_device_id)",
+  "attachment(organization_id)",
+  "attachment(user_id)",
+  "description_revision(agent_id)",
+  "description_revision(user_id)",
+  "inbox_message(addressee_id)",
+  "inbox_message(user_id)",
+  "inbox_ranking(agent_id)",
+  "messages(sender_user_id)",
+  "messages(user_id)",
+  "native_call_key(conversation_id)",
+  "reply_button(pressed_by)",
+  "reply_button(reached_agent_id)",
+  "runner_line(user_id)",
+];
+
+const ForeignKeyRow = Schema.Struct({ foreign_key: Schema.String });
+
+const decodeForeignKey = Schema.decodeUnknownSync(ForeignKeyRow);
+
+test("every foreign key has an index its parent's delete can look its rows up by", async () => {
+  const rows = await database.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      return yield* sql`
+        select format('%s(%s)', key.conrelid::regclass, columns.names) as foreign_key
+        from pg_constraint key
+        cross join lateral (
+          select string_agg(attribute.attname, ', ' order by part.position) as names
+          from unnest(key.conkey) with ordinality part(number, position)
+          join pg_attribute attribute
+            on attribute.attrelid = key.conrelid and attribute.attnum = part.number
+        ) columns
+        where key.contype = 'f'
+          and key.connamespace = 'public'::regnamespace
+          and not exists (
+            select 1 from pg_index index
+            where index.indrelid = key.conrelid
+              and index.indisvalid
+              and (index.indkey::int2[])[0:cardinality(key.conkey) - 1] = key.conkey
+              and (
+                index.indpred is null
+                or pg_get_expr(index.indpred, index.indrelid) in (
+                  select format('(%I IS NOT NULL)', attribute.attname)
+                  from pg_attribute attribute
+                  where attribute.attrelid = key.conrelid
+                    and attribute.attnum = any(key.conkey)
+                )
+              )
+          )
+        order by 1
+      `;
+    }),
+  );
+
+  expect(rows.map((row) => decodeForeignKey(row).foreign_key)).toEqual(UNINDEXED_FOREIGN_KEYS);
 });
