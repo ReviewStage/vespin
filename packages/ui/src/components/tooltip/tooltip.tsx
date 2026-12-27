@@ -24,6 +24,13 @@ const HINT_COLLISION = { side: "flip", align: "shift", fallbackAxisSide: "none" 
 
 const BESIDE_COLLISION = { ...HINT_COLLISION, fallbackAxisSide: "end" } as const;
 
+export const TOOLTIP_SIDE = {
+  ABOVE: "top",
+  BELOW: "bottom",
+} as const;
+
+export type TooltipSide = (typeof TOOLTIP_SIDE)[keyof typeof TOOLTIP_SIDE];
+
 export const TOOLTIP_CHORD =
   "ui-tooltip-chord -my-1 -me-1 h-4 min-w-4 rounded-(--ui-space-4) bg-tooltip-edge shadow-none [--ui-kbd-ink:var(--ui-color-tooltip-chord)]";
 
@@ -48,6 +55,7 @@ export function TooltipPill({
   shortcut,
   fixedCopy = false,
   instant = false,
+  side = TOOLTIP_SIDE.BELOW,
   onHover,
   ...base
 }: TooltipBase & {
@@ -55,6 +63,7 @@ export function TooltipPill({
   shortcut?: ReactNode;
   fixedCopy?: boolean | undefined;
   instant?: boolean | undefined;
+  side?: TooltipSide | undefined;
   onHover?: ((over: boolean) => void) | undefined;
 }): React.JSX.Element {
   const told = useRef<Event | undefined>(undefined);
@@ -69,6 +78,7 @@ export function TooltipPill({
     <Tooltip open>
       <TooltipContent
         anchor={base.anchor}
+        side={side}
         collisionAvoidance={HINT_COLLISION}
         role="tooltip"
         data-instant={instant ? "" : undefined}
