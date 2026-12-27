@@ -13,6 +13,9 @@ import {
   CommentThreadReplies,
   CommentThreadStatus,
   GAP,
+  INLINE_REF_LOOK,
+  InlineRef,
+  MediaCommentChipThumb,
   MediaCommentSurface,
   MediaCommentThumb,
   MoreButton,
@@ -203,6 +206,16 @@ function Comments(): React.JSX.Element {
               show={{ label: "Show on image", onShow: () => undefined }}
             />
             <MediaCommentThumb src={PICTURE} region={{ x: 0.5, y: 0.4, width: 0, height: 0 }} />
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={
+                <MediaCommentChipThumb
+                  src={PICTURE}
+                  region={{ x: 0.2, y: 0.15, width: 0.6, height: 0.5 }}
+                />
+              }
+              label="The invite dialog"
+            />
           </Stack>
         </div>
       </CatalogSection>

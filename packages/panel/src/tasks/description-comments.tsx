@@ -216,7 +216,6 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import { EditedMark } from "./edit-history.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
-import { SHOW_ON_IMAGE } from "./media-comments-context.js";
 import { useMediaReview } from "./media-review.js";
 import { listedSubject } from "./mentioned-agent-card.js";
 import { useMentionedPlace } from "./mentioned-place.js";
@@ -1563,7 +1562,11 @@ function ThreadCard({
       <MediaCommentThumb
         src={mediaSrc}
         region={thread.media?.region}
-        show={onShowWords === undefined ? undefined : { label: SHOW_ON_IMAGE, onShow: onShowWords }}
+        show={
+          onShowWords === undefined
+            ? undefined
+            : { label: MEDIA_COMMENT_WORDS.SHOW_ON_IMAGE, onShow: onShowWords }
+        }
       />
     ) : undefined;
 
@@ -4290,6 +4293,7 @@ const MEDIA_COMMENT_WORDS = {
   EMPTY_OPEN: "No open comments on this media.",
   EMPTY_RESOLVED: "No resolved comments on this media.",
   JUMP_TIMESTAMP: "Jump to timestamp",
+  SHOW_ON_IMAGE: "Show on image",
 } as const;
 
 const NO_MEDIA_COMMENTS: Record<

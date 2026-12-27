@@ -494,6 +494,7 @@
   --text-dialog: var(--ui-type-dialog-size);
   --text-dialog--line-height: var(--ui-type-dialog-leading);
   --radius-breadcrumb: var(--ui-radius-6);
+  --radius-media-comment-chip-thumb: calc(var(--ui-radius-6) - var(--ui-space-2));
   --spacing-breadcrumb-gap: var(--ui-space-4);
   --spacing-breadcrumb-pill-block: var(--ui-space-2);
   --spacing-breadcrumb-pill-inline: var(--ui-space-4);

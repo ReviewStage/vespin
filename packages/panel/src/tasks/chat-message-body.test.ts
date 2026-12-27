@@ -20,7 +20,6 @@ import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { ChatMessageBody } from "./chat-message-body.js";
-import { SHOW_ON_IMAGE } from "./media-comments-context.js";
 import { OpenLinkProvider } from "./use-open-link.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
@@ -140,13 +139,18 @@ async function drawReply(
 }
 
 const thumbOf = (container: HTMLElement) =>
-  container.querySelector<HTMLElement>(".ui-media-comment-thumb");
+  container.querySelector<HTMLElement>(
+    "[data-comment-line] [data-mention-ref] .ui-media-comment-chip-thumb",
+  );
 
 const headOf = (container: HTMLElement) =>
   container.querySelector("[data-comment-line]")?.textContent;
 
-test("a Manager's reply on a boxed comment names the picture and draws the box cropped, private to replay", async () => {
-  const { container } = await drawReply([threadOn({ region: BOX })]);
+const iconOf = (container: HTMLElement) =>
+  container.querySelector("[data-comment-line] [data-mention-ref] svg");
+
+test("a Manager's reply on a boxed comment names the picture and draws the box cropped in its chip, private to replay", async () => {
+  const { container } = await drawReply([threadOn({ region: { ...BOX, width: 0.4 } })]);
 
   expect(headOf(container)).toContain("Replied on");
   expect(headOf(container)).toContain("Inbox header");
@@ -155,23 +159,25 @@ test("a Manager's reply on a boxed comment names the picture and draws the box c
 
   const thumb = thumbOf(container);
   expect(thumb?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
-  expect(thumb?.style.width).toBe("176px");
-  expect(Number.parseFloat(thumb?.querySelector("img")?.style.left ?? "")).toBeLessThan(0);
-  expect(thumb?.querySelector(".ui-media-comment-thumb-point")).toBeNull();
+  expect(thumb?.style.width).toBe("26px");
+  expect(thumb?.style.height).toBe("16px");
+  expect(Number.parseFloat(thumb?.querySelector("img")?.style.width ?? "")).toBeCloseTo(64);
+  expect(container.querySelectorAll("img")).toHaveLength(1);
+  expect(iconOf(container)).toBeNull();
 });
 
 test.each([
-  { on: "a point", media: { region: { x: 0.4, y: 0.6, width: 0, height: 0 } }, points: 1 },
-  { on: "the whole picture", media: {}, points: 0 },
-])("a Manager's reply on $on draws the whole picture", async ({ media, points }) => {
+  { on: "a point", media: { region: { x: 0.4, y: 0.6, width: 0, height: 0 } } },
+  { on: "the whole picture", media: {} },
+])("a Manager's reply on $on draws the whole picture in its chip", async ({ media }) => {
   const { container } = await drawReply([threadOn(media)]);
   const thumb = thumbOf(container);
 
-  expect(thumb?.style.width).toBe("141px");
-  expect(thumb?.querySelectorAll(".ui-media-comment-thumb-point")).toHaveLength(points);
+  expect(thumb?.style.width).toBe("26px");
+  expect(Number.parseFloat(thumb?.querySelector("img")?.style.width ?? "")).toBeCloseTo(26, 0);
 });
 
-test("a picture without a name is called a picture, and a comment that is gone draws no thumbnail", async () => {
+test("a picture without a name is called a picture, and a comment that is gone keeps the comment icon", async () => {
   const unnamed = await drawReply([threadOn({ region: BOX }, "")]);
   expect(headOf(unnamed.container)).toContain("a picture");
   expect(thumbOf(unnamed.container)).not.toBeNull();
@@ -180,28 +186,26 @@ test("a picture without a name is called a picture, and a comment that is gone d
   const gone = await drawReply([]);
   expect(headOf(gone.container)).toContain("a picture");
   expect(thumbOf(gone.container)).toBeNull();
+  expect(iconOf(gone.container)).not.toBeNull();
   expect(gone.readPicture).not.toHaveBeenCalled();
 });
 
-test("a reply on a moment of a video names it without reading the video", async () => {
+test("a reply on a moment of a video names it by the comment icon without reading the video", async () => {
   const { container, readPicture } = await drawReply([
     threadOn({ region: BOX, timestampMs: 12_000 }, "Walkthrough.webm"),
   ]);
 
   expect(headOf(container)).toContain("Walkthrough");
   expect(thumbOf(container)).toBeNull();
+  expect(iconOf(container)).not.toBeNull();
   expect(readPicture).not.toHaveBeenCalled();
 });
 
-test("the picture's name and its thumbnail each open the comment", async () => {
+test("pressing the chip's thumbnail opens the comment", async () => {
   const opened: ReadLink[] = [];
   const { container } = await drawReply([threadOn({ region: BOX })], (link) => opened.push(link));
 
-  const chip = container.querySelector<HTMLElement>("[data-comment-line] [data-mention-ref]");
-  const thumb = container.querySelector<HTMLElement>(`button[aria-label="${SHOW_ON_IMAGE}"]`);
+  act(() => thumbOf(container)?.click());
 
-  act(() => chip?.click());
-  act(() => thumb?.click());
-
-  expect(opened.map((link) => link.place)).toEqual([COMMENT, COMMENT]);
+  expect(opened.map((link) => link.place)).toEqual([COMMENT]);
 });

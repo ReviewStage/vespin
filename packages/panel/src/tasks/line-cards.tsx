@@ -24,7 +24,7 @@ import {
   DISCLOSURE_FILL,
   type EventNote,
   EventNotes,
-  MediaCommentThumb,
+  MediaCommentChipThumb,
   OneLine,
   SUBJECT_FIT,
   type SubjectFit,
@@ -49,15 +49,13 @@ import { isAudioDataUrl, isVideoDataUrl } from "../media-data-url.js";
 import { pictureQuery } from "../picture-query.js";
 import { useAgentPictureDoor } from "./agent-pictures.js";
 import { FileTypeIcon } from "./file-type-icon.js";
-import { SHOW_ON_IMAGE } from "./media-comments-context.js";
-import { ChipOrLink, linkChip, type MentionDoors } from "./mention-chip.js";
+import { ChipOrLink, glyphLinkChip, linkChip, type MentionDoors } from "./mention-chip.js";
 import { CheckList, CheckRow } from "./pull-request-check-rows.js";
 import { ReviewBadge } from "./pull-request-people.js";
 import { EntryPictures, usePictureDrawer } from "./pull-request-pictures.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { type GitHubPictureDrawer, GitHubWords } from "./transcript-blocks.js";
-import { useOpenLink } from "./use-open-link.js";
 
 function leadOf(lead: LineLead, received: boolean): string {
   return received ? lead.AFTER_NAME : lead.OWN;
@@ -181,6 +179,7 @@ export function CommentLineHead({
   lead = COMMENT_LINE_LEAD,
   agentId,
   subject = commentLineSubject(line),
+  glyph,
 }: {
   line: CommentLineMetadata;
   received: boolean;
@@ -188,12 +187,17 @@ export function CommentLineHead({
   lead?: LineLead | undefined;
   agentId?: string | undefined;
   subject?: string | undefined;
+  glyph?: ReactNode;
 }): React.JSX.Element {
   const doors = useMentionDoors();
   const href = commentLink(line, agentId, doors);
 
   const chip =
-    href === undefined ? <ReplayPrivate>{subject}</ReplayPrivate> : linkChip(href, subject, doors);
+    href === undefined ? (
+      <ReplayPrivate>{subject}</ReplayPrivate>
+    ) : (
+      glyphLinkChip(href, subject, glyph, doors)
+    );
 
   return (
     <SubjectLine lead={leadOf(lead, received)} fit={fit} data-comment-line="">
@@ -209,8 +213,6 @@ export function MediaCommentReplyHead({
   line: MediaCommentReplyLine["line"];
   agentId: string;
 }): React.JSX.Element {
-  const doors = useMentionDoors();
-  const openLink = useOpenLink();
   const mediaId = line.media_id;
   const { held } = useLiveRead(descriptionCommentsQuery({ mediaId }));
   const thread = heldValue(held)?.find((each) => each.id === line.thread_id);
@@ -222,31 +224,26 @@ export function MediaCommentReplyHead({
     pictureUnread,
   );
 
-  const href = commentLink(line, agentId, doors);
+  const drawn =
+    pictured &&
+    picture.kind === PICTURE_STATE.READY &&
+    !isVideoDataUrl(picture.url) &&
+    !isAudioDataUrl(picture.url);
 
   return (
-    <div className="flex min-w-0 flex-col gap-tight-gap">
-      <CommentLineHead
-        line={line}
-        received={false}
-        fit={SUBJECT_FIT.OWN}
-        lead={COMMENT_LINE_REPLY_LEAD}
-        agentId={agentId}
-        subject={thread === undefined ? undefined : commentedMediaName(thread)}
-      />
-      {pictured &&
-      picture.kind === PICTURE_STATE.READY &&
-      !isVideoDataUrl(picture.url) &&
-      !isAudioDataUrl(picture.url) ? (
-        <MediaCommentThumb
-          src={picture.url}
-          region={thread.media?.region}
-          show={
-            href === undefined ? undefined : { label: SHOW_ON_IMAGE, onShow: () => openLink(href) }
-          }
-        />
-      ) : null}
-    </div>
+    <CommentLineHead
+      line={line}
+      received={false}
+      fit={SUBJECT_FIT.OWN}
+      lead={COMMENT_LINE_REPLY_LEAD}
+      agentId={agentId}
+      subject={thread === undefined ? undefined : commentedMediaName(thread)}
+      glyph={
+        drawn ? (
+          <MediaCommentChipThumb src={picture.url} region={thread.media?.region} />
+        ) : undefined
+      }
+    />
   );
 }
 

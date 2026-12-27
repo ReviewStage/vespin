@@ -2,8 +2,6 @@ import type { CommentHolder } from "@repo/features/link-grammar";
 import { createContext, useContext } from "react";
 import type { EditAgents } from "./edit-ref.js";
 
-export const SHOW_ON_IMAGE = "Show on image";
-
 export interface MediaCommentsContextValue {
   readonly doors: {
     readonly agents: EditAgents | undefined;
