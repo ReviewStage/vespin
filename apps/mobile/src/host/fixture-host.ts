@@ -2,6 +2,7 @@ import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import {
   AGENT_CALL_FAILURE,
   INBOX_SCOPE_KIND,
+  type MachineChangeParams,
   type ManagerChatSending,
   type SendingMessage,
 } from "@repo/features/agent-view";
@@ -72,8 +73,8 @@ import {
   agentChangeOf,
   agentDefaultAppState,
   automationSwitchOf,
+  changedMachinesAppState,
   chosenTasksView,
-  defaultMachineAppState,
   dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
@@ -113,6 +114,7 @@ import {
   olderPageAppState,
   type PostedComments,
   type PullRequestMoves,
+  pairedHostAppState,
   postedCommentOf,
   pullRequestChipsAppState,
   pullRequestMovedBy,
@@ -323,7 +325,9 @@ const ANSWERED_ASKS = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_ANSWERED_ASKS: ReadonlySet<string> = new Set();
 
-const DEFAULT_MACHINE = new WeakMap<object, string>();
+const MACHINE_CHANGES = new WeakMap<object, readonly MachineChangeParams[]>();
+
+const HOST_PAIRED = new WeakSet<object>();
 
 const SAVED_MEMORIES = new WeakMap<object, SavedMemories>();
 
@@ -1116,14 +1120,16 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
     landedRows,
   );
 
-  const defaultMachine = DEFAULT_MACHINE.get(state);
+  const machineChanges = MACHINE_CHANGES.get(state);
 
   const machined =
-    defaultMachine === undefined ? switched : defaultMachineAppState(switched, defaultMachine);
+    machineChanges === undefined ? switched : changedMachinesAppState(switched, machineChanges);
+
+  const paired = HOST_PAIRED.has(state) ? pairedHostAppState(machined) : machined;
 
   const reminded = MACHINE_ASKED.has(state)
-    ? machineAskAppState(machined, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
-    : machined;
+    ? machineAskAppState(paired, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
+    : paired;
 
   const reading = TASKS_READ_HELD.get(state);
 
@@ -1662,9 +1668,21 @@ function keepInboxReadMark(state: FixtureState, act: PortActCall): void {
   stageFixture(state);
 }
 
-function keepDefaultMachine(state: FixtureState, act: PortActCall): void {
-  if (act.kind !== ACT_KIND.MACHINES_CHANGE || act.payload.makeDefault !== true) return;
-  DEFAULT_MACHINE.set(state, act.payload.id);
+function keepPairedHost(
+  state: FixtureState,
+  act: PortActCall,
+  answer: PortActResult<PortActKind>,
+): void {
+  if (act.kind !== ACT_KIND.HOSTS_PAIRING_APPROVE) return;
+
+  if (Predicate.isObject(answer) && "failure" in answer) return;
+  HOST_PAIRED.add(state);
+  stageFixture(state);
+}
+
+function keepMachineChange(state: FixtureState, act: PortActCall): void {
+  if (act.kind !== ACT_KIND.MACHINES_CHANGE) return;
+  MACHINE_CHANGES.set(state, [...(MACHINE_CHANGES.get(state) ?? []), act.payload]);
   stageFixture(state);
 }
 
@@ -2024,7 +2042,8 @@ export function fixtureActs(
         keepQueue(state, act);
         keepMemory(state, act);
         keepAutomationSwitch(state, act);
-        keepDefaultMachine(state, act);
+        keepMachineChange(state, act);
+        keepPairedHost(state, act, staged.answer);
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);

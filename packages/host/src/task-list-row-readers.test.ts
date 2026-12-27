@@ -109,6 +109,31 @@ test("a reader of asked rows that listens after a row it read moved is told at o
   assert.equal(told, true);
 });
 
+test("the recent window holds an open task of any age and a settled one touched since, whenever it was started", async () => {
+  const following = taskListFollowing();
+  const { tasks } = following.collections;
+
+  const window = createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ task: tasks })
+        .where(({ task }) => taskWindowWhere(task, { kind: TASK_WINDOW.RECENT, since: 10 })),
+    startSync: true,
+    gcTime: 0,
+  });
+
+  following.write(1, {
+    tasks: [
+      task("open"),
+      { ...task("touched", undefined, TASK_STATUS.DONE), updatedAt: 10 },
+      { ...task("older", undefined, TASK_STATUS.DONE), updatedAt: 9 },
+    ],
+  });
+  await window.stateWhenReady();
+
+  assert.deepEqual(window.toArray.map(({ id }) => id).toSorted(), ["open", "touched"]);
+});
+
 test("a workspace's task group, newest first, holds the workspace window's rows in its order", async () => {
   const following = taskListFollowing();
   const { tasks } = following.collections;

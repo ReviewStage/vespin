@@ -1,6 +1,11 @@
 export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
-export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
+export {
+  AccountBarItem,
+  AccountButton,
+  type BarAccount,
+  SidebarAccountRow,
+} from "./account-button.js";
 
 export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
 
@@ -664,6 +669,7 @@ export {
   ActionRow,
   AUTOMATION_ROW_LOOK,
   AutomationRow,
+  ButtonsRow,
   CodeRow,
   type ConnectionLine,
   ConnectionRow,
@@ -800,9 +806,7 @@ export { takeDropped } from "./take-dropped.js";
 
 export {
   AddRow,
-  AGENT_ROW_STATE,
   AgentRow,
-  type AgentRowState,
   FailedReadRow,
   FieldRow,
   LINK_ROW_LOOK,
@@ -914,6 +918,7 @@ export {
   toggledAt,
   transcriptItems,
   transcriptOriginOf,
+  type UsageHoldReading,
   withEndLine,
   withSending,
   withWaitingLine,

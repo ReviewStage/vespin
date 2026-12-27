@@ -17,6 +17,13 @@ const client = {
   reset: () => expect.unreachable("a recording resets nobody"),
   group: () => expect.unreachable("a recording with no workspace groups nothing"),
   resetGroups: () => expect.unreachable("a recording with no workspace ungroups nothing"),
+  set_config: vi.fn(),
+  resetPersonPropertiesForFlags: vi.fn(),
+  getEarlyAccessFeatures: () => expect.unreachable("a recording lists no features"),
+  updateEarlyAccessFeatureEnrollment: () => expect.unreachable("a recording enrolls nobody"),
+  has_opted_out_capturing: () => false,
+  isFeatureEnabled: () => false,
+  onFeatureFlags: () => () => undefined,
   setPersonProperties: () => expect.unreachable("a recording sets no person's properties"),
   unsetPersonProperties: () => expect.unreachable("a recording unsets no person's properties"),
   stopSessionRecording: () => expect.unreachable("a recording is not stopped here"),
@@ -37,7 +44,13 @@ async function mask(): Promise<Mask> {
     namesOwnAddress: () => false,
     importRecorder: () => Promise.resolve(undefined),
     importClient: () => Promise.resolve(client),
-  }).apply({ permitted: true, appVersion: "0.0.0", packaged: true, accountId: "user-1" });
+  }).apply({
+    permitted: true,
+    flags: true,
+    appVersion: "0.0.0",
+    packaged: true,
+    accountId: "user-1",
+  });
   await vi.waitFor(() => expect(client.init).toHaveBeenCalledOnce());
 
   // SAFETY: `init` is handed the client's options second, as PostHog's own signature takes them.

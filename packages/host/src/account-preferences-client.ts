@@ -82,12 +82,6 @@ export class AccountPreferencesClient {
     );
   }
 
-  writeExperiments(
-    experiments: ExperimentChoices,
-  ): Effect.Effect<AccountPreferencesAnswer | undefined> {
-    return this.#over(askHosted(this.#hosted.account.writePreferences, { experiments }));
-  }
-
   #over<E>(
     asked: Effect.Effect<AccountPreferencesAnswerWire, E, HttpClient.HttpClient>,
   ): Effect.Effect<AccountPreferencesAnswer | undefined> {

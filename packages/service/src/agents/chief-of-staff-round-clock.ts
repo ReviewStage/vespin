@@ -1,6 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { accountExperimentOn } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { chiefsOfStaffServing } from "@repo/database/models/chief-of-staff";
@@ -13,9 +12,10 @@ import {
 } from "@repo/database/models/chief-of-staff-rounds";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { nextRoundAt, ROUNDS_MODE, roundsDayOf } from "@repo/features/chief-of-staff-rounds";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
-import { EXPERIMENT } from "@repo/settings";
 import { Clock, Effect, Option } from "effect";
+import { featureEnabled } from "../providers/feature-flags.js";
 import { writeManagerSaid } from "./coder-host/manager-chat-row.js";
 
 export const ROUNDS_WELCOME_BACK =
@@ -25,10 +25,8 @@ const ROUNDS_FALLBACK_ZONE = "UTC";
 
 type RoundsEffect<A = void> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-export const roundsOn = (userId: string): RoundsEffect<boolean> =>
-  Effect.flatMap(memberDb(userId), (db) =>
-    accountExperimentOn(db, EXPERIMENT.CHIEF_OF_STAFF_ROUNDS),
-  );
+export const roundsOn = (userId: string) =>
+  featureEnabled(FEATURE_FLAG.CHIEF_OF_STAFF_ROUNDS, userId);
 
 export const roundsZoneOf = (userId: string): RoundsEffect<string> =>
   Effect.map(
@@ -110,12 +108,6 @@ export function chiefOfStaffRoundArmed(
     "armed",
     Effect.flatMap(roundsOn(userId), (on) => (on ? armedOne(userId, agentId) : Effect.void)),
   );
-}
-
-export function chiefOfStaffRoundsArmed(
-  userId: string,
-): Effect.Effect<void, never, DatabaseServices> {
-  return loggedAs("armed", armedAll(userId));
 }
 
 export type RoundsSettingChange = Partial<Pick<RoundState, "mode" | "pausedUntil">>;

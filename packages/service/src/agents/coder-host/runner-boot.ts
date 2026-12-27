@@ -250,6 +250,7 @@ export const relaunched = <PE, PR>(
     Effect.gen(function* () {
       const target = { userId: ctx.userId, conversationId: agent.conversationId };
       const created = yield* Deferred.make<boolean>();
+      const credential = yield* ctx.harness.launch(agent, layout);
 
       const [place, made] = yield* Effect.all(
         [
@@ -262,20 +263,18 @@ export const relaunched = <PE, PR>(
             ),
           ),
           Effect.exit(
-            Effect.flatMap(ctx.harness.launch(agent, layout), (credential) =>
-              prepared(
-                ctx,
-                agent,
-                sessionId,
-                kind,
-                layout,
-                sent,
-                credential,
-                replayed
-                  ? Effect.succeed({ replay: true } satisfies ResumedSession)
-                  : resumedSessionWhen(ctx, agent, layout, Deferred.await(created)),
-                queuedFirst,
-              ),
+            prepared(
+              ctx,
+              agent,
+              sessionId,
+              kind,
+              layout,
+              sent,
+              credential,
+              replayed
+                ? Effect.succeed({ replay: true } satisfies ResumedSession)
+                : resumedSessionWhen(ctx, agent, layout, Deferred.await(created)),
+              queuedFirst,
             ),
           ),
         ],

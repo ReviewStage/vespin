@@ -23,15 +23,15 @@ import {
 import { endPersistentTurnBy, runningTurnDeadline } from "@repo/database/models/turn-state";
 import type { BootStep } from "@repo/features/agent-boot";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
-import { SANDBOX_LEASE_TTL, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
+import { SANDBOX_STOP_AFTER, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
 
 const SANDBOX_USE = {
-  WRITE_EVERY: Duration.minutes(1),
+  WRITE_EVERY: Duration.seconds(30),
 } as const;
 
-const RUNNING_TURN_LEASE_TTL = Duration.times(SANDBOX_LEASE_TTL, 2);
+export const RUNNING_TURN_LEASE_TTL = Duration.minutes(10);
 
 const usedNow = (sandboxName: string) =>
   Effect.map(Clock.currentTimeMillis, (now) => ({
@@ -187,7 +187,7 @@ export const recordedSandboxStopped = (
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      recordAgentSandboxStopped(sandboxName, new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL))),
+      recordAgentSandboxStopped(sandboxName, new Date(now - Duration.toMillis(SANDBOX_STOP_AFTER))),
     ),
   );
 

@@ -51,6 +51,7 @@ function sameWord(before: SessionReplayWord | undefined, after: SessionReplayWor
   return (
     before !== undefined &&
     before.permitted === after.permitted &&
+    before.flags === after.flags &&
     before.appVersion === after.appVersion &&
     before.packaged === after.packaged &&
     before.accountId === after.accountId &&

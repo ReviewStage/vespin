@@ -807,7 +807,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         focus,
         pool,
         githubMoved: integrations.githubMoved,
-        modelsMoved: agents.modelsMoved,
         recordProductEvent: settings.recordProductEvent,
         tasks: tasks.workspaces,
         client: {
@@ -1376,6 +1375,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         sessionCredential: account.sessionCredential,
         accountId,
       }),
+      shownWorkspace: settings.shownWorkspace,
+      workspaceShown: settings.workspaceShown,
       agentsListed: tasks.agentsListed,
     };
 

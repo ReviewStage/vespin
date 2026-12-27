@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent } from "@repo/database/models/agent-store";
@@ -58,6 +57,7 @@ import {
 } from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { mostLoopsOf, runLive } from "../../testing/live-statement.js";
 import { changesSent, wakes } from "../../testing/sync-wakes.js";
 import {
   managerChatPinRowsRead,
@@ -168,38 +168,6 @@ const askKeyedBy = (
       .returning({ id: inboxItem.id });
 
     return item?.id ?? "";
-  });
-
-const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
-
-interface PlanNode {
-  readonly "Actual Loops": number;
-  readonly Plans?: readonly PlanNode[];
-}
-
-const PlanNode: Schema.Codec<PlanNode> = Schema.Struct({
-  "Actual Loops": Schema.Number,
-  Plans: Schema.optionalKey(Schema.Array(Schema.suspend(() => PlanNode))),
-});
-
-const Explained = Schema.Tuple([
-  Schema.Struct({ "QUERY PLAN": Schema.Tuple([Schema.Struct({ Plan: PlanNode })]) }),
-]);
-
-const mostLoopsIn = (node: PlanNode): number =>
-  Math.max(node["Actual Loops"], ...(node.Plans ?? []).map(mostLoopsIn));
-
-const mostLoopsOf = (statement: LiveStatement) =>
-  Effect.gen(function* () {
-    const explained = yield* runLive({
-      ...statement,
-      sql: `explain (analyze, format json) ${statement.sql}`,
-    });
-
-    const [{ "QUERY PLAN": plan }] = yield* Schema.decodeUnknownEffect(Explained)(explained);
-
-    return mostLoopsIn(plan[0].Plan);
   });
 
 const threadsAsked = (reader: string, claims: string) =>

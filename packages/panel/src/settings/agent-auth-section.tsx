@@ -1974,10 +1974,16 @@ export function AgentAuthSection({ signedIn }: { signedIn: boolean }): React.JSX
 }
 
 const WORKSPACE_KEYS_WORDS = {
-  ADMIN_CAPTION: "Shared with all coding agents, and Managers switched to workspace keys.",
-  MEMBER_CAPTION: "Managed by workspace admins. Shared with all coding agents.",
-  NOT_SET: "Not set",
+  NONE: "No keys yet",
 } as const;
+
+function workspaceKeysCaption(workspace: Workspace, manages: boolean): string {
+  const shared = `Shared with everyone in ${workspace.name}`;
+
+  return manages
+    ? `${shared}. Fallback for coding agents, and used by Managers switched to workspace keys.`
+    : `${shared}. Managed by workspace admins.`;
+}
 
 function WorkspaceKeyRow({
   provider,
@@ -2066,17 +2072,11 @@ function WorkspaceKeyRow({
   );
 }
 
-function WorkspaceProviderEmptyRow({
+function WorkspaceKeyAddRow({
   provider,
-  manages,
-  open,
-  onOpen,
   onClose,
 }: {
   provider: SettingsProvider;
-  manages: boolean;
-  open: boolean;
-  onOpen: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const harness = HARNESS[provider];
@@ -2085,48 +2085,56 @@ function WorkspaceProviderEmptyRow({
     <SettingsRow
       leading={harness.rowMark}
       label={harness.name}
-      description={WORKSPACE_KEYS_WORDS.NOT_SET}
       controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-      below={
-        manages && open
-          ? () => (
-              <CredentialConnectForm
-                kind={workspaceKeyPaste(provider)}
-                held={false}
-                onKept={onClose}
-                onEscape={onClose}
-              />
-            )
-          : undefined
-      }
+      below={() => (
+        <CredentialConnectForm
+          kind={workspaceKeyPaste(provider)}
+          held={false}
+          onKept={onClose}
+          onEscape={onClose}
+        />
+      )}
     >
-      {() =>
-        !manages ? null : open ? (
-          <CancelPress onCancel={onClose} />
-        ) : (
-          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpen}>
-            {WORDS.ADD_API_KEY}
-          </Button>
-        )
-      }
+      {() => <CancelPress onCancel={onClose} />}
     </SettingsRow>
+  );
+}
+
+function WorkspaceKeyAddPress({
+  providers,
+  onAdd,
+}: {
+  providers: readonly SettingsProvider[];
+  onAdd: (provider: SettingsProvider) => void;
+}): React.JSX.Element {
+  const menu = useMenu(true);
+
+  return (
+    <>
+      <Button variant={BUTTON_VARIANT.OUTLINE} icon={<PlusIcon />} {...menu.trigger()}>
+        {WORDS.ADD_API_KEY}
+      </Button>
+      {menu.drawn === undefined ? null : (
+        <ActionMenu
+          label={WORDS.ADD_API_KEY}
+          menu={menu.drawn}
+          groups={[
+            providers.map((provider) => ({
+              label: HARNESS[provider].name,
+              icon: <HarnessMark provider={HARNESS[provider].mark} />,
+              onSelect: () => onAdd(provider),
+            })),
+          ]}
+          onClose={menu.close}
+        />
+      )}
+    </>
   );
 }
 
 type WorkspaceKeySlot =
   | { readonly kind: "add"; readonly provider: SettingsProvider }
   | { readonly kind: "replace"; readonly provider: SettingsProvider; readonly id: string | number };
-
-function sameWorkspaceKeySlot(
-  left: WorkspaceKeySlot | undefined,
-  right: WorkspaceKeySlot,
-): boolean {
-  if (left === undefined || left.kind !== right.kind || left.provider !== right.provider) {
-    return false;
-  }
-
-  return left.kind === "add" || (right.kind === "replace" && left.id === right.id);
-}
 
 export function WorkspaceApiKeysSection({
   signedIn,
@@ -2142,20 +2150,38 @@ export function WorkspaceApiKeysSection({
   return <WorkspaceApiKeys key={workspace.id} workspace={workspace} />;
 }
 
-function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.Element {
+function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.Element | null {
   const { answer, readFailed, readError, retry } = useCredentials({ signedIn: true });
   const [openKey, setOpenKey] = useState<WorkspaceKeySlot | undefined>(undefined);
   const manages = managesWorkspace(workspace);
   const workspaceKeys = answer?.workspaceKeys ?? [];
+
+  if (workspace.personal === true && workspaceKeys.length === 0) return null;
+
+  const unkeyed = HARNESSES_DRAWN.filter(
+    (provider) => !workspaceKeys.some((each) => each.provider === provider),
+  );
+
+  const adding =
+    manages && openKey?.kind === "add" && unkeyed.includes(openKey.provider)
+      ? openKey.provider
+      : undefined;
+
+  const addPress =
+    manages && adding === undefined && unkeyed.length > 0 ? (
+      <WorkspaceKeyAddPress
+        providers={unkeyed}
+        onAdd={(provider) => setOpenKey({ kind: "add", provider })}
+      />
+    ) : undefined;
 
   return (
     <KeysWorkspaceProvider value={workspace.id}>
       <ReplayPrivate>
         <SettingsSection
           {...settingsSectionHead(SECTION.WORKSPACE_API_KEYS)}
-          caption={
-            manages ? WORKSPACE_KEYS_WORDS.ADMIN_CAPTION : WORKSPACE_KEYS_WORDS.MEMBER_CAPTION
-          }
+          caption={workspaceKeysCaption(workspace, manages)}
+          action={workspaceKeys.length === 0 ? undefined : addPress}
         >
           {answer === undefined ? (
             readFailed ? (
@@ -2171,45 +2197,47 @@ function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.El
                 sections={[
                   {
                     headed: false,
-                    rows: HARNESSES_DRAWN.map(() => CREDENTIAL_ROW_SKELETON),
+                    rows: [CREDENTIAL_ROW_SKELETON],
                   },
                 ]}
               />
             )
+          ) : workspaceKeys.length === 0 && adding === undefined ? (
+            <SettingsRow
+              label={WORKSPACE_KEYS_WORDS.NONE}
+              controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+            >
+              {() => addPress}
+            </SettingsRow>
           ) : (
             HARNESSES_DRAWN.map((provider) => {
               const rows = workspaceKeys.filter((each) => each.provider === provider);
 
               if (rows.length === 0) {
-                const slot: WorkspaceKeySlot = { kind: "add", provider };
-
-                return (
-                  <WorkspaceProviderEmptyRow
+                return provider === adding ? (
+                  <WorkspaceKeyAddRow
                     key={provider}
                     provider={provider}
-                    manages={manages}
-                    open={sameWorkspaceKeySlot(openKey, slot)}
-                    onOpen={() => setOpenKey(slot)}
                     onClose={() => setOpenKey(undefined)}
                   />
-                );
+                ) : null;
               }
 
               return rows.map((apiKey, index) => {
-                const slot: WorkspaceKeySlot = {
-                  kind: "replace",
-                  provider,
-                  id: apiKey.id ?? index,
-                };
+                const id = apiKey.id ?? index;
 
                 return (
                   <WorkspaceKeyRow
-                    key={apiKey.id ?? index}
+                    key={id}
                     provider={provider}
                     apiKey={apiKey}
                     manages={manages}
-                    open={sameWorkspaceKeySlot(openKey, slot)}
-                    onOpen={() => setOpenKey(slot)}
+                    open={
+                      openKey?.kind === "replace" &&
+                      openKey.provider === provider &&
+                      openKey.id === id
+                    }
+                    onOpen={() => setOpenKey({ kind: "replace", provider, id })}
                     onClose={() => setOpenKey(undefined)}
                   />
                 );

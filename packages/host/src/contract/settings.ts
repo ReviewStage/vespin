@@ -3,7 +3,6 @@ import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
   type AppSettingValue,
-  EXPERIMENT_LIST,
 } from "@repo/settings";
 import { settingsUpdateResultSchema } from "@repo/settings/wire";
 import { ACT } from "@repo/sync";
@@ -47,17 +46,6 @@ export const SETTINGS_ACTS = declaredActs({
     refusal: "Could not save that setting on this system.",
     panelOnly: false,
     door: ACT.LOCAL_WRITE,
-    byHand: true,
-  }),
-  EXPERIMENT_SET: hostAct({
-    input: EffectSchema.Struct({
-      experiment: EffectSchema.Literals(EXPERIMENT_LIST),
-      on: EffectSchema.Boolean,
-    }),
-    output: settingsUpdateResultSchema,
-    refusal: "Could not change that experiment on this system.",
-    panelOnly: false,
-    door: ACT.REMOTE_WORK,
     byHand: true,
   }),
   SETTINGS_WORKSPACE_SHOW: hostAct({

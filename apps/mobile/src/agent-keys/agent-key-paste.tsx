@@ -72,7 +72,7 @@ export function AgentKeyPaste({
   const { answer: held } = useAgentKeys();
 
   const [keyWhenOpened] = useState(() =>
-    token || held === undefined
+    token || replacing === undefined || held === undefined
       ? undefined
       : keysOf(held, provider).find((key) => key.id === replacing),
   );

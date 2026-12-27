@@ -30,6 +30,7 @@ import {
   frame,
   lineLimit,
   listRowBackground,
+  listRowInsets,
   listRowSeparator,
   listSectionSpacing,
   menuIndicator,
@@ -54,6 +55,7 @@ import { type ReactElement, type ReactNode, useContext } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
+import { AppIconMark } from "./app-icon-mark.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { type CodeLanguage, useCodeRuns } from "./code-runs.js";
 import { codePieces } from "./code-runs-model.js";
@@ -93,7 +95,7 @@ import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
 import { useReadingColumn } from "./reading-width.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
-import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
+import { CHOICE_MARK, type ChoiceMark, type MenuPhotoFile, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
 import { useSheetFit } from "./sheet-fit.js";
 import { Text } from "./text.js";
@@ -927,6 +929,21 @@ export function ActionRow({
   );
 }
 
+export function ButtonsRow({ children }: { readonly children: ReactNode }) {
+  return (
+    <VStack
+      spacing={SPACE_OFF_GRID.S2_5}
+      modifiers={[
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+      ]}
+    >
+      {children}
+    </VStack>
+  );
+}
+
 export function ReadFailedSection({
   title,
   words,
@@ -1604,9 +1621,11 @@ export interface ConnectionLine {
 type ConnectionRowProps = {
   readonly name: string;
   readonly mark?: IntegrationMarkAsset | undefined;
+  readonly symbol?: Glyph | undefined;
   readonly app?: ConnectAgent | undefined;
   readonly harness?: ModelProvider | undefined;
   readonly ground?: RowGround | undefined;
+  readonly macApp?: { readonly icon: MenuPhotoFile | undefined } | undefined;
   readonly lines: readonly ConnectionLine[];
   readonly act?:
     | {
@@ -1637,6 +1656,17 @@ export function ConnectionMark({ mark }: { readonly mark: IntegrationMarkAsset }
         accessibilityHidden(),
       ]}
     />
+  );
+}
+
+function ConnectionSymbol({ symbol }: { readonly symbol: Glyph }) {
+  const colors = useColors();
+  const markSize = useScaledSize(CONNECTION_MARK_SIZE);
+
+  return (
+    <HStack modifiers={[frame({ width: markSize, height: markSize }), accessibilityHidden()]}>
+      <GlyphImage glyph={symbol} color={colors.TEXT_MUTED} />
+    </HStack>
   );
 }
 
@@ -1719,9 +1749,11 @@ export function ConnectionBody({
 export function ConnectionRow({
   name,
   mark,
+  symbol,
   app,
   harness,
   ground = ROW_GROUND.RAISED,
+  macApp,
   lines,
   act,
   menu = [],
@@ -1733,6 +1765,7 @@ export function ConnectionRow({
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
   const large = useAccessibilitySize();
+  const macAppSize = useScaledSize(CONNECTION_MARK_SIZE);
 
   const said = [
     ...lines.map((line) => line.text),
@@ -1752,8 +1785,12 @@ export function ConnectionRow({
           <RowLead>
             <HarnessMark provider={harness} size={leadSize} />
           </RowLead>
-        ) : mark === undefined ? null : (
+        ) : macApp !== undefined ? (
+          <AppIconMark icon={macApp.icon} size={macAppSize} />
+        ) : mark !== undefined ? (
           <ConnectionMark mark={mark} />
+        ) : symbol === undefined ? null : (
+          <ConnectionSymbol symbol={symbol} />
         )
       }
       name={name}

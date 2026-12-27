@@ -323,6 +323,7 @@ export const GLYPH = {
   FACE: system("person.crop.circle"),
   UNASSIGNED: unassignedMark(UNASSIGNED_SYMBOL.RING),
   APP: system("app"),
+  APP_ICON_MISSING: system("display"),
   MCP_SERVER: system("server.rack"),
   MCP_TOOL: system("wrench.and.screwdriver"),
   PRODUCT: productMark(PRODUCT_MARK_SYMBOL),

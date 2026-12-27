@@ -87,10 +87,9 @@ interface InboxModelInput<Row extends InboxThreadRow> {
 interface InboxNews {
   readonly unread: boolean;
   readonly mention: boolean;
-  readonly call: boolean;
 }
 
-const NO_NEWS: InboxNews = { unread: false, mention: false, call: false };
+const NO_NEWS: InboxNews = { unread: false, mention: false };
 
 function writtenBy({ author }: Message, viewerId: string | undefined): boolean {
   return (
@@ -127,7 +126,7 @@ function newsOf(
   messages: readonly Message[],
   viewerId: string | undefined,
 ): InboxNews {
-  const { thread, intents, ask } = row;
+  const { thread, intents } = row;
   const { readThrough = -Infinity } = thread;
   const own = messages.filter((message) => writtenBy(message, viewerId));
   const others = messages.filter((message) => !writtenBy(message, viewerId));
@@ -148,9 +147,6 @@ function newsOf(
       viewerId !== undefined &&
       said.some((message) => intentOf(message) === undefined) &&
       fresh.some((message) => mentions(row, message, viewerId)),
-    call: said.some(
-      (message) => intentOf(message) === MANAGER_CHAT_INTENT.ASK && message.id !== ask?.messageId,
-    ),
   };
 }
 
@@ -200,7 +196,7 @@ function threadOf<Row extends InboxThreadRow>(
   const changedAt = thread.updatedAt ?? Math.max(thread.createdAt, newestOf(messages));
   const due = remindAt !== undefined && remindAt <= now;
   const putOff = row.setAside === true || (remindAt !== undefined && !due);
-  const asked = asksViewer(row, messages.at(-1), viewerId) || news.call;
+  const asked = asksViewer(row, messages.at(-1), viewerId);
   const need = putOff ? undefined : needOf(asked, news.mention, due);
 
   return {

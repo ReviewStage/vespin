@@ -1827,7 +1827,6 @@ it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to di
         const opened = yield* Effect.exit(reopened(sandboxes, sessionId)).pipe(
           Effect.provideService(UsageQueues, {
             check: () => Effect.die(new Error("usage check not published")),
-            send: () => Effect.void,
           }),
         );
 

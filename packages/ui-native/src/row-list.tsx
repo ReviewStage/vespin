@@ -748,6 +748,7 @@ type ListSectionProps = {
   readonly footerTone?: FooterTone | undefined;
   readonly footerLink?: FooterLink | undefined;
   readonly footerAct?: SectionWordsAct | undefined;
+  readonly footerComesAndGoes?: boolean | undefined;
   readonly onDropLink?: ((url: string) => void) | undefined;
   readonly progress?: SectionProgress | undefined;
   readonly add?: SectionAdd | undefined;
@@ -1295,6 +1296,7 @@ export function ListSection({
   footerTone = FOOTER_TONE.NOTE,
   footerLink,
   footerAct,
+  footerComesAndGoes = false,
   onDropLink,
   add,
   options,
@@ -1531,17 +1533,18 @@ export function ListSection({
       modifiers={modifiers}
       {...expansion}
       {...(grounded === undefined ? {} : { header: grounded })}
-      {...(footer === undefined
+      {...(footer === undefined && !footerComesAndGoes
         ? {}
         : {
-            footer:
-              plainList && sides > 0 ? (
-                <VStack alignment="leading" modifiers={[padding({ horizontal: sides })]}>
-                  {footerWords}
-                </VStack>
-              ) : (
-                footerWords
-              ),
+            footer: footerComesAndGoes ? (
+              <VStack alignment="leading">{footerWords}</VStack>
+            ) : plainList && sides > 0 ? (
+              <VStack alignment="leading" modifiers={[padding({ horizontal: sides })]}>
+                {footerWords}
+              </VStack>
+            ) : (
+              footerWords
+            ),
           })}
     >
       {headRow}

@@ -19,7 +19,8 @@ env:
 - extendedWaitUntil:
     visible: "Try again on the plan."
     timeout: 30000
-- assertVisible: "Codex plan hit its limit. Back at.*"
+- assertVisible: "Codex at usage limit. Resets.*"
+- assertNotVisible: "Working…"
 - assertVisible: "Use reset"
 - assertVisible: "Codex plan hit its limit. Send a message to continue."
 - waitForAnimationToEnd

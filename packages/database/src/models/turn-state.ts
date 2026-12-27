@@ -4,6 +4,7 @@ import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import {
   SANDBOX_PROVIDER,
+  TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_UNFINISHED,
@@ -435,20 +436,18 @@ const findJoinable = SqlSchema.findOneOption({
     ),
 });
 
-const findOpen = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String }),
+const findStanding = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    statuses: Schema.Array(Schema.Literals(TURN_UNFINISHED)),
+  }),
   Result: IdSchema,
-  execute: ({ conversationId }) =>
+  execute: ({ conversationId, statuses }) =>
     Database.use((db) =>
       db
         .select({ id: turns.id })
         .from(turns)
-        .where(
-          and(
-            eq(turns.conversationId, conversationId),
-            inArray(turns.status, [...TURN_UNFINISHED]),
-          ),
-        )
+        .where(and(eq(turns.conversationId, conversationId), inArray(turns.status, [...statuses])))
         .limit(1),
     ),
 });
@@ -1404,7 +1403,11 @@ export function progressTurns(
 }
 
 export function hasOpenTurn(conversationId: string): TurnStateEffect<boolean> {
-  return Effect.map(findOpen({ conversationId }), Option.isSome);
+  return Effect.map(findStanding({ conversationId, statuses: TURN_UNFINISHED }), Option.isSome);
+}
+
+export function hasTurnAtWork(conversationId: string): TurnStateEffect<boolean> {
+  return Effect.map(findStanding({ conversationId, statuses: TURN_OPEN }), Option.isSome);
 }
 
 export function workspaceTurnQueued(organizationId: string, at: Date): TurnStateEffect<boolean> {

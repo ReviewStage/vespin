@@ -53,7 +53,7 @@ import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { recordHostVersion } from "@repo/database/models/host-store";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
-import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
+import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import {
   claimRuntimeSession,
   recordedRuntimeSession,
@@ -62,7 +62,12 @@ import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { SESSION_CLAIM, withSessionClaim } from "@repo/database/models/session-claims";
-import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
+import {
+  holdQueuedTurns,
+  holdTurn,
+  releaseWaitedTurn,
+  turnsWaitingOnDevice,
+} from "@repo/database/models/turn-state";
 import {
   setInstallScript,
   setRepositorySetup,
@@ -719,6 +724,14 @@ const gatewayLaunchedOnVm = (
       ],
     };
   });
+
+const limitReached = (userId: string, resetsAt: number) =>
+  Database.use((db) =>
+    db
+      .update(accountProviderKey)
+      .set({ status: PROVIDER_KEY_STATUS.LIMIT_REACHED, limitResetsAt: new Date(resetsAt) })
+      .where(eq(accountProviderKey.userId, userId)),
+  );
 
 const settingUp = (command: { readonly command: string; readonly args: readonly string[] }) =>
   command.command === "bash" && (command.args.at(-1) ?? "").includes("vespin-setup");
@@ -3432,6 +3445,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           true,
         );
 
+        yield* TestClock.adjust(Duration.minutes(4));
+        const after = keptAfterResponse();
+        yield* Effect.andThen(putAwayIdleSandboxes(yield* Clock.currentTimeMillis), after.run).pipe(
+          Effect.provide(Layer.merge(api.layer, after.layer)),
+        );
+
         const stoppedAtIdle = api.memory.state.stopped.length;
 
         const ended = yield* runnerEnded({
@@ -4610,12 +4629,16 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
       assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
 
-      yield* removeProviderKey(
-        yield* memberDb(userId),
-        agent.organizationId,
-        PROVIDER_KEY_PROVIDER.ANTHROPIC,
-        PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      yield* Database.use((db) =>
+        db.update(agentTable).set({ model: "unknown" }).where(eq(agentTable.id, agent.id)),
       );
+
+      return yield* sessions.deliverTurn(sessionId, agent.conversationId);
+    });
+
+    const messagedAgain = Effect.gen(function* () {
+      const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+      assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
 
       return yield* sessions.deliverTurn(sessionId, agent.conversationId);
     });
@@ -4671,6 +4694,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       leftAtUnseal,
       messaged,
       messagedRefused,
+      messagedAgain,
+      redelivered: sessions.deliverTurn(sessionId, agent.conversationId),
+      warmed: sessions.warm(sessionId, agent.conversationId),
       snapshotNow,
       standing,
       alive,
@@ -4768,6 +4794,51 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             restored: ["gone", SANDBOX_STATUS.RUNNING],
             from: saved,
             tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.UNPACKED],
+          },
+        );
+      }),
+  );
+
+  it.effect.each([
+    { place: "a paused sandbox whose runner is gone", saved: false },
+    { place: "a saved sandbox", saved: true },
+  ])(
+    "a turn held to its plan's reset leaves $place as it was, as does a warm call, and wakes it after the reset",
+    ({ saved }) =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        const name = at.placed.sandboxes[0]?.name;
+        assert.ok(name !== undefined);
+
+        if (saved) {
+          yield* at.swept;
+          yield* TestClock.adjust(Duration.minutes(7));
+          yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.READY);
+          yield* at.swept;
+        } else {
+          yield* forgetAgentRunnerRecord(at.userId, at.sessionId, name);
+        }
+
+        const idle = at.standing();
+        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(3));
+        yield* limitReached(at.userId, resetsAt);
+
+        const handed = yield* at.messagedAgain;
+        const refused = at.standing();
+        yield* at.warmed;
+        const warmed = at.standing();
+
+        yield* TestClock.adjust(Duration.hours(4));
+        yield* at.redelivered;
+
+        assert.deepEqual(
+          { idle, handed, refused, warmed, after: at.standing().at(-1) },
+          {
+            idle: [saved ? "gone" : SANDBOX_STATUS.STOPPED],
+            handed: TURN_HANDOVER.WAITING,
+            refused: idle,
+            warmed: idle,
+            after: SANDBOX_STATUS.RUNNING,
           },
         );
       }),
@@ -5054,14 +5125,22 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a sandbox whose save fails is paused again and kept, and is not tried again for a day",
+    "a sandbox whose save fails is paused again, kept, and logged, and is not tried again for a day",
     () =>
       Effect.gen(function* () {
         const at = yield* pausedADay;
         yield* at.swept;
         const failed = yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.FAILED);
         yield* TestClock.adjust(Duration.minutes(7));
-        yield* at.swept;
+        const logged: string[] = [];
+
+        const logger = Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]);
+
+        yield* at.swept.pipe(Effect.provide(logger));
         yield* TestClock.adjust(Duration.hours(23));
         yield* at.swept;
         const kept = { standing: at.standing(), tempRuns: at.tempRuns() };
@@ -5072,6 +5151,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           standing: [SANDBOX_STATUS.STOPPED],
           tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
         });
+        assert.ok(logged.includes("an idle sandbox's save failed, and the sandbox is kept"));
         assert.ok(at.placed.goneSnapshots.has(failed));
         assert.deepEqual(at.tempRuns(), [TEMP_RUN.PACKED, TEMP_RUN.THAWED, TEMP_RUN.PACKED]);
       }),
@@ -5231,7 +5311,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a message its plan's limit refuses leaves a frozen runner's sandbox paused and its last use unchanged, and one after the reset wakes it",
+    "a message its plan's limit refuses leaves a frozen runner's sandbox paused and its last use unchanged, as do a warm call and a retry, and one after the reset wakes it",
     () =>
       Effect.gen(function* () {
         const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory: true });
@@ -5265,15 +5345,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(3));
 
-        yield* Database.use((db) =>
-          db
-            .update(accountProviderKey)
-            .set({
-              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
-              limitResetsAt: new Date(resetsAt),
-            })
-            .where(eq(accountProviderKey.userId, userId)),
-        );
+        yield* limitReached(userId, resetsAt);
 
         const standing = Effect.gen(function* () {
           const rows = yield* Database.use((db) =>
@@ -5290,10 +5362,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const idle = yield* standing;
         yield* TestClock.adjust(Duration.hours(2));
 
-        const refused = yield* sessions.send(
-          opened.sessionId,
-          yield* writtenLine(agent, "Read the checks."),
-        );
+        const line = yield* writtenLine(agent, "Read the checks.");
+        const refused = yield* sessions.send(opened.sessionId, line);
 
         expect(refused).toMatchObject({
           outcome: SESSION_SEND_OUTCOME.FAILED,
@@ -5301,6 +5371,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           planResetsAt: resetsAt,
         });
         expect(idle.statuses).toEqual([SANDBOX_STATUS.STOPPED]);
+        expect(yield* standing).toEqual(idle);
+
+        yield* sessions.warm(opened.sessionId, agent.conversationId);
+        expect(yield* standing).toEqual(idle);
+
+        const retried = yield* sessions.retry(opened.sessionId, line);
+        expect(retried).toMatchObject({ planRefusal: PLAN_REFUSAL.LIMIT_REACHED });
         expect(yield* standing).toEqual(idle);
 
         yield* TestClock.adjust(Duration.hours(2));
@@ -5646,6 +5723,89 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           },
           { snapshots: 0, up: true },
         );
+      }),
+  );
+
+  it.effect.each(
+    [true, false].flatMap((pauseKeepsMemory) =>
+      [true, false].map((started) => ({
+        pauseKeepsMemory,
+        started,
+        name: `a ${started ? "started" : "queued"} turn, its runner ${pauseKeepsMemory ? "frozen" : "ended"} with the sandbox`,
+      })),
+    ),
+  )(
+    "the sweep pauses a sandbox whose agent waits on a usage limit, and its reset brings both back: $name",
+    ({ pauseKeepsMemory, started }) =>
+      Effect.gen(function* () {
+        const placed = runnerSandboxApi({ pauses: true, pauseKeepsMemory });
+
+        const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+          ...memorySandboxEntry(SANDBOX_PROVIDER.INSTABOX, placed.memory, true),
+          sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+        });
+
+        const { userId, agent } = yield* openAgent;
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.INSTABOX);
+        const provided = services(placed, sandboxes);
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(provided));
+        const line = yield* writtenLine(agent, "Fix the invitations.");
+        const opened = yield* deliveredOpen(sessions, line);
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const target = { userId, conversationId: agent.conversationId };
+        const until = new Date((yield* Clock.currentTimeMillis) + 5 * 60 * 60 * 1000);
+        const latest = yield* latestTurnsOfReached([agent.conversationId]);
+        const turnId = latest.get(agent.conversationId)?.id;
+        assert.ok(turnId !== undefined);
+
+        if (started) {
+          yield* runnerTook(agent.id);
+          const attempt = yield* runnerLaunchOf(agent.id);
+          const startedAt = new Date(yield* Clock.currentTimeMillis);
+          yield* Database.use((db) =>
+            db
+              .update(turns)
+              .set({ status: TURN_STATUS.RUNNING, attempt, startedAt })
+              .where(eq(turns.id, turnId)),
+          );
+          assert.equal(yield* holdTurn(target, { turnId, until }), true);
+        } else {
+          assert.deepEqual(yield* holdQueuedTurns(target, until, 60_000, true), [turnId]);
+        }
+
+        const swept = Effect.gen(function* () {
+          const after = keptAfterResponse();
+          yield* Effect.andThen(
+            putAwayIdleSandboxesOfEachProvider(yield* Clock.currentTimeMillis),
+            after.run,
+          ).pipe(Effect.provide(Layer.merge(provided, after.layer)));
+        });
+
+        const standing = () => placed.sandboxes.map((each) => each.status);
+        const alive = () => placed.commands.filter((command) => command.exitCode === null).length;
+
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.seconds(1)));
+        yield* swept;
+        assert.deepEqual(
+          [standing(), alive()],
+          [[SANDBOX_STATUS.STOPPED], pauseKeepsMemory ? 1 : 0],
+        );
+        assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.PAUSED);
+
+        yield* TestClock.setTime(until.getTime());
+        const released = Option.getOrThrow(yield* releaseWaitedTurn(turnId, until, true));
+        assert.equal(released.status, started ? TURN_STATUS.RUNNING : TURN_STATUS.QUEUED);
+
+        if (started) {
+          const retried = yield* sessions.retry(opened.sessionId, line);
+          assert.equal(retried.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        } else {
+          yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        }
+
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+        yield* swept;
+        assert.deepEqual([standing(), alive()], [[SANDBOX_STATUS.RUNNING], 1]);
       }),
   );
 

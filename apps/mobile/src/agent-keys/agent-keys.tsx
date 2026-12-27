@@ -8,6 +8,7 @@ import {
   credentialMoved,
   credentialRenamed,
   credentialsOf,
+  GEMINI_PLAN_LOGIN_WORDS,
   HARNESS_INFO,
   HARNESS_PLAN,
   HARNESSES_DRAWN,
@@ -78,6 +79,7 @@ const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
   ADD_CLAUDE_PLAN: CLAUDE_LOGIN_WORDS.SIGN_IN,
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
+  ADD_GEMINI_PLAN: GEMINI_PLAN_LOGIN_WORDS.SIGN_IN,
   READING: "Loading your keys",
 } as const;
 
@@ -85,6 +87,7 @@ const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
   CLAUDE: "/claude-sign-in",
+  GEMINI: "/gemini-sign-in",
 } as const;
 
 function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
@@ -94,7 +97,7 @@ function planSignInRoute(provider: PlanProvider, subscriptionId: string) {
     case PROVIDER_KEY_PROVIDER.OPENAI:
       return { pathname: AGENT_KEY_ROUTE.CHATGPT } as const;
     case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return undefined;
+      return { pathname: AGENT_KEY_ROUTE.GEMINI, params: { subscriptionId } } as const;
   }
 }
 
@@ -279,15 +282,13 @@ function ProviderSections({
     const signIn = planSignInRoute(planProvider, plan.id);
     const stands = planStanding(plan);
 
-    const reconnect = signIn === undefined ? undefined : () => router.push(signIn);
+    const reconnect = () => router.push(signIn);
 
     const fix = stands
       ? undefined
       : planFixAddsKey(planProvider, plan)
         ? { label: CREDENTIAL_WORDS.ADD_API_KEY, onPress: addKey }
-        : reconnect === undefined
-          ? undefined
-          : { label: planFixWords(planProvider, plan), onPress: reconnect };
+        : { label: planFixWords(planProvider, plan), onPress: reconnect };
 
     return (
       <ConnectionRow
@@ -304,7 +305,7 @@ function ProviderSections({
             ? []
             : [
                 ...(renamed ? [renameAct(credential, name)] : []),
-                ...(replace === undefined || reconnect === undefined
+                ...(replace === undefined
                   ? []
                   : [{ label: replace, symbol: GLYPH.RETRY, onPress: reconnect }]),
                 ...moveActs(at),
@@ -397,6 +398,14 @@ function ProviderSections({
             label={WORDS.ADD_CODEX_PLAN}
             symbol={GLYPH.ADD}
             onPress={() => router.push(AGENT_KEY_ROUTE.CHATGPT)}
+          />
+        ) : null}
+        {provider === PROVIDER_KEY_PROVIDER.GOOGLE ? (
+          <ActionRow
+            ground={ROW_GROUND.SYSTEM}
+            label={WORDS.ADD_GEMINI_PLAN}
+            symbol={GLYPH.ADD}
+            onPress={() => router.push(AGENT_KEY_ROUTE.GEMINI)}
           />
         ) : null}
         <ActionRow

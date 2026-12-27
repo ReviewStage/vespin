@@ -13,9 +13,8 @@ import { ROLE_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
   line: { flexDirection: "row", gap: SPACE.S2 },
-  rows: { alignItems: "flex-start", gap: SPACE.S2 },
+  rows: { gap: SPACE.S2 },
   inLine: { flexShrink: 0 },
-  inRows: { maxWidth: "100%" },
   press: { minHeight: PRESS_SIZE, justifyContent: "center" },
   face: {
     flexDirection: "row",
@@ -26,10 +25,24 @@ const styles = StyleSheet.create({
     borderWidth: CARD_SIZE.EDGE,
     borderRadius: LAYOUT_SIZE.OUTLINED_BUTTON.RADIUS,
   },
+  rowFace: {
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    alignContent: "center",
+    rowGap: SPACE.S1,
+    minHeight: PRESS_SIZE,
+    paddingVertical: SPACE.S3,
+  },
   label: { flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "600" },
 });
 
-function ChoiceButton({ option }: { readonly option: ChipOption }) {
+function ChoiceButton({
+  option,
+  stacked,
+}: {
+  readonly option: ChipOption;
+  readonly stacked: boolean;
+}) {
   const colors = useColors();
   const picked = option.picked === true;
 
@@ -37,6 +50,7 @@ function ChoiceButton({ option }: { readonly option: ChipOption }) {
     <View
       style={[
         styles.face,
+        stacked ? styles.rowFace : undefined,
         {
           backgroundColor: picked ? colors.ACCENT_WASH : colors.SURFACE,
           borderColor: picked ? colors.ACCENT : colors.CHIP_EDGE_STRONG,
@@ -93,9 +107,9 @@ function ButtonsThatFit({ options }: { readonly options: readonly ChipOption[] }
         <View
           key={option.label}
           ref={index === options.length - 1 ? last : undefined}
-          style={stacked ? styles.inRows : styles.inLine}
+          style={stacked ? undefined : styles.inLine}
         >
-          <ChoiceButton option={option} />
+          <ChoiceButton option={option} stacked={stacked} />
         </View>
       ))}
     </View>

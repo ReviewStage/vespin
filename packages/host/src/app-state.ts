@@ -139,6 +139,7 @@ export const RUN_PROFILE = {
   INBOX_MANAGER_APART: "inbox-manager-apart",
   INBOX_MANAGER_TOP: "inbox-manager-top",
   INBOX_MANAGER_ASKED: "inbox-manager-asked",
+  INBOX_MANAGER_LIMIT: "inbox-manager-limit",
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
   TASKS_OPEN: "tasks-open",
@@ -1789,12 +1790,11 @@ export function sessionReplayBootstrap(
   state: Pick<AppState, "run" | "sessionReplay">,
   usageData: boolean | undefined,
 ): SessionReplayBootstrap {
+  const flags = state.run.packaged && state.sessionReplay.permitted && !state.sessionReplay.halted;
+
   return {
-    permitted:
-      state.run.packaged &&
-      usageData === true &&
-      state.sessionReplay.permitted &&
-      !state.sessionReplay.halted,
+    permitted: flags && usageData === true,
+    flags,
     appVersion: state.run.appVersion,
     packaged: state.run.packaged,
     ...(state.sessionReplay.accountId ? { accountId: state.sessionReplay.accountId } : undefined),

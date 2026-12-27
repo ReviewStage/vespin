@@ -3,26 +3,26 @@ import { Duration } from "effect";
 
 const FUNCTION_LIMIT = Duration.seconds(FUNCTION_DURATION_LIMIT_SECONDS);
 
-const HAND_OVER_AHEAD = Duration.seconds(90);
+const OPEN_AND_CLOSE_WITHIN = Duration.seconds(50);
 
-const LET_GO_AHEAD = Duration.seconds(10);
-
-export const VOICE_CALL_LEASE = {
-  TOPIC: "voice-calls",
-  PATH: "/api/voice/leases",
-  MAX_DURATION_SECONDS: Duration.toSeconds(FUNCTION_LIMIT),
-  HAND_OVER_AFTER: Duration.subtract(FUNCTION_LIMIT, HAND_OVER_AHEAD),
-  LET_GO_AFTER: Duration.subtract(FUNCTION_LIMIT, LET_GO_AHEAD),
-  PUBLISH_WAIT: Duration.seconds(5),
-  CLOSE_WAIT: Duration.seconds(10),
-  FAILED_AGAIN: Duration.seconds(1),
-  UNAVAILABLE_DELIVERIES: 60,
+export const VOICE_CALL_FUNCTION = {
+  ROUTE_PATH: "/api/voice/session",
+  MAX_DURATION_SECONDS: FUNCTION_DURATION_LIMIT_SECONDS,
 } as const;
 
 export const VOICE_CALL_LIMIT = {
+  FUNCTION: FUNCTION_LIMIT,
   IDLE: Duration.minutes(5),
-  LONGEST: Duration.minutes(60),
+  LONGEST: Duration.subtract(FUNCTION_LIMIT, OPEN_AND_CLOSE_WITHIN),
   WARN_AHEAD: Duration.minutes(2),
   WARNING:
     "This call ends automatically in two minutes. Tell the caller so now, in one short sentence.",
+  CLOSE_WAIT: Duration.seconds(10),
+  CLOSE_WITHIN: Duration.seconds(30),
+  DRAIN_WAIT: Duration.seconds(10),
+} as const;
+
+export const SIDEBAND_REATTACH = {
+  AGAIN: Duration.seconds(1),
+  TIMES: 60,
 } as const;

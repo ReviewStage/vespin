@@ -1,6 +1,6 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { CUSTOM_MCP_SECTION_HEAD } from "@repo/features/integration-settings-words";
-import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
+import { ADD_MACHINE_WORDS, MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { MEMORY_GROUP } from "@repo/features/memory-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -89,10 +89,12 @@ export type SectionDeclaration = HeadSection | RowsSection | PageSection;
 
 const CLOUD_WORDS = "cloud sandbox";
 
-const EXPERIMENTS_WORKSPACE_LABEL = EXPERIMENTAL_WORDS.WORKSPACE_TITLE;
-
 function workspaceShown(input: SettingsSectionInput): boolean {
   return input.workspace !== undefined;
+}
+
+function teamWorkspaceShown(input: SettingsSectionInput): boolean {
+  return input.workspace !== undefined && input.workspace.personal !== true;
 }
 
 function workspaceManaged(input: SettingsSectionInput): boolean {
@@ -146,7 +148,6 @@ export const SECTION = {
   SKILLS_PERSONAL: SETTINGS_SEARCH_ROW.SKILLS_PERSONAL,
   MEMORY_PINNED: "memory-pinned",
   MEMORY_OTHER: "memory-other",
-  EXPERIMENTS_WORKSPACE: SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
   EXPERIMENTS_ACCOUNT: SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
   PREFERENCES_GENERAL: "preferences-general",
   PRIVACY: "privacy",
@@ -345,9 +346,9 @@ export const SETTINGS_SECTIONS = {
   [SECTION.PROVIDERS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.AGENTS,
-    head: "Providers",
+    head: "Your plans & API keys",
     words:
-      "providers harness harnesses claude codex gemini cursor api key keys plan subscription sign in",
+      "providers personal harness harnesses claude codex gemini cursor api key keys plan subscription sign in",
     drawn: () => true,
   },
   [SECTION.WORKSPACE_API_KEYS]: {
@@ -356,7 +357,7 @@ export const SETTINGS_SECTIONS = {
     head: "Workspace API keys",
     words:
       "workspace api key keys shared team provider providers anthropic openai cursor google gateway base url",
-    drawn: workspaceShown,
+    drawn: teamWorkspaceShown,
   },
   [SECTION.VOICE]: {
     found: SECTION_FOUND.ROWS,
@@ -370,7 +371,7 @@ export const SETTINGS_SECTIONS = {
   [SECTION.ADD_HOSTS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.HOSTS,
-    head: "Add a machine",
+    head: ADD_MACHINE_WORDS.TITLE,
     words: "machines machine hosts host server linux mac install vespin-host",
     drawn: accountDrawn,
   },
@@ -430,7 +431,7 @@ export const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.SKILLS,
     head: SKILLS_LINE.PERSONAL,
     words: "skills skill personal mine just me",
-    drawn: (input) => input.workspace !== undefined && input.workspace.personal !== true,
+    drawn: teamWorkspaceShown,
   },
   [SECTION.MEMORY_PINNED]: {
     found: SECTION_FOUND.PAGE,
@@ -439,16 +440,6 @@ export const SETTINGS_SECTIONS = {
   [SECTION.MEMORY_OTHER]: {
     found: SECTION_FOUND.PAGE,
     head: MEMORY_GROUP.OTHER,
-  },
-  [SECTION.EXPERIMENTS_WORKSPACE]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.EXPERIMENTAL,
-    headFor: (workspace) => ({
-      text: `${EXPERIMENTS_WORKSPACE_LABEL}${workspace.name}`,
-      maskedFrom: EXPERIMENTS_WORKSPACE_LABEL.length,
-    }),
-    words: "workspace team everyone members admins experiments",
-    drawn: (input) => input.accountDrawn && workspaceShown(input),
   },
   [SECTION.EXPERIMENTS_ACCOUNT]: {
     found: SECTION_FOUND.HEAD,

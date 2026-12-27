@@ -1,13 +1,20 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { HostDoneAnswerView, MachineChangeParams } from "@repo/features/agent-view";
+import type { MachineChangeParams } from "@repo/features/agent-view";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import {
+  type AllowedAppLook,
   MACHINE_COMMAND_MODE_LIST,
   type MachineCommandMode,
 } from "@repo/features/machine-command-wire";
 import { commandMachines, type MachineLine } from "@repo/features/machine-live";
 import { listedMachineOf, machineName, type ThisMac } from "@repo/features/machine-name";
+import {
+  allowedAppsDrawn,
+  machineChangeRefused,
+  machinePermissions,
+  machineRunsAgents,
+} from "@repo/features/machine-permissions";
 import {
   MACHINE_SETTINGS_WORDS,
   MACHINES_WORDS,
@@ -17,7 +24,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
+import { MACHINE_COMMAND_MODE_OPTIONS } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   BUTTON_VARIANT,
@@ -46,7 +53,7 @@ import { machinesQuery, useLiveRead } from "../live-reads.js";
 import { useAllowedApps } from "../tasks/mac-apps.js";
 import { MachineGlyph } from "../tasks/workspace-machines.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import { type AllowedApp, AllowedAppList } from "./allowed-app-row.js";
+import { AllowedAppList } from "./allowed-app-row.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { MachineMark, MachineStandingLine } from "./machine-standing.js";
 import { MenuRow } from "./menu-row.js";
@@ -66,27 +73,11 @@ const REMOVE_REFUSED: ActionResult = {
   reason: MACHINES_WORDS.REMOVE_FAILED,
 };
 
-const MODE_OPTIONS = MACHINE_COMMAND_MODE_LIST.map((mode) => ({
-  value: mode,
-  label: MACHINE_COMMAND_MODE_LABEL[mode],
-}));
-
 function modeOf(raw: string): MachineCommandMode | undefined {
   return MACHINE_COMMAND_MODE_LIST.find((mode) => mode === raw);
 }
 
-function changeRefused(answer: HostDoneAnswerView): string | undefined {
-  return "failure" in answer ? MACHINE_SETTINGS_WORDS.CHANGE_FAILED : undefined;
-}
-
-function appsOnMachine(
-  machine: MachineLine,
-  apps: ReadonlyMap<string, AllowedApp>,
-): ReadonlyMap<string, AllowedApp> | undefined {
-  const platform = machine.platform ?? DEVICE_PLATFORM.DARWIN;
-
-  return platform === DEVICE_PLATFORM.DARWIN ? apps : undefined;
-}
+const NO_LOOKS: readonly AllowedAppLook[] = [];
 
 interface RemoveAsked {
   readonly accountId: string | undefined;
@@ -96,26 +87,26 @@ interface RemoveAsked {
 
 export function MachineAgentRows({
   machine,
-  apps: appsRead,
+  looks,
 }: {
   machine: MachineLine;
-  apps: ReadonlyMap<string, AllowedApp>;
+  looks: readonly AllowedAppLook[];
 }): React.JSX.Element | null {
   const commands = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
 
   const appsSwitch = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
 
   const { mutateAsync: sendRemoveApp } = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
-  const settings = machine.settings;
-  const apps = appsOnMachine(machine, appsRead);
+  const permissions = machinePermissions(machine);
 
-  if (settings === undefined) return null;
+  if (permissions === undefined) return null;
   const { id } = machine;
-  const appsOn = settings.computerUse !== false;
+  const { commandMode: mode, computerUse: appsOn } = permissions;
+  const apps = allowedAppsDrawn(permissions.allowedApps, looks);
 
   const removeApp = async (bundleId: string): Promise<SettingRefusal | undefined> => {
     const answer = await sendRemoveApp({ id, removeApp: bundleId });
-    const words = changeRefused(answer);
+    const words = machineChangeRefused(answer);
 
     return words === undefined ? undefined : { words, cause: answer };
   };
@@ -130,26 +121,24 @@ export function MachineAgentRows({
           </SettingsRowMark>
         }
         label={MACHINE_SETTINGS_WORDS.COMMANDS}
-        value={settings.commandMode}
-        options={MODE_OPTIONS}
+        value={mode}
+        options={MACHINE_COMMAND_MODE_OPTIONS}
         parse={modeOf}
         write={rowWrite(commands, {
           ask: (commandMode: MachineCommandMode): MachineChangeParams => ({ id, commandMode }),
-          refused: changeRefused,
-          drawn: (asked) => asked.commandMode ?? settings.commandMode,
+          refused: machineChangeRefused,
+          drawn: (asked) => asked.commandMode ?? mode,
         })}
       />
-      {apps === undefined ? null : (
+      {appsOn === undefined ? null : (
         <SettingsRowsFold
           room={false}
           label={MACHINE_SETTINGS_WORDS.ALLOWED_APPS}
           rows={
-            appsOn && settings.alwaysAllowedApps.length > 0 ? (
+            apps.length > 0 ? (
               <AllowedAppList
                 indent={SETTINGS_ROW_INDENT.MARK_TWICE}
-                apps={settings.alwaysAllowedApps.map(
-                  (bundleId) => apps.get(bundleId) ?? { bundleId, name: bundleId },
-                )}
+                apps={apps}
                 onRemove={removeApp}
               />
             ) : undefined
@@ -167,7 +156,7 @@ export function MachineAgentRows({
               before={chevron}
               write={rowWrite(appsSwitch, {
                 ask: (computerUse: boolean): MachineChangeParams => ({ id, computerUse }),
-                refused: changeRefused,
+                refused: machineChangeRefused,
                 drawn: (asked) => asked.computerUse ?? appsOn,
               })}
             />
@@ -181,7 +170,7 @@ export function MachineAgentRows({
 export function MachineRunsAgentsRow({ machine }: { machine: MachineLine }): React.JSX.Element {
   const switching = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
   const { id } = machine;
-  const runsAgents = machine.agentsPaused !== true;
+  const runsAgents = machineRunsAgents(machine);
 
   return (
     <SwitchRow
@@ -195,7 +184,7 @@ export function MachineRunsAgentsRow({ machine }: { machine: MachineLine }): Rea
       checked={runsAgents}
       write={rowWrite(switching, {
         ask: (next: boolean): MachineChangeParams => ({ id, runsAgents: next }),
-        refused: changeRefused,
+        refused: machineChangeRefused,
         drawn: (asked) => asked.runsAgents ?? runsAgents,
       })}
     />
@@ -305,7 +294,7 @@ export function MachineRemoveRow({
 
 export interface MachineSettingsRead {
   readonly machines: readonly MachineLine[] | undefined;
-  readonly appsOf: (id: string) => ReadonlyMap<string, AllowedApp>;
+  readonly looksOf: (id: string) => readonly AllowedAppLook[];
   readonly failed: boolean;
   readonly error: unknown;
   readonly retry: () => void;
@@ -317,21 +306,9 @@ export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
 
   const allowed = useAllowedApps(signedIn);
 
-  const looks = new Map(
-    allowed.machines.map((each) => [
-      each.deviceId,
-      new Map<string, AllowedApp>(
-        (each.looks ?? []).map((look) => [
-          look.app,
-          { bundleId: look.app, name: look.name, iconPng: look.iconPng },
-        ]),
-      ),
-    ]),
-  );
-
   return {
     machines: heldValue(held),
-    appsOf: (id) => looks.get(id) ?? new Map(),
+    looksOf: (id) => allowed.machines.find((each) => each.deviceId === id)?.looks ?? NO_LOOKS,
     failed: held.standing === HELD_STANDING.NEVER_FAILED,
     error: held,
     retry,

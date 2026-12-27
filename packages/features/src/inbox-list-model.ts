@@ -24,6 +24,7 @@ import {
   inboxAgentsTurn,
   inboxRowOf,
   inboxRowsOf,
+  threadNeedsAnswer,
   threadNeedsReader,
 } from "./inbox-digest.js";
 import {
@@ -401,7 +402,7 @@ export function inboxActivity(item: InboxRow, readerId: string | undefined): Inb
   const { ask } = line;
 
   if (ask !== undefined) {
-    const needsYou = needsReader(item, readerId);
+    const needsYou = threadNeedsReader(item, readerId);
     const doing = ask.type === INBOX_ASK.DO;
 
     return {
@@ -921,21 +922,12 @@ export function readersItem(item: InboxFields, readerId: string | undefined): bo
   return waitsOn === undefined || readerId === undefined || waitsOn === readerId;
 }
 
-function needsReader(item: InboxRow, readerId: string | undefined): boolean {
-  return (
-    item.status === INBOX_STATUS.OPEN &&
-    item.digest.openAsks.length > 0 &&
-    readersItem(item, readerId) &&
-    !inboxAgentsTurn(item)
-  );
-}
-
 export function waitsOnReaderNow(
   item: InboxRow,
   readerId: string | undefined,
   now: number,
 ): boolean {
-  return needsReader(item, readerId) && !inboxItemPutOff(item, now);
+  return threadNeedsReader(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 export interface InboxWaiting {
@@ -1133,7 +1125,7 @@ export function needsYou(
   listed: InboxListed<InboxAnyHolder>,
   readerId: string | undefined,
 ): boolean {
-  return needsReader(listed.item, readerId);
+  return threadNeedsReader(listed.item, readerId);
 }
 
 export function openItems<Holder extends InboxAnyHolder>(
@@ -1141,7 +1133,7 @@ export function openItems<Holder extends InboxAnyHolder>(
 ): readonly InboxListed<Holder>[] {
   return groups
     .flatMap(({ holder, items }) => items.map((item) => inboxListed(holder, item)))
-    .filter((listed) => needsYou(listed, undefined))
+    .filter(({ item }) => threadNeedsAnswer(item))
     .toSorted((a, b) => newestFirst(a.item, b.item));
 }
 

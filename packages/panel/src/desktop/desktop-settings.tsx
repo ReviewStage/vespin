@@ -46,6 +46,7 @@ import { useBillingShown } from "../billing.js";
 import { CallCardDock } from "../call/standing-call.js";
 import { useListEdge, useScreenRef, useScreenSplit } from "../column-split.js";
 import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-item.js";
+import { useEarlyAccessFeatures } from "../feature-flags.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import { revealWithin, scrollerOf } from "../scroll-within.js";
 import { settingsPageOf, shownSettingsPageGroups } from "../settings/pages.js";
@@ -267,7 +268,8 @@ export function DesktopSettings({
   const title = sub !== undefined ? settingsSubTitle(sub) : named ? listed.name : shown.title;
   const billing = useBillingShown(listed);
   const preloadUsage = useUsagePreload(listed);
-  const rows = settingsRowsInput({ ...settings, billing });
+  const { data: features } = useEarlyAccessFeatures();
+  const rows = settingsRowsInput({ ...settings, billing, features });
 
   const split = useScreenSplit(room);
 

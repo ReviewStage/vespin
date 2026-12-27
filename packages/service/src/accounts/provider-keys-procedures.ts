@@ -33,9 +33,9 @@ import {
   type ChatGptDevicePollAnswer,
   GEMINI_PLAN_LOGIN,
   GEMINI_PLAN_LOGIN_FAILURE_MESSAGE,
-  type GeminiPlanLoginOutcome,
   type GeminiPlanLoginPollAnswer,
   gatewayTokenHint,
+  geminiPlanRefusalMessage,
   hasConnectedProvider,
   type OtherWorkspaceProviders,
   PROVIDER_KEY_BOUNDS,
@@ -289,10 +289,14 @@ function deviceAnswerOf(outcome: ChatGptDeviceLoginOutcome): ChatGptDevicePollAn
   }
 }
 
-function geminiPlanAnswerOf(outcome: GeminiPlanLoginOutcome): GeminiPlanLoginPollAnswer {
+function geminiPlanAnswerOf({
+  outcome,
+  refusal,
+}: Pick<GeminiPlanPoll, "outcome" | "refusal">): GeminiPlanLoginPollAnswer {
   switch (outcome) {
-    case GEMINI_PLAN_LOGIN.EXPIRED:
     case GEMINI_PLAN_LOGIN.REFUSED:
+      return { outcome, message: geminiPlanRefusalMessage(refusal) };
+    case GEMINI_PLAN_LOGIN.EXPIRED:
     case GEMINI_PLAN_LOGIN.CANCELED:
       return { outcome, message: GEMINI_PLAN_LOGIN_FAILURE_MESSAGE[outcome] };
     default:
@@ -432,7 +436,7 @@ const geminiPlanAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  const answered = geminiPlanAnswerOf(polled.outcome);
+  const answered = geminiPlanAnswerOf(polled);
 
   if (polled.outcome === GEMINI_PLAN_LOGIN.CONNECTED) {
     return {
@@ -917,7 +921,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
         yield* hostedStoreOrUnavailable(cancelGeminiPlanLogin({ userId, loginId: input.loginId }));
 
-        return geminiPlanAnswerOf(GEMINI_PLAN_LOGIN.CANCELED);
+        return geminiPlanAnswerOf({ outcome: GEMINI_PLAN_LOGIN.CANCELED });
       },
     ),
   });

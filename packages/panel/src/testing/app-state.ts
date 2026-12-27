@@ -1,6 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AccountPreferencesLive } from "@repo/features/account-preferences-live";
-import { type AgentTranscriptKey, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import type { AgentTranscriptKey } from "@repo/features/agent-view";
 import { AUTOMATION_FOLLOW, type AutomationFollow } from "@repo/features/automation-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -23,12 +23,7 @@ import {
   OWN_TRANSCRIPT,
 } from "@repo/host/app-state";
 import { AGENT_ACT_KIND, AUTOMATION_ACT_KIND, INTEGRATION_ACT_KIND } from "@repo/host/contract";
-import {
-  type ExperimentChoices,
-  HOST_CAPABILITY,
-  type HostCapability,
-  WORKSPACE_EXPERIMENT_LIST,
-} from "@repo/settings";
+import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
@@ -62,22 +57,7 @@ const CASE_WORKSPACES: readonly { readonly id: string; readonly slug?: string }[
   { id: "workspace-stage", slug: "stage" },
 ];
 
-function withWorkspaceExperiments(
-  view: TasksView,
-  experiments: ExperimentChoices,
-  listed: boolean,
-): TasksView {
-  const chosen = WORKSPACE_EXPERIMENT_LIST.filter((experiment) => experiments[experiment] === true);
-
-  if (chosen.length === 0 && !listed) return view;
-
-  const on = chosen.map((experiment) => ({
-    experiment,
-    on: true,
-    changedBy: null,
-    changedAt: 0,
-  }));
-
+function withCaseWorkspaces(view: TasksView): TasksView {
   const unlisted = CASE_WORKSPACES.filter(
     ({ id }) => !view.workspaces.some((listed) => listed.id === id),
   );
@@ -85,14 +65,14 @@ function withWorkspaceExperiments(
   return {
     ...view,
     workspaces: [
-      ...view.workspaces.map((listed) => ({ ...listed, experiments: listed.experiments ?? on })),
+      ...view.workspaces.map((listed) => ({ ...listed, experiments: listed.experiments ?? [] })),
       ...unlisted.map(({ id, slug }) => ({
         id,
         ...(slug === undefined ? undefined : { slug }),
         name: slug ?? id,
         role: WORKSPACE_ROLE.OWNER,
         github: null,
-        experiments: on,
+        experiments: [],
       })),
     ],
   };
@@ -143,35 +123,6 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
   };
 }
 
-function inCaseWorkspaces(
-  snapshot: AppStateSnapshot,
-  experiments: ExperimentChoices,
-  patch: Partial<ListedAppState>,
-  listed = false,
-): AppStateSnapshot {
-  const tasks = withWorkspaceExperiments(snapshot.tasks, experiments, listed);
-
-  if (tasks === snapshot.tasks) return snapshot;
-  const automations = Object.fromEntries(tasks.workspaces.map(({ id }) => [id, { rows: [] }]));
-
-  return {
-    ...snapshot,
-    tasks,
-    ...(patch[LIVE_READ.INBOX_ITEMS] === undefined
-      ? {
-          [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} } },
-        }
-      : undefined),
-    ...(patch[LIVE_READ.AUTOMATIONS] === undefined
-      ? { [LIVE_READ.AUTOMATIONS]: automations }
-      : undefined),
-  };
-}
-
-function snapshotWith(experiments: ExperimentChoices): AppStateSnapshot {
-  return inCaseWorkspaces(idleDocument(experiments), experiments, {});
-}
-
 export function deliveryOf(snapshot: AppStateSnapshot): AppStateDelivery {
   const { version, ...entries } = snapshot;
 
@@ -182,7 +133,7 @@ export function stateWith(
   experiments: ExperimentChoices,
   patch: Partial<ListedAppState>,
 ): AppStateSnapshot {
-  return inCaseWorkspaces({ ...idleDocument(experiments), ...patch }, experiments, patch);
+  return { ...idleDocument(experiments), ...patch };
 }
 
 export function signedInAs(account: {
@@ -190,7 +141,7 @@ export function signedInAs(account: {
   readonly email: string;
   readonly name: string;
 }): AppStateSnapshot {
-  const snapshot = snapshotWith({});
+  const snapshot = idleDocument({});
 
   return { ...snapshot, account: { ...snapshot.account, ...account } };
 }
@@ -250,7 +201,7 @@ export function handHostReads(first: {
     ...fakeAppBridgeCalls(),
     requestAppState: async () => {
       const asked = version;
-      const snapshot = withAccountId(handed === undefined ? snapshotWith({}) : await handed());
+      const snapshot = withAccountId(handed === undefined ? idleDocument({}) : await handed());
 
       if (snapshot.account.status === ACCOUNT_STATUS.SIGNED_IN && snapshot.account.id) {
         account = snapshot.account.id;
@@ -457,12 +408,12 @@ function heldForWorkspaces<Rows>(
   fakeAppBridge({
     ...fakeAppBridgeCalls(),
     requestAppState: async () => {
-      const snapshot = handed === undefined ? snapshotWith({}) : await handed();
+      const snapshot = handed === undefined ? idleDocument({}) : await handed();
       version = Math.max(version, snapshot.version);
       const { account } = snapshot;
 
       if (account.status !== ACCOUNT_STATUS.SIGNED_IN) return snapshot;
-      const tasks = withWorkspaceExperiments(snapshot.tasks, {}, true);
+      const tasks = withCaseWorkspaces(snapshot.tasks);
       workspaceIds = tasks.workspaces.map(({ id }) => id);
 
       return {

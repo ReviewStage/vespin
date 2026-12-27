@@ -18,6 +18,7 @@ import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/featur
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
   Avatar,
   CHOICE_MARK,
@@ -59,6 +60,7 @@ import {
   useShownAgentRead,
 } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
+import { useManagerMode } from "../agents/use-agent-mode.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useManagerUsage } from "../agents/use-manager-usage.js";
 import { useCreateManager } from "../agents/use-managers.js";
@@ -484,6 +486,7 @@ export function ManagerSettingsScreen() {
   const actions = useAgentActions(agentId, undefined);
   useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId, agent);
+  const permissions = useManagerMode(agentId, agent);
   const instructions = useAgentInstructions(agentId);
   const [name, setName] = useState<string | undefined>(undefined);
   const [instructing, setInstructing] = useState<string | undefined>(undefined);
@@ -561,6 +564,18 @@ export function ManagerSettingsScreen() {
                   disabled={!settled}
                 />
               </ListSection>
+              {permissions === undefined ? null : (
+                <ListSection footer={permissions.note} footerTone={FOOTER_TONE.FAILURE}>
+                  <MenuPickRow
+                    key={permissions.refusals}
+                    label={PERMISSION_MODE_WORDS.GROUP}
+                    options={permissions.modes}
+                    picked={permissions.mode}
+                    onPick={permissions.choose}
+                    disabled={!settled}
+                  />
+                </ListSection>
+              )}
               <UsageSection agent={agent} settled={settled} />
               <ListSection title={WORDS.INSTRUCTIONS} footer={WORDS.INSTRUCTIONS_LINE}>
                 {kept !== undefined ? (

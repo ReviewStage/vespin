@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
@@ -14,7 +13,6 @@ import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { conversations, messages, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
-import { workspaceExperiment } from "../../schemas/workspace-experiment.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
   createTask,
@@ -32,13 +30,13 @@ import {
   unansweredStalls,
 } from "../task-stalls.js";
 
-const SWITCHED_ON = new Date("2026-12-10T12:00:00Z");
+const STARTED = new Date("2026-12-10T12:00:00Z");
 
 const MINUTE = 60_000;
 
 const HOUR = 60 * MINUTE;
 
-const at = (ms: number) => new Date(SWITCHED_ON.getTime() + ms);
+const at = (ms: number) => new Date(STARTED.getTime() + ms);
 
 const QUIET_FOR = 30 * MINUTE;
 
@@ -46,18 +44,11 @@ const UNANSWERED_FOR = 4 * HOUR;
 
 let seq = 0;
 
-const openSwitchedOnWorkspace = Effect.gen(function* () {
+const openOwnedWorkspace = Effect.gen(function* () {
   const db = yield* Database;
   const owner = `user-${randomUUID()}`;
   yield* db.insert(user).values({ id: owner, name: "Test User", email: `${owner}@app.test` });
   const organizationId = yield* openWorkspace(owner);
-  yield* db.insert(workspaceExperiment).values({
-    organizationId,
-    experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-    on: true,
-    changedBy: owner,
-    changedAt: SWITCHED_ON,
-  });
 
   return { owner, organizationId };
 });
@@ -81,14 +72,17 @@ const openQuietTaskIn = (workspace: { readonly owner: string; readonly organizat
     const db = yield* Database;
     const { owner, organizationId } = workspace;
     const { id: taskId } = yield* createTask(owner, { organizationId, name: "Flaky tests" });
-    yield* db.update(task).set({ status: TASK_STATUS.IN_PROGRESS }).where(eq(task.id, taskId));
+    yield* db
+      .update(task)
+      .set({ status: TASK_STATUS.IN_PROGRESS, assigneeId: owner })
+      .where(eq(task.id, taskId));
     const agentId = yield* openTaskAgent(owner, organizationId, taskId);
     const conversationId = yield* conversationOf(agentId);
 
     return { owner, organizationId, taskId, agentId, conversationId };
   });
 
-const openQuietTask = Effect.flatMap(openSwitchedOnWorkspace, openQuietTaskIn);
+const openQuietTask = Effect.flatMap(openOwnedWorkspace, openQuietTaskIn);
 
 interface TurnLine {
   readonly senderAgentId?: string;
@@ -301,7 +295,7 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
 
   it.effect("is held while its agent's Manager waits on an ask it posted for it", () =>
     Effect.gen(function* () {
-      const workspace = yield* openSwitchedOnWorkspace;
+      const workspace = yield* openOwnedWorkspace;
       const asking = yield* openQuietTaskIn(workspace);
       const other = yield* openQuietTaskIn(workspace);
       const manager = yield* openManagerAgent(workspace.owner, workspace.organizationId);
@@ -343,7 +337,7 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
     "is not escalated once its Manager answers the nudge, and is nudged again after a longer wait",
     () =>
       Effect.gen(function* () {
-        const workspace = yield* openSwitchedOnWorkspace;
+        const workspace = yield* openOwnedWorkspace;
         const opened = yield* openQuietTaskIn(workspace);
         const manager = yield* openManagerAgent(workspace.owner, workspace.organizationId);
         yield* openChiefOfStaff(workspace.owner, workspace.organizationId);

@@ -1,5 +1,5 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { isUuid, TURN_UNFINISHED, type WireValue, WireValueSchema } from "@repo/wire";
+import { isUuid, TURN_OPEN, TURN_UNFINISHED, type WireValue, WireValueSchema } from "@repo/wire";
 import {
   and,
   asc,
@@ -487,7 +487,7 @@ function agentTurnAtWork(): SQL {
               queryBuilder
                 .select({ id: turns.id })
                 .from(turns)
-                .where(and(turnOf, inArray(turns.status, [...TURN_UNFINISHED]))),
+                .where(and(turnOf, inArray(turns.status, [...TURN_OPEN]))),
             ),
           ),
         ),
@@ -506,7 +506,7 @@ function agentLineWaiting(userId: string, agentId: string): SQL {
           eq(runnerLine.agentId, agentId),
           isNotNull(runnerLine.lineId),
           isNull(runnerLine.acceptedAt),
-          awaitsOpenTurn(),
+          awaitsTurnIn(inArray(turns.status, [...TURN_OPEN])),
         ),
       ),
   );
