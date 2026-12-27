@@ -47,15 +47,14 @@ const GroupSchema = Schema.Struct({
   buckets: Schema.Array(Schema.Json),
 });
 
-const SummarySchema = Schema.Struct({ groups: Schema.Array(Schema.Json) });
-
-type Summary = typeof SummarySchema.Type;
+const PrintedSchema = Schema.Struct({
+  command: Schema.Struct({ data: Schema.Struct({ groups: Schema.Array(Schema.Json) }) }),
+});
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
-const decodeSummary = Schema.decodeUnknownOption(SummarySchema);
+const decodePrinted = Schema.decodeUnknownOption(PrintedSchema);
 const decodeGroup = Schema.decodeUnknownOption(GroupSchema);
 const decodeBucket = Schema.decodeUnknownOption(BucketSchema);
-const decodeRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json));
 
 function windowMinsIn(text: string | undefined): number | undefined {
   if (text === undefined) return undefined;
@@ -118,16 +117,6 @@ function groupWindows(raw: Schema.Json): readonly GeminiQuotaWindow[] {
   return group.buckets.flatMap((bucket) => bucketWindow(model, bucket));
 }
 
-function summaryOf(value: Schema.Json | undefined): Summary | undefined {
-  const top = Option.getOrUndefined(decodeSummary(value));
-
-  if (top !== undefined) return top;
-
-  return Object.values(Option.getOrElse(decodeRecord(value), () => ({})))
-    .map((inner) => Option.getOrUndefined(decodeSummary(inner)))
-    .find((inner) => inner !== undefined);
-}
-
 function jsonIn(output: string): Schema.Json | undefined {
   const whole = decodeJson(output.trim());
 
@@ -141,9 +130,9 @@ function jsonIn(output: string): Schema.Json | undefined {
 }
 
 export function agyUsageWindows(output: string): readonly GeminiQuotaWindow[] | undefined {
-  const summary = summaryOf(jsonIn(output));
+  const printed = Option.getOrUndefined(decodePrinted(jsonIn(output)));
 
-  return summary?.groups.flatMap(groupWindows);
+  return printed?.command.data.groups.flatMap(groupWindows);
 }
 
 export function isGeminiWindow(window: { readonly model?: string | undefined }): boolean {

@@ -17,10 +17,9 @@ import {
   PLAN_DISCONNECT_WORDS,
   type PlanProvider,
   pastedKeyRejectionWords,
-  planDownWords,
   planFixAddsKey,
+  planLineWords,
   planProblemWords,
-  planStopWords,
   plansOf,
   signInFix,
   planStanding as standing,
@@ -30,11 +29,7 @@ import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import {
-  type PlanUsageMeters,
-  type PlanUsageRow,
-  planUsageMeters,
-} from "@repo/features/plan-usage-model";
+import { type PlanUsageRow, planUsageMeters } from "@repo/features/plan-usage-model";
 import {
   type AvailableConnection,
   apiKeyName,
@@ -47,7 +42,6 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_SCOPE,
-  PROVIDER_KEY_STATUS,
   type ProviderKeyRejection,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
@@ -89,9 +83,7 @@ import {
   MoreButton,
   moreLabel,
   OutsideLink,
-  PROGRESS_TONE,
   PROVIDER_MARK_SIZE,
-  type ProgressTone,
   ProviderMark,
   RenamableName,
   SETTINGS_ORDER_HANDLE,
@@ -105,7 +97,6 @@ import {
   SettingsRow,
   SettingsRowAction,
   SettingsRowMark,
-  SettingsRowMeter,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsSection,
@@ -240,44 +231,8 @@ const KEY_REMOVE_REFUSED: ActionResult = {
   reason: WORDS.DELETE_KEY_FAILED,
 };
 
-interface PlanLine {
-  readonly words?: string;
-  readonly ok: boolean;
-  readonly usage?: PlanUsageMeters;
-  readonly meter?: { readonly value: number; readonly tone: ProgressTone };
-}
-
 function usageNeverRead(plan: SubscriptionKeySummary): boolean {
-  return (
-    plan.usageHeardAt === undefined &&
-    plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
-    standing(plan)
-  );
-}
-
-function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: number): PlanLine {
-  const usage = planUsageMeters(plan, now);
-
-  if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED) {
-    return {
-      ok: false,
-      ...(usage === undefined
-        ? { meter: { value: 100, tone: PROGRESS_TONE.ATTENTION } }
-        : { usage }),
-    };
-  }
-
-  if (standing(plan)) {
-    const words = planStopWords(plan, now);
-
-    return {
-      ok: true,
-      ...(words === undefined ? undefined : { words }),
-      ...(usage === undefined ? undefined : { usage }),
-    };
-  }
-
-  return { words: planDownWords(provider, plan), ok: false };
+  return plan.usageHeardAt === undefined && standing(plan);
 }
 
 function State({
@@ -1179,7 +1134,9 @@ function PlanRow({
   const removal = usePlanRemoval(provider, plan, onUnconfirmed);
   const door = useRef<HTMLButtonElement | null>(null);
   const stop = useStopAt(plan);
-  const line = planLine(provider, stop.shown, Date.now());
+  const now = Date.now();
+  const words = planLineWords(provider, stop.shown, now);
+  const usage = standing(plan) ? planUsageMeters(stop.shown, now) : undefined;
   const offer = useResetCreditOffer(acts.chatGpt ? plan : undefined);
   const rename = useInlineRename(plan.id, renames);
   const openLink = useOpenLink();
@@ -1242,18 +1199,12 @@ function PlanRow({
         }
         description={
           <>
-            {line.words === undefined ? null : <State ok={line.ok}>{line.words}</State>}
-            {line.usage !== undefined ? (
-              <SettingsRowUsage
-                rows={line.usage.rows}
-                heard={line.usage.updated}
-                alignWith={alignWith}
-              />
+            {words === undefined ? null : <State ok={standing(plan)}>{words}</State>}
+            {usage !== undefined ? (
+              <SettingsRowUsage rows={usage.rows} heard={usage.updated} alignWith={alignWith} />
             ) : usagePending ? (
               <SettingsRowUsageSkeleton alignWith={alignWith} />
-            ) : line.meter === undefined ? null : (
-              <SettingsRowMeter value={line.meter.value} tone={line.meter.tone} />
-            )}
+            ) : null}
             {offer === undefined ? null : (
               <SettingsRowAction>
                 <Tooltip label={offer.words} card={<ResetCreditCard plan={plan} />}>
@@ -1483,7 +1434,7 @@ function FoldedLine({
         return (
           <State
             key={credential.id}
-            ok={false}
+            ok={"plan" in credential && standing(credential.plan)}
             block
             subject={several ? credentialName(provider, credential, names) : undefined}
           >

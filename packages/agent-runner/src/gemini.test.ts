@@ -828,14 +828,18 @@ it.effect(
       const service = fakeService();
 
       const usage = JSON.stringify({
-        groups: [
-          {
-            name: "Gemini",
-            buckets: [
-              { window: "5h", remaining_fraction: 0.75, reset_time: "2026-12-10T02:00:00Z" },
+        command: {
+          data: {
+            groups: [
+              {
+                name: "Gemini",
+                buckets: [
+                  { window: "5h", remaining_fraction: 0.75, reset_time: "2026-12-10T02:00:00Z" },
+                ],
+              },
             ],
           },
-        ],
+        },
       });
 
       const ran = yield* launch([{ prompts: [{}] }], service, planEnv, { usage });

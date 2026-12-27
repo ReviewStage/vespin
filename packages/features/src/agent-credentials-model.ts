@@ -20,6 +20,7 @@ import {
   type ProviderKeyStatus,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
+  planLimitResetsAt,
   planNamesOf,
   planStopped,
   planStoppedUntil,
@@ -186,16 +187,15 @@ export const CREDENTIAL_WORDS = {
   SETUP_TOKEN_COMMAND: "claude setup-token",
   SETUP_TOKEN_COMMAND_LABEL: "Setup-token command",
   COMMAND: "command",
-  TOKEN_INVALID: "Anthropic rejected this token. Paste a new one.",
+  TOKEN_INVALID: "Token rejected",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
   TOKEN_UNREADABLE: "This token can no longer be read. Paste a new one.",
   TOKEN_REFUSED_BY_ORG:
     "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
-  CHATGPT_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
+  SIGN_IN_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
   CHATGPT_UNREADABLE: "This sign-in can no longer be read.",
   CHATGPT_INELIGIBLE:
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
-  GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
   GEMINI_FREE_TIER:
     "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
   CURSOR_FREE_PLAN: "Paid Grok Build plan required",
@@ -289,10 +289,18 @@ export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialPro
   );
 }
 
-function limitWords(plan: Pick<ProviderKeySummary, "limitResetsAt">, now: number): string {
-  return plan.limitResetsAt === undefined
+function limitWords(resetsAt: number | undefined, now: number): string {
+  return resetsAt === undefined
     ? CREDENTIAL_WORDS.AT_LIMIT
-    : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(plan.limitResetsAt, now)}`;
+    : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(resetsAt, now)}`;
+}
+
+function planLimitWords(plan: SubscriptionKeySummary, now: number): string | undefined {
+  if (plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return undefined;
+  const resetsAt = planLimitResetsAt(plan, now);
+  const lifted = plan.limitResetsAt !== undefined && resetsAt === undefined;
+
+  return lifted ? undefined : limitWords(resetsAt, now);
 }
 
 function tokenWords(plan: SubscriptionKeySummary): string {
@@ -315,7 +323,7 @@ function signInWords(plan: SubscriptionKeySummary): string {
     case PROVIDER_KEY_STATUS.INELIGIBLE:
       return CREDENTIAL_WORDS.CHATGPT_INELIGIBLE;
     default:
-      return CREDENTIAL_WORDS.CHATGPT_EXPIRED;
+      return CREDENTIAL_WORDS.SIGN_IN_EXPIRED;
   }
 }
 
@@ -335,7 +343,7 @@ function stopAtLabel(percent: number): string {
   return `${String(percent)}%`;
 }
 
-export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
+function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
   if (plan.stopAtPercent === undefined) return undefined;
   const at = stopAtLabel(plan.stopAtPercent);
 
@@ -348,14 +356,14 @@ export function planStopWords(plan: SubscriptionKeySummary, now: number): string
     : `${stopped}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(until, now)}`;
 }
 
-export function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
+function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
       return tokenWords(plan);
     case PROVIDER_KEY_PROVIDER.OPENAI:
       return signInWords(plan);
     case PROVIDER_KEY_PROVIDER.GOOGLE:
-      return CREDENTIAL_WORDS.GEMINI_SIGNED_OUT;
+      return CREDENTIAL_WORDS.SIGN_IN_EXPIRED;
   }
 }
 
@@ -364,11 +372,18 @@ export function planProblemWords(
   plan: SubscriptionKeySummary,
   now: number,
 ): string | undefined {
-  if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED) return limitWords(plan, now);
+  return planStanding(plan) ? planLimitWords(plan, now) : planDownWords(provider, plan);
+}
 
-  if (planStanding(plan)) return undefined;
-
-  return planDownWords(provider, plan);
+export function planLineWords(
+  provider: PlanProvider,
+  plan: SubscriptionKeySummary,
+  now: number,
+): string | undefined {
+  return (
+    planProblemWords(provider, plan, now) ??
+    (planStanding(plan) ? planStopWords(plan, now) : undefined)
+  );
 }
 
 export function apiKeyDetail(
@@ -396,7 +411,7 @@ export function keyLineWords(
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:
       return key.limitResetsAt === undefined
         ? `Out of credit at ${name}.`
-        : `${limitWords(key, now)}.`;
+        : `${limitWords(key.limitResetsAt, now)}.`;
     case PROVIDER_KEY_STATUS.INELIGIBLE:
       if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) return CREDENTIAL_WORDS.GEMINI_FREE_TIER;
 

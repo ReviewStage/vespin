@@ -50,7 +50,12 @@ const READ_WITHIN = { SIGNED_IN: Duration.seconds(15), FRESH_BOX: Duration.secon
 
 const WINDOW_SPENT_PERCENT = 100;
 
-const USAGE_SCRIPT = `exec ${shellQuoted(agyPath())} ${AGY_USAGE_ARGS.join(" ")}`;
+const AGY_USAGE = `exec ${shellQuoted(agyPath())} ${AGY_USAGE_ARGS.join(" ")}`;
+
+const inAgyHome = (...lines: readonly string[]) =>
+  ["set -eu", `cd ${shellQuoted(AGY_HOME)}`, ...lines].join("\n");
+
+const USAGE_SCRIPT = inAgyHome(AGY_USAGE);
 
 const fileWritten = (variable: string, file: string): string =>
   `if [ -n "\${${variable}:-}" ]; then mkdir -p ${shellQuoted(dirname(file))}; printf %s "$${variable}" > ${shellQuoted(file)}; fi`;
@@ -58,15 +63,14 @@ const fileWritten = (variable: string, file: string): string =>
 function signedInUsageScript(folder: CredentialFolder): string {
   const { token, authState } = agyFilesIn(folder);
 
-  return [
-    "set -eu",
+  return inAgyHome(
     "umask 077",
     fileWritten(RUNNER_ENV.AGY_TOKEN, token),
     fileWritten(RUNNER_ENV.AGY_AUTH_STATE, authState),
     `unset ${RUNNER_ENV.AGY_TOKEN} ${RUNNER_ENV.AGY_AUTH_STATE}`,
     `{ ${AGY_INSTALLED}; } > /dev/null`,
-    USAGE_SCRIPT,
-  ].join("\n");
+    AGY_USAGE,
+  );
 }
 
 const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -81,7 +85,6 @@ const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
     agentUserCommand({
       command: "sh",
       args: ["-c", scriptIn(folder)],
-      cwd: AGY_HOME,
       env: { ...agyBoxEnv(folder), ...folder.opened(secrets) },
       within,
     }),
