@@ -44,6 +44,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
 import { AgentRoutePage } from "./desktop-agent-page.js";
 import { ManagerPagesHeld } from "./manager-page-held.js";
+import type { TaskHeadBack } from "./phone-head.js";
 
 const ACME: Workspace = {
   id: "workspace-acme",
@@ -164,6 +165,7 @@ async function mountManagerPage(
   developer = false,
   address = `/acme/agent/${MANAGER.id}`,
   agent: ListedAgent = MANAGER,
+  away?: TaskHeadBack,
 ) {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
@@ -202,7 +204,7 @@ async function mountManagerPage(
     component: function AgentRouted() {
       const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
 
-      return createElement(AgentRoutePage, { agentId, tasks: pageTasks, held });
+      return createElement(AgentRoutePage, { agentId, tasks: pageTasks, held, away });
     },
   });
 
@@ -354,6 +356,38 @@ test.each([
 
   expect(container.querySelector("h1")?.textContent).toContain(MANAGER.title);
   expect(container.textContent?.includes("Private")).toBe(tagged);
+});
+
+test("on a phone, a Manager's Details menu opens its Overview and Inbox as pages that go back to the chat", async () => {
+  const { container } = await mountManagerPage(true, undefined, false, undefined, MANAGER, {
+    label: "Home",
+    onPress: () => undefined,
+  });
+
+  const press = async (element: HTMLElement | null | undefined) => {
+    expect(element).toBeTruthy();
+    act(() => element?.click());
+    await settleQueries();
+    await settleFrames();
+  };
+
+  const title = () => container.querySelector("h1")?.textContent;
+
+  for (const view of [MANAGER_VIEW.OVERVIEW, MANAGER_VIEW.INBOX]) {
+    await press(container.querySelector<HTMLElement>('[aria-label="Details"]'));
+
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+
+    expect(items.map((item) => item.textContent)).toEqual(["Overview", "Inbox"]);
+
+    await press(items.find((item) => item.textContent === MANAGER_VIEW_WORDS[view]));
+
+    expect(title()).toBe(MANAGER_VIEW_WORDS[view]);
+
+    await press(container.querySelector<HTMLElement>(".ui-toolbar button"));
+
+    expect(title()).toContain(MANAGER.title);
+  }
 });
 
 test("a Manager's address naming a Mail item opens on its Inbox tab", async () => {

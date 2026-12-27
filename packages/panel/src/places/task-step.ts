@@ -141,7 +141,7 @@ function opensWithin(standing: StepShown, next: StepShown): boolean {
   return next.threads?.itemId !== undefined && !sameThreadsOrNone(standing.threads, next.threads);
 }
 
-export function sameSubStep(one: StepShown, other: StepShown): boolean {
+function sameSubStep(one: StepShown, other: StepShown): boolean {
   const mine = subStepOf(one);
   const theirs = subStepOf(other);
 

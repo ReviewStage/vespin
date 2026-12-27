@@ -40,11 +40,7 @@ import { useLinkReads } from "../places/link-reads.js";
 import { usePlaceArrivals } from "../places/place-binding.js";
 import { usePlaceLeave } from "../places/place-leave.js";
 import { useWindowPlace } from "../places/routed-places.js";
-import {
-  type NavigationHistory,
-  useRoutedStanding,
-  useWindowHistory,
-} from "../places/window-history.js";
+import { useRoutedStanding, useWindowHistory } from "../places/window-history.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskRoute } from "../task-route.js";
 import { MAIN_TAB } from "../tasks/task-tab-model.js";
@@ -316,14 +312,18 @@ const BILLING_EXPORT = "1a7b3d5f-9c2e-4f40-8b68-2d3e4f5a6b71";
 
 const IDLE_RUN = { fixtureMode: false, profile: "idle" };
 
+type FollowedSteps = ReturnType<typeof useWindowHistory>;
+
 function FollowedHistory({
   tasks: shown,
   inbox: route,
+  room,
   onHistory,
 }: {
   tasks: TasksControl;
   inbox: InboxRoute;
-  onHistory: (history: NavigationHistory) => void;
+  room: ShellRoom;
+  onHistory: (history: FollowedSteps) => void;
 }) {
   onHistory(
     useWindowHistory({
@@ -333,7 +333,7 @@ function FollowedHistory({
       automations: useAutomationsRoute({ narrow: false }),
       versionHistory: useVersionHistoryRoute({ narrow: false }),
       inbox: route,
-      room: SHELL_ROOM.WIDE,
+      room,
       rows: useHistoryRows(),
       tasks: shown,
     }),
@@ -347,11 +347,12 @@ function mountTab(
   run = IDLE_RUN,
   drawsPage = false,
   followsHistory = false,
+  room: ShellRoom = SHELL_ROOM.WIDE,
 ) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
   let mail: InboxMailThread | undefined;
-  let history: NavigationHistory | undefined;
+  let history: FollowedSteps | undefined;
   let tasks = listed;
   const drawn: (string | undefined)[] = [];
 
@@ -370,7 +371,7 @@ function mountTab(
       onOpenApiKeys: () => undefined,
       onOpenSettings: () => undefined,
       placeLeave,
-      room: SHELL_ROOM.WIDE,
+      room,
       agentView: useAgentRoute(),
       unknownWorkspaceView: useUnknownWorkspaceRoute(),
       homeView,
@@ -390,6 +391,7 @@ function mountTab(
       ? createElement(FollowedHistory, {
           tasks: control,
           inbox,
+          room,
           onHistory: (followed) => {
             history = followed;
           },
@@ -491,7 +493,7 @@ test("a Manager's thread opened from Drafts & sent is one step back, even once t
   expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
 });
 
-async function mountReleaseManager() {
+async function mountReleaseManager(room: ShellRoom = SHELL_ROOM.WIDE) {
   const manager: ListedAgent = {
     ...AGENT,
     id: MANAGER_ID,
@@ -507,7 +509,7 @@ async function mountReleaseManager() {
   fakeActPort(fakeActPortCalls());
   const uninstall = fakeAppPlatform(QUIET_PANEL);
   onTestFinished(uninstall);
-  const tab = mountTab(listed, IDLE_RUN, false, true);
+  const tab = mountTab(listed, IDLE_RUN, false, true, room);
   await settle();
   const held = () => tab.control().managerPages.of(manager.id);
 
@@ -580,6 +582,50 @@ test("a Manager's address naming a Mail item is one step back, even once its pag
   await settle();
 
   expect(tab.router.addresses().length).toBe(opened + 1);
+
+  await back();
+
+  expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
+});
+
+test("on a phone, a Manager's view is a page over its chat: back lands on the chat, then on the place before the Manager", async () => {
+  const { tab, manager, held, back } = await mountReleaseManager(SHELL_ROOM.NARROW);
+  const place = () => tab.router.history.location.pathname;
+  const chat = `/${PERSONAL.slug}/agent/${manager.id}`;
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
+  await settle();
+  act(() => tab.router.history.push(chat));
+  await settle();
+  act(() => held().view.setState(() => MANAGER_VIEW.OVERVIEW));
+  await settle();
+  await back();
+
+  expect([place(), held().view.state]).toEqual([chat, MANAGER_VIEW.MESSAGES]);
+
+  await back();
+
+  expect(place()).toBe(`/${PERSONAL.slug}/drafts`);
+});
+
+test("on a phone, going up from a Manager's view opened with no chat behind it puts the chat in its place", async () => {
+  const { tab, manager, held, back } = await mountReleaseManager(SHELL_ROOM.NARROW);
+  const address = `/${PERSONAL.slug}/agent/${manager.id}`;
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
+  await settle();
+  act(() => held().view.setState(() => MANAGER_VIEW.OVERVIEW));
+  act(() => tab.router.history.push(address));
+  await settle();
+
+  act(() =>
+    tab
+      .history()
+      .behind.upTo({ address, manager: { view: MANAGER_VIEW.MESSAGES, threads: undefined } }, () =>
+        held().view.setState(() => MANAGER_VIEW.MESSAGES),
+      ),
+  );
+  await settle();
+
+  expect(held().view.state).toBe(MANAGER_VIEW.MESSAGES);
 
   await back();
 
