@@ -945,6 +945,31 @@ export const conversationsSync = defineSyncTable(conversations, {
   topics: [
     { kind: TOPIC.CONVERSATION, column: conversations.id },
     { kind: TOPIC.CONVERSATION, column: conversations.parentConversationId },
+    {
+      through: agentTable,
+      key: agentTable.conversationId,
+      by: conversations.id,
+      topics: [
+        {
+          kind: TOPIC.AGENT,
+          column: agentTable.id,
+          on: TOPIC_ON.CHANGE,
+          changes: [conversations.nativeHanded],
+        },
+        {
+          kind: TOPIC.TASK,
+          column: agentTable.taskId,
+          on: TOPIC_ON.CHANGE,
+          changes: [conversations.nativeHanded],
+        },
+        {
+          kind: TOPIC.WORKSPACE,
+          column: agentTable.organizationId,
+          on: TOPIC_ON.CHANGE,
+          changes: [conversations.nativeHanded],
+        },
+      ],
+    },
   ],
   ignore: [
     conversations.nextMessageSeq,
@@ -958,7 +983,7 @@ export const conversationsSync = defineSyncTable(conversations, {
     conversations.journalRevision,
   ],
   log: LOG.ROWS,
-  logUpdatesOf: [conversations.runtimeSessionId],
+  logUpdatesOf: [conversations.runtimeSessionId, conversations.nativeHanded],
 });
 
 export const turnsSync = defineSyncTable(turns, {

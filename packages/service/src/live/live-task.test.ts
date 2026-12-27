@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { followAgent } from "@repo/database/models/agent-follower-store";
-import { createAgent, renameAgentCommitted } from "@repo/database/models/agent-store";
+import {
+  createAgent,
+  readAgent,
+  recordPendingSwitch,
+  renameAgentCommitted,
+} from "@repo/database/models/agent-store";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
@@ -34,10 +40,12 @@ import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { TOPIC } from "@repo/database/sync/notification";
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   createTask,
   deleteTask,
+  expectTopicsFire,
   fakeWorkspaceSeams,
   getTestDB,
   joinManager,
@@ -1262,6 +1270,57 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
           "a hold nothing moved ends with nothing",
         );
         assert.equal(held.tasks.sync?.past, next);
+      }),
+  );
+
+  it.effect(
+    "a teammate past its sync id is answered the model a Manager will switch to once its turn ends, and the model it keeps once that switch is dropped",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const erin = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        yield* openWorkspace(erin);
+        const manager = yield* openManagerAgent(dana, workspaceId);
+        const agent = Option.getOrThrow(yield* readAgent(dana, manager.id));
+        const target = { userId: dana, conversationId: agent.conversationId };
+        const past = (yield* askTasks(eli, "")).agents.sync?.next;
+        const erinsPast = (yield* askTasks(erin, "")).agents.sync?.next;
+        assert.ok(past !== undefined && erinsPast !== undefined);
+
+        const choicesOf = (part: SealedLiveQueryWire) =>
+          Schema.decodeUnknownSync(
+            Schema.Array(
+              Schema.Struct({ id: Schema.String, model: Schema.String, effort: Schema.String }),
+            ),
+          )(part.rows);
+
+        const picked = { model: "openai/gpt-6.1-sol", effort: "high" };
+
+        yield* expectTopicsFire(
+          recordPendingSwitch(target, { to: RUNNER_HARNESS.CODEX, choice: picked, account: dana }),
+          [
+            [TOPIC.AGENT, agent.id],
+            [TOPIC.CONVERSATION, agent.conversationId],
+            [TOPIC.WORKSPACE, workspaceId],
+          ],
+        );
+
+        const switching = yield* askTasks(eli, past);
+        assert.deepEqual(choicesOf(switching.agents), [{ id: agent.id, ...picked }]);
+
+        yield* recordPendingSwitch(target, null);
+        const next = switching.agents.sync?.next;
+        assert.ok(next !== undefined);
+        assert.deepEqual(choicesOf((yield* askTasks(eli, next)).agents), [
+          { id: agent.id, model: agent.model, effort: agent.effort },
+        ]);
+
+        const erins = yield* Effect.forkChild(askTasks(erin, erinsPast));
+        yield* TestClock.adjust(Duration.seconds(55));
+        assert.deepEqual(idsOf((yield* Fiber.join(erins)).agents), []);
       }),
   );
 });
