@@ -151,12 +151,14 @@ export default function SettingsLayout() {
             name="agents"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.AGENTS] }}
           />
+          <Stack.Screen name="provider" />
           <Stack.Screen name="voice" />
           <Stack.Screen
             name="connected-accounts"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.CONNECTED_ACCOUNTS] }}
           />
           <Stack.Screen name="integration" />
+          <Stack.Screen name="custom-mcp-server" />
           <Stack.Screen
             name="machines"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.HOSTS] }}
@@ -171,6 +173,7 @@ export default function SettingsLayout() {
           <Stack.Screen name="skill-edit" />
           <Stack.Screen name="mcp" options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MCP] }} />
           <Stack.Screen name="mcp-app" />
+          <Stack.Screen name="mcp-connect" />
           <Stack.Screen
             name="cloud-environment"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ENVIRONMENT] }}

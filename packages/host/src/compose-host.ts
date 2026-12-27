@@ -1376,6 +1376,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         sessionCredential: account.sessionCredential,
         accountId,
       }),
+      shownWorkspace: settings.shownWorkspace,
+      workspaceShown: settings.workspaceShown,
       agentsListed: tasks.agentsListed,
     };
 

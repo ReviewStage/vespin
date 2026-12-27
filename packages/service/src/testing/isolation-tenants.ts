@@ -20,10 +20,11 @@ import {
   queueSandboxRequest,
 } from "@repo/database/models/sandbox-request-store";
 import { agentSandboxTable, agentSandboxTerminalTable } from "@repo/database/schemas/agent-sandbox";
+import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine, deviceAgentRequest } from "@repo/database/schemas/device-agent";
-import { turns } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
 import {
   DEVICE_LAYOUT,
   deviceDb,
@@ -33,6 +34,7 @@ import {
   openTwoTenants,
   type TestTenant,
 } from "@repo/database/testing";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { hostedContract } from "@repo/features/contract";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import {
@@ -47,7 +49,12 @@ import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { memorySandbox, memorySandboxSessions, memoryVercelSnapshots } from "@repo/sandbox/testing";
-import type { UnparsedWireValue } from "@repo/wire";
+import {
+  ACTION_RESULT_STATUS,
+  MESSAGE_AUTHOR,
+  MESSAGE_ROLE,
+  type UnparsedWireValue,
+} from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import {
   Array as Arr,
@@ -257,6 +264,10 @@ const seedLogins = ({ mark, userId, workspaceId, now }: TestTenant) =>
     );
   });
 
+const PICTURE_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
+
+const shownPictureKey = (mark: string) => `attachments/${mark}-shown`;
+
 const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: TestTenant) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -305,6 +316,40 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
       input: {},
       commandPrefix: null,
       at: now,
+    });
+
+    const [picture] = yield* db
+      .insert(attachment)
+      .values({
+        conversationId: turn.conversationId,
+        contentType: "image/png",
+        sha256: mark,
+        width: 1,
+        height: 1,
+        byteCount: PICTURE_BYTES.length,
+        blobKey: shownPictureKey(mark),
+        createdAt: now,
+      })
+      .returning({ id: attachment.id });
+
+    if (picture === undefined) return yield* Effect.die("the shown picture was not written");
+    yield* db.insert(messages).values({
+      ...turn,
+      userId,
+      seq: 1_000_000,
+      clientId: turn.turnId,
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        {
+          type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+          toolCallId: `${mark}-shown`,
+          state: "output-available",
+          input: { images: [{ path: "shot.png", caption: mark }] },
+          output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures: [{ id: picture.id }] },
+        },
+      ],
+      metadata: { author: MESSAGE_AUTHOR.MODEL },
+      placedAt: now,
     });
   });
 
@@ -376,9 +421,18 @@ export const isolationTenants = Layer.unwrap(
 
 export const isolationServicesOf = (held: { readonly now: boolean }) =>
   Effect.gen(function* () {
-    const { installations } = yield* IsolationTenants;
+    const { installations, one, two } = yield* IsolationTenants;
     const clock = yield* Clock.Clock;
     const sandbox = memorySandbox();
+    const blobs = memoryBlobStore();
+
+    for (const { mark } of [one, two])
+      blobs.objects.set(shownPictureKey(mark), {
+        bytes: PICTURE_BYTES,
+        contentType: "image/png",
+        etag: mark,
+      });
+
     const sessions = fakeAgentSessions();
 
     return Layer.mergeAll(
@@ -402,8 +456,6 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
       }),
       Layer.succeed(BillingEnvironment, {
         live: false,
-        metronome: undefined,
-        metronomeWebhookSecret: undefined,
         stripeSecretKey: undefined,
         stripeWebhookSecret: undefined,
         exemptWorkspaceId: undefined,
@@ -413,7 +465,7 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
       memorySandboxSessions().layer,
       memoryVercelSnapshots().layer,
       githubReaching(installations).layer,
-      memoryBlobStore().layer,
+      blobs.layer,
       memoryPublicBlobStore().layer,
       scriptedHarnessLayer((account) => sessions.agentSessions(harnessFor(account))),
       integrationConnectOf(() => ({

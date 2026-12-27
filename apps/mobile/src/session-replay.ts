@@ -10,27 +10,24 @@ import { useQuery } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import Constants from "expo-constants";
 import { useSegments } from "expo-router";
-import PostHog, { type PostHogSessionReplayConfig } from "posthog-react-native";
+import PostHog from "posthog-react-native";
 import { useEffect } from "react";
 import { reportReplayFailure } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
-import { recordsReplay, replayFollower, screenNameOf } from "./replay-account.js";
+import {
+  recordsReplay,
+  replayFollower,
+  SESSION_REPLAY_CONFIG,
+  screenNameOf,
+} from "./replay-account.js";
 import { useTasksWorkspace } from "./tasks/tasks-workspace.js";
 
 const SESSION_REPLAY_SAMPLE_RATE = {
   TESTFLIGHT: 1,
   APP_STORE: 0.1,
 } as const;
-
-const SESSION_REPLAY_CONFIG = {
-  maskAllTextInputs: true,
-  maskAllImages: true,
-  maskAllSandboxedViews: true,
-  captureLog: false,
-  captureNetworkTelemetry: false,
-} as const satisfies PostHogSessionReplayConfig;
 
 const PostHogBuildSchema = Schema.Struct({
   projectApiKey: Schema.String,

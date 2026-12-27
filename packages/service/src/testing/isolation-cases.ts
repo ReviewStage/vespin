@@ -5,10 +5,53 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import { THREAD_KEY } from "@repo/features/messages-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireValue } from "@repo/wire";
+import { Schema } from "effect";
+import { START_AGENT_TOOL } from "../agents/agent-tools.js";
+import { MEMBER_START_AGENT_TOOL } from "../member-mcp/agents.js";
 
 const KEY = "0f0e0d0c-0b0a-4908-8706-050403020104";
 
 const personLink = (userId: string) => `${LINK_ORIGIN}/words/person/${userId}`;
+
+type StartFields = Schema.Struct.Fields &
+  Pick<
+    typeof START_AGENT_TOOL.inputSchema.fields,
+    "repository" | "branch" | "model" | "effort" | "from"
+  >;
+
+function startSchemas(
+  { repository, branch, model, effort, from, ...alone }: StartFields,
+  every: Schema.Struct.Fields,
+  unlessFrom: Schema.Struct.Fields,
+): readonly Schema.Top[] {
+  const fresh = { ...every, ...unlessFrom };
+
+  return [
+    ...Object.entries(alone).map(([name, field]) => Schema.Struct({ ...fresh, [name]: field })),
+    Schema.Struct({
+      ...fresh,
+      repository: Schema.requiredKey(repository),
+      branch: Schema.requiredKey(branch),
+    }),
+    Schema.Struct({
+      ...fresh,
+      model: Schema.requiredKey(model),
+      effort: Schema.requiredKey(effort),
+    }),
+    Schema.Struct({ ...every, from: Schema.requiredKey(from) }),
+  ];
+}
+
+const { taskId: agentTaskId, ...agentStart } = START_AGENT_TOOL.inputSchema.fields;
+const { taskId, permissionMode, runsOn, ...memberStart } = MEMBER_START_AGENT_TOOL.input.fields;
+
+export const SCHEMAS_OF_HANDLER = new Map<string, readonly Schema.Top[]>([
+  ["agentTools.start_agent", startSchemas(agentStart, { taskId: agentTaskId }, {})],
+  [
+    "memberTools.start_agent",
+    startSchemas(memberStart, { taskId, permissionMode }, { runsOn: Schema.requiredKey(runsOn) }),
+  ],
+]);
 
 export const INPUTS_NO_SCHEMA_SAYS = new Map<
   string,
@@ -85,17 +128,6 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
     "memberTools.update_task",
     ({ userId }, { taskId }) => ({ taskId, assignee: personLink(userId) }),
   ],
-  [
-    "memberTools.start_agent",
-    ({ settledTaskId }) => ({
-      taskId: settledTaskId,
-      prompt: "words",
-      model: "anthropic/claude-opus-5.5",
-      effort: "high",
-      permissionMode: "full_access",
-      runsOn: { machine: "vercel" },
-    }),
-  ],
   ["memberTools.change_agent_queue", ({ agentId }) => ({ agentId, change: { change: "resume" } })],
   ["memberTools.update_agent", ({ agentId }) => ({ agentId, title: "words" })],
   [
@@ -121,10 +153,6 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
   ],
   ["agentTools.update_agent", ({ agentId }) => ({ agentId, title: "words" })],
   ["agentTools.message_agent", ({ agentId }) => ({ agentId, text: "words", fromMessage: "none" })],
-  [
-    "agentTools.start_agent",
-    ({ taskId }) => ({ taskId, prompt: "words", branch: "main", fromMessage: "none" }),
-  ],
   [
     "agentTools.save_automation",
     ({ automationId }) => ({ automationId, name: "words", prompt: "words" }),

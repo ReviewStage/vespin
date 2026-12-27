@@ -335,8 +335,6 @@ export type ProductSettingValue =
 export const PRODUCT_EXPERIMENT = {
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
-  SANDBOX_INSTABOX: "sandbox-instabox",
-  CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
 } as const;
 

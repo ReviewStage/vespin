@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { customMcpUpdateRequest, editedForm } from "@repo/features/custom-mcp-form";
 import {
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_STATUS,
@@ -14,7 +15,6 @@ import "../query-client.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { customMcpUpdateRequest, editedForm } from "./custom-mcp-form.js";
 import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 
 const roots: Root[] = [];

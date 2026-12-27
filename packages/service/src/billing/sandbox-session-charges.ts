@@ -1,9 +1,5 @@
 import { sandboxOwnersNamed } from "@repo/database/models/sandbox-owners";
-import {
-  recordUsageCharges,
-  type UsageCharge,
-  unsentChargeIdsOf,
-} from "@repo/database/models/usage-charges";
+import { recordUsageCharges, type UsageCharge } from "@repo/database/models/usage-charges";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import { type SandboxSession, SESSION_END } from "@repo/sandbox/vercel-usage";
 import { Effect } from "effect";
@@ -46,11 +42,6 @@ export const chargedSessions = Effect.fn("web/chargedSandboxSessions")(function*
 
   const charged = yield* recordUsageCharges(charges);
 
-  const unsentIds = yield* unsentChargeIdsOf(
-    USAGE_KIND.SANDBOX_SESSION,
-    charges.map((charge) => charge.sourceId),
-  );
-
   if (unowned.length > 0) {
     yield* Effect.logWarning(
       `sandbox sessions with no owner passed by: ${unowned.length}, such as ${unowned.slice(0, NAMED_IN_LOG).join(", ")}`,
@@ -63,7 +54,7 @@ export const chargedSessions = Effect.fn("web/chargedSandboxSessions")(function*
     );
   }
 
-  return { charged, unsentIds };
+  return { charged };
 });
 
 export function figuresAwaited(session: SandboxSession): boolean {

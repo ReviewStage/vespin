@@ -1,6 +1,8 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { CLI_WORDS } from "@repo/features/cli-words";
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
 import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
+import { MCP_CLIENTS_WORDS } from "@repo/features/mcp-clients-words";
 import {
   PUSH_NOTIFICATIONS_STATE,
   PUSH_NOTIFICATIONS_TITLE,
@@ -139,7 +141,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.MCP]: {
     route: SETTINGS_ROUTE.MCP,
     symbol: GLYPH.PRODUCT,
-    words: [],
+    words: [MCP_CLIENTS_WORDS.CONNECT_APP, CLI_WORDS.INSTALL_LABEL],
   },
   [SETTINGS_VIEW.SKILLS]: { route: SETTINGS_ROUTE.SKILLS, symbol: GLYPH.SKILL, words: [] },
   [SETTINGS_VIEW.THIS_MAC]: {
@@ -198,7 +200,7 @@ const SECTION_ON_PHONE = {
   [SECTION.WORKSPACE_API_KEYS]: false,
   [SECTION.ADD_HOSTS]: false,
   [SECTION.HOSTS]: true,
-  [SECTION.CUSTOM_MCP_SERVERS]: false,
+  [SECTION.CUSTOM_MCP_SERVERS]: true,
   [SECTION.MCP_CLIENTS]: true,
   [SECTION.CLI_SIGN_IN]: true,
   [SECTION.SKILLS_FIRST]: true,

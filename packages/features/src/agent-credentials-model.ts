@@ -1,4 +1,5 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { SERVER_SECTION, type ServerSection } from "./agent-servers-model.js";
 import type { ProviderKeysAnswerView } from "./agent-view.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
@@ -119,11 +120,6 @@ export function keepsPlan(provider: CredentialProvider): provider is PlanProvide
   return HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined;
 }
 
-export const HARNESSES: readonly CredentialProvider[] = [
-  PROVIDER_KEY_PROVIDER.ANTHROPIC,
-  PROVIDER_KEY_PROVIDER.OPENAI,
-];
-
 export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
 export const CREDENTIAL_WORDS = {
@@ -216,6 +212,7 @@ export interface CredentialRemovalWords {
   readonly body: string;
   readonly verb: string;
   readonly running: string;
+  readonly failed: string;
 }
 
 export const PLAN_DISCONNECT_WORDS = {
@@ -224,18 +221,21 @@ export const PLAN_DISCONNECT_WORDS = {
     body: `Claude agents stop running on your Claude plan, and ${PRODUCT_NAME} deletes its token.`,
     verb: "Disconnect Claude plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
+    failed: CREDENTIAL_WORDS.CLAUDE_DISCONNECT_FAILED,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
     title: "Disconnect your Codex plan?",
     body: `Codex agents stop running on this plan, and ${PRODUCT_NAME} signs out of it.`,
     verb: "Disconnect Codex plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
+    failed: CREDENTIAL_WORDS.CHATGPT_DISCONNECT_FAILED,
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     title: "Disconnect your Google AI plan?",
     body: `Gemini agents stop running on this plan, and ${PRODUCT_NAME} deletes its sign-in.`,
     verb: "Disconnect Google AI plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
+    failed: CREDENTIAL_WORDS.GEMINI_DISCONNECT_FAILED,
   },
 } as const satisfies Record<PlanProvider, CredentialRemovalWords>;
 
@@ -247,6 +247,7 @@ export function keyRemovalWords(provider: CredentialProvider): CredentialRemoval
     body: harness.keyLoss,
     verb: CREDENTIAL_WORDS.DELETE_KEY,
     running: CREDENTIAL_WORDS.DELETING,
+    failed: CREDENTIAL_WORDS.DELETE_KEY_FAILED,
   };
 }
 
@@ -288,6 +289,10 @@ export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialPro
     plans.some((plan) => planStanding(plan) && plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) ||
     keysOf(answer, provider).some((key) => keyStanding(key.status))
   );
+}
+
+export function anyHarnessReady(answer: ProviderKeysAnswer): boolean {
+  return HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
 }
 
 function limitWords(resetsAt: number | undefined, now: number): string {
@@ -573,4 +578,47 @@ export function credentialsLine(
     ...counted(keys.length - endpoints, CREDENTIAL_WORDS.API_KEY, "API keys"),
     ...counted(endpoints, CREDENTIAL_WORDS.CUSTOM_ENDPOINT, "custom endpoints"),
   ].join(" · ");
+}
+
+function connectedLine(
+  provider: CredentialProvider,
+  answer: ProviderKeysAnswer,
+  now: number,
+): string | undefined {
+  const plans = plansOf(answer, provider);
+  const keys = keysOf(answer, provider);
+
+  if (plans.length + keys.length === 0) return undefined;
+
+  if (harnessReady(answer, provider)) return credentialsLine(provider, plans, keys);
+
+  const problems = [
+    ...(keepsPlan(provider) ? plans.map((plan) => planProblemWords(provider, plan, now)) : []),
+    ...keys.map((key) => keyLineWords(provider, key, now)),
+  ];
+
+  return problems.find((words) => words !== undefined) ?? credentialsLine(provider, plans, keys);
+}
+
+export interface ProviderSection {
+  readonly heading: ServerSection;
+  readonly rows: readonly {
+    readonly provider: CredentialProvider;
+    readonly line: string | undefined;
+  }[];
+}
+
+export function providerSections(
+  answer: ProviderKeysAnswer,
+  now: number,
+): readonly ProviderSection[] {
+  const rows = HARNESSES_DRAWN.map((provider) => ({
+    provider,
+    line: connectedLine(provider, answer, now),
+  }));
+
+  return [
+    { heading: SERVER_SECTION.CONNECTED, rows: rows.filter((row) => row.line !== undefined) },
+    { heading: SERVER_SECTION.NOT_CONNECTED, rows: rows.filter((row) => row.line === undefined) },
+  ].filter((section) => section.rows.length > 0);
 }

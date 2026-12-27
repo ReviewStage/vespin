@@ -132,7 +132,7 @@ const haltHolding = (
   bearer: typeof HALT_BEARER.KEEP | undefined,
 ) =>
   Effect.gen(function* () {
-    const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId);
+    const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId, Effect.void);
 
     if (Option.isNone(found)) return;
     const agent = yield* agentOf(ctx, conversationId);

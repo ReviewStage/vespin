@@ -1,4 +1,5 @@
 import type {
+  GeminiPlanRefusal,
   ProviderKeyKind,
   ProviderKeyProvider,
   ProviderKeyRejection,
@@ -14,17 +15,19 @@ export interface KeyRejection {
   readonly provider: ProviderKeyProvider;
   readonly kind: ProviderKeyKind;
   readonly rejection: ProviderKeyRejection | ProviderLoginRejection;
+  readonly reason?: GeminiPlanRefusal | undefined;
   readonly upstreamStatus?: number | undefined;
 }
 
 export const providerKeyRejected = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  { provider, kind, rejection, upstreamStatus }: KeyRejection,
+  { provider, kind, rejection, reason, upstreamStatus }: KeyRejection,
 ) {
   const counted = {
     provider,
     kind,
     rejection,
+    ...(reason === undefined ? undefined : { reason }),
     ...(upstreamStatus === undefined ? undefined : { upstream_status: upstreamStatus }),
   };
 

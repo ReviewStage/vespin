@@ -4,6 +4,7 @@ import {
   type ReplayClient,
   recordsReplay,
   replayFollower,
+  SESSION_REPLAY_CONFIG,
   screenNameOf,
 } from "./replay-account.js";
 
@@ -316,5 +317,16 @@ describe("recordsReplay", () => {
     ["a launch against the stub account server or a fixture", { stubsServer: true }],
   ])("records nothing from %s", (_, change) => {
     expect(recordsReplay({ ...releasedLaunch, ...change })).toBe(false);
+  });
+});
+
+describe("SESSION_REPLAY_CONFIG", () => {
+  it("masks all text, media, and system views, each where it is drawn", () => {
+    expect(SESSION_REPLAY_CONFIG).toMatchObject({
+      maskAllTextInputs: true,
+      maskAllImages: true,
+      maskAllSandboxedViews: true,
+      iOSCaptureMethod: "gpu",
+    });
   });
 });

@@ -95,6 +95,10 @@ function workspaceShown(input: SettingsSectionInput): boolean {
   return input.workspace !== undefined;
 }
 
+function teamWorkspaceShown(input: SettingsSectionInput): boolean {
+  return input.workspace !== undefined && input.workspace.personal !== true;
+}
+
 function workspaceManaged(input: SettingsSectionInput): boolean {
   return input.workspace !== undefined && managesWorkspace(input.workspace);
 }
@@ -345,9 +349,9 @@ export const SETTINGS_SECTIONS = {
   [SECTION.PROVIDERS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.AGENTS,
-    head: "Providers",
+    head: "Your plans & API keys",
     words:
-      "providers harness harnesses claude codex gemini cursor api key keys plan subscription sign in",
+      "providers personal harness harnesses claude codex gemini cursor api key keys plan subscription sign in",
     drawn: () => true,
   },
   [SECTION.WORKSPACE_API_KEYS]: {
@@ -356,7 +360,7 @@ export const SETTINGS_SECTIONS = {
     head: "Workspace API keys",
     words:
       "workspace api key keys shared team provider providers anthropic openai cursor google gateway base url",
-    drawn: workspaceShown,
+    drawn: teamWorkspaceShown,
   },
   [SECTION.VOICE]: {
     found: SECTION_FOUND.ROWS,
@@ -430,7 +434,7 @@ export const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.SKILLS,
     head: SKILLS_LINE.PERSONAL,
     words: "skills skill personal mine just me",
-    drawn: (input) => input.workspace !== undefined && input.workspace.personal !== true,
+    drawn: teamWorkspaceShown,
   },
   [SECTION.MEMORY_PINNED]: {
     found: SECTION_FOUND.PAGE,

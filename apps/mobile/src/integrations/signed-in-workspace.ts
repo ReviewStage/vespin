@@ -8,7 +8,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
-function useSignedInWorkspace() {
+export function useSignedInWorkspace() {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const workspaceId = useTasksWorkspace()?.id;
   const accountId = signedInAccountId(account);

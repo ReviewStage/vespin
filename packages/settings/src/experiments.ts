@@ -5,8 +5,6 @@ import { Option, Schema } from "effect";
 export const EXPERIMENT = {
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
-  SANDBOX_INSTABOX: "sandbox-instabox",
-  CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
 } as const;
 
@@ -21,6 +19,7 @@ export const GRADUATED_WORKSPACE_EXPERIMENT = {
 
 export const RETIRED_WORKSPACE_EXPERIMENT = {
   REPLY_BUTTONS: "reply-buttons",
+  SANDBOX_INSTABOX: "sandbox-instabox",
 } as const;
 
 export type RetiredWorkspaceExperiment =
@@ -78,15 +77,6 @@ export const EXPERIMENTS = [
     since: "2026-12-10",
   },
   {
-    key: EXPERIMENT.SANDBOX_INSTABOX,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: false,
-    name: "Instabox sandboxes",
-    detail: "Start new cloud agents on Instabox sandboxes instead of the deployment's default.",
-    owner: "Charles",
-    since: "2026-12-13",
-  },
-  {
     key: EXPERIMENT.INBOX_VIEWS,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
@@ -94,16 +84,6 @@ export const EXPERIMENTS = [
     detail: "Add the prototype Mail view beside Focus and Feed in the Inbox's view menu.",
     owner: "Dean",
     since: "2026-12-11",
-  },
-  {
-    key: EXPERIMENT.CHIEF_OF_STAFF_ROUNDS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: false,
-    name: "Chief of Staff rounds",
-    detail:
-      "Your Chief of Staff looks over your work on its own through the day, from an 8 AM morning round, and speaks only when something is worth your time.",
-    owner: "Dean",
-    since: "2026-12-18",
   },
   {
     key: EXPERIMENT.SUGGESTED_REPLIES,

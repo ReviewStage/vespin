@@ -99,9 +99,6 @@ const IOS = {
   DESCRIPTION_DRAFT: notYet(
     "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
   ),
-  CUSTOM_MCP_SERVERS: notYet(
-    "Members add their own MCP servers from the desktop's and the web's Settings for now",
-  ),
   ADMIN: byDesign("iOS v1 opens the admin dashboard in Safari"),
   RAW_TEXT: byDesign(
     "A message's Raw text is a developer tool on the desktop and the web; iOS has no developer mode",
@@ -181,7 +178,7 @@ const IOS = {
     "Every client disconnects a GitHub account on GitHub, from Manage on GitHub",
   ),
   AGENT_KEYS: notYet(
-    "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
+    "iOS's Agents page adds and removes every provider's keys and the Claude and Codex plans; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
   GEMINI_PLAN: notYet("Gemini's plan connects from the desktop's and the web's Settings for now"),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
@@ -283,9 +280,9 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.SLACK_MANAGER_APP_LIST]: EVERYWHERE,
   [PORT_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_RENAME]: EVERYWHERE,
-  [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_READ]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_READ]: EVERYWHERE,
+  [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: EVERYWHERE,
+  [PORT_ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: EVERYWHERE,
   [PORT_ACT_KIND.ALLOWED_COMMANDS_FOLLOW]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.ALLOWED_COMMANDS_RETRY]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.MEMORIES_FOLLOW]: EVERYWHERE,
@@ -513,11 +510,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.MCP_CLIENTS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.MCP_CLIENTS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.MCP_CLIENTS_REVOKE]: EVERYWHERE,
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_READ]: panel(IOS.CUSTOM_MCP_SERVERS),
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: panel(IOS.CUSTOM_MCP_SERVERS),
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: panel(IOS.CUSTOM_MCP_SERVERS),
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]: panel(IOS.CUSTOM_MCP_SERVERS),
-  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: panel(IOS.CUSTOM_MCP_SERVERS),
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_READ]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE]: EVERYWHERE,
+  [PORT_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: EVERYWHERE,
 
   [PORT_ACT_KIND.MACHINE_COMMAND_ANSWER]: desktopOnly(WEB.MACHINE_COMMAND, IOS.MACHINE_COMMAND),
   [PORT_ACT_KIND.COMPUTER_USE_STATUS]: desktopOnly(WEB.COMPUTER_USE, IOS.DESKTOP_ONLY),
@@ -751,8 +748,6 @@ export const CLIENT_PARITY = {
 const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
   [EXPERIMENT.INBOX_VIEWS]: panel(IOS.INBOX_VIEWS),
-  [EXPERIMENT.SANDBOX_INSTABOX]: EVERYWHERE,
-  [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: EVERYWHERE,
   [EXPERIMENT.SUGGESTED_REPLIES]: panel(IOS.SUGGESTED_REPLIES),
   ...bySyncSwitch(() => EVERYWHERE),
 } as const satisfies Record<Experiment, ClientParityRow>;

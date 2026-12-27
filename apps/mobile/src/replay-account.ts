@@ -3,7 +3,7 @@ import {
   PRODUCT_RELEASE_ENVIRONMENT,
   type ProductEvent,
 } from "@repo/features/analytics";
-import type PostHog from "posthog-react-native";
+import type { PostHog, PostHogSessionReplayConfig } from "posthog-react-native";
 
 export type ReplayClient = Pick<
   PostHog,
@@ -25,6 +25,15 @@ export interface ReplayFollower {
   readonly capture: (event: ProductEvent) => void;
   readonly dropWaiting: () => void;
 }
+
+export const SESSION_REPLAY_CONFIG = {
+  maskAllTextInputs: true,
+  maskAllImages: true,
+  maskAllSandboxedViews: true,
+  iOSCaptureMethod: "gpu",
+  captureLog: false,
+  captureNetworkTelemetry: false,
+} as const satisfies PostHogSessionReplayConfig;
 
 const WORKSPACE_GROUP_TYPE = "workspace";
 

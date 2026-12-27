@@ -1,6 +1,11 @@
 export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
-export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
+export {
+  AccountBarItem,
+  AccountButton,
+  type BarAccount,
+  SidebarAccountRow,
+} from "./account-button.js";
 
 export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
 
@@ -145,6 +150,8 @@ export {
 } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
+
+export { CODE_LANGUAGE } from "./code-runs.js";
 
 export { type ColumnWidth, listColumnWidth, PAGE_LEAST_WIDTH } from "./column-width-model.js";
 
@@ -665,6 +672,7 @@ export {
   CodeRow,
   type ConnectionLine,
   ConnectionRow,
+  CopyRow,
   FORM_SPACING,
   FollowerRow,
   type FormSpacing,
@@ -684,6 +692,7 @@ export {
   PushRow,
   type PushRowGoes,
   ReadFailedSection,
+  ROW_GROUND,
   ScriptRow,
   SettingsForm,
   ToggleRow,

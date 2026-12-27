@@ -10,6 +10,7 @@ import {
 } from "@repo/features/write-via";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { HARNESS_MARK_ASSET, HARNESS_MARK_TEMPLATE } from "./mark-look.js";
+import { FILE_TYPE_ICONS_FOLDER, type FileType } from "./tokens/file-type-icons.js";
 
 export const VIA_MARK = {
   ASSET: "asset",
@@ -32,22 +33,26 @@ const harnessMark = (harness: ModelProvider): ViaAppMark => ({
   inked: HARNESS_MARK_TEMPLATE[harness],
 });
 
-const APP_MARK: Partial<Record<ConnectAgent, ViaAppMark>> = {
+const VS_CODE_FILE_TYPE: FileType = "vscode";
+
+export const APP_MARK: Readonly<Record<ConnectAgent, ViaAppMark>> = {
   [CONNECT_AGENT.CLAUDE_CODE]: harnessMark(MODEL_PROVIDER.ANTHROPIC),
   [CONNECT_AGENT.CODEX]: harnessMark(MODEL_PROVIDER.OPENAI),
   [CONNECT_AGENT.CURSOR]: harnessMark(MODEL_PROVIDER.CURSOR),
   [CONNECT_AGENT.CLAUDE]: harnessMark(MODEL_PROVIDER.ANTHROPIC),
   [CONNECT_AGENT.CHATGPT]: harnessMark(MODEL_PROVIDER.OPENAI),
+  [CONNECT_AGENT.VS_CODE]: {
+    kind: VIA_MARK.ASSET,
+    asset: `${FILE_TYPE_ICONS_FOLDER}/${VS_CODE_FILE_TYPE}`,
+    inked: false,
+  },
+  [CONNECT_AGENT.OTHER]: { kind: VIA_MARK.GLYPH, glyph: GLYPH.AGENT },
 };
-
-const UNKNOWN_APP_MARK: ViaAppMark = { kind: VIA_MARK.GLYPH, glyph: GLYPH.AGENT };
 
 const CLI_MARK: ViaAppMark = { kind: VIA_MARK.GLYPH, glyph: GLYPH.TERMINAL };
 
 function appMarkOf(name: string | undefined): ViaAppMark {
-  const agent = connectAgentOf(name);
-
-  return (agent === undefined ? undefined : APP_MARK[agent]) ?? UNKNOWN_APP_MARK;
+  return APP_MARK[connectAgentOf(name) ?? CONNECT_AGENT.OTHER];
 }
 
 export function viaLookOf(via: WriteVia): ViaLook {

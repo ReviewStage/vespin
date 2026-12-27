@@ -414,13 +414,15 @@ export function fromMessageReachedBy(
   userId: string,
   fromMessage: AnyColumn | SQL,
 ): SQL<FromMessage | null> {
+  const managerId = sql`(${fromMessage} ->> 'agentId')::uuid`;
+
   const reached = exists(
     queryBuilder
       .select({ one: sql`1` })
       .from(fromManager)
       .where(
         and(
-          sql`${fromManager.id}::text = ${fromMessage} ->> 'agentId'`,
+          eq(fromManager.id, managerId),
           eq(fromManager.kind, AGENT_KIND.MANAGER),
           agentReachableBy(userId, fromManager),
         ),
@@ -452,7 +454,7 @@ export function fromMessageReachedBy(
     .from(inboxMessage)
     .where(
       and(
-        sql`${inboxMessage.agentId}::text = ${fromMessage} ->> 'agentId'`,
+        eq(inboxMessage.agentId, managerId),
         sql`${inboxMessage.chatId} = ${fromMessage} ->> 'chatId'`,
       ),
     );

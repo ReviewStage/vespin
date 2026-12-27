@@ -109,6 +109,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Record as EffectRecord,
   Fiber,
   Layer,
   Logger,
@@ -148,9 +149,12 @@ import {
   openItem,
   openUser,
 } from "../testing/live-asks.js";
+import { mostLoopsOf } from "../testing/live-statement.js";
 import { liveProcedures } from "./live-procedures.js";
+import { rowsSql } from "./poll-sealer.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
 import { taskInboxRead } from "./reads/scope-inbox.js";
+import { tasksRead } from "./reads/tasks.js";
 
 it.layer(getTestDB())("a task's live reads", (it) => {
   it.effect(
@@ -1102,6 +1106,57 @@ const startTurn = (userId: string, agentId: string) =>
   });
 
 it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
+  it.effect("a page of tasks works out its own rows alone, among many more", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const dana = yield* openUser;
+      const started = yield* startTask(dana, { name: "Teammate invitations" });
+      const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
+      const others = 2_000;
+
+      yield* sql.unsafe(
+        `insert into task (user_id, organization_id, name, number, description)
+         select $1, $2, 'Task ' || n, 1000 + n, '' from generate_series(1, $3::int) as n`,
+        [dana, started.workspaceId, others],
+      );
+      yield* sql.unsafe(
+        `with opened as (
+           insert into conversations (user_id, kind, runtime)
+           select $1, conversations.kind, conversations.runtime
+           from conversations join agent on agent.conversation_id = conversations.id, generate_series(1, $3::int)
+           where agent.id = $2::uuid returning conversations.id
+         )
+         insert into agent (user_id, organization_id, task_id, model, effort, conversation_id, idempotency_key)
+         select $1, made.organization_id, made.id, source.model, source.effort, opened.id, gen_random_uuid()
+         from (select *, row_number() over () as n from task where user_id = $1 and number > 1000) as made
+         join (select id, row_number() over () as n from opened) as opened using (n)
+         join agent as source on source.id = $2::uuid`,
+        [dana, agentId, others],
+      );
+      yield* sql.unsafe("analyze task, agent");
+
+      const page = tasksRead.delta?.page?.statements(
+        { userId: dana, liveSince: "0" },
+        { keys: [started.id], first: false },
+      );
+
+      assert.ok(page !== undefined);
+      const { tasks, agents } = Option.getOrThrow(page);
+
+      const loops = yield* Effect.all(
+        EffectRecord.map({ tasks, agents }, (statement) =>
+          mostLoopsOf({ ...statement, sql: rowsSql(statement) }),
+        ),
+      );
+
+      assert.deepEqual(
+        EffectRecord.filter(loops, (most) => most >= 100),
+        {},
+        "no step of a page of one runs once for each row beside it",
+      );
+    }),
+  );
+
   it.effect(
     "a page named by another reader's answer reads the asker's own tasks past it and none of the other's",
     () =>

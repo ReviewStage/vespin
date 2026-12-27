@@ -21,6 +21,7 @@ import type { MEMORY_SAVED } from "@repo/features/memory-wire";
 import type {
   CHATGPT_DEVICE_LOGIN,
   GEMINI_PLAN_LOGIN,
+  GeminiPlanRefusal,
   ProviderKeyKind,
   ProviderKeyProvider,
   ProviderKeyRejection,
@@ -404,6 +405,7 @@ export interface ServerEventProperties {
     provider: ProviderKeyProvider;
     kind: ProviderKeyKind;
     rejection: ProviderKeyRejection | ProviderLoginRejection;
+    reason?: GeminiPlanRefusal;
     upstream_status?: number;
   };
   [SERVER_EVENT.PULL_REQUEST_ACTION]: { action: Values<typeof SERVER_PULL_REQUEST_ACTION> };
@@ -543,7 +545,7 @@ function serverEventItem(
 }
 
 function workspaceGroupProperties(face: WorkspaceFace): PosthogGroupFields {
-  return { name: face.name, created_at: face.createdAt.toISOString() };
+  return { name: face.name, slug: face.slug, created_at: face.createdAt.toISOString() };
 }
 
 function workspaceGroupItem(

@@ -131,7 +131,6 @@ import {
   OriginTrailStrip,
   openCuts,
   PictureOriginProvider,
-  PlaceholderScope,
   PULL_REQUEST_LOOK,
   rowsNear,
   runActionLead,
@@ -254,7 +253,6 @@ import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
-import { recordSurfaceOpen } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -276,12 +274,12 @@ import { useAfterPushTransition } from "../push-stood.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
+import { FocusedPlaceholderScope, useScreenOpenSpan } from "../screen-open.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
 import { nativeMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
-import { useSurfaceOpenSpan } from "../surface-open-span.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
@@ -299,9 +297,7 @@ import { ManagerPinsList } from "./manager-pins-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
 
-const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
-
-const NO_SURFACES = [] as const;
+const CONVERSATION_SURFACES = [SURFACE_KIND.CHAT, SURFACE_KIND.TRANSCRIPT] as const;
 
 const MEDIA_REACH = 5;
 
@@ -323,6 +319,12 @@ const TRANSCRIPT_OPEN = {
   family: SURFACE_FAMILY.TRANSCRIPTS,
   kind: SURFACE_KIND.TRANSCRIPT,
   sync: SYNC_FAMILY.TRANSCRIPTS.switch,
+} as const;
+
+const CHAT_OPEN = {
+  family: SURFACE_FAMILY.MESSAGES,
+  kind: SURFACE_KIND.CHAT,
+  sync: SYNC_FAMILY.MESSAGES.switch,
 } as const;
 
 const UNLISTED_AGENT = "Agent";
@@ -746,20 +748,6 @@ type AgentConversationPageProps = {
   readonly onLeaveRoot?: (() => void) | undefined;
 };
 
-function FocusedPlaceholderScope({
-  surfaces,
-  children,
-}: {
-  readonly surfaces: typeof TRANSCRIPT_SURFACES;
-  readonly children: ReactNode;
-}) {
-  const focused = useIsFocused();
-
-  return (
-    <PlaceholderScope surfaces={focused ? surfaces : NO_SURFACES}>{children}</PlaceholderScope>
-  );
-}
-
 export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
   const listed = useAgentRow(id || undefined);
   const manager = listed?.kind === AGENT_KIND.MANAGER;
@@ -799,7 +787,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   if (views?.view === MANAGER_VIEW.OVERVIEW) return <ManagerOverviewPage id={id} views={views} />;
 
   return (
-    <FocusedPlaceholderScope surfaces={TRANSCRIPT_SURFACES}>
+    <FocusedPlaceholderScope surfaces={CONVERSATION_SURFACES}>
       <AgentConversation
         id={id}
         {...opening}
@@ -899,26 +887,6 @@ const AgentConversation = memo(function AgentConversation({
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const transcript = held?.rows;
 
-  const timesTranscript = shown !== undefined && shown.kind !== AGENT_KIND.MANAGER;
-
-  const surfaceOpenDrawn = useSurfaceOpenSpan(
-    id,
-    {
-      heldSome: (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
-      heldNewest: transcript?.word?.caughtUp === true,
-    },
-    timesTranscript ? TRANSCRIPT_OPEN : undefined,
-    timesTranscript
-      ? { newest: transcript?.word?.caughtUp === true, rows: transcript?.messages.length ?? 0 }
-      : undefined,
-    recordSurfaceOpen,
-  );
-
-  const transcriptDrawn = useCallback(() => {
-    splashGo();
-    surfaceOpenDrawn();
-  }, [splashGo, surfaceOpenDrawn]);
-
   const status = agent?.status ?? transcript?.word?.status ?? shown?.status;
   const messages = transcript?.messages;
   const sending = transcript?.sending;
@@ -989,6 +957,33 @@ const AgentConversation = memo(function AgentConversation({
   const chatOlder = useOlderChatPages(id, chat ? heldPage?.before : undefined);
   const chatWindow = useChatWindow(id, heldPage, chatOlder, [message]);
   const chatPage = chatWindow.chat;
+
+  const drawsNewest = chat
+    ? chatHeld.standing === HELD_STANDING.LIVE
+    : transcript?.word?.caughtUp === true;
+
+  const surfaceOpenDrawn = useScreenOpenSpan({
+    of: id,
+    held: {
+      heldSome: chat
+        ? standingHolds(chatHeld.standing)
+        : (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
+      heldNewest: drawsNewest,
+    },
+    timed: shown === undefined ? undefined : chat ? CHAT_OPEN : TRANSCRIPT_OPEN,
+    draw:
+      shown === undefined
+        ? undefined
+        : {
+            newest: drawsNewest,
+            rows: (chat ? chatPage?.messages.length : transcript?.messages.length) ?? 0,
+          },
+  });
+
+  const transcriptDrawn = useCallback(() => {
+    splashGo();
+    surfaceOpenDrawn();
+  }, [splashGo, surfaceOpenDrawn]);
 
   const readyShown = chat
     ? standingHolds(chatHeld.standing)

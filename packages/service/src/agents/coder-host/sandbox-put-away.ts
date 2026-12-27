@@ -43,6 +43,7 @@ const PUT_AWAY_SWEEP = {
   CONCURRENCY: 10,
   CLEANUP_MARGIN: Duration.seconds(30),
   SNAPSHOT_BOUND: Duration.minutes(2),
+  BOOT_LIMIT: Duration.hours(1),
 } as const;
 
 const CLOUD_PROVIDERS = SANDBOX_PROVIDER_KEYS.filter(isCloudProvider);
@@ -258,6 +259,7 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
       home,
       usedBy,
       usedAfter,
+      new Date(now - Duration.toMillis(PUT_AWAY_SWEEP.BOOT_LIMIT)),
       PUT_AWAY_SWEEP.LIMIT,
       CLOUD_PROVIDERS,
     );

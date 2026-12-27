@@ -584,11 +584,12 @@ const findIdle = SqlSchema.findAll({
     namespace: Schema.String,
     usedBy: Schema.Date,
     usedAfter: Schema.UndefinedOr(Schema.Date),
+    bootingBy: Schema.Date,
     limit: Schema.Int,
     providers: Schema.Array(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
   }),
   Result: IdleSandboxSchema,
-  execute: ({ provider, namespace, usedBy, usedAfter, limit, providers }) =>
+  execute: ({ provider, namespace, usedBy, usedAfter, bootingBy, limit, providers }) =>
     Database.use((db) =>
       db
         .select({
@@ -611,7 +612,7 @@ const findIdle = SqlSchema.findAll({
         .where(
           and(
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
-            isNull(agentSandboxTable.bootingSince),
+            notBootingSince(bootingBy),
             lte(agentSandboxTable.usedAt, usedBy),
             usedAfter === undefined ? undefined : gt(agentSandboxTable.usedAt, usedAfter),
             inArray(sql`coalesce(${agentTable.sandboxProvider}, ${DEFAULT_SANDBOX_PROVIDER})`, [
@@ -661,7 +662,7 @@ const findPausedUnused = SqlSchema.findAll({
         .where(
           and(
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
-            isNull(agentSandboxTable.bootingSince),
+            notBootingSince(unusedSince),
             isNull(agentSandboxTable.deletePendingSince),
             isNull(agentSessionSandboxTable.instanceDeletedAt),
             isNull(agentSessionSandboxTable.takingSource),
@@ -705,7 +706,10 @@ const clearDeletePending = SqlSchema.void({
 function unusedSinceDeletePending() {
   return and(
     eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
-    isNull(agentSandboxTable.bootingSince),
+    or(
+      isNull(agentSandboxTable.bootingSince),
+      lte(agentSandboxTable.bootingSince, agentSandboxTable.deletePendingSince),
+    ),
     isNotNull(agentSandboxTable.deletePendingSince),
     lte(agentSandboxTable.usedAt, agentSandboxTable.deletePendingSince),
   );
@@ -959,10 +963,11 @@ export function idleAgentSandboxes(
   home: SandboxHome,
   usedBy: Date,
   usedAfter: Date | undefined,
+  bootingBy: Date,
   limit: number,
   providers: readonly SandboxProviderKey[],
 ): SandboxUseEffect<readonly IdleAgentSandbox[]> {
-  return findIdle({ ...home, usedBy, usedAfter, limit, providers });
+  return findIdle({ ...home, usedBy, usedAfter, bootingBy, limit, providers });
 }
 
 export function pausedAgentSandboxesUnused(

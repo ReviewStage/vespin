@@ -78,6 +78,7 @@ import {
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
   fixtureManagerPlan,
+  fixtureProviderAccounts,
   fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
@@ -251,6 +252,8 @@ const LONG_LIST_AUTOMATIONS = [
 ] as const;
 
 const RESET_CREDITS = new WeakSet<object>();
+
+const PROVIDER_ACCOUNTS = new WeakSet<object>();
 
 const DESCRIPTION_DIAGRAM = new WeakSet<object>();
 
@@ -658,7 +661,7 @@ const MANAGER_PLAN = fixtureManagerPlan(Date.now());
 
 function stagedKeys(
   held: AppStateSnapshot,
-  { resetCredits, setupOwed }: { readonly resetCredits: boolean; readonly setupOwed: boolean },
+  state: FixtureState,
 ): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
@@ -666,18 +669,20 @@ function stagedKeys(
   if (accountId === undefined) return keys;
 
   const subscriptions = [
-    ...(setupOwed ? [] : [MANAGER_PLAN]),
-    ...(resetCredits ? [fixtureResetPlan(Date.now())] : []),
+    ...(SETUP_OWED.has(state) ? [] : [MANAGER_PLAN]),
+    ...(RESET_CREDITS.has(state) ? [fixtureResetPlan(Date.now())] : []),
   ];
+
+  const rows = PROVIDER_ACCOUNTS.has(state)
+    ? fixtureProviderAccounts(Date.now())
+    : { keys: [], subscriptions };
 
   const kept = keys[accountId] ?? {};
 
   return {
     ...keys,
     [accountId]: {
-      ...Object.fromEntries(
-        held.tasks.workspaces.map(({ id }) => [id, { rows: { keys: [], subscriptions } }]),
-      ),
+      ...Object.fromEntries(held.tasks.workspaces.map(({ id }) => [id, { rows }])),
       ...kept,
     },
   };
@@ -1009,6 +1014,8 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
 
   if (scenario.resetCredits) RESET_CREDITS.add(state);
 
+  if (scenario.providerAccounts) PROVIDER_ACCOUNTS.add(state);
+
   if (scenario.longLists) LONG_LISTS.add(state);
 
   if (scenario.descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
@@ -1122,10 +1129,7 @@ export function stageFixture(state: FixtureState, scenario: Partial<FixtureScena
       : chosen[LIVE_READ.MANAGER_CHAT],
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
-    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, {
-      resetCredits: RESET_CREDITS.has(state),
-      setupOwed: SETUP_OWED.has(state),
-    }),
+    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, state),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
     [LIVE_READ.GITHUB_TOKEN]: stagedGitHubToken(state, inbox),
   };

@@ -39,6 +39,7 @@ import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
+import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import {
   STARTED_STANDING,
   type StartedAgentsStanding,
@@ -100,6 +101,7 @@ import { useAgeWhile } from "./minute.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import type { PictureRef } from "./picture-source.js";
+import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { ProblemLine } from "./problem-line.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { useRollingCount } from "./rolling-count.js";
@@ -1008,12 +1010,10 @@ type PlaceRowProps = {
   readonly symbol: Glyph;
   readonly label: string;
   readonly count?: number | undefined;
-  readonly face?: Face | undefined;
 };
 
-export function PlaceRow({ id, symbol, label, count, face }: PlaceRowProps) {
+export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
-  const faceSize = useScaledSize(MARK_SIZE.LEAD);
   const counted = count !== undefined && count > 0;
 
   return (
@@ -1028,11 +1028,7 @@ export function PlaceRow({ id, symbol, label, count, face }: PlaceRowProps) {
           unread={false}
           faded={false}
           lead={
-            face === undefined ? (
-              <LeadGlyph symbol={symbol} ink={colors.TEXT_MUTED} textStyle={TYPE_ROLE.ROW_TITLE} />
-            ) : (
-              <Avatar name={face.name} picture={face.picture} size={faceSize} />
-            )
+            <LeadGlyph symbol={symbol} ink={colors.TEXT_MUTED} textStyle={TYPE_ROLE.ROW_TITLE} />
           }
           title={label}
           ink={colors.TEXT_BODY}
@@ -1204,6 +1200,8 @@ type WordsRowProps = {
 };
 
 export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, true);
+
   return <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />;
 }
 
