@@ -332,11 +332,14 @@ import {
   fixtureFallbacksTranscript,
 } from "./fixture-fallbacks-agent.js";
 import {
+  FIXTURE_CHROME_ICON_PNG,
+  FIXTURE_NOTES_ICON_PNG,
   FIXTURE_PICTURE_PNG,
   FIXTURE_PLAN_PDF,
   FIXTURE_SCREENSHOT_PNG,
   FIXTURE_VIDEO_MP4,
   FIXTURE_VIDEO_WEBM,
+  FIXTURE_XCODE_ICON_PNG,
 } from "./fixture-inbox-media.js";
 import {
   fixtureApartManagerThread,
@@ -2474,9 +2477,9 @@ function workspaceMachinesOf(userId: string | undefined): readonly WorkspaceMach
 }
 
 const ALLOWED_LOOKS: readonly AllowedAppLook[] = [
-  { app: "com.google.Chrome", name: "Google Chrome" },
+  { app: "com.google.Chrome", name: "Google Chrome", iconPng: FIXTURE_CHROME_ICON_PNG },
   { app: "com.apple.Notes", name: "Notes" },
-  { app: "com.apple.dt.Xcode", name: "Xcode" },
+  { app: "com.apple.dt.Xcode", name: "Xcode", iconPng: FIXTURE_XCODE_ICON_PNG },
 ];
 
 const MACHINES: readonly MachineLine[] = [
@@ -7681,7 +7684,8 @@ const ANSWERS: StagedAnswers = {
       looks: ALLOWED_LOOKS,
     })),
   }),
-  [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
+  [ACT_KIND.HOSTS_APP_ICON]: ({ app }) =>
+    app === "com.apple.Notes" ? { iconPng: FIXTURE_NOTES_ICON_PNG } : {},
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {
     const held = stagedAgent(agentId);
 
