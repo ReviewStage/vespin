@@ -25,10 +25,10 @@ import {
   SettingsForm,
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams } from "expo-router";
+import { rowLines } from "../../../integrations/integration-lines.js";
 import {
   disconnectAsked,
   opensPage,
-  rowLines,
   useIntegrations,
 } from "../../../integrations/use-integrations-page.js";
 import { useBackWhenGone } from "../../../workspace-people.js";

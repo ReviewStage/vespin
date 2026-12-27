@@ -16,31 +16,23 @@ import {
   INTEGRATION_ROW_WORDS,
 } from "@repo/features/integration-settings-words";
 import { SIGN_IN, SIGN_IN_ACTION } from "@repo/features/integration-sign-in";
-import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_CALL_FAILURE } from "@repo/features/integration-view";
 import {
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
   INTEGRATION_LABEL_MAX,
   INTEGRATION_NAME,
-  INTEGRATION_PURPOSE,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   integrationAccountLabel,
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
-import { andList } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  askForName,
-  type ConnectionLine,
-  GLYPH,
-  type MemberRowAct,
-  TRY_AGAIN_WORDS,
-} from "@repo/ui-native";
+import { askForName, GLYPH, type MemberRowAct, TRY_AGAIN_WORDS } from "@repo/ui-native";
 import { createContext, type ReactNode, use, useCallback, useEffect, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
+import { heldRows } from "./integration-lines.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "./use-integration-statuses.js";
 import { type IntegrationToolReads, useIntegrationTools } from "./use-integration-tools.js";
 
@@ -112,27 +104,6 @@ export function connectWrite(
       ...(inPlace === undefined ? undefined : { inPlace }),
     },
   );
-}
-
-export function rowLines(row: ServerRow, refusal: string | undefined): readonly ConnectionLine[] {
-  const purpose = INTEGRATION_PURPOSE[row.provider];
-
-  const standing: ConnectionLine | undefined =
-    row.problem !== undefined
-      ? { text: row.problem, problem: true }
-      : row.note !== undefined
-        ? { text: row.note }
-        : row.kind === SERVER_ROW.RECONNECT
-          ? { text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED], problem: true }
-          : row.kind === SERVER_ROW.CONNECT && purpose !== undefined
-            ? { text: purpose }
-            : undefined;
-
-  return [
-    ...(standing === undefined ? [] : [standing]),
-    ...(row.said === undefined ? [] : [{ text: row.said }]),
-    ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
-  ];
 }
 
 function useIntegrationActs(
@@ -339,53 +310,8 @@ function useIntegrationActs(
   return { refusals, busy, actOf, menuOf, addOf, disconnect, retry };
 }
 
-function heldRows(rows: readonly ServerRow[], statuses: IntegrationStatuses): readonly ServerRow[] {
-  return rows.filter((row) => {
-    const status = statuses.statusOf(row.connection);
-
-    return status === INTEGRATION_STATUS.CONNECTED || status === INTEGRATION_STATUS.EXPIRED;
-  });
-}
-
 export function opensPage(rows: readonly ServerRow[], statuses: IntegrationStatuses): boolean {
   return heldRows(rows, statuses).some((row) => !bySignIn(row.provider));
-}
-
-export function appLines(
-  provider: IntegrationProvider,
-  rows: readonly ServerRow[],
-  statuses: IntegrationStatuses,
-  refusals: ReadonlyMap<string, string>,
-): readonly ConnectionLine[] {
-  const held = heldRows(rows, statuses);
-  const names = held.flatMap((row) => row.accountName ?? []);
-
-  const needing = held.find(
-    (row) =>
-      row.problem !== undefined ||
-      row.kind === SERVER_ROW.RECONNECT ||
-      row.kind === SERVER_ROW.SIGNING_IN,
-  );
-
-  const owner = held.length > 1 ? needing?.accountName : undefined;
-  const purpose = INTEGRATION_PURPOSE[provider];
-
-  const standing =
-    needing === undefined
-      ? purpose === undefined
-        ? []
-        : [{ text: purpose }]
-      : rowLines(needing, undefined).map((line, at) =>
-          at === 0 && owner !== undefined ? { ...line, text: `${owner}: ${line.text}` } : line,
-        );
-
-  const refused = rows.flatMap((row) => {
-    const text = refusals.get(row.connection);
-
-    return text === undefined ? [] : [{ text, problem: true }];
-  });
-
-  return [...(names.length === 0 ? [] : [{ text: andList(names) }]), ...standing, ...refused];
 }
 
 export function disconnectAsked(asked: ServerRow | undefined) {

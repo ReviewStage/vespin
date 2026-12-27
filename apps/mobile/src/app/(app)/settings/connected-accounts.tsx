@@ -21,12 +21,8 @@ import {
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  appLines,
-  opensPage,
-  rowLines,
-  useIntegrations,
-} from "../../../integrations/use-integrations-page.js";
+import { appLines, rowLines } from "../../../integrations/integration-lines.js";
+import { opensPage, useIntegrations } from "../../../integrations/use-integrations-page.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
