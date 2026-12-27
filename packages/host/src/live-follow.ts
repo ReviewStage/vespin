@@ -24,6 +24,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  FiberHandle,
   Option,
   Predicate,
   Queue,
@@ -32,6 +33,7 @@ import {
   Schedule,
   Schema,
   SchemaAST,
+  Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -72,20 +74,13 @@ const LIVE_POLL_WOKEN_FLOOR = Duration.millis(100);
 const POLL_AFTER = {
   FLOOR: "floor",
   WOKEN: "woken",
-  AT_ONCE: "at-once",
 } as const;
 
 type PollAfter = (typeof POLL_AFTER)[keyof typeof POLL_AFTER];
 
 const POLL_SPACING = Schedule.spaced(LIVE_POLL_FLOOR).pipe(
   Schedule.modifyDelay(({ input, duration }: { input: PollAfter; duration: Duration.Duration }) =>
-    Effect.succeed(
-      input === POLL_AFTER.AT_ONCE
-        ? Duration.zero
-        : input === POLL_AFTER.WOKEN
-          ? LIVE_POLL_WOKEN_FLOOR
-          : duration,
-    ),
+    Effect.succeed(input === POLL_AFTER.WOKEN ? LIVE_POLL_WOKEN_FLOOR : duration),
   ),
 );
 
@@ -139,6 +134,7 @@ export type TxWait = (txid: string, timeout: Duration.Duration) => Effect.Effect
 export interface SyncStanding {
   readonly past: string | undefined;
   readonly next: string;
+  readonly at?: string;
   readonly gone: readonly string[];
   readonly paged?: true;
   readonly carried?: ReadonlySet<string>;
@@ -169,12 +165,15 @@ function pageOf<Part extends string>(read: SealedRead<Part>): string | undefined
 }
 
 export function syncIdOf(standing: SyncStanding | undefined): bigint | undefined {
-  return standing !== undefined && /^\d+$/.test(standing.next) ? BigInt(standing.next) : undefined;
+  const at = standing?.at ?? standing?.next;
+
+  return at !== undefined && /^\d+$/.test(at) ? BigInt(at) : undefined;
 }
 
 export interface PagedRows<Rows> {
   keysOf(rows: Rows): Iterable<string>;
   join(held: Rows, page: Rows): Rows;
+  over?(older: Rows, newer: Rows, gone: ReadonlySet<string>): Rows;
 }
 
 export interface SealedRead<Part extends string> {
@@ -201,6 +200,7 @@ export interface LiveFollowDependencies<Part extends string> {
   readonly onTxWait?: (wait: TxWait | undefined) => void;
   readonly behind?: () => void;
   readonly heldOn?: readonly Part[];
+  readonly besidePages?: boolean;
 }
 
 type StreamedFollowDependencies<Part extends string> = Omit<
@@ -325,6 +325,10 @@ function rowsOf<Part extends string>(
 
   // SAFETY: every part is written above, each with its rows.
   return Object.fromEntries(rows) as Readonly<Record<Part, readonly unknown[]>>;
+}
+
+function startsOver<Part extends string>(parts: readonly Part[], read: SealedRead<Part>): boolean {
+  return rowsOf(parts, read) !== undefined && syncStandingOf(read)?.past === undefined;
 }
 
 export function droppedParts<Part extends string>(
@@ -462,8 +466,6 @@ export function liveAnswers<Part extends string>(
             dependencies.onTxWait?.(confirmations.wait);
           }
 
-          if (pageOf(read) !== undefined) return POLL_AFTER.AT_ONCE;
-
           return txids.length > 0 ? POLL_AFTER.WOKEN : POLL_AFTER.FLOOR;
         });
 
@@ -475,49 +477,102 @@ export function liveAnswers<Part extends string>(
       let seen = standing(opened.queries);
       let cursor = cursorOf(opened);
       let sync = syncStandingOf(opened)?.next;
-      let page = pageOf(opened);
       const foreground = yield* ForegroundClock;
       let stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
       let failures = 0;
-      yield* answered(opened);
 
-      const pollOnce = Effect.gen(function* () {
-        const stalled =
-          page === undefined && sync !== undefined && foregroundPassed(foreground, stallAt);
-
-        if (stalled) stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
-        const read = yield* dependencies.poll(seen, cursor, stalled ? undefined : sync, page);
-
-        if ("failure" in read) {
+      const failed = (read: LiveFailure, times: number) =>
+        Effect.suspend(() => {
           if (ended(read)) {
             Queue.failCauseUnsafe(queue, Cause.fail(new LiveBroken({ reason: GONE })));
 
-            return yield* Effect.never;
+            return Effect.never;
           }
 
           last = undefined;
+
+          if (times > 1) dependencies.behind?.();
+
+          return Effect.fail(read);
+        });
+
+      const laterPages = yield* FiberHandle.make<void, LiveFailure>();
+
+      const pagesFrom = (at: string | undefined, first: string) => {
+        let page = first;
+        let pageFailures = 0;
+
+        const pageOnce = Effect.gen(function* () {
+          const read = yield* dependencies.poll(undefined, undefined, at, page);
+
+          if ("failure" in read) {
+            pageFailures += 1;
+
+            return yield* failed(read, pageFailures);
+          }
+
+          pageFailures = 0;
+          yield* answered(read);
+          const next = pageOf(read);
+          page = next ?? page;
+
+          return next !== undefined;
+        });
+
+        return pageOnce.pipe(
+          Effect.retry(POLL_BACKOFF),
+          Effect.repeat({ while: (more) => more }),
+          Effect.asVoid,
+        );
+      };
+
+      const pagesFollowed = (read: SealedRead<Part>) => {
+        const page = pageOf(read);
+
+        if (page !== undefined) return FiberHandle.run(laterPages, pagesFrom(sync, page));
+
+        return startsOver(parts, read) ? FiberHandle.clear(laterPages) : Effect.void;
+      };
+
+      yield* answered(opened);
+      yield* pagesFollowed(opened);
+
+      const pollOnce = Effect.gen(function* () {
+        if (
+          dependencies.besidePages !== true &&
+          Option.isSome(yield* FiberHandle.get(laterPages))
+        ) {
+          yield* FiberHandle.awaitEmpty(laterPages);
+          stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
+        }
+
+        const stalled = sync !== undefined && foregroundPassed(foreground, stallAt);
+
+        if (stalled) stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
+        const read = yield* dependencies.poll(seen, cursor, stalled ? undefined : sync);
+
+        if ("failure" in read) {
           seen = undefined;
           failures += 1;
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
 
-          if (failures > 1) dependencies.behind?.();
-
-          return yield* Effect.fail(read);
+          return yield* failed(read, failures);
         }
 
         failures = 0;
         seen = standing(read.queries) ?? seen;
         cursor = cursorOf(read) ?? cursor;
         const stood = syncStandingOf(read);
-        const paged = page !== undefined;
-        page = pageOf(read);
 
-        if (stood !== undefined && (stood.next !== sync || !stood.heldBack || paged)) {
+        if (stood !== undefined && (stood.next !== sync || !stood.heldBack)) {
           sync = stood.next;
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
         }
 
-        return yield* answered(read);
+        const after = yield* answered(read);
+        yield* pagesFollowed(read);
+
+        return after;
       });
 
       yield* Effect.forkScoped(
@@ -633,6 +688,19 @@ function rowsDecoder<Rows>(
     );
 }
 
+const REPLACED = Symbol("the page's whole answer was replaced");
+
+const FIRST_PAGE: SyncStanding = { past: "", next: "", gone: [], paged: true };
+
+interface Paging<Rows, Read> {
+  page: string;
+  at: string;
+  readonly carried: Set<string>;
+  held: Rows | undefined;
+  readonly gone: Set<string>;
+  moved: { readonly rows: Rows; readonly read: Read } | undefined;
+}
+
 export function followTakingRows<
   Part extends string,
   Rows,
@@ -646,6 +714,7 @@ export function followTakingRows<
       page?: string,
     ) => Effect.Effect<Read | LiveFailure>;
     readonly pages?: PagedRows<Rows>;
+    readonly decoded?: (read: Read, rows: Rows) => void;
   },
   first: FirstRead<Read>,
   schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
@@ -653,46 +722,77 @@ export function followTakingRows<
 ): Effect.Effect<void, LiveBroken> {
   const decode = rowsDecoder(schema);
   const parts = partsOf(first.peek());
-  let paging: { readonly carried: Set<string>; held: Rows | undefined } | undefined;
+  const { pages, decoded: heard } = dependencies;
+  const taking = Semaphore.makeUnsafe(1).withPermits(1);
+  let paging: Paging<Rows, Read> | undefined;
 
-  const handed = (read: Read, rows: Rows): Effect.Effect<void> => {
+  const answerLanded = (read: Read, rows: Rows): Effect.Effect<unknown> => {
     const said = syncStandingOf(read);
-    const page = pageOf(read);
 
-    if (said === undefined || (page === undefined && paging === undefined)) {
-      return take(rows, said, read);
+    if (said?.past === undefined) {
+      const page = pageOf(read);
+
+      if (said === undefined || page === undefined) {
+        paging = undefined;
+
+        return take(rows, said, read);
+      }
+
+      paging = {
+        page,
+        at: said.next,
+        carried: new Set(pages?.keysOf(rows)),
+        held: undefined,
+        gone: new Set(),
+        moved: undefined,
+      };
+
+      return take(rows, FIRST_PAGE, read);
     }
 
-    const firstPage = paging === undefined;
-    const pages = paging ?? { carried: new Set<string>(), held: undefined };
-    const join = dependencies.pages?.join;
+    if (paging === undefined || pages?.over === undefined) return take(rows, said, read);
 
-    for (const key of dependencies.pages?.keysOf(rows) ?? []) pages.carried.add(key);
-    const joined = pages.held === undefined || join === undefined ? rows : join(pages.held, rows);
+    for (const key of said.gone) paging.gone.add(key);
 
-    if (page !== undefined) {
-      paging = pages;
+    for (const key of pages.keysOf(rows)) paging.gone.delete(key);
 
-      if (firstPage) return take(rows, { past: "", next: "", gone: [], paged: true }, read);
-      pages.held = joined;
+    const moved =
+      paging.moved === undefined ? rows : pages.over(paging.moved.rows, rows, paging.gone);
+
+    paging.moved = { rows: moved, read };
+    paging.at = said.next;
+
+    return take(rows, { past: said.past, next: "", at: said.next, gone: said.gone }, read);
+  };
+
+  const pageLanded = (asked: string, read: Read, rows: Rows): Effect.Effect<unknown> => {
+    if (paging?.page !== asked) return Effect.succeed(REPLACED);
+    const { carried, held, moved, gone, at } = paging;
+
+    for (const key of pages?.keysOf(rows) ?? []) carried.add(key);
+    const joined = held === undefined || pages === undefined ? rows : pages.join(held, rows);
+    const next = pageOf(read);
+
+    if (next !== undefined) {
+      paging.page = next;
+      paging.held = joined;
 
       return Effect.void;
     }
 
     paging = undefined;
 
-    const standing: SyncStanding = {
-      past: "",
-      next: said.next,
-      gone: [],
-      paged: true,
-      carried: pages.carried,
-    };
+    for (const key of gone) carried.delete(key);
+    const standing: SyncStanding = { past: "", next: at, gone: [], paged: true, carried };
 
-    return take(joined, standing, read);
+    if (moved === undefined || pages?.over === undefined) return take(joined, standing, read);
+
+    for (const key of pages.keysOf(moved.rows)) carried.add(key);
+
+    return take(pages.over(joined, moved.rows, gone), standing, moved.read);
   };
 
-  const taken = (read: Read) => {
+  const taken = (read: Read, asked?: string) => {
     const carried = rowsOf(parts, read);
 
     if (carried === undefined) return Effect.succeed(true);
@@ -700,7 +800,17 @@ export function followTakingRows<
     return Effect.flatMap(decode(carried), (decoded) =>
       Option.match(decoded, {
         onNone: () => Effect.succeed(false),
-        onSome: (rows) => Effect.as(handed(read, rows), true),
+        onSome: (rows) => {
+          heard?.(read, rows);
+
+          const landed = Effect.suspend(() =>
+            asked === undefined ? answerLanded(read, rows) : pageLanded(asked, read, rows),
+          );
+
+          return Effect.flatMap(taking(landed), (how) =>
+            how === REPLACED ? Effect.never : Effect.succeed(true),
+          );
+        },
       }),
     );
   };
@@ -709,15 +819,17 @@ export function followTakingRows<
     Effect.flatMap(dependencies.poll(after, cursor, sync, page), (read) =>
       "failure" in read
         ? Effect.succeed(read)
-        : Effect.map(taken(read), (decoded) =>
+        : Effect.map(taken(read, page), (decoded) =>
             decoded ? read : { failure: "a row did not decode" },
           ),
     );
 
+  const besidePages = pages?.over !== undefined;
+
   const followed = (read: Read): Effect.Effect<void, LiveBroken> =>
     Effect.flatMap(taken(read), (decoded) =>
       decoded
-        ? Stream.runDrain(liveAnswers({ ...dependencies, poll }, firstReadOf(read)))
+        ? Stream.runDrain(liveAnswers({ ...dependencies, poll, besidePages }, firstReadOf(read)))
         : Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
     );
 
