@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { eq } from "drizzle-orm";
@@ -40,11 +39,15 @@ interface Mark {
 const askedThread = (
   scope: { readonly owner: string; readonly organizationId: string; readonly agentId: string },
   root: string,
-  marks: { readonly ask: Mark; readonly thread?: Mark; readonly onChatRow?: boolean },
+  marks: {
+    readonly ask: Mark;
+    readonly laterAsk?: Mark;
+    readonly thread?: Mark;
+    readonly itemsOwn?: boolean;
+  },
 ) =>
   Effect.gen(function* () {
     const db = yield* Database;
-    const chatId = `${root}-ask`;
 
     const said = {
       agentId: scope.agentId,
@@ -53,32 +56,46 @@ const askedThread = (
       text: "Merge it?",
     };
 
-    yield* db.insert(inboxMessage).values([
-      { ...said, chatId: root, createdAt: at(0) },
-      { ...said, chatId, threadRoot: root, createdAt: ASKED_AT },
-    ]);
+    yield* db.insert(inboxMessage).values({ ...said, chatId: root, createdAt: at(0) });
 
-    const [item] = yield* db
-      .insert(inboxItem)
-      .values({
-        userId: scope.owner,
-        taskId: null,
-        organizationId: scope.organizationId,
-        agentId: scope.agentId,
-        key: marks.onChatRow === false ? randomUUID() : chatId,
-        revision: 1,
-        version: 5,
-        title: "Merge it?",
-        needsReply: false,
-        status: INBOX_STATUS.ANSWERED,
-        postedAt: ASKED_AT,
-        updatedAt: at(20),
-      })
-      .returning({ id: inboxItem.id });
+    const asks = [
+      { chatId: `${root}-ask`, askedAt: ASKED_AT, mark: marks.ask },
+      ...(marks.laterAsk === undefined
+        ? []
+        : [{ chatId: `${root}-later`, askedAt: at(15), mark: marks.laterAsk }]),
+    ];
 
-    if (item === undefined) return yield* Effect.die("the ask was not written");
+    for (const { chatId, askedAt, mark } of asks) {
+      const [item] = yield* db
+        .insert(inboxItem)
+        .values({
+          userId: scope.owner,
+          taskId: null,
+          organizationId: scope.organizationId,
+          agentId: scope.agentId,
+          key: chatId,
+          revision: 1,
+          version: 5,
+          title: "Merge it?",
+          needsReply: false,
+          status: INBOX_STATUS.ANSWERED,
+          postedAt: askedAt,
+          updatedAt: at(20),
+        })
+        .returning({ id: inboxItem.id });
 
-    yield* db.insert(inboxItemRead).values({ itemId: item.id, userId: scope.owner, ...marks.ask });
+      if (item === undefined) return yield* Effect.die("the ask was not written");
+
+      yield* db.insert(inboxMessage).values({
+        ...said,
+        itemId: marks.itemsOwn === false ? null : item.id,
+        chatId,
+        threadRoot: root,
+        createdAt: askedAt,
+      });
+
+      yield* db.insert(inboxItemRead).values({ itemId: item.id, userId: scope.owner, ...mark });
+    }
 
     if (marks.thread !== undefined) {
       yield* db.insert(threadRead).values({
@@ -135,10 +152,15 @@ it.layer(getTestDB())("the ask marks backfill of thread_read", (it) => {
           ask: read,
           thread: { readThrough: at(5), markedUnread: true },
         });
-        yield* askedThread(scope, "item-only", { ask: read, onChatRow: false });
+        yield* askedThread(scope, "keyed-by-a-plain-reply", { ask: read, itemsOwn: false });
         yield* askedThread(scope, "item-unread", {
           ask: { readThrough: at(20), markedUnread: true },
         });
+        yield* askedThread(scope, "item-unread-then-read", {
+          ask: { readThrough: null, markedUnread: true },
+          laterAsk: read,
+        });
+        yield* askedThread(scope, "two-asks", { ask: read, laterAsk: { readThrough: null } });
         yield* askedThread(scope, "unmarked", { ask: read });
 
         const before = yield* marksLogged;
@@ -150,9 +172,10 @@ it.layer(getTestDB())("the ask marks backfill of thread_read", (it) => {
           [owner, "ahead", at(30), false],
           [owner, "behind", ASKED_AT, false],
           [owner, "hand-unread", at(5), true],
+          [owner, "two-asks", ASKED_AT, false],
           [owner, "unmarked", ASKED_AT, false],
         ]);
-        expect(moved - before).toBe(2);
+        expect(moved - before).toBe(3);
         expect(yield* marksLogged).toBe(moved);
       }),
   );
