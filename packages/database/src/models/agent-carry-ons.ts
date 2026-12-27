@@ -1,5 +1,5 @@
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -23,7 +23,7 @@ const countUnanswered = SqlSchema.findOneOption({
   execute: ({ userId, conversationId }) =>
     Database.use((db) => {
       const answered = db
-        .select({ seq: sql<number>`coalesce(max(${answers.seq}), -1)` })
+        .select({ seq: sql<number>`${answers.seq}` })
         .from(answers)
         .where(
           and(
@@ -32,7 +32,9 @@ const countUnanswered = SqlSchema.findOneOption({
             isNotNull(answers.turnId),
             SAYS_SOMETHING,
           ),
-        );
+        )
+        .orderBy(desc(answers.seq))
+        .limit(1);
 
       return db
         .select({ count: sql<number>`count(*)::int` })
@@ -44,7 +46,7 @@ const countUnanswered = SqlSchema.findOneOption({
             eq(messages.role, MESSAGE_ROLE.USER),
             eq(LINE_CHANNEL, MESSAGE_CHANNEL.CARRY_ON),
             isNull(messages.withdrawnAt),
-            sql`${messages.seq} > (${answered})`,
+            sql`${messages.seq} > coalesce((${answered}), -1)`,
           ),
         );
     }),
