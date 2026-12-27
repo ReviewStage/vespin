@@ -125,7 +125,12 @@ function FieldSection({
   readonly children: ReactNode;
 }) {
   return (
-    <ListSection title={title} footer={problem} footerTone={footerToneOf(problem)}>
+    <ListSection
+      title={title}
+      footer={problem}
+      footerTone={footerToneOf(problem)}
+      footerComesAndGoes
+    >
       {children}
     </ListSection>
   );
