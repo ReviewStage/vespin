@@ -277,6 +277,7 @@ const writtenLine = (agent: Agent, text: string) =>
       conversationId: agent.conversationId,
       message: text,
       lineId: sentLineId(clientKey),
+      thread: "a1b2c3d4",
     };
   });
 
@@ -389,10 +390,10 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
       expect(launched.firstSequence).toBe(took ? 1 : 2);
 
       const messages = pulledInputLines(offered.map(({ text }) => text)).flatMap((input) =>
-        input.type === INPUT_LINE.MESSAGE ? [input.uuid] : [],
+        input.type === INPUT_LINE.MESSAGE ? [{ uuid: input.uuid, thread: input.thread }] : [],
       );
 
-      expect(messages).toEqual(took ? [] : [line.lineId]);
+      expect(messages).toEqual(took ? [] : [{ uuid: line.lineId, thread: line.thread }]);
     }),
   );
 

@@ -40,6 +40,7 @@ it.effect("signs an agent in by its auth method before it opens a session", () =
         authMethod: "api_key",
         mcpServers: [],
         permissions: { allowed: () => true, allowForAgent: () => undefined },
+        forks: undefined,
         efforts: [],
         compactCommand: "/compact",
         silence: { afterMs: 1000, detail: "silent" },

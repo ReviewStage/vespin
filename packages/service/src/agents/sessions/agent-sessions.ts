@@ -104,6 +104,7 @@ export interface SessionMessage {
   readonly message: string | UserContent;
   readonly timeZone?: string;
   readonly lineId?: string;
+  readonly thread?: string;
   readonly turnId?: string;
 }
 

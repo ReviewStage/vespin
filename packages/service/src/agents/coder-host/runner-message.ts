@@ -327,7 +327,12 @@ export const messageLine = (
   });
 
   return {
-    line: { type: INPUT_LINE.MESSAGE, uuid, content },
+    line: {
+      type: INPUT_LINE.MESSAGE,
+      uuid,
+      ...(message.thread === undefined ? undefined : { thread: message.thread }),
+      content,
+    },
     files,
     fetches: layout.fetchesFiles,
     spoken: message.spoken === true,

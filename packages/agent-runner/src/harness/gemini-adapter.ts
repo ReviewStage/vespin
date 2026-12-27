@@ -92,6 +92,9 @@ const STEER_REFUSED = /^Can't add this prompt to session /u;
 
 const AGY_ERROR = /^\n⚠ [^\n]+\n?$/u;
 
+const FORK_NOTE =
+  "<parallel_answer>You are a copy of your main session, which is at work on another thread right now. Answer this message alone, and leave the other thread's work to your main session.</parallel_answer>";
+
 const AGY_LOG_FILE = `${AGY_FOLDER.IN_HOME}/vespin-acp.log`;
 
 function agyArgs(home: string, credentialHome: string): readonly string[] {
@@ -345,11 +348,15 @@ const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (
   yield* session.choose(CONFIG_OPTION.THOUGHT_LEVEL, thinkingLevelOf(effort, levels));
 });
 
+function permissionModeOf(config: GeminiConfig) {
+  return config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS;
+}
+
 function permissionsOf(config: GeminiConfig): AcpHarness["permissions"] {
   const allowedForAgent = new Set<string>();
 
   const rules: PermissionRules = {
-    mode: config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS,
+    mode: permissionModeOf(config),
     cwd: config.cwd,
     servers: mcpServersOf(config).map((server) => server.name),
     allowedCommands: config.allowedCommands ?? [],
@@ -549,6 +556,14 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
     authMethod: undefined,
     mcpServers: [],
     permissions: permissionsOf(config),
+    forks:
+      proxy !== undefined && permissionModeOf(config) === PERMISSION_MODE.FULL_ACCESS
+        ? {
+            metaOf: (messageId) => ({ jetbrains: { air: { fork: { messageId } } } }),
+            made: proxy.speakAs,
+            note: FORK_NOTE,
+          }
+        : undefined,
     efforts: Object.values(GEMINI_EFFORT),
     compactCommand: "/compact",
     silence: { afterMs: GEMINI_UNANSWERED.SILENCE_MS, detail: GEMINI_SILENT_DETAIL },
