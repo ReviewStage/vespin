@@ -40,8 +40,6 @@ import { useIntegrationToolReads } from "../integration-tools.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-const NOT_OFFERED = (name: string) => `${name} isn't available here.`;
-
 const ADD_ACCOUNT = {
   PRESS: "Add account",
   RUNNING: "Opening the sign-in",
@@ -118,7 +116,7 @@ export function IntegrationProviderPage({
             </SettingsRowMark>
           }
           label={name}
-          description={NOT_OFFERED(name)}
+          description={INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(name)}
         />
       </SettingsSection>
     );

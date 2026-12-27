@@ -142,20 +142,16 @@ export default function IntegrationScreen() {
   const own = rows.filter((row) => row.provider === provider);
   const only = own.length === 1 ? own[0] : undefined;
 
-  const shown = statuses.answer !== undefined && provider !== undefined && own.length > 0;
-
-  const gone = statuses.answer !== undefined && !shown;
-
-  useBackWhenGone(gone);
+  useBackWhenGone(provider === undefined);
 
   const question = disconnectAsked(asked);
 
-  if (!shown) {
+  if (statuses.answer === undefined || provider === undefined) {
     return (
       <>
         <Stack.Screen options={{ title: NO_BAR_TITLE }} />
         <Screen ground={SCREEN_GROUND.GROUPED}>
-          {statuses.answer !== undefined ? null : statuses.readFailed ? (
+          {provider === undefined ? null : statuses.readFailed ? (
             <EmptyState
               title={INTEGRATIONS_PAGE_WORDS.READ_FAILED}
               symbol={GLYPH.FAILED}
@@ -174,7 +170,17 @@ export default function IntegrationScreen() {
     <>
       <Stack.Screen options={{ title: INTEGRATION_NAME[provider] }} />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        {only === undefined ? (
+        {own.length === 0 ? (
+          <SettingsForm>
+            <ListSection>
+              <ConnectionRow
+                name={INTEGRATION_NAME[provider]}
+                mark={INTEGRATION_MARK_ASSET[provider]}
+                lines={[{ text: INTEGRATIONS_PAGE_WORDS.NOT_OFFERED(INTEGRATION_NAME[provider]) }]}
+              />
+            </ListSection>
+          </SettingsForm>
+        ) : only === undefined ? (
           <SeveralAccounts provider={provider} rows={own} page={page} />
         ) : (
           <OneAccount
