@@ -5,10 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { recordUsageCharges, type UsageCharge } from "@repo/database/models/usage-charges";
-import {
-  recordMetronomeCustomer,
-  recordStripeCustomer,
-} from "@repo/database/models/workspace-billing";
+import { recordStripeCustomer } from "@repo/database/models/workspace-billing";
 import { agentTable } from "@repo/database/schemas/agent";
 import { turns } from "@repo/database/schemas/storage";
 import {
@@ -86,8 +83,6 @@ function stripe() {
 function environment(live: boolean): Layer.Layer<BillingEnvironment> {
   const values: BillingEnvironmentValues = {
     live,
-    metronome: undefined,
-    metronomeWebhookSecret: undefined,
     stripeSecretKey: Redacted.make("stripe-test-key"),
     stripeWebhookSecret: undefined,
     exemptWorkspaceId: undefined,
@@ -161,7 +156,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         });
 
         const customer = `cus_${randomUUID()}`;
-        yield* recordMetronomeCustomer(acme, `customer-${acme}`);
         yield* recordStripeCustomer(acme, customer);
 
         assert.equal(
@@ -190,7 +184,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
       const outsider = yield* openAccount;
       const acme = yield* openWorkspace(owner);
       yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
-      yield* recordMetronomeCustomer(acme, `customer-${acme}`);
       yield* recordStripeCustomer(acme, `cus_${randomUUID()}`);
       const fake = stripe();
       const services = Layer.mergeAll(fake.layer, environment(true), HOSTED);

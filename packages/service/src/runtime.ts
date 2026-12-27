@@ -71,9 +71,7 @@ const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transpo
 const sandboxSessionsHanded = Layer.effect(SandboxSessions, Effect.service(SandboxSessions));
 
 const usageQueues = usageQueuesFromEnvironment.pipe(
-  Layer.provide(
-    Layer.mergeAll(webSqlClient, FetchHttpClient.layer, billingEnvironment, sandboxSessionsHanded),
-  ),
+  Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
 );
 
 export const webServices = Layer.mergeAll(
@@ -82,7 +80,7 @@ export const webServices = Layer.mergeAll(
   Layer.effect(HostSandbox, Effect.service(HostSandbox)),
   sandboxSessionsHanded,
   endedSessionsChargedOnDelete.pipe(
-    Layer.provide(Layer.mergeAll(webSqlClient, usageQueues, sandboxSessionsHanded)),
+    Layer.provide(Layer.mergeAll(webSqlClient, sandboxSessionsHanded)),
   ),
   usageQueues,
   FetchHttpClient.layer,

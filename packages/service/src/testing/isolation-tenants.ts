@@ -456,8 +456,6 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
       }),
       Layer.succeed(BillingEnvironment, {
         live: false,
-        metronome: undefined,
-        metronomeWebhookSecret: undefined,
         stripeSecretKey: undefined,
         stripeWebhookSecret: undefined,
         exemptWorkspaceId: undefined,

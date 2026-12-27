@@ -11,12 +11,3 @@ export const SANDBOX_USAGE_CHECK = {
   FAILED_AGAIN: Duration.minutes(1),
   PUBLISH_WAIT: Duration.seconds(5),
 } as const;
-
-export const USAGE_SEND = {
-  TOPIC: "usage-sends",
-  PATH: "/api/billing/usage-sends",
-  MAX_DURATION_SECONDS: 120,
-  RETENTION: Duration.days(1),
-  FAILED_AGAIN: Duration.minutes(5),
-  PUBLISH_WAIT: Duration.seconds(5),
-} as const;

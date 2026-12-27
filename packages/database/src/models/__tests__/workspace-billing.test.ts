@@ -6,8 +6,6 @@ import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
 import {
-  recordMetronomeContract,
-  recordMetronomeCustomer,
   recordStripeCustomer,
   setStripeCustomerBlocked,
   workspaceBilling,
@@ -24,31 +22,22 @@ const openAccount = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("workspace billing", (it) => {
-  it.effect("keeps the first customer recorded and the contract made on it", () =>
+  it.effect("records a workspace's first Stripe customer, and replaces it with a later one", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
       const acme = yield* openWorkspace(owner);
+      const [first, second] = [`cus_${randomUUID()}`, `cus_${randomUUID()}`];
 
       assert.equal(Option.isNone(yield* workspaceBilling(acme)), true);
 
-      const first = yield* recordMetronomeCustomer(acme, "customer-first");
-      const second = yield* recordMetronomeCustomer(acme, "customer-second");
+      for (const stripeCustomerId of [first, second]) {
+        yield* recordStripeCustomer(acme, stripeCustomerId);
 
-      assert.equal(first.metronomeCustomerId, "customer-first");
-      assert.equal(second.metronomeCustomerId, "customer-first");
-
-      yield* recordMetronomeContract(acme, "contract-1");
-
-      assert.deepEqual(
-        yield* workspaceBilling(acme),
-        Option.some({
-          organizationId: acme,
-          metronomeCustomerId: "customer-first",
-          metronomeContractId: "contract-1",
-          stripeCustomerId: null,
-          blockedAt: null,
-        }),
-      );
+        assert.deepEqual(
+          yield* workspaceBilling(acme),
+          Option.some({ organizationId: acme, stripeCustomerId, blockedAt: null }),
+        );
+      }
     }),
   );
 
@@ -56,13 +45,14 @@ it.layer(getTestDB())("workspace billing", (it) => {
     Effect.gen(function* () {
       const owner = yield* openAccount;
       const [acme, globex] = [yield* openWorkspace(owner), yield* openWorkspace(owner)];
-      yield* recordMetronomeCustomer(acme, "customer-acme");
-      yield* recordMetronomeCustomer(globex, "customer-globex");
+      const acmeStripe = `cus_${randomUUID()}`;
+      yield* recordStripeCustomer(acme, acmeStripe);
+      yield* recordStripeCustomer(globex, `cus_${randomUUID()}`);
 
       const read = yield* workspaceBillings([acme]);
 
       assert.deepEqual([...read.keys()], [acme]);
-      assert.equal(read.get(acme)?.metronomeCustomerId, "customer-acme");
+      assert.equal(read.get(acme)?.stripeCustomerId, acmeStripe);
     }),
   );
 
@@ -76,7 +66,6 @@ it.layer(getTestDB())("workspace billing", (it) => {
         [acme, acmeStripe],
         [globex, globexStripe],
       ] as const) {
-        yield* recordMetronomeCustomer(workspace, `customer-${workspace}`);
         yield* recordStripeCustomer(workspace, stripe);
       }
 
