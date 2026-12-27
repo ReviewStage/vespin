@@ -188,6 +188,7 @@
     "./manager-greeting": "./src/manager-greeting.js",
     "./chief-of-staff-rounds": "./src/chief-of-staff-rounds.js",
     "./manager-templates": "./src/manager-templates.js",
+    "./manager-usage-view": "./src/manager-usage-view.js",
     "./manager-wire": "./src/manager-wire.js",
     "./allowed-command-model": "./src/allowed-command-model.js",
     "./allowed-command-wire": "./src/allowed-command-wire.js",
