@@ -144,6 +144,8 @@ export * from "./components/dialog/dialog-actions.js";
 
 export * from "./components/disclosure/disclosure.js";
 
+export * from "./components/disclosure/disclosure-state.js";
+
 export * from "./components/disclosure/ground-press.js";
 
 export * from "./components/docked-tray/docked-tray.js";
@@ -501,6 +503,8 @@ export * from "./components/toolbar/toolbar.js";
 export * from "./components/tooltip/hint.js";
 
 export * from "./components/tooltip/tooltip.js";
+
+export * from "./components/trace/trace.js";
 
 export * from "./components/transcript-rail/transcript-rail.js";
 

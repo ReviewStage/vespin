@@ -179,7 +179,6 @@ import {
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineRef,
-  LineSummary,
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
   MessageActions,
@@ -192,6 +191,10 @@ import {
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceLine,
   useKeptAnnounce,
   withContextMenu,
   yieldingToInner,
@@ -240,7 +243,6 @@ import {
   automationActor,
   namedAutomationActor,
 } from "../actor-ref.js";
-import { Fold, FoldBody } from "../ai-elements/fold.js";
 import {
   Message,
   MessageContent,
@@ -1224,18 +1226,20 @@ const SteadyAgentPart = memo(AgentPartView, (a, b) =>
 
 function OriginBody({ body }: { body: string }): React.JSX.Element {
   return (
-    <Fold className="agent-origin-body text-caption-inline">
-      <LineSummary brightens>
-        <DisclosureChevron />
-        <GlyphSlot size={ICON_SIZE.MEDIUM}>
-          <WebhookIcon />
-        </GlyphSlot>
-        {WEBHOOK_BODY_LABEL}
-      </LineSummary>
-      <FoldBody>
+    <TraceCollapsible className="agent-origin-body text-caption-inline">
+      <TraceCollapsibleTrigger brightens>
+        <TraceLine>
+          <DisclosureChevron />
+          <GlyphSlot size={ICON_SIZE.MEDIUM}>
+            <WebhookIcon />
+          </GlyphSlot>
+          {WEBHOOK_BODY_LABEL}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
         <CodeCard title={WEBHOOK_BODY_KIND} code={body} copy={copyThroughShell} />
-      </FoldBody>
-    </Fold>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }
 

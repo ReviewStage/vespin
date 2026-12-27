@@ -50,6 +50,7 @@ import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppHostRead } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
+import { TRACE_TRIGGER } from "@repo/ui";
 import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -2673,7 +2674,7 @@ test("a Manager held at a usage limit mid-turn keeps the work it did open to its
   );
   await settle();
 
-  const show = [...container.querySelectorAll("summary")].find(
+  const show = [...container.querySelectorAll<HTMLElement>(TRACE_TRIGGER)].find(
     (summary) => summary.textContent === "Show work",
   );
 
