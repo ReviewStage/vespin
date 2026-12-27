@@ -6,6 +6,8 @@ import {
   claimDeviceAgentRequest,
   deviceAgentRequestAnswer,
   queueDeviceAgentRequest,
+  withdrawDeviceAgentRequest,
+  withdrawExpiredDeviceAgentRows,
 } from "@repo/database/models/device-agent-store";
 import {
   claimMachineCommand,
@@ -238,6 +240,31 @@ it.layer(services)("the bytes a Mac answers a queued row with", (it) => {
         );
         expect(yield* readDeviceAgentAnswer(stored)).toEqual(FILE_ANSWER);
         expect(yield* readMachineCommandRecording(userId, commandId)).toEqual(MP4);
+      }),
+  );
+
+  it.effect(
+    "another account withdraws none of the owner's rows, nor tombstones their objects",
+    () =>
+      Effect.gen(function* () {
+        const { userId, host, id } = yield* claimedRequest;
+        const commandId = yield* claimedCommand(userId);
+        const other = yield* openAccount;
+        yield* storeDeviceAgentAnswer(host, id, FILE_ANSWER);
+        yield* storeMachineCommandRecording(yield* memberDb(userId), commandId, MP4);
+
+        yield* withdrawMachineCommand(other, commandId);
+        yield* withdrawDeviceAgentRequest(other, id);
+        yield* withdrawExpiredDeviceAgentRows(other, new Date("2100-01-01"));
+
+        const stored = Option.getOrThrow(yield* deviceAgentRequestAnswer(userId, id));
+        const tombstoned = yield* tombstonedKeys;
+        const owned = [...objectsOf(id), ...objectsOf(commandId)];
+
+        expect(yield* readDeviceAgentAnswer(stored)).toEqual(FILE_ANSWER);
+        expect(yield* readMachineCommandRecording(userId, commandId)).toEqual(MP4);
+        expect(owned).toHaveLength(2);
+        expect(tombstoned.filter((key) => owned.includes(key))).toEqual([]);
       }),
   );
 
