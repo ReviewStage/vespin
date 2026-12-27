@@ -1061,9 +1061,11 @@ export function HeldAsk({ card, waiting }: { readonly card: ReactNode; readonly 
   return (
     <View style={styles.answer}>
       {card}
-      <NativeText style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
-        {waiting}
-      </NativeText>
+      <ReplayPrivate>
+        <NativeText style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+          {waiting}
+        </NativeText>
+      </ReplayPrivate>
     </View>
   );
 }
