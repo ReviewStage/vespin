@@ -40,13 +40,16 @@ export default function IntegrationsScreen() {
   const tokens = searchTokens(query);
   const searching = tokens.length > 0;
 
-  const foundServers =
-    servers.data?.servers.filter((server) => matchesTokens([server.name], tokens)) ?? [];
+  const foundServers = servers.data?.servers.filter((server) =>
+    matchesTokens([server.name], tokens),
+  );
 
   const custom =
-    searching && foundServers.length === 0 ? null : (
+    searching && foundServers?.length === 0 ? null : (
       <CustomMcpSection
-        read={searching ? { ...servers, data: { servers: foundServers } } : servers}
+        read={
+          foundServers === undefined ? servers : { ...servers, data: { servers: foundServers } }
+        }
       />
     );
 
