@@ -41,6 +41,7 @@ const styles = StyleSheet.create({
   title: { fontSize: ROLE_SIZE.ROW_TITLE },
   line: { fontSize: ROLE_SIZE.ROW_LINE },
   presses: { flexDirection: "row", alignItems: "center", flexShrink: 0, gap: SPACE.S1 },
+  wrapped: { flexWrap: "wrap", rowGap: SPACE.S2 },
   glyphPress: {
     minWidth: PRESS_SIZE,
     minHeight: PRESS_SIZE,
@@ -113,12 +114,14 @@ function SetupActButton({ act }: { readonly act: SetupCardAct }) {
 function SetupActs({
   act,
   edit,
+  wraps = false,
 }: {
   readonly act: SetupCardAct;
   readonly edit: SetupCardAct | undefined;
+  readonly wraps?: boolean | undefined;
 }) {
   return (
-    <View style={styles.presses}>
+    <View style={[styles.presses, wraps ? styles.wrapped : undefined]}>
       <SetupActButton act={act} />
       {edit === undefined ? null : <SetupActButton act={edit} />}
     </View>
@@ -257,7 +260,7 @@ function ActsThatFit({
       {stacked ? (
         <>
           <SetupBody {...body} />
-          <SetupActs act={act} edit={edit} />
+          <SetupActs act={act} edit={edit} wraps />
         </>
       ) : (
         <SetupBody {...body} act={act} edit={edit} natural filling={fit !== undefined} end={end} />
