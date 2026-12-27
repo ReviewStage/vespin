@@ -81,11 +81,13 @@ function resultMetadataOf(settlement: ToolCallSettlement) {
 }
 
 export function settledToolPart(
-  part: ToolPart,
+  part: ToolPart & CanonicalPartField,
   settlement: ToolCallSettlement,
-  canonical?: CanonicalToolCall,
+  settledCanonical?: CanonicalToolCall,
 ): ToolPart & CanonicalPartField {
   const resultProviderMetadata = resultMetadataOf(settlement);
+  const failed = settlement.state === TOOL_CALL_SETTLEMENT.OUTPUT_ERROR;
+  const canonical = settledCanonical ?? (failed ? part.canonical : undefined);
 
   const call = {
     type: part.type,
@@ -94,7 +96,7 @@ export function settledToolPart(
     ...(canonical === undefined ? undefined : { canonical }),
   };
 
-  return settlement.state === TOOL_CALL_SETTLEMENT.OUTPUT_ERROR
+  return failed
     ? {
         ...call,
         state: TOOL_PART_STATE.OUTPUT_ERROR,

@@ -615,6 +615,42 @@ it.layer(SUITE)("the runner events route", (it) => {
     }),
   );
 
+  it.effect(
+    "a call the service settles as unanswered keeps the canonical shape it started with",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.CURSOR, ["Find the queue."]);
+        const args = { command: "ls" };
+        const canonical = { tool: CANONICAL_TOOL.BASH, input: args, traits: { name: "shell" } };
+
+        const messagesOfTurn: readonly WireValue[] = [
+          { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+          {
+            type: "tool_call",
+            agent_id: "agent-cursor",
+            call_id: "call-shell",
+            name: "shell",
+            status: "running",
+            args,
+            [CANONICAL_CALLS_KEY]: { "call-shell": canonical },
+          },
+          { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED },
+        ];
+
+        yield* post(
+          agent.bearer,
+          // SAFETY: each message above is one the Cursor runner emits, written in its JSON shape.
+          messagesOfTurn.map((message, sequence) => ({ sequence, message }) as RunnerEvent),
+        );
+
+        const { rows } = yield* transcriptOf(agent.target.conversationId);
+        const call = rows.flatMap((row) => row.parts).find((part) => "toolCallId" in part);
+
+        expect(call).toMatchObject({ state: "output-error", canonical });
+      }),
+  );
+
   it.effect("one batch that starts and ends a turn reopens a done task and keeps its agent", () =>
     Effect.gen(function* () {
       const agent = yield* agentWithBearer;
