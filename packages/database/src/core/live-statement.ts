@@ -51,9 +51,19 @@ export function liveKeysIn(expression: SQLWrapper, keys: readonly string[]): SQL
 }
 
 export function liveKeysBound(expression: SQLWrapper, keys: readonly string[]): SQL {
+  return sql`${expression} in (${keysOf(expression, keys)})`;
+}
+
+export function livePageKeysIn(expression: SQLWrapper, keys: readonly string[]): SQL {
+  return keys.length === 0
+    ? sql`false`
+    : sql`${expression} = any(array(${keysOf(expression, keys)}))`;
+}
+
+function keysOf(expression: SQLWrapper, keys: readonly string[]): SQL {
   const type = is(expression, Column) ? expression.getSQLType() : "text";
 
-  return sql`${expression} in (select jsonb_array_elements_text(${JSON.stringify([...new Set(keys)])}::jsonb)::${sql.raw(type)})`;
+  return sql`select jsonb_array_elements_text(${JSON.stringify([...new Set(keys)])}::jsonb)::${sql.raw(type)}`;
 }
 
 const LiveValuesSchema = Schema.Array(
