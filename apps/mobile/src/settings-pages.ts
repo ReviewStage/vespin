@@ -1,5 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import {
   PUSH_NOTIFICATIONS_STATE,
   PUSH_NOTIFICATIONS_TITLE,
@@ -104,7 +105,7 @@ const PHONE_PAGE = {
   [SETTINGS_VIEW.GIT]: {
     route: SETTINGS_ROUTE.GIT,
     symbol: GLYPH.BRANCH,
-    words: GIT_WORDS,
+    words: [...GIT_WORDS, GITHUB_TOKEN_WORDS.LABEL, GITHUB_TOKEN_WORDS.SEARCH],
     testId: "settings-git",
   },
   [SETTINGS_VIEW.AGENTS]: {

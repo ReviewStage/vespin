@@ -1,5 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { USAGE_WORDS } from "@repo/features/agent-usage-model";
+import { GITHUB_TOKEN_WORDS } from "@repo/features/github-token-words";
 import { SETUP_GATE } from "@repo/settings";
 import {
   BAR_TITLE,
@@ -80,6 +81,7 @@ const SHEET_ROUTE = {
   AGENT_KEY: "agent-key",
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
   CLAUDE_SIGN_IN: "claude-sign-in",
+  GITHUB_TOKEN: "github-token",
   INVITE_PEOPLE: "invite-people",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
@@ -286,6 +288,10 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.AUTOMATION_EDITOR}
             options={{ presentation: sheetPresentation, title: "Automation" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.GITHUB_TOKEN}
+            options={{ presentation: sheetPresentation, title: GITHUB_TOKEN_WORDS.TITLE }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.INVITE_PEOPLE}

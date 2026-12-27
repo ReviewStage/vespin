@@ -28,6 +28,7 @@ export const SETTINGS_ROUTE = {
   SCRIPT: "/settings/script",
   VARIABLE: "/settings/variable",
   GITHUB: "/settings/github",
+  GITHUB_TOKEN: "/github-token",
   CONNECTED_ACCOUNTS: "/settings/connected-accounts",
   INTEGRATION: "/settings/integration",
   MACHINES: "/settings/machines",
