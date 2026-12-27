@@ -13,7 +13,23 @@ tags: [settings]
     element: "Setup scripts"
 - assertVisible: "Install script"
 - assertVisible: "ReviewStage/vespin"
+- waitForAnimationToEnd
 - takeScreenshot: settings-cloud-environment-scripts
+- tapOn: "Install script"
+- waitForAnimationToEnd
+- assertVisible: ".*postgresql-client.*"
+- assertVisible: "Last ran.*"
+- takeScreenshot: settings-cloud-environment-install-script
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- tapOn: "ReviewStage/vespin"
+- waitForAnimationToEnd
+- assertVisible: "Setup script"
+- takeScreenshot: settings-cloud-environment-setup-script
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Environment variables"
     direction: UP

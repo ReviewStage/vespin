@@ -165,6 +165,7 @@ export default function SettingsLayout() {
             name="cloud-environment"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ENVIRONMENT] }}
           />
+          <Stack.Screen name="script" />
           <Stack.Screen
             name="memory"
             options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MEMORY] }}

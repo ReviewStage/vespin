@@ -671,11 +671,9 @@ export function CodeRow({ code, testId }: { readonly code: string; readonly test
 export function ScriptRow({
   name,
   script,
-  line,
 }: {
   readonly name?: string | undefined;
   readonly script: string;
-  readonly line?: string | undefined;
 }) {
   const colors = useColors();
 
@@ -694,13 +692,6 @@ export function ScriptRow({
       >
         {script}
       </Text>
-      {line === undefined ? null : (
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
-          {line}
-        </Text>
-      )}
     </VStack>
   );
 }

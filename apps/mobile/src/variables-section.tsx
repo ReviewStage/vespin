@@ -12,6 +12,7 @@ import { agoText } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import type { AppWorkspaceVariable } from "@repo/host/app-state";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   ActionRow,
   askForWords,
@@ -50,6 +51,13 @@ export interface SectionRead<Answer> {
   readonly data: Answer | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
+}
+
+export function heldSectionRead<Answer>(
+  read: HeldRead<Answer>,
+  retry: () => void,
+): SectionRead<Answer> {
+  return { data: heldValue(read), failed: read.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 export function ReadSection<Answer>({
