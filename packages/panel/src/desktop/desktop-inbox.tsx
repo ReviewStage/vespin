@@ -4,15 +4,7 @@ import type { NewLineMark } from "@repo/features/new-line-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import {
-  FacesAtRest,
-  FILL_ELEMENT,
-  Fill,
-  SideSplit,
-  TOOLBAR_CORNERS,
-  Toolbar,
-  useSideSplit,
-} from "@repo/ui";
+import { FacesAtRest, FILL_ELEMENT, Fill, SideSplit, Toolbar, useSideSplit } from "@repo/ui";
 import {
   type InboxThreadStripTab,
   pageTab,
@@ -38,6 +30,7 @@ import {
   InboxThreadTab,
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
+import type { FocusStanding } from "../tasks/inbox-focus.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
 import { LaterList, laterOpener } from "../tasks/later-list.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
@@ -59,6 +52,7 @@ import { useInboxListing } from "../tasks/use-inbox-listing.js";
 import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import type { FileReads, SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { CatchUpHead } from "./catch-up-head.js";
 import { InboxThreadHead } from "./inbox-thread-head.js";
 import {
   INBOX_HEAD_VIEW,
@@ -67,7 +61,7 @@ import {
   InboxViews,
   useInboxView,
 } from "./inbox-views.js";
-import { PhoneHead } from "./phone-head.js";
+import type { TaskHeadBack } from "./phone-head.js";
 import {
   SIDE_PANEL_HOST,
   SidePanel,
@@ -89,7 +83,7 @@ function paneKey(tab: InboxPaneTab): string {
 interface DesktopInboxProps {
   tasks: TasksControl;
   room?: ShellRoom;
-  phoneStart?: React.ReactNode;
+  away?: TaskHeadBack | undefined;
 }
 
 type TasksField = TasksControl[keyof TasksControl];
@@ -117,18 +111,18 @@ function sameTasks(a: TasksControl, b: TasksControl): boolean {
 export const DesktopInbox = memo(function DesktopInbox({
   tasks,
   room = SHELL_ROOM.WIDE,
-  phoneStart = null,
+  away,
 }: DesktopInboxProps): React.JSX.Element {
   const drawn = useKept(tasks, sameTasks);
 
-  return <DrawnInbox tasks={drawn} room={room} phoneStart={phoneStart} />;
+  return <DrawnInbox tasks={drawn} room={room} away={away} />;
 });
 
 const DrawnInbox = memo(function DrawnInbox({
   tasks,
   room,
-  phoneStart,
-}: Required<DesktopInboxProps>): React.JSX.Element {
+  away,
+}: DesktopInboxProps & { room: ShellRoom }): React.JSX.Element {
   const { groups, whole, marks, reading, failed, onRetry, named, chosen, chosenItem } =
     useInboxListing(tasks);
 
@@ -201,7 +195,7 @@ const DrawnInbox = memo(function DrawnInbox({
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
   const mailThread = useInboxMailThread();
-  const viewChoice = useInboxView(chosen?.item.id, mailThread.thread);
+  const viewChoice = useInboxView(chosen?.item.id, mailThread.thread, phone);
   const { view, onTurn: setView } = viewChoice;
   const openPlace = useOpenPlace();
 
@@ -329,24 +323,22 @@ const DrawnInbox = memo(function DrawnInbox({
     return mark === undefined ? undefined : { mark, taken: () => byRoot?.delete(tab.thread) };
   };
 
-  const viewSwitch = <InboxViews choice={viewChoice} open={tasks.shown} later />;
-
   const title =
     view === INBOX_HEAD_VIEW.LATER
       ? INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]
       : INBOX_VIEW_WORDS.INBOX;
 
   const head = phone ? (
-    <PhoneHead
-      place="inbox"
-      start={phoneStart}
-      title={title}
-      end={viewSwitch}
-      corners={TOOLBAR_CORNERS.FIT}
-    />
+    <CatchUpHead choice={viewChoice} shown={tasks.shown} away={away} />
   ) : (
-    <Toolbar title={title} actions={viewSwitch} />
+    <Toolbar title={title} actions={<InboxViews choice={viewChoice} open={tasks.shown} later />} />
   );
+
+  const phoneHead = phone
+    ? (standing: FocusStanding) => (
+        <CatchUpHead choice={viewChoice} shown={tasks.shown} away={away} standing={standing} />
+      )
+    : undefined;
 
   const openLater = laterOpener({
     listed: (itemId) => shownGroups.some(({ items }) => items.some(({ id }) => id === itemId)),
@@ -464,8 +456,9 @@ const DrawnInbox = memo(function DrawnInbox({
                               shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
                               keysAside={sideFocused || split.sideHeld}
                               head={head}
+                              phoneHead={phoneHead}
                               onViewThread={viewThread}
-                              onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
+                              onLeave={away?.onPress ?? (() => setView(INBOX_HEAD_VIEW.FEED))}
                               toFeed={viewChoice.toFeed}
                               mailThread={mailThread}
                               feed={{

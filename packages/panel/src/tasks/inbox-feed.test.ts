@@ -1194,6 +1194,61 @@ test("a card's title draws the agent its stored title mentions as its chip, keep
   );
 });
 
+test("a phone's Catch up counts what is left, sends the picked answer from its foot, and keeps Feed and Later in its menu", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 390, 844),
+  );
+  window.localStorage.setItem("app.inboxView", JSON.stringify(INBOX_VIEW.FEED));
+  handInbox([SENDER, BUTTON], [], true, TASKS);
+  const sent: (readonly string[] | undefined)[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_MESSAGE]: ({ answers }) => {
+      sent.push(answers?.choices);
+
+      return new Promise(() => undefined);
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const drawn = (selector: string) =>
+    [...document.querySelectorAll<HTMLElement>(selector)].find(
+      (each) => each.closest("[hidden]") === null,
+    );
+
+  const title = () => drawn("main:not([inert]) h1")?.textContent;
+  const stack = () => document.querySelector('[aria-roledescription="card stack"]');
+
+  expect(title()).toBe("2 left");
+  expect(stack()?.textContent).toContain(ASKED_WORDS);
+
+  pressNamed("button", "Send");
+  await settleWindow();
+  expect(sent, "nothing is sent before a pick").toEqual([]);
+  expect(title()).toBe("2 left");
+
+  pressNamed("button", "news@acme.dev");
+  pressNamed("button", "Send");
+  await settleWindow();
+  expect(sent).toEqual([["news@acme.dev"]]);
+  expect(title()).toBe("1 left");
+  expect(stack()?.textContent).toContain(BUTTON.title);
+
+  pressNamed("button", "Skip");
+  await vi.waitFor(() => expect(title()).toBe("Catch up"));
+
+  for (const view of ["Feed", "Later"]) {
+    act(() => drawn('[aria-label="Catch up actions"]')?.click());
+    pressNamed("menuitemcheckbox", view);
+    await settleWindow();
+    expect(stack()).toBeNull();
+  }
+});
+
 test("the Inbox opens again on the view the reader last chose, once the window is drawn anew", async () => {
   handInbox([SUBJECT, BUTTON]);
 

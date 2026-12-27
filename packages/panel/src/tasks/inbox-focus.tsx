@@ -1,3 +1,4 @@
+import { CATCH_UP_WORDS } from "@repo/features/catch-up-model";
 import {
   DECK_START,
   type DeckPlace,
@@ -12,11 +13,14 @@ import {
   deckView,
 } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
+import { FEED_ENTRY } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS, commandKeys } from "@repo/settings/shortcuts";
 import {
   CARD_FLING,
+  CARD_STACK_LOOK,
   CardStack,
   type CardStackAct,
   type CardStackPlace,
@@ -32,6 +36,7 @@ import { deckCardLater, laterDeckCard } from "./inbox-deck-done.js";
 import {
   focusReplyIn,
   InboxFocusCard,
+  sendReplyIn,
   toggleEntryRead,
   useReadWhileShown,
   wordsSelected,
@@ -95,12 +100,26 @@ function stackShown(frame: HTMLElement | null): boolean {
   return frame !== null && frame.closest("[hidden]") === null;
 }
 
+export interface FocusStanding {
+  readonly left: number;
+  readonly back?: (() => void) | undefined;
+  readonly finish?: (() => void) | undefined;
+}
+
+function takesReply(card: InboxDeckCard, whole: ReadonlyMap<string, InboxItem>): boolean {
+  return (
+    card.kind !== FEED_ENTRY.TASK_THREAD ||
+    setupThreadCard(whole.get(card.item.id)?.thread ?? []) === undefined
+  );
+}
+
 interface FocusProps extends InboxDeckHostProps {
   readonly whole: ReadonlyMap<string, InboxItem>;
   readonly reading: boolean;
   readonly failed: boolean;
   readonly onRetry: () => void;
   readonly head: ReactNode;
+  readonly phoneHead?: ((standing: FocusStanding) => ReactNode) | undefined;
   readonly onLeave: () => void;
   readonly toFeed: (() => void) | undefined;
 }
@@ -123,7 +142,8 @@ function FocusDeck({
   failed,
   onRetry,
   shown,
-  head,
+  head: wideHead,
+  phoneHead,
   onViewThread,
   onLeave,
   toFeed,
@@ -228,6 +248,11 @@ function FocusDeck({
 
   const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
 
+  const phone = phoneHead !== undefined;
+  const look = phone ? CARD_STACK_LOOK.PHONE : CARD_STACK_LOOK.PAGE;
+  const left = remaining.length - pass.skipped;
+  const head = phoneHead === undefined ? wideHead : phoneHead({ left, back, finish });
+
   const laterDoors = { itemLaters: useItemLaters(), messageLaters: useMessageLaters() };
   const actingLater = acting === undefined ? undefined : deckCardLater(acting, laterDoors);
 
@@ -283,6 +308,7 @@ function FocusDeck({
           onReview={reviewSkipped}
           onDone={onLeave}
           holdsKeys={() => shown && holds()}
+          look={look}
         />
       </div>
     );
@@ -313,23 +339,31 @@ function FocusDeck({
   const stackActs: readonly CardStackAct[] = [
     {
       label: FOCUS_WORDS.SKIP,
-      icon: <GLYPH.CARRY_ON />,
+      icon: phone ? undefined : <GLYPH.CARRY_ON />,
       keys: commandKeys(APP_COMMAND.NEXT_INBOX_ITEM),
       fling: CARD_FLING.BACK,
       onAct: () => forward?.(),
     },
-    ...(finish === undefined
-      ? []
-      : [
+    ...(phone && takesReply(acting, whole)
+      ? [
           {
-            label: FOCUS_WORDS.DONE,
-            icon: <GLYPH.DONE />,
-            keys: commandKeys(APP_COMMAND.RESOLVE),
+            label: CATCH_UP_WORDS.SEND,
             primary: true,
-            fling: CARD_FLING.ON,
-            onAct: finish,
+            onAct: () => sendReplyIn(frame.current),
           },
-        ]),
+        ]
+      : finish === undefined
+        ? []
+        : [
+            {
+              label: FOCUS_WORDS.DONE,
+              icon: phone ? undefined : <GLYPH.DONE />,
+              keys: commandKeys(APP_COMMAND.RESOLVE),
+              primary: true,
+              fling: CARD_FLING.ON,
+              onAct: finish,
+            },
+          ]),
   ];
 
   return (
@@ -344,6 +378,7 @@ function FocusDeck({
         previous={{ label: FOCUS_WORDS.PREVIOUS, onStep: back }}
         next={{ label: FOCUS_WORDS.NEXT, onStep: forward }}
         acts={stackActs}
+        look={look}
         holdsKeys={() => shown && holds()}
       >
         <ReplayPrivate>
