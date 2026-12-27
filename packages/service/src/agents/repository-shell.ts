@@ -7,6 +7,7 @@ import {
 import { shellQuoted } from "@repo/features/shell-quote";
 import { type CommandRun, scrubbedOutput } from "@repo/sandbox";
 import { Data, Duration, Effect, Option, Tracer } from "effect";
+import type { SecretEnv } from "./credential-folder.js";
 import { cloneCommandEnv, type SandboxCredential } from "./github-credential.js";
 import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
@@ -219,6 +220,7 @@ export interface SandboxRunOptions {
   readonly command: string;
   readonly workingDirectory?: string;
   readonly env?: Record<string, string>;
+  readonly secrets?: SecretEnv;
   readonly within?: Duration.Duration;
 }
 
@@ -287,7 +289,7 @@ const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential
     sandbox,
     {
       ...options,
-      env: { ...options.env, ...cloneCommandEnv(credentials) },
+      secrets: cloneCommandEnv(credentials),
       within: REPOSITORY_SHELL_BOUNDS.CHECKOUT_TIMEOUT,
     },
     REPOSITORY_REFUSAL.CHECKOUT_FAILED,

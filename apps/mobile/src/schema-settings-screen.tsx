@@ -25,7 +25,7 @@ import {
 import { actionRefused, type WireValue } from "@repo/wire";
 import { APP_SETTING_KIND, APP_TOGGLE_VALUE } from "@repo/wire/app-settings";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLatestWrites } from "./use-write.js";
@@ -59,8 +59,10 @@ function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly
 
 export function SchemaSettingsScreen({
   sections,
+  children,
 }: {
   sections: readonly SchemaScreenSection[];
+  children?: ReactNode;
 }): React.JSX.Element {
   const acts = useHostActs();
   const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
@@ -163,6 +165,7 @@ export function SchemaSettingsScreen({
             ? grouped(section, rowsOf(section, view))
             : rowEach(section, rowsOf(section, view)),
         )}
+        {children}
       </SettingsForm>
     </Screen>
   );

@@ -36,13 +36,7 @@ tags: [account]
 - waitForAnimationToEnd
 - takeScreenshot: home-account
 - runFlow:
-    file: subflows/switcher.yaml
-- scrollUntilVisible:
-    element: "(?-i:Settings)"
-- runFlow:
     file: subflows/account-settings.yaml
-    env:
-      SHORT_MENU: "true"
 - assertVisible: "Dean Stratakos"
 - assertVisible: "Dean's workspace"
 - waitForAnimationToEnd

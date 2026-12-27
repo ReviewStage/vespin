@@ -29,17 +29,21 @@ describe("readAgyUsage", () => {
 
   it.effect.each([
     {
-      said: "under one wrapper key, after a line of its own",
-      usage: `note\n{"quota":${PRINTED}}`,
+      said: "its answer after a line of its own",
+      usage: `note\n${PRINTED}`,
       read: READ,
     },
-    { said: "no group as none", usage: '{"groups":[]}', read: [] },
+    { said: "no group as none", usage: '{"command":{"data":{"groups":[]}}}', read: [] },
     {
       said: "a sign-in error as unreadable",
       usage: "Error: Please sign in to view account usage.",
       read: undefined,
     },
-    { said: "JSON of another shape as unreadable", usage: '{"buckets":[]}', read: undefined },
+    {
+      said: "JSON of another shape as unreadable",
+      usage: '{"command":{"data":{"buckets":[]}}}',
+      read: undefined,
+    },
     { said: "a failed run as unreadable", usage: undefined, read: undefined },
   ])("reads $said", ({ usage, read }) =>
     Effect.gen(function* () {

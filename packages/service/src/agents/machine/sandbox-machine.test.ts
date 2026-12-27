@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -35,6 +35,7 @@ import { type CommandRun, SandboxRegistry } from "@repo/sandbox";
 import {
   MEMORY_CALL,
   MEMORY_PROVIDER,
+  type MemoryCommand,
   type MemorySandboxHooks,
   memorySandbox,
   sandboxRegistryOver,
@@ -51,6 +52,7 @@ import {
 } from "../../storage/blob-store.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { pastCredentialFolder, readiesCredentialFolder } from "../../testing/credential-folder.js";
 import {
   connectWorkspaceGitHub,
   GITHUB_FIXTURE_BOT,
@@ -62,6 +64,7 @@ import {
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { agentRepositoryRead } from "../coder-host/checkout.js";
+import { mayTakeAgain } from "../coder-host/runner-failure.js";
 import {
   boxGitCredentialClaims,
   boxGitCredentialKey,
@@ -78,6 +81,8 @@ const OLD_LAYOUT = { cwd: "/workspace/repository", checkoutPath: "/workspace/rep
 
 const AGENT_HOME = "/home/agent";
 
+const MEMORY_HOME = "/run/vespin/credentials/agent";
+
 const CREDENTIAL_FOLDER = ".config/vespin";
 
 const TOKEN_NAME = "gh-login";
@@ -92,6 +97,7 @@ const BOX_WORKSPACE = "/workspace/";
 
 const SUDO_SHIM = [
   "#!/bin/sh",
+  "if env | grep -q ^VESPIN_HOME_FILE_; then exit 70; fi",
   'while [ "$#" -gt 0 ]; do',
   '  case "$1" in -n) shift ;; -u) shift 2 ;; *) break ;; esac',
   "done",
@@ -154,6 +160,8 @@ const SHIMS = {
   mv: MV_SHIM,
 };
 
+const commandOf = ({ ask }: MemoryCommand) => pastCredentialFolder(ask).command;
+
 const nameOf = Brand.nominal<MachineName>();
 
 const runningOf = Brand.nominal<MachineRunning>();
@@ -171,11 +179,16 @@ const shimmed = async (root: string) => {
   return bin;
 };
 
-function homeSandbox(root: string, bin: string, home: string) {
+const SUDO_REFUSED_SHIM = "#!/bin/sh\necho 'mount: permission denied' >&2; exit 1";
+
+function homeSandbox(root: string, bin: string, home: string, refused: boolean) {
   const sandbox = memorySandbox({
     run: async (command) => {
-      if (command.ask.command !== "bash") return undefined;
-      const [, script = "", name = "", staging = "", ...rest] = command.ask.args;
+      const ask = refused ? command.ask : pastCredentialFolder(command.ask);
+      const { command: shell, args } = ask;
+
+      if (shell !== "bash") return undefined;
+      const [, script = "", name = "", staging = "", ...rest] = args;
 
       for (const { file } of sandbox.state.files.filter((each) =>
         each.file.path.startsWith(`${staging}/`),
@@ -188,16 +201,17 @@ function homeSandbox(root: string, bin: string, home: string) {
         "bash",
         [
           "-c",
-          script.replaceAll(AGENT_HOME, home),
+          script.replaceAll(MEMORY_HOME, home).replaceAll(AGENT_HOME, home),
           name,
           join(root, staging),
           ...rest.map((arg) =>
-            arg === AGENT_HOME ? home : arg.startsWith(BOX_WORKSPACE) ? join(root, arg) : arg,
+            arg === MEMORY_HOME ? home : arg.startsWith(BOX_WORKSPACE) ? join(root, arg) : arg,
           ),
         ],
         {
           env: {
             ...process.env,
+            ...ask.env,
             PATH: `${bin}:${process.env.PATH ?? ""}`,
             REAL_PATH: process.env.PATH ?? "",
             SYNC: join(root, "sync"),
@@ -214,17 +228,21 @@ function homeSandbox(root: string, bin: string, home: string) {
     },
   });
 
-  return { api: sandbox.service, standing: sandbox.stand({ name: "home-sandbox" }) };
+  return {
+    api: sandbox.service,
+    standing: sandbox.stand({ name: "home-sandbox" }),
+    state: sandbox.state,
+  };
 }
 
-const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
+const homeWriting = (t: Parameters<typeof temporaryDirectory>[0], refused = false) =>
   Effect.gen(function* () {
     const root = yield* Effect.promise(async () => realpath(await temporaryDirectory(t, "home-")));
 
     const home = join(root, "home", "agent");
     yield* Effect.promise(() => mkdir(home, { recursive: true }));
     const bin = yield* Effect.promise(() => shimmed(root));
-    const { api, standing } = homeSandbox(root, bin, home);
+    const { api, standing, state } = homeSandbox(root, bin, home, refused);
     const context = yield* Effect.context<DatabaseServices>();
 
     const lifecycle = sandboxLifecycle(
@@ -254,6 +272,7 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
 
     return {
       root,
+      state,
       session,
       name: standing.name,
       folder: join(home, CREDENTIAL_FOLDER),
@@ -331,10 +350,10 @@ it.effect("no file is attached to a sandbox while its snapshot is being taken", 
 );
 
 it.effect(
-  "a home file renewed while another renewal removes it still lands whole and private",
+  "a home file renewed while another renewal removes it still lands whole and private, its contents in no argument, upload, or later command's environment",
   (t) =>
     Effect.gen(function* () {
-      const { folder, write } = yield* homeWriting(t);
+      const { folder, write, state } = yield* homeWriting(t);
 
       const written = yield* Effect.all(TOKENS.map(write), { concurrency: "unbounded" });
 
@@ -342,7 +361,11 @@ it.effect(
       const mode = yield* Effect.promise(() => stat(join(folder, TOKEN_NAME)));
       const left = yield* Effect.promise(() => readdir(folder));
 
+      const args = state.commands.flatMap(({ ask }) => ask.args);
+
       expect(written.filter(Result.isFailure)).toEqual([]);
+      expect(state.files).toEqual([]);
+      expect(args.filter((arg) => TOKENS.some((token) => arg.includes(token)))).toEqual([]);
       expect(TOKENS).toContain(landed);
       expect(mode.mode & 0o777).toBe(0o600);
       expect(left.toSorted()).toEqual(HOME_FOLDER_FILES);
@@ -368,11 +391,25 @@ it.effect("a home file write killed midway leaves no copy of it once the next wr
   }).pipe(Effect.provide(getTestDB())),
 );
 
+it.effect("a box that cannot keep credentials in memory is written none, and says so", (t) =>
+  Effect.gen(function* () {
+    const { root, folder, write } = yield* homeWriting(t, true);
+    yield* Effect.promise(() => writeFile(join(root, "bin", "sudo"), SUDO_REFUSED_SHIM));
+
+    const written = yield* write(TOKENS[0] ?? "");
+
+    expect(Result.isFailure(written) ? written.failure.message : "written").toContain(
+      "could not keep credentials in memory",
+    );
+    expect(existsSync(folder)).toBe(false);
+  }).pipe(Effect.provide(getTestDB())),
+);
+
 it.effect("a home file write clears the staging an earlier killed write left behind", (t) =>
   Effect.gen(function* () {
     const { root, write } = yield* homeWriting(t);
     const [token = "", next = ""] = TOKENS;
-    const stale = join(root, "tmp", "vespin-home-stale");
+    const stale = join(root, "dev", "shm", "vespin-home-stale");
     yield* Effect.promise(async () => {
       await mkdir(stale, { recursive: true });
       await writeFile(join(stale, "0"), token);
@@ -380,7 +417,7 @@ it.effect("a home file write clears the staging an earlier killed write left beh
     });
 
     const written = yield* write(next);
-    const left = yield* Effect.promise(() => readdir(join(root, "tmp")));
+    const left = yield* Effect.promise(() => readdir(join(root, "dev", "shm")));
 
     expect(Result.isSuccess(written)).toBe(true);
     expect(left).toEqual([]);
@@ -572,7 +609,7 @@ it.effect("starts no runner for a launch whose readying failed", () =>
     );
 
     expect(launched._tag).toBe("Failure");
-    expect(sandboxes.state.commands.filter((each) => each.ask.command === "node")).toEqual([]);
+    expect(sandboxes.state.commands.filter((each) => commandOf(each) === "node")).toEqual([]);
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -629,7 +666,7 @@ it.effect(
         abandon: () => Effect.void,
       });
 
-      const runner = sandboxes.state.commands.find((each) => each.ask.command === "node");
+      const runner = sandboxes.state.commands.find((each) => commandOf(each) === "node");
       assert.ok(runner !== undefined);
       const env = runner.ask.env ?? {};
       const token = env[RUNNER_ENV.GIT_CREDENTIAL_TOKEN] ?? "";
@@ -708,7 +745,7 @@ it.effect("a runner whose first lines die is killed rather than left running", (
       ),
     );
 
-    const runners = sandboxes.state.commands.filter((each) => each.ask.command === "node");
+    const runners = sandboxes.state.commands.filter((each) => commandOf(each) === "node");
 
     expect(launched._tag).toBe("Failure");
     expect(runners.length).toBe(1);
@@ -723,6 +760,88 @@ it.effect("a runner whose first lines die is killed rather than left running", (
       ),
     ),
   ),
+);
+
+it.effect(
+  "a launch restarts a box whose swap will not turn off and may be taken again, and a token refresh there only fails",
+  () =>
+    Effect.gen(function* () {
+      const { sandboxes, userId, agentId, session, standing, context } = yield* forkStanding(
+        undefined,
+        {
+          run: ({ ask }) => ({
+            exitCode: readiesCredentialFolder(ask) ? 97 : 0,
+            stdout: "",
+            stderr: "",
+          }),
+        },
+      );
+
+      const place = {
+        machine: AGENT_MACHINE.VERCEL,
+        session,
+        name: nameOf(standing.name),
+        running: runningOf(standing.running),
+      };
+
+      const restarts = () =>
+        sandboxes.state.commands.filter((each) =>
+          each.ask.args.some((arg) => arg.includes("systemctl reboot")),
+        ).length;
+
+      const refreshed = yield* Effect.flip(
+        sandboxLifecycle(context).writeHomeFiles(place, [
+          { path: ".codex/auth.json", contents: Redacted.make("made-up") },
+        ]),
+      );
+
+      const restartsAfterRefresh = restarts();
+
+      const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+
+      const checkedOut = yield* Effect.flip(
+        machine.checkOutMissing(
+          place,
+          { userId, conversationId: agent.conversationId },
+          agent,
+          undefined,
+          true,
+        ),
+      );
+
+      const restartsAfterCheckout = restarts();
+
+      const launched = yield* Effect.flip(
+        machine.launchRunner(place, {
+          env: {},
+          userId,
+          agentId,
+          name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
+          ready: Effect.succeed("ready"),
+          mark: { firstSequence: 0 },
+          firstLines: () => Effect.succeed(undefined),
+          abandon: () => Effect.void,
+        }),
+      );
+
+      expect({
+        refreshed: [mayTakeAgain(refreshed), restartsAfterRefresh],
+        checkedOut: [mayTakeAgain(checkedOut), restartsAfterCheckout],
+        launched: [mayTakeAgain(launched), restarts()],
+        runners: sandboxes.state.commands.filter((each) => commandOf(each) === "node").length,
+      }).toEqual({ refreshed: [true, 0], checkedOut: [true, 1], launched: [true, 2], runners: 0 });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
+      ),
+    ),
 );
 
 it.effect(
@@ -910,7 +1029,7 @@ it.effect(
 
       expect({
         created: resumed.created,
-        commands: sandboxes.state.commands.slice(since).map((each) => each.ask.command),
+        commands: sandboxes.state.commands.slice(since).map(commandOf),
       }).toEqual({ created: false, commands: ["node"] });
     }).pipe(
       Effect.provide(
@@ -941,7 +1060,7 @@ it.effect(
         uploaded: sandboxes.state.files
           .slice(filesBefore)
           .map((each) => new TextDecoder().decode(each.file.contents)),
-        last: ran.at(-1)?.ask.command,
+        last: ran.map(commandOf).at(-1),
       }).toEqual({ listed: false, installed: true, uploaded: ["runner two"], last: "node" });
     }).pipe(Effect.provide(Layer.mergeAll(getTestDB(), NO_GITHUB, NO_HOSTED))),
 );
@@ -1360,7 +1479,7 @@ it.effect(
 
       const { commands, files } = sandboxes.state;
       const paths = files.map((each) => each.file.path);
-      const runner = commands.find((each) => each.ask.command === "node");
+      const runner = commands.find((each) => commandOf(each) === "node");
 
       const elsewhere = JSON.stringify([
         commands.filter((each) => each !== runner).map((each) => each.ask),
@@ -1373,7 +1492,7 @@ it.effect(
         ran: commands.filter((each) => !each.detached).length,
         started: commands
           .filter((each) => each.detached)
-          .map((each) => each.ask.command)
+          .map(commandOf)
           .toSorted(),
         standing: sandboxes.state.sandboxes.size,
       }).toEqual({ writes: 1, ran: 1, started: ["bash", "node"], standing: 1 });
@@ -1394,6 +1513,11 @@ it.effect(
         }),
       ).toBe(true);
       expect(runner?.ask.env?.SECRET).toBe(BOOT_SECRET);
+      expect(
+        commands
+          .filter(({ ask }) => /Authorization|SECRET/u.test(JSON.stringify(ask.env)))
+          .map(({ ask }) => readiesCredentialFolder(ask)),
+      ).toEqual([true, true, true]);
       expect(elsewhere).not.toContain(BOOT_SECRET);
       expect(logged).toEqual(
         expect.arrayContaining([
@@ -1440,11 +1564,15 @@ it.effect(
       writeFileSync(failedMark, "fatal: not found\n");
 
       const started = sandboxes.state.commands.find(
-        (each) => each.detached && each.ask.command === "bash",
+        (each) => each.detached && commandOf(each) === "bash",
       );
 
       const setUp = () => {
-        spawnSync("bash", (started?.ask.args ?? []).map(here), { timeout: 10_000 });
+        spawnSync(
+          "bash",
+          (started === undefined ? [] : pastCredentialFolder(started.ask).args).map(here),
+          { timeout: 10_000 },
+        );
 
         const results = readdirSync(root)
           .filter((name) => name.startsWith("vespin-setup-results-"))

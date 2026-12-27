@@ -23,11 +23,9 @@ const CONTEXT_FILES = ["AGENTS.md", "GEMINI.md"] as const;
 
 const AGY_RULE_BYTES = 24_000;
 
-const AGY_CONFIG = join(".gemini", "config");
+const RULES_FOLDER = join(AGY_FOLDER.CONFIG, "rules");
 
-const RULES_FOLDER = join(AGY_CONFIG, "rules");
-
-const HOOKS_FILE = join(AGY_CONFIG, "hooks.json");
+const HOOKS_FILE = join(AGY_FOLDER.CONFIG, "hooks.json");
 
 const RULE_PREFIX = "vespin-";
 

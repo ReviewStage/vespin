@@ -226,6 +226,8 @@ const HOME_FILES = {
     "agent/.config/gh/hosts.yml": "github.com:\n    oauth_token: ghs_gh_fixture",
     "agent/.gemini/antigravity-cli/antigravity-oauth-token": "agy-token-fixture",
     "agent/.gemini/antigravity-cli/cache/acp-auth-state.json": "{}",
+    "agent/.gemini/antigravity-cli/mcp_oauth_tokens.json": "{}",
+    "agent/.config/antigravity/plugin-secrets.json": "{}",
   },
   DEFAULT: {
     "default/.agent/port-proxy/bearer": "proxy-bearer-fixture",

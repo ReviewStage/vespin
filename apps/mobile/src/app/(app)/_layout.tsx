@@ -4,6 +4,7 @@ import {
   BAR_TITLE,
   ElevatedGround,
   NO_GROUND,
+  useBarScheme,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -78,6 +79,7 @@ const SHEET_ROUTE = {
   CHATGPT_SIGN_IN: "chatgpt-sign-in",
   CLAUDE_SIGN_IN: "claude-sign-in",
   VARIABLE_VALUE: "variable-value",
+  INVITE_PEOPLE: "invite-people",
   AUTOMATION_EDITOR: "automation-editor",
 } as const;
 
@@ -196,6 +198,7 @@ export default function GuardedScreens() {
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
+  const statusBarStyle = useBarScheme() === "dark" ? "light" : "dark";
   const sheetPresentation = regular ? "formSheet" : "modal";
 
   const shortSheet = regular
@@ -217,6 +220,7 @@ export default function GuardedScreens() {
         UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
           headerShown: false,
+          statusBarStyle,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,
@@ -281,6 +285,10 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.VARIABLE_VALUE}
             options={{ ...shortSheet, title: "Add variable" }}
+          />
+          <Stack.Screen
+            name={SHEET_ROUTE.INVITE_PEOPLE}
+            options={{ presentation: sheetPresentation, title: "Invite people" }}
           />
           <Stack.Protected guard={launchPillField()}>
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
