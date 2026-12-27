@@ -24,6 +24,7 @@ export default defineConfig({
       "../wire/src/testing/duplicate-keys.ts",
       "../ui/src/testing/react-act.ts",
       "../ui/src/testing/resize-observer.ts",
+      "../ui/src/testing/scroll-to.ts",
       "src/testing/match-media.ts",
       "src/testing/range-layout.ts",
     ],

@@ -1981,13 +1981,7 @@ function ManagerChatTabBody({
     if (chat === undefined) return <ManagerChatSkeleton />;
 
     return (
-      <Conversation
-        list={list}
-        onNearTop={onNearTop}
-        older={before !== undefined}
-        place={place}
-        overEnd={appsRoom}
-      >
+      <Conversation list={list} onNearTop={onNearTop} place={place} overEnd={appsRoom}>
         {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
         <ConversationContent align={CONVERSATION_ALIGN.END}>
           <ConversationRows

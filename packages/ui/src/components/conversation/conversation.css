@@ -7,7 +7,7 @@
     padding-block-end: calc(var(--conversation-log-end) + var(--conversation-over-end, 0px));
   }
 
-  .conversation-log > :not(:first-child):not(:empty) {
+  .conversation-thread > :not(:first-child):not(:empty) {
     margin-block-start: var(--ui-block-gap);
   }
 }

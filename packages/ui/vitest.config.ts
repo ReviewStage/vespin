@@ -18,6 +18,7 @@ export default defineConfig({
             "../wire/src/testing/duplicate-keys.ts",
             "src/testing/react-act.ts",
             "src/testing/resize-observer.ts",
+            "src/testing/scroll-to.ts",
             "src/testing/match-media.ts",
           ],
           server: { deps: { inline: [/@tanstack\//] } },
