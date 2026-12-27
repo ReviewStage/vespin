@@ -88,7 +88,7 @@ test("a reply held above a thread's open ask starts where the thread's messages 
   await box.fill("What do you recommend?");
   await box.press("Enter");
 
-  await expect(thread.getByText("Not delivered", { exact: true })).toBeVisible();
+  await expect(thread.getByText("Not sent", { exact: true })).toBeVisible();
   const held = thread.getByText("What do you recommend?", { exact: true });
   const asked = thread.getByText(/^Left before it ships/);
   await expect(held).toBeVisible();

@@ -108,6 +108,7 @@ import {
   settleAsk,
   takeApproval,
 } from "./approvals.js";
+import { codexCanonicalizer } from "./canonical-calls.js";
 import { handedValue, handsGateway, withheldExcept } from "./credentials.js";
 import {
   HARNESS_OPENING,
@@ -148,6 +149,8 @@ const METHOD = {
   INITIALIZE: "initialize",
   INITIALIZED: "initialized",
   ACCOUNT_LOGIN_START: "account/login/start",
+  RATE_LIMITS_READ: "account/rateLimits/read",
+  RATE_LIMITS_UPDATED: "account/rateLimits/updated",
   CHATGPT_AUTH_TOKENS_REFRESH: "account/chatgptAuthTokens/refresh",
   SKILLS_EXTRA_ROOTS_SET: "skills/extraRoots/set",
   THREAD_START: "thread/start",
@@ -632,6 +635,17 @@ const decodeApprovalAsk = Schema.decodeUnknownOption(ApprovalAskSchema);
 
 const decodeResolved = Schema.decodeUnknownOption(
   Schema.Struct({ requestId: Schema.Union([Schema.Number, Schema.String]) }),
+);
+
+type RateLimits = Extract<
+  CodexNotification,
+  { method: typeof METHOD.RATE_LIMITS_UPDATED }
+>["params"]["rateLimits"];
+
+const decodeRateLimits = Schema.decodeUnknownOption(
+  Schema.Struct({
+    rateLimits: Schema.declare((value): value is RateLimits => Predicate.isObject(value)),
+  }),
 );
 
 const APPROVAL_ASK = {
@@ -1224,6 +1238,30 @@ function mirrored(launch: Pick<CodexLaunch, "mirror">) {
   );
 }
 
+const sayPlanLimits = Effect.fn("agent-runner/codex/sayPlanLimits")(function* (
+  launch: CodexLaunch,
+) {
+  if (launch.auth.kind === CODEX_AUTH.API_KEY) return;
+
+  const read = yield* launch.server
+    .request(METHOD.RATE_LIMITS_READ, { excludeResetCreditDetails: true })
+    .pipe(
+      Effect.map(decodeRateLimits),
+      Effect.catch(() => Effect.succeedNone),
+    );
+
+  if (Option.isNone(read)) {
+    yield* Effect.logWarning("agent-runner: Codex did not say when its plan's limit resets");
+
+    return;
+  }
+
+  yield* launch.context.sink.emit({
+    method: METHOD.RATE_LIMITS_UPDATED,
+    params: { rateLimits: read.value.rateLimits },
+  });
+});
+
 const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(function* (
   launch: CodexLaunch,
   signal: Extract<Signal, { kind: typeof SIGNAL.TURN_COMPLETED }>,
@@ -1248,8 +1286,13 @@ const takeTurnCompleted = Effect.fn("agent-runner/codex/takeTurnCompleted")(func
     return yield* connectionLost(launch);
   }
 
-  if (signal.status === "failed")
+  if (signal.status === "failed") {
+    if (codexErrorKind(signal.errorInfo) === CODEX_ERROR_INFO.USAGE_LIMIT_EXCEEDED) {
+      yield* sayPlanLimits(launch);
+    }
+
     return ended(RUNNER_END.FAILED, signal.error ?? "the turn failed");
+  }
 
   if (signal.status === "interrupted") {
     return ended(RUNNER_END.FAILED, signal.error ?? "the turn was interrupted");
@@ -1784,8 +1827,10 @@ const launchCodex = Effect.fn("agent-runner/launchCodex")(function* (
   const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
   const signals = yield* Queue.unbounded<Signal>();
 
+  const canonicalized = codexCanonicalizer();
+
   const sink: Pick<EventSink, "emit"> = {
-    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+    emit: (message) => Effect.asVoid(Queue.offer(events, canonicalized(message))),
   };
 
   const running = yield* runCodex({ ...launch, sink }, signals).pipe(

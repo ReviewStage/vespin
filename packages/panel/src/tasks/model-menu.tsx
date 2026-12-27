@@ -18,7 +18,6 @@ import {
 } from "@repo/features/model-effort";
 import {
   choiceModelId,
-  fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
   type ModelChoiceRead,
@@ -242,9 +241,9 @@ export function ModelMenu(props: {
   };
 
   const speedRow = (read: ModelChoiceRead, chosen: ModelChoice): FootRow[] => {
-    if (props.offersFast === false || models === undefined) return [];
+    if (props.offersFast === false || offered === undefined) return [];
 
-    if (offered?.ultrafast !== undefined) {
+    if (offered.ultrafast !== undefined) {
       return [
         {
           id: FOOT_ROW.SPEED,
@@ -266,9 +265,7 @@ export function ModelMenu(props: {
       ];
     }
 
-    const resting = fastRestingNote(offered);
-
-    if (offered?.fast === undefined && resting === undefined) return [];
+    if (offered.fast === undefined) return [];
     const fast = read.speed === MODEL_SPEED.FAST;
 
     return [
@@ -280,7 +277,6 @@ export function ModelMenu(props: {
           onToggle: () =>
             chooseSpeed(fast ? MODEL_SPEED.STANDARD : MODEL_SPEED.FAST, chosen.effort),
         },
-        disabled: resting,
       },
     ];
   };

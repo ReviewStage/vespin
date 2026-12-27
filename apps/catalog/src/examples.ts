@@ -119,6 +119,7 @@ import { PROGRESS_EXAMPLE } from "./examples/progress";
 import { PROGRESS_RINGS_EXAMPLE } from "./examples/progress-rings";
 import { PROSE_EXAMPLE } from "./examples/prose";
 import { PROVIDER_BUTTONS_EXAMPLE } from "./examples/provider-buttons";
+import { QR_CODES_EXAMPLE } from "./examples/qr-codes";
 import { REACTION_PICKER_EXAMPLE } from "./examples/reaction-picker";
 import { READABLE_CONTROLS_EXAMPLE } from "./examples/readable-controls";
 import { RECT_FLOAT_EXAMPLE } from "./examples/rect-float";
@@ -309,6 +310,7 @@ export const EXAMPLES: readonly Example[] = [
   PRESS_SHORTCUTS_EXAMPLE,
   PROGRESS_EXAMPLE,
   PROGRESS_RINGS_EXAMPLE,
+  QR_CODES_EXAMPLE,
   PROSE_EXAMPLE,
   PROVIDER_BUTTONS_EXAMPLE,
   ROLLING_NUMBER_EXAMPLE,

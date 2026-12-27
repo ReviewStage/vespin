@@ -261,9 +261,6 @@ const FOLD_PLACE = "ui-list-row-fold col-[leading] row-1 min-h-control-icon min-
 const MAIN_CLASS =
   "ui-list-row-main col-[leading-start/end-end] row-1 m-0 grid min-w-0 grid-cols-subgrid items-center border-0 bg-transparent text-start text-inherit [font:inherit]";
 
-const MAIN_APART_CLASS =
-  "ui-list-row-main col-[leading-start/text-end] row-1 m-0 grid min-w-0 grid-cols-subgrid items-center border-0 bg-transparent text-start text-inherit [font:inherit]";
-
 const END_PARTS_CLASS =
   "ui-list-row-end col-[end] flex min-w-0 items-center justify-self-end gap-icon-gap";
 
@@ -272,8 +269,6 @@ const END_APART_CLASS = `${END_PARTS_CLASS} ps-icon-gap row-1 cursor-press`;
 const METADATA_CONTROL = "a, button, [role='button'], [role='link']";
 
 const MAIN_BUTTON_CLASS = `${MAIN_CLASS} cursor-press disabled:cursor-default`;
-
-const MAIN_APART_BUTTON_CLASS = `${MAIN_APART_CLASS} cursor-press disabled:cursor-default`;
 
 const LEADING_CLASS = `ui-list-row-leading col-[leading] me-icon-gap inline-flex text-muted-foreground [&>.ui-provider-mark]:text-foreground [&>svg]:size-control-icon ${GLYPH_PLACE_CONTROL}`;
 
@@ -795,8 +790,6 @@ export function ListRow({
 
   const apart = metaPresses && metaPlace === LIST_ROW_META.MIDDLE && endParts !== null;
 
-  const mainClass = apart ? MAIN_APART_CLASS : MAIN_CLASS;
-
   const pressFromEnd = (event: MouseEvent<HTMLElement>) => {
     const control = event.target instanceof Element ? event.target.closest(METADATA_CONTROL) : null;
 
@@ -872,7 +865,7 @@ export function ListRow({
     <button
       ref={pressRef}
       type="button"
-      className={apart ? MAIN_APART_BUTTON_CLASS : MAIN_BUTTON_CLASS}
+      className={MAIN_BUTTON_CLASS}
       aria-current={current}
       aria-keyshortcuts={shortcut?.keys}
       aria-labelledby={namedBy}
@@ -904,13 +897,13 @@ export function ListRow({
       {folds.toggle(FOLD_PLACE)}
       {press === undefined ? (
         hint === undefined ? (
-          <div className={mainClass} aria-current={current}>
+          <div className={MAIN_CLASS} aria-current={current}>
             {face}
           </div>
         ) : (
           <hint.Hint label={hint.label} row={rowElement}>
             {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the words take the focus so the keyboard reaches the hint, as the pointer does. */}
-            <div ref={wordsRef} className={mainClass} aria-current={current} tabIndex={0}>
+            <div ref={wordsRef} className={MAIN_CLASS} aria-current={current} tabIndex={0}>
               {face}
             </div>
           </hint.Hint>

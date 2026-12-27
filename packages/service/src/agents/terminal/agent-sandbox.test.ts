@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { it } from "@effect/vitest";
+import { AGENT_USER } from "@repo/agent-runner/pins";
 import { Database } from "@repo/database/core/query";
 import {
   adoptedSessionSandbox,
@@ -37,6 +38,7 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Result } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
+import { withoutSudo } from "../../testing/without-sudo.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
 import { KEPT_RUN_ACTIONS, RUN_ACTION_LOG, readLog } from "./run-action-log.js";
@@ -137,9 +139,11 @@ function placedIn(root: string, arg: string): string {
 function ranHere(root: string, ask: CommandAsk): CommandRun | undefined {
   if (!ask.args.some((arg) => arg.includes(RUN_ACTION_LOG.ROOT))) return undefined;
 
+  const [command, ...args] = withoutSudo(ask);
+
   const ran = spawnSync(
-    ask.command,
-    ask.args.map((arg) => placedIn(root, arg)),
+    command,
+    args.map((arg) => placedIn(root, arg)),
     { encoding: "utf8" },
   );
 
@@ -322,7 +326,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
       cwd: "/workspace",
     },
   ])(
-    "a woken sandbox runs the kept run action of any of the workspace's repositories in that repository's folder, for $title",
+    "a woken sandbox runs the kept run action of any of the workspace's repositories in that repository's folder as the folder's owner, for $title",
     ({ session, repository: own, cwd }) =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
@@ -362,11 +366,19 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         assert.deepEqual(
           sandbox.state.commands
             .filter((each) => each.detached)
-            .map(({ ask }) => [ask.args.find((arg) => arg.startsWith("serve ")), ask.cwd])
+            .map(({ ask }) => [
+              ask.args.find((arg) => arg.startsWith("serve ")),
+              ask.cwd,
+              "user" in ask ? ask.user : undefined,
+            ])
             .toSorted(),
           [
-            ["serve acme/api", own === null ? "/workspace/acme/api" : "/workspace/repository"],
-            ["serve acme/web", "/workspace/acme/web"],
+            [
+              "serve acme/api",
+              own === null ? "/workspace/acme/api" : "/workspace/repository",
+              AGENT_USER,
+            ],
+            ["serve acme/web", "/workspace/acme/web", AGENT_USER],
           ],
         );
       }),

@@ -63,8 +63,10 @@ export {
 
 export {
   GITHUB_WAKE,
+  GITHUB_WAKE_LABEL,
   GITHUB_WAKE_LIST,
   GITHUB_WAKES_LABEL,
+  GITHUB_WAKES_SEARCH_WORDS,
   type GitHubWake,
   githubWakesOffFrom,
   githubWakesOffWith,
@@ -172,6 +174,8 @@ export {
 } from "./schema-access.js";
 
 export { SEEN_IDS_MAX, seenIdsFrom, seenIdsUnion, seenIdsWith } from "./seen-ids.js";
+
+export { NO_OPTIONS_MATCH, settingOptionGroups } from "./setting-option-groups.js";
 
 export {
   joinedTeamOf,
