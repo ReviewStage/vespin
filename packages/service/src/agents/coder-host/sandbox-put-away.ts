@@ -63,9 +63,11 @@ interface Placed<S> {
 
 const earlier = (now: number, by: Duration.Duration) => new Date(now - Duration.toMillis(by));
 
-const checkedAgain = Effect.map(Clock.currentTimeMillis, (now) =>
-  dueCheckMoved(now + Duration.toMillis(PUT_AWAY.AGAIN)),
-);
+const checkedAgain = Effect.map(Clock.currentTimeMillis, (now) => {
+  const every = Duration.toMillis(PUT_AWAY.AGAIN);
+
+  return dueCheckMoved((Math.floor(now / every) + 1) * every);
+});
 
 const onEachProvider = <S>(
   read: (api: SandboxService) => Effect.Effect<readonly S[], StoreFailure, DueCheckServices>,
@@ -270,11 +272,11 @@ export const SANDBOX_SAVE_CHECK: DueCheckHandler = {
         saveStarted(api, sandbox, earlier(now, api.pausedSavedAfter ?? Duration.zero)),
       );
 
-      return started ? DUE_CHECK_ACTED : DUE_CHECK_SETTLED;
+      return started ? DUE_CHECK_ACTED : yield* checkedAgain;
     }),
   overdue: (now, _graceMs, limit) =>
-    Effect.map(unusedSandboxes(now, Math.min(limit, PUT_AWAY.SAVES_PER_RECONCILE)), (unused) =>
-      unused.map(({ sandbox }, place) => ({
+    Effect.map(unusedSandboxes(now, limit), (unused) =>
+      unused.slice(0, PUT_AWAY.SAVES_PER_RECONCILE).map(({ sandbox }, place) => ({
         id: sandbox.sandboxName,
         dueAt:
           now +
@@ -298,7 +300,7 @@ export const SANDBOX_DELETE_CHECK: DueCheckHandler = {
         putAwayDeleteRetried(pending.api, sandboxName),
       );
 
-      return deleted ? DUE_CHECK_ACTED : DUE_CHECK_SETTLED;
+      return deleted ? DUE_CHECK_ACTED : yield* checkedAgain;
     }),
   overdue: (now, _graceMs, limit) =>
     Effect.map(deletePendingSandboxes(limit), (pending) =>

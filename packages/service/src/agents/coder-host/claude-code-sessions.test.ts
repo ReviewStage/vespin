@@ -193,6 +193,7 @@ import { expect } from "vitest";
 import { MESSAGE_AUTHOR, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import {
   DUE_CHECK_ACTED,
+  DUE_CHECK_OUTCOME,
   DUE_CHECK_SETTLED,
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
@@ -295,6 +296,7 @@ import {
   sandboxStoppedIfUnheld,
 } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
+import { SANDBOX_DELETE_CHECK } from "./sandbox-put-away.js";
 import { settledTurnListener } from "./settled-turns.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { agentLineSender, type SteerLine, steerAgent } from "./steer.js";
@@ -4424,7 +4426,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const afterPutAway = yield* checkedAt(check.dueAt + 2 * leaseTtl);
 
         assert.equal(check.dueAt, (row?.usedAt.getTime() ?? 0) + leaseTtl);
-        assert.deepEqual(whileRunning, dueCheckMoved(check.dueAt + leaseTtl));
+        assert.deepEqual(
+          whileRunning,
+          dueCheckMoved(Math.ceil((check.dueAt + 1) / leaseTtl) * leaseTtl),
+        );
         assert.equal(upWhileRunning, true);
         assert.deepEqual([afterTurn, afterPutAway], [DUE_CHECK_ACTED, DUE_CHECK_SETTLED]);
         assert.ok(api.sandboxes.every((each) => each.deleted));
@@ -5643,6 +5648,50 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         { undeleted: 1, snapshots: 1, deleted: row.deleted },
       );
     }),
+  );
+
+  it.effect(
+    "a delete that finds the runner busy is checked again and deletes once it is free",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent } = yield* openedIdle;
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+        const after = keptAfterResponse();
+        const provided = Layer.merge(api.layer, after.layer);
+
+        const undeleting = registrySlowed((sandbox) => ({
+          ...sandbox,
+          delete: () =>
+            Effect.fail(
+              new SandboxUnavailable({ retryable: true, detail: "the delete timed out" }),
+            ),
+        }));
+
+        yield* Effect.andThen(dueSandboxesChecked, after.run).pipe(
+          Effect.provide(undeleting),
+          Effect.provide(provided),
+        );
+
+        const name = api.sandboxes.find((each) => !each.deleted)?.name;
+        assert.ok(name !== undefined);
+        const now = yield* Clock.currentTimeMillis;
+        const holder = randomUUID();
+        const until = new Date(now + Duration.toMillis(Duration.minutes(1)));
+        assert.ok(yield* claimAgentRunnerLease(agent.id, holder, new Date(now), until));
+
+        const checked = SANDBOX_DELETE_CHECK.handle(name, now).pipe(
+          Effect.provide(provided),
+          Effect.provide(noNetwork),
+        );
+
+        const busy = yield* checked;
+        assert.ok(busy.outcome === DUE_CHECK_OUTCOME.MOVED);
+        assert.ok(busy.dueAt > now && busy.dueAt <= until.getTime());
+
+        yield* releaseAgentRunnerLease(agent.id, holder);
+        assert.equal((yield* checked).outcome, DUE_CHECK_OUTCOME.ACTED);
+        assert.ok(api.sandboxes.every((each) => each.deleted));
+      }),
   );
 
   it.effect("the sweep leaves a sandbox running that was used after the sweep claimed it", () =>
