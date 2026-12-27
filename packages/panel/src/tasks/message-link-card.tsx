@@ -100,10 +100,12 @@ function sourceLine(
 function LinkedQuote({
   target,
   drawing,
+  fallback,
   elsewhere,
 }: {
   target: string;
   drawing: MessageCardDrawing;
+  fallback: ReactNode;
   elsewhere: Elsewhere;
 }): ReactNode {
   const openLink = useOpenLink();
@@ -113,7 +115,7 @@ function LinkedQuote({
 
   if (read.state === LINKED_PREVIEW.READING) return <MessageQuoteCardSkeleton />;
 
-  if (read.state === LINKED_PREVIEW.REFUSED) return null;
+  if (read.state === LINKED_PREVIEW.REFUSED) return fallback;
   const { linked, preview } = read;
   const files = previewPictureFiles(preview);
 
@@ -145,16 +147,18 @@ function LinkedQuote({
 export function MessageLinkCard({
   target,
   drawing,
+  fallback,
 }: {
   target: string;
   drawing: MessageCardDrawing;
+  fallback: ReactNode;
 }): ReactNode {
   const workspace = readLink(target)?.workspace;
   const elsewhere = useElsewhere(workspace);
 
   return (
     <LinkDirectory workspace={workspace}>
-      <LinkedQuote target={target} drawing={drawing} elsewhere={elsewhere} />
+      <LinkedQuote target={target} drawing={drawing} fallback={fallback} elsewhere={elsewhere} />
     </LinkDirectory>
   );
 }
