@@ -406,10 +406,14 @@ env:
       ELEMENT: "Delete workspace"
 - assertVisible: "Transfer ownership"
 - takeScreenshot: settings-workspace-owner-foot
-- tapOn: "New owner.*|Marco Silva"
+- tapOn:
+    text: ".*Marco Silva"
+    index: -1
 - waitForAnimationToEnd
 - takeScreenshot: settings-workspace-new-owner
-- tapOn: "Priya Shah.*"
+- tapOn:
+    text: "Priya Shah.*"
+    index: -1
 - waitForAnimationToEnd
 - tapOn: "Transfer ownership"
 - waitForAnimationToEnd
