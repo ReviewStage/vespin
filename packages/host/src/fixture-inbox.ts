@@ -6462,13 +6462,15 @@ export function automationSwitchOf(
 }
 
 const followersOfManager = new Map<string, readonly AgentFollowerWire[]>([
-  ...[AGENT.MANAGER, AGENT.DOCS_MANAGER].map((agentId): [string, readonly AgentFollowerWire[]] => [
-    agentId,
-    [
-      { userId: DEAN.userId, owner: true, machines: true },
-      { userId: CHARLES.userId, owner: false, machines: true },
+  ...[AGENT.MANAGER, AGENT.DOCS_MANAGER, AGENT.TRIAGE_MANAGER].map(
+    (agentId): [string, readonly AgentFollowerWire[]] => [
+      agentId,
+      [
+        { userId: DEAN.userId, owner: true, machines: true },
+        { userId: CHARLES.userId, owner: false, machines: true },
+      ],
     ],
-  ]),
+  ),
   [AGENT.ALERTS_MANAGER, [{ userId: CHARLES.userId, owner: true, machines: true }]],
 ]);
 
