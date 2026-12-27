@@ -240,6 +240,19 @@ env:
 - tapOn:
     id: "settings-agents"
 - waitForAnimationToEnd
+- assertNotVisible: "Context"
+- tapOn: ".*Opus 5\\.6"
+- waitForAnimationToEnd
+- tapOn: ".*GPT-6\\.1 Sol"
+- waitForAnimationToEnd
+- assertVisible: "Context"
+- assertVisible: "On 1M, prompts over 272K tokens cost .*"
+- tapOn: "1M"
+- waitForAnimationToEnd
+- tapOn: "272K"
+- waitForAnimationToEnd
+- assertVisible: "272K"
+- takeScreenshot: settings-agents-context
 - runFlow:
     file: subflows/scroll-in.yaml
     env:

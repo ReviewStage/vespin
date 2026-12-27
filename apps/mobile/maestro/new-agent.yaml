@@ -60,7 +60,8 @@ tags: [agents]
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-speed
 - tapOn: ".*Sonnet 5.5"
-- assertVisible: "No fast version of Sonnet 5.5"
+- assertNotVisible: "Speed"
+- assertNotVisible: "Fast"
 - waitForAnimationToEnd
 - runFlow:
     when:

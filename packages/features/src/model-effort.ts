@@ -8,6 +8,8 @@ import {
   type ModelSpeed,
   PERSISTENT_EFFORT,
 } from "./models-wire.js";
+import { formatCompact } from "./number-format.js";
+import { andList } from "./words.js";
 
 export function effortsOf(models: readonly CatalogModel[], modelId: string): readonly string[] {
   return models.find((model) => model.id === modelId)?.efforts ?? [];
@@ -151,6 +153,33 @@ export function windowOf(models: readonly CatalogModel[], choice: ModelChoice): 
     contextWindowsOf(models, choice.model) !== undefined
     ? CONTEXT_WINDOW.STANDARD
     : CONTEXT_WINDOW.LONG;
+}
+
+export const CONTEXT_WORD = "Context";
+
+const WINDOW_CUT = { THOUSAND: 1_000, TENTH_OF_A_MILLION: 100_000, MILLION: 1_000_000 } as const;
+
+export function windowLabel(tokens: number): string {
+  const step = tokens >= WINDOW_CUT.MILLION ? WINDOW_CUT.TENTH_OF_A_MILLION : WINDOW_CUT.THOUSAND;
+
+  return formatCompact(Math.floor(tokens / step) * step);
+}
+
+function factorLabel(factor: number): string {
+  return `${Number(factor.toFixed(2))}×`;
+}
+
+export function longWindowNote(windows: ContextWindows): string {
+  const past = `On ${windowLabel(windows.longTokens)}, prompts over ${windowLabel(windows.standardTokens)} tokens cost`;
+  const parts: string[] = [];
+
+  if (windows.longInputPriceFactor !== undefined)
+    parts.push(`${factorLabel(windows.longInputPriceFactor)} for input`);
+
+  if (windows.longOutputPriceFactor !== undefined)
+    parts.push(`${factorLabel(windows.longOutputPriceFactor)} for output`);
+
+  return parts.length === 0 ? `${past} more.` : `${past} ${andList(parts)}.`;
 }
 
 export function choiceOn(

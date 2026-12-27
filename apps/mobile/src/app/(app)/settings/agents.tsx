@@ -1,11 +1,24 @@
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
+import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import {
+  CONTEXT_WORD,
   choiceAtModel,
+  choiceOn,
+  contextWindowsOf,
   effortFor,
   effortsOf,
+  longWindowNote,
+  windowLabel,
+  windowOf,
   withoutPersistent,
 } from "@repo/features/model-effort";
-import { pickedModelId, readModelChoice, speedOffer, speedRead } from "@repo/features/model-search";
+import {
+  pickedModelId,
+  readModelChoice,
+  speedOffer,
+  speedRead,
+  unlistedModel,
+} from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
@@ -27,11 +40,13 @@ import {
 } from "@repo/settings";
 import {
   ActionRow,
+  CHOICE_MARK,
   footerToneOf,
   GLYPH,
   ListSection,
   MenuPickRow,
   PERMISSION_MODE_GLYPH,
+  type PickOption,
   PUSH_ROW_GOES,
   PushRow,
   rejectionWords,
@@ -97,6 +112,26 @@ function modeSymbol(field: AppSettingField, token: string) {
   return undefined;
 }
 
+function defaultModelOptions(
+  catalog: readonly CatalogModel[],
+  saved: string,
+): readonly PickOption[] {
+  const options = modelOptions(catalog);
+  const unlisted = unlistedModel(catalog, saved);
+
+  if (unlisted === undefined) return options;
+  const { id, label, provider } = unlisted;
+
+  return [
+    ...options,
+    {
+      id,
+      label,
+      ...(provider === undefined ? undefined : { lead: { kind: CHOICE_MARK.HARNESS, provider } }),
+    },
+  ];
+}
+
 function followsUp({ field }: SchemaRow): boolean {
   return field === APP_SETTING_SCHEMA.agentEnter.field;
 }
@@ -132,6 +167,8 @@ export default function AgentsScreen() {
     useState<ReadonlyMap<AppSettingField, number>>(NO_ROUNDS);
 
   const standard = current === undefined ? undefined : readModelChoice(catalog, current.model).base;
+
+  const windows = current === undefined ? undefined : contextWindowsOf(catalog, current.model);
 
   const latest = (): ModelChoice | undefined =>
     write.newest(ACT_KIND.AGENTS_DEFAULT_WRITE, current);
@@ -225,14 +262,17 @@ export default function AgentsScreen() {
           {current === undefined && preferenceRows.length === 0 ? null : (
             <ListSection
               title={DEFAULT_WORDS.PREFERENCES}
-              footer={refusalOf(preferenceRows, write.said) ?? preferenceRows[0]?.entry.detail}
+              footer={
+                refusalOf(preferenceRows, write.said) ??
+                (windows === undefined ? undefined : longWindowNote(windows))
+              }
               footerTone={footerToneOf(refusalOf(preferenceRows, write.said))}
             >
               {current === undefined || standard === undefined ? null : (
                 <Fragment key={defaultRound}>
                   <MenuPickRow
                     label={DEFAULT_WORDS.MODEL}
-                    options={modelOptions(catalog)}
+                    options={defaultModelOptions(catalog, standard)}
                     picked={standard}
                     onPick={(id) => {
                       const now = latest();
@@ -265,6 +305,33 @@ export default function AgentsScreen() {
                     />
                   )}
                   {speedRow === undefined ? null : <SpeedRow speed={speedRow} />}
+                  {windows === undefined ? null : (
+                    <MenuPickRow
+                      label={CONTEXT_WORD}
+                      options={[
+                        {
+                          id: CONTEXT_WINDOW.STANDARD,
+                          label: windowLabel(windows.standardTokens),
+                        },
+                        { id: CONTEXT_WINDOW.LONG, label: windowLabel(windows.longTokens) },
+                      ]}
+                      picked={windowOf(catalog, current)}
+                      onPick={(id) => {
+                        const now = latest();
+
+                        if (now === undefined || id === windowOf(catalog, now)) return;
+                        choose(
+                          choiceOn(
+                            catalog,
+                            now,
+                            id === CONTEXT_WINDOW.STANDARD
+                              ? CONTEXT_WINDOW.STANDARD
+                              : CONTEXT_WINDOW.LONG,
+                          ),
+                        );
+                      }}
+                    />
+                  )}
                 </Fragment>
               )}
               {preferenceRows.map(pickRow)}
