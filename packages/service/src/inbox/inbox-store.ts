@@ -26,7 +26,11 @@ import {
   storedAttachmentColumns,
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
-import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
+import {
+  armDueCheck,
+  DUE_CHECK_KIND,
+  transactionArmingDueChecks,
+} from "@repo/database/models/due-checks";
 import { fromMessageReachedBy, threadFromMessage } from "@repo/database/models/from-message";
 import { AGENT_HOME_REPOSITORY } from "@repo/database/models/home-repository";
 import {
@@ -68,7 +72,11 @@ import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { threadRead } from "@repo/database/schemas/thread-read";
-import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
+import {
+  CLOSE_NOTICE,
+  type CloseNotice,
+  INBOX_ATTACHMENT_KIND,
+} from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
@@ -175,6 +183,7 @@ import {
   isNotNull,
   isNull,
   like,
+  lte,
   max,
   ne,
   not,
@@ -186,7 +195,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { type AnyPgColumn, type AnyPgTable, alias, type SelectedFields } from "drizzle-orm/pg-core";
-import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
+import { Data, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import type { AgentViewer } from "../agents/answer-reach.js";
 import { causeOfThread, linkCause, type WorkCause } from "../agents/coder-host/from-message.js";
@@ -211,6 +220,7 @@ import {
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { CHAT_THREAD, REPLACED_BY, REPLACED_IN_THREAD } from "./replaced-by.js";
+import { INBOX_UNDO_WINDOW } from "./undo-window.js";
 
 export type InboxStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -248,6 +258,7 @@ export interface InboxStamp {
 export interface StoredInboxItem {
   readonly item: InboxItem;
   readonly answerKey: string | null;
+  readonly closeNotice: CloseNotice | null;
 }
 
 interface HeldFile {
@@ -563,6 +574,7 @@ const INBOX_ITEM_COLUMNS = {
     string | null
   >`(select "name" from ${user} where ${user.id} = ${inboxItem.answeredBy})`,
   closedReason: inboxItem.closedReason,
+  closeNotice: inboxItem.closeNotice,
   closedBy: inboxItem.closedBy,
   closedByName: sql<
     string | null
@@ -649,6 +661,7 @@ const InboxRowSchema = Schema.Struct({
   answeredBy: Schema.NullOr(Schema.String),
   answeredByName: Schema.NullOr(Schema.String),
   closedReason: Schema.NullOr(Schema.String),
+  closeNotice: Schema.NullOr(Schema.Literals(Object.values(CLOSE_NOTICE))),
   closedBy: Schema.NullOr(Schema.String),
   closedByName: Schema.NullOr(Schema.String),
   replacedBy: Schema.NullOr(inboxReplacementSchema),
@@ -715,6 +728,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       ...(row.setAside ? { setAside: true } : undefined),
     },
     answerKey: row.answerKey,
+    closeNotice: row.closeNotice,
   };
 }
 
@@ -3075,10 +3089,11 @@ const memberCloseItem = SqlSchema.findOneOption({
     itemId: Schema.String,
     revision: Schema.Number,
     closeKey: Schema.String,
+    closeNotice: Schema.NullOr(Schema.Literals(Object.values(CLOSE_NOTICE))),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String, txid: Schema.String }),
-  execute: ({ db, itemId, revision, closeKey, now }) =>
+  execute: ({ db, itemId, revision, closeKey, closeNotice, now }) =>
     db
       .updateInboxItems(
         {
@@ -3087,6 +3102,7 @@ const memberCloseItem = SqlSchema.findOneOption({
             answerKey: closeKey,
             closedBy: db.userId,
             closedReason: null,
+            closeNotice,
             settledAt: now,
           }),
           updatedAt: now,
@@ -4149,6 +4165,7 @@ export function closeInboxItemAsMember(
     readonly files: readonly AgentAttachment[];
     readonly id?: string | undefined;
     readonly kept?: boolean;
+    readonly noticeHeld?: boolean;
   } = {
     text: "",
     files: [],
@@ -4163,6 +4180,7 @@ export function closeInboxItemAsMember(
           files,
           id: note.id,
           kept: note.kept === true,
+          noticeHeld: note.noticeHeld === true,
         }),
         (closed) => Option.some(closed.agentId),
       ),
@@ -4171,6 +4189,16 @@ export function closeInboxItemAsMember(
 }
 
 class CloseNoteTaken extends Data.TaggedError("CloseNoteTaken") {}
+
+const CLOSE_UNTOLD = inArray(inboxItem.closeNotice, [CLOSE_NOTICE.HELD, CLOSE_NOTICE.TELLING]);
+
+function closeNoticeDueAt(settledAt: Date): number {
+  return settledAt.getTime() + Duration.toMillis(INBOX_UNDO_WINDOW);
+}
+
+function closeNoticeSettledAt(dueAt: number): Date {
+  return new Date(dueAt - Duration.toMillis(INBOX_UNDO_WINDOW));
+}
 
 function closeAsMember(
   db: MemberDatabase,
@@ -4182,58 +4210,126 @@ function closeAsMember(
     readonly files: readonly MessageFile[];
     readonly id?: string | undefined;
     readonly kept: boolean;
+    readonly noticeHeld: boolean;
   },
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
   const noted = note.kept || note.text !== "" || note.files.length > 0;
   const { id } = note;
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client
-      .withTransaction(
-        Effect.gen(function* () {
-          const now = yield* DateTime.nowAsDate;
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
 
-          if (yield* keyTaken(itemId, closeKey)) return Option.none();
-          const closed = yield* memberCloseItem({ db, itemId, revision, closeKey, now });
+      if (yield* keyTaken(itemId, closeKey)) return Option.none();
 
-          if (Option.isNone(closed)) return Option.none();
+      const closed = yield* memberCloseItem({
+        db,
+        itemId,
+        revision,
+        closeKey,
+        closeNotice: note.noticeHeld ? CLOSE_NOTICE.HELD : null,
+        now,
+      });
 
-          const kept =
-            !noted ||
-            (yield* keptMemberMessage({
-              userId: db.userId,
-              itemId,
-              clientKey: closeKey,
-              words: note.text,
-              files: note.files,
-              answers: null,
-              now,
-              id,
-            }));
+      if (Option.isNone(closed)) return Option.none();
 
-          if (!kept) return yield* new CloseNoteTaken();
+      const kept =
+        !noted ||
+        (yield* keptMemberMessage({
+          userId: db.userId,
+          itemId,
+          clientKey: closeKey,
+          words: note.text,
+          files: note.files,
+          answers: null,
+          now,
+          id,
+        }));
 
-          const withdrawn = yield* settleOpenAsks({
-            itemId,
-            except: null,
-            status: INBOX_ASK_STATUS.WITHDRAWN,
-            withdrawnReason: null,
-            withdrawnAt: now.getTime(),
-            withdrawnBy: db.userId,
-          });
+      if (!kept) return yield* new CloseNoteTaken();
 
-          yield* finishSettledAsksLater(withdrawn);
-          yield* markItemSettled({ db, itemId });
-          yield* writeReceiptKept;
-          const { txid } = closed.value;
+      const withdrawn = yield* settleOpenAsks({
+        itemId,
+        except: null,
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnReason: null,
+        withdrawnAt: now.getTime(),
+        withdrawnBy: db.userId,
+      });
 
-          return Option.map(yield* findItem({ db, itemId }), (row) => ({
-            ...storedItem(row, db.userId).item,
-            txid,
-          }));
-        }),
-      )
-      .pipe(Effect.catchTag("CloseNoteTaken", () => Effect.succeedNone)),
+      yield* finishSettledAsksLater(withdrawn);
+
+      if (note.noticeHeld) {
+        yield* armDueCheck({
+          kind: DUE_CHECK_KIND.INBOX_CLOSE_NOTICE,
+          id: itemId,
+          dueAt: closeNoticeDueAt(now),
+        });
+      }
+
+      yield* markItemSettled({ db, itemId });
+      yield* writeReceiptKept;
+      const { txid } = closed.value;
+
+      return Option.map(yield* findItem({ db, itemId }), (row) => ({
+        ...storedItem(row, db.userId).item,
+        txid,
+      }));
+    }),
+  ).pipe(Effect.catchTag("CloseNoteTaken", () => Effect.succeedNone));
+}
+
+const claimCloseNotice = SqlSchema.findOneOption({
+  Request: Schema.Struct({ itemId: Schema.String, settledAt: Schema.Date }),
+  Result: Schema.Struct({
+    agentId: Schema.String,
+    closedBy: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ itemId, settledAt }) =>
+    Database.use((db) =>
+      db
+        .update(inboxItem)
+        .set({ closeNotice: CLOSE_NOTICE.TELLING })
+        .where(and(eq(inboxItem.id, itemId), eq(inboxItem.settledAt, settledAt), CLOSE_UNTOLD))
+        .returning({ agentId: inboxItem.agentId, closedBy: inboxItem.closedBy }),
+    ),
+});
+
+export function claimedCloseNotice(itemId: string, dueAt: number) {
+  return claimCloseNotice({ itemId, settledAt: closeNoticeSettledAt(dueAt) });
+}
+
+export function closeNoticeTold(itemId: string, dueAt: number): InboxStoreEffect<void> {
+  return Effect.asVoid(
+    Database.use((db) =>
+      db
+        .update(inboxItem)
+        .set({ closeNotice: CLOSE_NOTICE.TOLD })
+        .where(
+          and(
+            eq(inboxItem.id, itemId),
+            eq(inboxItem.settledAt, closeNoticeSettledAt(dueAt)),
+            eq(inboxItem.closeNotice, CLOSE_NOTICE.TELLING),
+          ),
+        ),
+    ),
+  );
+}
+
+export function overdueCloseNotices(dueBy: number, limit: number) {
+  return Effect.map(
+    Database.use((db) =>
+      db
+        .select({ id: inboxItem.id, settledAt: inboxItem.settledAt })
+        .from(inboxItem)
+        .where(and(CLOSE_UNTOLD, lte(inboxItem.settledAt, closeNoticeSettledAt(dueBy))))
+        .orderBy(inboxItem.settledAt)
+        .limit(limit),
+    ),
+    (rows) =>
+      rows.flatMap(({ id, settledAt }) =>
+        settledAt === null ? [] : [{ id, dueAt: closeNoticeDueAt(settledAt) }],
+      ),
   );
 }
 
@@ -4244,10 +4340,11 @@ const withdrawClose = SqlSchema.findOneOption({
     closeKey: Schema.String,
     closedReason: Schema.NullOr(Schema.String),
     openAsk: Schema.NullOr(Schema.String),
+    untold: Schema.Boolean,
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ db, itemId, closeKey, closedReason, openAsk, now }) =>
+  execute: ({ db, itemId, closeKey, closedReason, openAsk, untold, now }) =>
     db
       .updateInboxItems(
         {
@@ -4261,6 +4358,9 @@ const withdrawClose = SqlSchema.findOneOption({
         and(
           eq(inboxItem.id, itemId),
           eq(inboxItem.answerKey, closeKey),
+          untold
+            ? or(isNull(inboxItem.closeNotice), eq(inboxItem.closeNotice, CLOSE_NOTICE.HELD))
+            : undefined,
           itemMovesTo(INBOX_STATUS.OPEN, [INBOX_STATUS.CLOSED]),
           closedReason === null
             ? isNull(inboxItem.closedReason)
@@ -4315,6 +4415,7 @@ export function withdrawInboxClose(
         closeKey,
         closedReason,
         openAsk,
+        untold: true,
         now,
       });
 
@@ -5120,6 +5221,7 @@ function answerResolved(resolve: ResolveEdited, now: Date): InboxStoreEffect<voi
       itemId,
       closeKey,
       closedReason: null,
+      untold: false,
       openAsk: askId,
       now,
     });
@@ -5159,7 +5261,14 @@ function resolveAgain(resolve: ResolveEdited, now: Date): InboxStoreEffect<void>
 
     if (Option.isNone(reopened)) return;
     const { revision } = yield* itemAsWritten(userId, itemId);
-    yield* memberCloseItem({ db, itemId, revision, closeKey, now: at });
+    yield* memberCloseItem({
+      db,
+      itemId,
+      revision,
+      closeKey,
+      closeNotice: null,
+      now: at,
+    });
   });
 }
 

@@ -13,6 +13,7 @@ import {
   device,
   heldPush,
   hostSandboxTable,
+  inboxItem,
   inboxMessage,
   laterItem,
   liveActivity,
@@ -21,6 +22,7 @@ import {
   task,
   turns,
 } from "@repo/database/schemas";
+import { CLOSE_NOTICE } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   hostSandboxOn,
@@ -32,7 +34,7 @@ import {
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { FEATURE_FLAG } from "@repo/features/feature-flags";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -186,6 +188,33 @@ const OVERDUE_ROW = {
     );
 
     return userId;
+  }),
+  [DUE_CHECK_KIND.INBOX_CLOSE_NOTICE]: Effect.gen(function* () {
+    const { userId, organizationId, agentId, taskId } = yield* openAgent;
+    const id = randomUUID();
+    yield* Database.use((db) =>
+      db.insert(inboxItem).values({
+        id,
+        userId,
+        organizationId,
+        agentId,
+        taskId,
+        key: "invite-copy",
+        revision: 1,
+        version: 1,
+        title: "What should the invitation email say?",
+        needsReply: true,
+        status: INBOX_STATUS.CLOSED,
+        answerKey: randomUUID(),
+        closedBy: userId,
+        closeNotice: CLOSE_NOTICE.HELD,
+        postedAt: PAST,
+        settledAt: PAST,
+        updatedAt: PAST,
+      }),
+    );
+
+    return id;
   }),
   [DUE_CHECK_KIND.QUIET_TASK]: Effect.gen(function* () {
     const settledAt = new Date(NOW - 60 * MINUTE);

@@ -14,6 +14,7 @@ export const DUE_CHECK_KIND = {
   HELD_PUSH: "held-push",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
   LATER_REMINDER: "later-reminder",
+  INBOX_CLOSE_NOTICE: "inbox-close-notice",
   QUIET_TASK: "quiet-task",
   HOST_VM_IDLE: "host-vm-idle",
   UNQUEUED_PULL_REQUEST: "unqueued-pull-request",

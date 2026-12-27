@@ -14,6 +14,7 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import type { CloseNotice } from "../storage-vocabulary.js";
 import { completeLaterItemsOn } from "./later-items.js";
 
 type InboxSettlement =
@@ -29,6 +30,7 @@ type InboxSettlement =
       readonly answerKey: string | null;
       readonly closedBy: string | null;
       readonly closedReason: string | null;
+      readonly closeNotice?: CloseNotice | null;
       readonly settledAt: Date;
     };
 
@@ -37,6 +39,7 @@ const UNSETTLED = {
   answeredBy: null,
   closedReason: null,
   closedBy: null,
+  closeNotice: null,
   settledAt: null,
   openAskMessageId: null,
 } as const;

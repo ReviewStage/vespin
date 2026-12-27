@@ -57,6 +57,14 @@ export const SLACK_MANAGER_APP_STATE = {
 export type SlackManagerAppState =
   (typeof SLACK_MANAGER_APP_STATE)[keyof typeof SLACK_MANAGER_APP_STATE];
 
+export const CLOSE_NOTICE = {
+  HELD: "held",
+  TELLING: "telling",
+  TOLD: "told",
+} as const;
+
+export type CloseNotice = (typeof CLOSE_NOTICE)[keyof typeof CLOSE_NOTICE];
+
 export const INBOX_ATTACHMENT_KIND = {
   IMAGE: "image",
   ANSWER: "answer",
