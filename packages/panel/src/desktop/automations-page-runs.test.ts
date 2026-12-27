@@ -786,3 +786,15 @@ test("saving in a window narrowed over its editor lands on the read-only page", 
   expect(nameField(page)).toBeNull();
   expect(button("Edit")).toBeTruthy();
 });
+
+test("pressing a suggested automation opens the editor filled with it", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
+  await settle();
+
+  act(() => button("Memory digest").click());
+  await settle();
+
+  expect(page.querySelector<HTMLInputElement>("input[aria-label='Automation name']")?.value).toBe(
+    "Memory digest",
+  );
+});

@@ -157,7 +157,6 @@ import { SPLIT_BARS_EXAMPLE } from "./examples/split-bars";
 import { SPLIT_BUTTONS_EXAMPLE } from "./examples/split-buttons";
 import { STATUS_MARKS_EXAMPLE } from "./examples/status-marks";
 import { STEPS_EXAMPLE } from "./examples/steps";
-import { SUGGESTION_CARDS_EXAMPLE } from "./examples/suggestion-cards";
 import { SWITCHES_EXAMPLE } from "./examples/switches";
 import { TAB_NOTICES_EXAMPLE } from "./examples/tab-notices";
 import { TABS_EXAMPLE } from "./examples/tabs";
@@ -256,7 +255,6 @@ export const EXAMPLES: readonly Example[] = [
   INLINE_REFS_EXAMPLE,
   INTRO_CARDS_EXAMPLE,
   SIDEBAR_CARDS_EXAMPLE,
-  SUGGESTION_CARDS_EXAMPLE,
   TEXT_BUTTONS_EXAMPLE,
   TEXT_FIELDS_EXAMPLE,
   CAPTION_CHIPS_EXAMPLE,

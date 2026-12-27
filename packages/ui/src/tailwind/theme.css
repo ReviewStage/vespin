@@ -660,7 +660,6 @@
   --text-icon-picker: var(--ui-icon-20);
   --text-icon-picker--line-height: 1;
   --spacing-icon-picker-category-rule: 2px;
-  --grid-template-columns-suggestion-cards: repeat(auto-fill, minmax(240px, 1fr));
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
@@ -1034,3 +1033,44 @@
 @custom-variant finger (@media (hover: none) and (pointer: coarse));
 
 @custom-variant shell-narrow (:where(:root)[data-ui-room="narrow"] .desktop-shell &);
+
+@property --scroll-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --scroll-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes scroll-fade-start {
+  to {
+    --scroll-fade-start: var(--ui-space-32);
+  }
+}
+
+@keyframes scroll-fade-end {
+  from {
+    --scroll-fade-end: var(--ui-space-32);
+  }
+}
+
+@utility scroll-fade-x {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--scroll-fade-start),
+    #000 calc(100% - var(--scroll-fade-end)),
+    transparent
+  );
+  animation:
+    scroll-fade-start linear both,
+    scroll-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  animation-range:
+    0 var(--ui-space-32),
+    calc(100% - var(--ui-space-32)) 100%;
+}
