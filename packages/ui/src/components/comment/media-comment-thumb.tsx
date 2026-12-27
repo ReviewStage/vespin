@@ -133,11 +133,16 @@ const INTERACTIVE =
 
 const CHIP_FRAME = `ui-media-comment-chip-thumb ${REPLAY_PRIVATE} relative block rounded-media-comment-chip-thumb bg-well`;
 
+interface RegionPicture {
+  readonly layout: MediaThumbLayout;
+  readonly image: React.JSX.Element;
+}
+
 function useRegionPicture(
   src: string,
   region: MediaRegionBox | undefined,
   bounds: ThumbBounds,
-): { readonly layout: MediaThumbLayout; readonly image: React.JSX.Element } {
+): RegionPicture {
   const [loaded, setLoaded] = useState<
     { readonly src: string; readonly width: number; readonly height: number } | undefined
   >(undefined);
