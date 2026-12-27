@@ -13,11 +13,24 @@ import {
   SETTINGS_ROW_LEAD,
   wholeWordsHint,
 } from "@repo/ui";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { failureShown } from "../failure-report.js";
 import { githubTokenQuery, useLiveRead } from "../live-reads.js";
 import { GitHubTokenDialog, TokenFacts, useGitHubTokenDisconnect } from "./github-dialog.js";
 import { MenuRow } from "./menu-row.js";
+
+function AddToken(): React.JSX.Element {
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <>
+      <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setAdding(true)}>
+        {GITHUB_TOKEN_WORDS.ADD}
+      </Button>
+      <GitHubTokenDialog open={adding} onClose={() => setAdding(false)} />
+    </>
+  );
+}
 
 export function GitHubTokenRow({
   accountId,
@@ -26,12 +39,7 @@ export function GitHubTokenRow({
 }): React.JSX.Element {
   const { held, retry } = useLiveRead(githubTokenQuery(accountId));
   const token = heldValue(held)?.token;
-  const [adding, setAdding] = useState(false);
   const disconnect = useGitHubTokenDisconnect();
-  const kept = Boolean(token);
-  useEffect(() => {
-    if (kept) setAdding(false);
-  }, [kept]);
 
   return (
     <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.GITHUB_ACCESS)}>
@@ -49,12 +57,7 @@ export function GitHubTokenRow({
             </OneLine>
           ),
           description: token ? <TokenFacts token={token} /> : undefined,
-          control:
-            token === null ? (
-              <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setAdding(true)}>
-                {GITHUB_TOKEN_WORDS.ADD}
-              </Button>
-            ) : undefined,
+          control: token === null ? <AddToken /> : undefined,
           below:
             held.standing === HELD_STANDING.NEVER_FAILED ? (
               <ErrorState
@@ -70,7 +73,6 @@ export function GitHubTokenRow({
         }}
       />
       {token ? disconnect.question : null}
-      {token === null ? <GitHubTokenDialog open={adding} onClose={() => setAdding(false)} /> : null}
     </div>
   );
 }

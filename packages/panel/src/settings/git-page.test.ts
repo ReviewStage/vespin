@@ -3,7 +3,7 @@
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { CALL_FAULT } from "@repo/features";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
-import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
+import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { dayText } from "@repo/features/time-format";
@@ -11,7 +11,7 @@ import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchor
 import { GITHUB_TOKEN_LINK } from "@repo/settings/settings-views";
 import { settingsView } from "@repo/settings/testing";
 import { mountRoot } from "@repo/ui/testing/mount";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { expect, test } from "vitest";
 import { installShownFailureReporter } from "../failure-report.js";
 import { searchSettings, settingsSearchCorpus } from "../settings-search.js";
@@ -91,28 +91,53 @@ test("a GitHub token read the connection dropped is logged as unanswered, not ra
   uninstall();
 });
 
-test("a GitHub token past its expiry says it expired", async () => {
-  const expiresAt = Date.now() - 86_400_000;
+function writeToken(expiresAt: number | undefined): void {
+  const token: GitHubTokenSummary | null =
+    expiresAt === undefined
+      ? null
+      : {
+          login: "ada",
+          hint: "…7f2c",
+          status: GITHUB_TOKEN_STATUS.VERIFIED,
+          statusAt: expiresAt,
+          addedAt: expiresAt,
+          expiresAt,
+        };
+
   writeAppState({
     ...signedInAs(ADA_FACE),
-    [LIVE_READ.GITHUB_TOKEN]: {
-      [ADA_FACE.id]: {
-        rows: {
-          token: {
-            login: "ada",
-            hint: "…7f2c",
-            status: GITHUB_TOKEN_STATUS.VERIFIED,
-            statusAt: expiresAt,
-            addedAt: expiresAt,
-            expiresAt,
-          },
-        },
-      },
-    },
+    [LIVE_READ.GITHUB_TOKEN]: { [ADA_FACE.id]: { rows: { token } } },
   });
+}
+
+test("a GitHub token past its expiry says it expired", async () => {
+  const expiresAt = Date.now() - 86_400_000;
+  writeToken(expiresAt);
 
   const { container } = mountPage();
   await settleQueries();
 
   expect(container.textContent).toContain(`Expired ${dayText(expiresAt)}`);
+});
+
+const addButton = (container: ParentNode) =>
+  [...container.querySelectorAll("button")].find(({ textContent }) => textContent === "Add");
+
+test("the Add dialog closes for a token saved elsewhere, and stays closed once that token goes", async () => {
+  const dialog = () => document.querySelector('[role="dialog"]');
+  writeToken(undefined);
+  const { container } = mountPage();
+  await settleQueries();
+
+  await act(async () => addButton(container)?.click());
+  expect(dialog()?.textContent).toContain("Paste the token");
+
+  await act(async () => writeToken(Date.now()));
+  await settleQueries();
+  expect(dialog()).toBeNull();
+
+  await act(async () => writeToken(undefined));
+  await settleQueries();
+  expect(addButton(container)).toBeDefined();
+  expect(dialog()).toBeNull();
 });
