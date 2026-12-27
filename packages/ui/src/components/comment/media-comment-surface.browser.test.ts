@@ -54,18 +54,28 @@ function Viewer({
   );
 }
 
-async function mouse(
-  type: "mouseMoved" | "mousePressed" | "mouseReleased",
-  [x, y]: Point,
-  buttons: number,
-): Promise<void> {
+function onScreen([x, y]: Point) {
   const frame = window.frameElement?.getBoundingClientRect();
   const scale = (frame?.width ?? innerWidth) / innerWidth;
 
+  return { x: (frame?.left ?? 0) + x * scale, y: (frame?.top ?? 0) + y * scale };
+}
+
+async function touch(type: "touchStart" | "touchMove" | "touchEnd", at?: Point): Promise<void> {
+  await cdp().send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: at === undefined ? [] : [onScreen(at)],
+  });
+}
+
+async function mouse(
+  type: "mouseMoved" | "mousePressed" | "mouseReleased",
+  at: Point,
+  buttons: number,
+): Promise<void> {
   await cdp().send("Input.dispatchMouseEvent", {
     type,
-    x: (frame?.left ?? 0) + x * scale,
-    y: (frame?.top ?? 0) + y * scale,
+    ...onScreen(at),
     button: "left",
     buttons,
     clickCount: 1,
@@ -145,4 +155,28 @@ test.each<{ name: string; from: Point; to: Point; picks: MediaRegionBox[]; dismi
   root.unmount();
   box.remove();
   expect({ picked, dismissed }).toEqual({ picked: picks, dismissed: dismissals });
+});
+
+test("a touch drag from outside into the image picks a region from its edge", async () => {
+  const picked: MediaRegionBox[] = [];
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+
+  root.render(
+    createElement(Viewer, {
+      onPick: (region) => picked.push(region),
+      onDismiss: () => undefined,
+    }),
+  );
+  await expect.poll(() => document.querySelector(".ui-media-comment-capture")).not.toBeNull();
+
+  await touch("touchStart", [40, 100]);
+
+  for (let step = 1; step <= 8; step += 1)
+    await touch("touchMove", [40 + step * 20, 100 + step * 5]);
+  await touch("touchEnd");
+
+  root.unmount();
+  box.remove();
+  expect(picked).toEqual([{ x: 0, y: 0.2, width: 0.5, height: 0.4 }]);
 });
