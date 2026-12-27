@@ -985,6 +985,7 @@ test("a plan whose usage was never read holds its place with a skeleton until th
   await act(async () => reads.get(limited.id)?.reject(new Error("unread")));
   await vi.waitFor(() => expect(pending()).toHaveLength(2));
   expect(container.textContent).toContain("At its limit, back at");
+  expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(0);
 
   await act(async () => reads.get(failed.id)?.reject(new Error("unread")));
   await vi.waitFor(() => expect(pending()).toHaveLength(1));
