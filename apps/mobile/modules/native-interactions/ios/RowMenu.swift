@@ -353,6 +353,8 @@ private enum MenuMetric {
   static let divider: CGFloat = 21
   static let chrome: CGFloat = 80
   static let leastShare: CGFloat = 0.5
+  static let liftGrowth: CGFloat = 1.25
+  static let stillRim: CGFloat = 8
 }
 
 @MainActor
@@ -369,11 +371,14 @@ private func roomBesideMenu(_ json: String, in window: UIWindow) -> CGFloat {
 
 private struct HeldStill: View {
   let image: UIImage
+  let edge: UIImage
   let size: CGSize
 
   var body: some View {
     Image(uiImage: image)
       .resizable()
+      .padding(MenuMetric.stillRim)
+      .background(Image(uiImage: edge).resizable())
       .frame(width: size.width, height: size.height)
       .accessibilityHidden(true)
       .modifier(ReplayPrivateModifier())
@@ -389,15 +394,21 @@ private func heldStill(_ view: UIView, from drawn: UIView, within room: CGFloat)
       in: CGRect(origin: CGPoint(x: -place.minX, y: -place.minY), size: drawn.bounds.size),
       afterScreenUpdates: false)
   }
-  let scale = min(1, room / place.height)
-  return HeldStill(image: image, size: CGSize(width: place.width * scale, height: place.height * scale))
+  let edgePixel = CGRect(x: image.size.width * image.scale / 2, y: image.scale, width: 1, height: 1).integral
+  guard let edge = image.cgImage?.cropping(to: edgePixel) else { return nil }
+  let rims = MenuMetric.stillRim * 2
+  let scale = min(1, (room - rims) / place.height)
+  return HeldStill(
+    image: image,
+    edge: UIImage(cgImage: edge),
+    size: CGSize(width: place.width * scale + rims, height: place.height * scale + rims))
 }
 
 @MainActor
 func tallPreviewController(_ view: UIView, menu json: String) -> UIViewController? {
   guard let window = view.window else { return nil }
   let room = roomBesideMenu(json, in: window)
-  guard view.bounds.height > room, let still = heldStill(view, from: view, within: room) else { return nil }
+  guard view.bounds.height * MenuMetric.liftGrowth > room, let still = heldStill(view, from: view, within: room) else { return nil }
   let controller = UIHostingController(rootView: still)
   controller.view.backgroundColor = .clear
   controller.preferredContentSize = still.size
