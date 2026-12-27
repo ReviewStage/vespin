@@ -71,6 +71,7 @@ import {
   TURN_ROW,
   type TurnRow,
 } from "@repo/features/turn-rows";
+import { sourceOfLink, type WebSource } from "@repo/features/web-sources";
 import { keyWordsIn } from "@repo/features/workspace-key";
 import {
   APP_ICON_STAND_IN,
@@ -155,6 +156,7 @@ import {
   UnlinkIcon,
   WrenchIcon,
 } from "@repo/ui/icons";
+import { linkFace } from "@repo/ui/link-face";
 import {
   MARKDOWN_STEP,
   type MarkdownComponents,
@@ -189,6 +191,11 @@ import {
 } from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
+import {
+  InlineCitation,
+  InlineCitationSite,
+  InlineCitationText,
+} from "../ai-elements/inline-citation.js";
 import { MessageResponse } from "../ai-elements/message.js";
 import {
   REASONING_BODY_CLASS,
@@ -197,6 +204,13 @@ import {
   ReasoningContent,
   ReasoningTrigger,
 } from "../ai-elements/reasoning.js";
+import {
+  Source,
+  SourceList,
+  Sources,
+  SourcesContent,
+  SourcesTrigger,
+} from "../ai-elements/sources.js";
 import {
   Tool,
   ToolContent,
@@ -259,6 +273,16 @@ import { WorkingTime } from "./working-time.js";
 const INERT_LINK_CLASS =
   "text-link-inert underline decoration-dotted decoration-inert-link decoration-1 underline-offset-[0.24em]";
 
+const NO_SOURCES: readonly WebSource[] = [];
+
+const TurnSourcesContext = createContext<readonly WebSource[]>(NO_SOURCES);
+
+export const TurnSourcesProvider = TurnSourcesContext.Provider;
+
+function saysAddress(href: string, words: string): boolean {
+  return words === siteName(href) || linkFace(href, words).bare;
+}
+
 function TranscriptLink({
   href,
   words,
@@ -269,12 +293,24 @@ function TranscriptLink({
   children: ReactNode;
 }): ReactNode {
   const openLink = useOpenLink();
+  const sources = useContext(TurnSourcesContext);
 
   if (href === undefined || !opensAsLink(href)) {
     return (
       <Tooltip label={href}>
         <span className={INERT_LINK_CLASS}>{children}</span>
       </Tooltip>
+    );
+  }
+
+  const source = sourceOfLink(sources, href);
+
+  if (source !== undefined) {
+    return (
+      <InlineCitation source={source} href={href} onOpen={openLink}>
+        {saysAddress(href, words) ? null : <InlineCitationText>{children}</InlineCitationText>}
+        <InlineCitationSite href={href} />
+      </InlineCitation>
     );
   }
 
@@ -1130,6 +1166,33 @@ export function TranscriptWords({
   );
 }
 
+function TranscriptSourceList({ sources }: { sources: readonly WebSource[] }): ReactNode {
+  const openLink = useOpenLink();
+
+  if (sources.length === 0) return null;
+
+  return (
+    <SourceList>
+      {sources.map((source) => (
+        <Source key={source.url} source={source} onOpen={openLink} />
+      ))}
+    </SourceList>
+  );
+}
+
+export function TranscriptSources({ sources }: { sources: readonly WebSource[] }): ReactNode {
+  if (sources.length === 0) return null;
+
+  return (
+    <Sources>
+      <SourcesTrigger count={sources.length} />
+      <SourcesContent>
+        <TranscriptSourceList sources={sources} />
+      </SourcesContent>
+    </Sources>
+  );
+}
+
 export function TranscriptReasoning({
   text,
   cut,
@@ -1494,6 +1557,7 @@ export type TranscriptToolProps = Omit<ComponentProps<typeof Tool>, "children"> 
     made?: { readonly kind: MadeCallKind; readonly chip: ReactNode } | undefined;
     errorText: string | undefined;
     cut?: CutBody | undefined;
+    sources?: readonly WebSource[] | undefined;
     held?: HeldCall | undefined;
     answered?: ReactNode;
   };
@@ -1527,6 +1591,7 @@ export function TranscriptTool({
   made,
   errorText,
   cut,
+  sources = NO_SOURCES,
   held,
   answered,
   ...props
@@ -1663,6 +1728,7 @@ export function TranscriptTool({
         ) : (
           <>
             <ToolInput block={input} markdown={toolMarkdown} />
+            <TranscriptSourceList sources={sources} />
             {cut === undefined ? (
               <ToolOutput block={output} errorText={errorText} markdown={toolMarkdown} />
             ) : (

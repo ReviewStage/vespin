@@ -20,6 +20,7 @@ export const TERM = {
   INTEGRATION: { one: "integration", many: "integrations" },
   RESULT: { one: "result", many: "results" },
   SECTION: { one: "section", many: "sections" },
+  SOURCE: { one: "source", many: "sources" },
   FILE: { one: "file", many: "files" },
   COMMENT: { one: "comment", many: "comments" },
   COMMIT: { one: "commit", many: "commits" },

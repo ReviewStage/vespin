@@ -17,18 +17,23 @@ export function TextLink({
   children,
   onOpen,
   look = TEXT_LINK_LOOK.UNDERLINED,
+  title,
 }: {
   href: string;
   words: string | undefined;
   children: ReactNode;
   onOpen?: ((href: string) => void) | undefined;
   look?: TextLinkLook;
+  title?: string | undefined;
 }): React.JSX.Element {
   const face = words === undefined ? undefined : linkFace(href, words);
   const opens = onOpen !== undefined && opensAsLink(href);
 
   return (
-    <Tooltip label={hintOf(href)} card={opens ? <LinkPreviewCard href={href} /> : undefined}>
+    <Tooltip
+      label={hintOf(href)}
+      card={opens ? <LinkPreviewCard href={href} title={title} /> : undefined}
+    >
       <SharedTextLink
         href={opens ? href : undefined}
         look={look}

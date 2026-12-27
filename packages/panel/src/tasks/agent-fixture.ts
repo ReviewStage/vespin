@@ -397,6 +397,21 @@ const TRIAGE_AGENT = {
 
 const TRIAGE_MESSAGE_ID = "fixture-triage-message-line";
 
+const BOX_DOCS = {
+  RECT: {
+    title: "Element: getBoundingClientRect() method - Web APIs | MDN",
+    url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect",
+  },
+  RESIZE: {
+    title: "ResizeObserver - Web APIs | MDN",
+    url: "https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver",
+  },
+  SIZE: {
+    title: "HTMLImageElement: naturalWidth property - Web APIs | MDN",
+    url: "https://developer.mozilla.org/en-US/docs/Web/API/HTMLImageElement/naturalWidth",
+  },
+} as const;
+
 const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
   ASK,
   WORK,
@@ -461,11 +476,15 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         text: "Yes. A region is stored as shares of the picture, from 0 to 1, so it scales with it. I'll add a test that draws one picture at two sizes.",
       },
       toolPart(
+        "web_search",
+        "fixture-race-search",
+        { query: "measure a pointer inside a scaled image" },
+        { results: Object.values(BOX_DOCS) },
+      ),
+      toolPart(
         "read_web_page",
         "fixture-race-docs",
-        {
-          url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect",
-        },
+        { url: BOX_DOCS.RECT.url },
         {
           text: "The Element.getBoundingClientRect() method returns a DOMRect object providing information about the size of an element and its position relative to the viewport.",
         },
@@ -481,7 +500,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
       testsRun("fixture-race-test", 98),
       {
         type: "text",
-        text: "The new test draws one picture at two widths and finds the region over the same spot. The drag is measured against the picture's own box, as https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect describes.",
+        text: `The new test draws one picture at two widths and finds the region over the same spot. The drag is measured against [the picture's own box](${BOX_DOCS.RECT.url}), and the box is read again [when the picture resizes](${BOX_DOCS.RESIZE.url}).`,
       },
     ],
   }),

@@ -165,6 +165,12 @@ import {
   isVoiceLine,
 } from "@repo/features/voice-call-lines";
 import { blankAgentLine } from "@repo/features/voice-call-words";
+import {
+  citedSourcesOf,
+  searchSourcesOf,
+  turnSourcesOf,
+  type WebSource,
+} from "@repo/features/web-sources";
 import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
@@ -401,12 +407,14 @@ import {
   TranscriptOpeningCall,
   TranscriptReasoning,
   TranscriptRows,
+  TranscriptSources,
   TranscriptSubagent,
   TranscriptTodos,
   TranscriptTodosDock,
   TranscriptTool,
   type TranscriptToolProps,
   TranscriptWords,
+  TurnSourcesProvider,
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
@@ -679,6 +687,7 @@ export function ToolCallView({
   const iconed = call.kind === CALL_KIND.COMPUTER ? { ...call, appIcon } : call;
   const view = limit === undefined ? iconed : { ...iconed, output: undefined };
   const called = useCalledAgentChip(part, cards);
+  const sources = useMemo(() => searchSourcesOf(part), [part]);
 
   return (
     <>
@@ -691,6 +700,7 @@ export function ToolCallView({
         made={made}
         errorText={part.errorText}
         cut={cut}
+        sources={sources}
         held={held}
         answered={
           inBody ? (
@@ -1694,6 +1704,8 @@ function AgentMessage({
   const drawnEditor = editor ?? (editing.mounted ? lastEditor.current : undefined);
   const doors = useKept(delegation, sameDoors);
   const todosKept = useKept(todos, sameTodosPlace);
+  const found = useMemo(() => turnSourcesOf(agentParts(message)), [message]);
+  const sources = useKept(found, sameSources);
 
   const drawPart = useCallback(
     (part: AgentPart) => (
@@ -1918,13 +1930,22 @@ function AgentMessage({
       >
         {opens ? named : null}
         <MessageContent>
-          <TranscriptRows rows={stretch.rows}>{drawPart}</TranscriptRows>
+          <TurnSourcesProvider value={sources}>
+            <TranscriptRows rows={stretch.rows}>{drawPart}</TranscriptRows>
+          </TurnSourcesProvider>
+          {ends && !moving ? (
+            <TranscriptSources sources={citedSourcesOf(sources, agentParts(message))} />
+          ) : null}
         </MessageContent>
         {ends ? foot : null}
         {ends ? <ForkedToLine messageId={message.id} /> : null}
       </Message>
     );
   });
+}
+
+function sameSources(a: readonly WebSource[], b: readonly WebSource[]): boolean {
+  return a.length === b.length && a.every((source, index) => source.url === b[index]?.url);
 }
 
 export function TurnWorkRows({

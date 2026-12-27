@@ -420,6 +420,7 @@
     "./workspace-tile": "./src/workspace-tile.js",
     "./workspace-wire": "./src/workspace-wire.js",
     "./workspace-key": "./src/workspace-key.js",
+    "./web-sources": "./src/web-sources.js",
     "./words": "./src/words.js",
     "./sign-in-provider": "./src/sign-in-provider.js",
     "./oauth-consent": "./src/oauth-consent.js",

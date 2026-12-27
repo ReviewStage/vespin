@@ -112,19 +112,25 @@ function iconOf(preview: LinkPreview, fallback: ReactNode): ReactNode {
   );
 }
 
-export function LinkPreviewCard({ href }: { href: string }): React.JSX.Element {
-  const host = siteName(href) ?? href;
+export function LinkPreviewCard({
+  href,
+  title,
+}: {
+  href: string;
+  title?: string | undefined;
+}): React.JSX.Element {
+  const name = title ?? siteName(href) ?? href;
   const { data, isPending } = useQuery(linkPreviewQuery(href));
   const globe = <GLYPH.WEBSITE />;
 
   if (isPending) {
-    return <HoverCardSkeleton glyph={globe} name={host} notes={2} data-link-preview="" />;
+    return <HoverCardSkeleton glyph={globe} name={name} notes={2} data-link-preview="" />;
   }
 
   if (data === undefined || !("preview" in data)) {
     return (
       <HoverCard data-link-preview="" data-link-preview-state="none">
-        <HoverCardHead glyph={globe} name={host} />
+        <HoverCardHead glyph={globe} name={name} />
         <AddressRow href={href} />
       </HoverCard>
     );
@@ -135,7 +141,7 @@ export function LinkPreviewCard({ href }: { href: string }): React.JSX.Element {
       preview={data.preview}
       href={href}
       glyph={iconOf(data.preview, globe)}
-      name={host}
+      name={name}
     />
   );
 }
