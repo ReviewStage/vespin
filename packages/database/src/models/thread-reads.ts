@@ -107,7 +107,7 @@ const setDone = SqlSchema.findAll({
     ),
 });
 
-const markAnswered = SqlSchema.findAll({
+const markSettled = SqlSchema.findAll({
   Request: Schema.Struct({ db: MemberDatabaseSchema, itemId: Schema.String }),
   Result: TxidRowSchema,
   execute: ({ db, itemId }) =>
@@ -234,11 +234,8 @@ export function markThreadUnread(
   return Effect.map(markUnread({ ...threadRequest(userId, thread), through }), txidOf);
 }
 
-export function markAskAnsweredInThread(
-  db: MemberDatabase,
-  itemId: string,
-): AgentStoreEffect<void> {
-  return Effect.asVoid(markAnswered({ db, itemId }));
+export function markAskSettledInThread(db: MemberDatabase, itemId: string): AgentStoreEffect<void> {
+  return Effect.asVoid(markSettled({ db, itemId }));
 }
 
 export interface ThreadDoneKept {
