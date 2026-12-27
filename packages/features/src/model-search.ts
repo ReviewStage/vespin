@@ -1,4 +1,4 @@
-import { CATALOG_ID_SEPARATOR, modelLabel } from "./model-label.js";
+import { CATALOG_ID_SEPARATOR, modelLabel, providerOf } from "./model-label.js";
 import {
   type CatalogModel,
   MODEL_PROVIDER,
@@ -268,6 +268,23 @@ export function unsearchedModels(
     ...cursor.map((model) => model.id),
     ...(chosen === undefined ? [] : [chosen]),
   ]);
+}
+
+export interface UnlistedModel {
+  readonly id: string;
+  readonly label: string;
+  readonly provider: ModelProvider | undefined;
+}
+
+export function unlistedModel(
+  models: readonly CatalogModel[],
+  saved: string,
+): UnlistedModel | undefined {
+  const { base } = readModelChoice(models, saved);
+
+  return offeredModels(models).some(({ model }) => model.id === base)
+    ? undefined
+    : { id: base, label: modelLabel(base, models), provider: providerOf(base) };
 }
 
 export function modelSearchRows(

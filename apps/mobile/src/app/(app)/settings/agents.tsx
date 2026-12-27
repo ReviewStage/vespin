@@ -13,8 +13,13 @@ import {
   windowOf,
   withoutPersistent,
 } from "@repo/features/model-effort";
-import { modelLabel, providerOf } from "@repo/features/model-label";
-import { pickedModelId, readModelChoice, speedOffer, speedRead } from "@repo/features/model-search";
+import {
+  pickedModelId,
+  readModelChoice,
+  speedOffer,
+  speedRead,
+  unlistedModel,
+} from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
@@ -114,15 +119,16 @@ function defaultModelOptions(
   saved: string,
 ): readonly PickOption[] {
   const options = modelOptions(catalog);
+  const unlisted = unlistedModel(catalog, saved);
 
-  if (options.some(({ id }) => id === saved)) return options;
-  const provider = providerOf(saved);
+  if (unlisted === undefined) return options;
+  const { id, label, provider } = unlisted;
 
   return [
     ...options,
     {
-      id: saved,
-      label: modelLabel(saved, catalog),
+      id,
+      label,
       ...(provider === undefined ? undefined : { lead: { kind: CHOICE_MARK.HARNESS, provider } }),
     },
   ];

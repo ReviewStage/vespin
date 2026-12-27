@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { modelSearchRows } from "./model-search.js";
+import { modelSearchRows, unlistedModel } from "./model-search.js";
 import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "./models-wire.js";
 
 function model(id: string, provider: ModelProvider, featured = false): CatalogModel {
@@ -27,4 +27,18 @@ it("only featured models and the chosen one stand before a search, a newer unfea
 
 it("a provider whose featured models are not offered still shows its leading one", () => {
   expect(unsearched([OPUS, CARBON, HYDROGEN])).toEqual([OPUS.id, HYDROGEN.id]);
+});
+
+it("a saved model the list does not hold is still named, and a listed one is left to the list", () => {
+  expect(unlistedModel([OPUS], "cursor/composer-2.5")).toEqual({
+    id: "cursor/composer-2.5",
+    label: "Composer 2.5",
+    provider: MODEL_PROVIDER.CURSOR,
+  });
+  expect(unlistedModel([OPUS], "newmaker/swift-3")).toEqual({
+    id: "newmaker/swift-3",
+    label: "Swift 3",
+    provider: undefined,
+  });
+  expect(unlistedModel([OPUS], OPUS.id)).toBeUndefined();
 });
