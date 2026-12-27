@@ -56,7 +56,6 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
-import { redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import { closeHandedOver } from "./close-notices.js";
 import { handOffAsMember } from "./hand-off.js";
 import {
@@ -97,6 +96,7 @@ import {
   replyChatOf,
   retiredRefusal,
   settledForAgent,
+  slackAskRedrawn,
   threadLine,
   threadSettled,
   undeliveredUndone,
@@ -455,7 +455,7 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     };
   }
 
-  yield* afterResponse("a reopened ask's Slack post", redrawChatAskInSlack(itemId));
+  yield* slackAskRedrawn(itemId);
 
   return { item: reopened.value, outcome: INBOX_TAKE_BACK.TAKEN };
 });
