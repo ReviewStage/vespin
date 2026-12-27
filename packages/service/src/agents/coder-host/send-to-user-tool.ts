@@ -84,7 +84,9 @@ import {
   FROM_MESSAGE_INPUT,
   NEW_THREAD,
 } from "../agent-tools.js";
+import { keepForwardedCopies } from "../message-quotes.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
+import { FORWARD_INPUT, forwardAsked, readForwards, withForwards } from "./forwarded-messages.js";
 import { causeOfCall } from "./from-message.js";
 import {
   askWords,
@@ -148,6 +150,7 @@ const SEND_TO_USER_INPUT = Schema.Struct({
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_ID_CHARS)),
     `The parent message's id, to reply in its thread, or "${NEW_THREAD}", only for a new topic.`,
   ),
+  forward: FORWARD_INPUT,
   intent: describeWire(
     managerChatIntentSchema,
     `What the message is for, as your instructions say; \`${MANAGER_CHAT_INTENT.ASK}\` always with an ask, and never without one.`,
@@ -244,6 +247,9 @@ function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_I
   const misfits = misfitsOf(input);
 
   if (misfits.length > 0) return Result.fail(`Not sent: ${misfits.join(" ")}`);
+  const forward = forwardAsked(input.forward);
+
+  if (Result.isFailure(forward)) return Result.fail(forward.failure);
 
   const read = readInput(
     input.ask === undefined ? input : { ...input, intent: MANAGER_CHAT_INTENT.ASK },
@@ -646,7 +652,11 @@ export function sentToUser(
       intent,
     };
 
-    const text = yield* managerWordsNamed(manager, send.text);
+    const forwards = yield* readForwards(manager, send.forward ?? []);
+
+    if (Result.isFailure(forwards)) return agentToolRejected(forwards.failure);
+    const own = yield* managerWordsNamed(manager, send.text);
+    const text = yield* withForwards(manager, own, forwards.success);
     const handed = yield* readNativeTurnHanded(target);
 
     if (handed.spoken === true && ask === undefined) {
@@ -692,7 +702,7 @@ export function sentToUser(
       ask === undefined
         ? undefined
         : {
-            title: title ?? titleOf(text),
+            title: title ?? titleOf(own),
             body: text,
             ask,
             cause: resolved === undefined ? undefined : Result.getOrUndefined(resolved),
@@ -749,6 +759,8 @@ export function sentToUser(
     }
 
     if (written.kind !== MANAGER_SAID.KEPT) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
+
+    yield* keepForwardedCopies({ agentId: manager.id, messageId: written.id }, forwards.success);
 
     if (noticed !== undefined && !written.repeated) {
       yield* afterResponse(

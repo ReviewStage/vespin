@@ -33,6 +33,7 @@ import {
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
 import { readLinkedAgentLine } from "@repo/database/models/message-previews";
+import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { removeWorkspaceMember } from "@repo/database/models/organization-store";
 import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -224,6 +225,7 @@ import { MESSAGE_AGENT_REFUSAL } from "./agent-message.js";
 import { REACT_TO_AGENT_REFUSAL } from "./agent-react.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import { DESCRIPTION_EDIT_REFUSAL } from "./description-edit.js";
+import { FORWARD_REFUSAL } from "./forwarded-messages.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { CREATE_MANAGER_REFUSAL, runCreateManager } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
@@ -3068,6 +3070,110 @@ test("a Chief of Staff and a teammate's public Manager message each other, while
       status: ACTION_RESULT_STATUS.REJECTED,
       reason: AGENT_TOOL_REFUSAL.NO_AGENT,
     });
+  }
+});
+
+test("message_agent forwards a message its sender can read, hands its receiver the original's words, and keeps a copy of a public Manager's message alone", async () => {
+  const { workspaceId, elsewhere, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const caller = (agent: CallingAgent) => peerCaller(hostOf(), agent, agentSessions.services);
+  const said = "Look over what changed today.";
+  const chatId = "a1a1a1a1";
+
+  const saidIn = async (manager: CallingAgent) => {
+    const agentId = await idOfAgent(manager);
+    await database.run(
+      takeChatLine({ ...manager, id: agentId }, { member: manager.userId, chatId, turnId: null }),
+    );
+
+    return { agentId, link: `https://vespin.dev/acme/agent/${agentId}/message/${chatId}` };
+  };
+
+  const chief = await managerOn(owner, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+  const secret = await database.run(openPrivateManager(owner, workspaceId));
+  const open = await saidIn(await managerOn(owner, workspaceId));
+  const chiefs = await saidIn(chief);
+  const privates = await saidIn({ ...secret, sessionId: sessionId() });
+  const others = await saidIn(await managerOn(agents.otherWorkspaces.userId, elsewhere));
+  const asCoder = await caller(agents.caller);
+  const receiver = agents.teammates;
+  const lastBody = () => agentSessions.sent.at(-1)?.body ?? "";
+
+  const copyOf = (messageId: WireRecord[string] | undefined, agentId: string, reader: string) =>
+    database.run(
+      readMessageQuote(reader, {
+        holder: { agentId: receiver.id, messageId: String(messageId) },
+        linked: { agentId, messageId: chatId },
+      }),
+    );
+
+  const sent = await asCoder(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: receiver.id, text: NOTE, forward: [open.link, open.link] },
+    "forward",
+  );
+
+  expect(sent.status, JSON.stringify(sent)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(agentMessageWords(sentWords(lastBody()))).toMatch(
+    new RegExp(
+      `^${NOTE}\\n\\n\\[@Forwarded message\\]\\(https://[^\\s)]+/agent/${open.agentId}/message/${chatId}\\)$`,
+      "u",
+    ),
+  );
+  expect(lastBody()).toMatch(
+    new RegExp(
+      `The message \`${chatId}\`, from Ada Lovelace in [^\\n]+'s chat, sent \\d{4}-[\\d:T.-]+Z:\\\\n\\\\n> ${said}`,
+      "u",
+    ),
+  );
+  expect(Option.map(await copyOf(sent.messageId, open.agentId, owner), ({ text }) => text)).toEqual(
+    Option.some(said),
+  );
+  expect(await copyOf(sent.messageId, open.agentId, agents.strangers.userId)).toEqual(
+    Option.none(),
+  );
+
+  const handed = agentSessions.sent.length;
+
+  for (const forward of [[chiefs.link], [privates.link], [others.link], [open.link, chatId]]) {
+    expect(
+      await asCoder(
+        AGENT_TOOL.MESSAGE_AGENT,
+        { agentId: receiver.id, text: NOTE, forward },
+        randomUUID(),
+      ),
+    ).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: FORWARD_REFUSAL.UNREAD(forward.at(-1) ?? ""),
+    });
+  }
+
+  expect(
+    await asCoder(
+      AGENT_TOOL.MESSAGE_AGENT,
+      { agentId: receiver.id, text: NOTE, forward: Array.from({ length: 4 }, () => open.link) },
+      "four",
+    ),
+  ).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: FORWARD_REFUSAL.MALFORMED });
+  expect(agentSessions.sent.length).toBe(handed);
+
+  const asChief = await caller(chief);
+
+  for (const [forward, agentId] of [
+    [chatId, chiefs.agentId],
+    [privates.link, privates.agentId],
+  ] as const) {
+    const passed = await asChief(
+      AGENT_TOOL.MESSAGE_AGENT,
+      { agentId: receiver.id, text: NOTE, forward: [forward] },
+      randomUUID(),
+    );
+
+    expect(passed.status, JSON.stringify(passed)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+    expect(lastBody()).toContain(`The message \`${chatId}\`: not one you can read.`);
+    expect(lastBody()).not.toContain(said);
+    expect(await copyOf(passed.messageId, agentId, owner)).toEqual(Option.none());
   }
 });
 

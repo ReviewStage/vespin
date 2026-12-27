@@ -4,6 +4,7 @@ import { listPublishedAgentsById, taskNamesOf } from "@repo/database/models/agen
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { type FoundPage, readPageById } from "@repo/database/models/task-pages";
 import { numberedTasksIn } from "@repo/features/mention-link";
+import { messageLinksIn } from "@repo/features/message-preview-wire";
 import { agentName } from "@repo/features/model-label";
 import { PAGE_OWNER, type PageLine, type PageOwner } from "@repo/features/page-wire";
 import type { Task } from "@repo/features/task-wire";
@@ -17,12 +18,15 @@ import {
   publicOrOwnAgentIds,
 } from "./answer-reach.js";
 import {
+  MENTIONED_BOUNDS,
   type MentionedAgent,
+  type MentionedMessage,
   type MentionedPerson,
   type MentionedReads,
   mentionedIds,
   NO_MENTIONED_READS,
 } from "./mentioned-context.js";
+import { readMessageAs } from "./message-quotes.js";
 
 export interface MentionPlace {
   readonly task: Task | undefined;
@@ -127,6 +131,17 @@ const readNumberedTasks = (userId: string, words: string) =>
     return found;
   });
 
+const readMessages = (userId: string, place: MentionPlace, words: string) =>
+  Effect.forEach(messageLinksIn(words, MENTIONED_BOUNDS.MESSAGES), (key) =>
+    Effect.map(
+      readMessageAs({ userId, workspaceId: place.workspaceId, viewer: place.viewer }, key),
+      (read): MentionedMessage => ({
+        messageId: key.messageId,
+        preview: Option.getOrUndefined(read)?.preview,
+      }),
+    ),
+  );
+
 export function readMentioned(
   userId: string,
   words: string,
@@ -136,9 +151,10 @@ export function readMentioned(
     const { task } = place;
     const tasks = yield* readNumberedTasks(userId, words);
     const named = mentionedIds(words, task, tasks);
+    const messages = yield* readMessages(userId, place, words);
 
     if (named.pages.length === 0 && named.agents.length === 0 && named.people.length === 0) {
-      return { ...NO_MENTIONED_READS, tasks };
+      return { ...NO_MENTIONED_READS, tasks, messages };
     }
 
     return yield* Effect.all({
@@ -149,6 +165,7 @@ export function readMentioned(
           ? Effect.succeed(new Map<string, MentionedPerson>())
           : readPeople(place.workspaceId, named.people),
       tasks: Effect.succeed(tasks),
+      messages: Effect.succeed(messages),
     });
   });
 }

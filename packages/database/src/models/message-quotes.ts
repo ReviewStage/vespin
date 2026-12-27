@@ -12,7 +12,7 @@ import { queuedMessage } from "../schemas/agent-queue.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { messageQuote } from "../schemas/message-quote.js";
-import { readLinkedMessage } from "./message-previews.js";
+import { readLinkedAgentLine, readLinkedMessage } from "./message-previews.js";
 
 const QuoteKeySchema = Schema.Struct({
   holderAgentId: Schema.String,
@@ -39,9 +39,12 @@ const insertQuotes = SqlSchema.void({
 });
 
 const findQuote = SqlSchema.findOneOption({
-  Request: QuoteKeySchema,
+  Request: Schema.Struct({
+    ...QuoteKeySchema.fields,
+    holderChatId: Schema.NullOr(Schema.String),
+  }),
   Result: Schema.Struct({ preview: messagePreviewSchema }),
-  execute: ({ holderAgentId, holderMessageId, agentId, messageId }) =>
+  execute: ({ holderAgentId, holderMessageId, holderChatId, agentId, messageId }) =>
     Database.use((db) =>
       db
         .select({ preview: messageQuote.preview })
@@ -49,11 +52,15 @@ const findQuote = SqlSchema.findOneOption({
         .where(
           and(
             eq(messageQuote.holderAgentId, holderAgentId),
-            eq(messageQuote.holderMessageId, holderMessageId),
+            inArray(messageQuote.holderMessageId, [
+              holderMessageId,
+              holderChatId ?? holderMessageId,
+            ]),
             eq(messageQuote.agentId, agentId),
             eq(messageQuote.messageId, messageId),
           ),
-        ),
+        )
+        .limit(1),
     ),
 });
 
@@ -178,11 +185,14 @@ export function readMessageQuote(
       rowId: isUuid(holder.messageId) ? holder.messageId : null,
     });
 
-    if (Option.isNone(read)) return Option.none();
+    if (Option.isNone(read) && Option.isNone(yield* readLinkedAgentLine(userId, holder))) {
+      return Option.none();
+    }
 
     const found = yield* findQuote({
       holderAgentId: holder.agentId,
       holderMessageId: holder.messageId,
+      holderChatId: Option.isSome(read) ? read.value.chatId : null,
       agentId: linked.agentId,
       messageId: linked.messageId,
     });

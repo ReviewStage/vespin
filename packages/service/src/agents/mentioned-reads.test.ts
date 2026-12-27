@@ -8,13 +8,16 @@ import {
   getTestDB,
   openAccount,
   openManagerAgent,
+  openPrivateManager,
   openWorkspace,
+  takeChatLine,
 } from "@repo/database/testing";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
+import { agentViewer } from "./answer-reach.js";
 import { mentionedContext } from "./mentioned-context.js";
 import { readMentioned } from "./mentioned-reads.js";
 
@@ -125,6 +128,39 @@ it.layer(getTestDB())("a page a message names", (it) => {
       });
 
       assert.match(mentionedContext(words, task, reads) ?? "", new RegExp(`pageId: "${page.id}"`));
+    }),
+  );
+});
+
+it.layer(getTestDB())("a message a message links", (it) => {
+  it.effect("is handed with its words only to an agent that may read it", () =>
+    Effect.gen(function* () {
+      const dean = yield* openAccount;
+      const workspace = yield* openWorkspace(dean);
+      const secret = yield* openPrivateManager(dean, workspace);
+      const shared = yield* openManagerAgent(dean, workspace);
+      yield* takeChatLine(secret, { member: dean, chatId: "a1a1a1a1", turnId: null });
+
+      const words = `See ${linkOf(
+        { kind: LINK_DESTINATION.MESSAGE, agentId: secret.id, messageId: "a1a1a1a1" },
+        "acme",
+      )}`;
+
+      const handedTo = (receiver: typeof shared) =>
+        Effect.map(
+          readMentioned(dean, words, {
+            task: undefined,
+            workspaceId: workspace,
+            viewer: agentViewer(receiver),
+          }),
+          (reads) => mentionedContext(words, undefined, reads) ?? "",
+        );
+
+      assert.match(
+        yield* handedTo(secret),
+        /from Ada Lovelace in .+'s chat, sent .+Z:\n\n> Look over/u,
+      );
+      assert.match(yield* handedTo(shared), /The message `a1a1a1a1`: not one you can read\.$/u);
     }),
   );
 });

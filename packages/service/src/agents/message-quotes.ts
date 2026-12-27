@@ -2,10 +2,12 @@ import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store"
 import {
   type LinkedAgentLine,
   type LinkedMessage,
+  readLinkedAgentLine,
   readLinkedMessage,
 } from "@repo/database/models/message-previews";
 import { keepMessageQuotes, type MessageQuoteWrite } from "@repo/database/models/message-quotes";
-import { agentMessageWords } from "@repo/features/agent-wire";
+import { inboxItem } from "@repo/database/schemas/inbox";
+import { AGENT_KIND, agentMessageWords } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -18,9 +20,12 @@ import {
   QUOTE_PLACE,
 } from "@repo/features/message-preview-wire";
 import { agentName } from "@repo/features/model-label";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { cutText, isUuid } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Array as Arr, DateTime, Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
+import { type AgentViewer, answerableAgents, viewerDb } from "./answer-reach.js";
 
 type QuoteHolderPlace =
   | { readonly kind: typeof QUOTE_PLACE.CHAT; readonly agentId: string }
@@ -73,6 +78,99 @@ export function agentLinePreviewOf(agent: Agent, line: LinkedAgentLine): Message
     text,
     ...(text.length < words.length ? { cut: true } : undefined),
   };
+}
+
+export interface MessageReader {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly viewer: AgentViewer | undefined;
+}
+
+export interface MessageRead {
+  readonly key: LinkedMessageKey;
+  readonly source: Agent;
+  readonly inChat: boolean;
+  readonly preview: MessagePreview;
+}
+
+const answersItem = Effect.fnUntraced(function* (viewer: AgentViewer, itemId: string) {
+  const db = yield* viewerDb(viewer);
+
+  return (yield* db.selectInboxItems({ id: inboxItem.id }, eq(inboxItem.id, itemId))).length > 0;
+});
+
+export const readMessageAs = Effect.fnUntraced(function* (
+  { userId, workspaceId, viewer }: MessageReader,
+  { agentId, messageId }: LinkedMessageKey,
+) {
+  if (!isUuid(agentId)) return Option.none<MessageRead>();
+  const found = yield* readVisibleAgent(userId, agentId);
+
+  if (Option.isNone(found) || found.value.organizationId !== workspaceId) {
+    return Option.none<MessageRead>();
+  }
+
+  const [source] = yield* answerableAgents(viewer, [found.value]);
+
+  if (source === undefined) return Option.none<MessageRead>();
+  const key = { agentId: source.id, messageId };
+
+  const linked = yield* readLinkedMessage(userId, {
+    ...key,
+    rowId: isUuid(messageId) ? messageId : null,
+  });
+
+  if (Option.isNone(linked)) {
+    return Option.map(
+      yield* readLinkedAgentLine(userId, key),
+      (line): MessageRead => ({
+        key,
+        source,
+        inChat: true,
+        preview: agentLinePreviewOf(source, line),
+      }),
+    );
+  }
+
+  const { itemId, chatId } = linked.value;
+  const inChat = chatId !== null;
+
+  if (!inChat && viewer !== undefined && itemId !== null && !(yield* answersItem(viewer, itemId))) {
+    return Option.none<MessageRead>();
+  }
+
+  return Option.some<MessageRead>({
+    key,
+    source,
+    inChat,
+    preview: messagePreviewOf(source, linked.value),
+  });
+});
+
+function forwardKeepsCopy({ source, inChat }: MessageRead, holderAgentId: string): boolean {
+  if (!inChat) return false;
+
+  if (source.id === holderAgentId) return true;
+
+  return (
+    source.kind === AGENT_KIND.MANAGER &&
+    source.privateManagerId === null &&
+    !isChiefOfStaff(source)
+  );
+}
+
+export function keepForwardedCopies(holder: LinkedMessageKey, forwarded: readonly MessageRead[]) {
+  const quotes = forwarded.flatMap((message): MessageQuoteWrite[] =>
+    forwardKeepsCopy(message, holder.agentId)
+      ? [{ holder, linked: message.key, preview: message.preview }]
+      : [],
+  );
+
+  return DateTime.nowAsDate.pipe(
+    Effect.flatMap((now) => keepMessageQuotes(quotes, now)),
+    Effect.tapError(logStoreFailure),
+    Effect.ignore,
+  );
 }
 
 function readByEveryReaderOfHolder(

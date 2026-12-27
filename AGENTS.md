@@ -13,8 +13,9 @@ and `pnpm turbo run typecheck --filter=<package>`. CI runs the rest.
 - Let a secret reach an answer, event, trace, log, error report, or fixture.
 - Let member content (messages, tool output, webhook bodies) reach a counted
   event, a fixture, or anyone who cannot open its task, save a Manager's Slack
-  thread, which its channel reads. A capture of a member's Mac never reaches a
-  trace.
+  thread, which its channel reads, and the copy a public Manager's chat message
+  leaves where an agent forwards it. A private Manager's or a Chief of Staff's
+  chat leaves none. A capture of a member's Mac never reaches a trace.
 - Draw user content or secrets outside `ReplayPrivate`: session replay
   records the rest.
 - Post a picture or recording that shows anything but fixture data.
