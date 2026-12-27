@@ -19,6 +19,7 @@ import {
 import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { JOINS_PRIMARY_REPOSITORY, PRIMARY_REPOSITORY } from "./primary-repository.js";
+import { agentVisibleTo } from "./workspace-store.js";
 
 const WRITE_CHUNK = 1000;
 
@@ -339,15 +340,19 @@ const findRepositoryTotals = SqlSchema.findAll({
 });
 
 const findAgentTotals = SqlSchema.findAll({
-  Request: MemberMonthSchema,
+  Request: Schema.Struct({ ...MemberMonthSchema.fields, readerId: Schema.String }),
   Result: AgentTotalSchema,
   execute: (month) =>
     Database.use((db) =>
       db
         .select({
           agentId: agentTable.id,
-          title: agentTable.title,
-          taskId: agentTable.taskId,
+          title: sql<
+            string | null
+          >`case when ${agentVisibleTo(month.readerId)} then ${agentTable.title} end`,
+          taskId: sql<
+            string | null
+          >`case when ${agentVisibleTo(month.readerId)} then ${agentTable.taskId} end`,
           repository: PRIMARY_REPOSITORY,
           userId: agentTable.userId,
           amountMicroUsd: SUMMED,
@@ -448,7 +453,12 @@ export function workspaceMonthTopAgents(
   instant: Date,
   member: string | null,
 ): AgentStoreEffect<readonly UsageAgentTotal[]> {
-  return findAgentTotals({ organizationId: db.workspace.id, member, ...utcMonthOf(instant) });
+  return findAgentTotals({
+    organizationId: db.workspace.id,
+    member,
+    readerId: db.userId,
+    ...utcMonthOf(instant),
+  });
 }
 
 export function earliestWorkspaceUsage(
