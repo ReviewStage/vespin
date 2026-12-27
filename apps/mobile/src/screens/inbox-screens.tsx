@@ -101,7 +101,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   INBOX_FEED,
   type InboxFeed,
-  selectManagerChat,
+  selectHeldChat,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
@@ -162,7 +162,7 @@ import {
 } from "react";
 import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
-import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
+import { useShownAgent, useSoughtThread } from "../agents/use-agent.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -1596,7 +1596,7 @@ export function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | u
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
   const agentId = item?.agentId ?? "";
-  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+  const chatSelect = useMemo(() => selectHeldChat(agentId), [agentId]);
 
   const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
 
@@ -1604,7 +1604,7 @@ export function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | u
     message === undefined ? undefined : listedChatRoot(page?.threads, chatHeld, agentId, message);
 
   const seeking = message !== undefined && listed === undefined;
-  const sought = useManagerChatThread(agentId, seeking ? message : undefined);
+  const sought = useSoughtThread(agentId, seeking ? message : undefined);
 
   if (item === undefined || message === undefined) return undefined;
 

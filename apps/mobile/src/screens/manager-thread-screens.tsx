@@ -94,6 +94,7 @@ import {
   useSentFiles,
   useShownAgent,
   useThreadGaps,
+  useThreadPaged,
   useUnarchive,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -330,7 +331,6 @@ export function ManagerThread({
 
   const threadUnanswered = useManagerChatThreadUnanswered(id, named);
   const retryThread = useManagerChatThreadRetry(id, named);
-  const threadGaps = useThreadGaps(id, named);
 
   const threads = useManagerThreads(false).page?.threads;
 
@@ -340,7 +340,8 @@ export function ManagerThread({
     [threadLive, threadGone, id, named, kept?.messages, threads],
   );
 
-  const landedRead = heldValue(threadHeld);
+  const { read: landedRead, ask: askOlder } = useThreadPaged(id, named, heldValue(threadHeld));
+  const threadGaps = useThreadGaps(id, askOlder);
 
   const threadRead = useMemo(
     () => (landedRead === undefined ? undefined : withHeldReplies(landedRead, heldThread)),
