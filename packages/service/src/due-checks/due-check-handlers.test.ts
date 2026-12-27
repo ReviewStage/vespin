@@ -296,7 +296,10 @@ const OVERDUE_ROW = {
     ({ sandboxName }) => sandboxName,
   ),
 } satisfies Record<
-  Exclude<DueCheckKind, typeof DUE_CHECK_KIND.UNQUEUED_PULL_REQUEST>,
+  Exclude<
+    DueCheckKind,
+    typeof DUE_CHECK_KIND.UNQUEUED_PULL_REQUEST | typeof DUE_CHECK_KIND.WORKFLOW_START
+  >,
   Effect.Effect<string, unknown, unknown>
 >;
 

@@ -1,3 +1,4 @@
+import { runTurnSettledStep } from "@repo/durable-agent/vercel-workflow";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import { isFinalRefusal } from "@repo/sandbox";
 import {
@@ -7,6 +8,7 @@ import {
 } from "@repo/service/agents/agent-repository-copy";
 import { agentSetupPolled } from "@repo/service/agents/agent-setup-record";
 import type { AgentImage } from "@repo/service/agents/coder-host/agent-image";
+import { vespinPostTurnSteps } from "@repo/service/agents/durable-agent/vespin-post-turn-steps";
 import {
   seedBuildClosed,
   seedBuildOpened,
@@ -99,4 +101,6 @@ installWorkflowSteps({
   seedRoundStarted: (builder) => seedStep(builder.deviceId, seedRoundStarted(builder)),
   seedRoundPolled: (builder, round) => seedStep(builder.deviceId, seedRoundPolled(builder, round)),
   seedBuildClosed: (builder, round) => seedStep(builder.deviceId, seedBuildClosed(builder, round)),
+  turnSettledStepRan: async (turn, name) =>
+    runTurnSettledStep(await runWeb(vespinPostTurnSteps()), name, turn),
 });

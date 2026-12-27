@@ -87,3 +87,9 @@ export const runPostTurnSteps = async <Ctx>(
 
   return reports;
 };
+
+export const postTurnStepNames = <Ctx>(
+  steps: readonly PostTurnStep<Ctx>[],
+  inlineRan: boolean,
+): readonly string[] =>
+  steps.flatMap((step) => (inlineRan && step.inlineFastPath === true ? [] : [step.name]));

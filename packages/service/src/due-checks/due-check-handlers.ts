@@ -10,6 +10,7 @@ import {
   SANDBOX_SNAPSHOT_CHECK,
 } from "../agents/coder-host/sandbox-put-away.js";
 import { WAITED_TURN_DUE_CHECK } from "../agents/coder-host/waited-turn-due-check.js";
+import { WORKFLOW_START_DUE_CHECK } from "../agents/durable-agent/due-check-outbox.js";
 import { HOST_VM_IDLE_CHECK } from "../agents/machine/host-sandbox.js";
 import { unqueuedPullRequestDueCheck } from "../github/unqueued-pull-requests.js";
 import { inboxCloseNoticeDueCheck } from "../inbox/close-notices.js";
@@ -43,4 +44,5 @@ export const DUE_CHECK_HANDLERS: DueCheckHandlers = {
   [DUE_CHECK_KIND.SANDBOX_SNAPSHOT]: SANDBOX_SNAPSHOT_CHECK,
   [DUE_CHECK_KIND.SANDBOX_SAVE]: SANDBOX_SAVE_CHECK,
   [DUE_CHECK_KIND.SANDBOX_DELETE]: SANDBOX_DELETE_CHECK,
+  [DUE_CHECK_KIND.WORKFLOW_START]: WORKFLOW_START_DUE_CHECK,
 };

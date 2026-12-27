@@ -10,6 +10,7 @@ import { pausedTurnListener } from "./agents/coder-host/paused-turns.js";
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
 import { queuedTurnListener, turnQueueFromEnvironment } from "./agents/coder-host/turn-delivery.js";
+import { inProcessTurnSettledStarts } from "./agents/durable-agent/turn-settled-starts.js";
 import { HostSandbox } from "./agents/machine/host-sandbox.js";
 import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
@@ -88,7 +89,7 @@ export const webServices = Layer.mergeAll(
   billingEnvironment,
   githubApp,
   signInRevocationFromEnvironment.pipe(Layer.provide(githubApp)),
-  settledTurnListener.pipe(
+  Layer.mergeAll(settledTurnListener, inProcessTurnSettledStarts).pipe(
     Layer.provide(
       Layer.mergeAll(
         FetchHttpClient.layer,

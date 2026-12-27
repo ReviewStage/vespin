@@ -1,4 +1,5 @@
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
+import type { SettledAgentTurn } from "@repo/database/models/writer";
 import type { AgentCopy } from "@repo/service/agents/agent-repository-copy";
 import type { AgentSetupRun } from "@repo/service/agents/agent-setup-record";
 import type { SeedBuilder, SeedRound } from "@repo/service/agents/host-workspace-seed";
@@ -43,6 +44,7 @@ export interface WorkflowSteps {
   readonly seedRoundStarted: (builder: SeedBuilder) => Promise<SeedRound | null>;
   readonly seedRoundPolled: (builder: SeedBuilder, round: SeedRound) => Promise<SeedRound>;
   readonly seedBuildClosed: (builder: SeedBuilder, round: SeedRound | null) => Promise<void>;
+  readonly turnSettledStepRan: (turn: SettledAgentTurn, name: string) => Promise<void>;
 }
 
 declare global {
