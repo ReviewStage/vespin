@@ -54,7 +54,13 @@ const decodeLazyInput = Schema.decodeUnknownOption(
 
 const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json));
 
-const decodeReply = Schema.decodeUnknownOption(Schema.Struct({ text: Schema.String }));
+const decodeSend = Schema.decodeUnknownOption(
+  Schema.Struct({
+    text: Schema.String,
+    thread: Schema.optionalKey(Schema.String),
+    thread_ts: Schema.optionalKey(Schema.String),
+  }),
+);
 
 function withoutSummary(input: Schema.Json): Schema.Json {
   return Option.match(decodeFields(input), {
@@ -92,6 +98,13 @@ export function noteForkCall(calls: Map<string, ForkCall>, update: Schema.Json):
   });
 }
 
+function replyIn(thread: string, { name, input }: ForkCall): string | undefined {
+  if (name !== REPLY_TOOL) return undefined;
+  const send = Option.getOrUndefined(decodeSend(input));
+
+  return (send?.thread ?? send?.thread_ts) === thread ? send?.text : undefined;
+}
+
 function listed(calls: readonly ForkCall[]): string {
   return calls.map(({ name, input }) => `- ${name} ${JSON.stringify(input)}`).join("\n");
 }
@@ -111,22 +124,19 @@ export function exchangeWords(exchange: ForkExchange): string {
   const done = calls.filter(({ failed }) => !failed);
   const failed = calls.filter((call) => call.failed);
 
-  const replies = done.flatMap(({ name, input }) =>
-    name === REPLY_TOOL
-      ? Option.match(decodeReply(input), { onNone: () => [], onSome: ({ text }) => [text] })
-      : [],
-  );
-
+  const replies = done.flatMap((call) => replyIn(exchange.thread, call) ?? []);
+  const others = done.filter((call) => replyIn(exchange.thread, call) === undefined);
+  const sent = done.some(({ name }) => name === REPLY_TOOL);
   const unsent = replies.length === 0 && failed.some(({ name }) => name === REPLY_TOOL);
-  const reply = replies.length > 0 ? replies.join("\n\n") : exchange.said.trim();
+  const spoken = exchange.finished && !unsent && !sent ? exchange.said.trim() : "";
 
   return [
     `<parallel_answer thread="${exchange.thread}">`,
     `While you were at work on another thread, ${outcomeWords(exchange.finished, unsent)}`,
     [
       ...section("The message:", exchange.message),
-      ...section("Your reply:", unsent ? "" : reply),
-      ...section("What else you did:", listed(done.filter(({ name }) => name !== REPLY_TOOL))),
+      ...section("Your reply:", sent ? replies.join("\n\n") : spoken),
+      ...section("What else you did:", listed(others)),
       ...section("What you tried that failed:", listed(failed)),
     ].join("\n\n"),
     "</parallel_answer>",

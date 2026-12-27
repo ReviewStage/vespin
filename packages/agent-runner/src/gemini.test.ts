@@ -2164,6 +2164,42 @@ it.effect("tells the Manager which of its fork's calls failed, its reply among t
   }),
 );
 
+it.effect("tells a fork's message to another thread apart from its reply", () =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>();
+    const elsewhere = { text: "Blue it is, all.", thread: "new" };
+
+    const manager = yield* managerAtWork({
+      working: [{ gate }, {}],
+      forks: [
+        [
+          {
+            updates: [
+              FORK_REPLY,
+              {
+                ...FORK_REPLY,
+                toolCallId: "5beca05f-0000-4000-8000-000000000010",
+                rawInput: elsewhere,
+              },
+            ],
+          },
+        ],
+      ],
+    });
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* until(() => postedOf(manager.service.applied, FORK_REPLY.sessionUpdate).length === 2);
+    yield* Deferred.succeed(gate, undefined);
+    yield* until(() => manager.idles() === 2);
+    yield* manager.write(message("Thanks.", LINE.FOURTH, THREAD.A));
+    yield* until(() => manager.idles() === 3);
+
+    expect(textOfPrompt(promptsTo(manager.agy, FAKE_SESSION).at(-1))).toContain(
+      `Your reply:\nIt is blue.\n\nWhat else you did:\n- chat_send ${JSON.stringify(elsewhere)}\n`,
+    );
+  }),
+);
+
 it.effect("tells the next launch what a fork did where this one ends before its next turn", () =>
   Effect.gen(function* () {
     const env = sandboxEnv();
@@ -2243,6 +2279,22 @@ it.effect("hands a failed fork's message back with what the fork had already don
     expect(handed).toMatch(/^What color\?/u);
     expect(handed).toContain("was cut off before it finished");
     expect(handed).toContain("It is blue.");
+  }),
+);
+
+it.effect("does not tell a failed fork's own words as its reply", () =>
+  Effect.gen(function* () {
+    const manager = yield* managerAtWork({
+      working: [{ hang: true }, {}],
+      forks: [[{ updates: [said("The model is overloaded.", "step-4")], error: NO_ANSWER }]],
+    });
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* until(() => manager.idles() === 2);
+
+    const handed = textOfPrompt(promptsTo(manager.agy, FAKE_SESSION).at(-1));
+    expect(handed).toContain("was cut off before it finished");
+    expect(handed).not.toContain("The model is overloaded.");
   }),
 );
 
