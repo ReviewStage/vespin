@@ -14,11 +14,7 @@ import {
   startedHeard,
   startedShown,
 } from "@repo/features/task-agents-model";
-import {
-  isChiefOfStaff,
-  isManager,
-  managerChatUnread,
-} from "@repo/features/workspace-managers-model";
+import { isManager, managerChatUnread } from "@repo/features/workspace-managers-model";
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
@@ -45,7 +41,6 @@ import {
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
-import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { failedUnderMark } from "../state-glyph.js";
@@ -74,7 +69,14 @@ import { Time } from "../time.js";
 import { selectFixtureStaged, selectSignedIn, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
-import { agentRowMenuGroups, FACE_IN, rowDoors, useAgentActions } from "./agent-actions.js";
+import {
+  agentRowMenuGroups,
+  FACE_IN,
+  pinEntries,
+  placeable,
+  rowDoors,
+  useAgentActions,
+} from "./agent-actions.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./section-dialogs.js";
@@ -101,22 +103,6 @@ export const AGENT_ROW_CELLS = [
 ] as const satisfies readonly TaskRowCell[];
 
 const AGENT_THING = "Agent";
-
-function placeable(agent: AgentSummary): boolean {
-  return agent.archivedAt === undefined && !isChiefOfStaff(agent);
-}
-
-function pinEntries(
-  agent: AgentSummary,
-  pinned: boolean,
-  onPin: (agentId: string, pinned: boolean) => void,
-  subject: Parameters<typeof commandAction>[2],
-): MenuEntry[] {
-  if (!placeable(agent)) return [];
-  const command = pinned ? PANEL_COMMAND.UNPIN_AGENT : PANEL_COMMAND.PIN_AGENT;
-
-  return [commandAction(command, () => onPin(agent.id, !pinned), subject)];
-}
 
 function sectionEntry(
   agent: AgentSummary & Partial<Pick<ListedAgent, "workspaceId">>,

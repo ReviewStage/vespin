@@ -72,6 +72,15 @@ export function threadReplyBox(box: AgentBox): AgentBox {
   };
 }
 
+export function useAgentOwner(
+  agent: Pick<AgentSummary, "startedBy"> | undefined,
+  me: string | undefined,
+): Actor | undefined {
+  const starter = usePerson(agent?.startedBy);
+
+  return teammateStarter(agent?.startedBy, me) === undefined ? undefined : starter;
+}
+
 export function useAgentBox(input: {
   agentId: string;
   agent: AgentSummary | undefined;
@@ -81,9 +90,8 @@ export function useAgentBox(input: {
 }): AgentBox {
   const { agentId, agent, agents, goalRuns, reach } = input;
 
-  const starter = usePerson(agent?.startedBy);
   const teammate = teammateStarter(agent?.startedBy, agents.me) !== undefined;
-  const owner = teammate ? starter : undefined;
+  const owner = useAgentOwner(agent, agents.me);
   const deviceId = agent?.mac?.deviceId;
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
