@@ -347,16 +347,125 @@ func treeHasPreview(_ json: String) -> Bool {
   readTree(json, as: RowMenuData.self)?.preview != nil
 }
 
-private struct LiftedCardShape: ViewModifier {
-  let card: Double
+private enum MenuMetric {
+  static let row: CGFloat = 44
+  static let detail: CGFloat = 16
+  static let divider: CGFloat = 21
+  static let chrome: CGFloat = 80
+  static let leastShare: CGFloat = 0.5
+}
 
-  @ViewBuilder
+// iOS doesn't tell a preview how tall its menu will be, so this reckons it from the menu's rows.
+@MainActor
+private func roomBesideMenu(_ json: String, in window: UIWindow) -> CGFloat {
+  let inside = window.bounds.inset(by: window.safeAreaInsets).height
+  let groups = readTree(json, as: RowMenuData.self)?.groups ?? []
+  let rows = groups.joined().reduce(CGFloat(0)) { sum, node in
+    sum + MenuMetric.row + (node.detail == nil ? 0 : MenuMetric.detail)
+  }
+  let dividers = CGFloat(max(groups.count - 1, 0)) * MenuMetric.divider
+  let menu = UIFontMetrics.default.scaledValue(for: rows + dividers + MenuMetric.chrome)
+  return max(inside - menu, inside * MenuMetric.leastShare)
+}
+
+private struct HeldStill: View {
+  let image: UIImage
+  let size: CGSize
+
+  var body: some View {
+    Image(uiImage: image)
+      .resizable()
+      .frame(width: size.width, height: size.height)
+      .accessibilityHidden(true)
+      .modifier(ReplayPrivateModifier())
+  }
+}
+
+@MainActor
+private func heldStill(_ view: UIView, from drawn: UIView, within room: CGFloat) -> HeldStill? {
+  guard view.bounds.height > 0 else { return nil }
+  let place = view.convert(view.bounds, to: drawn)
+  let image = UIGraphicsImageRenderer(size: place.size).image { _ in
+    drawn.drawHierarchy(
+      in: CGRect(origin: CGPoint(x: -place.minX, y: -place.minY), size: drawn.bounds.size),
+      afterScreenUpdates: false)
+  }
+  let scale = min(1, room / place.height)
+  return HeldStill(image: image, size: CGSize(width: place.width * scale, height: place.height * scale))
+}
+
+@MainActor
+func tallPreviewController(_ view: UIView, menu json: String) -> UIViewController? {
+  guard let window = view.window else { return nil }
+  let room = roomBesideMenu(json, in: window)
+  guard view.bounds.height > room, let still = heldStill(view, from: view, within: room) else { return nil }
+  let controller = UIHostingController(rootView: still)
+  controller.view.backgroundColor = .clear
+  controller.preferredContentSize = still.size
+  return controller
+}
+
+@MainActor
+private final class HeldPlace {
+  weak var view: UIView?
+
+  private var still: HeldStill?
+
+  func take(menu json: String) -> HeldStill? {
+    if let still { return still }
+    guard let view, let window = view.window else { return nil }
+    // SwiftUI draws the message beside this mark, not in it, so the still comes from what scrolls them both.
+    var drawn = view
+    while let above = drawn.superview, !(above is UIScrollView) { drawn = above }
+    still = heldStill(view, from: drawn, within: roomBesideMenu(json, in: window))
+    return still
+  }
+
+  func letGo() {
+    still = nil
+  }
+}
+
+private struct HeldPlaceMark: UIViewRepresentable {
+  let place: HeldPlace
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.isAccessibilityElement = false
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {
+    place.view = view
+  }
+}
+
+private struct HeldCardPreview: View {
+  let json: String
+  let place: HeldPlace
+
+  var body: some View {
+    place.take(menu: json).onDisappear { place.letGo() }
+  }
+}
+
+private struct HeldCardMenu: ViewModifier {
+  let json: String
+  let card: Double
+  let press: PressPlace
+
+  @State private var place = HeldPlace()
+
   func body(content: Content) -> some View {
-    if card > 0 {
-      content.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: card, style: .continuous))
-    } else {
-      content
-    }
+    content
+      .background(HeldPlaceMark(place: place))
+      .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: card, style: .continuous))
+      .contextMenu {
+        RowMenuItems(json: json, press: press, timesMenu: true)
+      } preview: {
+        HeldCardPreview(json: json, place: place)
+      }
   }
 }
 
@@ -385,8 +494,10 @@ internal struct RowMenuModifier: ViewModifier, Record {
       } preview: {
         RowMenuPreview(json: json)
       }
+    } else if card > 0 {
+      content.modifier(HeldCardMenu(json: json, card: card, press: press))
     } else {
-      content.modifier(LiftedCardShape(card: card)).contextMenu {
+      content.contextMenu {
         RowMenuItems(json: json, press: press, timesMenu: true)
       }
     }
