@@ -93,6 +93,7 @@ import {
   type MarkdownRun,
   type MarkedWords,
   markdownBlocks,
+  onlyWords,
   proseType,
 } from "./markdown-model.js";
 import { MediaBox } from "./media-box.js";
@@ -1832,6 +1833,7 @@ type MarkdownProps = {
   readonly marked?: readonly MarkedWords[] | undefined;
   readonly onOpenMarked?: ((id: string) => void) | undefined;
   readonly linkCards?: boolean | undefined;
+  readonly hugged?: boolean | undefined;
 };
 
 export interface MarkdownWordPicture {
@@ -1896,6 +1898,7 @@ export function Markdown({
   marked,
   onOpenMarked,
   linkCards = false,
+  hugged = false,
 }: MarkdownProps) {
   const colors = useColors();
   const { fontScale, width } = useWindowDimensions();
@@ -1948,7 +1951,7 @@ export function Markdown({
     fontScale,
     prose,
     lineSize: prose.fontSize ?? PROSE_SIZE,
-    lineWidth: measured ?? known ?? width - SPACE.S10,
+    lineWidth: (hugged ? known : measured) ?? known ?? width - SPACE.S10,
     openLink: onOpenLink,
     pictureSource,
     pictureSize,
@@ -1971,6 +1974,7 @@ export function Markdown({
   return (
     <PictureSetProvider>
       <View
+        style={hugged && (cards.size > 0 || !onlyWords(blocks)) ? { width: known } : undefined}
         onLayout={(event) => {
           const laid = event.nativeEvent.layout.width;
 
