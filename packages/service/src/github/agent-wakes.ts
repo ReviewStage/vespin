@@ -129,7 +129,6 @@ interface ChecksCompletedWake extends WakeBase {
   readonly kind: typeof AGENT_WAKE.CHECKS_COMPLETED;
   readonly pullRequest: number | undefined;
   readonly sha: string;
-  readonly failed: boolean;
 }
 
 interface DequeuedWake extends WakeBase {
@@ -538,7 +537,6 @@ function checksMovedWake(
   pullRequest: number | undefined,
   by: Pick<WakeBase, "by" | "byAvatar">,
   at: number,
-  failed = false,
 ): ChecksCompletedWake | undefined {
   if (branches.length === 0 || repository.html_url === undefined || sha === undefined) {
     return undefined;
@@ -553,7 +551,6 @@ function checksMovedWake(
     ...by,
     at,
     sha,
-    failed,
   };
 }
 
@@ -576,7 +573,6 @@ export const checksCompletedWakeOf = /* @__PURE__ */ Effect.fnUntraced(function*
         suite.pull_requests[0]?.number,
         { by: `${suite.app?.slug ?? "github"}${BOT_LOGIN_SUFFIX}`, ...appAvatarOf(suite.app) },
         instantOf(suite.updated_at, now),
-        FAILED_CONCLUSIONS.has(suite.conclusion ?? ""),
       );
     }
 
@@ -623,7 +619,6 @@ export const checksCompletedWakeOf = /* @__PURE__ */ Effect.fnUntraced(function*
         undefined,
         { by: sender.login, ...githubAvatarOf(sender) },
         instantOf(read.updated_at, now),
-        FAILED_STATES.has(read.state),
       );
     }
 
@@ -1669,11 +1664,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
     const checks = yield* checksOfWake(wake, owned);
 
-    if (wake.kind === AGENT_WAKE.CHECKS_COMPLETED) {
-      const missesFailure = wake.failed && !Option.exists(checks, (read) => read.failing);
-
-      if (Option.isNone(checks) || missesFailure) return 0;
-    }
+    if (wake.kind === AGENT_WAKE.CHECKS_COMPLETED && Option.isNone(checks)) return 0;
 
     const inline = yield* inlineCommentsOf(wake, owned);
     const rendering = yield* renderingOfWake(wake, owned);

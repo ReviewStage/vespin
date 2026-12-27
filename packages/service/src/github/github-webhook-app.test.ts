@@ -1720,23 +1720,21 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
   );
 
   it.effect(
-    "a failing suite that finishes the head tells the agent once, and one whose failure the head's checks do not show still tells it",
+    "a failing suite tells an idle agent of its failure alone, even when it finishes the head, and a passing one that finishes the head still tells it",
     () =>
       Effect.gen(function* () {
-        const failed = { name: "test", status: "completed", conclusion: "failure" };
-
         const pull: PullRequestFixture = {
           state: "open",
           merged: false,
           conclusion: "failure",
           required: ["test"],
-          runs: [failed, { name: "build", status: "in_progress", conclusion: null }],
+          runs: [{ name: "test", status: "completed", conclusion: "failure" }],
         };
 
         const { github, ref, agent } = yield* openAgent(pull);
         yield* beginAgentBoot(agent.id, new Date(yield* Clock.currentTimeMillis), undefined);
 
-        const failingSuite = () =>
+        const suite = (conclusion: string) =>
           answer(
             github,
             SECRET,
@@ -1746,7 +1744,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
               check_suite: {
                 head_branch: ref,
                 head_sha: HEAD_SHA,
-                conclusion: "failure",
+                conclusion,
                 app: { slug: "github-actions", id: 15_368 },
                 pull_requests: [{ number: 41, head: { ref } }],
               },
@@ -1757,16 +1755,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           lines.map(({ text }) => text.split(/[`:]/u)[0]?.trim()),
         );
 
-        yield* failingSuite();
+        yield* suite("failure");
         expect(yield* told).toEqual(["A check failed on your branch"]);
 
-        pull.runs = [failed, { name: "build", status: "completed", conclusion: "success" }];
-        yield* failingSuite();
-        expect(yield* told).toEqual(["A check failed on your branch", "Every check finished on"]);
-
         pull.runs = [{ name: "test", status: "completed", conclusion: "success" }];
-        yield* failingSuite();
-        expect((yield* told).slice(2)).toEqual(["A check failed on your branch"]);
+        yield* suite("success");
+        expect(yield* told).toEqual(["A check failed on your branch", "Every check finished on"]);
       }),
   );
 
