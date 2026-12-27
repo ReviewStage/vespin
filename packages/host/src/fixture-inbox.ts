@@ -4991,6 +4991,31 @@ const WORKSPACE_INTEGRATION_TOOLS = {
   "notion-2": { failed: true },
 } as const;
 
+const WORKSPACE_INTEGRATIONS: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_INTEGRATIONS] = {
+  [FIXTURE_WORKSPACE.id]: {
+    rows: {
+      linear: {
+        configured: true,
+        organizations: [{ organizationId: "fixture-linear", name: "Stage" }],
+      },
+      sentry: {
+        configured: true,
+        installations: [{ installationId: "fixture-sentry", account: "stage" }],
+      },
+      slack: { configured: true, team: { id: "T0STAGE", name: "Stage" } },
+    },
+  },
+  [BRAMBLE_WORKSPACE.id]: {
+    rows: {
+      linear: { configured: true, organizations: [] },
+      sentry: { configured: true, installations: [] },
+      slack: { configured: true },
+    },
+  },
+};
+
+let slackConfigTokenSaved = false;
+
 function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
   return Object.fromEntries(
     [FIXTURE_WORKSPACE, TEAM_WORKSPACE, ATLAS_WORKSPACE, BRAMBLE_WORKSPACE].map((workspace) => [
@@ -5261,6 +5286,7 @@ function stagedInboxAppState(
           ? fixtureSetupIntegrations(INTEGRATIONS)
           : INTEGRATIONS,
     }),
+    [LIVE_READ.WORKSPACE_INTEGRATIONS]: WORKSPACE_INTEGRATIONS,
     [LIVE_READ.INTEGRATION_TOOLS]: inFixtureWorkspaces(WORKSPACE_INTEGRATION_TOOLS),
     [LIVE_READ.WORKSPACE_MEMBERS]: {
       [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS },
@@ -7309,6 +7335,17 @@ const ANSWERS: StagedAnswers = {
     channelNames: SLACK_CHANNEL_NAMES,
   }),
   [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
+  [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: slackConfigTokenSaved }),
+  [ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: () => {
+    slackConfigTokenSaved = true;
+
+    return { saved: true };
+  },
+  [ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: () => {
+    slackConfigTokenSaved = false;
+
+    return { saved: false };
+  },
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>
     followersMoved(agentId, followerRemoved(DEAN.userId)),

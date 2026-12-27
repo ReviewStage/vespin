@@ -1,0 +1,129 @@
+appId: dev.vespin.ios
+tags: [settings, integrations]
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-workspace"
+- tapOn:
+    id: "settings-workspace"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 2
+          commands:
+            - swipe:
+                start: "50%, 70%"
+                end: "50%, 35%"
+                duration: 800
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Linear"
+- assertVisible: "Slack"
+- assertVisible: "Sentry"
+- takeScreenshot: settings-workspace-connections
+- tapOn: "Slack"
+- waitForAnimationToEnd
+- assertVisible: "Stage"
+- assertVisible: "App configuration tokens(, .*)?"
+- assertVisible: "Save tokens"
+- takeScreenshot: settings-workspace-slack
+- tapOn:
+    id: "slack-access-token-field"
+- inputText: "fixture-access-token-0001"
+- tapOn:
+    id: "slack-refresh-token-field"
+- inputText: "fixture-refresh-token-0001"
+- scrollUntilVisible:
+    element: "Save tokens"
+- tapOn: "Save tokens"
+- assertVisible: "Remove"
+- assertNotVisible: "Save tokens"
+- waitForAnimationToEnd
+- takeScreenshot: settings-workspace-slack-tokens-saved
+- tapOn: "Remove"
+- waitForAnimationToEnd
+- assertVisible: "Remove your Slack configuration tokens?"
+- tapOn: "Remove tokens"
+- assertVisible: "Save tokens"
+- waitForAnimationToEnd
+- tapOn: "Disconnect"
+- waitForAnimationToEnd
+- assertVisible: "Disconnect the Slack bot from .*"
+- takeScreenshot: settings-workspace-slack-disconnect
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "Sentry"
+- waitForAnimationToEnd
+- assertVisible: "stage"
+- assertVisible: "Disconnect"
+- takeScreenshot: settings-workspace-sentry
+- runFlow:
+    file: subflows/back.yaml
+- waitForAnimationToEnd
+- tapOn: "Linear"
+- waitForAnimationToEnd
+- assertVisible: "Stage(, .*)?"
+- assertVisible: "Disconnect"
+- takeScreenshot: settings-workspace-linear
+- launchApp:
+    stopApp: true
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- tapOn: "Bramble.*"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-workspace"
+- tapOn:
+    id: "settings-workspace"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 2
+          commands:
+            - swipe:
+                start: "50%, 70%"
+                end: "50%, 35%"
+                duration: 800
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Linear"
+- assertVisible: "Connect"
+- takeScreenshot: settings-workspace-connections-unconnected
