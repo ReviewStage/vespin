@@ -36,6 +36,7 @@ import {
   askedOrAnsweredBy,
   type InboxStoreEffect,
   markInboxRead,
+  markUnreadAsksRead,
   waitingOnReader,
 } from "./inbox-store.js";
 
@@ -305,8 +306,9 @@ export function markInboxAndThreadsRead(
       ),
     );
 
-    const txid = items.txid ?? txids.findLast((id) => id !== undefined);
-    const marked = items.marked + threads.length;
+    const asked = yield* markUnreadAsksRead(db, workspaceId);
+    const txid = items.txid ?? asked[0]?.txid ?? txids.findLast((id) => id !== undefined);
+    const marked = items.marked + threads.length + asked.length;
 
     return txid === undefined ? { marked } : { marked, txid };
   });

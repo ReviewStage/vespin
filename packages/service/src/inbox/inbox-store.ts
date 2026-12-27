@@ -40,7 +40,7 @@ import {
   quietTaskChecksTried,
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
-import { ASK_MARK, markAskInThread } from "@repo/database/models/thread-reads";
+import { ASK_MARK, markAsksInThreads } from "@repo/database/models/thread-reads";
 import {
   agentReachableBy,
   agentReadableBy,
@@ -62,6 +62,7 @@ import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
+import { threadRead } from "@repo/database/schemas/thread-read";
 import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
@@ -73,8 +74,10 @@ import {
   laterItemSync,
   memberSync,
   taskSync,
+  threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
 import {
   AGENT_KIND,
@@ -401,20 +404,59 @@ const READ = {
   markedUnread: qualified(inboxItemRead, inboxItemRead.markedUnread),
 };
 
-function unreadFor(readerId: string): SQL<boolean> {
-  const noMarker = sql`${ITEM_UPDATED_AT} > coalesce(${ITEM_READ_THROUGH}, '-infinity'::timestamptz)`;
+const THREAD_MARK = {
+  userId: qualified(threadRead, threadRead.userId),
+  agentId: qualified(threadRead, threadRead.agentId),
+  threadKind: qualified(threadRead, threadRead.threadKind),
+  threadId: qualified(threadRead, threadRead.threadId),
+  readThrough: qualified(threadRead, threadRead.readThrough),
+  markedUnread: qualified(threadRead, threadRead.markedUnread),
+};
 
-  return sql<boolean>`coalesce((select ${READ.markedUnread} or ${ITEM_UPDATED_AT} > coalesce(greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz) from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), ${noMarker})`;
+const ASKED_TABLE = alias(inboxMessage, "asked_message");
+
+const FROM_ASKED = sql`${inboxMessage} as ${ASKED_TABLE}`;
+
+const ASKED = chatColumnsOf(ASKED_TABLE);
+
+const IS_ASKED = sql`${ASKED.agentId} = ${qualified(inboxItem, inboxItem.agentId)} and ${ASKED.id} = ${qualified(inboxItem, inboxItem.key)} and ${ASKED_TABLE.itemId} = ${ITEM_ID}`;
+
+const IN_THREAD = sql<boolean>`exists (select 1 from ${FROM_ASKED} where ${IS_ASKED})`;
+
+const OWN = {
+  newAt: sql`own_mark.new_at`,
+  readThrough: sql`own_mark.read_through`,
+  markedUnread: sql`own_mark.marked_unread`,
+};
+
+function ownMark(readerId: string): SQL {
+  return sql`(
+    select
+      coalesce(${ASKED.createdAt}, ${ITEM_UPDATED_AT}) as new_at,
+      coalesce(${THREAD_MARK.readThrough}, ${READ.readThrough}) as read_through,
+      coalesce(${THREAD_MARK.markedUnread}, ${READ.markedUnread}, false) as marked_unread
+    from (select 1) as item
+    left join ${FROM_ASKED} on ${IS_ASKED}
+    left join ${threadRead} on ${THREAD_MARK.userId} = ${readerId}
+      and ${THREAD_MARK.agentId} = ${ASKED.agentId}
+      and ${THREAD_MARK.threadKind} = ${THREAD_KIND.MANAGER_CHAT}
+      and ${THREAD_MARK.threadId} = coalesce(${ASKED.threadRoot}, ${ASKED.id})
+    left join ${inboxItemRead} on ${ASKED.id} is null
+      and ${READ.itemId} = ${ITEM_ID}
+      and ${READ.userId} = ${readerId}
+  ) as own_mark`;
+}
+
+function unreadFor(readerId: string): SQL<boolean> {
+  return sql<boolean>`(select ${OWN.markedUnread} or ${OWN.newAt} > coalesce(greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}), '-infinity'::timestamptz) from ${ownMark(readerId)})`;
 }
 
 function markedUnreadFor(readerId: string): SQL<boolean> {
-  return sql<boolean>`coalesce((select ${READ.markedUnread} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), false)`;
+  return sql<boolean>`(select ${OWN.markedUnread} from ${ownMark(readerId)})`;
 }
 
 function readThroughFor(readerId: string): SQL<Date | null> {
-  const own = sql`from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}`;
-
-  return sql<Date | null>`case when exists (select 1 ${own}) then (select case when ${READ.markedUnread} then ${READ.readThrough} else greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}) end ${own}) else ${ITEM_READ_THROUGH} end`;
+  return sql<Date | null>`(select case when ${OWN.markedUnread} then ${OWN.readThrough} else greatest(${OWN.readThrough}, ${ITEM_READ_THROUGH}) end from ${ownMark(readerId)})`;
 }
 
 function readThroughMillisFor(readerId: string): SQL<number | null> {
@@ -2199,6 +2241,28 @@ function stampsAndItemsOf(
   return { stamps, ...itemsLiveStatements(reader, whole) };
 }
 
+function threadMarkedItems(moved: SyncMoved): SQL | undefined {
+  const threads = moved.keys(threadReadSync, threadRead.threadId);
+
+  if (threads.length === 0) return undefined;
+
+  return inArray(
+    inboxItem.id,
+    queryBuilder
+      .select({ id: inboxMessage.itemId })
+      .from(inboxMessage)
+      .where(
+        and(
+          liveKeysIn(inboxMessage.agentId, moved.keys(threadReadSync, threadRead.agentId)),
+          or(
+            liveKeysIn(inboxMessage.chatId, threads),
+            liveKeysIn(inboxMessage.threadRoot, threads),
+          ),
+        ),
+      ),
+  );
+}
+
 function remindedItems(moved: SyncMoved): SQL | undefined {
   const messages = moved.keys(laterItemSync, laterItem.messageId);
 
@@ -2243,6 +2307,7 @@ function movedItems(moved: SyncMoved): SQL {
       members.length === 0 ? undefined : inArray(inboxItem.taskId, assigned),
       members.length === 0 ? undefined : inArray(inboxItem.id, authored),
       remindedItems(moved),
+      threadMarkedItems(moved),
     ) ?? sql`false`
   );
 }
@@ -2281,8 +2346,10 @@ export function accountItemsDeltaStatements(
 ) {
   const moves = movesReader(reader);
 
-  if (!paged) return accountItemsOf(moves, movedItems(moved), sql`true`);
-  const carried = and(accountItemsCarried(moves), movedItems(moved));
+  const heldPastWindow = threadMarkedItems(moved);
+  const carried = and(reader.reached, or(withinWindow(moves), heldPastWindow), movedItems(moved));
+
+  if (!paged) return stampsAndItemsOf(reader, carried);
 
   return {
     stamps: stampsAndItemsOf(reader, carried).stamps,
@@ -2489,6 +2556,7 @@ function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
       itemsOf(attachment.inboxItemId, attachment, attachment.id, files),
       itemsOf(inboxItemRead.itemId, inboxItemRead, inboxItemRead.id, marks),
       remindedItems(moved),
+      threadMarkedItems(moved),
       liveKeysIn(inboxItem.addresseeId, members),
       assigned,
       whole,
@@ -2703,7 +2771,7 @@ const upsertRead = SqlSchema.findOneOption({
               readThrough: inboxItem.updatedAt,
               markedUnread: sql<boolean>`false`.as(inboxItemRead.markedUnread.name),
             },
-            eq(inboxItem.id, itemId),
+            and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
@@ -2729,7 +2797,7 @@ const upsertUnread = SqlSchema.findOneOption({
               userId: sql<string>`${db.userId}::text`.as(inboxItemRead.userId.name),
               markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
             },
-            eq(inboxItem.id, itemId),
+            and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
@@ -2755,7 +2823,7 @@ const upsertSeen = SqlSchema.findOneOption({
               userId: sql<string>`${db.userId}::text`.as(inboxItemRead.userId.name),
               readThrough: inboxItem.updatedAt,
             },
-            eq(inboxItem.id, itemId),
+            and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
@@ -2803,7 +2871,7 @@ const upsertUnreadThrough = SqlSchema.findOneOption({
               ),
               markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
             },
-            eq(inboxItem.id, itemId),
+            and(eq(inboxItem.id, itemId), not(IN_THREAD)),
           ),
         )
         .onConflictDoUpdate({
@@ -2817,29 +2885,34 @@ const upsertUnreadThrough = SqlSchema.findOneOption({
 
 type ReaderItem = typeof ReaderItemSchema.Type;
 
-function inThreadToo<A>(
-  marked: InboxStoreEffect<A>,
+function markedOn(
+  item: InboxStoreEffect<Option.Option<typeof MarkedSchema.Type>>,
   { db, itemId }: ReaderItem,
-  mark: Parameters<typeof markAskInThread>[2],
+  mark: Parameters<typeof markAsksInThreads>[2],
   unreadThrough?: Date,
-): InboxStoreEffect<A> {
-  return Effect.tap(marked, () => markAskInThread(db, itemId, mark, unreadThrough));
+): InboxStoreEffect<Option.Option<{ readonly txid: string }>> {
+  return Effect.flatMap(item, (marked) =>
+    Option.isSome(marked)
+      ? Effect.succeed(marked)
+      : Effect.map(
+          markAsksInThreads(db, eq(inboxItem.id, itemId), mark, unreadThrough),
+          ([thread]) => Option.fromUndefinedOr(thread),
+        ),
+  );
 }
 
-const markItemRead = (request: ReaderItem) =>
-  inThreadToo(upsertRead(request), request, ASK_MARK.READ);
+const markItemRead = (request: ReaderItem) => markedOn(upsertRead(request), request, ASK_MARK.READ);
 
 const markItemSettled = (request: ReaderItem) =>
-  inThreadToo(upsertRead(request), request, ASK_MARK.SETTLED);
+  markedOn(upsertRead(request), request, ASK_MARK.SETTLED);
 
-const markItemSeen = (request: ReaderItem) =>
-  inThreadToo(upsertSeen(request), request, ASK_MARK.SEEN);
+const markItemSeen = (request: ReaderItem) => markedOn(upsertSeen(request), request, ASK_MARK.SEEN);
 
 const markItemUnread = (request: ReaderItem) =>
-  inThreadToo(upsertUnread(request), request, ASK_MARK.UNREAD);
+  markedOn(upsertUnread(request), request, ASK_MARK.UNREAD);
 
 const markItemUnreadThrough = (request: ReaderItem, through: Date) =>
-  inThreadToo(upsertUnreadThrough({ ...request, through }), request, ASK_MARK.UNREAD, through);
+  markedOn(upsertUnreadThrough({ ...request, through }), request, ASK_MARK.UNREAD, through);
 
 const findReaderUnread = SqlSchema.findOneOption({
   Request: ReaderItemSchema,
@@ -2872,6 +2945,7 @@ const upsertAllRead = SqlSchema.findAll({
             and(
               workspaceId === null ? undefined : eq(inboxItem.organizationId, workspaceId),
               unreadFor(db.userId),
+              not(IN_THREAD),
             ),
           ),
         )
@@ -3854,7 +3928,7 @@ export function readInboxItemHome(
 }
 
 function markerFound(
-  marked: Option.Option<typeof MarkedSchema.Type>,
+  marked: Option.Option<{ readonly txid: string }>,
   request: typeof ReaderItemSchema.Type,
 ): InboxStoreEffect<InboxMarked | false> {
   if (Option.isSome(marked)) return Effect.succeed({ txid: marked.value.txid });
@@ -3974,6 +4048,20 @@ export function markInboxRead(
 
     return first === undefined ? { marked: 0 } : { marked: marked.length, txid: first.txid };
   });
+}
+
+export function markUnreadAsksRead(
+  db: MemberDatabase,
+  workspaceId: string | undefined,
+): InboxStoreEffect<ReadonlyArray<{ readonly txid: string }>> {
+  return markAsksInThreads(
+    db,
+    and(
+      workspaceId === undefined ? undefined : eq(inboxItem.organizationId, workspaceId),
+      unreadFor(db.userId),
+    ),
+    ASK_MARK.READ,
+  );
 }
 
 function reopenAskOrNone(itemId: string, messageId: string): InboxStoreEffect<void> {
