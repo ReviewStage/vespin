@@ -68,19 +68,12 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     ShareExtensionBridge.host = self
     ShareExtensionBridge.colorScheme = Self.colorScheme(of: UIScreen.main.traitCollection)
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
-      self.tellTraits()
+      self.tellAppearance()
     }
     let inputs = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
     suggestedConversationId = (extensionContext?.intent as? INSendMessageIntent)?.conversationIdentifier
     items = Task { await SharedItems.read(inputs) }
     standPage()
-  }
-
-  override func viewWillTransition(
-    to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator
-  ) {
-    super.viewWillTransition(to: size, with: coordinator)
-    coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.tellTraits() }
   }
 
   override func viewDidDisappear(_ animated: Bool) {
@@ -203,10 +196,10 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
 
   func drawn() {
     gate.drawn()
-    tellTraits()
+    tellAppearance()
   }
 
-  private func tellTraits() {
+  private func tellAppearance() {
     ShareExtensionBridge.colorScheme = Self.colorScheme(of: view.traitCollection)
     NotificationCenter.default.post(
       name: appearanceChanged, object: self, userInfo: [appearanceTraitsKey: view.traitCollection])
