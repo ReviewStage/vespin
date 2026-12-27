@@ -4,6 +4,7 @@ import {
   type AgentCallFailure,
   type PlanLoginStartParams,
 } from "./agent-view.js";
+import type { FailureFacts } from "./failure-facts.js";
 import {
   PLAN_LOGIN,
   type PlanLoginFailure,
@@ -38,17 +39,19 @@ export type PlanLoginStanding =
       readonly loginUrl: string;
       readonly sending: boolean;
       readonly codeFailed: boolean;
+      readonly cause?: FailureFacts;
     }
   | { readonly kind: typeof PLAN_LOGIN_STANDING.SIGNING_IN }
   | {
       readonly kind: typeof PLAN_LOGIN_STANDING.FAILED;
       readonly words: string;
       readonly reason: PlanLoginFailureReason;
+      readonly cause?: FailureFacts;
     };
 
 export const PLAN_LOGIN_STARTING: PlanLoginStanding = { kind: PLAN_LOGIN_STANDING.STARTING };
 
-const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
+const UNANSWERED: Unanswered = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 type PendingOutcome =
   | typeof PLAN_LOGIN.STARTING
@@ -57,6 +60,7 @@ type PendingOutcome =
 
 interface Unanswered {
   readonly failure: AgentCallFailure;
+  readonly cause?: FailureFacts;
 }
 
 type PollAnswer = Pick<PlanLoginPollAnswer, "outcome" | "loginUrl" | "message"> | Unanswered;
@@ -118,13 +122,27 @@ export function planLoginModel({
     if (left !== undefined) cancel({ provider, loginId: left.login.loginId });
   };
 
-  const failed = (said: string, reason: PlanLoginFailureReason) =>
-    shown({ kind: PLAN_LOGIN_STANDING.FAILED, words: said, reason });
+  const causeOf = ({ cause }: Partial<Unanswered>) => (cause === undefined ? undefined : { cause });
 
-  const show = ({ outcome, loginUrl }: HeldLogin, codeFailed = false) => {
+  const failed = (said: string, reason: PlanLoginFailureReason, unanswered?: Unanswered) =>
+    shown({
+      kind: PLAN_LOGIN_STANDING.FAILED,
+      words: said,
+      reason,
+      ...causeOf(unanswered ?? {}),
+    });
+
+  const show = ({ outcome, loginUrl }: HeldLogin, unanswered?: Unanswered) => {
     if (outcome === PLAN_LOGIN.SIGNING_IN) shown({ kind: PLAN_LOGIN_STANDING.SIGNING_IN });
     else if (loginUrl === undefined) shown(PLAN_LOGIN_STARTING);
-    else shown({ kind: PLAN_LOGIN_STANDING.AWAITING_CODE, loginUrl, sending, codeFailed });
+    else
+      shown({
+        kind: PLAN_LOGIN_STANDING.AWAITING_CODE,
+        loginUrl,
+        sending,
+        codeFailed: unanswered !== undefined,
+        ...causeOf(unanswered ?? {}),
+      });
   };
 
   const waitOn = async ({ login, outcome }: HeldLogin) => {
@@ -143,7 +161,7 @@ export function planLoginModel({
     if (held === undefined) return;
 
     if ("failure" in answer) {
-      failed(words.WAIT_FAILED, PLAN_LOGIN_FAILURE_REASON.WAIT_FAILED);
+      failed(words.WAIT_FAILED, PLAN_LOGIN_FAILURE_REASON.WAIT_FAILED, answer);
 
       return;
     }
@@ -189,6 +207,7 @@ export function planLoginModel({
           ? words.START_UNSUPPORTED
           : words.START_FAILED,
         PLAN_LOGIN_FAILURE_REASON.START_FAILED,
+        answer,
       );
 
       return;
@@ -219,7 +238,7 @@ export function planLoginModel({
       return;
     }
 
-    show(held, true);
+    show(held, answer);
     void waitOn(held);
   };
 

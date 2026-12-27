@@ -23,6 +23,7 @@ import {
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
 import { reachesWorkspace } from "@repo/database/models/workspace-store";
+import { PLAN_LOGIN_WORDS } from "@repo/features/agent-credentials-model";
 import { hostedOperations } from "@repo/features/contract";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import {
@@ -384,7 +385,10 @@ const planLoginAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   polled: PlanLoginPoll,
 ) {
-  const answered = planLoginAnswerOf(provider, polled.outcome);
+  const answered =
+    polled.outcome === PLAN_LOGIN.REFUSED && polled.unstarted === true
+      ? { outcome: polled.outcome, message: PLAN_LOGIN_WORDS[provider].START_FAILED }
+      : planLoginAnswerOf(provider, polled.outcome);
 
   if (polled.outcome !== PLAN_LOGIN.CONNECTED) {
     return polled.loginUrl === undefined ? answered : { ...answered, loginUrl: polled.loginUrl };

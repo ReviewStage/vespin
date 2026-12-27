@@ -5,12 +5,13 @@ import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { sandboxReleaseTombstoneTable } from "@repo/database/schemas";
 import { getTestDB } from "@repo/database/testing";
+import { PLAN_LOGIN_WORDS } from "@repo/features/agent-credentials-model";
 import {
   PLAN_LOGIN,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
-import { MEMORY_CALL, memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_CALL, type MemoryCall, memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Redacted, Result } from "effect";
 import { expect } from "vitest";
@@ -19,6 +20,7 @@ import {
   loginCommand,
   openPlanLogins,
   PLAN_LOGIN_RING,
+  waitedOut,
 } from "../testing/plan-login-rig.js";
 
 const PATH = {
@@ -51,13 +53,22 @@ const RESETS_AT = Date.UTC(2100, 0, 1);
 
 const openClaude = (afterCode: string) =>
   Effect.gen(function* () {
-    const claude = { deletes: true };
+    const claude = { deletes: true, prompted: true, failing: new Map<MemoryCall, number>() };
 
     const sandbox = memorySandbox({
-      refuse: (call) =>
-        call === MEMORY_CALL.DESTROY && !claude.deletes
+      refuse: (call) => {
+        const failures = claude.failing.get(call) ?? 0;
+
+        if (failures > 0) {
+          claude.failing.set(call, failures - 1);
+
+          return { message: "the provider had a bad moment", status: 503 };
+        }
+
+        return call === MEMORY_CALL.DESTROY && !claude.deletes
           ? { message: "the box was not deleted" }
-          : undefined,
+          : undefined;
+      },
       run: (command) => {
         if (command.ask.args.at(-1) !== "cat '/home/agent/claude-login.out'") {
           return { exitCode: 1, stdout: "", stderr: "" };
@@ -67,7 +78,7 @@ const openClaude = (afterCode: string) =>
 
         return {
           exitCode: 0,
-          stdout: `${PRINTED.ADDRESS}${coded ? afterCode : ""}`,
+          stdout: `${claude.prompted ? PRINTED.ADDRESS : ""}${coded ? afterCode : ""}`,
           stderr: "",
         };
       },
@@ -106,8 +117,8 @@ it.layer(getTestDB())("a Claude plan's login through claude setup-token", (it) =
         );
 
         const started = yield* ask(owner, PATH.START);
-        expect(started.body.loginUrl).toBe(SIGN_IN_URL);
         const loginId = String(started.body.loginId);
+        expect((yield* ask(owner, PATH.POLL, { loginId })).body.loginUrl).toBe(SIGN_IN_URL);
 
         const theirs = yield* ask(other, PATH.POLL, { loginId });
         expect(theirs.body.outcome).toBe(PLAN_LOGIN.CANCELED);
@@ -221,6 +232,49 @@ it.layer(getTestDB())("a Claude plan's login through claude setup-token", (it) =
       expect(
         yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
       ).toEqual([]);
+    }),
+  );
+
+  it.effect("a code sent before claude asks for one is not typed, and may be sent again", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, claude, ask } = yield* openClaude(PRINTED.TOKEN);
+      claude.prompted = false;
+      const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+      const early = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+      expect(early.body.outcome).toBe(PLAN_LOGIN.STARTING);
+      expect(loginCommand(sandbox.state.commands)?.input).toEqual([]);
+
+      claude.prompted = true;
+      const coded = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+      expect(coded.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
+    }),
+  );
+
+  it.effect.each([
+    { step: "making the box", call: MEMORY_CALL.CREATE },
+    { step: "running claude", call: MEMORY_CALL.START },
+    { step: "typing the code", call: MEMORY_CALL.INPUT },
+  ])("one failed call to the provider while $step does not fail the login", ({ call }) =>
+    Effect.gen(function* () {
+      const { owner, claude, ask } = yield* openClaude(PRINTED.TOKEN);
+      claude.failing.set(call, 1);
+      const loginId = String((yield* waitedOut(ask(owner, PATH.START))).body.loginId);
+      const coded = yield* waitedOut(ask(owner, PATH.CODE, { loginId, code: CODE }));
+      expect(claude.failing.get(call)).toBe(0);
+      expect(coded.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
+    }),
+  );
+
+  it.effect("a box that never starts says so, rather than blaming a code nobody sent", () =>
+    Effect.gen(function* () {
+      const { owner, claude, ask } = yield* openClaude("");
+      claude.failing.set(MEMORY_CALL.START, 10);
+      const loginId = String((yield* waitedOut(ask(owner, PATH.START))).body.loginId);
+      const polled = yield* ask(owner, PATH.POLL, { loginId });
+      expect(polled.body).toEqual({
+        outcome: PLAN_LOGIN.REFUSED,
+        message: PLAN_LOGIN_WORDS.anthropic.START_FAILED,
+      });
     }),
   );
 

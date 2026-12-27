@@ -184,7 +184,6 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         const { owner, other, workspace, sandbox, ask, logged } = yield* openAccounts();
         const started = yield* ask(owner, PATH.START);
         assert.equal(started.status, 200);
-        assert.equal(started.body.loginUrl, SIGN_IN_URL);
         const loginId = String(started.body.loginId);
 
         const waiting = yield* ask(owner, PATH.POLL, { loginId });
@@ -325,11 +324,11 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       Effect.gen(function* () {
         const { owner, ask, deferred } = yield* openAccounts(true, false);
         const provisioned = Effect.andThen(deferred.run, deferred.run);
-        const canceled = yield* waitedOut(ask(owner, PATH.START, undefined, "POST", true));
+        const canceled = yield* ask(owner, PATH.START, undefined, "POST", true);
         yield* ask(owner, PATH.CANCEL, { loginId: String(canceled.body.loginId) });
         yield* provisioned;
         const afterCancel = countedRejections(owner);
-        yield* waitedOut(ask(owner, PATH.START, undefined, "POST", true));
+        yield* ask(owner, PATH.START, undefined, "POST", true);
         yield* provisioned;
 
         assert.deepEqual(afterCancel, []);
@@ -408,7 +407,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
   it.effect("a box still opening and a sign-in still running are left to the poll", () =>
     Effect.gen(function* () {
       const { owner, agy, ask, deferred } = yield* openAccounts(false);
-      const started = yield* waitedOut(ask(owner, PATH.START, undefined, "POST", true));
+      const started = yield* ask(owner, PATH.START, undefined, "POST", true);
       const loginId = String(started.body.loginId);
       const opening = yield* ask(owner, PATH.POLL, { loginId });
       yield* deferred.run;

@@ -6,9 +6,10 @@ import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { PLAN_LOGIN, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 
@@ -99,6 +100,8 @@ const OFFLINE = {
 } as const;
 
 const ANTHROPIC = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+
+const LOGIN_ID = "8f0a1c52-5f0e-4a53-9f43-0c8f2a1c7d11";
 
 it.effect(
   "the keys follow reads a workspace only once it is shown, and keeps each one it was shown",
@@ -814,4 +817,52 @@ it.effect("the model list is read in each workspace shown and held apart per wor
       },
     });
   }),
+);
+
+it.effect(
+  "a plan sign-in outlasts answers lost on the way, and gives up when none comes back",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client } = yield* subject();
+      let lost = 1;
+      let starts = 0;
+
+      vi.spyOn(client, "startClaudePlanLogin").mockImplementation(() =>
+        Effect.sync(() => {
+          starts += 1;
+
+          return starts > 1 ? { loginId: LOGIN_ID, intervalSeconds: 1, expiresAt: 1 } : OFFLINE;
+        }),
+      );
+
+      vi.spyOn(client, "pollClaudePlanLogin").mockImplementation(() =>
+        Effect.sync(() => {
+          lost -= 1;
+
+          return lost >= 0 ? OFFLINE : { outcome: PLAN_LOGIN.AWAITING_CODE };
+        }),
+      );
+
+      const answered = <A, E>(act: Effect.Effect<A, E>) =>
+        Effect.gen(function* () {
+          const asking = yield* Effect.forkChild(act);
+          yield* TestClock.adjust("1 minute");
+
+          return yield* Fiber.join(asking);
+        });
+
+      const wait = acts.PLAN_LOGIN_WAIT({
+        provider: ANTHROPIC,
+        loginId: LOGIN_ID,
+        intervalSeconds: 1,
+        since: PLAN_LOGIN.STARTING,
+      });
+
+      const start = acts.PLAN_LOGIN_START({ provider: ANTHROPIC, workspaceId: KEYS_WORKSPACE });
+      expect(yield* answered(start)).toMatchObject({ loginId: LOGIN_ID });
+      expect(yield* answered(wait)).toEqual({ outcome: PLAN_LOGIN.AWAITING_CODE });
+      lost = 100;
+      expect(yield* answered(wait)).toEqual(OFFLINE);
+      expect(lost).toBe(90);
+    }),
 );

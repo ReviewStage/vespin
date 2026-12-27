@@ -1,18 +1,19 @@
 import type { HostedAgentClient } from "@repo/features";
-import type {
-  ChatGptDevicePollAnswerView,
-  ChatGptDeviceStartAnswerView,
-  GitHubTokenAnswerView,
-  GitHubTokenSaveParams,
-  MemorySaveParams,
-  PlanLoginPollAnswerView,
-  PlanLoginStartAnswerView,
-  ProviderKeyRemoveParams,
-  ProviderKeySaveParams,
-  ProviderKeysAnswerView,
-  SoundAddParams,
-  SubscriptionLabelParams,
-  SubscriptionOrderParams,
+import {
+  AGENT_CALL_FAILURE,
+  type ChatGptDevicePollAnswerView,
+  type ChatGptDeviceStartAnswerView,
+  type GitHubTokenAnswerView,
+  type GitHubTokenSaveParams,
+  type MemorySaveParams,
+  type PlanLoginPollAnswerView,
+  type PlanLoginStartAnswerView,
+  type ProviderKeyRemoveParams,
+  type ProviderKeySaveParams,
+  type ProviderKeysAnswerView,
+  type SoundAddParams,
+  type SubscriptionLabelParams,
+  type SubscriptionOrderParams,
 } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
@@ -28,6 +29,7 @@ import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import {
   CHATGPT_DEVICE_LOGIN,
+  type PlanLoginOutcome,
   type PlanLoginProvider,
   PROVIDER_KEY_PROVIDER,
   type ProviderKeysAnswer,
@@ -266,9 +268,38 @@ interface PlanLoginCalls {
   readonly cancel: AccountAsksClient["cancelGeminiPlanLogin"];
 }
 
-function planLoginMoved(since: PlanLoginPollAnswerView, answer: PlanLoginPollAnswerView): boolean {
-  return "failure" in answer || "failure" in since || answer.outcome !== since.outcome;
+const PLAN_LOGIN_TRIES = { START: 2, POLLS: 10 } as const;
+
+const PLAN_LOGIN_START_AGAIN = Duration.seconds(1);
+
+function unanswered(answer: PlanLoginStartAnswerView | PlanLoginPollAnswerView): boolean {
+  return "failure" in answer && answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
 }
+
+const planLoginStarted = (start: Effect.Effect<PlanLoginStartAnswerView>) =>
+  Effect.repeat(start, {
+    schedule: Schedule.spaced(PLAN_LOGIN_START_AGAIN),
+    times: PLAN_LOGIN_TRIES.START - 1,
+    while: unanswered,
+  });
+
+const planLoginMoved = Effect.fnUntraced(function* (
+  poll: Effect.Effect<PlanLoginPollAnswerView>,
+  interval: Duration.Duration,
+  since: PlanLoginOutcome,
+) {
+  let lost = 0;
+
+  while (true) {
+    yield* Effect.sleep(interval);
+    const answer = yield* poll;
+    lost = unanswered(answer) ? lost + 1 : 0;
+
+    if (lost >= PLAN_LOGIN_TRIES.POLLS) return answer;
+
+    if (lost === 0 && ("failure" in answer || answer.outcome !== since)) return answer;
+  }
+});
 
 function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
   return {
@@ -740,21 +771,16 @@ function actsOf(
         loginAnswered(login.loginId, answer),
       ),
     PLAN_LOGIN_START: ({ provider, ...start }) =>
-      Effect.tap(asked(planLogins[provider].start(start)), (answer) =>
+      Effect.tap(planLoginStarted(asked(planLogins[provider].start(start))), (answer) =>
         loginStarted(answer, start.workspaceId),
       ),
     PLAN_LOGIN_WAIT: ({ provider, loginId, intervalSeconds, since }) => {
-      const interval = Duration.seconds(intervalSeconds);
       const poll = Effect.suspend(() => asked(planLogins[provider].poll({ loginId })));
-      const drawn: PlanLoginPollAnswerView = { outcome: since };
 
-      return Effect.andThen(
-        Effect.sleep(interval),
-        Effect.repeat(poll, {
-          schedule: Schedule.spaced(interval),
-          until: (answer) => planLoginMoved(drawn, answer),
-        }),
-      ).pipe(Effect.flatMap((answer) => loginAnswered(loginId, answer)));
+      return Effect.flatMap(
+        planLoginMoved(poll, Duration.seconds(intervalSeconds), since),
+        (answer) => loginAnswered(loginId, answer),
+      );
     },
     PLAN_LOGIN_CODE: ({ provider, ...code }) =>
       Effect.flatMap(asked(planLogins[provider].code(code)), (answer) =>

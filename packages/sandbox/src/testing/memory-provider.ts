@@ -43,6 +43,7 @@ export const MEMORY_CALL = {
   DESTROY: "destroy",
   RUN: "run",
   START: "start",
+  INPUT: "input",
   READ: "read",
   KILL: "kill",
   WRITE: "write",
@@ -527,6 +528,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     },
     stdin: {
       written: async (bytes) => {
+        refused(MEMORY_CALL.INPUT, made.name);
         made.input.push(new TextDecoder().decode(bytes));
       },
       closed: async () => undefined,

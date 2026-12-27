@@ -1,4 +1,5 @@
 import { PLAN_LOGIN_WORDS } from "@repo/features/agent-credentials-model";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import {
   PLAN_LOGIN_FAILURE_REASON,
   PLAN_LOGIN_STANDING,
@@ -88,7 +89,12 @@ function usePlanLogin(
   return { standing, send: model.send, retry: start };
 }
 
-function failureShown(provider: PlanLoginProvider, words: string, reason: string) {
+function failureShown(
+  provider: PlanLoginProvider,
+  words: string,
+  reason: string,
+  cause: FailureFacts | undefined,
+) {
   return refusedShown(
     words,
     FAILURE_SURFACE.AGENT_KEY_SAVE,
@@ -98,7 +104,7 @@ function failureShown(provider: PlanLoginProvider, words: string, reason: string
       rejectionStage: KEY_REJECTION_STAGE.SERVER,
       rejectionReason: reason,
     },
-    refusalCause(reason),
+    cause ?? refusalCause(reason),
   );
 }
 
@@ -128,7 +134,12 @@ function CodeForm({
       busyWords={words.SENDING}
       error={
         standing.codeFailed
-          ? failureShown(provider, words.CODE_FAILED, PLAN_LOGIN_FAILURE_REASON.CODE_FAILED)
+          ? failureShown(
+              provider,
+              words.CODE_FAILED,
+              PLAN_LOGIN_FAILURE_REASON.CODE_FAILED,
+              standing.cause,
+            )
           : undefined
       }
       value={pasted}
@@ -172,7 +183,7 @@ export function PlanLogin({
         <Stack gap={GAP.CONTROL}>
           <ErrorLine
             level={ANNOUNCE.ALERT}
-            error={failureShown(provider, standing.words, standing.reason)}
+            error={failureShown(provider, standing.words, standing.reason, standing.cause)}
           />
           <Inline>
             <Button variant={BUTTON_VARIANT.OUTLINE} onClick={retry}>

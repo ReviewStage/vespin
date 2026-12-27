@@ -31,20 +31,10 @@ import {
   SANDBOX_CAPABILITY,
   Sandbox,
   type SandboxError,
-  type SandboxUnavailable,
+  SandboxUnavailable,
   SandboxUnsupported,
 } from "@repo/sandbox";
-import {
-  Data,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  Match,
-  Option,
-  Redacted,
-  Schedule,
-} from "effect";
+import { Data, DateTime, Duration, Effect, Match, Option, Redacted, Schedule } from "effect";
 import type { AgentBaseSeam, AgentSnapshotSource } from "../agents/coder-host/agent-image.js";
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
@@ -68,7 +58,7 @@ export const PLAN_LOGIN_BRAKE = {
 
 const EXIT_READ = Duration.millis(500);
 
-const ADDRESS_WAIT = { WHOLE: Duration.seconds(10), EACH: Duration.millis(200) } as const;
+const TRY_AGAIN = { TIMES: 2, AFTER: Duration.millis(300) } as const;
 
 const CODE_WAIT = Duration.seconds(4);
 
@@ -142,6 +132,7 @@ export interface PlanLoginPoll {
   readonly outcome: PlanLoginOutcome;
   readonly loginUrl?: string;
   readonly connectedNow: boolean;
+  readonly unstarted?: boolean;
   readonly workspaceId?: string;
 }
 
@@ -173,19 +164,36 @@ function failureSaid(failure: PlanLoginBoxFailure): string {
   );
 }
 
+const TRIED_AGAIN = {
+  times: TRY_AGAIN.TIMES,
+  schedule: Schedule.exponential(TRY_AGAIN.AFTER),
+};
+
+const boxTriedAgain = <A, E, R>(asked: Effect.Effect<A, E, R>) =>
+  Effect.retry(asked, {
+    ...TRIED_AGAIN,
+    while: (failure) => failure instanceof SandboxUnavailable && failure.retryable === true,
+  });
+
 const codeHanded = (sandboxName: string, commandId: string, typed: string) =>
   Effect.flatMap(Sandbox, (api) =>
     api.commandInput(sandboxName, commandId, {
       bytes: new TextEncoder().encode(typed),
       close: false,
     }),
-  );
+  ).pipe(boxTriedAgain);
 
 const answerIn = (
   row: PlanLoginRow,
   outcome: PlanLoginOutcome,
   more?: Partial<PlanLoginPoll>,
-): PlanLoginPoll => ({ outcome, connectedNow: false, workspaceId: row.organizationId, ...more });
+): PlanLoginPoll => ({
+  outcome,
+  connectedNow: false,
+  unstarted: row.commandId === null,
+  workspaceId: row.organizationId,
+  ...more,
+});
 
 const isLapsed = (row: PlanLoginRow, now: Date) => now.getTime() >= row.expiresAt.getTime();
 
@@ -232,9 +240,9 @@ export function sandboxPlanLogin<Credential, SignInServices, UsageServices>(
 
   const addressPrinted = (sandboxName: string) =>
     outputRead(sandboxName).pipe(
+      Effect.tapError(loginFailureLogged("output read")),
       Effect.option,
-      Effect.map(Option.flatMap(harness.addressIn)),
-      Effect.repeat({ schedule: Schedule.spaced(ADDRESS_WAIT.EACH), until: Option.isSome }),
+      Effect.map(Option.map(harness.addressIn)),
     );
 
   const baseRefused = (failure: SandboxUnavailable | ImageNotReady) =>
@@ -282,28 +290,27 @@ export function sandboxPlanLogin<Credential, SignInServices, UsageServices>(
   ) =>
     Effect.gen(function* () {
       const started = yield* loginStarted(label, base, fromBase).pipe(
+        boxTriedAgain,
         Effect.tapError(loginFailureLogged("sandbox start")),
         Effect.option,
       );
 
-      if (Option.isNone(started)) {
+      const unstarted = Effect.gen(function* () {
         const settled = yield* settlePlanLogin(owner, PLAN_LOGIN.REFUSED);
 
         if (settled) yield* rejected(owner.userId, PLAN_LOGIN.REFUSED);
+      });
 
-        return Option.none<string>();
-      }
+      if (Option.isNone(started)) return yield* unstarted;
 
       const { name, commandId } = started.value;
 
       const recorded = yield* recordPlanLoginCommand(owner, name, commandId).pipe(
-        Effect.tapError(() => planBoxDeleted(name)),
+        Effect.retry(TRIED_AGAIN),
+        Effect.tapError(() => Effect.andThen(planBoxDeleted(name), unstarted)),
       );
 
-      if (recorded) return Option.some(name);
-      yield* planBoxDeleted(name);
-
-      return Option.none<string>();
+      if (!recorded) yield* planBoxDeleted(name);
     });
 
   const start = Effect.fnUntraced(function* (
@@ -334,31 +341,15 @@ export function sandboxPlanLogin<Credential, SignInServices, UsageServices>(
 
     yield* Effect.forEach(dropped, planBoxDeletedLater, { discard: true });
 
-    const provisioned = yield* Deferred.make<
-      Option.Option<string>,
-      Effect.Error<ReturnType<typeof loginProvisioned>>
-    >();
-
     yield* afterResponse(
       `A ${planName} login's sandbox`,
-      loginProvisioned(owner, sandboxName, base.value, fromBase).pipe(
-        Effect.onExit((exit) => Deferred.done(provisioned, exit)),
-        Effect.asVoid,
-      ),
-    );
-
-    const loginUrl = yield* Deferred.await(provisioned).pipe(
-      Effect.catch(() => Effect.succeedNone),
-      Effect.flatMap(Option.match({ onNone: () => Effect.succeedNone, onSome: addressPrinted })),
-      Effect.timeoutOption(ADDRESS_WAIT.WHOLE),
-      Effect.map(Option.flatten),
+      loginProvisioned(owner, sandboxName, base.value, fromBase),
     );
 
     const answer: PlanLoginStartAnswer = {
       loginId: owner.loginId,
       intervalSeconds: POLL_INTERVAL_SECONDS,
       expiresAt: expiresAt.getTime(),
-      ...(Option.isSome(loginUrl) ? { loginUrl: loginUrl.value } : undefined),
     };
 
     return Option.some(answer);
@@ -446,11 +437,7 @@ export function sandboxPlanLogin<Credential, SignInServices, UsageServices>(
     if (row.codeSentAt === null) {
       if (ended) return yield* refused(REFUSED_FOR.EXITED);
 
-      const address = yield* outputRead(row.sandboxName).pipe(
-        Effect.tapError(loginFailureLogged("output read")),
-        Effect.option,
-        Effect.map(Option.flatMap(harness.addressIn)),
-      );
+      const address = Option.flatten(yield* addressPrinted(row.sandboxName));
 
       return Option.isNone(address)
         ? answerIn(row, PLAN_LOGIN.STARTING)
@@ -529,6 +516,12 @@ export function sandboxPlanLogin<Credential, SignInServices, UsageServices>(
     const typed = Redacted.value(code).replace(/\s/gu, "");
 
     if (typed === "") return unsent(answerIn(row, PLAN_LOGIN.AWAITING_CODE));
+
+    const address = yield* addressPrinted(row.sandboxName);
+
+    if (Option.isSome(address) && Option.isNone(address.value)) {
+      return unsent(answerIn(row, PLAN_LOGIN.STARTING));
+    }
 
     const signingIn = answerIn(row, PLAN_LOGIN.SIGNING_IN);
 

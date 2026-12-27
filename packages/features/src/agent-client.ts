@@ -746,7 +746,9 @@ export class HostedAgentClient {
     params: Omit<PlanLoginParams, "provider">,
   ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.pollGeminiPlanLogin, admitted),
+      hostedCall(this.#hosted.account.pollGeminiPlanLogin, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
     );
   }
 
@@ -782,7 +784,9 @@ export class HostedAgentClient {
     params: Omit<PlanLoginParams, "provider">,
   ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.pollClaudePlanLogin, admitted),
+      hostedCall(this.#hosted.account.pollClaudePlanLogin, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
     );
   }
 

@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { AGENT_CALL_FAILURE } from "./agent-view.js";
+import { FAILURE_FACT } from "./failure-facts.js";
 import {
   PLAN_LOGIN_STANDING,
   type PlanLoginPorts,
@@ -116,9 +118,14 @@ it("waits on a code whose answer was lost, since it may have reached the login",
 });
 
 it("says why a login failed", async () => {
-  const unstarted = drive({ start: () => Promise.reject(new Error("offline")) });
+  const cause = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 };
+
+  const unstarted = drive({
+    start: async () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED, cause }),
+  });
+
   unstarted.start("one");
-  await expect.poll(unstarted.last).toMatchObject({ kind: FAILED, reason: "start_failed" });
+  await expect.poll(unstarted.last).toMatchObject({ kind: FAILED, reason: "start_failed", cause });
 
   const refused = drive({
     code: async () => ({ outcome: PLAN_LOGIN.SIGNING_IN }),
