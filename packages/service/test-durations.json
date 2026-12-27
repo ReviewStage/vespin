@@ -359,7 +359,7 @@
   "src/tunnel/bridge.test.ts": 3212,
   "src/tunnel/production.test.ts": 1567,
   "src/voice/live-sideband.test.ts": 114,
-  "src/voice/voice-call-lease.test.ts": 2812,
+  "src/voice/voice-call-hold.test.ts": 2812,
   "src/voice/voice-delegation.test.ts": 19,
   "src/voice/voice-instructions.test.ts": 24,
   "src/voice/voice-procedures.test.ts": 2233,

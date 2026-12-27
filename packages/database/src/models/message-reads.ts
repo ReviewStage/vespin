@@ -580,34 +580,6 @@ export function listMessagesPast(
   });
 }
 
-const findCallLines = findRows({
-  Request: Schema.Struct({
-    conversationId: Schema.String,
-    userId: Schema.String,
-    callId: Schema.String,
-    limit: Schema.Number,
-  }),
-  decode: MESSAGE_ROW_DECODERS,
-  execute: (options) =>
-    Database.use((db) =>
-      ownMessages(db, options, sql`${messages.metadata} ->> 'voice_session_id' = ${options.callId}`)
-        .orderBy(desc(messages.seq))
-        .limit(options.limit),
-    ),
-});
-
-export function listCallLines(
-  userId: string,
-  conversationId: string,
-  callId: string,
-  tools: ToolSet,
-): Effect.Effect<MessageListRead, StoreFailure, DatabaseServices> {
-  return Effect.flatMap(
-    findCallLines({ conversationId, userId, callId, limit: MAXIMUM_READ_PAGE }),
-    (selected) => readSelected(selected.toReversed(), tools),
-  );
-}
-
 export interface MessageStanding {
   readonly cursor: MessageCursor;
   readonly rewound: Option.Option<number>;

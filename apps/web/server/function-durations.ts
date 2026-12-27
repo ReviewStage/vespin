@@ -27,7 +27,7 @@ import { PAGE_LINK_ROUTE } from "@repo/service/pages/page-links";
 import { PREVIEW_LINK } from "@repo/service/previews/preview-links";
 import { MANAGER_FACE_PICTURE_PATH } from "@repo/service/slack/manager-face-picture-app";
 import { SLACK_INBOUND } from "@repo/service/slack/slack-inbound-bounds";
-import { VOICE_CALL_LEASE } from "@repo/service/voice/voice-call-bounds";
+import { VOICE_CALL_FUNCTION } from "@repo/service/voice/voice-call-bounds";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 
 const API_PREFIX = "/api/";
@@ -47,6 +47,7 @@ const FUNCTION_GROUP = {
   PREVIEW_PROXY: "preview-proxy",
   PULL_REQUEST_CHAPTERS: "pull-request-chapters",
   MANAGER_FACE_PICTURE: "manager-face-picture",
+  VOICE_CALL: "voice-call",
 } as const;
 
 type FunctionGroup = (typeof FUNCTION_GROUP)[keyof typeof FUNCTION_GROUP];
@@ -97,6 +98,11 @@ const GROUPS: readonly GroupDefinition[] = [
   {
     file: FUNCTION_GROUP.MANAGER_FACE_PICTURE,
     routes: [routeKeyOf(MANAGER_FACE_PICTURE_PATH)],
+  },
+  {
+    file: FUNCTION_GROUP.VOICE_CALL,
+    maxDuration: VOICE_CALL_FUNCTION.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(VOICE_CALL_FUNCTION.ROUTE_PATH)],
   },
 ];
 
@@ -156,13 +162,6 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(BASE_SNAPSHOT_BUILD.PATH)],
     dispatches: false,
     queueTopic: BASE_SNAPSHOT_BUILD.TOPIC,
-  },
-  {
-    file: routeKeyOf(VOICE_CALL_LEASE.PATH),
-    maxDuration: VOICE_CALL_LEASE.MAX_DURATION_SECONDS,
-    routes: [routeKeyOf(VOICE_CALL_LEASE.PATH)],
-    dispatches: false,
-    queueTopic: VOICE_CALL_LEASE.TOPIC,
   },
   {
     file: routeKeyOf(SANDBOX_USAGE_CHECK.PATH),

@@ -111,12 +111,7 @@ import { recordRepositoryReads, unaskedTokenRepositories } from "../github-repos
 import { openToEveryone } from "../manager-everyone-store.js";
 import { stampMessaged } from "../presence-store.js";
 import { releaseConversationWaitedTurns } from "../turn-state.js";
-import {
-  deleteVoiceCall,
-  insertVoiceCall,
-  listStandingVoiceCalls,
-  readVoiceCall,
-} from "../voice-calls.js";
+import { endVoiceCall, insertVoiceCall, listStandingVoiceCalls } from "../voice-calls.js";
 import { addWorkspaceTokenRepositories } from "../workspace-token-repository-store.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
@@ -1747,21 +1742,17 @@ it.layer(getTestDB())(
           const { callerId, call } = yield* openCall;
           const other = yield* openAccount;
 
-          assert.equal(Option.isNone(yield* readVoiceCall(other, call.id)), true);
-          assert.equal(yield* deleteVoiceCall(yield* memberDb(other), call.id), false);
+          assert.deepEqual(yield* listStandingVoiceCalls(other, call.agentId), []);
+          assert.equal(yield* endVoiceCall(other, call.id), false);
+          assert.equal((yield* listStandingVoiceCalls(callerId, call.agentId)).length, 1);
 
-          const read = Option.getOrThrow(yield* readVoiceCall(callerId, call.id));
-          assert.equal(read.agentId, call.agentId);
-          assert.equal(read.leaseEpoch, 1);
-          assert.equal(read.toldSeq, null);
-
-          assert.equal(yield* deleteVoiceCall(yield* memberDb(callerId), call.id), true);
-          assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
+          assert.equal(yield* endVoiceCall(callerId, call.id), true);
+          assert.deepEqual(yield* listStandingVoiceCalls(callerId, call.agentId), []);
         }),
       );
 
       it.effect(
-        "a teammate reads the calls standing on the agent, and no one outside its workspace",
+        "a teammate reads the calls standing on the agent until the function holding them is over, and no one outside its workspace",
         () =>
           Effect.gen(function* () {
             const { callerId, call, workspaceId } = yield* openCall;
@@ -1775,8 +1766,41 @@ it.layer(getTestDB())(
 
             assert.deepEqual(yield* listStandingVoiceCalls(outsider, call.agentId), []);
 
-            yield* deleteVoiceCall(yield* memberDb(callerId), call.id);
+            yield* TestClock.setTime(LEASE_UNTIL.getTime());
             assert.deepEqual(yield* listStandingVoiceCalls(teammate, call.agentId), []);
+          }),
+      );
+
+      it.effect(
+        "ending a call clears its blank agent away once an abandoned call's time is over, not before",
+        () =>
+          Effect.gen(function* () {
+            const { callerId, call } = yield* openCall;
+            const db = yield* Database;
+            const member = yield* memberDb(callerId);
+
+            const ofAgent = eq(agentTable.id, call.agentId);
+            yield* db.update(agentTable).set({ descriptionSnapshot: null }).where(ofAgent);
+
+            const endedAt = (now: Date) =>
+              Effect.gen(function* () {
+                yield* TestClock.setTime(now.getTime());
+
+                const later = yield* insertVoiceCall(member, {
+                  liveSessionId: `live-${randomUUID()}`,
+                  agentId: call.agentId,
+                  voice: "marin",
+                  startedAt: now,
+                  leaseUntil: new Date(now.getTime() + 60_000),
+                });
+
+                yield* endVoiceCall(callerId, later.id);
+
+                return yield* db.select({ id: agentTable.id }).from(agentTable).where(ofAgent);
+              });
+
+            assert.deepEqual(yield* endedAt(STARTED_AT), [{ id: call.agentId }]);
+            assert.deepEqual(yield* endedAt(LEASE_UNTIL), []);
           }),
       );
     });

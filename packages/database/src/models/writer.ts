@@ -390,7 +390,6 @@ interface VoiceLineWrite {
   readonly sender: LineSender;
   readonly fromMs?: number | undefined;
   readonly toMs?: number | undefined;
-  readonly eventId?: string | undefined;
 }
 
 type VoiceLineWritten = Result.Result<
@@ -2088,7 +2087,6 @@ function callLineMetadata(
       line_key: line.key,
     }),
     ...(fromMs === undefined || toMs === undefined ? undefined : { from_ms: fromMs, to_ms: toMs }),
-    ...(line.eventId === undefined ? undefined : { event_id: line.eventId }),
   };
 }
 
