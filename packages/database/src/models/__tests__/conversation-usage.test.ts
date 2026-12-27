@@ -116,7 +116,7 @@ const spending = Effect.gen(function* () {
     [worker, unended].map((id) => ({
       id,
       userId: ada,
-      kind: CONVERSATION_KIND.AGENT,
+      kind: CONVERSATION_KIND.CHILD,
       parentConversationId: adas,
     })),
   );
