@@ -296,8 +296,8 @@ export function linePicturesOf(
   message: AgentTranscriptMessage,
 ): ReturnType<typeof previewPicturesOf> {
   return previewPicturesOf(
-    messageFileChips(message).map(({ pictureId, name, mediaType }) => ({
-      ...(pictureId === undefined ? undefined : { id: pictureId }),
+    messageFileChips(message).map(({ mediaId, name, mediaType }) => ({
+      ...(mediaId === undefined ? undefined : { id: mediaId }),
       name,
       mediaType,
     })),

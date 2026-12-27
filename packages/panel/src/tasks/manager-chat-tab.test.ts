@@ -2312,6 +2312,84 @@ test.each([{ beside: "alone" }, { beside: "a Thread" }] as const)(
   },
 );
 
+test("a link to a Thread's reply that is deleted while the Thread is open says it is gone", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
+  const root = { ...LONG_THREAD_ROOT, topLevel: true };
+  const sought = "r-gone";
+  const doors = { open: root.id, onOpen: () => undefined };
+  const revealed: number[] = [];
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const write = (found: { messages: []; root?: ManagerChatLiveMessage }) => {
+    const patch = {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } } },
+      },
+      [LIVE_READ.POOL_THREAD]: {
+        [MANAGER]: { [root.id]: { rows: [kept("reply-103", "r-103", 103, THREAD_REPLY), root] } },
+      },
+      [LIVE_READ.MANAGER_CHAT_THREAD]: {
+        [MANAGER]: {
+          [sought]: { rows: found },
+        },
+      },
+    };
+
+    handState(experiments, patch);
+    writeExperiments(experiments, patch);
+  };
+
+  Object.assign(fakeActPortCalls(), {
+    [ACT_KIND.POOL_ROWS_OLDER]: async () => ({ more: false }),
+    [ACT_KIND.POOL_THREAD_OLDER]: async () => ({ more: false }),
+  });
+  write({ messages: [], root: { ...SAID, id: root.id, seq: root.seq } });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(
+          MessageRevealProvider,
+          {
+            value: {
+              reveal: { agentId: MANAGER, messageId: sought, ask: 1 },
+              onRevealed: (ask) => revealed.push(ask),
+            },
+          },
+          createElement(
+            ThreadDoorsProvider,
+            { value: doors },
+            createElement(ManagerChatTab, { agent: manager, control, shown: true }),
+            createElement(ManagerThreadTab, {
+              agent: manager,
+              control,
+              shown: true,
+              root: root.id,
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+  await settle();
+  expect(revealed).toEqual([]);
+
+  await act(async () => write({ messages: [] }));
+  await settle();
+  await vi.waitFor(() => expect(revealed).toEqual([1]));
+});
+
 const READER = "f3a0c6d2-0b1e-4c2d-9a8b-7c6d5e4f3a21";
 
 async function chiefOlderReads(

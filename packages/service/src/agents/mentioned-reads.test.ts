@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { organization } from "@repo/database/schemas/auth";
+import { messages } from "@repo/database/schemas/storage";
 import {
   createTask,
   getTestDB,
   openAccount,
+  openAgentOnOwnTask,
   openManagerAgent,
   openPrivateManager,
   openWorkspace,
@@ -15,6 +19,7 @@ import {
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
+import { MESSAGE_AUTHOR, MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { agentViewer } from "./answer-reach.js";
@@ -206,6 +211,44 @@ it.layer(getTestDB())("a message a message links", (it) => {
         [],
       );
       assert.doesNotMatch(handed, /cut short|left out/u);
+    }),
+  );
+
+  it.effect("is handed whole from a coding agent's transcript", () =>
+    Effect.gen(function* () {
+      const dean = yield* openAccount;
+      const workspace = yield* openWorkspace(dean);
+      const manager = yield* openManagerAgent(dean, workspace);
+      const coderId = yield* openAgentOnOwnTask(dean, workspace);
+      const coder = Option.getOrThrow(yield* readVisibleAgent(dean, coderId));
+      const messageId = randomUUID();
+      const said = `${"x".repeat(6_000)} end of the reply`;
+
+      yield* Database.use((db) =>
+        db.insert(messages).values({
+          id: messageId,
+          userId: dean,
+          conversationId: coder.conversationId,
+          seq: 1,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "text", text: said }],
+          metadata: { author: MESSAGE_AUTHOR.MODEL },
+          placedAt: new Date("2026-12-20T10:00:00Z"),
+          finishedAt: new Date("2026-12-20T10:00:00Z"),
+        }),
+      );
+
+      const words = linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId: coderId, messageId }, "acme");
+
+      const reads = yield* readMentioned(dean, words, {
+        senderWords: words,
+        task: undefined,
+        workspaceId: workspace,
+        viewer: agentViewer(manager),
+      });
+
+      assert.ok((mentionedContext(words, undefined, reads) ?? "").includes(`> ${said}`));
     }),
   );
 });
