@@ -69,6 +69,7 @@ import {
 } from "../protocol.js";
 import { RUNNER_SPAN } from "../trace.js";
 import { transcriptStore } from "../transcripts.js";
+import { cursorCanonicalizer } from "./canonical-calls.js";
 import { handedValue, withheldExcept } from "./credentials.js";
 import {
   HARNESS_OPENING,
@@ -829,8 +830,10 @@ const launchCursor = Effect.fn("agent-runner/launchCursor")(function* (
   const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
   const signals = yield* Queue.unbounded<Signal>();
 
+  const canonicalized = cursorCanonicalizer();
+
   const sink: Pick<EventSink, "emit"> = {
-    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+    emit: (message) => Effect.asVoid(Queue.offer(events, canonicalized(message))),
   };
 
   const running = yield* runCursor({ ...launch, sink }, signals).pipe(
